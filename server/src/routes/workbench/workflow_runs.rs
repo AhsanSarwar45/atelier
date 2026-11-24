@@ -738,14 +738,22 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
     }
     // Only what the agent reported with `atelier workflow` moves the run;
     // nothing is read from its reply.
-    let report = run.report.take();
+    let mut report = run.report.take();
+    let (proposal, review) = waiting_task_work(state, &run.project_id, session).await;
+    // An agent often blocks on the owner's answer to its proposal or review.
+    // When the stage's switches answer it for the owner, that block waits
+    // for nothing.
+    if (proposal.is_some() && stage.auto.plan) || (review.is_some() && stage.auto.done) {
+        if let Some(Value::Object(fields)) = report.as_mut() {
+            fields.remove("needs");
+        }
+    }
     if let Some(needs) = report.as_ref().and_then(|report| report["needs"].as_str()) {
         run.reminders = 0;
         return hold(state, run, needs.to_string()).await;
     }
     let outcome = report.as_ref().and_then(|report| report["outcome"].as_str().map(str::to_string));
     let waits = report.as_ref().filter(|report| report["wake"].is_i64()).cloned();
-    let (proposal, review) = waiting_task_work(state, &run.project_id, session).await;
     if let Some(id) = proposal {
         if !stage.auto.plan {
             return hold(state, run, "The agent proposed a task and waits for your answer".into()).await;

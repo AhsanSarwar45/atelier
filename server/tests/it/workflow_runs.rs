@@ -683,6 +683,49 @@ async fn without_approve_plan_a_proposal_waits_for_the_owner() {
     assert!(made.is_null(), "a task was created without the owner: {made}");
 }
 
+/// An agent that proposes a task often also blocks the run on the owner's
+/// answer. With Approve plan on, there is no answer to wait for.
+#[tokio::test]
+async fn approve_plan_creates_the_task_even_when_the_agent_blocks_on_it() {
+    let fixture = fixture().await;
+    let mut flow = ticket_flow();
+    flow["stages"][0]["auto"]["plan"] = json!(true);
+    save(&fixture, flow);
+    let run = start(&fixture, "ticket", item(17)).await;
+    let id = session(&run);
+    let (code, body) = task(&fixture, &id, "propose", None, plan_task()).await;
+    assert_eq!(code, 200, "propose failed: {body}");
+    asks_the_owner(&fixture, &id, "Answer the task proposal (Create task / Just do it)").await;
+    let created = until(|| shown(&fixture, &id, 1), |task| task["status"] == "todo").await;
+    assert_eq!(created["status"], "todo", "with Approve plan on, a blocked proposal did not become a task: {created}");
+    let still = run_where(&fixture, &run["id"], |run| run["status"] == "running").await;
+    assert_eq!(still["status"], "running", "the run stopped for the owner: {still}");
+}
+
+/// The same for finished work: an agent that blocks on its task's review is
+/// not left waiting when Approve finished work is on.
+#[tokio::test]
+async fn approve_finished_work_approves_the_task_even_when_the_agent_blocks_on_it() {
+    let fixture = fixture().await;
+    let mut flow = ticket_flow();
+    flow["stages"][0]["auto"]["plan"] = json!(true);
+    flow["stages"][0]["auto"]["done"] = json!(true);
+    save(&fixture, flow);
+    let run = start(&fixture, "ticket", item(18)).await;
+    let id = session(&run);
+    proposes(&fixture, &id).await;
+    until(|| shown(&fixture, &id, 1), |task| task["status"] == "todo").await;
+    let (code, body) = task(&fixture, &id, "start", Some(1), json!({})).await;
+    assert_eq!(code, 200, "start failed: {body}");
+    std::fs::write(format!("{}/made.txt", run["cwd"].as_str().unwrap()), "x").unwrap();
+    let (code, body) = task(&fixture, &id, "done", Some(1), json!({"summary": "done", "commits": [], "followups": [],
+        "result": {"document": "# Plan", "decisions": [], "open_questions": [], "proposed_tasks": []}})).await;
+    assert_eq!(code, 200, "done failed: {body}");
+    asks_the_owner(&fixture, &id, "Review task #1").await;
+    let approved = until(|| shown(&fixture, &id, 1), |task| task["status"] == "done").await;
+    assert_eq!(approved["status"], "done", "with Approve finished work on, a blocked review was not approved: {approved}");
+}
+
 #[tokio::test]
 async fn approve_finished_work_approves_a_task_waiting_for_review() {
     let fixture = fixture().await;
