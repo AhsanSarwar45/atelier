@@ -2475,11 +2475,14 @@ async fn restore(
                         .await?;
                 }
             }
-            if !known["cwd"].is_null() {
-                row["cwdHint"] = known["cwd"].clone();
-                row["folder"] = json!(known["cwd"].as_str().and_then(folder_of));
+            // The saved row says where the chat runs. Discovery has already
+            // put each row the owner did not move back where its record
+            // says it began (`correct_folders`); a moved chat's record still
+            // names the folder it left, and reading it here drew the chat
+            // there whenever the record was in hand.
+            if row["branch"].is_null() && row["cwdHint"] == known["cwd"] {
+                row["branch"] = known["branch"].clone();
             }
-            row["branch"] = known["branch"].clone();
             row["runningElsewhere"] = json!(held.is_some());
             row["held"] = json!(held);
             // The record has just said who began this chat. The local answer
@@ -2728,11 +2731,13 @@ async fn session(
                         .is_some_and(|external| external.eq_ignore_ascii_case(id))
                 })
         });
-    let cwd = known
-        .as_ref()
-        .and_then(|row| row["cwd"].as_str())
-        .unwrap_or(&found.cwd)
-        .to_string();
+    // The saved row says where the chat runs, as the list does. The
+    // provider's record names the folder the chat began in, which a moved
+    // chat has left; preferring it drew the chat in the old folder whenever
+    // the record was in hand, and offered to recreate a folder it no longer
+    // uses.
+    let cwd = found.cwd.clone();
+    let known_here = known.as_ref().filter(|row| row["cwd"].as_str() == Some(cwd.as_str()));
     // The worktree the chat is working in, not the folder it happens to sit
     // in: a chat in `worktrees/bw-1/server` is working in `bw-1`, on `bw-1`'s
     // branch (bw-ov7a.4). What the provider's own record says is the fallback,
@@ -2765,7 +2770,7 @@ async fn session(
         "title": known.as_ref().and_then(|row|row["name"].as_str()).map(str::to_string).or(found.title),
         "cwd": cwd, "folder": folder,
         "branch": checkout.as_ref().and_then(|it| it.branch.clone()).map(Value::from)
-            .or_else(|| known.as_ref().map(|row| row["branch"].clone()))
+            .or_else(|| known_here.map(|row| row["branch"].clone()))
             .unwrap_or(Value::Null),
         "projectPath": found.project_path,
         "folderMissing": folder_missing, "restoreBranch": restore_branch,
@@ -5354,6 +5359,70 @@ mod tests {
         .unwrap();
         assert_eq!(local[0]["title"], "Canonical provider title");
         assert_eq!(local[0]["lastActiveAt"], provider_clock);
+    }
+
+    /// A chat whose worktree was deleted was moved to the project's folder,
+    /// but the record its provider keeps still names the worktree it began
+    /// in. The saved row is where the chat runs: the list and the chat's own
+    /// facts name it on every read, or the chat flips between the two and
+    /// Recreate is offered for a folder the chat no longer uses.
+    async fn a_chat_moved_out_of_a_deleted_worktree() -> (tempfile::TempDir, axum::Router, String) {
+        let (directory, state) = fixture();
+        let project = directory.path().join("work/project");
+        std::fs::create_dir_all(&project).unwrap();
+        let project = project.display().to_string();
+        let gone = format!("{project}/worktrees/gone");
+        let external_id = "9b4bf675-388c-4acd-a982-54c7d926078f";
+        let mut session = saved_session();
+        session.brand = "claude".into();
+        session.external_id = Some(external_id.into());
+        session.begun_by = Some("person".into());
+        session.project_path = project.clone();
+        session.cwd = gone.clone();
+        state.database().create_session(session).await.unwrap();
+        state.database().move_session("chat-1".into(), project.clone()).await.unwrap();
+        // What a move leaves: the conversation copied to the project's
+        // folder, still saying it began in the deleted worktree.
+        let record = crate::workbench::worktrees::claude_folder(&directory.path().join("claude"), std::path::Path::new(&project))
+            .join(format!("{external_id}.jsonl"));
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        let line = json!({
+            "type":"user", "timestamp":"2026-09-01T06:00:00Z", "cwd":gone,
+            "message":{"role":"user","content":"A prompt"},
+        });
+        std::fs::write(record, format!("{line}\n")).unwrap();
+        (directory, router(state), project)
+    }
+
+    async fn read_json(app: &axum::Router, uri: &str) -> Value {
+        let response = app
+            .clone()
+            .oneshot(axum::http::Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        serde_json::from_slice(&axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
+    }
+
+    fn listing(project: &str) -> String {
+        format!("/restore?project=project-1&path={}", project.replace('/', "%2F"))
+    }
+
+    #[tokio::test]
+    async fn a_moved_chat_is_listed_where_it_was_moved_to() {
+        let (_directory, app, project) = a_chat_moved_out_of_a_deleted_worktree().await;
+        let full = read_json(&app, &listing(&project)).await;
+        let row = full.as_array().unwrap().iter().find(|row| row["sessionId"] == "chat-1").expect("the chat is listed");
+        assert_eq!(row["cwdHint"], project, "the list named the folder the chat left: {row}");
+    }
+
+    #[tokio::test]
+    async fn a_moved_chat_opens_where_it_was_moved_to() {
+        let (_directory, app, project) = a_chat_moved_out_of_a_deleted_worktree().await;
+        // Listed first, so the provider's records are in hand when the chat opens.
+        read_json(&app, &listing(&project)).await;
+        let facts = read_json(&app, "/session/chat-1").await;
+        assert_eq!(facts["cwd"], project, "the chat named the folder it left: {facts}");
+        assert_eq!(facts["folderMissing"], false, "the chat offered to recreate a folder it left: {facts}");
     }
 
     #[tokio::test]
