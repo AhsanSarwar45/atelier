@@ -126,6 +126,18 @@ driver asks through its provider-neutral `window_now` interface. Agents that do
 not expose a detailed breakdown continue to say so explicitly; Atelier does not
 invent memory-file, deferred-tool or MCP-token weights from aggregate totals.
 
+Claude's Effort option lists the model's `supportedEffortLevels`, which never
+include Ultracode: Claude Code keeps it as a session switch beside the level
+(extra high effort plus standing workflows). The `atelier-ultracode` patch
+(`scripts/claude-ultracode.mjs`) asks the CLI's `get_settings` when a session
+starts and after each model switch, adds an Ultracode choice after the levels
+only when `applied.ultracodeAvailable` is true, and shows it as current while
+`applied.ultracode` is. Picking it sends `effortLevel: "ultracode"`; picking any
+other level, or a model switch that clamps it away, also sends
+`ultracode: false`. No model list lives in Atelier, and the server and composer
+carry the value like any other effort. Like Max, Ultracode cannot be saved as
+Claude's default effort.
+
 ACP v2 does not make every extension universal. The standard capability
 handshake is authoritative for standard features. Native subagent sessions,
 Claude parent metadata, collaboration modes and some usage detail arrive via

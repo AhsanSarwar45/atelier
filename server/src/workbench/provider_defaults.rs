@@ -337,6 +337,10 @@ impl ProviderDefaultFiles {
                 if kind == "effort" && value == "max" {
                     return Err("Claude does not allow Max as a persisted default".into());
                 }
+                // Ultracode is a session switch, not a level `effortLevel` holds.
+                if kind == "effort" && value == "ultracode" {
+                    return Err("Claude keeps Ultracode for one session; it is not a persisted default".into());
+                }
                 let mut settings = json_settings(&self.claude)?;
                 let key = if kind == "model" { "model" } else if kind == "effort" { "effortLevel" } else { "permissions" };
                 if kind == "permission" {
@@ -411,6 +415,19 @@ mod tests {
         assert_eq!(defaults.read("claude").unwrap().permission_mode.as_deref(), Some("bypassPermissions"));
         defaults.write("codex", "permission", "never").unwrap();
         assert_eq!(defaults.read("codex").unwrap().permission_mode.as_deref(), Some("never"));
+    }
+
+    /// Ultracode is a switch Claude keeps for one session; it is not a level
+    /// `effortLevel` can hold, and the CLI ignores it there.
+    #[test]
+    fn claude_ultracode_is_not_saved_as_the_default_effort() {
+        let root = tempfile::tempdir().unwrap();
+        let claude = root.path().join("claude");
+        fs::create_dir_all(&claude).unwrap();
+        let defaults = ProviderDefaultFiles::new(&claude, &root.path().join("codex"));
+        defaults.write("claude", "effort", "high").unwrap();
+        assert!(defaults.write("claude", "effort", "ultracode").is_err());
+        assert_eq!(defaults.read("claude").unwrap().effort.as_deref(), Some("high"));
     }
 
     /// Making auto-approve the default leaves the provider's settings alone.

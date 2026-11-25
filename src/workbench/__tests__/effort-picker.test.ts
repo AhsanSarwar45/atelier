@@ -20,3 +20,12 @@ describe('the composer effort picker', () => {
     expect(block).toContain('current={view.effort ?? null}');
   });
 });
+
+describe('the composer effort pickers share one default rule', () => {
+  const source = readFileSync(resolve(__dirname, '../chat-tab.tsx'), 'utf8');
+
+  it('asks the shared rule on desktop and on mobile, so Ultracode cannot be starred on either', () => {
+    const asked = source.split('cannotDefault={(effort) => whyEffortCannotBeDefault(sessionBrand, effort)}').length - 1;
+    expect(asked).toBe(2);
+  });
+});

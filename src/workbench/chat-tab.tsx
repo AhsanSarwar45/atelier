@@ -137,6 +137,7 @@ import { DEFAULT_PANEL_WIDTH, ResizeDivider, rememberedPanelWidth } from '@/work
 import * as api from '@/lib/api';
 import type { MentionPlace } from '@/lib/api';
 import { WhereToWork, folderName, type Where } from '@/workbench/where-to-work';
+import { whyEffortCannotBeDefault } from '@/workbench/effort-default';
 
 export { PictureViewer } from '@/workbench/picture-viewer';
 
@@ -3284,9 +3285,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
               }))}
               defaultValue={effortDefaults[sessionBrand] ?? null}
               onDefault={sessionBrand === 'local' ? undefined : (effort) => makeProviderDefault('effort', effort)}
-              cannotDefault={(effort) => sessionBrand === 'claude' && effort === 'max'
-                ? 'Claude supports Max for the current session only; it cannot be saved as the system default'
-                : null}
+              cannotDefault={(effort) => whyEffortCannotBeDefault(sessionBrand, effort)}
               onPick={(effort) => {
                 setSteerError(null);
                 void sendCommand({ type: 'session.effort', sessionId: chatId, effort }).catch((e: unknown) =>
@@ -3546,9 +3545,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
                 }))}
                 defaultValue={effortDefaults[sessionBrand] ?? null}
                 onDefault={sessionBrand === 'local' ? undefined : (effort) => makeProviderDefault('effort', effort)}
-                cannotDefault={(effort) => sessionBrand === 'claude' && effort === 'max'
-                  ? 'Claude supports Max for the current session only; it cannot be saved as the system default'
-                  : null}
+                cannotDefault={(effort) => whyEffortCannotBeDefault(sessionBrand, effort)}
                 onPick={(effort) => {
                   setSteerError(null);
                   void sendCommand({ type: 'session.effort', sessionId: chatId, effort }).catch((error: unknown) =>
