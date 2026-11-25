@@ -188,7 +188,14 @@ fn main() {
 }
 
 async fn run() {
-    let asked = command_line::asked(env::args().skip(1));
+    // Every command is in one list (commands.rs). Help, the list itself and
+    // anything not in it are answered there, before a command runs.
+    let args: Vec<String> = env::args().skip(1).collect();
+    let args = match atelier::commands::gate(&args) {
+        atelier::commands::Gate::Pass(args) => args,
+        atelier::commands::Gate::Done(code) => std::process::exit(code),
+    };
+    let asked = command_line::asked(args);
     let guidance_discovery = matches!(&asked, command_line::Ask::Tool { name, rest }
         if name == "skills" && matches!(rest.first().map(String::as_str),
             None | Some("locations" | "help" | "--help" | "-h"))

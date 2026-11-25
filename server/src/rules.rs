@@ -54,6 +54,8 @@ const RETIRED_RULE_FILES: &[&str] = &[
     "machinery/skills/external-review/SKILL.md",
     "machinery/skills/external-review/references/practices.md",
     "machinery/skills/atelier/references/visual-artifacts.md",
+    // Moved to the atelier-browser skill.
+    "machinery/skills/atelier-reference/references/screen-check.md",
     "machinery/hooks/picture-gate.py",
     "machinery/hooks/agent-fence.py",
     "machinery/hooks/session-context.py",
@@ -363,12 +365,27 @@ pub async fn tool(name: &str, rest: &[String]) -> Result<i32, String> {
         return crate::workbench::cli::present(rest).await;
     }
     if name == "chat" {
-        return crate::workbench::cli::chat(rest).await;
+        return crate::workbench::app_cli::chat(rest).await;
+    }
+    if name == "project" {
+        return crate::workbench::app_cli::project(rest).await;
+    }
+    if name == "worktree" {
+        return crate::workbench::app_cli::worktree(rest).await;
+    }
+    if name == "library" {
+        return crate::workbench::app_cli::library(rest).await;
+    }
+    if name == "settings" {
+        return crate::workbench::app_cli::settings(rest).await;
     }
     if name == "worker" {
         return crate::workbench::cli::worker(rest).await;
     }
     if name == "workflow" {
+        if let Some(managed) = crate::workbench::app_cli::workflow(rest).await {
+            return managed;
+        }
         return crate::workbench::workflow_cli::run(rest).await;
     }
     // Where the owner turned tasks off, both refuse before reaching the app.
@@ -404,7 +421,7 @@ mod tests {
         for want in [
             "machinery/skills/atelier/SKILL.md",
             "machinery/skills/atelier-reference/SKILL.md",
-            "machinery/skills/atelier-reference/references/screen-check.md",
+            "machinery/skills/atelier-browser/references/screen-check.md",
             "machinery/workers/screen-check.md",
         ] {
             assert!(

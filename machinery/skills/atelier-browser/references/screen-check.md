@@ -1,42 +1,36 @@
 # Screen-check
 
-Screen-check (`--help` for syntax) navigates only the URL you give. It never
-starts, stops, installs or reconfigures the app; the app must already be
-running at that URL. If you are unsure which screen-check route fits, run
-`atelier tool screen-check plan [--target URL|FILE] [--window-id ID] [--recipe FILE]`
-and follow the command it returns; do not widen the capture.
+Screen-check (`--help` for syntax) navigates only the URL a recipe gives. It
+never starts, stops, installs or reconfigures the app; the app must already be
+running at that URL. Do not widen the capture.
 
 | Need | Use |
 |---|---|
-| Page already in the right state | `--type web --target URL` |
-| Login, cookies, headers, clicks, typing, navigation, uploads or waits | `--recipe FILE` |
-| Native app, simulator or remote desktop | one window: `--type window --window-id ID` |
-| A screenshot from the `chrome` server or another authorized tool | `--type image --target FILE` |
+| A web page, with any login, clicks, typing, navigation, uploads or waits | `--recipe FILE` |
+| Native app, simulator or remote desktop | one window: `--window-id ID` |
+| A screenshot from the `chrome` server or another authorized tool | `--target FILE` |
 | Before and after already captured | `compare --before FILE --after FILE` |
 
 Commands:
 
-- Capture only: `atelier tool screen-check capture --type web --target URL [--viewport 1280x800] [--theme light|dark|system]`,
-  or `capture --type image --target FILE`.
-- Capture and judge one frame: `atelier tool screen-check check --type web|image --target URL|FILE --expect TEXT [--provider claude|codex]`.
-- Judge a change: `atelier tool screen-check compare --before FILE --after FILE --expect TEXT [--provider claude|codex]`.
-  For live pages, prefer `--before-recipe BEFORE.json --after-recipe AFTER.json`
-  with the same URL, device or viewport, locale, timezone, theme and capture
-  settings. Different settings, final URLs or image sizes are refused.
+- Capture: `atelier tool screen-check capture --recipe FILE`, or
+  `capture --window-id ID`, or `capture --target FILE`.
+- Capture to check one frame: `atelier tool screen-check check` with the same
+  flags. It returns the capture with verdict `INDETERMINATE`; judge it against
+  one observable expectation.
+- Compare two images: `atelier tool screen-check compare --before FILE --after FILE`.
 - Windows: list them with `atelier tool screen-check windows`. Bring the one
   window fully to the front, uncovered, then run
-  `capture|check --type window --window-id ID`. Hidden, minimized, background or
+  `capture|check --window-id ID`. Hidden, minimized, background or
   unstable windows are refused. Never guess a window, capture a whole display,
   dismiss privacy prompts or change capture permissions.
-- `--type auto` only for an unambiguous HTTP(S) URL or an uploaded image.
 
 Pass each result's `captures[].asset` to `present image --asset` or
 `present compare --before-asset ... --after-asset ...`.
 
-Give `--expect` one observable expectation. `PASS` means it is visibly met,
-`FAIL` means it is visibly contradicted, and `INDETERMINATE` means the pixels
-cannot settle it. A capture or permission error is a tool failure, not a failed
-check. Accept the verdict; do not reopen the images to judge them again.
+`PASS` means the expectation is visibly met, `FAIL` means it is visibly
+contradicted, and `INDETERMINATE` means the pixels cannot settle it. A capture
+or permission error is a tool failure, not a failed check.
 
 ## Browser recipes
 

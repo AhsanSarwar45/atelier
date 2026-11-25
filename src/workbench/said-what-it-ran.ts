@@ -36,6 +36,8 @@
  * load-bearing rather than tidy: no icon and no Tailwind class is named here.
  */
 
+import { ATELIER_COMMANDS } from './atelier-commands.generated.ts';
+import { ATELIER_LABELS, atelierArgs, BY_EFFECT, canonicalAtelier } from './atelier-labels.ts';
 import { isCodeModeEnvelope, normalizeCommands } from './command-normalization.ts';
 import { hereDocumentOpeners, maskHereDocuments, type HereDocument } from './command-structure.ts';
 import { normalizeServiceAction } from './service-action.ts';
@@ -964,42 +966,33 @@ function redisCommand(argv: string[]): string {
   return '';
 }
 
-/** Atelier is a launcher, not the work. Keep its public command contract here
- * so a shell-wrapped presentation or inspection is named for
- * the action beneath the launcher. Unknown tools deliberately stay raw. */
-function atelierAction(argv: string[]): Stage | null {
-  const command = argv[1] ?? '';
-  if (!command || command === 'run') return { text: 'Started Atelier', kind: 'run', grave: false };
-  if (command === 'init') return { text: 'Set up Atelier for a project', kind: 'edit', grave: false };
-  if (command === 'where') return { text: 'Read the Atelier addresses', kind: 'read', grave: false };
-  if (command === '--data-dir') return { text: 'Read where Atelier keeps its data', kind: 'read', grave: false };
-  if (command === 'service') {
-    const action = argv[2] ?? 'status';
-    if (action === 'status') return { text: 'Checked whether Atelier starts at login', kind: 'system', grave: false };
-    if (action === 'install') return { text: 'Set Atelier to start at login', kind: 'system', grave: false };
-    if (action === 'uninstall' || action === 'remove') {
-      return { text: 'Stopped Atelier from starting at login', kind: 'system', grave: false };
-    }
-    return null;
+/** Atelier is a launcher, not the work. Every command is in the program's
+ * own list (atelier-commands.generated.ts), and atelier-labels.ts gives each
+ * one its sentence; a word the program has no command for stays raw. */
+export function matchAtelier(rest: string[]): { command: (typeof ATELIER_COMMANDS)[number]; after: string[] } | null {
+  const words = canonicalAtelier(rest);
+  let best: (typeof ATELIER_COMMANDS)[number] | null = null;
+  for (const command of ATELIER_COMMANDS) {
+    const path = command.path.split(' ');
+    if (path.length > words.length || !path.every((word, at) => words[at] === word)) continue;
+    if (!best || path.length > best.path.split(' ').length) best = command;
   }
-  if (command === 'hook' && argv[2]) {
-    return { text: `Ran the ${brief(argv[2])} gate`, kind: 'script', grave: false };
-  }
-  if (command !== 'tool') return null;
+  return best ? { command: best, after: words.slice(best.path.split(' ').length) } : null;
+}
 
-  const tool = argv[2] ?? '';
-  if (tool === 'present') {
-    const form = argv[3] ?? '';
-    const presented: Record<string, string> = {
-      widget: 'Presented a widget',
-      image: 'Presented an image',
-      compare: 'Presented an image comparison',
-      artifact: 'Presented a visual artifact',
-    };
-    return presented[form] ? { text: presented[form]!, kind: 'agent', grave: false } : null;
+function atelierAction(argv: string[]): Stage | null {
+  const found = matchAtelier(argv.slice(1));
+  if (!found) return null;
+  const { command: best, after } = found;
+  if (after[0] === '--help' || after[0] === '-h') {
+    return { text: `Read the help for atelier ${best.path}`, kind: 'read', grave: false };
   }
-  if (tool === 'checks') return { text: 'Ran the project checks', kind: 'test', grave: false };
-  return null;
+  const label = ATELIER_LABELS[best.path];
+  return {
+    text: label.say(atelierArgs(after)),
+    kind: label.kind ?? BY_EFFECT[best.effect] ?? 'run',
+    grave: best.effect === 'delete',
+  };
 }
 
 /**

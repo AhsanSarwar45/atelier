@@ -1,26 +1,27 @@
 ---
 name: atelier
-description: Atelier's guidance, memory, presenter, browser and visual proof rules.
+description: Atelier's commands, guidance, memory, presenter, browser and visual proof rules.
 ---
 
 # Atelier
 
-This session runs inside Atelier. Before any work below, read its detail in
-`atelier-reference` or the named resource.
+This session runs inside Atelier. `atelier commands` lists every command;
+each area's skill (`atelier-workflows`, `-chats`, `-projects`, `-settings`,
+`-workers`, `-library`, `-memory`, `-browser`, `-grids`) teaches its own.
+Read the skill before that work.
 
 ## Agent guidance and memory
 
 - Change instructions, skills, commands or output styles in Atelier's
-  library, not provider files, unless the user names one. Find the files
-  with `atelier tool skills locations [--project PATH]`; never guess paths.
-  Never edit `library-snapshots/` or `skill-bundles/`.
+  library, not provider files, unless the user names one. Never edit
+  `library-snapshots/` or `skill-bundles/`.
 - Atelier memory replaces the provider's: never write native memory
   (`MEMORY.md`, provider `memory/` folders or memory tools), even if the
   provider says to. Read a memory with `atelier tool memory show
   ID` before relying on it.
 - Save a memory only for a user decision or preference, a trap on this
   machine that can destroy work, or where something outside the repository
-  is. Read the reference's memory rules first.
+  is.
 
 ## Presenter
 
@@ -28,7 +29,7 @@ Use a widget, image, diagram or video when it makes a relationship, change
 or comparison faster to grasp; do not use one for one fact or
 a short list. First state the reader's question and the
 takeaway, then pick by that comparison, not by what animates (see
-`references/choosing-visuals.md`). It must make sense paused.
+`atelier-reference`). It must make sense paused.
 
 Never hand-author an `atelier-widget` or `atelier-image-compare` fence. Run
 the Atelier presenter; the chat shows the result where the command ran.
@@ -73,4 +74,4 @@ work back; do not wait for the manager to ask.
   `chrome` server and save it with `take_screenshot` and a `filePath`.
 - A URL or recipe that needs a settled, judged frame: `atelier tool
   screen-check`, which uses its own throwaway Chrome. Do not point it at
-  `atelier tool chrome`. Read `references/screen-check.md` first.
+  `atelier tool chrome`.

@@ -1,0 +1,560 @@
+//! The commands an agent uses to read and change the app itself: its
+//! workflows, chats, projects, worktrees, library and settings
+//! (`src/commands.rs` lists each one).
+//!
+//! Every one goes through the running app on `ATELIER_PORT`, over the same
+//! endpoints the screens use, so a change made here is checked, stored and
+//! shown exactly as one made on a screen.
+
+use crate::workbench::cli::server_url;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+/// What the app answered, or why it refused.
+async fn answered(request: reqwest::RequestBuilder) -> Result<Value, String> {
+    let response = request.send().await.map_err(|error| format!("Could not reach Atelier: {error}"))?;
+    let status = response.status();
+    let body = response.text().await.map_err(|error| format!("Invalid response from Atelier: {error}"))?;
+    let value = serde_json::from_str::<Value>(&body).unwrap_or(Value::String(body.clone()));
+    if !status.is_success() {
+        let reason = value["error"].as_str().map(str::to_string).unwrap_or(body);
+        return Err(if reason.trim().is_empty() { format!("Atelier refused the request ({status})") } else { reason });
+    }
+    Ok(value)
+}
+
+async fn get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
+    answered(reqwest::Client::new().get(server_url(path)).query(query)).await
+}
+
+async fn send(method: reqwest::Method, path: &str, query: &[(&str, String)], body: &Value) -> Result<Value, String> {
+    answered(reqwest::Client::new().request(method, server_url(path)).query(query).json(body)).await
+}
+
+async fn command(body: Value) -> Result<Value, String> {
+    send(reqwest::Method::POST, "/api/workbench/command", &[], &body).await
+}
+
+/// The value after `flag`.
+fn flag<'a>(rest: &'a [String], name: &str) -> Option<&'a str> {
+    rest.iter().position(|word| word == name).and_then(|at| rest.get(at + 1)).map(String::as_str)
+}
+
+/// The words that are not flags or flag values.
+fn positional(rest: &[String], valued: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if valued.contains(&word.as_str()) {
+            words.next();
+        } else if !word.starts_with("--") {
+            out.push(word.clone());
+        }
+    }
+    out
+}
+
+/// JSON from `--input FILE`, or standard input.
+fn input(rest: &[String]) -> Result<Value, String> {
+    let text = match flag(rest, "--input") {
+        Some(path) => std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?,
+        None => {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map_err(|error| format!("stdin: {error}"))?;
+            text
+        }
+    };
+    serde_json::from_str(&text).map_err(|error| format!("The input is not valid JSON: {error}"))
+}
+
+/// The project folder this command runs in: the main checkout of the git
+/// repository around the current folder, so a worktree reaches its project.
+pub(crate) fn project_root() -> Result<PathBuf, String> {
+    let here = std::env::current_dir().map_err(|error| error.to_string())?;
+    let common = crate::launch::git_blocking("git", &here)
+        .ok()
+        .and_then(|mut git| git.args(["rev-parse", "--path-format=absolute", "--git-common-dir"]).output().ok())
+        .filter(|out| out.status.success())
+        .map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()));
+    let root = match common {
+        Some(dir) if dir.file_name().is_some_and(|name| name == ".git") => dir.parent().map(Path::to_path_buf).unwrap_or(here),
+        _ => here,
+    };
+    std::fs::canonicalize(&root).map_err(|error| format!("{}: {error}", root.display()))
+}
+
+fn same_folder(a: &str, b: &Path) -> bool {
+    std::fs::canonicalize(a).is_ok_and(|a| a == b)
+}
+
+async fn projects() -> Result<Vec<Value>, String> {
+    let listed = get("/api/projects", &[]).await?;
+    Ok(listed.as_array().cloned().unwrap_or_default())
+}
+
+/// The registered project this command runs in.
+async fn this_project() -> Result<(Value, PathBuf), String> {
+    let root = project_root()?;
+    let found = projects().await?.into_iter().find(|project| {
+        project["path"].as_str().is_some_and(|path| same_folder(path, &root))
+            || project["local_path"].as_str().is_some_and(|path| same_folder(path, &root))
+    });
+    found
+        .map(|project| (project, root.clone()))
+        .ok_or_else(|| format!("{} is not in a project Atelier knows. Add it in Atelier first.", root.display()))
+}
+
+fn path_text(path: &Path) -> String {
+    path.display().to_string()
+}
+
+// ── workflows ───────────────────────────────────────────────────────────
+
+async fn workflows_file(root: &Path) -> Result<Value, String> {
+    get("/api/settings/workflows", &[("path", path_text(root))]).await
+}
+
+fn workflow_text(flow: &Value) -> String {
+    let id = flow["id"].as_str().unwrap_or_default();
+    let mut out = format!("Workflow \"{}\" ({id})\n", flow["name"].as_str().unwrap_or(id));
+    let trigger = match flow["trigger"]["kind"].as_str() {
+        Some("schedule") => format!("every {} minutes", flow["trigger"]["every_minutes"]),
+        Some(kind) => kind.to_string(),
+        None => "manual".into(),
+    };
+    out.push_str(&format!("Trigger: {trigger}. Enabled: {}\n", flow["enabled"].as_bool().unwrap_or(true)));
+    for (at, stage) in flow["stages"].as_array().into_iter().flatten().enumerate() {
+        let stage_id = stage["id"].as_str().unwrap_or_default();
+        out.push_str(&format!(
+            "  {}. {} ({stage_id}, {})\n",
+            at + 1,
+            stage["name"].as_str().unwrap_or(stage_id),
+            stage["kind"].as_str().unwrap_or_default()
+        ));
+        for route in stage["routes"].as_array().into_iter().flatten() {
+            out.push_str(&format!(
+                "      {} → {}\n",
+                route["outcome"].as_str().unwrap_or_default(),
+                route["to"].as_str().unwrap_or_default()
+            ));
+        }
+    }
+    out
+}
+
+/// `atelier workflow list|show ID|save|delete|start|runs|stop`. `None` when
+/// the command is one of the run's own (`show` without an ID, `done`, …).
+pub async fn workflow(rest: &[String]) -> Option<Result<i32, String>> {
+    let action = rest.first().map(String::as_str)?;
+    let ids = positional(&rest[1..], &["--input", "--item"]);
+    let result = match (action, ids.first()) {
+        ("list", _) => workflow_list().await,
+        ("show", Some(id)) => workflow_show(id, rest.iter().any(|word| word == "--json")).await,
+        ("save", _) => workflow_save(rest).await,
+        ("delete", Some(id)) => workflow_delete(id).await,
+        ("delete", None) => Err("usage: atelier workflow delete ID".into()),
+        ("start", Some(id)) => workflow_start(id, flag(rest, "--item")).await,
+        ("start", None) => Err("usage: atelier workflow start ID [--item JSON]".into()),
+        ("runs", _) => workflow_runs().await,
+        ("stop", Some(run)) => workflow_stop(run).await,
+        ("stop", None) => Err("usage: atelier workflow stop RUN".into()),
+        _ => return None,
+    };
+    Some(result.map(|said| {
+        println!("{}", said.trim_end());
+        0
+    }))
+}
+
+async fn workflow_list() -> Result<String, String> {
+    let file = workflows_file(&project_root()?).await?;
+    let flows = file["workflows"].as_array().cloned().unwrap_or_default();
+    if flows.is_empty() {
+        return Ok("No workflows in this project.".into());
+    }
+    Ok(flows
+        .iter()
+        .map(|flow| {
+            format!(
+                "{}  {}  ({} stages{})",
+                flow["id"].as_str().unwrap_or_default(),
+                flow["name"].as_str().unwrap_or_default(),
+                flow["stages"].as_array().map_or(0, Vec::len),
+                if flow["enabled"] == false { ", off" } else { "" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+fn find_flow<'a>(file: &'a Value, id: &str) -> Result<&'a Value, String> {
+    file["workflows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|flow| flow["id"] == id)
+        .ok_or_else(|| format!("No workflow called {id} in this project"))
+}
+
+/// One workflow, as text or as the JSON `save` takes back.
+async fn workflow_show(id: &str, json: bool) -> Result<String, String> {
+    let file = workflows_file(&project_root()?).await?;
+    let flow = find_flow(&file, id)?;
+    Ok(if json { serde_json::to_string_pretty(flow).unwrap_or_default() } else { workflow_text(flow) })
+}
+
+async fn write_workflows(root: &Path, revision: &Value, flows: Vec<Value>) -> Result<Value, String> {
+    send(
+        reqwest::Method::PUT,
+        "/api/settings/workflows",
+        &[("path", path_text(root))],
+        &json!({"workflows": flows, "revision": revision}),
+    )
+    .await
+}
+
+async fn workflow_save(rest: &[String]) -> Result<String, String> {
+    let flow = input(rest)?;
+    let id = flow["id"].as_str().filter(|id| !id.trim().is_empty()).ok_or("A workflow needs an id")?.to_string();
+    let root = project_root()?;
+    let file = workflows_file(&root).await?;
+    let mut flows = file["workflows"].as_array().cloned().unwrap_or_default();
+    let replaced = match flows.iter_mut().find(|held| held["id"] == id.as_str()) {
+        Some(held) => {
+            *held = flow;
+            true
+        }
+        None => {
+            flows.push(flow);
+            false
+        }
+    };
+    write_workflows(&root, &file["revision"], flows).await?;
+    Ok(format!("{} workflow {id}.", if replaced { "Replaced" } else { "Added" }))
+}
+
+async fn workflow_delete(id: &str) -> Result<String, String> {
+    let root = project_root()?;
+    let file = workflows_file(&root).await?;
+    find_flow(&file, id)?;
+    let flows = file["workflows"].as_array().into_iter().flatten().filter(|flow| flow["id"] != id).cloned().collect();
+    write_workflows(&root, &file["revision"], flows).await?;
+    Ok(format!("Deleted workflow {id}."))
+}
+
+fn run_line(run: &Value) -> String {
+    let mut line = format!(
+        "{}  {}  stage {}  {}",
+        run["id"].as_str().unwrap_or_default(),
+        run["workflow"].as_str().unwrap_or_default(),
+        run["stage"].as_str().unwrap_or_default(),
+        run["status"].as_str().unwrap_or_default()
+    );
+    if let Some(chat) = run["session"].as_str().or(run["sessionId"].as_str()) {
+        line.push_str(&format!("  chat {chat}"));
+    }
+    line
+}
+
+async fn workflow_start(id: &str, item: Option<&str>) -> Result<String, String> {
+    let (project, root) = this_project().await?;
+    let item: Value = match item {
+        Some(text) => serde_json::from_str(text).map_err(|error| format!("--item is not valid JSON: {error}"))?,
+        None => json!({}),
+    };
+    let started = send(
+        reqwest::Method::POST,
+        "/api/workbench/workflow-runs",
+        &[],
+        &json!({"action": "start", "projectId": project["id"], "projectPath": path_text(&root), "workflow": id, "items": [item]}),
+    )
+    .await?;
+    let runs: Vec<String> = started["runs"].as_array().into_iter().flatten().map(run_line).collect();
+    Ok(format!("Started workflow {id}.\n{}", runs.join("\n")))
+}
+
+async fn workflow_runs() -> Result<String, String> {
+    let root = project_root()?;
+    let listed = get("/api/workbench/workflow-runs", &[("projectPath", path_text(&root))]).await?;
+    let runs: Vec<String> = listed["runs"].as_array().into_iter().flatten().map(run_line).collect();
+    Ok(if runs.is_empty() { "No workflow runs in this project.".into() } else { runs.join("\n") })
+}
+
+async fn workflow_stop(run: &str) -> Result<String, String> {
+    let stopped = send(reqwest::Method::POST, "/api/workbench/workflow-runs", &[], &json!({"action": "stop", "run": run})).await?;
+    Ok(run_line(&stopped["run"]))
+}
+
+// ── chats ───────────────────────────────────────────────────────────────
+
+/// `atelier chat list|read|rename`.
+pub async fn chat(rest: &[String]) -> Result<i32, String> {
+    match rest.first().map(String::as_str) {
+        Some("read") => crate::workbench::cli::chat(rest).await,
+        Some("list") => {
+            let all = rest.iter().any(|word| word == "--all");
+            let root = project_root()?;
+            let chats = get("/api/workbench/sessions", &[]).await?;
+            let mine: Vec<&Value> = chats
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|chat| {
+                    all || chat["projectPath"].as_str().is_some_and(|path| same_folder(path, &root))
+                        || chat["cwd"].as_str().and_then(|cwd| std::fs::canonicalize(cwd).ok()).is_some_and(|cwd| cwd.starts_with(&root))
+                })
+                .collect();
+            if mine.is_empty() {
+                println!("No chats in this project.");
+            }
+            for chat in mine {
+                let title = chat["title"].as_str().or(chat["name"].as_str()).unwrap_or("Untitled");
+                println!(
+                    "{}  {}  {}  {}",
+                    chat["id"].as_str().unwrap_or_default(),
+                    chat["state"].as_str().unwrap_or_default(),
+                    chat["brand"].as_str().unwrap_or_default(),
+                    title
+                );
+            }
+            Ok(0)
+        }
+        Some("rename") => {
+            let (Some(id), title) = (rest.get(1), rest[2.min(rest.len())..].join(" ")) else {
+                return Err("usage: atelier chat rename ID TITLE".into());
+            };
+            if title.trim().is_empty() {
+                return Err("usage: atelier chat rename ID TITLE".into());
+            }
+            command(json!({"type": "session.rename", "sessionId": id, "title": title})).await.map_err(|why| {
+                if why.contains("no session") { format!("No chat {id}") } else { why }
+            })?;
+            println!("Renamed chat {id} to {title}.");
+            Ok(0)
+        }
+        _ => Err(crate::commands::area_help("chat")),
+    }
+}
+
+// ── projects and worktrees ──────────────────────────────────────────────
+
+fn project_line(project: &Value) -> String {
+    format!(
+        "{}  {}  {}{}",
+        project["id"].as_str().unwrap_or_default(),
+        project["name"].as_str().unwrap_or_default(),
+        project["local_path"].as_str().or(project["path"].as_str()).unwrap_or_default(),
+        if project["archived_at"].is_null() { "" } else { "  (archived)" }
+    )
+}
+
+/// `atelier project list|show`.
+pub async fn project(rest: &[String]) -> Result<i32, String> {
+    match rest.first().map(String::as_str) {
+        Some("list") => {
+            let listed = projects().await?;
+            if listed.is_empty() {
+                println!("No projects.");
+            }
+            listed.iter().for_each(|project| println!("{}", project_line(project)));
+            Ok(0)
+        }
+        Some("show") => {
+            let root = project_root()?;
+            let (project, _) = this_project().await.map_err(|_| format!("{} is not in a project Atelier knows", root.display()))?;
+            println!("{}", project_line(&project));
+            let id = project["id"].as_str().unwrap_or_default();
+            if let Ok(settings) = get(&format!("/api/projects/{id}/settings"), &[]).await {
+                println!("{}", serde_json::to_string_pretty(&settings).unwrap_or_default());
+            }
+            Ok(0)
+        }
+        _ => Err(crate::commands::area_help("project")),
+    }
+}
+
+async fn worktrees(root: &Path) -> Result<Vec<Value>, String> {
+    let listed = command(json!({"type": "worktrees.list", "projectPath": path_text(root)})).await?;
+    Ok(listed["trees"].as_array().cloned().unwrap_or_default())
+}
+
+/// `atelier worktree list|delete`.
+pub async fn worktree(rest: &[String]) -> Result<i32, String> {
+    let root = project_root()?;
+    match (rest.first().map(String::as_str), rest.get(1)) {
+        (Some("list"), _) => {
+            for tree in worktrees(&root).await? {
+                let chats = tree["chats"].as_array().map_or(0, Vec::len);
+                println!(
+                    "{}  {}{}{}  {} chats",
+                    tree["path"].as_str().unwrap_or_default(),
+                    tree["branch"].as_str().unwrap_or("(detached)"),
+                    if tree["isMain"] == true { "  main" } else { "" },
+                    if tree["dirty"] == true { "  uncommitted changes" } else { "" },
+                    chats
+                );
+            }
+            Ok(0)
+        }
+        (Some("delete"), Some(path)) => {
+            let target = std::fs::canonicalize(path).map_err(|error| format!("{path}: {error}"))?;
+            let tree = worktrees(&root)
+                .await?
+                .into_iter()
+                .find(|tree| tree["path"].as_str().is_some_and(|held| same_folder(held, &target)))
+                .ok_or_else(|| format!("{path} is not a worktree of this project"))?;
+            if tree["isMain"] == true {
+                return Err(format!("{path} is the project's main checkout, not a worktree to delete"));
+            }
+            let force = rest.iter().any(|word| word == "--force");
+            let deleted = command(json!({"type": "worktree.delete", "projectPath": path_text(&root), "path": path_text(&target), "force": force})).await?;
+            let moved = deleted["moved"].as_array().map_or(0, Vec::len);
+            println!("Deleted worktree {path}.{}", if moved > 0 { format!(" {moved} chats moved to the project folder.") } else { String::new() });
+            Ok(0)
+        }
+        (Some("delete"), None) => Err("usage: atelier worktree delete PATH [--force]".into()),
+        _ => Err(crate::commands::area_help("worktree")),
+    }
+}
+
+// ── library ─────────────────────────────────────────────────────────────
+
+fn scope_query(scope: &str, root: &Path) -> Result<Vec<(&'static str, String)>, String> {
+    match scope {
+        "global" => Ok(vec![]),
+        "project" => Ok(vec![("path", path_text(root))]),
+        other => Err(format!("--scope is global or project, not {other}")),
+    }
+}
+
+/// `atelier library list|show|save|delete`.
+pub async fn library(rest: &[String]) -> Result<i32, String> {
+    let root = project_root()?;
+    let ids = positional(&rest[1.min(rest.len())..], &["--scope", "--input"]);
+    match rest.first().map(String::as_str) {
+        Some("list") => {
+            let query = scope_query(flag(rest, "--scope").unwrap_or("project"), &root)?;
+            let library = get("/api/settings/library", &query).await?;
+            for row in library["resolved"]["items"].as_array().into_iter().flatten() {
+                println!(
+                    "{}  {}  {}  {}  {}",
+                    row["item"]["id"].as_str().unwrap_or_default(),
+                    row["item"]["kind"].as_str().unwrap_or_default(),
+                    row["source"].as_str().unwrap_or_default(),
+                    row["state"].as_str().unwrap_or_default(),
+                    row["item"]["name"].as_str().unwrap_or_default()
+                );
+            }
+            Ok(0)
+        }
+        Some("show") => {
+            let id = ids.first().ok_or("usage: atelier library show ID")?;
+            let library = get("/api/settings/library", &[("path", path_text(&root))]).await?;
+            let row = library["resolved"]["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|row| row["item"]["id"] == id.as_str())
+                .ok_or_else(|| format!("No library item {id} here"))?;
+            let item = &row["item"];
+            println!(
+                "{} ({}, {}, {})\n{}\n\n{}",
+                item["name"].as_str().unwrap_or_default(),
+                item["kind"].as_str().unwrap_or_default(),
+                row["source"].as_str().unwrap_or_default(),
+                row["state"].as_str().unwrap_or_default(),
+                item["description"].as_str().unwrap_or_default(),
+                item["content"].as_str().unwrap_or_default()
+            );
+            for name in item["resources"].as_object().into_iter().flatten().map(|(name, _)| name) {
+                println!("resource: {name}");
+            }
+            Ok(0)
+        }
+        Some(action @ ("save" | "delete")) => {
+            let scope = flag(rest, "--scope").ok_or_else(|| format!("atelier library {action} needs --scope global|project"))?;
+            let query = scope_query(scope, &root)?;
+            let held = get("/api/settings/library", &query).await?;
+            let mut library = held["library"].clone();
+            let items = library["items"].as_array_mut().ok_or("The library has no item list")?;
+            let said = if action == "save" {
+                let item = input(rest)?;
+                for field in ["id", "name", "kind", "content"] {
+                    if !item[field].is_string() {
+                        return Err(format!("A library item needs {field} (id, name, kind and content are required)"));
+                    }
+                }
+                let id = item["id"].as_str().unwrap_or_default().to_string();
+                match items.iter_mut().find(|held| held["id"] == id.as_str()) {
+                    Some(held) => *held = item,
+                    None => items.push(item),
+                }
+                format!("Saved library item {id}.")
+            } else {
+                let id = ids.first().ok_or("usage: atelier library delete ID --scope global|project")?;
+                let before = items.len();
+                items.retain(|held| held["id"] != id.as_str());
+                if items.len() == before {
+                    return Err(format!("No library item {id} in the {scope} library"));
+                }
+                format!("Deleted library item {id}.")
+            };
+            send(
+                reqwest::Method::PUT,
+                "/api/settings/library",
+                &query,
+                &json!({"library": library, "revision": held["revision"], "source_revision": held["source_revision"]}),
+            )
+            .await?;
+            println!("{said}");
+            Ok(0)
+        }
+        _ => Err(crate::commands::area_help("library")),
+    }
+}
+
+// ── settings ────────────────────────────────────────────────────────────
+
+/// The settings an agent may read and change, and what each holds.
+const SETTINGS: &[(&str, &str)] = &[
+    ("new-chat", "the provider, model and options a new chat starts with"),
+    ("search", "the agent that answers AI chat search"),
+    ("memory", "how much memory the app may use"),
+    ("update", "how the app updates itself"),
+    ("commit-message", "the agent that writes commit messages"),
+    ("limits", "resuming chats after a usage limit"),
+];
+
+fn setting(name: &str) -> Result<&'static str, String> {
+    if name == "remote" {
+        return Err("Remote access is the owner's to change, in Settings > Remote access".into());
+    }
+    SETTINGS
+        .iter()
+        .find(|(held, _)| *held == name)
+        .map(|(held, _)| *held)
+        .ok_or_else(|| format!("No settings called {name}. Run `atelier settings list`."))
+}
+
+/// `atelier settings list|get|set`.
+pub async fn settings(rest: &[String]) -> Result<i32, String> {
+    match (rest.first().map(String::as_str), rest.get(1)) {
+        (Some("list"), _) => {
+            SETTINGS.iter().for_each(|(name, what)| println!("{name:<16}{what}"));
+            Ok(0)
+        }
+        (Some("get"), Some(name)) => {
+            let value = get(&format!("/api/settings/{}", setting(name)?), &[]).await?;
+            println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+            Ok(0)
+        }
+        (Some("set"), Some(name)) => {
+            let name = setting(name)?;
+            let value = send(reqwest::Method::PUT, &format!("/api/settings/{name}"), &[], &input(rest)?).await?;
+            println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+            Ok(0)
+        }
+        (Some(action @ ("get" | "set")), None) => Err(format!("usage: atelier settings {action} NAME")),
+        _ => Err(crate::commands::area_help("settings")),
+    }
+}

@@ -133,6 +133,12 @@ pub fn asked<I: IntoIterator<Item = String>>(args: I) -> Ask {
             name: "case".to_string(),
             rest: args[1..].to_vec(),
         },
+        // What an agent reads and changes in the app: its chats, projects,
+        // worktrees, library and settings (src/commands.rs lists each command).
+        "chat" | "project" | "worktree" | "library" | "settings" => Ask::Tool {
+            name: first.clone(),
+            rest: args[1..].to_vec(),
+        },
         // Installing Tailscale needs a password, and a settings screen has
         // nowhere to type one. That one step is this command; everything
         // after it is the switch on the screen (bw-hdor).
@@ -170,6 +176,7 @@ Usage:
   atelier task <command>      Create and finish tasks from a chat session
   atelier grid <command>      Draft, prove and audit coverage grids from a chat session
   atelier case ID -- CMD      Run a grid case's command and print its CASE line
+  atelier commands            List every command (--json for the whole list)
   atelier where               Show app addresses
   atelier tools               Show dependencies
   atelier remote install      Install private remote access

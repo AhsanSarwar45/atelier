@@ -76,7 +76,6 @@ const RULES: Array<[string, string]> = [
   ['atelier tool present image --file screen.png --alt screen', 'Presented an image'],
   ['atelier tool present compare --before old.png --after new.png --before-alt old --after-alt new', 'Presented an image comparison'],
   ['atelier tool present artifact --file report.json', 'Presented a visual artifact'],
-  ['atelier tool checks', 'Ran the project checks'],
   ['atelier init .', 'Set up Atelier for a project'],
   ['atelier service install', 'Set Atelier to start at login'],
   ['atelier service uninstall', 'Stopped Atelier from starting at login'],

@@ -705,30 +705,66 @@ fn builtins() -> Vec<Item> {
         resources: BTreeMap::new(),
         bundle: "Atelier".into(),
     })
-    // The detail behind the short instructions, read only when a session
-    // needs it, so every session does not carry it.
-    .chain([Item {
-        id: "atelier-reference".into(),
-        name: "Atelier reference".into(),
-        kind: Kind::Skill,
-        description: "Read before writing widget, explainer or artifact JSON, saving a memory, editing agent guidance, running screen-check (references/screen-check.md) or managing Chrome without the chrome server".into(),
-        content: body(include_str!("../../../machinery/skills/atelier-reference/SKILL.md")),
-        when: Condition::Always,
-        requires: vec![],
-        automatic: true,
-        parameters: BTreeMap::new(),
-        resources: [
-            ("references/screen-check.md", include_str!("../../../machinery/skills/atelier-reference/references/screen-check.md")),
-            ("references/choosing-visuals.md", include_str!("../../../machinery/skills/atelier-reference/references/choosing-visuals.md")),
-            ("references/visual-artifacts.md", include_str!("../../../machinery/skills/atelier-reference/references/visual-artifacts.md")),
+    // The detail behind the short instructions, and each area's commands,
+    // read only when a session needs them, so every session does not carry
+    // them: a chat sees one line per skill.
+    .chain(
+        [
+            (
+                "atelier-reference",
+                "Atelier reference",
+                include_str!("../../../machinery/skills/atelier-reference/SKILL.md"),
+                vec![
+                    ("references/choosing-visuals.md", include_str!("../../../machinery/skills/atelier-reference/references/choosing-visuals.md")),
+                    ("references/visual-artifacts.md", include_str!("../../../machinery/skills/atelier-reference/references/visual-artifacts.md")),
+                    ("references/rendering-models.md", include_str!("../../../machinery/skills/atelier-reference/references/rendering-models.md")),
+                    ("references/mesh-models.md", include_str!("../../../machinery/skills/atelier-reference/references/mesh-models.md")),
+                    ("references/render-taa.json", include_str!("../../../machinery/skills/atelier-reference/references/render-taa.json")),
+                    ("references/render-filter.json", include_str!("../../../machinery/skills/atelier-reference/references/render-filter.json")),
+                    ("references/mesh-torus.json", include_str!("../../../machinery/skills/atelier-reference/references/mesh-torus.json")),
+                    ("references/mesh-folded.json", include_str!("../../../machinery/skills/atelier-reference/references/mesh-folded.json")),
+                ],
+            ),
+            (
+                "atelier-browser",
+                "Atelier browser",
+                include_str!("../../../machinery/skills/atelier-browser/SKILL.md"),
+                vec![("references/screen-check.md", include_str!("../../../machinery/skills/atelier-browser/references/screen-check.md"))],
+            ),
+            ("atelier-memory", "Atelier memory", include_str!("../../../machinery/skills/atelier-memory/SKILL.md"), vec![]),
+            ("atelier-library", "Atelier library", include_str!("../../../machinery/skills/atelier-library/SKILL.md"), vec![]),
+            ("atelier-workflows", "Atelier workflows", include_str!("../../../machinery/skills/atelier-workflows/SKILL.md"), vec![]),
+            ("atelier-workers", "Atelier workers", include_str!("../../../machinery/skills/atelier-workers/SKILL.md"), vec![]),
+            ("atelier-chats", "Atelier chats", include_str!("../../../machinery/skills/atelier-chats/SKILL.md"), vec![]),
+            ("atelier-projects", "Atelier projects", include_str!("../../../machinery/skills/atelier-projects/SKILL.md"), vec![]),
+            ("atelier-settings", "Atelier settings", include_str!("../../../machinery/skills/atelier-settings/SKILL.md"), vec![]),
+            ("atelier-grids", "Atelier grids", include_str!("../../../machinery/skills/atelier-grids/SKILL.md"), vec![]),
         ]
         .into_iter()
-        .map(|(name, text)| (name.into(), text.into()))
-        .collect(),
-        bundle: "Atelier".into(),
-    }])
+        .map(|(id, name, text, resources)| Item {
+            id: id.into(),
+            name: name.into(),
+            kind: Kind::Skill,
+            description: front_matter(text, "description").into(),
+            content: body(text),
+            when: Condition::Always,
+            requires: vec![],
+            automatic: true,
+            parameters: BTreeMap::new(),
+            resources: resources.into_iter().map(|(name, text)| (name.into(), text.into())).collect(),
+            bundle: "Atelier".into(),
+        }),
+    )
     .collect()
 }
+/// One field of a carried skill file's front matter.
+fn front_matter<'a>(text: &'a str, field: &str) -> &'a str {
+    text.split("---").nth(1).unwrap_or_default().lines()
+        .find_map(|line| line.strip_prefix(field)?.strip_prefix(':'))
+        .map(str::trim)
+        .unwrap_or_default()
+}
+
 /// A carried skill file without its front matter.
 fn body(text: &str) -> String {
     text.splitn(3, "---").nth(2).unwrap_or(text).trim().into()
@@ -770,7 +806,8 @@ pub fn resolve(data: &Path, root: Option<&Path>) -> Result<Snapshot, String> {
     let ask_first = super::tasks::switch::approval(data, root);
     let mut items: BTreeMap<String, (Item, &str)> = builtins()
         .into_iter()
-        .filter(|i| !(tasks_off && i.id == "atelier-tasks"))
+        // Grids are part of tasks: with tasks off, neither is taught.
+        .filter(|i| !(tasks_off && matches!(i.id.as_str(), "atelier-tasks" | "atelier-grids")))
         .map(|mut i| {
             if !ask_first && i.id == "atelier-tasks" {
                 i.content = without_approval(&i.content);
@@ -1401,12 +1438,12 @@ mod tests {
         assert!(!guidance.contains("### Browser recipes"));
         assert!(snap.read_skill("atelier-reference", None).unwrap().contains("## Widgets"));
         assert!(snap.commands().is_empty());
-        for (resource, want) in [
-            ("references/screen-check.md", "## Browser recipes"),
-            ("references/choosing-visuals.md", "## Selection"),
-            ("references/visual-artifacts.md", "```json"),
+        for (skill, resource, want) in [
+            ("atelier-browser", "references/screen-check.md", "## Browser recipes"),
+            ("atelier-reference", "references/choosing-visuals.md", "## Selection"),
+            ("atelier-reference", "references/visual-artifacts.md", "```json"),
         ] {
-            assert!(snap.read_skill("atelier-reference", Some(resource)).unwrap().contains(want), "{resource}");
+            assert!(snap.read_skill(skill, Some(resource)).unwrap().contains(want), "{resource}");
         }
     }
 

@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
+
 import { presentableWidget } from '../../src/workbench/chat-widgets';
 
 const instructions = [readFileSync('machinery/skills/atelier/SKILL.md', 'utf8')];
@@ -34,7 +36,8 @@ describe('agent chat widget instructions', () => {
   });
 
   it('keeps how to save a memory where the short text sends agents', () => {
-    for (const want of ['atelier tool memory add', '--scope', 'One fact per memory']) expect(reference).toContain(want);
+    const memory = readFileSync('machinery/skills/atelier-memory/SKILL.md', 'utf8');
+    for (const want of ['atelier tool memory add', '--scope', 'One fact per memory']) expect(memory).toContain(want);
   });
 
   it('keeps checklists out of the skill every session gets', () => {

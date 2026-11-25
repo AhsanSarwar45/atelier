@@ -1,6 +1,8 @@
-import { normalizeCommands } from './command-normalization.ts';
 
-import type { Ran } from './said-what-it-ran.ts';
+import { ATELIER_COMMANDS } from './atelier-commands.generated.ts';
+import { ATELIER_LABELS, atelierArgs, BY_EFFECT } from './atelier-labels.ts';
+import { normalizeCommands } from './command-normalization.ts';
+import { matchAtelier, type Ran } from './said-what-it-ran.ts';
 
 /**
  * Evidence about whether a command's friendly sentence agrees with an intent
@@ -24,7 +26,7 @@ const SUBCOMMAND_TOOLS = new Set([
 
 const SAFE_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
   report: new Set(['list', 'new']),
-  atelier: new Set(['run', 'init', 'project', 'tool', 'hook', 'where', 'service']),
+  atelier: new Set(ATELIER_COMMANDS.map((command) => command.path.split(' ')[0]!)),
 };
 
 const BEHAVIOR_FLAGS = new Set([
@@ -185,19 +187,8 @@ export function commandLabelProfile(command: string, ran: Ran | null): string | 
     if (nested) sub += `/${nested}`;
   }
   if (head === 'atelier') {
-    if (sub === 'project' && argv[at + 1] === 'mode') sub = 'project/mode';
-    else if (sub === 'service') {
-      const action = argv[at + 1] && !argv[at + 1]!.startsWith('-') ? argv[at + 1] : 'status';
-      sub = `service/${['install', 'uninstall', 'remove', 'status'].includes(action) ? action : 'other'}`;
-    } else if (sub === 'hook') sub = 'hook/other';
-    else if (sub === 'tool') {
-      const tool = argv[at + 1] ?? '';
-      if (tool === 'present') {
-        const form = argv[at + 2] ?? '';
-        sub = `tool/present/${['widget', 'image', 'compare', 'artifact'].includes(form) ? form : 'other'}`;
-      } else if (tool === 'checks') sub = 'tool/checks';
-      else sub = 'tool/other';
-    }
+    const found = matchAtelier(argv.slice(at));
+    sub = found ? found.command.path.replaceAll(' ', '/') : 'other';
   }
   if (head === 'systemctl') {
     sub = argv.slice(1).find((word) => !word.startsWith('-')) ?? '-';
@@ -361,25 +352,13 @@ function expectedLabel(command: string): ExpectedLabel | null {
   }
 
   if (head === 'atelier') {
-    const top = args[0] ?? 'run';
-    if (top === 'run') return family(['run'], ['Started']);
-    if (top === 'init') return family(['edit'], ['Set']);
-    if (top === 'where' || top === '--data-dir') return family(['read'], ['Read']);
-    if (top === 'project' && args[1] === 'mode') return family(['read'], ['Checked']);
-    if (top === 'service') {
-      const action = args[1] ?? 'status';
-      if (action === 'status') return family(['system'], ['Checked']);
-      if (action === 'install') return family(['system'], ['Set']);
-      if (action === 'uninstall' || action === 'remove') return family(['system'], ['Stopped']);
-      return null;
-    }
-    if (top === 'hook' && args[1]) return family(['script'], ['Ran']);
-    if (top !== 'tool') return null;
-    if (args[1] === 'present' && ['widget', 'image', 'compare', 'artifact'].includes(args[2] ?? '')) {
-      return family(['agent'], ['Presented']);
-    }
-    if (args[1] === 'checks') return family(['test'], ['Ran']);
-    return null;
+    // The program's own list says what each command does; its sentence must
+    // open with the verb its label gives and carry its kind.
+    const found = matchAtelier(args);
+    if (!found) return null;
+    const label = ATELIER_LABELS[found.command.path];
+    const verb = label.say(atelierArgs(found.after)).split(' ')[0]!;
+    return family([label.kind ?? BY_EFFECT[found.command.effect] ?? 'run'], [verb]);
   }
 
   if (['report', 'checks'].includes(head)) {

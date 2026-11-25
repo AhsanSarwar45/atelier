@@ -13,6 +13,7 @@ pub mod chat_name;
 pub mod chrome;
 pub mod cleanup;
 pub mod claude;
+pub mod app_cli;
 pub mod cli;
 pub mod disk_usage;
 pub mod docker;

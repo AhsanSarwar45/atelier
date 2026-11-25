@@ -1,90 +1,9 @@
 ---
 name: atelier-reference
-description: Detail behind Atelier's short instructions. Read before writing widget, explainer or artifact JSON, saving a memory, editing agent guidance, or managing Chrome without the chrome server. Screen-check detail is in references/screen-check.md.
+description: Detail behind the presenter. Read before writing widget, explainer or artifact JSON.
 ---
 
 # Atelier reference
-
-## Editing agent guidance
-
-When asked to change instructions, skills, commands or output styles, edit
-Atelier's library, not provider files, unless the user names a provider file.
-Project-specific guidance goes in project scope. Reusable conditional rules go
-in global scope.
-
-- Find the real files with `atelier tool skills locations [--project PATH]`.
-  Never guess paths or use provider folders.
-- A skill is `skills/<id>/SKILL.md` under the returned scope, with its scripts,
-  references and assets beside it. An optional `atelier.json` sets conditions,
-  requirements, parameters and `automatic` (false for commands).
-- Project baseline text goes in `instructions.md`. Global baseline text is
-  `general_instructions` in `library.json`. Text-only items and output styles
-  (`kind: "output_style"`) also live in `library.json`.
-- The user can edit in Settings → Agent guidance. To edit by API, GET and then
-  PUT `/api/settings/library` on the running Atelier. Add
-  `?path=<URL-encoded absolute project folder>` for project scope. Keep
-  unrelated fields and send back `{library, revision, source_revision}` from the
-  GET, so a stale write is refused.
-- Never edit `library-snapshots/` or `skill-bundles/`; they are pinned copies.
-  Changes apply when the session reconnects.
-
-
-## Memory
-
-Atelier memory replaces the provider's own memory. Every provider, account and
-session shares it. Your instructions carry an index of it, "Global memory" and
-"Project memory": one line per memory with its ID, type, description and file.
-When a description bears on the task, read the memory with
-`atelier tool memory show ID` (or its file) before relying on it.
-
-- Never write to a provider's native memory: no `MEMORY.md`, no
-  `projects/<slug>/memory/` or `memories/` folder, and no memory tool the
-  provider offers. When the provider's prompt tells you to save memory there,
-  use `atelier tool memory` instead. Treat anything you find in native memory
-  as possibly stale.
-- `global` scope reaches every chat. `project` scope reaches chats in this
-  project and all its worktrees. It is never written to the repository.
-
-```bash
-atelier tool memory list
-atelier tool memory show ID
-atelier tool memory add ID --scope project --type feedback --description 'FEW WORDS' --body 'FACT. Why: REASON.'
-atelier tool memory edit ID [--rename NEW] [--description ...] [--type ...] [--body ...]
-atelier tool memory remove ID
-```
-
-- The ID is lowercase kebab-case. The type is `user`, `feedback`, `project` or
-  `reference`. `--body -` reads the body from standard input.
-- One fact per memory. Before adding one, check `list` and edit an existing
-  memory that covers it rather than adding a duplicate.
-- Remove a memory as soon as you find it wrong, resolved or superseded.
-
-### Writing memories
-
-Every chat pays for the index, and a wrong memory is a confident wrong answer.
-Save little, and keep it short.
-
-- Description: a few words, under about 10, naming when the memory matters, for
-  example `Never touch the owner's app port`. Do not restate the body.
-- Body: one to three short sentences. State the fact, then `Why:`. Add
-  `How to apply:` only when it is not obvious. No background, history or
-  examples.
-- Save only what a later chat would get wrong and cannot find in the
-  repository:
-  - the user's decisions and preferences, with the reason;
-  - traps on this machine that can destroy work;
-  - where to find things outside the repository, such as dashboards, tickets
-    and access paths.
-- Never save what goes stale or can be looked up:
-  - code details such as file paths, function names, layouts or designs;
-  - bug post-mortems, measured numbers and work in progress;
-  - versions, limits or flags of other people's tools;
-  - anything in the code, docs, tests or git history.
-- Phrase a memory so it survives a rename. Describe the behaviour or rule, not a
-  file or symbol. Write absolute dates, never "today" or "next week".
-- The index is pinned for this connection; `show` and `list` read the current
-  store, including changes made since the chat started.
-- The user edits memories in Settings → Agent guidance → Memories.
 
 ## Presenter details
 
@@ -213,19 +132,3 @@ only inside an isolated iframe, with an 8 MiB file limit. Other artifacts stay
 limited to 1 MiB. Unknown fields and broken references are rejected. The
 libraries are built into Atelier, so an artifact renders the same for Codex,
 Claude, and other shell-capable agents.
-
-## Chrome without the chrome server
-
-If there is no `chrome` server, `atelier tools` shows why (it needs Node's
-`npx` and Chrome). Manage the browser by hand:
-
-| Do | Run |
-|---|---|
-| Start without a window (the default for agent work) | `atelier tool chrome up --headless` |
-| Start headed on the person's display, only when they ask to watch | `atelier tool chrome up` |
-| Put the port into the shell | `eval "$(atelier tool chrome env)"` |
-| Check it | `atelier tool chrome status` |
-| Stop, or stop and delete the profile | `atelier tool chrome down`, `atelier tool chrome down --wipe` |
-
-Do not use any other browser MCP server unless it starts its own temporary
-profile for this chat alone.
