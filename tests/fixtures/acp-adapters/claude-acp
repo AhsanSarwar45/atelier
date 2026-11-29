@@ -428,6 +428,49 @@ async function longCommand(id, params) {
   send({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
   endTurn(id, sessionId, 'end_turn');
 }
+/**
+ * A turn that stops to ask permission to run a command, as a real agent does
+ * before an edit or a shell command, and waits for the answer. A worker in
+ * this state is what its orchestrator must be told about.
+ */
+const ASK_PERMISSION = 'ask permission';
+/** A worker's report to its orchestrator, which the orchestrator only notes. */
+const WORKER_REPORT = /Worker "[^"]+" (finished|is waiting for an answer|was stopped|stopped with an error)/;
+
+async function askPermission(id, params) {
+  const sessionId = params?.sessionId;
+  const toolCallId = `permission-${id}`;
+  say({
+    method: 'session/update',
+    params: { sessionId, update: {
+      sessionUpdate: 'tool_call', toolCallId, title: 'rm -rf build', kind: 'execute',
+      status: 'pending', rawInput: { command: 'rm -rf build' },
+    } },
+  });
+  asking += 1;
+  const reply = await ask({
+    id: asking,
+    method: 'session/request_permission',
+    params: {
+      sessionId,
+      toolCall: { toolCallId, title: 'rm -rf build', kind: 'execute', rawInput: { command: 'rm -rf build' } },
+      options: [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+      ],
+    },
+  });
+  if (!stillOpen(id, sessionId)) return;
+  const outcome = reply.result?.outcome?.optionId ?? reply.result?.outcome?.outcome ?? 'nothing';
+  say({
+    method: 'session/update',
+    params: { sessionId, update: {
+      sessionUpdate: 'agent_message_chunk', messageId: `permission-${id}-${process.pid}`,
+      content: { type: 'text', text: `Permission answered with ${outcome}.` },
+    } },
+  });
+  endTurn(id, sessionId, 'end_turn');
+}
 const selectedModels = new Map();
 const steered = new Map();
 
@@ -538,12 +581,27 @@ async function turn(id, params) {
   // A fold, asked for by name. Every other prompt takes the question turn
   // below, so no case written before this one changes.
   const asked = (params?.prompt ?? []).map((block) => block?.text ?? '').join('');
+  if (WORKER_REPORT.test(asked)) {
+    say({
+      method: 'session/update',
+      params: { sessionId: params?.sessionId, update: {
+        sessionUpdate: 'agent_message_chunk', messageId: `noted-${id}-${process.pid}`,
+        content: { type: 'text', text: 'Noted.' },
+      } },
+    });
+    endTurn(id, params?.sessionId, 'end_turn');
+    return;
+  }
   if (asked.includes(FOLD)) {
     await fold(id, params, asked.includes(OLD_WAY));
     return;
   }
   if (asked.includes(LONG_COMMAND)) {
     await longCommand(id, params);
+    return;
+  }
+  if (asked.includes(ASK_PERMISSION)) {
+    await askPermission(id, params);
     return;
   }
   if (asked.includes(HOLD_MEMORY)) {
