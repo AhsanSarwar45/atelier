@@ -935,6 +935,27 @@ fn with_kept_notices(store: &Store, mut events: Vec<Event>) -> Result<Vec<Event>
     Ok(events)
 }
 
+/**
+ * Say on a turn's end that another turn follows at once, because a message is
+ * waiting for the chat: a Send now cuts the turn short for its message, and a
+ * held one goes the moment the turn settles (`drain_held`).
+ *
+ * Decided here, while the event is stored, because nothing can have sent the
+ * message yet: the queue only drains once the chat's row says it settled,
+ * which this very event is what says. Read later, from a watcher, the message
+ * may already be gone and the cut-short turn looks like a finished one.
+ */
+fn mark_a_turn_that_continues(store: &Store, session_id: &str, event: &mut Event) -> Result<(), String> {
+    let settled = matches!(
+        event.fields.get("state").and_then(serde_json::Value::as_str),
+        Some("idle" | "waiting_for_agents")
+    );
+    if settled && store.has_waiting_message(session_id).map_err(|error| error.to_string())? {
+        event.fields.insert("continues".into(), serde_json::Value::Bool(true));
+    }
+    Ok(())
+}
+
 fn canonical_event(
     store: &Store,
     agent_lifecycles: &mut HashMap<String, super::lifecycle::AgentLifecycle>,
@@ -960,6 +981,10 @@ fn canonical_event(
             session_id.clone(),
             super::lifecycle::AgentLifecycle::default(),
         );
+        return Ok(Some((session_id, event)));
+    }
+    if event.kind == EventKind::SessionState {
+        mark_a_turn_that_continues(store, &session_id, &mut event)?;
         return Ok(Some((session_id, event)));
     }
     if !matches!(

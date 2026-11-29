@@ -348,9 +348,18 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "tool worker send",
-    "args": "ID [--now] [--message FILE | --text TEXT]",
+    "args": "ID [--queue] [--message FILE | --text TEXT]",
     "summary": "Send a worker chat a message",
     "example": "atelier tool worker send chat-2 --text Continue",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers"
+  },
+  {
+    "path": "tool worker cancel",
+    "args": "ID [MESSAGE_ID]",
+    "summary": "Take back messages queued for a worker chat",
+    "example": "atelier tool worker cancel chat-2",
     "effect": "write",
     "audience": "agent",
     "guide": "atelier-workers"

@@ -203,15 +203,18 @@ pub async fn chat(rest: &[String]) -> Result<i32, String> {
 
 const WORKER_USAGE: &str = "usage:
   atelier tool worker start --title TITLE [--brief FILE | --text TEXT]   brief from stdin when neither is given
-  atelier tool worker send ID [--now] [--message FILE | --text TEXT]     message from stdin when neither is given
+  atelier tool worker send ID [--queue] [--message FILE | --text TEXT]   message from stdin when neither is given
+  atelier tool worker cancel ID [MESSAGE_ID]                             all your queued messages when no ID is given
   atelier tool worker list
   atelier tool worker read ID [--all]
   atelier tool worker stop ID
 
 Workers run on the provider and account the owner chose for this chat.
-A message to a worker mid-turn waits until that turn ends; --now interrupts the
-turn and the message goes next. stop ends the worker's turn without a message.
-After start or send, end your turn: Atelier tells you when the worker's turn ends.
+A message to a worker mid-turn interrupts that turn and goes next; --queue makes
+it wait until the turn ends instead. cancel takes back messages you queued.
+stop ends the worker's turn without a message.
+After start or send, end your turn: Atelier tells you when the worker's turn
+ends, and when it stops to wait for an answer.
 ";
 
 /// The value after `flag` in `rest`.
@@ -242,15 +245,11 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
     }
     let session = std::env::var("ATELIER_CHAT_SESSION_ID")
         .map_err(|_| "atelier tool worker runs inside an Atelier chat (ATELIER_CHAT_SESSION_ID is not set)".to_string())?;
-    // The chat ID follows the action; a switch such as --now may come first.
-    let id = || {
-        rest.iter()
-            .skip(1)
-            .find(|word| !matches!(word.as_str(), "--now" | "--all"))
-            .filter(|word| !word.starts_with("--"))
-            .cloned()
-            .ok_or_else(|| WORKER_USAGE.to_string())
-    };
+    // The chat ID follows the action; a switch such as --queue may come
+    // first. --now is what interrupting was asked with before it was the
+    // default, and is still taken.
+    let plain: Vec<&String> = rest.iter().skip(1).filter(|word| !matches!(word.as_str(), "--queue" | "--now" | "--all")).collect();
+    let id = || plain.first().filter(|word| !word.starts_with("--")).map(|word| word.to_string()).ok_or_else(|| WORKER_USAGE.to_string());
     let body = match action {
         "start" => serde_json::json!({
             "action": "start", "session": session,
@@ -259,7 +258,11 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
         }),
         "send" => serde_json::json!({
             "action": "send", "session": session, "worker": id()?,
-            "text": worker_text(rest, "--message")?, "now": rest.iter().any(|w| w == "--now"),
+            "text": worker_text(rest, "--message")?, "queue": rest.iter().any(|w| w == "--queue"),
+        }),
+        "cancel" => serde_json::json!({
+            "action": "cancel", "session": session, "worker": id()?,
+            "message": plain.get(1).filter(|word| !word.starts_with("--")),
         }),
         "list" => serde_json::json!({"action": "list", "session": session}),
         "read" => serde_json::json!({"action": "read", "session": session, "worker": id()?, "all": rest.iter().any(|w| w == "--all")}),
@@ -289,6 +292,9 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
                 _ => "Sent",
             };
             println!("{said}. End your turn; Atelier tells you when the worker's turn ends.");
+            if let Some(message) = value["messageId"].as_str() {
+                println!("Message ID: {message}");
+            }
             if let Some(note) = value["note"].as_str() {
                 println!("{note}");
             }
@@ -308,6 +314,7 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
             }
         }
         "read" => print!("{}", value["text"].as_str().unwrap_or_default()),
+        "cancel" => println!("Cancelled {} queued message(s).", value["cancelled"].as_u64().unwrap_or(0)),
         _ => println!("Stopped."),
     }
     Ok(0)

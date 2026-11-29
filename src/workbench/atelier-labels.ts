@@ -99,6 +99,7 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'tool memory remove': { say: (a) => `Removed memory ${nth(a, 0)}` },
   'tool worker start': { kind: 'agent', say: (a) => (a.flag('--title') ? `Started worker ${brief(a.flag('--title')!)}` : 'Started a worker') },
   'tool worker send': { kind: 'agent', say: (a) => `Sent worker ${nth(a, 0)} a message` },
+  'tool worker cancel': { kind: 'agent', say: (a) => `Cancelled queued messages for worker ${nth(a, 0)}` },
   'tool worker list': fixed('Listed workers'),
   'tool worker read': { say: (a) => `Read worker ${nth(a, 0)}` },
   'tool worker stop': { kind: 'agent', say: (a) => `Stopped worker ${nth(a, 0)}` },

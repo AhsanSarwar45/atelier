@@ -300,20 +300,17 @@ async fn read_returns_the_workers_chat_as_text() {
 }
 
 #[tokio::test]
-async fn a_second_worker_waits_while_another_is_working_in_the_same_folder() {
+async fn a_second_worker_starts_while_another_is_working_in_the_same_folder() {
     let fixture = fixture().await;
     let first = started(&fixture, "orch-a", "login form").await;
-    let working = SessionPatch { state: Some("thinking".into()), ..Default::default() };
-    fixture.state.database().update_session(first.clone(), working, None).await.unwrap();
-    let (status, answer) = start(&fixture, "orch-a", "settings page", "Fix the settings page.").await;
-    assert!(
-        (400..500).contains(&status) && error_of(&answer).contains("still working"),
-        "a second worker was not refused while one is working in the folder: {status} {answer}"
-    );
-    let idle = SessionPatch { state: Some("idle".into()), ..Default::default() };
-    fixture.state.database().update_session(first, idle, None).await.unwrap();
-    let (status, answer) = start(&fixture, "orch-a", "settings page", "Fix the settings page.").await;
-    assert_eq!(status, 200, "a worker was refused although none is working: {status} {answer}");
+    for state in ["thinking", "waiting_permission"] {
+        let working = SessionPatch { state: Some(state.into()), ..Default::default() };
+        fixture.state.database().update_session(first.clone(), working, None).await.unwrap();
+        let (status, answer) = start(&fixture, "orch-a", &format!("settings page {state}"), "Fix the settings page.").await;
+        assert_eq!(status, 200, "a second worker was refused while the first is {state}: {status} {answer}");
+        let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": answer["workerId"], "text": "next"})).await;
+        assert_eq!(status, 200, "a message to the second worker was refused while the first is {state}: {status} {answer}");
+    }
 }
 
 #[tokio::test]
@@ -481,16 +478,28 @@ async fn send_now_interrupts_a_worker_mid_turn() {
 }
 
 #[tokio::test]
-async fn a_message_to_a_worker_mid_turn_is_queued_and_says_so() {
+async fn a_message_to_a_worker_mid_turn_interrupts_it() {
     let fixture = fixture().await;
     let worker = started(&fixture, "orch-a", "login form").await;
     mid_turn(&fixture, &worker).await;
-    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Also add a test."})).await;
+    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Stop, use the other form."})).await;
     assert_eq!(status, 200, "send answered {status}: {answer}");
-    assert_eq!(answer["delivery"], "queued", "send did not say the message was queued: {answer}");
+    assert_eq!(answer["delivery"], "interrupted", "a plain send to a busy worker did not interrupt it: {answer}");
+    assert!(!sent(&fixture, "SessionInterrupt", &worker).await.is_empty(), "a plain send did not interrupt the worker's turn");
+}
+
+#[tokio::test]
+async fn send_queue_waits_for_the_workers_turn_to_end() {
+    let fixture = fixture().await;
+    let worker = started(&fixture, "orch-a", "login form").await;
+    mid_turn(&fixture, &worker).await;
+    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Also add a test.", "queue": true})).await;
+    assert_eq!(status, 200, "send --queue answered {status}: {answer}");
+    assert_eq!(answer["delivery"], "queued", "send --queue did not say the message was queued: {answer}");
+    assert!(answer["messageId"].is_string(), "send --queue did not give the queued message's ID: {answer}");
     assert!(
-        answer["note"].as_str().unwrap_or_default().contains("--now"),
-        "send did not say how to interrupt instead: {answer}"
+        answer["note"].as_str().unwrap_or_default().contains("worker cancel"),
+        "send --queue did not say how to cancel the message: {answer}"
     );
     assert!(sent(&fixture, "SessionInterrupt", &worker).await.is_empty(), "a queued message interrupted the worker");
 }
@@ -546,4 +555,81 @@ async fn send_now_to_an_idle_worker_just_sends() {
     assert_eq!(status, 200, "send --now answered {status}: {answer}");
     assert_eq!(answer["delivery"], "sent", "send --now to an idle worker did not say it was sent: {answer}");
     assert!(sent(&fixture, "SessionInterrupt", &worker).await.is_empty(), "an idle worker was interrupted");
+}
+
+#[tokio::test]
+async fn a_worker_waiting_on_a_prompt_is_reported_to_its_orchestrator() {
+    let fixture = fixture().await;
+    let worker = started(&fixture, "orch-a", "login form").await;
+    goes(&fixture, &worker, &["thinking", "running_tool"]).await;
+    let asked = json!({
+        "type": "ask.permission", "sessionId": worker, "seq": 0, "at": "2026-11-14T00:00:01.000Z",
+        "askId": "ask-1", "toolName": "Bash", "title": "Run rm -rf build", "input": {}, "options": [],
+    });
+    fixture.state.database().append(serde_json::from_value(asked).unwrap()).await.unwrap();
+    goes(&fixture, &worker, &["waiting_permission"]).await;
+    let reports = told(&fixture, "orch-a", 3000).await;
+    let report = reports.iter().find(|text| text.contains("Worker \"login form\" is waiting for an answer"));
+    let report = report.unwrap_or_else(|| panic!("no waiting report reached the orchestrator: {reports:?}"));
+    assert!(report.contains("Run rm -rf build"), "the waiting report does not say what the worker is asking: {report}");
+    assert!(report.contains(&worker), "the waiting report does not name the worker's chat: {report}");
+}
+
+#[tokio::test]
+async fn an_interrupted_worker_is_not_reported_as_finished() {
+    let fixture = fixture().await;
+    let worker = started(&fixture, "orch-a", "login form").await;
+    goes(&fixture, &worker, &["thinking"]).await;
+    mid_turn(&fixture, &worker).await;
+    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Use the other form.", "now": true})).await;
+    assert_eq!(answer["delivery"], "interrupted", "the send did not interrupt the worker: {status} {answer}");
+    goes(&fixture, &worker, &["idle"]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+    let reports = told(&fixture, "orch-a", 50).await;
+    assert!(
+        !reports.iter().any(|text| text.contains("finished")),
+        "an interrupted worker was reported as finished: {reports:?}"
+    );
+    // The turn that reads the message is reported as usual.
+    goes(&fixture, &worker, &["thinking", "idle"]).await;
+    let reports = told(&fixture, "orch-a", 3000).await;
+    assert!(
+        reports.iter().any(|text| text.contains("Worker \"login form\" finished")),
+        "the turn after the interrupt was not reported: {reports:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_orchestrator_can_cancel_a_message_it_queued() {
+    let fixture = fixture().await;
+    let worker = started(&fixture, "orch-a", "login form").await;
+    mid_turn(&fixture, &worker).await;
+    let (_, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Also add a test.", "queue": true})).await;
+    let message = answer["messageId"].as_str().unwrap_or_default().to_string();
+    let (status, answer) = ask(&fixture, json!({"action": "cancel", "session": "orch-a", "worker": worker, "message": message})).await;
+    assert_eq!(status, 200, "cancel answered {status}: {answer}");
+    let waiting = fixture.state.database().held_messages(worker.clone()).await.unwrap();
+    assert!(waiting.is_empty(), "the cancelled message is still queued for the worker: {waiting:?}");
+}
+
+#[tokio::test]
+async fn cancel_leaves_the_owners_queued_messages_alone() {
+    let fixture = fixture().await;
+    let worker = started(&fixture, "orch-a", "login form").await;
+    mid_turn(&fixture, &worker).await;
+    let (status, answer) = command(&fixture, json!({"type": "prompt.hold", "sessionId": worker, "text": "Owner's note", "images": []})).await;
+    assert_eq!(status, 200, "the owner's message was not queued: {status} {answer}");
+    ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Also add a test.", "queue": true})).await;
+    let (status, answer) = ask(&fixture, json!({"action": "cancel", "session": "orch-a", "worker": worker})).await;
+    assert_eq!(status, 200, "cancel answered {status}: {answer}");
+    let waiting: Vec<String> = fixture
+        .state
+        .database()
+        .held_messages(worker.clone())
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|held| held["text"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(waiting, ["Owner's note"], "cancel did not remove exactly the orchestrator's queued messages: {waiting:?}");
 }

@@ -79,7 +79,8 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
 | Command | What it does |
 |---|---|
 | `worker start --title T [--brief FILE]` | Starts a worker chat in the orchestrator's folder; the brief is read from the file or standard input and sent as the first message. Prints the worker's chat ID. |
-| `worker send ID [--now] [--message FILE]` | Sends the next instruction. If the worker is mid-turn, the message is held and sent when the turn ends, and the reply says Queued with a hint to use `--now`. With `--now`, a worker mid-turn is interrupted and the message goes next, the same as the owner's Send now; the reply says Interrupted. |
+| `worker send ID [--queue] [--message FILE]` | Sends the next instruction. A worker mid-turn is interrupted and the message goes next, the same as the owner's Send now; the reply says Interrupted. With `--queue`, the message is held until the turn ends instead, and the reply says Queued with the message's ID. |
+| `worker cancel ID [MESSAGE_ID]` | Takes back a message this orchestrator queued for the worker, or all of them. The owner's own queued messages are left alone. |
 | `worker list` | This orchestrator's workers: title, state, turn count, last activity. |
 | `worker read ID [--all]` | The worker's last reply, or its whole transcript, as text (reuses the `@chat:` text export). |
 | `worker stop ID` | Stops the worker's turn. |
@@ -93,11 +94,10 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
   already use (`routes/workbench/tasks.rs:675`): `session.start` with the
   stored brand, profile and model, then a rename, then the brief through
   `tell_chat`.
-- **One running worker per folder.** Tasks forbid extra worktrees, so workers
-  share the orchestrator's folder. Two workers editing one folder at once
-  would overwrite each other. `worker start` and `worker send` refuse while
-  another worker in the same folder is mid-turn. Idle workers can stay open,
-  so a worker keeps its context for follow-ups.
+- **Any number of workers at once.** Workers share the orchestrator's
+  folder, as tasks forbid extra worktrees. Nothing limits how many work at
+  the same time; the orchestrator gives each worker its own files. Idle
+  workers stay open, so a worker keeps its context for follow-ups.
 
 ### Reports into the orchestrator chat
 
@@ -107,6 +107,17 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
   worker's last state. When a worker moves from a mid-turn state
   (`status.rs:46`) to `idle`, `waiting_for_agents`, `errored` or `stopped`,
   that turn has ended.
+- **A turn cut short for a message is not an end.** When a turn settles with
+  a held message still waiting, the stored `session.state` event says
+  `continues: true` (`actor::mark_a_turn_that_continues`). It is decided as
+  the event is stored, because the queue cannot have sent the message yet.
+  The report waits for the turn that reads the message. Workflow runs skip
+  such a turn the same way.
+- **A worker waiting on a prompt is reported.** When a worker moves into
+  `waiting_permission`, the orchestrator is told `Worker "login form" is
+  waiting for an answer`, with what it asks. Only the owner can answer it;
+  the orchestrator can redirect the worker with `send` or end it with
+  `stop`.
 - **Delivery reuses `tell_chat`** (`routes/workbench/tell.rs:11`), the path
   task answers use. If the orchestrator is idle, the report starts its next
   turn, launching its provider process if needed. If it is mid-turn, the

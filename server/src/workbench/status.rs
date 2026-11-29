@@ -58,6 +58,12 @@ pub fn is_mid_turn(state: &str) -> bool {
     MID_TURN_STATES.contains(&state)
 }
 
+/// Whether a `session.state` event ends a turn that another follows at once,
+/// for a message that was waiting (`actor::mark_a_turn_that_continues`).
+pub fn continues(event: &super::protocol::Event) -> bool {
+    event.fields.get("continues").and_then(serde_json::Value::as_bool) == Some(true)
+}
+
 /// Membership follows the actual prompt future's lifetime, including failure
 /// to spawn, cancellation and unwinding. It is not a last-event status flag.
 pub type Requests = Arc<std::sync::Mutex<std::collections::HashSet<u64>>>;

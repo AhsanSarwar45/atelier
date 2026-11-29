@@ -2570,6 +2570,13 @@ fn held_in_its_project(
         rows.collect()
     }
 
+    /// Whether this chat has a held message no sender has claimed yet.
+    pub fn has_waiting_message(&self, session_id: &str) -> rusqlite::Result<bool> {
+        self.connection
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM held_message WHERE session_id = ?1 AND sending = 0)")?
+            .query_row(params![session_id], |row| row.get(0))
+    }
+
     /**
      * Claim one held message for sending, or nothing when another sender
      * already has it.

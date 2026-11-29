@@ -45,7 +45,7 @@ const EXPECTED: &[&str] = &[
     "tool chrome up", "tool chrome env", "tool chrome status", "tool chrome down", "tool chrome mcp",
     "tool skills locations", "tool skills list", "tool skills read", "tool skills mcp",
     "tool memory locations", "tool memory list", "tool memory show", "tool memory add", "tool memory edit", "tool memory remove",
-    "tool worker start", "tool worker send", "tool worker list", "tool worker read", "tool worker stop",
+    "tool worker start", "tool worker send", "tool worker cancel", "tool worker list", "tool worker read", "tool worker stop",
     "task types", "task types create", "task types edit", "task types disable", "task types enable", "task types undo",
     "task create", "task propose", "task start", "task check", "task block", "task unblock", "task amend",
     "task done", "task cancel", "task take", "task note", "task list", "task show",

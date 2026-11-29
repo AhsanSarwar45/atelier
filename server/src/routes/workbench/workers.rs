@@ -25,9 +25,12 @@ pub(super) struct Ask {
     text: Option<String>,
     #[serde(default)]
     all: bool,
-    /// Interrupt the worker's turn so the message goes in now.
+    /// Let the message wait for the end of the worker's turn instead of
+    /// interrupting it. Without it a busy worker is interrupted.
     #[serde(default)]
-    now: bool,
+    queue: bool,
+    /// A queued message `cancel` takes back; all of this chat's when absent.
+    message: Option<String>,
 }
 
 pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Ask>) -> Result<Json<Value>, ApiError> {
@@ -38,7 +41,8 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Ask
         "list" => list(&state, &orchestrator).await,
         "read" => read(&state, &orchestrator, &ask).await,
         "stop" => stop(&state, &orchestrator, &ask).await,
-        other => Err(format!("{other} is not a worker action; use start, send, list, read or stop").into()),
+        "cancel" => cancel(&state, &orchestrator, &ask).await,
+        other => Err(format!("{other} is not a worker action; use start, send, list, read, stop or cancel").into()),
     }
 }
 
@@ -66,22 +70,6 @@ async fn all_workers(state: &WorkbenchState, project: &str) -> Result<Vec<Sessio
     Ok(sessions.into_iter().filter(|session| session.parent_session_id.is_some()).collect())
 }
 
-/// Workers share their orchestrator's folder, so only one may be working in
-/// it at a time: two editing one folder at once overwrite each other.
-async fn folder_is_free(state: &WorkbenchState, orchestrator: &Session, except: Option<&str>) -> Result<(), ApiError> {
-    for worker in all_workers(state, &orchestrator.project_id).await? {
-        if worker.cwd == orchestrator.cwd && Some(worker.id.as_str()) != except && is_mid_turn(&worker.state) {
-            let name = crate::workbench::chat_name::name_session(&worker);
-            return Err(format!(
-                "worker \"{name}\" ({}) is still working in this folder; wait for its report",
-                worker.id
-            )
-            .into());
-        }
-    }
-    Ok(())
-}
-
 fn words<'a>(value: &'a Option<String>, what: &str) -> Result<&'a str, ApiError> {
     value
         .as_deref()
@@ -96,7 +84,6 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
     })?;
     let title = words(&ask.title, "title")?;
     let brief = words(&ask.text, "brief")?;
-    folder_is_free(state, orchestrator, None).await?;
     let id = uuid::Uuid::new_v4().to_string();
     let mut fields = serde_json::Map::from_iter([
         ("sessionId".into(), json!(id)),
@@ -133,19 +120,23 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
     Ok(Json(json!({"workerId": id})))
 }
 
+/// Where a message the orchestrator sends its worker came from.
+fn from_the_orchestrator() -> Value {
+    super::tell::from("worker", "Message from the main chat")
+}
+
 async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let worker = own_worker(state, orchestrator, ask.worker.as_deref()).await?;
     let text = words(&ask.text, "message")?;
-    folder_is_free(state, orchestrator, Some(&worker.id)).await?;
     let busy = state.registry.mid_turn(&worker.id).await.unwrap_or(false);
-    if ask.now && busy {
+    if busy && !ask.queue {
         // A send into a turn is held and pushed through at once, as the
         // owner's Send now is: the turn is interrupted and the message goes next.
         let fields = serde_json::Map::from_iter([
             ("sessionId".into(), json!(worker.id)),
             ("text".into(), json!(text)),
             ("images".into(), json!([])),
-            ("from".into(), super::tell::from("worker", "Message from the main chat")),
+            ("from".into(), from_the_orchestrator()),
         ]);
         match state.registry.execute(&Command { kind: CommandKind::PromptSend, fields }).await {
             Ok(_) => {
@@ -158,18 +149,45 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
             Err(error) => tracing::warn!(chat = worker.id, %error, "a worker could not be interrupted"),
         }
     }
-    let delivery = tell_chat(state, &worker.id, text.to_string(), super::tell::from("worker", "Message from the main chat")).await;
+    let delivery = tell_chat(state, &worker.id, text.to_string(), from_the_orchestrator()).await;
     state.publish_holds().await;
     Ok(Json(match delivery {
         Delivery::Sent => json!({"ok": true, "workerId": worker.id, "delivery": "sent"}),
-        Delivery::Queued => json!({
-            "ok": true, "workerId": worker.id, "delivery": "queued",
+        Delivery::Queued(message) => json!({
+            "ok": true, "workerId": worker.id, "delivery": "queued", "messageId": message,
             "note": format!(
-                "The worker is mid-turn, so the message waits until its turn ends. To interrupt it instead: atelier tool worker send {} --now",
-                worker.id
-            ),
+                "The message waits until the worker's turn ends. To take it back: atelier tool worker cancel {} {}",
+                worker.id,
+                message.as_deref().unwrap_or("")
+            ).trim_end().to_string(),
         }),
     }))
+}
+
+/// Take back messages this orchestrator queued for its worker: the one named,
+/// or all of them. The owner's own queued messages are never touched.
+async fn cancel(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
+    let worker = own_worker(state, orchestrator, ask.worker.as_deref()).await?;
+    let queued = state.database().held_messages(worker.id.clone()).await?;
+    let mine: Vec<String> = queued
+        .iter()
+        .filter(|held| held["from"] == from_the_orchestrator())
+        .filter_map(|held| held["id"].as_str().map(str::to_string))
+        .filter(|id| ask.message.as_deref().is_none_or(|wanted| wanted == id))
+        .collect();
+    if let Some(wanted) = ask.message.as_deref().filter(|_| mine.is_empty()) {
+        return Err(format!("{wanted} is not a message you queued for this worker, or it was already sent").into());
+    }
+    let mut cancelled = 0;
+    for id in mine {
+        let fields = serde_json::Map::from_iter([("sessionId".into(), json!(worker.id)), ("heldId".into(), json!(id))]);
+        // One already on its way is not the orchestrator's to take back.
+        if state.registry.execute(&Command { kind: CommandKind::PromptDrop, fields }).await.is_ok() {
+            cancelled += 1;
+        }
+    }
+    state.publish_holds().await;
+    Ok(Json(json!({"ok": true, "workerId": worker.id, "cancelled": cancelled})))
 }
 
 async fn list(state: &WorkbenchState, orchestrator: &Session) -> Result<Json<Value>, ApiError> {
@@ -225,16 +243,24 @@ async fn stop(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
 /// How much of a worker's chat its report carries.
 const REPORT_TAIL: usize = 4000;
 
-/// Tell each orchestrator when one of its workers' turns ends: a short line
-/// the owner sees, with the worker's last words in a block for the agent. It
-/// goes through `tell_chat`, so an orchestrator between turns is woken by it
-/// and one in a turn gets it when that turn ends.
+/// Tell each orchestrator when one of its workers' turns ends, and when one
+/// stops to wait for an answer: a short line the owner sees, with the
+/// worker's last words in a block for the agent. It goes through `tell_chat`,
+/// so an orchestrator between turns is woken by it and one in a turn gets it
+/// when that turn ends.
+///
+/// A turn cut short for a message waiting to go next, as an interrupting
+/// `send` does, is not reported: the worker has not finished, and the turn
+/// that reads the message is reported when it ends.
 pub(super) fn watch(state: WorkbenchState) {
+    use crate::workbench::protocol::EventKind;
     let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
     let mut updates = state.database().subscribe_all();
     handle.spawn(async move {
         use tokio::sync::broadcast::error::RecvError;
         let mut last = std::collections::HashMap::<String, String>::new();
+        // What each chat last asked, for the report that it is waiting.
+        let mut asked = std::collections::HashMap::<String, String>::new();
         loop {
             let update = match updates.recv().await {
                 Ok(update) => update,
@@ -244,38 +270,96 @@ pub(super) fn watch(state: WorkbenchState) {
                 }
                 Err(RecvError::Closed) => break,
             };
-            if update.event.kind != crate::workbench::protocol::EventKind::SessionState {
+            let fields = &update.event.fields;
+            let question = match update.event.kind {
+                EventKind::AskPermission => Some(format!(
+                    "Permission to use: {}",
+                    fields.get("title").and_then(Value::as_str).unwrap_or("a tool")
+                )),
+                EventKind::QuestionRequested => Some(format!(
+                    "An answer to: {}",
+                    fields
+                        .get("questions")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|question| question["prompt"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                )),
+                EventKind::PlanProposed => Some("Approval of its plan".to_string()),
+                _ => None,
+            };
+            if let Some(question) = question {
+                asked.insert(update.session_id.clone(), question);
                 continue;
             }
-            let Some(now) = update.event.fields.get("state").and_then(Value::as_str) else { continue };
+            if update.event.kind != EventKind::SessionState {
+                continue;
+            }
+            let Some(now) = fields.get("state").and_then(Value::as_str) else { continue };
             let before = last.insert(update.session_id.clone(), now.to_string());
+            let reporting = state.clone();
+            let worker = update.session_id.clone();
+            if now == "waiting_permission" && before.as_deref() != Some("waiting_permission") {
+                let question = asked.remove(&worker);
+                tokio::spawn(async move { report_waiting(&reporting, &worker, question).await });
+                continue;
+            }
             let ended = before.as_deref().is_some_and(is_mid_turn)
                 && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now);
             if !ended {
                 continue;
             }
-            let reporting = state.clone();
-            let (worker, now) = (update.session_id.clone(), now.to_string());
+            asked.remove(&worker);
+            if crate::workbench::status::continues(&update.event) {
+                continue;
+            }
+            let now = now.to_string();
             tokio::spawn(async move { report(&reporting, &worker, &now).await });
         }
     });
 }
 
+/// The worker's chat and its orchestrator, when `worker` is one.
+async fn worker_and_orchestrator(state: &WorkbenchState, worker: &str) -> Option<(Session, String)> {
+    let session = state.database().get_session(worker.to_string()).await.ok()??;
+    let orchestrator = session.parent_session_id.clone()?;
+    Some((session, orchestrator))
+}
+
+/// The last `REPORT_TAIL` characters of a worker's chat.
+async fn latest_words(state: &WorkbenchState, worker: &str) -> String {
+    let text = state.database().chat_text(worker.to_string()).await.unwrap_or_default();
+    let count = text.chars().count();
+    let tail: String = text.chars().skip(count.saturating_sub(REPORT_TAIL)).collect();
+    if tail.is_empty() { "(no messages yet)".to_string() } else { tail }
+}
+
+async fn report_waiting(state: &WorkbenchState, worker: &str, question: Option<String>) {
+    let Some((session, orchestrator)) = worker_and_orchestrator(state, worker).await else { return };
+    let name = crate::workbench::chat_name::name_session(&session);
+    let line = format!("Worker \"{name}\" is waiting for an answer");
+    let details = format!(
+        "Worker chat: {worker}\nIt asks for: {}\n\nOnly the owner can answer it, in the worker's chat. To change course instead, send the worker a message (it interrupts the wait), or stop it with: atelier tool worker stop {worker}\n\nIts latest messages:\n{}",
+        question.as_deref().unwrap_or("an answer"),
+        latest_words(state, worker).await
+    );
+    let block = crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::WORKER_REPORT, &details);
+    tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line)).await;
+}
+
 async fn report(state: &WorkbenchState, worker: &str, ended_in: &str) {
-    let Ok(Some(session)) = state.database().get_session(worker.to_string()).await else { return };
-    let Some(orchestrator) = session.parent_session_id.clone() else { return };
+    let Some((session, orchestrator)) = worker_and_orchestrator(state, worker).await else { return };
     let name = crate::workbench::chat_name::name_session(&session);
     let line = match ended_in {
         "errored" => format!("Worker \"{name}\" stopped with an error"),
         "stopped" => format!("Worker \"{name}\" was stopped"),
         _ => format!("Worker \"{name}\" finished"),
     };
-    let text = state.database().chat_text(worker.to_string()).await.unwrap_or_default();
-    let count = text.chars().count();
-    let tail: String = text.chars().skip(count.saturating_sub(REPORT_TAIL)).collect();
     let details = format!(
         "Worker chat: {worker}\nEnded in: {ended_in}\n\nIts latest messages:\n{}\n\nRead the whole chat with: atelier tool worker read {worker} --all",
-        if tail.is_empty() { "(no messages yet)" } else { &tail }
+        latest_words(state, worker).await
     );
     let block = crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::WORKER_REPORT, &details);
     tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line)).await;

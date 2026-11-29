@@ -1642,3 +1642,27 @@ async fn the_stage_prompt_says_a_later_wait_stage_can_be_reported() {
         "the prompt does not say the agent can report a Wait stage's outcome: {first}"
     );
 }
+
+#[tokio::test]
+async fn a_turn_that_ends_with_a_message_waiting_is_not_reminded() {
+    let fixture = fixture().await;
+    save(&fixture, ticket_flow());
+    let run = start(&fixture, "ticket", item(59)).await;
+    let id = session(&run);
+    let reminded = |texts: Vec<String>| texts.into_iter().filter(|text| text.contains("atelier workflow block")).collect::<Vec<_>>();
+    let before = reminded(told_more(&fixture, &id, 0).await).len();
+    event(&fixture, json!({"type": "session.state", "sessionId": id, "state": "thinking"})).await;
+    // The owner's Send now: the message waits first in line and the turn is cut short for it.
+    fixture
+        .state
+        .database()
+        .hold_message(id.clone(), "held-1".into(), "Use the other form.".into(), json!([]), None, None, "2026-11-15T00:00:01.000Z".into())
+        .await
+        .unwrap();
+    event(&fixture, json!({"type": "session.state", "sessionId": id, "state": "idle"})).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let reminders = reminded(told(&fixture, &id).await);
+    assert_eq!(reminders.len(), before, "a turn cut short for a waiting message was reminded to report: {reminders:?}");
+    let now = run_now(&fixture, &run["id"]).await;
+    assert_eq!(now["status"], "running", "a turn cut short for a waiting message moved the run: {now}");
+}

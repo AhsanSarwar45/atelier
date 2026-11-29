@@ -1256,7 +1256,9 @@ pub(super) fn follow_turns(state: WorkbenchState) {
             let before = last.insert(update.session_id.clone(), now.to_string());
             let ended = before.as_deref().is_some_and(crate::workbench::status::is_mid_turn)
                 && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now);
-            if !ended {
+            // A turn cut short for a waiting message, as the owner's Send now
+            // does, is not the end of the agent's work: the next turn is.
+            if !ended || crate::workbench::status::continues(&update.event) {
                 continue;
             }
             let moving = state.clone();

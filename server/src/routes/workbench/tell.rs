@@ -30,24 +30,29 @@ pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: Strin
         ]),
     };
     let busy = state.registry.mid_turn(session).await.unwrap_or(false);
+    let held = |reply: &serde_json::Value| Delivery::Queued(reply["held"]["id"].as_str().map(str::to_string));
     let first = if busy { CommandKind::PromptHold } else { CommandKind::PromptSend };
-    let Err(error) = state.registry.execute(&command(first)).await else {
-        return if busy { Delivery::Queued } else { Delivery::Sent };
+    let error = match state.registry.execute(&command(first)).await {
+        Ok(reply) if busy => return held(&reply),
+        Ok(_) => return Delivery::Sent,
+        Err(error) => error,
     };
     tracing::warn!(chat = session, %error, "an owner's answer could not be sent to its chat");
     if first == CommandKind::PromptSend {
-        if let Err(error) = state.registry.execute(&command(CommandKind::PromptHold)).await {
-            tracing::warn!(chat = session, %error, "an owner's answer could not be held for its chat either");
+        match state.registry.execute(&command(CommandKind::PromptHold)).await {
+            Ok(reply) => return held(&reply),
+            Err(error) => tracing::warn!(chat = session, %error, "an owner's answer could not be held for its chat either"),
         }
     }
-    Delivery::Queued
+    Delivery::Queued(None)
 }
 
 /// What became of a line told to a chat.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Delivery {
     /// Sent as the chat's next prompt.
     Sent,
-    /// Waiting for the chat's turn to end.
-    Queued,
+    /// Waiting for the chat's turn to end, under the held message's ID when
+    /// it was held.
+    Queued(Option<String>),
 }
