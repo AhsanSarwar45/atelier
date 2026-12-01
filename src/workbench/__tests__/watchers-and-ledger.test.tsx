@@ -16,12 +16,12 @@ import { WatchersList, type WatcherRow } from '@/workbench/watchers-section';
 afterEach(cleanup);
 
 const WATCHERS: WatcherRow[] = [
-  { id: 'redundancy', name: 'Redundancy guard', status: 'warned', lastRun: '2026-12-01T10:00:00.000Z', warnings: 2, paused: false },
-  { id: 'scribe', name: 'Scribe', status: 'idle', lastRun: null, warnings: 0, paused: true },
+  { id: 'redundancy', name: 'Redundancy guard', status: 'warned', lastRun: '2026-12-01T10:00:00.000Z', warnings: 2, paused: false, chat: 'side-1' },
+  { id: 'scribe', name: 'Scribe', status: 'idle', lastRun: null, warnings: 0, paused: true, chat: 'side-2' },
 ];
 
 function watchers(over: Partial<Parameters<typeof WatchersList>[0]> = {}) {
-  const props = { watchers: WATCHERS, onPause: vi.fn(), onResume: vi.fn(), onRun: vi.fn(), onOpen: vi.fn(), ...over };
+  const props = { watchers: WATCHERS, onPause: vi.fn(), onResume: vi.fn(), onRun: vi.fn(), onOpen: vi.fn(), onStop: vi.fn(), onDelete: vi.fn(), onConfigure: vi.fn(), ...over };
   render(<WatchersList {...props} />);
   return props;
 }
@@ -45,7 +45,7 @@ it('pauses, resumes, runs and opens a watcher', () => {
   fireEvent.click(within(guard).getByRole('button', { name: 'Run now' }));
   expect(props.onRun).toHaveBeenCalledWith('redundancy');
   fireEvent.click(within(guard).getByRole('button', { name: 'Open Redundancy guard' }));
-  expect(props.onOpen).toHaveBeenCalledWith('redundancy');
+  expect(props.onOpen).toHaveBeenCalledWith('side-1');
   fireEvent.click(screen.getByRole('button', { name: 'Show 1 paused' }));
   const scribe = screen.getByRole('listitem', { name: 'Scribe' });
   fireEvent.click(within(scribe).getByRole('button', { name: 'Resume' }));

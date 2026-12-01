@@ -23,7 +23,7 @@ something, and record the result when you have one.
 | Explain an attempt | `atelier tool ledger explain SLUG N --explanation TEXT --evidence TEXT` |
 | Finish work in progress | `atelier tool ledger finish SLUG N [--file FILE]` |
 | Show or propose the charter | `atelier tool ledger charter show`, `atelier tool ledger charter set [--file FILE]` |
-| Add, list and steer watchers | `atelier tool watcher presets`, `atelier tool watcher add PRESET`, `atelier tool watcher list`, `atelier tool watcher pause ID`, `atelier tool watcher resume ID`, `atelier tool watcher run ID`, `atelier tool watcher runs ID`, `atelier tool watcher remove ID` |
+| Add, list and steer watchers | `atelier tool watcher presets`, `atelier tool watcher add PRESET`, `atelier tool watcher list`, `atelier tool watcher pause ID`, `atelier tool watcher resume ID`, `atelier tool watcher run ID`, `atelier tool watcher stop ID`, `atelier tool watcher runs ID`, `atelier tool watcher remove ID` |
 | Read or change a watcher preset | `atelier tool watcher preset show ID`, `atelier tool watcher preset save --scope project\|install [--file FILE]` (JSON on stdin), `atelier tool watcher preset delete ID --scope project\|install` |
 
 ## Entries
@@ -91,3 +91,6 @@ Ledger view.
   entries, `redundancy` warns of repeats, `drift` warns of work against the
   charter. A warning cites the entry or the charter line; answer it with
   evidence, or change course.
+- Each watcher runs in a side chat of its own, on this chat's account and
+  model unless the owner picked others. That chat is not one of your
+  workers.

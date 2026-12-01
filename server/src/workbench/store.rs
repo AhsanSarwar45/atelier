@@ -419,6 +419,19 @@ pub struct Session {
     pub workers: Option<WorkersChoice>,
 }
 
+impl Session {
+    /// A watcher's own chat (routes/workbench/watchers.rs): started by the
+    /// app beside the chat it watches, never a worker of it and never watched.
+    pub fn is_watcher_chat(&self) -> bool {
+        self.origin == "watcher"
+    }
+
+    /// A worker: started by an orchestrator, not a watcher's chat.
+    pub fn is_worker(&self) -> bool {
+        self.parent_session_id.is_some() && !self.is_watcher_chat()
+    }
+}
+
 /// The owner's choice of where an orchestrator's workers run.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2769,6 +2782,18 @@ fn held_in_its_project(
             })
             .collect::<Vec<_>>();
         Ok(lines.join("\n\n"))
+    }
+
+    /// The chat's last reply, as the agent wrote it.
+    pub fn last_reply(&self, session_id: &str) -> rusqlite::Result<Option<String>> {
+        self.store_grown_now()?;
+        self.connection
+            .query_row(
+                "SELECT text FROM message WHERE session_id=?1 AND role='assistant' AND text<>'' ORDER BY at DESC, rowid DESC LIMIT 1",
+                [session_id],
+                |row| row.get(0),
+            )
+            .optional()
     }
 
     pub fn save_account_handoff(&self, session_id: &str, context: &str) -> rusqlite::Result<()> {

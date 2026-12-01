@@ -468,7 +468,7 @@ export function ChatRightRail({
           )}
           {sessionId && (
             <Section title="Watchers" region>
-              <WatchersSection sessionId={sessionId} />
+              <WatchersSection sessionId={sessionId} onOpenChat={onOpenChat} />
             </Section>
           )}
 

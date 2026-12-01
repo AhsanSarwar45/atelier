@@ -410,7 +410,10 @@ pub(super) fn new_session(
             "starting"
         }
         .to_string(),
-        origin: if command.kind == CommandKind::SessionStart {
+        // A watcher's own chat says so, so it is never taken for a worker.
+        origin: if command.kind == CommandKind::SessionStart && field(command, "origin") == Some("watcher") {
+            "watcher"
+        } else if command.kind == CommandKind::SessionStart {
             "app"
         } else {
             "terminal"

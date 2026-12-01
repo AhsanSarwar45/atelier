@@ -433,6 +433,9 @@ impl ChatDb {
     pub async fn chat_text(&self, id: String) -> Result<String, String> {
         self.read(move |store, _| store.chat_text(&id)).await
     }
+    pub async fn last_reply(&self, id: String) -> Result<Option<String>, String> {
+        self.read(move |store, _| store.last_reply(&id)).await
+    }
     pub async fn save_account_handoff(&self, id: String, context: String) -> Result<(), String> {
         self.request(|reply| Command::SaveAccountHandoff(id, context, reply)).await
     }

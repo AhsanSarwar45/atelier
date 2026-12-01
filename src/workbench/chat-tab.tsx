@@ -86,20 +86,10 @@ import { usePathsOnDisk, type Disk } from '@/workbench/paths-on-disk';
 import { SplitPaths } from '@/workbench/split-paths';
 import { useHeldFactsAreOld, useHolds, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt } from '@/workbench/live';
 import { EVERYTHING, hisDoing, remember, remembered, sentAway, showing as stillShowing, type KindId } from '@/workbench/message-filter';
-import type { Brand, EffortChoice, HeldMessage, ImagePayload, LookableImage, ModelChoice, OnLook, ProfileChoice, SessionConfigOption, WorkersChoice } from '@/workbench/protocol';
-import { SYSTEM_PROFILE } from '@/workbench/protocol';
+import type { Brand, HeldMessage, ImagePayload, LookableImage, OnLook, ProfileChoice, SessionConfigOption, WorkersChoice } from '@/workbench/protocol';
 import { opens } from '@/workbench/attachment-look';
-
-/** The brands a chat can run on somebody's account. `local` has none. */
-const ACCOUNTED_BRANDS: readonly Brand[] = ['claude', 'codex'];
-
-/** Why a chat on `from` cannot move to `brand`, or null when it can. */
-function cannotMoveTo(brand: Brand, from: Brand): string | null {
-  if (brand === from) return `This chat already uses ${brandName(brand)}.`;
-  if (!ACCOUNTED_BRANDS.includes(brand)) return `A chat can't be switched to ${brandName(brand)}.`;
-  return null;
-}
-import { BRAND_DEFAULT_MODEL, newId, startingChat } from '@/workbench/protocol';
+import { ACCOUNTED_BRANDS, ChoiceSubmenu, PickedMark, accountOptions, glued, modelAndEffortOptions, useOffered } from '@/workbench/agent-choice';
+import { BRAND_DEFAULT_MODEL, SYSTEM_PROFILE, newId, startingChat } from '@/workbench/protocol';
 import { SectionHeading } from '@/workbench/section-heading';
 import { conversationOf, heldElsewhere, sessionOwnership, streamStillAnswers } from '@/workbench/running';
 import { SearchPanel } from '@/workbench/search-panel';
@@ -138,6 +128,13 @@ import * as api from '@/lib/api';
 import type { MentionPlace } from '@/lib/api';
 import { WhereToWork, folderName, type Where } from '@/workbench/where-to-work';
 import { whyEffortCannotBeDefault } from '@/workbench/effort-default';
+
+/** Why a chat on `from` cannot move to `brand`, or null when it can. */
+function cannotMoveTo(brand: Brand, from: Brand): string | null {
+  if (brand === from) return `This chat already uses ${brandName(brand)}.`;
+  if (!ACCOUNTED_BRANDS.includes(brand)) return `A chat can't be switched to ${brandName(brand)}.`;
+  return null;
+}
 
 export { PictureViewer } from '@/workbench/picture-viewer';
 
@@ -219,21 +216,6 @@ export function agentRespondedSince(items: TranscriptItem[], before: Set<string>
   );
 }
 
-/**
- * A description with its separators tied to the phrase they close.
- *
- * These lines wrap — a model's description runs to three lines in a 288px
- * menu — and a `·` with an ordinary space on both sides is free to fall to the
- * head of the next line, which is how every alias row came to open its second
- * line on a stray dot (bw-xtic.10). Binding the space *before* each `·` keeps
- * it with the clause it ends, and leaves the space after it to break on.
- *
- * Takes the description as the option holds it, which is to say possibly not at
- * all: an option with nothing to say passes straight through.
- */
-function glued(text: string | undefined): string | undefined {
-  return text?.replace(/ · /g, '\u00a0· ');
-}
 
 /**
  * One picker on the composer's row. What it lists is what the session itself
@@ -387,18 +369,6 @@ function ChoiceWithStar({
 
 type ProviderDefaultsReply = { model: string | null; effort: string | null; permissionMode: string | null };
 
-/**
- * The check beside the picked row of a setting menu. Bold text alone was hard
- * to tell from the rows around it. Every row keeps the space, so the labels
- * line up whichever one is picked.
- */
-function PickedMark({ picked, testid }: { picked: boolean; testid: string }) {
-  return (
-    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
-      {picked && <Check data-testid={`${testid}-picked-mark`} className="h-3.5 w-3.5 text-primary" />}
-    </span>
-  );
-}
 
 export function Picker({
   icon,
@@ -588,17 +558,8 @@ export function WorkersPicker({
 }) {
   const iconSize = mobile ? 'h-4 w-4' : 'h-3.5 w-3.5';
   const options: { value: string; label: string; group?: string; icon?: ReactNode }[] = [{ value: 'none', label: 'None', group: 'none' }];
-  for (const brand of ACCOUNTED_BRANDS) {
-    if (!providerIsAvailable(providers, brand)) continue;
-    const listed = accounts[brand]?.length ? accounts[brand]! : [{ id: SYSTEM_PROFILE, brand, name: brandName(brand), system: true }];
-    for (const profile of listed) {
-      options.push({
-        value: `${brand}:${profile.id}`,
-        label: listed.length > 1 ? `${brandName(brand)} · ${profile.name}` : brandName(brand),
-        group: brand,
-        icon: <BrandIcon brand={brand} className={iconSize} />,
-      });
-    }
+  for (const option of accountOptions(accounts, providers)) {
+    options.push({ value: option.value, label: option.label, group: option.brand, icon: <BrandIcon brand={option.brand} className={iconSize} /> });
   }
   const current = choice ? `${choice.brand}:${choice.profileId ?? SYSTEM_PROFILE}` : 'none';
   return (
@@ -642,26 +603,8 @@ function WorkerModelMenus({
   mobile: boolean;
   onError: (message: string | null) => void;
 }) {
-  const [offered, setOffered] = useState<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ models: [], efforts: [] });
+  const offered = useOffered(sessionId, choice?.brand, choice?.profileId);
   const brand = choice?.brand;
-  const profileId = choice?.profileId;
-  useEffect(() => {
-    let current = true;
-    if (!brand) {
-      setOffered({ models: [], efforts: [] });
-      return () => { current = false; };
-    }
-    sendCommand<{ models?: ModelChoice[]; efforts?: EffortChoice[] }>({ type: 'workers.models', sessionId, brand, profileId })
-      .then((answer) => {
-        if (current) setOffered({ models: answer.models ?? [], efforts: answer.efforts ?? [] });
-      })
-      .catch(() => {
-        if (current) setOffered({ models: [], efforts: [] });
-      });
-    return () => {
-      current = false;
-    };
-  }, [sessionId, brand, profileId]);
   const prefix = mobile ? 'mobile-' : '';
   const save = (change: Partial<WorkersChoice>) => {
     onError(null);
@@ -670,18 +613,11 @@ function WorkerModelMenus({
       onError(error instanceof Error ? error.message : String(error)),
     );
   };
-  const models = [
-    { value: 'default', label: 'Default' },
-    ...offered.models.map((m) => ({ value: m.value, label: modelName(m.value, m.displayName) ?? m.displayName, hint: m.description })),
-  ];
-  const efforts = [
-    { value: 'default', label: 'Default' },
-    ...offered.efforts.map((effort) => ({ value: effort.value, label: effort.displayName, hint: effort.description })),
-  ];
+  const { models, efforts } = modelAndEffortOptions(offered);
   return (
     <>
       <DropdownMenuSeparator />
-      <WorkerSubmenu
+      <ChoiceSubmenu
         icon={<ModelIcon brand={brand} model={choice?.model ?? null} />}
         label="Worker model"
         name="Model"
@@ -692,7 +628,7 @@ function WorkerModelMenus({
         options={models}
         onPick={(value) => save({ model: value === 'default' ? null : value })}
       />
-      <WorkerSubmenu
+      <ChoiceSubmenu
         icon={<Gauge />}
         label="Worker effort"
         name="Effort"
@@ -707,86 +643,6 @@ function WorkerModelMenus({
   );
 }
 
-/**
- * One worker setting inside the Workers menu: its name and value, opening the
- * list to choose from. `inline` lists the choices in the menu itself, for a
- * phone, where a submenu beside the menu would run off the screen.
- */
-function WorkerSubmenu({
-  icon,
-  label,
-  name,
-  testid,
-  current,
-  inline = false,
-  unavailable,
-  options,
-  onPick,
-}: {
-  icon: ReactNode;
-  /** The setting's full name, for screen readers. */
-  label: string;
-  /** What the row says, inside the Workers menu. */
-  name: string;
-  testid: string;
-  current: string;
-  inline?: boolean;
-  /** Why it cannot be set now. The row still shows, so the setting can be found. */
-  unavailable?: string;
-  options: { value: string; label: string; hint?: string }[];
-  onPick: (value: string) => void;
-}) {
-  const shown = unavailable ?? options.find((o) => o.value === current)?.label ?? current;
-  const choices = options.map((o) => (
-    <DropdownMenuItem
-      key={o.value}
-      data-testid={`${testid}-option`}
-      data-value={o.value}
-      data-picked={o.value === current}
-      role="menuitemradio"
-      aria-checked={o.value === current}
-      onSelect={() => onPick(o.value)}
-      className="group items-start gap-2"
-    >
-      <PickedMark picked={o.value === current} testid={testid} />
-      <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <span className={cn('flex max-w-full items-center gap-2 truncate text-sm', o.value === current && 'font-semibold text-foreground')}>{o.label}</span>
-        {o.hint && <span className="text-pretty text-left text-xs text-muted-foreground group-focus:text-accent-foreground">{glued(o.hint)}</span>}
-      </span>
-    </DropdownMenuItem>
-  ));
-  if (inline) {
-    return (
-      <div className="px-1 py-0.5" role="group" aria-label={label}>
-        <DropdownMenuLabel
-          data-testid={testid}
-          data-current={current}
-          data-disabled={unavailable ? '' : undefined}
-          className={cn('flex items-center gap-2 text-muted-foreground [&>svg]:size-4', unavailable && 'opacity-50')}
-        >
-          {icon}
-          {name}
-          {unavailable && <span className="ml-auto min-w-0 truncate pl-2 text-xs font-normal">{unavailable}</span>}
-        </DropdownMenuLabel>
-        {!unavailable && choices}
-      </div>
-    );
-  }
-  return (
-    <div className="px-1 py-0.5">
-      <DropdownMenuSub>
-        <DropdownMenuSubTrigger data-testid={testid} data-current={current} disabled={Boolean(unavailable)} aria-label={`${label}: ${shown}`} className="text-muted-foreground">
-          {icon}
-          <span className="text-foreground">{name}</span>
-          <span className="ml-auto min-w-0 truncate pl-2 text-xs">{shown}</span>
-        </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className="max-h-80 w-64 overflow-y-auto" data-testid={`${testid}-menu`}>
-          {choices}
-        </DropdownMenuSubContent>
-      </DropdownMenuSub>
-    </div>
-  );
-}
 
 /**
  * Provider-defined session switches belong to the same menu contract as model,

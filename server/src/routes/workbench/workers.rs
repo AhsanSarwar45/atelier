@@ -61,7 +61,7 @@ async fn chat(state: &WorkbenchState, id: &str) -> Result<Session, ApiError> {
 async fn own_worker(state: &WorkbenchState, orchestrator: &Session, id: Option<&str>) -> Result<Session, ApiError> {
     let id = id.ok_or_else(|| ApiError::from("name the worker's chat ID".to_string()))?;
     let worker = chat(state, id).await?;
-    if worker.parent_session_id.as_deref() != Some(orchestrator.id.as_str()) {
+    if !worker.is_worker() || worker.parent_session_id.as_deref() != Some(orchestrator.id.as_str()) {
         return Err(format!("{id} is not your worker").into());
     }
     Ok(worker)
@@ -70,7 +70,7 @@ async fn own_worker(state: &WorkbenchState, orchestrator: &Session, id: Option<&
 /// Every worker of every orchestrator in the project.
 async fn all_workers(state: &WorkbenchState, project: &str) -> Result<Vec<Session>, ApiError> {
     let sessions = state.database().list_sessions(Some(project.to_string())).await?;
-    Ok(sessions.into_iter().filter(|session| session.parent_session_id.is_some()).collect())
+    Ok(sessions.into_iter().filter(Session::is_worker).collect())
 }
 
 fn words<'a>(value: &'a Option<String>, what: &str) -> Result<&'a str, ApiError> {
@@ -346,6 +346,9 @@ pub(super) fn watch(state: WorkbenchState) {
 /// The worker's chat and its orchestrator, when `worker` is one.
 async fn worker_and_orchestrator(state: &WorkbenchState, worker: &str) -> Option<(Session, String)> {
     let session = state.database().get_session(worker.to_string()).await.ok()??;
+    if !session.is_worker() {
+        return None;
+    }
     let orchestrator = session.parent_session_id.clone()?;
     Some((session, orchestrator))
 }

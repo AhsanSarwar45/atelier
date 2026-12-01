@@ -133,13 +133,22 @@ it, so deleting a changed built-in resets it to its default. Triggers are
 checked on save: events from turn-end, compaction and worker-report,
 intervalSeconds 0 or at least 60, toolCalls 0 or more. A watcher keeps the
 copy it was added with, so a change reaches only watchers added afterwards.
-Watchers use the background model chosen for commit messages.
+Each watcher runs in a side chat of its own. It starts on the watched
+chat's account, model and effort; the owner can pick others on the card,
+and the next run then starts a new chat on them. A run is one turn of that
+chat: the check is its prompt and the reply is read as JSON. Stop ends the
+turn and records the run as stopped; the watcher stays on. Deleting a
+watcher deletes its chat. The chat is never a worker: it does not report to
+the chat it watches, is not listed with its workers or in the sidebar, and
+no watcher reads it.
 
 ## How it looks
 
 - The chat's Agents view has a Watchers section: each watcher's name,
-  status, last run and warnings, with Pause or Resume, Run now and Open (its
-  runs). Add watcher offers the presets, and Edit presets… opens the
+  status, model, effort, account, last run, entries and warnings, drawn
+  with the same card and stats as a worker. Its actions are Pause or
+  Resume, Run now, Stop (while it checks), Account and model, and Delete
+  (after a confirmation). Opening it opens its chat. Add watcher offers the presets, and Edit presets… opens the
   project settings at Watchers.
 - Settings → Watchers, in the project and the app settings, lists the
   presets like workflows: name, triggers and where each comes from (Built

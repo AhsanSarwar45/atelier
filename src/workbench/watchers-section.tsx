@@ -3,9 +3,10 @@
 /**
  * The chat's watchers in its details (docs/designs/ledgers-and-watchers.md,
  * How it looks): side agents the app runs on this chat's events, on an
- * interval and after a number of tool calls. Each row says how it stands,
- * when it last ran and how many warnings it raised, with Pause or Resume,
- * Run now and Open; Open lists its runs and what each found.
+ * interval and after a number of tool calls. Each runs in a chat of its own
+ * and is drawn as a worker is: the model, effort and account that chat runs
+ * on, with Pause or Resume, Run now, Stop, Account and model, and Delete.
+ * Opening a watcher opens its chat.
  */
 
 import { forwardRef, useCallback, useEffect, useState, type ComponentProps } from 'react';
@@ -13,19 +14,37 @@ import { forwardRef, useCallback, useEffect, useState, type ComponentProps } fro
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 
-import { AlertTriangle, Clock, Cpu, Eye, NotebookPen, Pause, Play, Plus, RotateCw, Settings2, Zap } from 'lucide-react';
+import { AlertTriangle, Clock, Cpu, Eye, Gauge, NotebookPen, Pause, Play, Plus, RotateCw, Settings2, SlidersHorizontal, Square, Trash2, UserRound, Zap } from 'lucide-react';
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList } from '@/workbench/agent-card';
+import { ChoiceSubmenu, PickedMark, accountOptions, modelAndEffortOptions, useAccounts, useOffered } from '@/workbench/agent-choice';
+import { BrandIcon } from '@/workbench/brand-icon';
 import { chatState, type ChatState } from '@/workbench/chat-state';
+import { forHowLong } from '@/workbench/elapsed';
+import { ModelIcon } from '@/workbench/model-icon';
+import { SYSTEM_PROFILE, type Brand, type ProfileChoice } from '@/workbench/protocol';
+import { useProviders, type ProviderAvailability } from '@/workbench/providers';
 import { useNow } from '@/workbench/sent-away';
 import { modelName } from '@/workbench/what-it-runs';
 
@@ -39,33 +58,16 @@ export type WatcherRow = {
   /** How many times it has run on this chat, and how many entries those runs recorded. */
   runs?: number;
   entries?: number;
-  /** The background model it runs on: the one chosen for commit messages. */
+  /** The chat it runs in, once it has run. */
+  chat?: string | null;
+  /** The account, model and effort its chat runs on: the watched chat's own unless changed. */
+  brand?: string | null;
+  profile?: string | null;
   provider?: string | null;
   model?: string | null;
   effort?: string | null;
   /** The run in flight, while it is checking. */
   current?: { chat: string; chatName?: string | null; trigger: string; since: string } | null;
-};
-
-export type WatcherRun = {
-  at: string;
-  trigger: string;
-  chat?: string | null;
-  status?: string;
-  warnings?: { entry?: number | null; topic?: string | null; text: string }[];
-  drift?: { charter: string; text: string }[];
-  entries?: { topic: string; id: number }[];
-  error?: string | null;
-};
-
-const TRIGGER: Record<string, string> = {
-  interval: 'Interval',
-  'tool-calls': 'Tool calls',
-  manual: 'Run now',
-  'turn-end': 'Turn end',
-  dispatch: 'Worker start',
-  'worker-report': 'Worker report',
-  compaction: 'Compaction',
 };
 
 /** "just now", "5 min ago", "3 h ago", "2 d ago". */
@@ -91,81 +93,240 @@ function watcherState(row: WatcherRow): ChatState {
   return chatState({ state: 'idle', label: 'Idle' });
 }
 
+/** What changing a watcher's account and model saves. */
+export type RunsOn = { brand: Brand; profileId: string | null; model: string | null; effort: string | null };
+
+type Choices = { accounts: Partial<Record<Brand, ProfileChoice[]>>; providers: ProviderAvailability[] };
+
+/** The account's own name, when the provider has more than one. */
+function accountName(row: WatcherRow, accounts: Choices['accounts']): string | null {
+  const listed = row.brand ? accounts[row.brand as Brand] ?? [] : [];
+  const profile = row.profile ?? SYSTEM_PROFILE;
+  const found = listed.find((one) => one.id === profile);
+  if (found) return listed.length > 1 ? found.name : null;
+  return row.profile && row.profile !== SYSTEM_PROFILE ? row.profile : null;
+}
+
+/**
+ * The account, model and effort a watcher's chat runs on, from the same rows
+ * the Workers picker uses. A change starts its next run in a new chat.
+ */
+function RunsOnMenu({
+  row,
+  sessionId,
+  choices,
+  onConfigure,
+}: {
+  row: WatcherRow;
+  sessionId: string;
+  choices: Choices;
+  onConfigure: (id: string, runsOn: RunsOn) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current: RunsOn = {
+    brand: (row.brand ?? 'claude') as Brand,
+    profileId: row.profile ?? null,
+    model: row.model ?? null,
+    effort: row.effort ?? null,
+  };
+  const picked = `${current.brand}:${current.profileId ?? SYSTEM_PROFILE}`;
+  const options = accountOptions(choices.accounts, choices.providers);
+  if (!options.some((o) => o.value === picked)) {
+    options.push({ value: picked, label: current.profileId ?? current.brand, brand: current.brand, profileId: current.profileId ?? SYSTEM_PROFILE });
+  }
+  const save = (change: Partial<RunsOn>) => onConfigure(row.id, { ...current, ...change });
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <Tooltip label="Account and model">
+        <DropdownMenuTrigger asChild>
+          <Button size="icon" variant="ghost" className="size-6 text-muted-foreground" aria-label="Account and model">
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">Account</DropdownMenuLabel>
+        {options.map((option) => (
+          <DropdownMenuItem
+            key={option.value}
+            role="menuitemradio"
+            aria-checked={option.value === picked}
+            onSelect={() =>
+              save({
+                brand: option.brand,
+                profileId: option.profileId,
+                // A model belongs to its provider: another provider starts on its default.
+                ...(option.brand === current.brand ? {} : { model: null, effort: null }),
+              })
+            }
+            className="gap-2"
+          >
+            <PickedMark picked={option.value === picked} testid="watcher-runs-on-account" />
+            <BrandIcon brand={option.brand} className="size-3.5" />
+            <span className={cn('min-w-0 truncate', option.value === picked && 'font-semibold')}>{option.label}</span>
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        {open && <ModelRows sessionId={sessionId} current={current} save={save} />}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Model and Effort, from what the watcher's account offers; read while the menu is open. */
+function ModelRows({ sessionId, current, save }: { sessionId: string; current: RunsOn; save: (change: Partial<RunsOn>) => void }) {
+  const offered = useOffered(sessionId, current.brand, current.profileId);
+  const { models, efforts } = modelAndEffortOptions(offered, current.model, current.effort);
+  return (
+    <>
+      <ChoiceSubmenu
+        icon={<ModelIcon brand={current.brand} model={current.model} />}
+        label="Watcher model"
+        name="Model"
+        testid="watcher-runs-on-model-picker"
+        current={current.model ?? 'default'}
+        options={models}
+        onPick={(value) => save({ model: value === 'default' ? null : value })}
+      />
+      <ChoiceSubmenu
+        icon={<Gauge />}
+        label="Watcher effort"
+        name="Effort"
+        testid="watcher-runs-on-effort-picker"
+        current={current.effort ?? 'default'}
+        options={efforts}
+        onPick={(value) => save({ effort: value === 'default' ? null : value })}
+      />
+    </>
+  );
+}
+
+interface WatcherActions {
+  onPause: (id: string) => void;
+  onResume: (id: string) => void;
+  onRun: (id: string) => void;
+  /** Opens the watcher's chat, by its id. */
+  onOpen: (chat: string) => void;
+  onStop: (id: string) => void;
+  onDelete: (id: string) => void;
+  onConfigure: (id: string, runsOn: RunsOn) => void;
+}
+
 function WatcherCard({
   row,
   now,
+  sessionId,
+  choices,
   onPause,
   onResume,
   onRun,
   onOpen,
-}: {
-  row: WatcherRow;
-  now: number;
-  onPause: (id: string) => void;
-  onResume: (id: string) => void;
-  onRun: (id: string) => void;
-  onOpen: (id: string) => void;
-}) {
-  const model = modelName(row.model ?? null) ?? row.provider ?? null;
+  onStop,
+  onDelete,
+  onConfigure,
+}: WatcherActions & { row: WatcherRow; now: number; sessionId: string; choices: Choices }) {
+  const [deleting, setDeleting] = useState(false);
+  const model = modelName(row.model ?? null);
+  const account = accountName(row, choices.accounts);
+  const checking = row.status === 'checking';
+  const started = row.current?.since ? Date.parse(row.current.since) : null;
   return (
-    <AgentCard
-      key={row.id}
-      kind="watcher"
-      kindLabel="watcher"
-      icon={<Eye className="h-3.5 w-3.5" aria-hidden="true" />}
-      name={row.name}
-      openLabel={`Open ${row.name}`}
-      onOpen={() => onOpen(row.id)}
-      quiet={row.paused}
-      state={watcherState(row)}
-      stats={
-        <>
-          {model && (
-            <CardStat icon={Cpu} slot="agent-card-model" tip={row.model ?? row.provider ?? undefined} shrink>
-              {model}
-            </CardStat>
-          )}
-          <CardStat icon={Clock} slot="watcher-last-run" tip="Last run">
-            {row.lastRun ? since(row.lastRun, now) : 'Not run yet'}
-          </CardStat>
-          <CardStat icon={RotateCw} slot="watcher-runs" tip="Runs">
-            {row.runs ?? 0}
-          </CardStat>
-          <CardStat icon={NotebookPen} slot="watcher-entries" tip="Entries recorded">
-            {row.entries ?? 0}
-          </CardStat>
-          <CardStat icon={AlertTriangle} slot="watcher-warnings" tip="Warnings">
-            <span className={row.warnings > 0 ? 'text-warning' : undefined}>{row.warnings}</span>
-          </CardStat>
-        </>
-      }
-      actions={
-        <CardActions>
-          {row.paused ? (
-            <CardAction label="Resume" icon={Play} onClick={() => onResume(row.id)} />
-          ) : (
-            <CardAction label="Pause" icon={Pause} onClick={() => onPause(row.id)} />
-          )}
-          <CardAction label="Run now" icon={Zap} onClick={() => onRun(row.id)} />
-        </CardActions>
-      }
-    />
+    <>
+      <AgentCard
+        key={row.id}
+        kind="watcher"
+        kindLabel="watcher"
+        icon={<Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+        name={row.name}
+        openLabel={`Open ${row.name}`}
+        onOpen={row.chat ? () => onOpen(row.chat!) : undefined}
+        quiet={row.paused}
+        state={watcherState(row)}
+        stats={
+          <>
+            {model && (
+              <CardStat icon={Cpu} slot="agent-card-model" tip={row.model ?? undefined} shrink>
+                {model}
+              </CardStat>
+            )}
+            {row.effort && (
+              <CardStat icon={Gauge} slot="agent-card-effort" tip="Effort">
+                {row.effort}
+              </CardStat>
+            )}
+            {account && (
+              <CardStat icon={UserRound} slot="agent-card-account" tip="Account" shrink>
+                {account}
+              </CardStat>
+            )}
+            {checking && started !== null ? (
+              <CardStat icon={Clock} slot="agent-card-for" tip="Checking for">
+                {forHowLong(Math.max(0, (now - started) / 1000))}
+              </CardStat>
+            ) : (
+              <CardStat icon={Clock} slot="watcher-last-run" tip="Last run">
+                {row.lastRun ? since(row.lastRun, now) : 'Not run yet'}
+              </CardStat>
+            )}
+            {(row.runs ?? 0) > 0 && (
+              <CardStat icon={RotateCw} slot="watcher-runs" tip="Runs">
+                {row.runs}
+              </CardStat>
+            )}
+            {(row.entries ?? 0) > 0 && (
+              <CardStat icon={NotebookPen} slot="watcher-entries" tip="Entries recorded">
+                {row.entries}
+              </CardStat>
+            )}
+            {row.warnings > 0 && (
+              <CardStat icon={AlertTriangle} slot="watcher-warnings" tip="Warnings">
+                <span className="text-warning">{row.warnings}</span>
+              </CardStat>
+            )}
+          </>
+        }
+        actions={
+          <CardActions>
+            {row.paused ? (
+              <CardAction label="Resume" icon={Play} onClick={() => onResume(row.id)} />
+            ) : (
+              <CardAction label="Pause" icon={Pause} onClick={() => onPause(row.id)} />
+            )}
+            <CardAction label="Run now" icon={Zap} disabled={checking} onClick={() => onRun(row.id)} />
+            {checking && <CardAction label="Stop" icon={Square} onClick={() => onStop(row.id)} />}
+            <RunsOnMenu row={row} sessionId={sessionId} choices={choices} onConfigure={onConfigure} />
+            <span className="ml-auto" />
+            <CardAction label="Delete watcher" icon={Trash2} onClick={() => setDeleting(true)} />
+          </CardActions>
+        }
+      />
+      <AlertDialog open={deleting} onOpenChange={setDeleting}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Delete {row.name}?</AlertDialogTitle>
+          <AlertDialogDescription>It stops watching this chat, and its chat is deleted.</AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => onDelete(row.id)}>Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
 export function WatchersList({
   watchers,
-  onPause,
-  onResume,
-  onRun,
-  onOpen,
+  sessionId = '',
+  accounts = {},
+  providers = [],
   onAdd,
-}: {
+  ...actions
+}: WatcherActions & {
   watchers: WatcherRow[];
-  onPause: (id: string) => void;
-  onResume: (id: string) => void;
-  onRun: (id: string) => void;
-  onOpen: (id: string) => void;
+  /** The watched chat, asked which models a watcher's account offers. */
+  sessionId?: string;
+  accounts?: Choices['accounts'];
+  providers?: ProviderAvailability[];
   onAdd?: () => void;
 }) {
   const now = useNow(watchers.some((row) => row.status === 'checking'));
@@ -177,6 +338,7 @@ export function WatchersList({
       </div>
     );
   }
+  const choices = { accounts, providers };
   return (
     <GroupedCardList
       testId="watchers-list"
@@ -184,9 +346,7 @@ export function WatchersList({
       finished={watchers.filter((row) => row.paused)}
       finishedWord="paused"
       keyOf={(row) => row.id}
-      draw={(row) => (
-        <WatcherCard key={row.id} row={row} now={now} onPause={onPause} onResume={onResume} onRun={onRun} onOpen={onOpen} />
-      )}
+      draw={(row) => <WatcherCard key={row.id} row={row} now={now} sessionId={sessionId} choices={choices} {...actions} />}
     />
   );
 }
@@ -200,52 +360,6 @@ const AddWatcherButton = forwardRef<HTMLButtonElement, ComponentProps<typeof But
     </Button>
   );
 });
-
-/** One watcher's runs, newest first. */
-export function WatcherRuns({ runs, onClose }: { runs: WatcherRun[]; onClose: () => void }) {
-  return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2" data-testid="watcher-runs">
-      <div className="flex items-center justify-between gap-2 text-xs font-medium">
-        <span>Runs</span>
-        <Button variant="ghost" size="xs" onClick={onClose}>
-          Close
-        </Button>
-      </div>
-      {runs.length === 0 && <p className="text-xs text-muted-foreground">No runs</p>}
-      <ul className="flex flex-col gap-1.5">
-        {runs.map((run, index) => (
-          <li key={`${run.at}-${index}`} className="flex min-w-0 flex-col gap-0.5 text-xs">
-            <div className="flex flex-wrap gap-x-2 text-muted-foreground">
-              <span>{since(run.at)}</span>
-              <span>{TRIGGER[run.trigger] ?? run.trigger}</span>
-            </div>
-            {run.error && <p className="break-words text-danger">{run.error}</p>}
-            {(run.warnings ?? []).map((warning, n) => (
-              <p key={`w${n}`} className="break-words">
-                {warning.entry != null && <span className="font-medium">#{warning.entry} </span>}
-                {warning.text}
-              </p>
-            ))}
-            {(run.drift ?? []).map((drift, n) => (
-              <p key={`d${n}`} className="break-words">
-                <span className="font-medium">{drift.charter}: </span>
-                {drift.text}
-              </p>
-            ))}
-            {(run.entries ?? []).length > 0 && (
-              <p className="text-muted-foreground">
-                Recorded {(run.entries ?? []).map((entry) => `#${entry.id}`).join(', ')}
-              </p>
-            )}
-            {!run.error && !(run.warnings ?? []).length && !(run.drift ?? []).length && !(run.entries ?? []).length && (
-              <p className="text-muted-foreground">Nothing found</p>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 async function ask<T>(body: Record<string, unknown>): Promise<T | null> {
   try {
@@ -261,13 +375,13 @@ async function ask<T>(body: Record<string, unknown>): Promise<T | null> {
   }
 }
 
-/** The watchers of chat `sessionId`, read every five seconds while shown. */
-export function WatchersSection({ sessionId }: { sessionId: string }) {
+/** The watchers of chat `sessionId`, read every five seconds while shown, and faster while one checks. */
+export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; onOpenChat?: (id: string) => void }) {
   const [watchers, setWatchers] = useState<WatcherRow[]>([]);
   const [presets, setPresets] = useState<{ id: string; name: string }[]>([]);
-  const [opened, setOpened] = useState<string | null>(null);
-  const [runs, setRuns] = useState<WatcherRun[]>([]);
   const [menu, setMenu] = useState(false);
+  const accounts = useAccounts();
+  const providers = useProviders();
   const params = useSearchParams();
   // The presets live in the project's settings, opened over this page.
   const presetsHref = (() => {
@@ -282,29 +396,14 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
     if (answer) setWatchers(answer.watchers ?? []);
   }, [sessionId]);
 
-  const loadRuns = useCallback(async (watcher: string) => {
-    const answer = await ask<{ runs: WatcherRun[] }>({ action: 'runs', session: sessionId, watcher });
-    if (answer) setRuns([...(answer.runs ?? [])].reverse());
-  }, [sessionId]);
-
+  // Faster while one checks, so its chat and its result show as they come.
+  const busy = watchers.some((row) => row.status === 'checking');
   useEffect(() => {
     if (!sessionId) return;
     void load();
-    const timer = setInterval(() => void load(), 5000);
+    const timer = setInterval(() => void load(), busy ? 1500 : 5000);
     return () => clearInterval(timer);
-  }, [sessionId, load]);
-
-  useEffect(() => {
-    if (!opened) return;
-    void loadRuns(opened);
-    const timer = setInterval(() => void loadRuns(opened), 5000);
-    return () => clearInterval(timer);
-  }, [opened, loadRuns]);
-
-  useEffect(() => {
-    setOpened(null);
-    setRuns([]);
-  }, [sessionId]);
+  }, [sessionId, load, busy]);
 
   const act = useCallback(
     async (action: string, watcher: string) => {
@@ -338,10 +437,15 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
         onPause={(id) => void act('pause', id)}
         onResume={(id) => void act('resume', id)}
         onRun={(id) => void act('run', id)}
-        onOpen={(id) => setOpened((was) => (was === id ? null : id))}
+        onOpen={(chat) => onOpenChat?.(chat)}
+        onStop={(id) => void act('stop', id)}
+        onDelete={(id) => void act('remove', id)}
+        onConfigure={(id, runsOn) => void ask({ action: 'configure', session: sessionId, watcher: id, runsOn }).then(load)}
+        sessionId={sessionId}
+        accounts={accounts}
+        providers={providers}
         onAdd={() => void openMenu()}
       />
-      {opened && <WatcherRuns runs={runs} onClose={() => setOpened(null)} />}
       <DropdownMenu open={menu} onOpenChange={(next) => (next ? void openMenu() : setMenu(false))}>
         {watchers.length > 0 ? (
           <DropdownMenuTrigger asChild>

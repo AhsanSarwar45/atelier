@@ -60,6 +60,11 @@ export interface WorkerLinks {
   orchestrator: RestoreRow | null;
 }
 
+/** Chat `sessionId`'s workers among `rows`: the chats it started, but not its watchers' own chats. */
+export function workersOf(rows: RestoreRow[], sessionId: string): RestoreRow[] {
+  return rows.filter((row) => row.parentSessionId === sessionId && row.sessionId !== sessionId && row.origin !== 'watcher');
+}
+
 export function useWorkerLinks(projectId: string, projectPath: string, sessionId: string): WorkerLinks {
   const live = useLiveSessions();
   // Asked again when a chat of this project starts, stops or changes state, so
@@ -88,7 +93,7 @@ export function useWorkerLinks(projectId: string, projectPath: string, sessionId
     const self = rows.find((row) => row.sessionId === sessionId);
     const parent = self?.parentSessionId;
     return {
-      workers: rows.filter((row) => row.parentSessionId === sessionId && row.sessionId !== sessionId).map(withLive),
+      workers: workersOf(rows, sessionId).map(withLive),
       orchestrator: (parent && rows.find((row) => row.sessionId === parent)) || null,
     };
   }, [rows, live, sessionId]);

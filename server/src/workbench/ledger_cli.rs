@@ -29,7 +29,7 @@ const WATCHER_USAGE: &str = "usage:
   atelier tool watcher preset delete ID --scope project|install
   atelier tool watcher add PRESET [--interval SECONDS] [--tool-calls N] [--events turn-end,compaction,worker-report]
   atelier tool watcher list
-  atelier tool watcher pause ID | resume ID | run ID | remove ID
+  atelier tool watcher pause ID | resume ID | run ID | stop ID | remove ID
   atelier tool watcher runs ID
 ";
 
@@ -256,7 +256,7 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
             }
             json!({"action": "add", "session": session, "preset": id()?, "triggers": triggers})
         }
-        "pause" | "resume" | "run" | "remove" | "runs" => json!({"action": action, "session": session, "watcher": id()?}),
+        "pause" | "resume" | "run" | "stop" | "remove" | "runs" => json!({"action": action, "session": session, "watcher": id()?}),
         _ => return Err(WATCHER_USAGE.to_string()),
     };
     let value = post("/api/workbench/watchers", &body).await?;

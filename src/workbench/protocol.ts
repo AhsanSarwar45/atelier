@@ -1353,7 +1353,7 @@ export interface RestoreRow {
    */
   lastSpokeAt?: string | null;
   state: SessionState;
-  origin: 'app' | 'terminal';
+  origin: 'app' | 'terminal' | 'watcher';
   /**
    * Who began it, as its provider's own record says. `agent` is a chat another
    * chat started to do a piece of work, and the list withholds those until the
@@ -1441,7 +1441,7 @@ export interface WorkersChoice {
 export interface SessionFacts {
   sessionId: string;
   /** Where the conversation was originally created; immutable across resumes. */
-  origin: 'app' | 'terminal';
+  origin: 'app' | 'terminal' | 'watcher';
   /** The immutable coding-agent implementation that owns this conversation. */
   brand: Brand;
   /**

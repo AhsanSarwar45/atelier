@@ -108,7 +108,7 @@ An orchestrator chat started you and is waiting for your report. Do the brief, a
 pub fn role_section(session: &super::store::Session, tasks_off: bool) -> String {
     let (text, task) = if session.workers.is_some() {
         (ORCHESTRATOR, "record it as a task with checks, ")
-    } else if session.parent_session_id.is_some() {
+    } else if session.is_worker() {
         (WORKER, "Do not create or propose tasks; the orchestrator owns them. ")
     } else {
         return String::new();

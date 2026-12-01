@@ -436,6 +436,8 @@ async function longCommand(id, params) {
 const ASK_PERMISSION = 'ask permission';
 /** A worker's report to its orchestrator, which the orchestrator only notes. */
 const WORKER_REPORT = /Worker "[^"]+" (finished|is waiting for an answer|was stopped|stopped with an error)/;
+/** How every watcher's check asks for its answer (routes/workbench/watchers.rs). */
+const WATCHER_CHECK = 'Reply with JSON only, in this shape:';
 
 async function askPermission(id, params) {
   const sessionId = params?.sessionId;
@@ -587,6 +589,20 @@ async function turn(id, params) {
       params: { sessionId: params?.sessionId, update: {
         sessionUpdate: 'agent_message_chunk', messageId: `noted-${id}-${process.pid}`,
         content: { type: 'text', text: 'Noted.' },
+      } },
+    });
+    endTurn(id, params?.sessionId, 'end_turn');
+    return;
+  }
+  // A watcher's check: it answers in the JSON shape the watcher asks for,
+  // after a pause long enough for the screen to see it checking.
+  if (asked.includes(WATCHER_CHECK)) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    say({
+      method: 'session/update',
+      params: { sessionId: params?.sessionId, update: {
+        sessionUpdate: 'agent_message_chunk', messageId: `watched-${id}-${process.pid}`,
+        content: { type: 'text', text: '{"entries": [], "warnings": [], "drift": [], "asks": []}' },
       } },
     });
     endTurn(id, params?.sessionId, 'end_turn');

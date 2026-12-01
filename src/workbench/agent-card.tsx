@@ -117,7 +117,8 @@ export function AgentCard({
             </span>
           </Tooltip>
           {stats && (
-            <div className="flex min-w-0 items-center gap-2 overflow-hidden font-mono text-[11px] text-muted-foreground">
+            // Wraps on a narrow rail rather than cutting the last stats off.
+            <div data-slot="agent-card-stats" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-muted-foreground">
               {stats}
             </div>
           )}
@@ -153,7 +154,7 @@ export function CardStat({
     <span
       data-slot={slot}
       data-testid={testId}
-      className={cn('flex items-center gap-1', shrink ? 'min-w-0 max-w-24 shrink truncate' : 'shrink-0')}
+      className={cn('flex items-center gap-1', shrink ? 'min-w-0 max-w-40 shrink truncate' : 'shrink-0')}
     >
       {Mark && <Mark className="h-3 w-3 shrink-0" aria-hidden="true" />}
       <span className={shrink ? 'truncate' : undefined}>{children}</span>

@@ -38,14 +38,15 @@ const SUBAGENT: SentAway = {
   relayed: [],
 };
 
-const WATCHER = { id: 'redundancy', name: 'Redundancy guard', status: 'idle' as const, lastRun: null, warnings: 0, paused: false };
+const WATCHER = { id: 'redundancy', name: 'Redundancy guard', status: 'idle' as const, lastRun: null, warnings: 0, paused: false, chat: 'side-1' };
+const MORE = { onStop: vi.fn(), onDelete: vi.fn(), onConfigure: vi.fn() };
 
 function drawAll() {
   render(
     <>
       <WorkersList workers={[WORKER]} onOpen={vi.fn()} />
       <SentAwayPanel items={[]} agents={[SUBAGENT]} sessionId="o1" controls={[]} />
-      <WatchersList watchers={[WATCHER]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} />
+      <WatchersList watchers={[WATCHER]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} {...MORE} />
     </>,
   );
   return screen.getAllByTestId('agent-card');
@@ -79,7 +80,7 @@ it("a watcher's actions are named icon buttons", () => {
 });
 
 it('adding a watcher is a button with an icon', () => {
-  render(<WatchersList watchers={[]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} onAdd={vi.fn()} />);
+  render(<WatchersList watchers={[]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} {...MORE} onAdd={vi.fn()} />);
   expect(screen.getByRole('button', { name: 'Add watcher' }).querySelector('svg')).toBeTruthy();
 });
 
@@ -109,21 +110,21 @@ it('the ledger is padded like the agents view and each entry wears its type icon
 
 it('a long name is cut short on one line instead of widening the card', () => {
   const long = 'A watcher with a very long name '.repeat(8).trim();
-  render(<WatchersList watchers={[{ ...WATCHER, name: long }]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} />);
+  render(<WatchersList watchers={[{ ...WATCHER, name: long }]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} {...MORE} />);
   const card = screen.getByTestId('agent-card');
   expect(card.className).toMatch(/\bmin-w-0\b/);
   const name = within(card).getByText(long);
   expect(name.className).toMatch(/\btruncate\b/);
 });
 
-it("a watcher card opens its runs from the keyboard, as a named button", () => {
+it("a watcher card opens its chat from the keyboard, as a named button", () => {
   const onOpen = vi.fn();
-  render(<WatchersList watchers={[WATCHER]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={onOpen} />);
+  render(<WatchersList watchers={[WATCHER]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={onOpen} {...MORE} />);
   const open = within(screen.getByTestId('agent-card')).getByRole('button', { name: 'Open Redundancy guard' });
   open.focus();
   expect(document.activeElement).toBe(open);
   open.click();
-  expect(onOpen).toHaveBeenCalledWith('redundancy');
+  expect(onOpen).toHaveBeenCalledWith('side-1');
 });
 
 it('a worker card shows its model, how long it has been at it and what it is doing now', () => {
@@ -153,7 +154,7 @@ it('a watcher card shows its model, its runs, what it recorded and warned, and w
     lastRun: new Date(Date.now() - 120_000).toISOString(),
     current: { chat: 'w1', chatName: 'Bench tiles', trigger: 'turn-end', since: new Date(Date.now() - 5_000).toISOString() },
   };
-  render(<WatchersList watchers={[checking]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} />);
+  render(<WatchersList watchers={[checking]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} {...MORE} />);
   const card = screen.getByTestId('agent-card');
   expect(card.querySelector('[data-slot="agent-card-model"]')?.textContent?.trim()).toBeTruthy();
   for (const [slot, text] of [['watcher-runs', '4'], ['watcher-entries', '3'], ['watcher-warnings', '2']]) {
@@ -173,7 +174,7 @@ it('workers and watchers put finished ones behind the same toggle subagents use'
       <WorkersList workers={[worker('a', 'running_tool'), worker('b', 'stopped'), worker('c', 'errored')]} onOpen={vi.fn()} />
       <WatchersList
         watchers={[WATCHER, { ...WATCHER, id: 'scribe', name: 'Scribe', paused: true }]}
-        onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()}
+        onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} {...MORE}
       />
     </>,
   );
@@ -192,7 +193,7 @@ it('a long list of workers or watchers is virtualised like a long list of subage
     <>
       <div data-testid="chat-right-rail-body" style={{ height: 400, overflow: 'auto' }}>
         <WorkersList workers={many} onOpen={vi.fn()} />
-        <WatchersList watchers={watchers} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} />
+        <WatchersList watchers={watchers} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} {...MORE} />
       </div>
     </>,
   );

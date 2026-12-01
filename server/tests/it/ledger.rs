@@ -7,11 +7,12 @@
 //! on an interval and after a number of tool calls; they write to the
 //! ledger and warn the chat and its orchestrator.
 //!
-//! Two things are faked, both external: the provider (a factory that keeps
-//! the chat's row and a driver that records every command it is sent), and
-//! the watcher's model, a `claude` stand-in that answers from
-//! `tests/fixtures/watchers`. Everything else is the real router, registry,
-//! database and git.
+//! One thing is faked, the provider: a factory that keeps the chat's row and
+//! a driver that records every command it is sent. A watcher's own side chat
+//! is played by that driver: a prompt sent to it is answered by the
+//! `tests/fixtures/watchers/claude` stand-in, streamed back as the chat's
+//! reply, and Stop ends its turn. Everything else is the real router,
+//! registry, database and git.
 
 use atelier::routes::workbench::{router, WorkbenchState};
 use atelier::workbench::{
@@ -36,6 +37,55 @@ fn seen(command: &Command) -> (String, Value) {
 
 struct Recording {
     seen: Seen,
+    database: ChatDb,
+    session: String,
+    /// A watcher's side chat: the driver plays its agent.
+    watcher: bool,
+}
+
+/// One event of chat `id`, appended as its provider would stream it.
+async fn stream(database: &ChatDb, id: &str, mut value: Value) {
+    value["sessionId"] = json!(id);
+    value["seq"] = json!(0);
+    value["at"] = json!("2026-12-01T00:00:05.000Z");
+    let event: atelier::workbench::protocol::Event = serde_json::from_value(value).unwrap();
+    database.append(event).await.unwrap();
+}
+
+/// The side chat's agent reads `prompt` and answers as the stand-in model does.
+async fn play(database: ChatDb, id: String, prompt: String) {
+    stream(&database, &id, json!({"type": "session.state", "state": "thinking"})).await;
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/watchers/claude");
+    let output = tokio::task::spawn_blocking(move || {
+        use std::io::Write as _;
+        let mut child = std::process::Command::new(model)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(prompt.as_bytes()).unwrap();
+        child.wait_with_output().unwrap()
+    })
+    .await
+    .unwrap();
+    let wrapped: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    // Stopped while it thought: a stopped turn says nothing more.
+    let now = database.get_session(id.clone()).await.ok().flatten().map(|s| s.state).unwrap_or_default();
+    if now == "stopped" {
+        return;
+    }
+    let reply = wrapped["result"].as_str().unwrap_or_default().to_string();
+    let message = format!("reply-{}", uuid_like());
+    stream(&database, &id, json!({"type": "message.started", "messageId": message, "role": "assistant"})).await;
+    stream(&database, &id, json!({"type": "text.delta", "messageId": message, "text": reply})).await;
+    stream(&database, &id, json!({"type": "message.completed", "messageId": message})).await;
+    stream(&database, &id, json!({"type": "session.state", "state": "idle"})).await;
+}
+
+fn uuid_like() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed).to_string()
 }
 
 impl ProviderDriver for Recording {
@@ -44,6 +94,18 @@ impl ProviderDriver for Recording {
     }
     fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
         self.seen.lock().unwrap().push(seen(command));
+        let kind = format!("{:?}", command.kind);
+        if self.watcher && kind == "PromptSend" {
+            let prompt = command.fields.get("text").and_then(Value::as_str).unwrap_or_default().to_string();
+            tokio::spawn(play(self.database.clone(), self.session.clone(), prompt));
+        }
+        if self.watcher && kind == "SessionStop" {
+            let (database, id) = (self.database.clone(), self.session.clone());
+            return Box::pin(async move {
+                stream(&database, &id, json!({"type": "session.state", "state": "stopped"})).await;
+                Ok(json!({"ok": true}))
+            });
+        }
         Box::pin(async { Ok(json!({"ok": true, "messageId": "message-1"})) })
     }
     fn close<'a>(&'a mut self) -> DriverFuture<'a> {
@@ -68,7 +130,7 @@ impl SessionFactory for Provider {
                 "cwd": if field("cwd").is_null() { path.clone() } else { field("cwd") },
                 "model": field("model"), "permissionMode": "default", "effort": field("effort"),
                 "collaborationMode": null, "profile": field("profileId"), "title": field("title"),
-                "state": "idle", "origin": "app",
+                "state": "idle", "origin": if field("origin") == "watcher" { "watcher" } else { "app" },
                 "createdAt": "2026-12-01T00:00:00.000Z", "lastActiveAt": "2026-12-01T00:00:00.000Z",
                 "lastSpokeAt": null, "begunBy": "person",
                 "parentSessionId": field("parentSessionId"), "workers": field("workers"),
@@ -85,10 +147,11 @@ impl SessionFactory for Provider {
                     session
                 }
             };
+            let watcher = session.origin == "watcher";
             Ok(LaunchedSession {
                 session_id: session.id.clone(),
                 reply: serde_json::to_value(&session).unwrap(),
-                driver: Some(Box::new(Recording { seen })),
+                driver: Some(Box::new(Recording { seen, database, session: session.id.clone(), watcher })),
             })
         })
     }
@@ -160,7 +223,9 @@ async fn fixture() -> Fixture {
     let registry = WorkbenchRegistry::new(database, paths, Arc::new(Provider { seen: seen.clone() }));
     let state = WorkbenchState::new(registry);
     let workers = json!({"workers": {"brand": "claude", "profileId": "system"}});
-    for (id, extra) in [("orch", workers), ("plain", json!({})), ("other", json!({}))] {
+    // `picky` runs on an account and model of its own choosing.
+    let picky = json!({"profile": "work", "model": "claude-opus-4-1", "effort": "high"});
+    for (id, extra) in [("orch", workers), ("plain", json!({})), ("other", json!({})), ("picky", picky)] {
         state.database().create_session(chat(id, &folder, extra)).await.unwrap();
     }
     Fixture { _directory: directory, state, seen, folder }
@@ -606,7 +671,14 @@ async fn the_scribe_asks_for_a_missing_explanation_and_tells_the_orchestrator() 
     goes(&fixture, &worker, &["thinking"]).await;
     says(&fixture, &worker, "m1", "scene:scribe-unexplained Batching did nothing, dropping it.").await;
     goes(&fixture, &worker, &["idle"]).await;
-    let asked = told(&fixture, &worker, 5000).await;
+    let mut asked = Vec::new();
+    for _ in 0..50 {
+        asked = told(&fixture, &worker, 100).await;
+        if asked.len() > before {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     assert!(
         asked.iter().skip(before).any(|t| t.to_lowercase().contains("why")),
         "the worker was not asked why the attempt failed: {asked:?}"
@@ -880,6 +952,163 @@ async fn a_preset_with_bad_triggers_is_refused() {
     let (status, answer) = post(&fixture, "/watchers", json!({"action": "preset.save", "session": "plain", "scope": "project", "preset": preset})).await;
     assert_eq!(status, 400, "{answer}");
     assert!(answer["error"].as_str().unwrap_or_default().contains("not an event"), "{answer}");
+}
+
+// --- A watcher's own chat ---------------------------------------------------
+
+/// Watcher `id` as chat `session` lists it.
+async fn listed(fixture: &Fixture, session: &str, id: &str) -> Value {
+    let list = watchers(fixture, json!({"action": "list", "session": session})).await;
+    list["watchers"].as_array().and_then(|rows| rows.iter().find(|w| w["id"] == id)).cloned()
+        .unwrap_or_else(|| panic!("watcher {id} is not listed: {list}"))
+}
+
+/// The chat watcher `id` of chat `session` runs in, once it has one.
+async fn side_chat(fixture: &Fixture, session: &str, id: &str, wait_ms: u64) -> Option<Session> {
+    for _ in 0..(wait_ms / 100).max(1) {
+        if let Some(chat) = listed(fixture, session, id).await["chat"].as_str() {
+            return fixture.state.database().get_session(chat.to_string()).await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    None
+}
+
+/// How many chats were started for watchers.
+fn watcher_starts(fixture: &Fixture) -> Vec<Value> {
+    fixture.seen.lock().unwrap().iter()
+        .filter(|(k, f)| k == "SessionStart" && f["origin"] == "watcher")
+        .map(|(_, f)| f.clone())
+        .collect()
+}
+
+/// A turn of chat `id` that says `text` and ends.
+async fn turn(fixture: &Fixture, id: &str, message: &str, text: &str) {
+    goes(fixture, id, &["thinking"]).await;
+    says(fixture, id, message, text).await;
+    goes(fixture, id, &["idle"]).await;
+}
+
+#[tokio::test]
+async fn a_watcher_runs_in_a_chat_of_its_own_on_the_watched_chats_account_and_model() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "picky").await;
+    watchers(&fixture, json!({"action": "add", "session": "picky", "preset": "scribe"})).await;
+    let added = listed(&fixture, "picky", "scribe").await;
+    assert_eq!(added["brand"], "claude", "{added}");
+    assert_eq!(added["profile"], "work", "a new watcher does not run on the chat's account: {added}");
+    assert_eq!(added["model"], "claude-opus-4-1", "a new watcher does not run on the chat's model: {added}");
+    assert_eq!(added["effort"], "high", "a new watcher does not run at the chat's effort: {added}");
+
+    turn(&fixture, "picky", "m1", "scene:scribe-tried I tried a HashMap; it was slower, so I threw it away.").await;
+    let chat = side_chat(&fixture, "picky", "scribe", 4000).await.expect("the watcher never started a chat of its own");
+    assert_eq!(chat.origin, "watcher", "{chat:?}");
+    assert_eq!(chat.parent_session_id.as_deref(), Some("picky"), "{chat:?}");
+    assert_eq!(chat.profile.as_deref(), Some("work"), "the watcher's chat is on another account: {chat:?}");
+    assert_eq!(chat.model.as_deref(), Some("claude-opus-4-1"), "{chat:?}");
+    assert_eq!(chat.effort.as_deref(), Some("high"), "{chat:?}");
+    let asked = told(&fixture, &chat.id, 3000).await;
+    assert!(asked.iter().any(|t| t.contains("You are the scribe")), "the run was not asked in the watcher's chat: {asked:?}");
+    let mut found = Vec::new();
+    for _ in 0..40 {
+        found = entries(&fixture, "tiles").await;
+        if !found.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(found.len(), 1, "the reply in the watcher's chat was not recorded: {found:?}");
+
+    // The next run is asked in the same chat.
+    turn(&fixture, "picky", "m2", "Measured the lookup again.").await;
+    runs(&fixture, "picky", "scribe", 2, 4000).await;
+    let again = side_chat(&fixture, "picky", "scribe", 100).await.unwrap();
+    assert_eq!(again.id, chat.id, "a second run started another chat");
+    assert_eq!(watcher_starts(&fixture).len(), 1, "{:?}", watcher_starts(&fixture));
+}
+
+#[tokio::test]
+async fn a_watchers_account_and_model_can_be_changed() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "picky", "preset": "drift"})).await;
+    turn(&fixture, "picky", "m1", "Working.").await;
+    let first = side_chat(&fixture, "picky", "drift", 4000).await.expect("the watcher never started a chat");
+    runs(&fixture, "picky", "drift", 1, 4000).await;
+
+    watchers(&fixture, json!({"action": "configure", "session": "picky", "watcher": "drift",
+        "runsOn": {"brand": "claude", "profileId": "system", "model": "claude-sonnet-4-5", "effort": "low"}})).await;
+    let row = listed(&fixture, "picky", "drift").await;
+    assert_eq!(row["profile"], "system", "{row}");
+    assert_eq!(row["model"], "claude-sonnet-4-5", "{row}");
+    assert_eq!(row["effort"], "low", "{row}");
+
+    turn(&fixture, "picky", "m2", "Working more.").await;
+    runs(&fixture, "picky", "drift", 2, 4000).await;
+    let starts = watcher_starts(&fixture);
+    assert_eq!(starts.len(), 2, "the change did not start the watcher on its new account: {starts:?}");
+    assert_eq!(starts[1]["model"], "claude-sonnet-4-5", "{starts:?}");
+    assert_eq!(starts[1]["effort"], "low", "{starts:?}");
+    assert_eq!(starts[1]["profileId"], "system", "{starts:?}");
+    let now = side_chat(&fixture, "picky", "drift", 100).await.unwrap();
+    assert_ne!(now.id, first.id, "the watcher still runs in its old chat");
+    assert!(fixture.state.database().get_session(first.id.clone()).await.unwrap().is_none(), "the old chat was left behind");
+}
+
+#[tokio::test]
+async fn stop_ends_a_watchers_run_and_leaves_it_on() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;
+    goes(&fixture, "plain", &["thinking"]).await;
+    says(&fixture, "plain", "m1", "scene:slow-quiet Reading the profile again.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+    let mut checking = false;
+    for _ in 0..30 {
+        if listed(&fixture, "plain", "drift").await["status"] == "checking" {
+            checking = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(checking, "the watcher was never seen checking");
+    let chat = side_chat(&fixture, "plain", "drift", 1000).await.unwrap();
+    watchers(&fixture, json!({"action": "stop", "session": "plain", "watcher": "drift"})).await;
+    let done = runs(&fixture, "plain", "drift", 1, 4000).await;
+    assert_eq!(done.first().map(|r| r["status"].clone()), Some(json!("stopped")), "the run was not stopped: {done:?}");
+    let stopped = fixture.seen.lock().unwrap().iter().any(|(k, f)| k == "SessionStop" && f["sessionId"] == chat.id.as_str());
+    assert!(stopped, "the watcher's chat was not stopped");
+    let row = listed(&fixture, "plain", "drift").await;
+    assert_eq!(row["paused"], false, "stopping a run paused the watcher: {row}");
+    assert_ne!(row["status"], "checking", "{row}");
+}
+
+#[tokio::test]
+async fn deleting_a_watcher_deletes_its_chat() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;
+    turn(&fixture, "plain", "m1", "Working.").await;
+    let chat = side_chat(&fixture, "plain", "drift", 4000).await.expect("the watcher never started a chat");
+    runs(&fixture, "plain", "drift", 1, 4000).await;
+    watchers(&fixture, json!({"action": "remove", "session": "plain", "watcher": "drift"})).await;
+    let list = watchers(&fixture, json!({"action": "list", "session": "plain"})).await;
+    assert_eq!(list["watchers"], json!([]), "the watcher is still listed: {list}");
+    assert!(fixture.state.database().get_session(chat.id.clone()).await.unwrap().is_none(), "the watcher's chat was left behind");
+}
+
+#[tokio::test]
+async fn a_watchers_chat_is_neither_a_worker_nor_watched() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "drift"})).await;
+    turn(&fixture, "orch", "m1", "Working.").await;
+    let chat = side_chat(&fixture, "orch", "drift", 4000).await.expect("the watcher never started a chat");
+    runs(&fixture, "orch", "drift", 1, 4000).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // Its turn's end is no worker's report, and no watcher runs on its words.
+    let orchestrator = told(&fixture, "orch", 200).await.join("\n");
+    assert!(!orchestrator.contains("Worker"), "the watcher's chat reported to the chat as a worker: {orchestrator}");
+    let done = runs(&fixture, "orch", "drift", 2, 300).await;
+    assert_eq!(done.len(), 1, "the watcher ran on its own chat's words: {done:?}");
+    let (_, workers) = post(&fixture, "/workers", json!({"action": "list", "session": "orch"})).await;
+    assert!(!workers.to_string().contains(&chat.id), "the watcher's chat is listed as a worker: {workers}");
 }
 
 // --- Commands --------------------------------------------------------------
