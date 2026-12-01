@@ -10,19 +10,21 @@
 
 import { forwardRef, useCallback, useEffect, useState, type ComponentProps } from 'react';
 
-import { AlertTriangle, Clock, Cpu, Eye, NotebookPen, Pause, Play, Plus, RotateCw, Zap } from 'lucide-react';
+import { AlertTriangle, Clock, Cpu, Eye, NotebookPen, Pause, Play, Plus, RotateCw, Settings2, Zap } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { request } from '@/lib/api';
 import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList } from '@/workbench/agent-card';
 import { chatState, type ChatState } from '@/workbench/chat-state';
 import { useNow } from '@/workbench/sent-away';
+import { WatcherPresetsDialog } from '@/workbench/watcher-presets';
 import { modelName } from '@/workbench/what-it-runs';
 
 export type WatcherRow = {
@@ -264,6 +266,7 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
   const [opened, setOpened] = useState<string | null>(null);
   const [runs, setRuns] = useState<WatcherRun[]>([]);
   const [menu, setMenu] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   const load = useCallback(async () => {
     const answer = await ask<{ watchers: WatcherRow[] }>({ action: 'list', session: sessionId });
@@ -348,8 +351,14 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
               {preset.name}
             </DropdownMenuItem>
           ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setEditing(true)}>
+            <Settings2 aria-hidden="true" />
+            Edit presets…
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <WatcherPresetsDialog sessionId={sessionId} open={editing} onOpenChange={setEditing} />
     </div>
   );
 }

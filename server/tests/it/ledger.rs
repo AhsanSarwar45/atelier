@@ -796,6 +796,75 @@ async fn a_project_preset_is_offered_to_every_chat_in_the_project() {
     }
 }
 
+/// The preset `id` as chat `session` is offered it.
+async fn offered(fixture: &Fixture, session: &str, id: &str) -> Value {
+    let all = watchers(fixture, json!({"action": "presets", "session": session})).await;
+    all["presets"].as_array().and_then(|p| p.iter().find(|x| x["id"] == id)).cloned()
+        .unwrap_or_else(|| panic!("preset {id} is not offered: {all}"))
+}
+
+fn scribe_with(prompt: &str) -> Value {
+    json!({"id": "scribe", "name": "Scribe", "prompt": prompt, "scope": "tree",
+           "triggers": {"events": ["turn-end"], "intervalSeconds": 300, "toolCalls": 10}})
+}
+
+#[tokio::test]
+async fn a_built_in_preset_is_offered_with_its_prompt_and_triggers() {
+    let fixture = fixture().await;
+    let scribe = offered(&fixture, "plain", "scribe").await;
+    assert!(scribe["prompt"].as_str().unwrap_or_default().starts_with("You are the scribe"), "{scribe}");
+    assert_eq!(scribe["triggers"]["intervalSeconds"], 600, "{scribe}");
+    assert_eq!(scribe["savedIn"], Value::Null, "{scribe}");
+    assert_eq!(scribe["builtIn"], true, "{scribe}");
+}
+
+#[tokio::test]
+async fn a_project_preset_beats_one_for_every_project_and_deleting_each_brings_back_the_one_below() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "preset.save", "session": "plain", "scope": "project", "preset": scribe_with("Project scribe.")})).await;
+    watchers(&fixture, json!({"action": "preset.save", "session": "plain", "scope": "install", "preset": scribe_with("Install scribe.")})).await;
+    let scribe = offered(&fixture, "other", "scribe").await;
+    assert_eq!(scribe["prompt"], "Project scribe.", "{scribe}");
+    assert_eq!(scribe["savedIn"], "project", "{scribe}");
+    assert_eq!(scribe["replaces"]["prompt"], "Install scribe.", "{scribe}");
+    assert_eq!(scribe["triggers"]["intervalSeconds"], 300, "{scribe}");
+
+    watchers(&fixture, json!({"action": "preset.delete", "session": "plain", "scope": "project", "id": "scribe"})).await;
+    let scribe = offered(&fixture, "plain", "scribe").await;
+    assert_eq!(scribe["prompt"], "Install scribe.", "{scribe}");
+    assert_eq!(scribe["replaces"]["builtIn"], true, "{scribe}");
+
+    watchers(&fixture, json!({"action": "preset.delete", "session": "plain", "scope": "install", "id": "scribe"})).await;
+    let scribe = offered(&fixture, "plain", "scribe").await;
+    assert_eq!(scribe["builtIn"], true, "reset to default did not bring the built-in back: {scribe}");
+    assert_eq!(scribe["savedIn"], Value::Null, "{scribe}");
+
+    let (status, answer) = post(&fixture, "/watchers", json!({"action": "preset.delete", "session": "plain", "scope": "project", "id": "scribe"})).await;
+    assert_eq!(status, 400, "deleting a built-in with no saved copy was accepted: {answer}");
+}
+
+#[tokio::test]
+async fn a_watcher_added_after_an_edit_runs_the_edited_preset() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "preset.save", "session": "plain", "scope": "project", "preset": scribe_with("Edited scribe.")})).await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "scribe"})).await;
+    let list = watchers(&fixture, json!({"action": "list", "session": "plain"})).await;
+    let row = list["watchers"].as_array().and_then(|rows| rows.iter().find(|w| w["id"] == "scribe")).cloned()
+        .unwrap_or_else(|| panic!("the scribe is not listed: {list}"));
+    assert_eq!(row["triggers"]["intervalSeconds"], 300, "{row}");
+    assert_eq!(row["triggers"]["events"], json!(["turn-end"]), "{row}");
+}
+
+#[tokio::test]
+async fn a_preset_with_bad_triggers_is_refused() {
+    let fixture = fixture().await;
+    let mut preset = scribe_with("x");
+    preset["triggers"]["events"] = json!(["lunch"]);
+    let (status, answer) = post(&fixture, "/watchers", json!({"action": "preset.save", "session": "plain", "scope": "project", "preset": preset})).await;
+    assert_eq!(status, 400, "{answer}");
+    assert!(answer["error"].as_str().unwrap_or_default().contains("not an event"), "{answer}");
+}
+
 // --- Commands --------------------------------------------------------------
 
 #[test]

@@ -55,25 +55,8 @@ pub fn built_in() -> Vec<Value> {
     ]
 }
 
-fn scope_keys(project: &str) -> [String; 2] {
-    [format!("project:{project}"), "install".to_string()]
-}
-
 async fn presets(state: &WorkbenchState, project: &str) -> Result<Vec<Value>, ApiError> {
-    let keys = scope_keys(project);
-    let saved = read(state, move |db| {
-        let mut statement = db.prepare("SELECT preset FROM watcher_preset WHERE scope_key = ?1 OR scope_key = ?2 ORDER BY id")
-            .map_err(|e| e.to_string())?;
-        let rows = statement.query_map(rusqlite::params![keys[0], keys[1]], |row| row.get::<_, String>(0)).map_err(|e| e.to_string())?;
-        rows.map(|row| row.map_err(|e| e.to_string()).map(|text| serde_json::from_str::<Value>(&text).unwrap_or(Value::Null)))
-            .collect::<Result<Vec<_>, String>>()
-    }).await?;
-    let mut all = built_in();
-    for preset in saved.into_iter().filter(Value::is_object) {
-        all.retain(|known| known["id"] != preset["id"]);
-        all.push(preset);
-    }
-    Ok(all)
+    super::watcher_presets::effective(state, project).await
 }
 
 // --- The engine's handle ----------------------------------------------------------------
@@ -123,18 +106,17 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
     let watcher = || field(&ask, "watcher").map(str::to_string).ok_or_else(|| ApiError::from("watcher is required".to_string()));
     match action.as_str() {
         "list" => Ok(Json(json!({"watchers": list(&state, &session.id).await?}))),
-        "presets" => {
-            let offered: Vec<Value> = presets(&state, &session.project_id).await?.into_iter()
-                .map(|p| json!({"id": p["id"], "name": p["name"], "builtIn": p["builtIn"] == true}))
-                .collect();
-            Ok(Json(json!({"presets": offered})))
-        }
+        "presets" => Ok(Json(json!({"presets": presets(&state, &session.project_id).await?}))),
         "add" => {
             let wanted = field(&ask, "preset").ok_or_else(|| ApiError::from("preset is required".to_string()))?;
             let all = presets(&state, &session.project_id).await?;
             let mut config = all.into_iter().find(|p| p["id"] == wanted).ok_or_else(|| {
                 ApiError::from(format!("{wanted} is not a preset; use scribe, redundancy, drift or one saved for this project"))
             })?;
+            if let Some(fields) = config.as_object_mut() {
+                fields.remove("savedIn");
+                fields.remove("replaces");
+            }
             if let Some(triggers) = ask.get("triggers").filter(|t| t.is_object()) {
                 for (key, value) in triggers.as_object().unwrap() {
                     config["triggers"][key] = value.clone();
@@ -180,31 +162,9 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let runs = read(&state, move |db| runs_of(db, &owner, &id, 50)).await?;
             Ok(Json(json!({"runs": runs})))
         }
-        "preset.save" => {
-            if field(&ask, "actor") != Some("owner") {
-                return Err("only the owner saves a watcher preset".to_string().into());
-            }
-            let mut preset = ask.get("preset").cloned().filter(Value::is_object)
-                .ok_or_else(|| ApiError::from("preset is required: id, name, prompt, scope, triggers".to_string()))?;
-            let id = field(&preset, "id").ok_or_else(|| ApiError::from("a preset needs an id".to_string()))?.to_string();
-            if field(&preset, "name").is_none() || field(&preset, "prompt").is_none() {
-                return Err("a preset needs a name and a prompt".to_string().into());
-            }
-            preset["builtIn"] = json!(false);
-            let key = match field(&ask, "scope") {
-                Some("project") => format!("project:{}", session.project_id),
-                Some("install") => "install".into(),
-                _ => return Err("scope is project or install".to_string().into()),
-            };
-            write(&state, move |db| {
-                db.execute(
-                    "INSERT INTO watcher_preset (scope_key, id, preset) VALUES (?1, ?2, ?3) ON CONFLICT(scope_key, id) DO UPDATE SET preset = excluded.preset",
-                    rusqlite::params![key, id, preset.to_string()],
-                ).map_err(|e| e.to_string())
-            }).await?;
-            Ok(Json(json!({"ok": true})))
-        }
-        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, runs or preset.save").into()),
+        "preset.save" => Ok(Json(super::watcher_presets::save(&state, &session.project_id, &ask).await?)),
+        "preset.delete" => Ok(Json(super::watcher_presets::delete(&state, &session.project_id, &ask).await?)),
+        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, runs, preset.save or preset.delete").into()),
     }
 }
 

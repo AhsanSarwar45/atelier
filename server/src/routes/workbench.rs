@@ -30,6 +30,7 @@ mod grids;
 mod ledger;
 mod tasks;
 mod tell;
+mod watcher_presets;
 mod watchers;
 mod workers;
 pub mod workflow_runs;

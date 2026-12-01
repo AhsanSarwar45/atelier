@@ -518,6 +518,33 @@ export const ATELIER_COMMANDS = [
     "guide": "atelier-ledger"
   },
   {
+    "path": "tool watcher preset show",
+    "args": "ID",
+    "summary": "Print a watcher preset's prompt and triggers",
+    "example": "atelier tool watcher preset show scribe",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher preset save",
+    "args": "--scope project|install [--file FILE]",
+    "summary": "Save a watcher preset from JSON on stdin",
+    "example": "atelier tool watcher preset save --scope project < preset.json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher preset delete",
+    "args": "ID --scope project|install",
+    "summary": "Delete a saved watcher preset; a built-in goes back to its default",
+    "example": "atelier tool watcher preset delete scribe --scope project",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
     "path": "tool watcher add",
     "args": "PRESET [--interval SECONDS] [--tool-calls N] [--events LIST]",
     "summary": "Add a watcher to this chat",

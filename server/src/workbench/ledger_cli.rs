@@ -24,6 +24,9 @@ The atelier-ledger skill gives each type's fields.
 
 const WATCHER_USAGE: &str = "usage:
   atelier tool watcher presets
+  atelier tool watcher preset show ID
+  atelier tool watcher preset save --scope project|install [--file FILE]   (preset JSON, or stdin)
+  atelier tool watcher preset delete ID --scope project|install
   atelier tool watcher add PRESET [--interval SECONDS] [--tool-calls N] [--events turn-end,compaction,worker-report]
   atelier tool watcher list
   atelier tool watcher pause ID | resume ID | run ID | remove ID
@@ -173,6 +176,59 @@ pub async fn ledger(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+/// Where a preset comes from, as `presets` prints it.
+fn source(preset: &Value) -> String {
+    let saved = match preset["savedIn"].as_str() {
+        Some("project") => "saved for this project",
+        Some("install") => "saved for every project",
+        _ => return "built in".into(),
+    };
+    match preset["replaces"]["savedIn"].as_str() {
+        Some("install") => format!("{saved}, replaces the one saved for every project"),
+        _ if preset["replaces"].is_object() => format!("{saved}, replaces the built-in"),
+        _ => saved.into(),
+    }
+}
+
+/// `atelier tool watcher preset show|save|delete`.
+async fn preset(session: &str, rest: &[String]) -> Result<i32, String> {
+    let action = rest.first().map(String::as_str).unwrap_or("help");
+    let words = plain(rest.get(1..).unwrap_or_default());
+    let id = || words.first().cloned().ok_or_else(|| WATCHER_USAGE.to_string());
+    let scope = || flag(rest, "--scope").map(str::to_string).ok_or_else(|| "--scope project|install is required".to_string());
+    match action {
+        "show" => {
+            let id = id()?;
+            let value = post("/api/workbench/watchers", &json!({"action": "presets", "session": session})).await?;
+            let found = value["presets"].as_array().into_iter().flatten().find(|p| p["id"] == id.as_str()).cloned()
+                .ok_or_else(|| format!("{id} is not a preset; atelier tool watcher presets lists them"))?;
+            let mut shown = found.clone();
+            if let Some(fields) = shown.as_object_mut() {
+                for key in ["savedIn", "replaces", "builtIn"] {
+                    fields.remove(key);
+                }
+            }
+            println!("{}", serde_json::to_string_pretty(&shown).unwrap_or_default());
+            eprintln!("({})", source(&found));
+        }
+        "save" => {
+            let preset = json_input(rest)?;
+            let value = post("/api/workbench/watchers", &json!({"action": "preset.save", "session": session, "scope": scope()?, "preset": preset})).await?;
+            println!("Saved {}.", value["preset"]["id"].as_str().unwrap_or(""));
+        }
+        "delete" => {
+            let id = id()?;
+            let value = post("/api/workbench/watchers", &json!({"action": "preset.delete", "session": session, "scope": scope()?, "id": id})).await?;
+            match value["preset"].as_object() {
+                Some(_) => println!("Deleted. {id} is now {}.", source(&value["preset"])),
+                None => println!("Deleted {id}."),
+            }
+        }
+        _ => return Err(WATCHER_USAGE.to_string()),
+    }
+    Ok(0)
+}
+
 pub async fn watcher(rest: &[String]) -> Result<i32, String> {
     let action = rest.first().map(String::as_str).unwrap_or("help");
     if matches!(action, "help" | "--help" | "-h") {
@@ -182,6 +238,9 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
     let session = session()?;
     let words = plain(&rest[1..]);
     let id = || words.first().cloned().ok_or_else(|| WATCHER_USAGE.to_string());
+    if action == "preset" {
+        return preset(&session, &rest[1..]).await;
+    }
     let body = match action {
         "presets" | "list" => json!({"action": action, "session": session}),
         "add" => {
@@ -204,7 +263,7 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
     match action {
         "presets" => {
             for preset in value["presets"].as_array().cloned().unwrap_or_default() {
-                println!("{}  {}", preset["id"].as_str().unwrap_or(""), preset["name"].as_str().unwrap_or(""));
+                println!("{}  {}  ({})", preset["id"].as_str().unwrap_or(""), preset["name"].as_str().unwrap_or(""), source(&preset));
             }
         }
         "list" => {
