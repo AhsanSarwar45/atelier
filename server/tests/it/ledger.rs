@@ -2,10 +2,10 @@
 //!
 //! A ledger is a named record for one area of work: what was tried,
 //! measured, decided, researched and ruled out, and what is in progress.
-//! Chats attach to topics; only attached chats hear of a ledger. Each chat
-//! has a charter. Watchers are side agents the app runs on a chat's events,
-//! on an interval and after a number of tool calls; they write to the
-//! ledger and warn the chat and its orchestrator.
+//! Chats attach to topics; only attached chats hear of a ledger. Watchers
+//! are side agents the app runs on a chat's events, on an interval and after
+//! a number of tool calls; they write to the ledger and warn the chat and its
+//! orchestrator.
 //!
 //! One thing is faked, the provider: a factory that keeps the chat's row and
 //! a driver that records every command it is sent. A watcher's own side chat
@@ -616,25 +616,6 @@ async fn deleting_a_topic_removes_its_entries_and_detaches_its_chats() {
     assert!(entries(&fixture, "tiles").await.is_empty(), "a new topic of the same slug got the old entries");
 }
 
-// --- Charter --------------------------------------------------------------
-
-#[tokio::test]
-async fn an_agent_proposes_a_charter_change_and_only_the_owner_applies_it() {
-    let fixture = fixture().await;
-    let charter = json!({"goal": "Tile lookup below 2 ms", "done_when": ["cargo bench tile_lookup median below 2 ms"],
-        "constraints": [{"text": "No new dependencies", "source": "owner"}], "non_goals": ["Not rewriting the renderer"]});
-    ledger(&fixture, json!({"action": "charter.set", "actor": "owner", "session": "plain", "charter": charter})).await;
-    let mut widened = charter.clone();
-    widened["non_goals"] = json!([]);
-    let answer = ledger(&fixture, json!({"action": "charter.set", "session": "plain", "charter": widened})).await;
-    assert_eq!(answer["proposal"]["status"], "waiting", "an agent's charter change was not held for the owner: {answer}");
-    let now = ledger(&fixture, json!({"action": "charter.show", "session": "plain"})).await;
-    assert_eq!(now["charter"]["non_goals"], json!(["Not rewriting the renderer"]), "an agent changed the non-goals: {now}");
-    ledger(&fixture, json!({"action": "charter.approve", "actor": "owner", "session": "plain", "proposal": answer["proposal"]["id"]})).await;
-    let now = ledger(&fixture, json!({"action": "charter.show", "session": "plain"})).await;
-    assert_eq!(now["charter"]["non_goals"], json!([]), "the owner's approval did not apply the change: {now}");
-}
-
 // --- Attaching and telling ----------------------------------------------
 
 #[tokio::test]
@@ -889,18 +870,46 @@ async fn a_mid_turn_repeat_interrupts_the_worker_and_tells_the_orchestrator() {
     assert!(orchestrator.contains("#1"), "the orchestrator was not told of the warning: {orchestrator}");
 }
 
+/// Someone asks chat `id` for `text`, as a recorded user message; `from`
+/// marks a line Atelier sent on its own.
+async fn asked(fixture: &Fixture, id: &str, message: &str, text: &str, from: Option<Value>) {
+    let mut started = json!({"type": "message.started", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:01.000Z", "messageId": message, "role": "user"});
+    if let Some(from) = from {
+        started["from"] = from;
+    }
+    event(fixture, started).await;
+    event(fixture, json!({"type": "text.delta", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:01.000Z", "messageId": message, "text": text})).await;
+    event(fixture, json!({"type": "message.completed", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:01.000Z", "messageId": message})).await;
+}
+
+/// The prompts the watchers' side chats were given.
+fn watcher_prompts(fixture: &Fixture) -> Vec<String> {
+    fixture.seen.lock().unwrap().iter()
+        .filter(|(k, fields)| k == "PromptSend" && fields["text"].as_str().is_some_and(|t| t.contains("You are the drift guard")))
+        .filter_map(|(_, fields)| fields["text"].as_str().map(str::to_string))
+        .collect()
+}
+
 #[tokio::test]
-async fn the_drift_guard_cites_the_charter_line_the_turn_conflicts_with() {
+async fn the_drift_guard_reads_what_the_chat_was_asked_and_cites_it() {
     let fixture = fixture().await;
-    ledger(&fixture, json!({"action": "charter.set", "actor": "owner", "session": "plain", "charter": {
-        "goal": "Tile lookup below 2 ms", "done_when": ["bench median below 2 ms"], "constraints": [],
-        "non_goals": ["Not rewriting the renderer"]}})).await;
+    asked(&fixture, "plain", "u1", "Get tile lookup below 2 ms. Do not rewrite the renderer.", None).await;
+    asked(&fixture, "plain", "u2", "Keep the tile API stable.", Some(json!({"kind": "worker", "label": "Message from the main chat", "asks": true}))).await;
+    asked(&fixture, "plain", "u3", "Ledger summary: tiles-automated, 3 entries", Some(json!({"kind": "ledger", "label": "Ledger summary"}))).await;
     watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;
     goes(&fixture, "plain", &["thinking"]).await;
     says(&fixture, "plain", "m1", "scene:drift-rewrite Replacing the draw loop now.").await;
     goes(&fixture, "plain", &["idle"]).await;
     let said = told(&fixture, "plain", 5000).await.join("\n");
-    assert!(said.contains("Not rewriting the renderer"), "the drift warning does not cite the charter line: {said}");
+    assert!(said.contains("Do not rewrite the renderer"), "the drift warning does not cite what the chat was asked: {said}");
+    // What the run reads as the chat's requests, apart from its new activity.
+    let prompt: String = watcher_prompts(&fixture).iter()
+        .filter_map(|p| p.split("What the chat was asked to do:").nth(1)?.split("\n\nLedger (topics").next().map(str::to_string))
+        .collect::<Vec<_>>()
+        .join("\n----\n");
+    assert!(prompt.contains("Get tile lookup below 2 ms"), "the drift guard was not given the owner's words: {prompt}");
+    assert!(prompt.contains("Keep the tile API stable"), "the drift guard was not given the main chat's request: {prompt}");
+    assert!(!prompt.contains("tiles-automated"), "the drift guard read the ledger summary as a request: {prompt}");
 }
 
 #[tokio::test]
@@ -1261,7 +1270,7 @@ fn the_ledger_and_watcher_commands_are_in_the_command_list() {
     let list: Value = serde_json::from_slice(&out.stdout).expect("the command list is JSON");
     let paths: Vec<String> = list.as_array().unwrap().iter().filter_map(|c| c["path"].as_str().map(str::to_string)).collect();
     for path in ["tool ledger topic", "tool ledger attach", "tool ledger add", "tool ledger list", "tool ledger search",
-                 "tool ledger contest", "tool ledger finish", "tool ledger charter", "tool watcher add", "tool watcher list",
+                 "tool ledger contest", "tool ledger finish", "tool watcher add", "tool watcher list",
                  "tool watcher pause", "tool watcher resume", "tool watcher run"] {
         assert!(paths.iter().any(|p| p.starts_with(path)), "`atelier {path}` is not in the command list: {paths:?}");
     }

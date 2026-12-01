@@ -1,6 +1,6 @@
 //! Watchers (docs/designs/ledgers-and-watchers.md): side agents that read a
 //! chat's new activity and keep its ledger, or warn it and its orchestrator
-//! when it repeats settled work or drifts from its charter.
+//! when it repeats settled work or drifts from what it was asked to do.
 //!
 //! One engine per app follows every chat's events. It keeps a short record
 //! of each chat's recent words and tool calls and, for each watcher, how
@@ -35,10 +35,10 @@ use tokio::sync::mpsc;
 
 const SCRIBE: &str = "You are the scribe of this chat's topic ledger. Read the chat's new activity and record each thing it tried, measured, decided, researched or ruled out that the ledger does not already hold, as entries with every field their type requires. Copy facts the chat stated; never invent a number, a source or an explanation. A tried entry the chat threw away keeps the technical explanation the chat gave for why the outcome differed from what it expected; when it gave none, leave explanation empty. Work the chat is still doing is an in-progress entry. Do not warn.";
 const REDUNDANCY: &str = "You are the redundancy guard. Warn when the chat's new activity repeats an approach the ledger already holds as tried, ruled out or decided, or redoes a measurement or research the ledger already has. Cite the entry by its number and say in one or two sentences what it found. Retrying an unexplained attempt to find out why it failed is not a repeat. Do not record entries.";
-const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity works against its charter: work outside its goal, against a constraint, or on a non-goal. Quote the charter line it conflicts with exactly in `charter`. Do not record entries, and say nothing when the work fits the charter.";
+const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity works against what it was asked to do: work outside the request, against a limit it was given, or on something it was told to leave alone. Quote the words of the request it conflicts with exactly in `asked`. A later request replaces an earlier one it contradicts. Do not record entries, and say nothing when the work fits what was asked.";
 
 const REPLY_SHAPE: &str = r#"Reply with JSON only, in this shape:
-{"entries": [ENTRY], "warnings": [{"entry": N, "topic": "slug", "text": "..."}], "drift": [{"charter": "the charter line", "text": "..."}], "asks": ["a question for the chat"]}
+{"entries": [ENTRY], "warnings": [{"entry": N, "topic": "slug", "text": "..."}], "drift": [{"asked": "the words of the request", "text": "..."}], "asks": ["a question for the chat"]}
 Leave a list empty when you have nothing for it. ENTRY is one of:
 - {"type": "tried", "approach", "expected", "actual", "verdict": "kept|discarded|unexplained", "evidence", "explanation", "commit", "files": []}
 - {"type": "measured", "metric", "unit", "method": "the command run", "commit", "input", "hardware", "build", "files": [], "result": {"runs", "warmup", "min", "median", "max"}}
@@ -684,16 +684,34 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
     }
 }
 
-fn charter_lines(charter: &Value) -> String {
-    let list = |key: &str| charter[key].as_array().into_iter().flatten()
-        .map(|item| item.as_str().map(str::to_string).unwrap_or_else(|| item["text"].as_str().unwrap_or("").to_string()))
-        .map(|line| format!("- {line}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    format!(
-        "Goal: {}\nDone when:\n{}\nConstraints:\n{}\nNon-goals:\n{}",
-        charter["goal"].as_str().unwrap_or(""), list("done_when"), list("constraints"), list("non_goals")
-    )
+/// How much of what a chat was asked a run reads.
+const ASKED_MOST: usize = 8000;
+
+/// What a chat was asked to do, as a watcher reads it: its open tasks, its
+/// first request, and as many of the latest as fit in `ASKED_MOST`.
+fn asked_lines(tasks: &[String], asks: &[String]) -> String {
+    let clip = |text: &str, most: usize| -> String {
+        if text.chars().count() <= most { text.to_string() } else { format!("{}…", text.chars().take(most).collect::<String>()) }
+    };
+    let mut lines: Vec<String> = tasks.to_vec();
+    if let Some((first, rest)) = asks.split_first() {
+        lines.push(format!("First request:\n{}", clip(first, ASKED_MOST / 4)));
+        let mut room = ASKED_MOST.saturating_sub(lines.iter().map(String::len).sum());
+        let mut latest = Vec::new();
+        for ask in rest.iter().rev() {
+            let ask = clip(ask, ASKED_MOST / 4);
+            if ask.len() > room {
+                break;
+            }
+            room -= ask.len();
+            latest.push(ask);
+        }
+        if latest.len() < rest.len() {
+            lines.push(format!("({} earlier requests left out)", rest.len() - latest.len()));
+        }
+        lines.extend(latest.into_iter().rev().map(|ask| format!("Then:\n{ask}")));
+    }
+    if lines.is_empty() { "(nothing yet)".into() } else { lines.join("\n\n") }
 }
 
 /// How long one run's turn may take before it counts as failed.
@@ -799,16 +817,17 @@ async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String
 async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str, result: &mut Value) -> Result<bool, String> {
     let session = state.database().get_session(chat.to_string()).await?.ok_or_else(|| format!("{chat} is gone"))?;
     let found = sections(state, &session).await.map_err(|e| e.message)?;
-    let (id, parent) = (session.id.clone(), session.parent_session_id.clone());
-    let charter = read(state, move |db| ledger::charter_for(db, &id, parent.as_deref())).await.map_err(|e| e.message)?;
+    let asks = state.database().asks(session.id.clone()).await?;
+    let id = session.id.clone();
+    let tasks = state.database().read_tasks(move |store| crate::workbench::tasks::open_asks(store.connection(), &id)).await?;
     let lines: Vec<String> = found.iter()
         .flat_map(|(topic, entries)| entries.iter().map(move |entry| format!("[{}] {}", topic.slug, ledger::summary_line(entry))))
         .collect();
     let name = crate::workbench::chat_name::name_session(&session);
     let prompt = format!(
-        "{}\n\n{REPLY_SHAPE}\n\nCharter:\n{}\n\nLedger (topics: {}):\n{}\n\nThe chat \"{name}\"'s new activity:\n{}\n",
+        "{}\n\n{REPLY_SHAPE}\n\nWhat the chat was asked to do:\n{}\n\nLedger (topics: {}):\n{}\n\nThe chat \"{name}\"'s new activity:\n{}\n",
         watcher.prompt,
-        charter.as_ref().map(charter_lines).unwrap_or_else(|| "(none)".into()),
+        asked_lines(&tasks, &asks),
         found.iter().map(|(t, _)| t.slug.as_str()).collect::<Vec<_>>().join(", "),
         if lines.is_empty() { "(empty)".to_string() } else { lines.join("\n") },
         if said.trim().is_empty() { "(nothing new)" } else { said },
@@ -867,10 +886,10 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
     }
     let mut drifted = Vec::new();
     for drift in reply["drift"].as_array().into_iter().flatten() {
-        let line = drift["charter"].as_str().unwrap_or("").trim().to_string();
+        let line = drift["asked"].as_str().unwrap_or("").trim().to_string();
         let text = drift["text"].as_str().unwrap_or("").trim().to_string();
-        drifted.push(format!("Charter: \"{line}\". {text}"));
-        result["drift"].as_array_mut().unwrap().push(json!({"charter": line, "text": text}));
+        drifted.push(format!("You were asked: \"{line}\". {text}"));
+        result["drift"].as_array_mut().unwrap().push(json!({"asked": line, "text": text}));
     }
     if !warned.is_empty() || !drifted.is_empty() {
         let mut body = Vec::new();
@@ -878,7 +897,7 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
             body.push(format!("This repeats work the ledger already holds:\n{}", warned.join("\n")));
         }
         if !drifted.is_empty() {
-            body.push(format!("This works against the charter:\n{}", drifted.join("\n")));
+            body.push(format!("This works against what you were asked to do:\n{}", drifted.join("\n")));
         }
         body.push("Stop and reconsider. If you are sure, say why in the ledger (`atelier tool ledger contest` with evidence) before going on.".into());
         let cited: Vec<String> = result["warnings"].as_array().unwrap().iter().map(|w| format!("#{}", w["entry"])).collect();

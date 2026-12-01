@@ -6,8 +6,7 @@
  * - An agent's chat makes a topic, attaches to it and records entries.
  * - The chat's details show a Watchers section; a watcher added from the
  *   command line appears there and can be paused and resumed.
- * - The Ledger view shows the charter and the entries, filters them by
- *   type, and opens the chat an entry came from.
+ * - The Ledger view shows the entries, filters them by type, and opens the chat an entry came from.
  * - At phone width nothing in either overflows the screen.
  *
  *   BEADS_E2E_ACP_ADAPTERS="$PWD/tests/fixtures/acp-adapters" \
@@ -97,10 +96,6 @@ test('a chat records a ledger, shows its watchers, and the ledger view filters a
   expect(tool(tiles, 'ledger', ['topic', 'create', 'tiles', '--name', 'Tile lookup speed'])).toContain('tiles');
   tool(tiles, 'ledger', ['attach', 'tiles']);
   tool(bench, 'ledger', ['attach', 'tiles']);
-  // The agent only proposes the charter; the owner approves it in the Ledger view.
-  expect(tool(tiles, 'ledger', ['charter', 'set'], JSON.stringify({
-    goal: 'Tile lookup below 2 ms', done_when: ['bench median below 2 ms'], constraints: [], non_goals: ['Not rewriting the renderer'],
-  }))).toContain('Proposed');
   tool(tiles, 'ledger', ['add', 'tiles'], JSON.stringify({
     type: 'tried', approach: 'Cache the tile index in a HashMap', commit: head, expected: 'below 2 ms', actual: '9 ms',
     evidence: 'cargo bench tile_lookup: median 9.1 ms over 20 runs',
@@ -132,15 +127,8 @@ test('a chat records a ledger, shows its watchers, and the ledger view filters a
   await guard.getByRole('button', { name: 'Resume' }).click();
   await expect(guard).not.toContainText('Paused');
 
-  // 3. The Ledger view: charter, entries, filter, link to the source chat.
+  // 3. The Ledger view: entries, filter, link to the source chat.
   await page.getByRole('tab', { name: 'Ledger' }).click();
-  const charter = page.getByRole('region', { name: 'Charter' });
-  await expect(charter).toContainText('No charter');
-  await charter.getByRole('button', { name: 'Approve' }).click();
-  await expect(charter.getByRole('button', { name: 'Approve' })).toHaveCount(0);
-  expect(tool(tiles, 'ledger', ['charter', 'show'])).toContain('Tile lookup below 2 ms');
-  await expect(charter).toContainText('Tile lookup below 2 ms');
-  await expect(charter).toContainText('Not rewriting the renderer');
   const entries = page.getByRole('list', { name: 'Entries' }).getByRole('listitem');
   await expect(entries).toHaveCount(2);
   await page.screenshot({ path: `${SHOTS}/2-ledger.png`, fullPage: true });

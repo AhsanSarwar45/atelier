@@ -563,7 +563,7 @@ fn enter<'a>(
                 run.status = "running".into();
                 save(state, run).await?;
                 if let Some(session) = run.session.clone() {
-                    let from = super::tell::from("workflow", format!("Workflow stage: {}", stage.name));
+                    let from = super::tell::asking("workflow", format!("Workflow stage: {}", stage.name));
                     tell_chat(state, &session, agent_prompt(flow, stage, &run.item), from, When::TurnEnd).await;
                 }
                 Ok(())

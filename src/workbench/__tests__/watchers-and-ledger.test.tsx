@@ -4,8 +4,8 @@
  *
  * A watcher card shows its name, status, last run and warning count, with
  * Pause or Resume, Run now and Open; paused watchers sit behind a "Show N
- * paused" toggle, as finished subagents do. The ledger shows the chat's charter,
- * then its entries, filtered by type, each linking to the chat it came from.
+ * paused" toggle, as finished subagents do. The ledger shows the chat's
+ * entries, filtered by type, each linking to the chat it came from.
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -58,13 +58,6 @@ it('says so when there are no watchers', () => {
   expect(screen.getByRole('button', { name: 'Add watcher' })).toBeTruthy();
 });
 
-const CHARTER = {
-  goal: 'Tile lookup below 2 ms',
-  done_when: ['cargo bench tile_lookup median below 2 ms'],
-  constraints: [{ text: 'No new dependencies', source: 'owner' }],
-  non_goals: ['Not rewriting the renderer'],
-};
-
 const ENTRIES: LedgerEntry[] = [
   { id: 1, type: 'tried', status: 'settled', title: 'Cache the tile index in a HashMap', chat: 'chat-a', chatTitle: 'Tiles', review: false },
   { id: 2, type: 'measured', status: 'stale', title: 'Tile lookup: 9.1 ms median', chat: 'chat-b', chatTitle: 'Bench', review: false },
@@ -72,16 +65,14 @@ const ENTRIES: LedgerEntry[] = [
 ];
 
 function ledger(over: Partial<Parameters<typeof LedgerView>[0]> = {}) {
-  const props = { charter: CHARTER, entries: ENTRIES, onOpenChat: vi.fn(), ...over };
+  const props = { entries: ENTRIES, onOpenChat: vi.fn(), ...over };
   render(<LedgerView {...props} />);
   return props;
 }
 
-it('shows the charter above the entries', () => {
+it('shows every entry and no charter', () => {
   ledger();
-  const charter = screen.getByRole('region', { name: 'Charter' });
-  expect(within(charter).getByText('Tile lookup below 2 ms')).toBeTruthy();
-  expect(within(charter).getByText('Not rewriting the renderer')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Charter' })).toBeNull();
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
 });
 

@@ -1,5 +1,5 @@
-//! `atelier tool ledger` and `atelier tool watcher`: a chat's topic ledgers,
-//! charter and watchers (docs/designs/ledgers-and-watchers.md). Both post to
+//! `atelier tool ledger` and `atelier tool watcher`: a chat's topic ledgers
+//! and watchers (docs/designs/ledgers-and-watchers.md). Both post to
 //! the running app, naming the chat that asks.
 
 use serde_json::{json, Value};
@@ -14,7 +14,6 @@ const LEDGER_USAGE: &str = "usage:
   atelier tool ledger contest SLUG N --reason TEXT --evidence TEXT
   atelier tool ledger explain SLUG N --explanation TEXT --evidence TEXT
   atelier tool ledger finish SLUG N [--file FILE]     the tried entry it became, as JSON
-  atelier tool ledger charter show | charter set [--file FILE]
   atelier tool ledger context
   atelier tool ledger suggest TEXT
 
@@ -126,11 +125,6 @@ pub async fn ledger(rest: &[String]) -> Result<i32, String> {
         "explain" => json!({"action": "explain", "session": session, "topic": word(0)?, "entry": number(1)?,
             "explanation": flag(rest, "--explanation"), "evidence": flag(rest, "--evidence")}),
         "finish" => json!({"action": "finish", "session": session, "topic": word(0)?, "entry": number(1)?, "outcome": json_input(rest)?}),
-        "charter" => match word(0)?.as_str() {
-            "show" => json!({"action": "charter.show", "session": session}),
-            "set" => json!({"action": "charter.set", "session": session, "charter": json_input(rest)?}),
-            _ => return Err(LEDGER_USAGE.to_string()),
-        },
         "context" => json!({"action": "context", "session": session}),
         "suggest" => json!({"action": "suggest", "session": session, "text": words.join(" ")}),
         _ => return Err(LEDGER_USAGE.to_string()),
@@ -144,7 +138,9 @@ pub async fn ledger(rest: &[String]) -> Result<i32, String> {
                 println!("No topics.");
             }
             for topic in topics {
-                println!("{}  {}", topic["slug"].as_str().unwrap_or(""), topic["name"].as_str().unwrap_or(""));
+                let summary = topic["summary"].as_str().filter(|s| !s.is_empty()).map(|s| format!(": {s}")).unwrap_or_default();
+                let entries = topic["entries"].as_i64().map(|n| format!(" ({n} entries)")).unwrap_or_default();
+                println!("{}  {}{summary}{entries}", topic["slug"].as_str().unwrap_or(""), topic["name"].as_str().unwrap_or(""));
             }
         }
         "attach" => println!("Attached to {}.", word(0)?),
@@ -159,14 +155,6 @@ pub async fn ledger(rest: &[String]) -> Result<i32, String> {
                 println!("{}", entry_line(&entry));
             }
         }
-        "charter.set" => match value["applied"].as_bool() {
-            Some(true) => println!("Charter set."),
-            _ => println!(
-                "Proposed. {}",
-                value["note"].as_str().unwrap_or("The owner approves it in the chat's Ledger view.")
-            ),
-        },
-        "charter.show" => println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default()),
         "context" => {
             let text = value["text"].as_str().unwrap_or("");
             println!("{}", if text.is_empty() { "This chat's ledger is empty." } else { text });
@@ -293,7 +281,7 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
                     println!("  #{} {}: {}", warning["entry"], warning["topic"].as_str().unwrap_or(""), warning["text"].as_str().unwrap_or(""));
                 }
                 for drift in run["drift"].as_array().into_iter().flatten() {
-                    println!("  charter \"{}\": {}", drift["charter"].as_str().unwrap_or(""), drift["text"].as_str().unwrap_or(""));
+                    println!("  asked \"{}\": {}", drift["asked"].as_str().unwrap_or(""), drift["text"].as_str().unwrap_or(""));
                 }
                 if let Some(error) = run["error"].as_str() {
                     println!("  error: {error}");

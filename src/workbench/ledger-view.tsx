@@ -2,8 +2,8 @@
 
 /**
  * The Ledger view of a chat's details (docs/designs/ledgers-and-watchers.md,
- * How it looks): the charter of the chat's topics, then their entries,
- * filtered by type, each linking to the chat it came from.
+ * How it looks): the entries of the chat's topics, filtered by type, each
+ * linking to the chat it came from, then topics it may want.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -28,15 +28,6 @@ export type LedgerEntry = {
   chatTitle: string | null;
   review: boolean;
 };
-
-export type Charter = {
-  goal: string;
-  done_when?: string[];
-  constraints?: { text: string; source?: string }[];
-  non_goals?: string[];
-};
-
-export type CharterProposal = { id: number | string; status?: string; charter: Charter };
 
 export type TopicSuggestion = { slug: string; name?: string };
 
@@ -73,31 +64,6 @@ const capital = (word: string) => (word ? word[0]!.toUpperCase() + word.slice(1)
 function chatHref(chat: string): string {
   const search = typeof window === 'undefined' ? '' : window.location.search;
   return addressWith(new URLSearchParams(search), { tab: 'chat', chat, message: null });
-}
-
-function CharterLines({ label, lines }: { label: string; lines: string[] }) {
-  if (lines.length === 0) return null;
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      {lines.map((line, n) => (
-        <p key={n} className="break-words text-sm">
-          {line}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-function CharterBody({ charter }: { charter: Charter }) {
-  return (
-    <>
-      <CharterLines label="Goal" lines={[charter.goal]} />
-      <CharterLines label="Done when" lines={charter.done_when ?? []} />
-      <CharterLines label="Constraints" lines={(charter.constraints ?? []).map((c) => c.text)} />
-      <CharterLines label="Non-goals" lines={charter.non_goals ?? []} />
-    </>
-  );
 }
 
 /** A ledger's entries, filtered by type, each linking to the chat it came from. */
@@ -184,51 +150,18 @@ export function LedgerEntries({ entries, onOpenChat }: { entries: LedgerEntry[];
 }
 
 export function LedgerView({
-  charter,
   entries,
   onOpenChat,
-  proposals = [],
-  onApprove,
-  onDecline,
   suggestions = [],
   onAttach,
 }: {
-  charter: Charter | null;
   entries: LedgerEntry[];
   onOpenChat: (chat: string) => void;
-  proposals?: CharterProposal[];
-  onApprove?: (proposal: CharterProposal['id']) => void;
-  onDecline?: (proposal: CharterProposal['id']) => void;
   suggestions?: TopicSuggestion[];
   onAttach?: (slug: string) => void;
 }) {
-  const waiting = proposals.filter((p) => !p.status || p.status === 'waiting');
-
   return (
     <div data-testid="ledger-view" className="flex min-w-0 flex-col gap-3 px-3 py-2">
-      <Panel role="region" aria-label="Charter" inset="sm" className="flex min-w-0 flex-col gap-2">
-        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Charter</h3>
-        {charter ? <CharterBody charter={charter} /> : <p className="text-sm text-muted-foreground">No charter</p>}
-        {waiting.map((proposal) => (
-          <div key={proposal.id} className="flex min-w-0 flex-col gap-2 border-t border-border/60 pt-2">
-            <span className="text-xs font-medium">Proposed change</span>
-            <CharterBody charter={proposal.charter} />
-            <div className="flex gap-2">
-              {onApprove && (
-                <Button variant="outline" size="xs" onClick={() => onApprove(proposal.id)}>
-                  Approve
-                </Button>
-              )}
-              {onDecline && (
-                <Button variant="ghost" size="xs" onClick={() => onDecline(proposal.id)}>
-                  Decline
-                </Button>
-              )}
-            </div>
-          </div>
-        ))}
-      </Panel>
-
       <LedgerEntries entries={entries} onOpenChat={onOpenChat} />
 
       {suggestions.length > 0 && (
@@ -252,8 +185,6 @@ export function LedgerView({
 
 type LedgerAnswer = {
   topics?: unknown[];
-  charter: Charter | null;
-  proposals?: CharterProposal[];
   entries?: LedgerEntry[];
   suggestions?: TopicSuggestion[];
 };
@@ -289,22 +220,6 @@ export function LedgerPanel({ sessionId, onOpenChat }: { sessionId: string; onOp
     return () => clearInterval(timer);
   }, [sessionId, load]);
 
-  const approve = useCallback(
-    async (proposal: CharterProposal['id']) => {
-      await ask({ action: 'charter.approve', actor: 'owner', session: sessionId, proposal });
-      await load();
-    },
-    [sessionId, load],
-  );
-
-  const decline = useCallback(
-    async (proposal: CharterProposal['id']) => {
-      await ask({ action: 'charter.decline', actor: 'owner', session: sessionId, proposal });
-      await load();
-    },
-    [sessionId, load],
-  );
-
   const attach = useCallback(
     async (topic: string) => {
       await ask({ action: 'attach', session: sessionId, topic });
@@ -315,13 +230,9 @@ export function LedgerPanel({ sessionId, onOpenChat }: { sessionId: string; onOp
 
   return (
     <LedgerView
-      charter={view?.charter ?? null}
       entries={view?.entries ?? []}
-      proposals={view?.proposals ?? []}
       suggestions={view?.suggestions ?? []}
       onOpenChat={onOpenChat}
-      onApprove={(id) => void approve(id)}
-      onDecline={(id) => void decline(id)}
       onAttach={(slug) => void attach(slug)}
     />
   );

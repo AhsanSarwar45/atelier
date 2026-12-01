@@ -133,7 +133,6 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'tool ledger contest': { say: (a) => `Contested #${nth(a, 1)} in ledger ${nth(a, 0)}` },
   'tool ledger explain': { say: (a) => `Explained #${nth(a, 1)} in ledger ${nth(a, 0)}` },
   'tool ledger finish': { say: (a) => `Finished #${nth(a, 1)} in ledger ${nth(a, 0)}` },
-  'tool ledger charter': { say: (a) => (a.words[0] === 'set' ? 'Proposed a charter' : 'Read the charter') },
   'tool ledger context': fixed('Read the ledger'),
   'tool ledger suggest': fixed('Looked for related ledger topics'),
   'tool watcher presets': fixed('Listed watcher presets'),

@@ -2996,6 +2996,27 @@ fn held_in_its_project(
         Ok(lines.join("\n\n"))
     }
 
+    /// What chat `session_id` was asked to do, oldest first: the owner's own
+    /// words and the lines Atelier sent that carry a request (`tell::asking`),
+    /// without the blocks Atelier added; not its ledger summaries, warnings or
+    /// reports.
+    pub fn asks(&self, session_id: &str) -> rusqlite::Result<Vec<String>> {
+        self.store_grown_now()?;
+        let mut statement = self.connection.prepare(
+            "SELECT m.text FROM message m WHERE m.session_id=?1 AND m.role='user' AND m.text<>''
+               AND NOT EXISTS (
+                 SELECT 1 FROM event e WHERE e.session_id=m.session_id AND e.type='message.started'
+                   AND json_extract(e.json, '$.messageId')=m.message_id
+                   AND json_extract(e.json, '$.from') IS NOT NULL
+                   AND COALESCE(json_extract(e.json, '$.from.asks'), 0)<>1)
+             ORDER BY m.at ASC",
+        )?;
+        let texts = statement
+            .query_map([session_id], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(texts.iter().map(|text| super::metadata::persons_words(text).trim().to_string()).filter(|text| !text.is_empty()).collect())
+    }
+
     /// The chat's last reply, as the agent wrote it.
     pub fn last_reply(&self, session_id: &str) -> rusqlite::Result<Option<String>> {
         self.store_grown_now()?;
@@ -5378,7 +5399,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     super::waiting::ensure_schema(transaction)?;
     // Each item's way through a workflow (`workflows.rs`).
     super::workflows::ensure_schema(transaction)?;
-    // Topic ledgers, charters and watchers (`ledger.rs`).
+    // Topic ledgers and watchers (`ledger.rs`).
     super::ledger::ensure_schema(transaction)?;
 
     one_row_per_external_chat(transaction)

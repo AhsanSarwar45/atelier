@@ -3,10 +3,6 @@
 //! orchestrator's. Each entry is typed, carries the fields its type requires,
 //! and gets a status from the evidence it gives, so the guards can tell a
 //! settled result from one nobody understood.
-//!
-//! Each chat also has a charter: its goal, what done means, its constraints
-//! and its non-goals. Only the owner changes the goal, done-when and
-//! non-goals; an agent's change to them waits for the owner.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -41,19 +37,8 @@ CREATE TABLE IF NOT EXISTS ledger_entry (
   created_at TEXT NOT NULL,
   PRIMARY KEY (project, slug, number)
 );
-CREATE TABLE IF NOT EXISTS ledger_charter (
-  session TEXT PRIMARY KEY,
-  charter TEXT NOT NULL,
-  at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS ledger_charter_proposal (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  session TEXT NOT NULL,
-  charter TEXT NOT NULL,
-  status TEXT NOT NULL,
-  by_chat TEXT,
-  at TEXT NOT NULL
-);
+DROP TABLE IF EXISTS ledger_charter;
+DROP TABLE IF EXISTS ledger_charter_proposal;
 CREATE TABLE IF NOT EXISTS watcher (
   session TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -728,102 +713,6 @@ pub fn context(sections: &[(Topic, Vec<Value>)]) -> String {
         "What this work's ledger already holds. Do not repeat a settled entry without a reason; retry an unexplained one only to find out why. Record what you try, measure, decide and find with `atelier tool ledger add`.\n\n{}",
         parts.join("\n\n")
     )
-}
-
-// --- Charter -------------------------------------------------------------------------
-
-/// The fields only the owner changes.
-const OWNERS: &[&str] = &["goal", "done_when", "non_goals"];
-
-pub fn validate_charter(charter: &Value) -> Result<Value, String> {
-    if text(charter, "goal").is_empty() {
-        return Err("a charter needs a goal".into());
-    }
-    let list = |field: &str| charter.get(field).cloned().filter(Value::is_array).unwrap_or(json!([]));
-    let constraints: Vec<Value> = list("constraints").as_array().unwrap().iter().map(|c| match c {
-        Value::String(text) => json!({"text": text, "source": "agent"}),
-        other => other.clone(),
-    }).collect();
-    Ok(json!({
-        "goal": text(charter, "goal"),
-        "done_when": list("done_when"),
-        "constraints": constraints,
-        "non_goals": list("non_goals"),
-    }))
-}
-
-pub fn charter(db: &Connection, session: &str) -> Result<Option<Value>, String> {
-    let kept: Option<String> = db.query_row("SELECT charter FROM ledger_charter WHERE session = ?1", params![session], |row| row.get(0))
-        .optional().map_err(|e| e.to_string())?;
-    Ok(kept.and_then(|text| serde_json::from_str(&text).ok()))
-}
-
-/// A chat's charter, or its orchestrator's.
-pub fn charter_for(db: &Connection, session: &str, parent: Option<&str>) -> Result<Option<Value>, String> {
-    match charter(db, session)? {
-        Some(found) => Ok(Some(found)),
-        None => match parent {
-            Some(parent) => charter(db, parent),
-            None => Ok(None),
-        },
-    }
-}
-
-fn keep_charter(db: &Connection, session: &str, charter: &Value) -> Result<(), String> {
-    db.execute(
-        "INSERT INTO ledger_charter (session, charter, at) VALUES (?1, ?2, ?3) ON CONFLICT(session) DO UPDATE SET charter = excluded.charter, at = excluded.at",
-        params![session, charter.to_string(), now()],
-    ).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Set a chat's charter. The owner's applies; an agent's applies only when it
-/// leaves the owner's fields alone, and otherwise waits as a proposal.
-pub fn set_charter(db: &Connection, session: &str, owner: bool, by: &str, charter: &Value) -> Result<Value, String> {
-    let charter = validate_charter(charter)?;
-    let current = self::charter(db, session)?;
-    let touches_owners = match &current {
-        None => true,
-        Some(current) => OWNERS.iter().any(|field| current[*field] != charter[*field]),
-    };
-    if owner || !touches_owners {
-        keep_charter(db, session, &charter)?;
-        return Ok(json!({"applied": true, "charter": charter}));
-    }
-    db.execute("UPDATE ledger_charter_proposal SET status = 'replaced' WHERE session = ?1 AND status = 'waiting'", params![session])
-        .map_err(|e| e.to_string())?;
-    db.execute(
-        "INSERT INTO ledger_charter_proposal (session, charter, status, by_chat, at) VALUES (?1, ?2, 'waiting', ?3, ?4)",
-        params![session, charter.to_string(), by, now()],
-    ).map_err(|e| e.to_string())?;
-    let id = db.last_insert_rowid();
-    Ok(json!({"applied": false, "proposal": {"id": id, "status": "waiting", "charter": charter},
-              "note": "The goal, done-when and non-goals are the owner's. Your change waits for the owner's approval in the chat's Ledger view."}))
-}
-
-pub fn proposals(db: &Connection, session: &str) -> Result<Vec<Value>, String> {
-    let mut statement = db.prepare("SELECT id, charter, status, by_chat, at FROM ledger_charter_proposal WHERE session = ?1 AND status = 'waiting' ORDER BY id")
-        .map_err(|e| e.to_string())?;
-    let found = statement.query_map(params![session], |row| {
-        let charter: String = row.get(1)?;
-        Ok(json!({"id": row.get::<_, i64>(0)?, "charter": serde_json::from_str::<Value>(&charter).unwrap_or(Value::Null),
-                  "status": row.get::<_, String>(2)?, "by": row.get::<_, Option<String>>(3)?, "at": row.get::<_, String>(4)?}))
-    }).map_err(|e| e.to_string())?;
-    found.collect::<Result<_, _>>().map_err(|e| e.to_string())
-}
-
-/// The owner answers a waiting charter change.
-pub fn answer_proposal(db: &Connection, session: &str, id: i64, approve: bool) -> Result<Value, String> {
-    let kept: Option<String> = db.query_row(
-        "SELECT charter FROM ledger_charter_proposal WHERE id = ?1 AND session = ?2 AND status = 'waiting'", params![id, session], |row| row.get(0),
-    ).optional().map_err(|e| e.to_string())?;
-    let charter: Value = serde_json::from_str(&kept.ok_or_else(|| format!("{id} is not a waiting charter change"))?).map_err(|e| e.to_string())?;
-    db.execute("UPDATE ledger_charter_proposal SET status = ?2 WHERE id = ?1", params![id, if approve { "approved" } else { "declined" }])
-        .map_err(|e| e.to_string())?;
-    if approve {
-        keep_charter(db, session, &charter)?;
-    }
-    Ok(json!({"charter": self::charter(db, session)?}))
 }
 
 #[cfg(test)]
