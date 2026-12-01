@@ -51,7 +51,8 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use portable_pty::{native_pty_system, PtySize};
+use std::io::Read;
 
 use super::provider_settings::{
     self, item_to_json, load_json, load_toml, rewrite_json, rewrite_toml, set_toml, Scope,
@@ -560,96 +561,109 @@ pub async fn login(
     let program = crate::routes::find_tool(brand, &[])
         .ok_or_else(|| format!("the {brand} program was not found on this computer"))?;
     let verb = if out { "logout" } else { "login" };
-    let mut command = tokio::process::Command::new(&program);
+    // On a terminal of its own: `claude mcp login` (2.1.x) refuses to sign in
+    // when its input is not one, so that it can ask for a pasted redirect
+    // address if the browser cannot call back.
+    let pair = native_pty_system()
+        .openpty(PtySize {
+            rows: 40,
+            cols: 400,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|error| format!("{brand} mcp {verb} could not open a terminal: {error}"))?;
+    let mut command = crate::launch::in_a_terminal(crate::launch::Purpose::Agent, &program);
     command.args(["mcp", verb, id]);
     if let Scope::Project { path } = scope {
-        command.current_dir(path);
+        command.cwd(path);
     }
     if !account.system {
         if let Some(variable) = super::profiles::variable(brand) {
             command.env(variable, &account.dir);
         }
     }
-    command
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(false);
-    let mut child = command
-        .spawn()
+    command.env("NO_COLOR", "1");
+    command.env("TERM", "xterm-256color");
+    let mut child = pair
+        .slave
+        .spawn_command(command)
         .map_err(|error| format!("{brand} mcp {verb} could not start: {error}"))?;
-    let stdin = child.stdin.take();
-    let (lines_send, mut lines) = tokio::sync::mpsc::unbounded_channel::<String>();
-    for reader in [
-        child
-            .stdout
-            .take()
-            .map(|out| Box::pin(out) as std::pin::Pin<Box<dyn tokio::io::AsyncRead + Send>>),
-        child
-            .stderr
-            .take()
-            .map(|err| Box::pin(err) as std::pin::Pin<Box<dyn tokio::io::AsyncRead + Send>>),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let lines_send = lines_send.clone();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(reader).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if lines_send.send(line).is_err() {
-                    break;
-                }
+    drop(pair.slave);
+    let mut reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|error| format!("{brand} mcp {verb} could not be read: {error}"))?;
+    let writer = pair.master.take_writer().ok();
+    let (said_send, mut heard) = tokio::sync::mpsc::unbounded_channel::<Heard>();
+    // A thread of its own rather than a blocking task: it lasts as long as the
+    // sign-in, and the runtime waits for its blocking tasks before it stops.
+    std::thread::spawn(move || {
+        // The terminal is held until the command ends, however long the
+        // browser takes: closing it would hang the command up, and its input
+        // stays open so a prompt for a pasted address waits rather than ends.
+        let _terminal = (pair.master, writer);
+        let mut pending = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => pending.extend_from_slice(&chunk[..n]),
             }
-        });
-    }
-    drop(lines_send);
-    let (exit_send, mut exit) = tokio::sync::oneshot::channel();
-    tokio::spawn(async move {
-        // Keep the pipe open so a prompt for a pasted address does not hit an
-        // end of file, and reap the child however it ends.
-        let _stdin = stdin;
-        let _ = exit_send.send(child.wait().await.ok());
+            while let Some(end) = pending.iter().position(|byte| *byte == b'\n') {
+                let line: Vec<u8> = pending.drain(..=end).collect();
+                // Nobody listening once the answer is given; the terminal is
+                // still read so the command never blocks on a full one.
+                let _ = said_send.send(Heard::Line(String::from_utf8_lossy(&line).into_owned()));
+            }
+        }
+        if !pending.is_empty() {
+            let _ = said_send.send(Heard::Line(String::from_utf8_lossy(&pending).into_owned()));
+        }
+        let _ = said_send.send(Heard::Ended(child.wait().ok()));
     });
     let deadline = tokio::time::Instant::now() + URL_WITHIN;
     let mut said = Vec::new();
     let mut url = None;
     loop {
         tokio::select! {
-            line = lines.recv() => match line {
-                Some(line) => {
-                    if url.is_none() {
-                        url = first_url(&line);
+            heard = heard.recv() => match heard {
+                Some(Heard::Line(line)) => {
+                    for line in super::signin::plain(&line).lines() {
+                        if url.is_none() {
+                            url = first_url(line);
+                        }
+                        said.push(line.to_string());
                     }
-                    said.push(line);
                     if url.is_some() {
                         break;
                     }
                 }
+                // The output closing is not the answer: the exit status is.
+                Some(Heard::Ended(status)) => {
+                    if let Some(status) = status {
+                        if !status.success() {
+                            let last = said.iter().rev().find(|line| !line.trim().is_empty());
+                            return Err(match last {
+                                Some(line) => format!("{brand} mcp {verb} failed: {}", line.trim()),
+                                None => format!("{brand} mcp {verb} failed with exit code {}", status.exit_code()),
+                            });
+                        }
+                    }
+                    break;
+                }
                 None => break,
-            },
-            status = &mut exit => {
-                while let Ok(line) = lines.try_recv() {
-                    if url.is_none() {
-                        url = first_url(&line);
-                    }
-                    said.push(line);
-                }
-                if let Some(status) = status.ok().flatten() {
-                    if !status.success() {
-                        let last = said.iter().rev().find(|line| !line.trim().is_empty());
-                        return Err(match last {
-                            Some(line) => format!("{brand} mcp {verb} failed: {}", line.trim()),
-                            None => format!("{brand} mcp {verb} failed with {status}"),
-                        });
-                    }
-                }
-                break;
             },
             _ = tokio::time::sleep_until(deadline) => break,
         }
     }
     Ok(Started { started: true, url })
+}
+
+/// What the terminal a login runs on hands back: a line it printed, or the
+/// command's end with its exit status.
+enum Heard {
+    Line(String),
+    Ended(Option<portable_pty::ExitStatus>),
 }
 
 // ----- reading -----

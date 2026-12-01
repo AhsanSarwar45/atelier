@@ -540,7 +540,7 @@ fn drain(mut reader: Box<dyn Read + Send>, said: Arc<Mutex<String>>) {
 /// told that a piece of text is a link — and the address inside one of those
 /// is repeated as ordinary text right after it, so dropping the whole command
 /// loses nothing a reader needs.
-fn plain(raw: &str) -> String {
+pub(crate) fn plain(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut letters = raw.chars().peekable();
     while let Some(c) = letters.next() {

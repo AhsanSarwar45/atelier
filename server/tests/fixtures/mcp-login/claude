@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Stands in for `claude` in the MCP sign-in cases. `claude mcp login` (2.1.x)
+# refuses to sign in unless its input is a terminal; on one it prints the page
+# to open as a terminal hyperlink and waits for the browser to call back.
+# Anything else goes to the watchers' stand-in, which other cases point the
+# same override at.
+if [ "$1 $2" != "mcp login" ]; then
+  exec "$(dirname "$0")/../watchers/claude" "$@"
+fi
+echo "Starting authentication for \"$3\"…"
+if [ "$3" = "fails-at-once" ]; then
+  echo "No MCP server named \"$3\"" >&2
+  # Closes its output before it ends, as a slow-exiting program does.
+  exec >&- 2>&-
+  sleep 1
+  exit 1
+fi
+if [ ! -t 0 ]; then
+  echo "Couldn't complete authentication for \"$3\": stdin isn't a terminal, so authentication can't be completed here." >&2
+  exec >&- 2>&-
+  sleep 1
+  exit 1
+fi
+url="https://auth.example.test/authorize?state=abc&resource=$3"
+echo "If the browser didn't open, visit:"
+printf '  \033]8;;%s\033\\%s\033]8;;\033\\\n\n' "$url" "$url"
+echo "Waiting for authorization… (^C to cancel)"
+read -r _
