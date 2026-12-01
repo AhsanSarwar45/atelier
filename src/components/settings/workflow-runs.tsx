@@ -6,20 +6,25 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+
 import Link from 'next/link';
+
 import { Play, Workflow as WorkflowIcon } from 'lucide-react';
 
+import { ToolButton } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ToolButton } from '@/components/shell';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Panel } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
 import { request } from '@/lib/api';
+import { onWorkbench } from '@/workbench/live-wire';
+import { runsChangedIn } from '@/workbench/workflow-stage-chip';
 
 import { StateDot } from './library-list';
 import { AgentFields, type WorkflowAgent } from './workflow-agent';
+
 import type { Workflow } from './workflows-settings';
 
 type Item = Record<string, unknown>;
@@ -61,7 +66,7 @@ async function act(body: Record<string, unknown>): Promise<Record<string, unknow
   return answer;
 }
 
-/** The runs of one workflow, kept fresh while they are shown. */
+/** The runs of one workflow, read again when the server says one of the project's runs changed. */
 export function useWorkflowRuns(projectPath: string, workflow: string) {
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const load = useCallback(async () => {
@@ -72,9 +77,17 @@ export function useWorkflowRuns(projectPath: string, workflow: string) {
   }, [projectPath, workflow]);
   useEffect(() => {
     void load();
-    const every = window.setInterval(() => void load(), 3000);
-    return () => window.clearInterval(every);
-  }, [load]);
+    let missed = false;
+    return onWorkbench({
+      frame: (data) => {
+        if (missed || runsChangedIn(data, projectPath)) {
+          missed = false;
+          void load();
+        }
+      },
+      dropped: () => { missed = true; },
+    });
+  }, [load, projectPath]);
   return { runs, reload: load };
 }
 

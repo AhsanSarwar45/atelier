@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { onWorkbench } from '@/workbench/live-wire';
 
 /** Where a workflow chat's run is: its workflow, its stage and how far along. */
 export interface WorkflowStage {
@@ -21,13 +22,30 @@ export interface WorkflowStage {
 
 type Stages = Record<string, WorkflowStage>;
 
+/**
+ * Whether a frame on the `workbench` feed means workflow runs must be read
+ * again: the server says a run of `projectPath` changed (any project when it
+ * is not given), or the feed came back and sent its snapshot, so a change
+ * made while it was down would otherwise be missed.
+ */
+export function runsChangedIn(data: string, projectPath?: string): boolean {
+  if (!data.includes('workflowRuns.changed') && !data.includes('"snapshot"')) return false;
+  try {
+    const frame = JSON.parse(data) as { type?: unknown; kind?: unknown; projectPath?: unknown };
+    if (frame.kind === 'snapshot') return true;
+    const changed = frame.type === 'workflowRuns.changed' || frame.kind === 'workflowRuns.changed';
+    return changed && (projectPath === undefined || frame.projectPath === projectPath);
+  } catch {
+    return false;
+  }
+}
+
 // One read for every chat on screen, however many rows and headers ask: the
-// rail and the open chat share it. Runs move on their own, so it is read again
-// every few seconds while anything is showing, like the Runs list.
-const EVERY_MS = 3000;
+// rail and the open chat share it. The server says on the feed when a run
+// changes, so it is read again only then, not on a timer.
 let stages: Stages = {};
 const listeners = new Set<() => void>();
-let timer: number | null = null;
+let unfollow: (() => void) | null = null;
 
 async function load() {
   try {
@@ -36,7 +54,7 @@ async function load() {
     const answer = (await response.json()) as { chats?: Stages };
     stages = answer.chats ?? {};
   } catch {
-    // Kept as it was: the next read tries again.
+    // Kept as it was: the next change reads again.
     return;
   }
   for (const listener of listeners) listener();
@@ -44,15 +62,24 @@ async function load() {
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  if (timer === null) {
+  if (unfollow === null) {
     void load();
-    timer = window.setInterval(() => void load(), EVERY_MS);
+    let missed = false;
+    unfollow = onWorkbench({
+      frame: (data) => {
+        if (missed || runsChangedIn(data)) {
+          missed = false;
+          void load();
+        }
+      },
+      dropped: () => { missed = true; },
+    });
   }
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0 && timer !== null) {
-      window.clearInterval(timer);
-      timer = null;
+    if (listeners.size === 0 && unfollow !== null) {
+      unfollow();
+      unfollow = null;
     }
   };
 }
