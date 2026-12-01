@@ -1,5 +1,6 @@
 //! Telling a chat something as the owner's next message: a proposal's
-//! answer (tasks), a grid draft's or an N/A request's (grids).
+//! answer (tasks), a grid draft's or an N/A request's (grids), a worker's
+//! message or report, a watcher's warning, the ledger.
 
 use super::WorkbenchState;
 use serde_json::json;
@@ -13,12 +14,25 @@ pub(crate) fn from(kind: &str, label: impl Into<String>) -> serde_json::Value {
     json!({"kind": kind, "label": label.into()})
 }
 
-/// Send a line into a chat as the owner's next message: now when the chat is
-/// between turns (waking it if it sleeps), held for the end of the turn when
-/// it is in one — the same queue a message the owner holds waits in. A send
-/// the chat refuses is held instead, so the answer is never lost. Says which
-/// of the two it was.
-pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: String, from: serde_json::Value) -> Delivery {
+/// When a line goes into a chat that is in a turn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum When {
+    /// Into the running turn at once, as the owner's Send now is: the turn
+    /// is interrupted and the line is read next. For what the chat must know
+    /// before it goes on (a warning, the ledger after a compaction, the
+    /// orchestrator's message to its worker).
+    Now,
+    /// Held for the end of the turn, in the queue the owner's held messages
+    /// wait in. For what can wait (an answer to a task, a report, a stage).
+    TurnEnd,
+}
+
+/// Send a line into a chat as the owner's next message. A chat between turns
+/// gets it now (woken if it sleeps); a chat in a turn gets it as `when` says.
+/// A send the chat refuses is held instead, so the line is never lost. Every
+/// line Atelier sends into a chat on its own goes through here. Says what
+/// became of it.
+pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: String, from: serde_json::Value, when: When) -> Delivery {
     use crate::workbench::protocol::{Command, CommandKind};
     let command = |kind| Command {
         kind,
@@ -30,6 +44,17 @@ pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: Strin
         ]),
     };
     let busy = state.registry.mid_turn(session).await.unwrap_or(false);
+    if busy && when == When::Now {
+        // A send into a turn is held and pushed through at once, as the
+        // owner's Send now is.
+        match state.registry.execute(&command(CommandKind::PromptSend)).await {
+            Ok(_) => {
+                state.publish_holds().await;
+                return Delivery::Interrupted;
+            }
+            Err(error) => tracing::warn!(chat = session, %error, "a chat's turn could not be interrupted for a line"),
+        }
+    }
     let held = |reply: &serde_json::Value| Delivery::Queued(reply["held"]["id"].as_str().map(str::to_string));
     let first = if busy { CommandKind::PromptHold } else { CommandKind::PromptSend };
     let error = match state.registry.execute(&command(first)).await {
@@ -37,14 +62,34 @@ pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: Strin
         Ok(_) => return Delivery::Sent,
         Err(error) => error,
     };
-    tracing::warn!(chat = session, %error, "an owner's answer could not be sent to its chat");
+    tracing::warn!(chat = session, %error, "a line could not be sent to its chat");
     if first == CommandKind::PromptSend {
         match state.registry.execute(&command(CommandKind::PromptHold)).await {
             Ok(reply) => return held(&reply),
-            Err(error) => tracing::warn!(chat = session, %error, "an owner's answer could not be held for its chat either"),
+            Err(error) => tracing::warn!(chat = session, %error, "a line could not be held for its chat either"),
         }
     }
     Delivery::Queued(None)
+}
+
+/// Take back the lines Atelier left waiting for chat `session` that `which`
+/// picks; the owner's own waiting messages carry no `from` and are never
+/// offered to it. One already on its way is not taken. Says how many were.
+pub(super) async fn take_back(state: &WorkbenchState, session: &str, which: impl Fn(&serde_json::Value) -> bool) -> usize {
+    use crate::workbench::protocol::{Command, CommandKind};
+    let waiting = state.database().held_messages(session.to_string()).await.unwrap_or_default();
+    let mut taken = 0;
+    for held in waiting.iter().filter(|held| held.get("from").is_some() && which(held)) {
+        let Some(id) = held["id"].as_str() else { continue };
+        let fields = serde_json::Map::from_iter([("sessionId".into(), json!(session)), ("heldId".into(), json!(id))]);
+        if state.registry.execute(&Command { kind: CommandKind::PromptDrop, fields }).await.is_ok() {
+            taken += 1;
+        }
+    }
+    if taken > 0 {
+        state.publish_holds().await;
+    }
+    taken
 }
 
 /// What became of a line told to a chat.
@@ -52,6 +97,8 @@ pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: Strin
 pub(super) enum Delivery {
     /// Sent as the chat's next prompt.
     Sent,
+    /// Sent into the chat's running turn, which was interrupted for it.
+    Interrupted,
     /// Waiting for the chat's turn to end, under the held message's ID when
     /// it was held.
     Queued(Option<String>),

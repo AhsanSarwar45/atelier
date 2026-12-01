@@ -3,7 +3,7 @@
 //! (docs/designs/orchestrator-workers.md). `atelier tool worker` is the
 //! agent's way in; the calling chat is named in every request.
 
-use super::tell::{tell_chat, Delivery};
+use super::tell::{take_back, tell_chat, Delivery, When};
 use super::{ApiError, WorkbenchState};
 use crate::workbench::protocol::{Command, CommandKind};
 use crate::workbench::status::is_mid_turn;
@@ -130,7 +130,7 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
     if let Err(error) = state.registry.execute(&Command { kind: CommandKind::SessionRename, fields }).await {
         tracing::warn!(chat = id, %error, "a worker could not be named");
     }
-    tell_chat(state, &id, brief, super::tell::from("worker", "Brief from the main chat")).await;
+    tell_chat(state, &id, brief, super::tell::from("worker", "Brief from the main chat"), When::TurnEnd).await;
     Ok(Json(match checked.note {
         Some(note) => json!({"workerId": id, "note": note}),
         None => json!({"workerId": id}),
@@ -150,31 +150,16 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
         Some(note) => format!("{text}\n\nFrom the ledger: {note}"),
         None => text.to_string(),
     };
-    let busy = state.registry.mid_turn(&worker.id).await.unwrap_or(false);
-    if busy && !ask.queue {
-        // A send into a turn is held and pushed through at once, as the
-        // owner's Send now is: the turn is interrupted and the message goes next.
-        let fields = serde_json::Map::from_iter([
-            ("sessionId".into(), json!(worker.id)),
-            ("text".into(), json!(text)),
-            ("images".into(), json!([])),
-            ("from".into(), from_the_orchestrator()),
-        ]);
-        match state.registry.execute(&Command { kind: CommandKind::PromptSend, fields }).await {
-            Ok(_) => {
-                state.publish_holds().await;
-                return Ok(Json(json!({
-                    "ok": true, "workerId": worker.id, "delivery": "interrupted",
-                    "note": "The worker's turn was interrupted; it reads your message next.",
-                })));
-            }
-            Err(error) => tracing::warn!(chat = worker.id, %error, "a worker could not be interrupted"),
-        }
-    }
-    let delivery = tell_chat(state, &worker.id, text.to_string(), from_the_orchestrator()).await;
+    // Without `queue` a busy worker is interrupted and reads the message next.
+    let when = if ask.queue { When::TurnEnd } else { When::Now };
+    let delivery = tell_chat(state, &worker.id, text.to_string(), from_the_orchestrator(), when).await;
     state.publish_holds().await;
     Ok(Json(match delivery {
         Delivery::Sent => json!({"ok": true, "workerId": worker.id, "delivery": "sent"}),
+        Delivery::Interrupted => json!({
+            "ok": true, "workerId": worker.id, "delivery": "interrupted",
+            "note": "The worker's turn was interrupted; it reads your message next.",
+        }),
         Delivery::Queued(message) => json!({
             "ok": true, "workerId": worker.id, "delivery": "queued", "messageId": message,
             "note": format!(
@@ -190,25 +175,15 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
 /// or all of them. The owner's own queued messages are never touched.
 async fn cancel(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let worker = own_worker(state, orchestrator, ask.worker.as_deref()).await?;
+    let ours = |held: &Value| {
+        held["from"] == from_the_orchestrator() && ask.message.as_deref().is_none_or(|wanted| held["id"] == wanted)
+    };
     let queued = state.database().held_messages(worker.id.clone()).await?;
-    let mine: Vec<String> = queued
-        .iter()
-        .filter(|held| held["from"] == from_the_orchestrator())
-        .filter_map(|held| held["id"].as_str().map(str::to_string))
-        .filter(|id| ask.message.as_deref().is_none_or(|wanted| wanted == id))
-        .collect();
-    if let Some(wanted) = ask.message.as_deref().filter(|_| mine.is_empty()) {
+    if let Some(wanted) = ask.message.as_deref().filter(|_| !queued.iter().any(ours)) {
         return Err(format!("{wanted} is not a message you queued for this worker, or it was already sent").into());
     }
-    let mut cancelled = 0;
-    for id in mine {
-        let fields = serde_json::Map::from_iter([("sessionId".into(), json!(worker.id)), ("heldId".into(), json!(id))]);
-        // One already on its way is not the orchestrator's to take back.
-        if state.registry.execute(&Command { kind: CommandKind::PromptDrop, fields }).await.is_ok() {
-            cancelled += 1;
-        }
-    }
-    state.publish_holds().await;
+    // One already on its way is not the orchestrator's to take back.
+    let cancelled = take_back(state, &worker.id, ours).await;
     Ok(Json(json!({"ok": true, "workerId": worker.id, "cancelled": cancelled})))
 }
 
@@ -371,7 +346,7 @@ async fn report_waiting(state: &WorkbenchState, worker: &str, question: Option<S
         latest_words(state, worker).await
     );
     let block = crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::WORKER_REPORT, &details);
-    tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line)).await;
+    tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line), When::TurnEnd).await;
 }
 
 async fn report(state: &WorkbenchState, worker: &str, ended_in: &str) {
@@ -387,5 +362,5 @@ async fn report(state: &WorkbenchState, worker: &str, ended_in: &str) {
         latest_words(state, worker).await
     );
     let block = crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::WORKER_REPORT, &details);
-    tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line)).await;
+    tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line), When::TurnEnd).await;
 }

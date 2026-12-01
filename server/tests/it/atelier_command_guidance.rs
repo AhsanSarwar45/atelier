@@ -78,7 +78,8 @@ fn area_guides_are_skills_read_only_when_needed() {
 fn the_always_on_rules_do_not_grow() {
     let library = library();
     let always = library["atelier-presentation"]["content"].as_str().unwrap();
-    assert!(always.len() <= 3507, "the always-on Atelier rules grew to {} chars", always.len());
+    // 3507 plus the Ledger section every chat now carries (225 chars).
+    assert!(always.len() <= 3732, "the always-on Atelier rules grew to {} chars", always.len());
 }
 
 #[test]

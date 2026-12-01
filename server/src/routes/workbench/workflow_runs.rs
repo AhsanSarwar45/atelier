@@ -6,7 +6,7 @@
 //! workflow's routes. Wait stages rerun their check on each tick, and the
 //! stage's Automatic switches answer what the owner would otherwise answer.
 
-use super::tell::tell_chat;
+use super::tell::{tell_chat, When};
 use super::{ApiError, WorkbenchState};
 use crate::workbench::protocol::{Command, CommandKind};
 use crate::workbench::workflows::{self, Agent, Stage, StageKind, TriggerKind, Workflow};
@@ -469,7 +469,7 @@ async fn wake(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Result<
     run.report = None;
     save(state, run).await?;
     let text = format!("The wait is over. Check again: {waited_for}\n\n{}", how_to_report(flow, &stage));
-    tell_chat(state, &session, text, super::tell::from("workflow", format!("Wait over: {}", stage.name))).await;
+    tell_chat(state, &session, text, super::tell::from("workflow", format!("Wait over: {}", stage.name)), When::TurnEnd).await;
     Ok(())
 }
 
@@ -553,7 +553,7 @@ fn enter<'a>(
                 save(state, run).await?;
                 if let Some(session) = run.session.clone() {
                     let from = super::tell::from("workflow", format!("Workflow stage: {}", stage.name));
-                    tell_chat(state, &session, agent_prompt(flow, stage, &run.item), from).await;
+                    tell_chat(state, &session, agent_prompt(flow, stage, &run.item), from, When::TurnEnd).await;
                 }
                 Ok(())
             }
@@ -805,7 +805,7 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
         stage.name, run.reminders, how_to_report(&flow, &stage)
     );
     let from = super::tell::from("workflow", format!("Reminder to report: {}", stage.name));
-    tell_chat(state, session, text, from).await;
+    tell_chat(state, session, text, from, When::TurnEnd).await;
     Ok(())
 }
 

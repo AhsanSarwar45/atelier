@@ -18,6 +18,16 @@
  *
  * Design: docs/agent-workbench.md §4.
  */
+// With its extension, which is not a style: this file is read two ways. The
+// browser's build resolves it either way; the sidecar is Node running the
+// TypeScript as it stands, and Node resolves the exact filename or nothing —
+// so a bare `./protocol` here kills the sidecar on launch, forever, and no
+// chat opens at all (bw-7ks.22.35). Type-only imports are erased and never
+// meet Node, which is why the ones below can be spelled the short way.
+import { isOver } from './protocol.ts';
+
+import type { ChatWidget } from './chat-widgets';
+import type { EditChange } from './line-diff';
 import type {
   AgentControl,
   AgentDefinition,
@@ -37,6 +47,7 @@ import type {
   ImagePayload,
   ImageComparison,
   MachineFamily,
+  MessageFrom,
   ModelChoice,
   NoteRank,
   PlanAction,
@@ -49,18 +60,9 @@ import type {
   TerminalRun,
   TodoItem,
   WbpEvent,
+  WorkersChoice,
 } from './protocol';
-import type { ChatWidget } from './chat-widgets';
-import type { EditChange } from './line-diff';
 import type { ProviderMessageSignal } from './provider-messages';
-import type { WorkersChoice } from './protocol';
-// With its extension, which is not a style: this file is read two ways. The
-// browser's build resolves it either way; the sidecar is Node running the
-// TypeScript as it stands, and Node resolves the exact filename or nothing —
-// so a bare `./protocol` here kills the sidecar on launch, forever, and no
-// chat opens at all (bw-7ks.22.35). Type-only imports are erased and never
-// meet Node, which is why the one above can be spelled the short way.
-import { isOver } from './protocol.ts';
 
 export interface TranscriptMessage {
   kind: 'message';
@@ -91,11 +93,7 @@ export interface TranscriptMessage {
   execution?: ExecutionContext;
 }
 
-/** Who sent a message Atelier wrote on its own: a kind and a short label. */
-export interface MessageFrom {
-  kind: string;
-  label: string;
-}
+export type { MessageFrom };
 
 /** What the agent worked out on its way to an answer, as it arrived. */
 export interface TranscriptThinking {

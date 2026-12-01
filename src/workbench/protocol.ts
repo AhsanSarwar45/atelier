@@ -187,6 +187,14 @@ export interface HeldMessage {
   heldAt: string;
   /** Sent now by the reader: the turn is ending for it, so it is drawn as sent, not as waiting. */
   pushed?: boolean;
+  /** Set when Atelier left it waiting on its own (a ledger summary, a report): who sent it. */
+  from?: MessageFrom;
+}
+
+/** Who sent a message Atelier wrote on its own: a kind and a short label. */
+export interface MessageFrom {
+  kind: string;
+  label: string;
 }
 
 export interface ImagePayload {

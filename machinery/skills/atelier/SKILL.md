@@ -28,11 +28,9 @@ sign-in or setting with `atelier app show CONTROL K=V`, not a terminal.
 
 ## Ledger
 
-A project's topic ledgers record what was tried, measured, decided and
-found in each area of work. Attach this chat to the topic of the work
-(`atelier tool ledger suggest TEXT` finds it), check what the ledger holds
-before you try something, and record each result when you have it,
-including why a dropped attempt failed. Read `atelier-ledger` first.
+Attach to the work's topic (`atelier tool ledger suggest TEXT` finds it),
+check its ledger before trying something, and record each result, with why
+a dropped attempt failed. Read `atelier-ledger` first.
 
 ## Presenter
 

@@ -18,7 +18,7 @@
 //! a worker, and is never watched itself.
 
 use super::ledger::{block, presented, read, reply_json, sections, tell_ledger, write};
-use super::tell::{from, tell_chat};
+use super::tell::{from, tell_chat, When};
 use super::{ApiError, WorkbenchState};
 use crate::workbench::ledger::{self, now};
 use crate::workbench::protocol::{Command, CommandKind, EventKind};
@@ -759,7 +759,7 @@ async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String
     let key = (watcher.session.clone(), watcher.id.clone());
     state.watchers.stopping.lock().unwrap().remove(&key);
     let mut updates = state.database().subscribe_session(&side);
-    tell_chat(state, &side, prompt, from("watcher", format!("{} check", watcher.name))).await;
+    tell_chat(state, &side, prompt, from("watcher", format!("{} check", watcher.name)), When::TurnEnd).await;
     let deadline = Instant::now() + TURN_MOST;
     let mut begun = false;
     loop {
@@ -844,11 +844,11 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         let ask = format!(
             "#{n} in {slug}, \"{title}\", was dropped without a reason. Why did the outcome differ from what you expected? Find the technical cause with evidence (a profile, a measurement, a log), then record it: atelier tool ledger explain {slug} {n}"
         );
-        tell_chat(state, chat, format!("Ledger: why did #{n} fail?\n\n{}", block(&ask)), from("watcher", label.clone())).await;
+        tell_chat(state, chat, format!("Ledger: why did #{n} fail?\n\n{}", block(&ask)), from("watcher", label.clone()), When::TurnEnd).await;
         if let Some(orchestrator) = &orchestrator {
             let line = format!("Worker \"{name}\": #{n} unexplained");
             let details = format!("Worker \"{name}\" ({chat}) dropped #{n} in {slug}, \"{title}\", without explaining why it turned out as it did. It was asked to find out why.");
-            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(&details)), from("watcher", line)).await;
+            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(&details)), from("watcher", line), When::TurnEnd).await;
         }
     }
 
@@ -884,36 +884,16 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         let cited: Vec<String> = result["warnings"].as_array().unwrap().iter().map(|w| format!("#{}", w["entry"])).collect();
         let line = if cited.is_empty() { format!("{label}: off course") } else { format!("{label}: repeats {}", cited.join(", ")) };
         let message = format!("{line}\n\n{}", block(&body.join("\n\n")));
-        warn_chat(state, chat, message, from("watcher", line.clone())).await;
+        tell_chat(state, chat, message, from("watcher", line.clone()), When::Now).await;
         if let Some(orchestrator) = &orchestrator {
             let details = format!("Worker \"{name}\" ({chat}) was warned:\n{}\n{}", warned.join("\n"), drifted.join("\n"));
             let line = format!("Worker \"{name}\" warned: {}", if cited.is_empty() { "off course".to_string() } else { cited.join(", ") });
-            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), from("watcher", line)).await;
+            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), from("watcher", line), When::TurnEnd).await;
         }
     }
     for ask in reply["asks"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|a| !a.trim().is_empty()) {
-        tell_chat(state, chat, format!("{label} asks\n\n{}", block(ask)), from("watcher", format!("{label} asks"))).await;
+        tell_chat(state, chat, format!("{label} asks\n\n{}", block(ask)), from("watcher", format!("{label} asks")), When::TurnEnd).await;
     }
     Ok(true)
 }
 
-/// A warning goes to the chat now: a chat mid-turn is interrupted, as an
-/// orchestrator's message to a busy worker is.
-async fn warn_chat(state: &WorkbenchState, chat: &str, text: String, from: Value) {
-    if state.registry.mid_turn(chat).await.unwrap_or(false) {
-        let fields = serde_json::Map::from_iter([
-            ("sessionId".into(), json!(chat)),
-            ("text".into(), json!(text)),
-            ("images".into(), json!([])),
-            ("from".into(), from.clone()),
-        ]);
-        match state.registry.execute(&Command { kind: CommandKind::PromptSend, fields }).await {
-            Ok(_) => {
-                state.publish_holds().await;
-                return;
-            }
-            Err(error) => tracing::warn!(chat, %error, "a watcher could not interrupt its chat"),
-        }
-    }
-    tell_chat(state, chat, text, from).await;
-}

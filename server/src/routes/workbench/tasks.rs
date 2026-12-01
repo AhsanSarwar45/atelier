@@ -6,7 +6,7 @@
 //! done here before the change is handed to the database writer.
 
 use super::grids::{announce_grids, prints_for};
-use super::tell::tell_chat;
+use super::tell::{tell_chat, When};
 use super::{decoded, presentation_directory, ApiError, WorkbenchState};
 use crate::workbench::grids;
 use crate::workbench::tasks::{self, checks, types, Request, TaskError};
@@ -547,7 +547,7 @@ pub(super) async fn act(
             let telling = state.clone();
             let said = prompt.clone();
             let from = super::tell::from("proposal", "You asked for changes to the proposal");
-            tokio::spawn(async move { tell_chat(&telling, &session, said, from).await });
+            tokio::spawn(async move { tell_chat(&telling, &session, said, from, When::TurnEnd).await });
             return Ok(Json(json!({"proposal": proposal, "task": null, "summary": prompt})));
         }
         let asked = project.clone();
@@ -587,7 +587,7 @@ pub(super) async fn act(
             (None, Some("cancelled")) => "You cancelled the proposal".to_string(),
             _ => "You chose Just do it".to_string(),
         });
-        tokio::spawn(async move { tell_chat(&telling, &session, said, from).await });
+        tokio::spawn(async move { tell_chat(&telling, &session, said, from, When::TurnEnd).await });
         return Ok(Json(json!({"proposal": proposal, "task": task, "summary": prompt})));
     }
     if request.action == "create" && request.actor == "owner" {
@@ -709,7 +709,7 @@ pub(super) async fn act(
                 _ => format!("You undid the plan change for #{number}"),
             };
             let from = super::tell::from("task", label);
-            tokio::spawn(async move { tell_chat(&telling, &session, said, from).await });
+            tokio::spawn(async move { tell_chat(&telling, &session, said, from, When::TurnEnd).await });
         }
     }
     // A check that leaves its item unmet is recorded, and the CLI exits non-zero.
@@ -798,7 +798,7 @@ async fn owner_create(
     let telling = state.clone();
     let told = session.clone();
     let from = super::tell::from("grid", format!("You created task #{} from the grid", task["number"]));
-    tokio::spawn(async move { tell_chat(&telling, &told, prompt, from).await });
+    tokio::spawn(async move { tell_chat(&telling, &told, prompt, from, When::TurnEnd).await });
     Ok(Json(json!({"task": task, "sessionId": session})))
 }
 

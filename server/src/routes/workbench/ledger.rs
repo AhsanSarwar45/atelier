@@ -6,7 +6,7 @@
 //! the database writer. The dispatch guard the worker route calls, and the
 //! ledger summary a chat is told, live here too.
 
-use super::tell::{from, tell_chat};
+use super::tell::{from, take_back, tell_chat, When};
 use super::{ApiError, WorkbenchState};
 use crate::workbench::ledger::{self, Row, Topic};
 use crate::workbench::store::Session;
@@ -138,14 +138,44 @@ pub(super) fn block(context: &str) -> String {
     crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::LEDGER, context)
 }
 
-/// Tell chat `id` what its ledger holds, when it holds anything.
+/// Tell chat `id` what its ledger holds, when it holds anything. It goes in
+/// now, into a running turn, since the chat needs it before it goes on (it
+/// has just attached, or a compaction may have dropped it); a summary still
+/// waiting from before is taken back, as this one is newer.
 pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str) {
     let Ok(Some(session)) = state.database().get_session(id.to_string()).await else { return };
-    let context = context_for(state, &session).await;
+    let found = match sections(state, &session).await {
+        Ok(found) => found,
+        Err(error) => {
+            tracing::warn!(chat = id, error = error.message, "a chat's ledger could not be read");
+            return;
+        }
+    };
+    let context = ledger::context(&found);
     if context.is_empty() {
         return;
     }
-    tell_chat(state, id, format!("Ledger\n\n{}", block(&context)), from("ledger", "Ledger")).await;
+    let line = ledger_line(&found);
+    take_back(state, id, |held| held["from"]["kind"] == "ledger").await;
+    let text = format!("{line}
+
+{}
+
+Carry on with what you were doing.", block(&context));
+    tell_chat(state, id, text, from("ledger", line), When::Now).await;
+}
+
+/// The one line a ledger summary is shown as: each topic and how many
+/// entries it holds.
+fn ledger_line(found: &[(Topic, Vec<Value>)]) -> String {
+    let topics: Vec<String> = found
+        .iter()
+        .map(|(topic, entries)| match entries.len() {
+            1 => format!("{}, 1 entry", topic.slug),
+            n => format!("{}, {n} entries", topic.slug),
+        })
+        .collect();
+    format!("Ledger summary: {}", topics.join("; "))
 }
 
 /// Run the owner's background model once on `prompt`.

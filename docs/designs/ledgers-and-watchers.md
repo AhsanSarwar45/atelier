@@ -62,6 +62,14 @@ to search the rest) is sent:
 - with a worker's brief, when it starts;
 - again after a compaction ends, since the summary may have been lost.
 
+The chat needs the summary before it goes on, so one sent on attach or after
+a compaction goes into a running turn at once, interrupting it, as an
+orchestrator's message to a busy worker does. It is shown as one line naming
+each topic and its entry count, and a newer summary takes back one still
+waiting, so a chat never has more than one in its queue. Every line Atelier
+sends into a chat goes through `tell_chat`, which takes when it goes in: now,
+or at the end of the turn.
+
 ## The dispatch guard
 
 `worker start` and `worker send` check the brief against the

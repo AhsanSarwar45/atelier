@@ -594,6 +594,57 @@ async fn after_compaction_the_ledger_is_told_again() {
     );
 }
 
+/// The ledger summaries waiting for chat `id`, by their `from` label.
+async fn waiting_ledgers(fixture: &Fixture, id: &str) -> Vec<String> {
+    fixture.state.database().held_messages(id.to_string()).await.unwrap_or_default().iter()
+        .filter(|held| held["from"]["kind"] == "ledger")
+        .map(|held| held["from"]["label"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+/// A worker of `orch`, which holds topic `tiles` with one settled entry, in
+/// the middle of a turn, with what it was told on starting taken off.
+async fn busy_worker(fixture: &Fixture) -> String {
+    topic(fixture, "tiles", "Tile lookup speed", "orch").await;
+    add(fixture, "orch", "tiles", settled_attempt(&head(fixture))).await;
+    let (_, answer) = started_worker(fixture, "Make the tile lookup faster.").await;
+    let worker = answer["workerId"].as_str().unwrap().to_string();
+    told(fixture, &worker, 3000).await;
+    mid_turn(fixture, &worker).await;
+    worker
+}
+
+#[tokio::test]
+async fn a_compaction_mid_turn_interrupts_the_turn_with_the_ledger_named_by_its_topics() {
+    let fixture = fixture().await;
+    let worker = busy_worker(&fixture).await;
+    goes(&fixture, &worker, &["summarising", "streaming"]).await;
+    let mut interrupted = false;
+    for _ in 0..60 {
+        interrupted = fixture.seen.lock().unwrap().iter().any(|(k, f)| k == "SessionInterrupt" && f["sessionId"] == worker.as_str());
+        if interrupted {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(interrupted, "the ledger waited for the turn to end instead of going in now");
+    assert_eq!(waiting_ledgers(&fixture, &worker).await, vec!["Ledger summary: tiles, 1 entry".to_string()]);
+}
+
+#[tokio::test]
+async fn a_newer_ledger_summary_replaces_one_still_waiting() {
+    let fixture = fixture().await;
+    let worker = busy_worker(&fixture).await;
+    for _ in 0..3 {
+        goes(&fixture, &worker, &["summarising", "streaming"]).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    add(&fixture, "orch", "tiles", measurement(&head(&fixture), 5)).await;
+    goes(&fixture, &worker, &["summarising", "streaming"]).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(waiting_ledgers(&fixture, &worker).await, vec!["Ledger summary: tiles, 2 entries".to_string()]);
+}
+
 #[tokio::test]
 async fn a_new_chat_is_offered_a_related_topic_and_an_unrelated_one_is_not() {
     let fixture = fixture().await;

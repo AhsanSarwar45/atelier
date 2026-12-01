@@ -83,9 +83,11 @@ export function HeldMessages({
             </p>
             {/* Two lines of it, whatever was written: the queue is a reminder
                 of what is waiting, and the whole of a long message belongs in
-                the box it goes back to when it is edited. */}
+                the box it goes back to when it is edited. A line Atelier sent
+                on its own is shown by its label, as the chat shows it once
+                sent: its text is mostly blocks meant for the agent. */}
             <p data-testid="held-message-text" className="line-clamp-2 whitespace-pre-wrap break-words text-sm">
-              {message.text}
+              {message.from?.label || message.text}
             </p>
             {message.images.length > 0 && (
               <p className="text-xs text-muted-foreground">
