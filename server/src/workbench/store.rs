@@ -3437,8 +3437,12 @@ fn held_in_its_project(
                 "items".into(),
                 Value::Array(selected.into_iter().map(|(_, item)| item).collect()),
             );
-            view.insert("agents".into(), Value::Array(agents.clone()));
-            let projection = fold_from(&mut view, std::slice::from_ref(event));
+            // Helpers are copied only for an event that can change them, to
+            // tell afterwards what changed; every other event moves them in
+            // and back out.
+            let was = crate::workbench::projection::changes_agents(&event.kind).then(|| agents.clone());
+            view.insert("agents".into(), Value::Array(std::mem::take(&mut agents)));
+            let mut projection = fold_from(&mut view, std::slice::from_ref(event));
             let after: std::collections::HashSet<String> =
                 projection.items().iter().filter_map(item_key).collect();
 
@@ -3477,19 +3481,21 @@ fn held_in_its_project(
                     ],
                 )?;
             }
+            agents = projection.take_agents();
+            let Some(was) = was else { continue };
             let same_helpers = |left: &[Value], right: &[Value]| {
                 left.len() == right.len()
                     && left.iter().zip(right).all(|(left, right)| left["id"] == right["id"])
             };
-            if projection.agents() == agents.as_slice() {
+            if agents == was {
                 // Nothing a helper shows changed.
                 continue;
             }
             helpers_changed = true;
-            if same_helpers(projection.agents(), &agents) {
+            if same_helpers(&agents, &was) {
                 // The same helpers in the same order: only the ones that
                 // changed are written, not every helper the chat ever ran.
-                for (was, now) in agents.iter().zip(projection.agents()) {
+                for (was, now) in was.iter().zip(&agents) {
                     if was != now {
                         transaction
                             .prepare_cached(
@@ -3504,9 +3510,7 @@ fn held_in_its_project(
                             ])?;
                     }
                 }
-                agents = projection.agents().to_vec();
             } else {
-                agents = projection.agents().to_vec();
                 transaction.execute(
                     "DELETE FROM transcript_agent WHERE session_id = ?1",
                     [session_id],

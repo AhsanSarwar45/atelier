@@ -138,3 +138,85 @@ fn a_chat_opens_on_a_handful_of_pages() {
         assert!(pages <= 12, "open read {pages} pages of the {id} chat; its row, status and last 40 items fit in 12");
     }
 }
+
+/// A chat that ran hundreds of helpers, then kept working.
+fn a_chat_of_many_helpers(id: &str, helpers: usize, events: usize) -> Vec<Event> {
+    let mut written = Vec::new();
+    let mut seq = 0;
+    let mut add = |kind: &str, fields: serde_json::Value| {
+        seq += 1;
+        let mut event = json!({"type": kind, "sessionId": id, "seq": seq, "at": "2026-12-01T00:00:00Z"});
+        event.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        written.push(serde_json::from_value::<Event>(event).unwrap());
+    };
+    add("session.started", json!({}));
+    for helper in 0..helpers {
+        let call = format!("spawn-{helper}");
+        add("tool.started", json!({"toolCallId": call, "name": "Task", "title": "Look into it", "input": {"prompt": "x".repeat(800)}}));
+        add("agent.started", json!({"agentId": format!("helper-{helper}"), "toolCallId": call, "kind": "helper",
+            "what": format!("Look into part {helper} and report back"), "agentType": "general-purpose", "model": null}));
+        add("agent.finished", json!({"agentId": format!("helper-{helper}"), "state": "done", "seconds": 30, "tokens": 9000,
+            "calls": 12, "model": null, "result": "y".repeat(600)}));
+    }
+    for step in 0..events {
+        match step % 4 {
+            0 => add("message.started", json!({"messageId": format!("answer-{step}"), "role": "assistant"})),
+            1 => add("text.delta", json!({"messageId": format!("answer-{}", step - 1), "text": "some words of an answer"})),
+            2 => add("tool.started", json!({"toolCallId": format!("call-{step}"), "name": "Bash", "title": "Run it", "input": {"command": "cargo test"}})),
+            _ => add("tool.completed", json!({"toolCallId": format!("call-{}", step - 1), "ok": true, "output": "z".repeat(400)})),
+        }
+    }
+    written
+}
+
+/// Building an older chat's items runs on the writer between commands, so
+/// every chat waits on its pace. A chat that ran hundreds of helpers must
+/// build about as fast as one that ran none.
+#[test]
+fn an_old_chat_of_many_helpers_builds_its_items_at_the_pace_of_one_without() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("workbench.db");
+    let pace = |id: &str, helpers: usize| {
+        write(&path, id, &a_chat_of_many_helpers(id, helpers, 4_000));
+        let store = Store::open(&path).unwrap();
+        for table in ["transcript_item", "transcript_agent", "transcript_projection"] {
+            store.connection().execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [id]).unwrap();
+        }
+        // The helpers themselves are built first and not timed.
+        let started = loop {
+            store.build_items_step(id).unwrap();
+            let projected: i64 = store.connection()
+                .query_row("SELECT projected_seq FROM transcript_projection WHERE session_id=?1", [id], |r| r.get(0)).unwrap();
+            if projected > (helpers * 3) as i64 { break std::time::Instant::now(); }
+        };
+        while !store.build_items_step(id).unwrap() {}
+        started.elapsed()
+    };
+    let without = pace("few", 0);
+    let with = pace("many", 800);
+    println!("events built in {without:?} with no helpers and {with:?} after 800 helpers");
+    assert!(with < without * 3, "events built in {with:?} after 800 helpers and {without:?} with none: each event copies the helpers");
+}
+
+/// Each event a working chat writes is projected in its own write, so a
+/// chat's helpers must not make that write slower either.
+#[test]
+fn a_chat_of_many_helpers_writes_each_event_at_the_pace_of_one_without() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("workbench.db");
+    let pace = |id: &str, helpers: usize| {
+        let written = a_chat_of_many_helpers(id, helpers, 2_000);
+        let (before, after) = written.split_at(written.len() - 2_000);
+        write(&path, id, before);
+        let store = Store::open(&path).unwrap();
+        let started = std::time::Instant::now();
+        for event in after {
+            store.append_event(event).unwrap();
+        }
+        started.elapsed()
+    };
+    let without = pace("few", 0);
+    let with = pace("many", 800);
+    println!("2000 events written in {without:?} with no helpers and {with:?} after 800 helpers");
+    assert!(with < without * 3, "2000 events written in {with:?} after 800 helpers and {without:?} with none: each event copies the helpers");
+}

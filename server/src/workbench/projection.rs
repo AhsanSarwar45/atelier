@@ -23,6 +23,29 @@ impl Projection {
     pub fn agents(&self) -> &[Value] {
         self.view["agents"].as_array().expect("projection agents")
     }
+
+    /// The folded helpers, moved out rather than copied.
+    pub fn take_agents(&mut self) -> Vec<Value> {
+        match self.view.get_mut("agents").map(Value::take) {
+            Some(Value::Array(agents)) => agents,
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// Whether folding an event of this kind can change the chat's helpers.
+/// Every other kind only reads them, so a caller holding a chat's helpers
+/// need not copy or compare them for it.
+pub fn changes_agents(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::AgentStarted
+            | EventKind::AgentProgress
+            | EventKind::AgentRelayed
+            | EventKind::AgentIdentified
+            | EventKind::AgentFinished
+            | EventKind::TranscriptReset
+    )
 }
 
 fn empty_menu() -> Value {
@@ -220,21 +243,28 @@ pub fn fold_all(events: &[Event]) -> Projection {
 /// event must never force every event since the conversation began through
 /// the reducer again.
 pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection {
-    let mut items = view
-        .remove("items")
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default();
-    let mut agents = view
-        .remove("agents")
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default();
+    // The view's items and helpers are moved out, not copied: a chat that
+    // ran hundreds of helpers is folded an event at a time as it is written.
+    let mut items = match view.remove("items") {
+        Some(Value::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    let mut agents = match view.remove("agents") {
+        Some(Value::Array(agents)) => agents,
+        _ => Vec::new(),
+    };
     // A view folded before the board was retired may still carry its cards.
     view.remove("beads");
-    let mut agent_at = agents
-        .iter()
-        .enumerate()
-        .filter_map(|(at, agent)| agent["id"].as_str().map(|id| (id.to_string(), at)))
-        .collect::<HashMap<_, _>>();
+    // Only helper events look a helper up by id.
+    let mut agent_at = if events.iter().any(|event| changes_agents(&event.kind)) {
+        agents
+            .iter()
+            .enumerate()
+            .filter_map(|(at, agent)| agent["id"].as_str().map(|id| (id.to_string(), at)))
+            .collect::<HashMap<_, _>>()
+    } else {
+        HashMap::new()
+    };
 
     for event in events {
         let seq = integer(event, "seq");
@@ -804,7 +834,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
     view.insert("items".into(), Value::Array(items));
     view.insert("agents".into(), Value::Array(agents));
     Projection {
-        view: Value::Object(view.clone()),
+        view: Value::Object(std::mem::take(view)),
     }
 }
 
