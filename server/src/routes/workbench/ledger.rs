@@ -213,9 +213,39 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "topic.list" => {
             let project = place.project.clone();
-            let topics = read(&state, move |db| ledger::topics(db, &project)).await?;
-            let topics: Vec<Value> = topics.into_iter().map(|t| json!({"slug": t.slug, "name": t.name, "summary": t.summary})).collect();
+            let topics = read(&state, move |db| {
+                ledger::topics(db, &project)?.into_iter().map(|t| {
+                    let (entries, chats) = ledger::topic_counts(db, &t.project, &t.slug)?;
+                    Ok(json!({"slug": t.slug, "name": t.name, "summary": t.summary, "entries": entries, "chats": chats}))
+                }).collect::<Result<Vec<Value>, String>>()
+            }).await?;
             Ok(Json(json!({"topics": topics})))
+        }
+        "topic.update" | "topic.merge" | "topic.delete" if !owner => {
+            Err("only the owner renames, merges or deletes a topic, in the project's settings".to_string().into())
+        }
+        "topic.update" => {
+            let project = place.project.clone();
+            let slug = needed(&ask, "topic")?.to_string();
+            let new_slug = field(&ask, "slug").unwrap_or(&slug).to_string();
+            let name = needed(&ask, "name")?.to_string();
+            let summary = field(&ask, "summary").unwrap_or("").to_string();
+            let made = new_slug.clone();
+            write(&state, move |db| ledger::update_topic(db, &project, &slug, &made, &name, &summary)).await?;
+            let topic = topic_of(&state, &place, &new_slug).await?;
+            Ok(Json(json!({"topic": {"slug": topic.slug, "name": topic.name, "summary": topic.summary}})))
+        }
+        "topic.merge" => {
+            let project = place.project.clone();
+            let (from, into) = (needed(&ask, "topic")?.to_string(), needed(&ask, "into")?.to_string());
+            let moved = write(&state, move |db| ledger::merge_topic(db, &project, &from, &into)).await?;
+            Ok(Json(json!({"ok": true, "moved": moved})))
+        }
+        "topic.delete" => {
+            let project = place.project.clone();
+            let slug = needed(&ask, "topic")?.to_string();
+            write(&state, move |db| ledger::delete_topic(db, &project, &slug)).await?;
+            Ok(Json(json!({"ok": true})))
         }
         "attach" => {
             let id = session_id()?;
@@ -321,7 +351,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "view" => view(&state, &place).await,
         other => Err(format!(
-            "{other} is not a ledger action; use topic.create, topic.list, attach, detach, add, list, search, contest, reopen, explain, finish, charter.set, charter.show, charter.approve, context, suggest or view"
+            "{other} is not a ledger action; use topic.create, topic.list, topic.update, topic.merge, topic.delete, attach, detach, add, list, search, contest, reopen, explain, finish, charter.set, charter.show, charter.approve, context, suggest or view"
         ).into()),
     }
 }

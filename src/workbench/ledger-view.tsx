@@ -100,54 +100,12 @@ function CharterBody({ charter }: { charter: Charter }) {
   );
 }
 
-export function LedgerView({
-  charter,
-  entries,
-  onOpenChat,
-  proposals = [],
-  onApprove,
-  onDecline,
-  suggestions = [],
-  onAttach,
-}: {
-  charter: Charter | null;
-  entries: LedgerEntry[];
-  onOpenChat: (chat: string) => void;
-  proposals?: CharterProposal[];
-  onApprove?: (proposal: CharterProposal['id']) => void;
-  onDecline?: (proposal: CharterProposal['id']) => void;
-  suggestions?: TopicSuggestion[];
-  onAttach?: (slug: string) => void;
-}) {
+/** A ledger's entries, filtered by type, each linking to the chat it came from. */
+export function LedgerEntries({ entries, onOpenChat }: { entries: LedgerEntry[]; onOpenChat: (chat: string) => void }) {
   const [type, setType] = useState<string>('all');
   const shown = useMemo(() => (type === 'all' ? entries : entries.filter((e) => e.type === type)), [entries, type]);
-  const waiting = proposals.filter((p) => !p.status || p.status === 'waiting');
-
   return (
-    <div data-testid="ledger-view" className="flex min-w-0 flex-col gap-3 px-3 py-2">
-      <Panel role="region" aria-label="Charter" inset="sm" className="flex min-w-0 flex-col gap-2">
-        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Charter</h3>
-        {charter ? <CharterBody charter={charter} /> : <p className="text-sm text-muted-foreground">No charter</p>}
-        {waiting.map((proposal) => (
-          <div key={proposal.id} className="flex min-w-0 flex-col gap-2 border-t border-border/60 pt-2">
-            <span className="text-xs font-medium">Proposed change</span>
-            <CharterBody charter={proposal.charter} />
-            <div className="flex gap-2">
-              {onApprove && (
-                <Button variant="outline" size="xs" onClick={() => onApprove(proposal.id)}>
-                  Approve
-                </Button>
-              )}
-              {onDecline && (
-                <Button variant="ghost" size="xs" onClick={() => onDecline(proposal.id)}>
-                  Decline
-                </Button>
-              )}
-            </div>
-          </div>
-        ))}
-      </Panel>
-
+    <>
       <ToggleGroup
         type="single"
         aria-label="Type"
@@ -221,6 +179,57 @@ export function LedgerView({
           })}
         </ul>
       )}
+    </>
+  );
+}
+
+export function LedgerView({
+  charter,
+  entries,
+  onOpenChat,
+  proposals = [],
+  onApprove,
+  onDecline,
+  suggestions = [],
+  onAttach,
+}: {
+  charter: Charter | null;
+  entries: LedgerEntry[];
+  onOpenChat: (chat: string) => void;
+  proposals?: CharterProposal[];
+  onApprove?: (proposal: CharterProposal['id']) => void;
+  onDecline?: (proposal: CharterProposal['id']) => void;
+  suggestions?: TopicSuggestion[];
+  onAttach?: (slug: string) => void;
+}) {
+  const waiting = proposals.filter((p) => !p.status || p.status === 'waiting');
+
+  return (
+    <div data-testid="ledger-view" className="flex min-w-0 flex-col gap-3 px-3 py-2">
+      <Panel role="region" aria-label="Charter" inset="sm" className="flex min-w-0 flex-col gap-2">
+        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Charter</h3>
+        {charter ? <CharterBody charter={charter} /> : <p className="text-sm text-muted-foreground">No charter</p>}
+        {waiting.map((proposal) => (
+          <div key={proposal.id} className="flex min-w-0 flex-col gap-2 border-t border-border/60 pt-2">
+            <span className="text-xs font-medium">Proposed change</span>
+            <CharterBody charter={proposal.charter} />
+            <div className="flex gap-2">
+              {onApprove && (
+                <Button variant="outline" size="xs" onClick={() => onApprove(proposal.id)}>
+                  Approve
+                </Button>
+              )}
+              {onDecline && (
+                <Button variant="ghost" size="xs" onClick={() => onDecline(proposal.id)}>
+                  Decline
+                </Button>
+              )}
+            </div>
+          </div>
+        ))}
+      </Panel>
+
+      <LedgerEntries entries={entries} onOpenChat={onOpenChat} />
 
       {suggestions.length > 0 && (
         <section aria-label="Related topics" className="flex min-w-0 flex-col gap-1">

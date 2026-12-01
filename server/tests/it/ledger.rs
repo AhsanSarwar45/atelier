@@ -533,6 +533,89 @@ async fn search_finds_entries_by_type_and_words() {
     assert_eq!(found[0]["type"], "tried", "{answer}");
 }
 
+// --- Managing topics ------------------------------------------------------
+
+fn decision_on(entry: i64) -> Value {
+    json!({"type": "decided", "question": "Which index?", "options": [{"option": "HashMap", "rejected": "slower"}],
+        "choice": "sorted Vec", "reason": "faster", "relies_on": [entry], "revisit_if": "keys get shorter", "decided_by": "agent"})
+}
+
+async fn topic_list(fixture: &Fixture) -> Vec<Value> {
+    let answer = ledger(fixture, json!({"action": "topic.list", "project": "project-1"})).await;
+    answer["topics"].as_array().cloned().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn the_topic_list_counts_each_topics_entries_and_chats() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    ledger(&fixture, json!({"action": "attach", "session": "other", "topic": "tiles"})).await;
+    add(&fixture, "plain", "tiles", settled_attempt(&head(&fixture))).await;
+    let listed = topic_list(&fixture).await;
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!((listed[0]["entries"].clone(), listed[0]["chats"].clone()), (json!(1), json!(2)), "{listed:?}");
+}
+
+#[tokio::test]
+async fn the_owner_renames_a_topic_and_its_entries_and_chats_follow() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles-hashmap", "Tile HashMap trial", "plain").await;
+    add(&fixture, "plain", "tiles-hashmap", settled_attempt(&head(&fixture))).await;
+    ledger(&fixture, json!({"action": "topic.update", "actor": "owner", "project": "project-1", "topic": "tiles-hashmap",
+        "slug": "tiles", "name": "Tiles", "summary": "The tile index"})).await;
+    let listed = topic_list(&fixture).await;
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!((listed[0]["slug"].clone(), listed[0]["name"].clone(), listed[0]["entries"].clone(), listed[0]["chats"].clone()),
+        (json!("tiles"), json!("Tiles"), json!(1), json!(1)), "{listed:?}");
+    let view = ledger(&fixture, json!({"action": "view", "session": "plain"})).await;
+    assert_eq!(view["topics"][0]["slug"], "tiles", "the chat lost its topic on rename: {view}");
+}
+
+#[tokio::test]
+async fn an_agent_cannot_rename_merge_or_delete_a_topic() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tiles", "plain").await;
+    for action in ["topic.update", "topic.merge", "topic.delete"] {
+        let error = refused(&fixture, json!({"action": action, "session": "plain", "topic": "tiles", "name": "X", "into": "tiles"})).await;
+        assert!(error.contains("only the owner"), "{action}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn merging_appends_entries_renumbered_with_their_links_and_moves_the_chats() {
+    let fixture = fixture().await;
+    let commit = head(&fixture);
+    topic(&fixture, "tiles", "Tiles", "plain").await;
+    add(&fixture, "plain", "tiles", measurement(&commit, 20)).await;
+    topic(&fixture, "tiles-hashmap", "Tile HashMap trial", "other").await;
+    add(&fixture, "other", "tiles-hashmap", settled_attempt(&commit)).await;
+    add(&fixture, "other", "tiles-hashmap", decision_on(1)).await;
+    let answer = ledger(&fixture, json!({"action": "topic.merge", "actor": "owner", "project": "project-1", "topic": "tiles-hashmap", "into": "tiles"})).await;
+    assert_eq!(answer["moved"], 2, "{answer}");
+    let listed = topic_list(&fixture).await;
+    assert_eq!(listed.iter().map(|t| t["slug"].clone()).collect::<Vec<_>>(), vec![json!("tiles")], "{listed:?}");
+    assert_eq!((listed[0]["entries"].clone(), listed[0]["chats"].clone()), (json!(3), json!(2)), "{listed:?}");
+    let found = entries(&fixture, "tiles").await;
+    let decision = found.iter().find(|e| e["type"] == "decided").cloned().unwrap();
+    assert_eq!(decision["id"], 3, "{decision}");
+    assert_eq!(decision["relies_on"], json!([2]), "the decision's link did not follow the attempt's new number: {decision}");
+    let history = decision["history"].to_string();
+    assert!(history.contains("tiles-hashmap #2"), "the entry does not say where it came from: {history}");
+}
+
+#[tokio::test]
+async fn deleting_a_topic_removes_its_entries_and_detaches_its_chats() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tiles", "plain").await;
+    add(&fixture, "plain", "tiles", settled_attempt(&head(&fixture))).await;
+    ledger(&fixture, json!({"action": "topic.delete", "actor": "owner", "project": "project-1", "topic": "tiles"})).await;
+    assert!(topic_list(&fixture).await.is_empty());
+    let view = ledger(&fixture, json!({"action": "view", "session": "plain"})).await;
+    assert_eq!(view["topics"], json!([]), "{view}");
+    topic(&fixture, "tiles", "Tiles", "plain").await;
+    assert!(entries(&fixture, "tiles").await.is_empty(), "a new topic of the same slug got the old entries");
+}
+
 // --- Charter --------------------------------------------------------------
 
 #[tokio::test]

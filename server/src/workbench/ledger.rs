@@ -237,10 +237,7 @@ fn topic_from(row: &rusqlite::Row) -> rusqlite::Result<Topic> {
 }
 
 pub fn create_topic(db: &Connection, project: &str, slug: &str, name: &str, summary: &str, path: &str) -> Result<(), String> {
-    let valid = !slug.is_empty() && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    if !valid {
-        return Err("a topic's slug is lower-case letters, digits and dashes".into());
-    }
+    valid_slug(slug)?;
     if name.trim().is_empty() {
         return Err("give the topic a name".into());
     }
@@ -257,7 +254,7 @@ pub fn create_topic(db: &Connection, project: &str, slug: &str, name: &str, summ
 pub fn topic(db: &Connection, project: &str, slug: &str) -> Result<Topic, String> {
     db.query_row("SELECT project, slug, name, summary, path FROM ledger_topic WHERE project = ?1 AND slug = ?2", params![project, slug], topic_from)
         .optional().map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("{slug} is not a topic in this project; make it with: atelier tool ledger topic create {slug} --name NAME"))
+        .ok_or_else(|| format!("{slug} is not a topic in this project; attach to the topic of your area from: atelier tool ledger topic list"))
 }
 
 pub fn topics(db: &Connection, project: &str) -> Result<Vec<Topic>, String> {
@@ -265,6 +262,97 @@ pub fn topics(db: &Connection, project: &str) -> Result<Vec<Topic>, String> {
         .map_err(|e| e.to_string())?;
     let rows = statement.query_map(params![project], topic_from).map_err(|e| e.to_string())?;
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+fn valid_slug(slug: &str) -> Result<(), String> {
+    if slug.is_empty() || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+        return Err("a topic's slug is lower-case letters, digits and dashes".into());
+    }
+    Ok(())
+}
+
+/// Rename topic `slug`: its name, its summary, and its slug when `new_slug`
+/// differs. Its entries and the chats attached to it go with it.
+pub fn update_topic(db: &Connection, project: &str, slug: &str, new_slug: &str, name: &str, summary: &str) -> Result<(), String> {
+    topic(db, project, slug)?;
+    valid_slug(new_slug)?;
+    if name.trim().is_empty() {
+        return Err("give the topic a name".into());
+    }
+    if new_slug != slug && topic(db, project, new_slug).is_ok() {
+        return Err(format!("topic {new_slug} already exists; merge into it instead"));
+    }
+    let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        "UPDATE ledger_topic SET slug = ?3, name = ?4, summary = ?5 WHERE project = ?1 AND slug = ?2",
+        params![project, slug, new_slug, name.trim(), summary.trim()],
+    ).map_err(|e| e.to_string())?;
+    for table in ["ledger_entry", "ledger_attach"] {
+        tx.execute(&format!("UPDATE {table} SET slug = ?3 WHERE project = ?1 AND slug = ?2"), params![project, slug, new_slug])
+            .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// Move every entry of topic `from` to the end of topic `into`, numbered
+/// after its own, each keeping in its history the number it had; the chats
+/// attached to `from` are attached to `into`; `from` is removed.
+pub fn merge_topic(db: &Connection, project: &str, from: &str, into: &str) -> Result<usize, String> {
+    if from == into {
+        return Err("a topic cannot be merged into itself".into());
+    }
+    let source = topic(db, project, from)?;
+    let target = topic(db, project, into)?;
+    let last: i64 = db.query_row(
+        "SELECT COALESCE(MAX(number), 0) FROM ledger_entry WHERE project = ?1 AND slug = ?2",
+        params![project, into],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    let moved = rows(db, &source)?;
+    let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
+    // An entry names the entries it relies on by number, so those links move
+    // with the numbers.
+    let renumbered: std::collections::HashMap<i64, i64> =
+        moved.iter().enumerate().map(|(at, row)| (row.number, last + 1 + at as i64)).collect();
+    for mut row in moved.iter().cloned() {
+        if row.data["relies_on"].is_array() {
+            row.data["relies_on"] = relies_on(&row.data).iter().filter_map(|link| renumbered.get(link)).copied().collect();
+        }
+        let was = format!("{from} #{}", row.number);
+        push_history(&mut row, json!({"kind": "merge", "at": now(), "by": "owner", "was": was}));
+        tx.execute(
+            "UPDATE ledger_entry SET slug = ?4, number = ?5, data = ?6, history = ?7 WHERE project = ?1 AND slug = ?2 AND number = ?3",
+            params![project, from, row.number, into, renumbered[&row.number], row.data.to_string(), row.history.to_string()],
+        ).map_err(|e| e.to_string())?;
+    }
+    tx.execute(
+        "INSERT OR IGNORE INTO ledger_attach (session, project, slug, at) SELECT session, project, ?3, at FROM ledger_attach WHERE project = ?1 AND slug = ?2",
+        params![project, from, target.slug],
+    ).map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM ledger_attach WHERE project = ?1 AND slug = ?2", params![project, from]).map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM ledger_topic WHERE project = ?1 AND slug = ?2", params![project, from]).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(moved.len())
+}
+
+/// Remove topic `slug`, its entries, and every chat's attachment to it.
+pub fn delete_topic(db: &Connection, project: &str, slug: &str) -> Result<(), String> {
+    topic(db, project, slug)?;
+    let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
+    for table in ["ledger_entry", "ledger_attach", "ledger_topic"] {
+        tx.execute(&format!("DELETE FROM {table} WHERE project = ?1 AND slug = ?2"), params![project, slug]).map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// How many entries topic `slug` holds and how many chats are attached to it.
+pub fn topic_counts(db: &Connection, project: &str, slug: &str) -> Result<(i64, i64), String> {
+    let count = |table: &str| db.query_row(
+        &format!("SELECT COUNT(*) FROM {table} WHERE project = ?1 AND slug = ?2"),
+        params![project, slug],
+        |row| row.get::<_, i64>(0),
+    ).map_err(|e| e.to_string());
+    Ok((count("ledger_entry")?, count("ledger_attach")?))
 }
 
 /// The one project that has topic `slug`, for an owner's request that names no chat.

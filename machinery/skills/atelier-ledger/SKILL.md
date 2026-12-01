@@ -26,6 +26,24 @@ something, and record the result when you have one.
 | Add, list and steer watchers | `atelier tool watcher presets`, `atelier tool watcher add PRESET`, `atelier tool watcher list`, `atelier tool watcher pause ID`, `atelier tool watcher resume ID`, `atelier tool watcher run ID`, `atelier tool watcher stop ID`, `atelier tool watcher runs ID`, `atelier tool watcher remove ID` |
 | Read or change a watcher preset | `atelier tool watcher preset show ID`, `atelier tool watcher preset save --scope project\|install [--file FILE]` (JSON on stdin), `atelier tool watcher preset delete ID --scope project\|install` |
 
+## Topics
+
+A topic is a lasting area of the project, named as people name that part
+of it: "Path tracer", "Physics engine", "Sync server". It outlives every
+task in it. Never make a topic for one task, bug, experiment or measure
+("path-tracer-scale", "fix-bvh-leak"); record those as entries in their
+area's topic.
+
+1. Run `atelier tool ledger topic list` and attach to the topic whose area
+   your work is in, even when its name is broader than your task.
+2. Only when no topic covers the area, make one: a short slug of the area
+   (`path-tracer`), its plain name, and a summary of what belongs in it,
+   which later chats read to choose.
+3. Work that spans two areas attaches to both.
+
+The owner renames, merges and deletes topics in the project's settings,
+under Topics.
+
 ## Entries
 
 Each entry is a JSON object with a `type` and the fields that type needs.

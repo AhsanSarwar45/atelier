@@ -12,19 +12,14 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 
 import { useRouter } from 'next/navigation';
 
-import { Archive, ArchiveRestore, Eye, FolderSearch, NotebookPen, Save, ScrollText, ListChecks, Settings2, Tag, Trash2, Workflow } from 'lucide-react';
+import { Archive, ArchiveRestore, BookMarked, Eye, FolderSearch, NotebookPen, Save, ScrollText, ListChecks, Settings2, Tag, Trash2, Workflow } from 'lucide-react';
 
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
-import { SharedLibrary } from '@/components/settings/shared-library';
-import { DetailHeader, StateDot } from '@/components/settings/library-list';
 import { FolderBrowser } from '@/components/folder-browser';
-import { ChatNameEditor } from '@/components/settings/chat-name-editor';
-import { TasksSwitch } from '@/components/settings/tasks-switch';
-import { TaskTypesSettings } from '@/components/settings/task-types-settings';
-import { WorkflowsSettings } from '@/components/settings/workflows-settings';
-import { WatcherPresetsSettings } from '@/components/settings/watcher-presets-settings';
-import { ExtensionsPanel } from '@/components/settings/extensions-panel';
 import { AccountPicker, useProfiles } from '@/components/settings/account-picker';
+import { ChatNameEditor } from '@/components/settings/chat-name-editor';
+import { ExtensionsPanel } from '@/components/settings/extensions-panel';
+import { DetailHeader, StateDot } from '@/components/settings/library-list';
 import { McpServersPanel } from '@/components/settings/mcp-servers-panel';
 import { pagesFor, type Brand } from '@/components/settings/provider-schema';
 import { ProviderTabs, providerTabs } from '@/components/settings/provider-section';
@@ -32,6 +27,12 @@ import type { Layer, Scope } from '@/components/settings/provider-settings-api';
 import { ProviderSettingsPanel } from '@/components/settings/provider-settings-panel';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { SettingsScreen, type SettingsSectionDef } from '@/components/settings/settings-screen';
+import { SharedLibrary } from '@/components/settings/shared-library';
+import { TaskTypesSettings } from '@/components/settings/task-types-settings';
+import { TasksSwitch } from '@/components/settings/tasks-switch';
+import { TopicsSettings } from '@/components/settings/topics-settings';
+import { WatcherPresetsSettings } from '@/components/settings/watcher-presets-settings';
+import { WorkflowsSettings } from '@/components/settings/workflows-settings';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -44,8 +45,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
 import { Spinner } from '@/components/ui/spinner';
+import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import * as api from '@/lib/api';
 import type { ChatNamePart, ManifestStorage, ProjectManifest } from '@/lib/api';
@@ -59,6 +60,7 @@ export const PROJECT_SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: 'chat-names', label: 'Chat names', hint: 'Template', icon: <Tag /> },
   { id: 'task-types', label: 'Tasks', hint: 'Use tasks, types', icon: <ListChecks /> },
   { id: 'workflows', label: 'Workflows', hint: 'Triggers, stages', icon: <Workflow /> },
+  { id: 'topics', label: 'Topics', hint: 'Ledgers', icon: <BookMarked /> },
   { id: 'watchers', label: 'Watchers', hint: 'Presets', icon: <Eye /> },
   { id: 'claude', label: 'Claude Code', hint: 'Project settings', icon: <BrandIcon brand="claude" /> },
   { id: 'codex', label: 'Codex', hint: 'Project settings', icon: <BrandIcon brand="codex" /> },
@@ -438,6 +440,7 @@ export function ProjectSettingsScreen({
       {open === 'codex' && provider('codex')}
       {open === 'task-types' && <><TasksSwitch projectId={projectId} /><TaskTypesSettings projectId={projectId} /></>}
       {open === 'workflows' && <WorkflowsSettings projectId={projectId} projectPath={folder} item={item} onItem={onItem} />}
+      {open === 'topics' && <TopicsSettings projectId={projectId} item={item} onItem={onItem} />}
       {open === 'watchers' && <WatcherPresetsSettings projectId={projectId} item={item} onItem={onItem} />}
       {open === 'files' && (
         <div className="flex h-full flex-col">

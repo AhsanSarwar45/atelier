@@ -13,6 +13,23 @@ project holds topics; only chats attached to a topic see it. A worker sees
 its orchestrator's topics as well as its own. A new chat is offered topics
 whose words match its own (`suggest`), and never attached without asking.
 
+A topic is a lasting area of the project, named as people name it ("Path
+tracer", "Physics engine"), never one task or experiment: those are entries
+in their area's topic. An agent attaches to the topic of its area and makes
+one only when none covers it. Naming a topic that does not exist points the
+agent at the topic list, not at making it.
+
+The owner manages topics in the project's settings, under Topics: each
+topic with its entry and chat counts, and one open to change its name, ID
+and summary, merge it into another, delete it, or read its ledger. Only the
+owner renames, merges or deletes (`topic.update`, `topic.merge`,
+`topic.delete`, with `actor: owner`). A rename carries the topic's entries
+and attached chats to the new ID. A merge appends the topic's entries to the
+other's, numbered after its own, with each entry's `relies_on` links
+renumbered and its old `slug #N` kept in its history; its chats are attached
+to the other topic, and it is removed. A delete removes the topic, its
+entries and every chat's attachment to it.
+
 ## Entries
 
 Each entry is typed and must give its type's fields; the ledger refuses one
