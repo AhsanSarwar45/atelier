@@ -882,10 +882,10 @@ async fn asked(fixture: &Fixture, id: &str, message: &str, text: &str, from: Opt
     event(fixture, json!({"type": "message.completed", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:01.000Z", "messageId": message})).await;
 }
 
-/// The prompts the watchers' side chats were given.
-fn watcher_prompts(fixture: &Fixture) -> Vec<String> {
+/// The prompts sent to the watcher whose prompt opens with `opening`.
+fn watcher_prompts(fixture: &Fixture, opening: &str) -> Vec<String> {
     fixture.seen.lock().unwrap().iter()
-        .filter(|(k, fields)| k == "PromptSend" && fields["text"].as_str().is_some_and(|t| t.contains("You are the drift guard")))
+        .filter(|(k, fields)| k == "PromptSend" && fields["text"].as_str().is_some_and(|t| t.contains(opening)))
         .filter_map(|(_, fields)| fields["text"].as_str().map(str::to_string))
         .collect()
 }
@@ -903,13 +903,39 @@ async fn the_drift_guard_reads_what_the_chat_was_asked_and_cites_it() {
     let said = told(&fixture, "plain", 5000).await.join("\n");
     assert!(said.contains("Do not rewrite the renderer"), "the drift warning does not cite what the chat was asked: {said}");
     // What the run reads as the chat's requests, apart from its new activity.
-    let prompt: String = watcher_prompts(&fixture).iter()
+    let prompt: String = watcher_prompts(&fixture, "You are the drift guard").iter()
         .filter_map(|p| p.split("What the chat was asked to do:").nth(1)?.split("\n\nLedger (topics").next().map(str::to_string))
         .collect::<Vec<_>>()
         .join("\n----\n");
     assert!(prompt.contains("Get tile lookup below 2 ms"), "the drift guard was not given the owner's words: {prompt}");
     assert!(prompt.contains("Keep the tile API stable"), "the drift guard was not given the main chat's request: {prompt}");
     assert!(!prompt.contains("tiles-automated"), "the drift guard read the ledger summary as a request: {prompt}");
+}
+
+#[tokio::test]
+async fn the_performance_guard_reads_what_a_command_printed_and_raises_a_cost_out_of_proportion() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "performance"})).await;
+    goes(&fixture, "plain", &["thinking"]).await;
+    says(&fixture, "plain", "m1", "scene:perf-grass The grass system is in; running the frame profile.").await;
+    event(&fixture, json!({"type": "tool.started", "sessionId": "plain", "seq": 0, "at": "2026-12-01T00:00:03.000Z",
+        "toolCallId": "t1", "name": "Bash", "input": {"command": "cargo run --release -- --profile"}, "title": "Profile a frame", "parentToolCallId": null})).await;
+    event(&fixture, json!({"type": "tool.completed", "sessionId": "plain", "seq": 0, "at": "2026-12-01T00:00:04.000Z",
+        "toolCallId": "t1", "ok": true, "output": "frame: 66.8 ms\nterrain: 9.1 ms\ngrass pass: 50.2 ms"})).await;
+    says(&fixture, "plain", "m2", "Grass renders correctly. Moving on to wind.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+
+    let said = told(&fixture, "plain", 5000).await.join("\n");
+    assert!(said.contains("Performance guard: check this"), "the chat was not told: {said}");
+    assert!(said.contains("\"grass pass: 50.2 ms\": Grass is one part of the scene"), "the concern does not quote the number: {said}");
+    let read = watcher_prompts(&fixture, "You are the performance guard").join("\n");
+    assert!(read.contains("grass pass: 50.2 ms"), "the watcher did not read what the command printed: {read}");
+    let done = runs(&fixture, "plain", "performance", 1, 4000).await;
+    assert_eq!(done[0]["status"], "warned", "{done:?}");
+    assert_eq!(done[0]["concerns"][0]["quote"], "grass pass: 50.2 ms", "{done:?}");
+    let listed = watchers(&fixture, json!({"action": "list", "session": "plain"})).await;
+    let row = listed["watchers"].as_array().and_then(|w| w.iter().find(|w| w["id"] == "performance")).cloned().unwrap_or_default();
+    assert_eq!(row["warnings"], 1, "the concern is not counted: {row}");
 }
 
 #[tokio::test]
@@ -1006,7 +1032,7 @@ async fn a_project_preset_is_offered_to_every_chat_in_the_project() {
                    "scope": "tree", "triggers": {"events": ["turn-end"], "intervalSeconds": 0, "toolCalls": 0}, "output": "notice"}})).await;
     let offered = watchers(&fixture, json!({"action": "presets", "session": "other"})).await;
     let ids: Vec<&str> = offered["presets"].as_array().map(|p| p.iter().filter_map(|x| x["id"].as_str()).collect()).unwrap_or_default();
-    for id in ["scribe", "redundancy", "drift", "public-api"] {
+    for id in ["scribe", "redundancy", "drift", "performance", "public-api"] {
         assert!(ids.contains(&id), "preset {id} is not offered: {offered}");
     }
 }

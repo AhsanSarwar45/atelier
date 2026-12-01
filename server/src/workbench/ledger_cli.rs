@@ -283,6 +283,9 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
                 for drift in run["drift"].as_array().into_iter().flatten() {
                     println!("  asked \"{}\": {}", drift["asked"].as_str().unwrap_or(""), drift["text"].as_str().unwrap_or(""));
                 }
+                for concern in run["concerns"].as_array().into_iter().flatten() {
+                    println!("  \"{}\": {}", concern["quote"].as_str().unwrap_or(""), concern["text"].as_str().unwrap_or(""));
+                }
                 if let Some(error) = run["error"].as_str() {
                     println!("  error: {error}");
                 }

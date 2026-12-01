@@ -100,9 +100,10 @@ reopens the owner's decision.
   of tool calls, only when there is something new to read. `scribe` records
   entries, `redundancy` warns of repeats, `drift` warns of work against what the
   chat was asked to do: the owner's messages, the brief and messages from
-  the main chat, a workflow stage's prompt and the chat's open tasks. A
-  warning cites the entry or the words of the request; answer it with
-  evidence, or change course.
+  the main chat, a workflow stage's prompt and the chat's open tasks.
+  `performance` raises a cost out of proportion to the work's share, such as
+  one effect taking most of a frame. A warning cites the entry, the words of
+  the request or the number; answer it with evidence, or change course.
 - Each watcher runs in a side chat of its own, on this chat's account and
   model unless the owner picked others. That chat is not one of your
   workers.
