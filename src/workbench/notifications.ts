@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { request } from '@/lib/api';
+import { workingAsOne } from '@/workbench/chat-state';
 import { useLiveSessions } from '@/workbench/live';
 import { onWorkbench } from '@/workbench/live-wire';
 import { changesWaiting } from '@/workbench/waiting';
@@ -82,8 +83,9 @@ export async function markRead(chats: { id: string; state: string; item?: string
 /**
  * What there is to say right now, and the way to say it has been read.
  *
- * Asked again whenever any chat changes state, which is the only thing that can
- * change the answer, and which the live stream already reports. There is no
+ * Asked again whenever any chat starts, stops, or moves between working and
+ * anything else (`workingAsOne`), which is the only thing that can change the
+ * answer, and which the live stream already reports. There is no
  * polling: a tray that asked on a timer would be a second or two behind the
  * chat it is describing, on the one screen where being behind is the whole
  * failure.
@@ -109,7 +111,7 @@ export function useNotifications(): {
   const standing = useMemo(
     () =>
       sessions
-        .map((s) => `${s.id}:${s.state}`)
+        .map((s) => `${s.id}:${workingAsOne(s.state)}`)
         .sort()
         .join(','),
     [sessions],

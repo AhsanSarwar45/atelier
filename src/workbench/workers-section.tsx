@@ -20,7 +20,7 @@ import { addressWith } from '@/lib/address';
 import { request } from '@/lib/api';
 import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList } from '@/workbench/agent-card';
 import { BrandIcon } from '@/workbench/brand-icon';
-import { chatState } from '@/workbench/chat-state';
+import { chatState, workingAsOne } from '@/workbench/chat-state';
 import { forHowLong } from '@/workbench/elapsed';
 import { useLiveSessions } from '@/workbench/live';
 import type { RestoreRow, SessionState } from '@/workbench/protocol';
@@ -67,10 +67,11 @@ export function workersOf(rows: RestoreRow[], sessionId: string): RestoreRow[] {
 
 export function useWorkerLinks(projectId: string, projectPath: string, sessionId: string): WorkerLinks {
   const live = useLiveSessions();
-  // Asked again when a chat of this project starts, stops or changes state, so
-  // a worker started a moment ago joins the list.
+  // Asked again when a chat of this project starts, stops or stops working, so
+  // a worker started a moment ago joins the list. Its working steps are drawn
+  // from the live stream below and never ask (`workingAsOne`).
   const liveKey = useMemo(
-    () => live.filter((one) => one.projectId === projectId).map((one) => `${one.id}:${one.state}`).join(','),
+    () => live.filter((one) => one.projectId === projectId).map((one) => `${one.id}:${workingAsOne(one.state)}`).join(','),
     [live, projectId],
   );
   const rows = useProjectRows(projectId, projectPath, sessionId, liveKey);

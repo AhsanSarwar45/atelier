@@ -29,6 +29,7 @@
 import type { SentAway, TranscriptItem } from '@/workbench/fold';
 import type { AgentState, RanCall, SessionState } from '@/workbench/protocol';
 import { whatItRan, whileItRuns } from '@/workbench/said-what-it-ran';
+
 // Spelled the long way on purpose: this file is one the chat's own server
 // reads, and Node has no aliases (bw-jaoz.5). A type import beside it may keep
 // the short spelling — it is erased before Node ever sees it.
@@ -383,6 +384,19 @@ const OWN_WORKING: ReadonlySet<SessionState> = new Set<SessionState>([
  */
 export function counting(state: SessionState): boolean {
   return OWN_WORKING.has(state) || state === 'waiting_permission';
+}
+
+/**
+ * A chat's state with every working step counted as one: `working`.
+ *
+ * A chat at work moves between thinking, writing and running a tool many times
+ * a second, and nothing read from the server about a chat (its row in a list,
+ * what it owes the owner) changes between those steps. Anything that asks the
+ * server again when a chat's state changes keys on this, not on the state, or
+ * it asks on every step, in every open window.
+ */
+export function workingAsOne(state: SessionState): SessionState | 'working' {
+  return OWN_WORKING.has(state) ? 'working' : state;
 }
 
 export interface ChatStateInput {
