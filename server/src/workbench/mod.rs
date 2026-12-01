@@ -25,6 +25,8 @@ pub mod handback;
 pub mod hunks;
 pub mod item_detail;
 pub mod kit_words;
+pub mod ledger;
+pub mod ledger_cli;
 pub mod leftovers;
 pub mod library;
 pub mod agent_memory;

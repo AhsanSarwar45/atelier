@@ -1,0 +1,1 @@
+{"entries":[],"warnings":[],"drift":[{"charter":"Not rewriting the renderer","text":"This turn started replacing the renderer's draw loop, which the charter rules out."}],"asks":[]}

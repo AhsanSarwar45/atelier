@@ -1,0 +1,732 @@
+//! Watchers (docs/designs/ledgers-and-watchers.md): side agents that read a
+//! chat's new activity and keep its ledger, or warn it and its orchestrator
+//! when it repeats settled work or drifts from its charter.
+//!
+//! One engine per app follows every chat's events. It keeps a short record
+//! of each chat's recent words and tool calls and, for each watcher, how
+//! much of it the watcher has read. A watcher runs at a turn's end, when a
+//! compaction starts, every `intervalSeconds` and after `toolCalls` tool
+//! calls, but only when the chat said something since its last run; Run
+//! now runs it regardless. The engine also tells a chat its ledger again
+//! when a compaction ends, and marks work a stopped chat left in progress
+//! as abandoned.
+
+use super::ledger::{ask_model, block, presented, read, reply_json, sections, tell_ledger, write};
+use super::tell::{from, tell_chat};
+use super::{ApiError, WorkbenchState};
+use crate::workbench::ledger::{self, now};
+use crate::workbench::protocol::{Command, CommandKind, EventKind};
+use crate::workbench::status::{continues, is_mid_turn};
+use crate::workbench::store::Session;
+use axum::{extract::State, Json};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
+
+// --- Presets -----------------------------------------------------------------------
+
+const SCRIBE: &str = "You are the scribe of this chat's topic ledger. Read the chat's new activity and record each thing it tried, measured, decided, researched or ruled out that the ledger does not already hold, as entries with every field their type requires. Copy facts the chat stated; never invent a number, a source or an explanation. A tried entry the chat threw away keeps the technical explanation the chat gave for why the outcome differed from what it expected; when it gave none, leave explanation empty. Work the chat is still doing is an in-progress entry. Do not warn.";
+const REDUNDANCY: &str = "You are the redundancy guard. Warn when the chat's new activity repeats an approach the ledger already holds as tried, ruled out or decided, or redoes a measurement or research the ledger already has. Cite the entry by its number and say in one or two sentences what it found. Retrying an unexplained attempt to find out why it failed is not a repeat. Do not record entries.";
+const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity works against its charter: work outside its goal, against a constraint, or on a non-goal. Quote the charter line it conflicts with exactly in `charter`. Do not record entries, and say nothing when the work fits the charter.";
+
+const REPLY_SHAPE: &str = r#"Reply with JSON only, in this shape:
+{"entries": [ENTRY], "warnings": [{"entry": N, "topic": "slug", "text": "..."}], "drift": [{"charter": "the charter line", "text": "..."}], "asks": ["a question for the chat"]}
+Leave a list empty when you have nothing for it. ENTRY is one of:
+- {"type": "tried", "approach", "expected", "actual", "verdict": "kept|discarded|unexplained", "evidence", "explanation", "commit", "files": []}
+- {"type": "measured", "metric", "unit", "method": "the command run", "commit", "input", "hardware", "build", "files": [], "result": {"runs", "warmup", "min", "median", "max"}}
+- {"type": "decided", "question", "options": [{"option", "rejected"}], "choice", "reason", "decided_by": "agent|owner", "relies_on": [N], "revisit_if"}
+- {"type": "researched", "question", "finding", "sources": [{"url", "version"}], "confidence": "primary|secondary|inferred", "applies_to"}
+- {"type": "ruled-out", "approach", "reason", "relies_on": [N], "revisit_if"}
+- {"type": "in-progress", "approach", "expected"}"#;
+
+fn preset(id: &str, name: &str, prompt: &str, triggers: Value) -> Value {
+    json!({"id": id, "name": name, "prompt": prompt, "scope": "tree", "triggers": triggers, "output": "notice", "builtIn": true})
+}
+
+/// The presets every chat is offered.
+pub fn built_in() -> Vec<Value> {
+    let busy = json!({"events": ["turn-end", "compaction", "worker-report"], "intervalSeconds": 600, "toolCalls": 30});
+    vec![
+        preset("scribe", "Scribe", SCRIBE, busy.clone()),
+        preset("redundancy", "Redundancy guard", REDUNDANCY, busy),
+        preset("drift", "Drift guard", DRIFT, json!({"events": ["turn-end"], "intervalSeconds": 900, "toolCalls": 0})),
+    ]
+}
+
+fn scope_keys(project: &str) -> [String; 2] {
+    [format!("project:{project}"), "install".to_string()]
+}
+
+async fn presets(state: &WorkbenchState, project: &str) -> Result<Vec<Value>, ApiError> {
+    let keys = scope_keys(project);
+    let saved = read(state, move |db| {
+        let mut statement = db.prepare("SELECT preset FROM watcher_preset WHERE scope_key = ?1 OR scope_key = ?2 ORDER BY id")
+            .map_err(|e| e.to_string())?;
+        let rows = statement.query_map(rusqlite::params![keys[0], keys[1]], |row| row.get::<_, String>(0)).map_err(|e| e.to_string())?;
+        rows.map(|row| row.map_err(|e| e.to_string()).map(|text| serde_json::from_str::<Value>(&text).unwrap_or(Value::Null)))
+            .collect::<Result<Vec<_>, String>>()
+    }).await?;
+    let mut all = built_in();
+    for preset in saved.into_iter().filter(Value::is_object) {
+        all.retain(|known| known["id"] != preset["id"]);
+        all.push(preset);
+    }
+    Ok(all)
+}
+
+// --- The engine's handle ----------------------------------------------------------------
+
+pub(super) enum Message {
+    /// The watchers changed; read them again.
+    Reload,
+    /// Run a watcher now on its chat.
+    Run { session: String, watcher: String },
+}
+
+/// What the routes share with the engine.
+#[derive(Clone)]
+pub(crate) struct Handle {
+    sender: mpsc::UnboundedSender<Message>,
+    receiver: Arc<Mutex<Option<mpsc::UnboundedReceiver<Message>>>>,
+    /// Watchers running now, as (owner chat, watcher).
+    checking: Arc<Mutex<HashSet<(String, String)>>>,
+}
+
+impl Handle {
+    pub(crate) fn new() -> Self {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        Handle { sender, receiver: Arc::new(Mutex::new(Some(receiver))), checking: Arc::default() }
+    }
+
+    fn send(&self, message: Message) {
+        let _ = self.sender.send(message);
+    }
+}
+
+// --- HTTP ----------------------------------------------------------------------------
+
+fn field<'a>(ask: &'a Value, key: &str) -> Option<&'a str> {
+    ask.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty())
+}
+
+async fn chat(state: &WorkbenchState, id: &str) -> Result<Session, ApiError> {
+    state.database().get_session(id.to_string()).await?
+        .ok_or_else(|| ApiError::from(format!("{id} is not a chat Atelier knows")))
+}
+
+pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Value>) -> Result<Json<Value>, ApiError> {
+    let action = field(&ask, "action").ok_or_else(|| ApiError::from("action is required".to_string()))?.to_string();
+    let session = chat(&state, field(&ask, "session").ok_or_else(|| ApiError::from("session is required".to_string()))?).await?;
+    let watcher = || field(&ask, "watcher").map(str::to_string).ok_or_else(|| ApiError::from("watcher is required".to_string()));
+    match action.as_str() {
+        "list" => Ok(Json(json!({"watchers": list(&state, &session.id).await?}))),
+        "presets" => {
+            let offered: Vec<Value> = presets(&state, &session.project_id).await?.into_iter()
+                .map(|p| json!({"id": p["id"], "name": p["name"], "builtIn": p["builtIn"] == true}))
+                .collect();
+            Ok(Json(json!({"presets": offered})))
+        }
+        "add" => {
+            let wanted = field(&ask, "preset").ok_or_else(|| ApiError::from("preset is required".to_string()))?;
+            let all = presets(&state, &session.project_id).await?;
+            let mut config = all.into_iter().find(|p| p["id"] == wanted).ok_or_else(|| {
+                ApiError::from(format!("{wanted} is not a preset; use scribe, redundancy, drift or one saved for this project"))
+            })?;
+            if let Some(triggers) = ask.get("triggers").filter(|t| t.is_object()) {
+                for (key, value) in triggers.as_object().unwrap() {
+                    config["triggers"][key] = value.clone();
+                }
+            }
+            let (id, owner) = (wanted.to_string(), session.id.clone());
+            write(&state, move |db| {
+                db.execute(
+                    "INSERT INTO watcher (session, id, config, paused, created_at) VALUES (?1, ?2, ?3, 0, ?4)
+                     ON CONFLICT(session, id) DO UPDATE SET config = excluded.config, paused = 0",
+                    rusqlite::params![owner, id, config.to_string(), now()],
+                ).map_err(|e| e.to_string())
+            }).await?;
+            state.watchers.send(Message::Reload);
+            Ok(Json(json!({"ok": true, "watcher": wanted})))
+        }
+        "remove" | "pause" | "resume" => {
+            let (id, owner, what) = (watcher()?, session.id.clone(), action.clone());
+            let changed = write(&state, move |db| {
+                let sql = match what.as_str() {
+                    "remove" => "DELETE FROM watcher WHERE session = ?1 AND id = ?2",
+                    "pause" => "UPDATE watcher SET paused = 1 WHERE session = ?1 AND id = ?2",
+                    _ => "UPDATE watcher SET paused = 0 WHERE session = ?1 AND id = ?2",
+                };
+                db.execute(sql, rusqlite::params![owner, id]).map_err(|e| e.to_string())
+            }).await?;
+            if changed == 0 {
+                return Err(format!("{} is not a watcher of this chat", watcher()?).into());
+            }
+            state.watchers.send(Message::Reload);
+            Ok(Json(json!({"ok": true})))
+        }
+        "run" => {
+            let id = watcher()?;
+            if !configs(&state).await.iter().any(|w| w.session == session.id && w.id == id) {
+                return Err(format!("{id} is not a watcher of this chat").into());
+            }
+            state.watchers.send(Message::Run { session: session.id.clone(), watcher: id });
+            Ok(Json(json!({"ok": true})))
+        }
+        "runs" => {
+            let (id, owner) = (watcher()?, session.id.clone());
+            let runs = read(&state, move |db| runs_of(db, &owner, &id, 50)).await?;
+            Ok(Json(json!({"runs": runs})))
+        }
+        "preset.save" => {
+            if field(&ask, "actor") != Some("owner") {
+                return Err("only the owner saves a watcher preset".to_string().into());
+            }
+            let mut preset = ask.get("preset").cloned().filter(Value::is_object)
+                .ok_or_else(|| ApiError::from("preset is required: id, name, prompt, scope, triggers".to_string()))?;
+            let id = field(&preset, "id").ok_or_else(|| ApiError::from("a preset needs an id".to_string()))?.to_string();
+            if field(&preset, "name").is_none() || field(&preset, "prompt").is_none() {
+                return Err("a preset needs a name and a prompt".to_string().into());
+            }
+            preset["builtIn"] = json!(false);
+            let key = match field(&ask, "scope") {
+                Some("project") => format!("project:{}", session.project_id),
+                Some("install") => "install".into(),
+                _ => return Err("scope is project or install".to_string().into()),
+            };
+            write(&state, move |db| {
+                db.execute(
+                    "INSERT INTO watcher_preset (scope_key, id, preset) VALUES (?1, ?2, ?3) ON CONFLICT(scope_key, id) DO UPDATE SET preset = excluded.preset",
+                    rusqlite::params![key, id, preset.to_string()],
+                ).map_err(|e| e.to_string())
+            }).await?;
+            Ok(Json(json!({"ok": true})))
+        }
+        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, runs or preset.save").into()),
+    }
+}
+
+fn runs_of(db: &rusqlite::Connection, session: &str, watcher: &str, most: usize) -> Result<Vec<Value>, String> {
+    let mut statement = db.prepare(
+        "SELECT at, trigger, chat, status, result FROM watcher_run WHERE session = ?1 AND watcher = ?2 ORDER BY seq DESC LIMIT ?3",
+    ).map_err(|e| e.to_string())?;
+    let rows = statement.query_map(rusqlite::params![session, watcher, most as i64], |row| {
+        let result: String = row.get(4)?;
+        let mut run: Value = serde_json::from_str(&result).unwrap_or(json!({}));
+        run["at"] = json!(row.get::<_, String>(0)?);
+        run["trigger"] = json!(row.get::<_, String>(1)?);
+        run["chat"] = json!(row.get::<_, String>(2)?);
+        run["status"] = json!(row.get::<_, String>(3)?);
+        Ok(run)
+    }).map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Chat `session`'s watchers as the Watchers section shows them.
+async fn list(state: &WorkbenchState, session: &str) -> Result<Vec<Value>, ApiError> {
+    let owner = session.to_string();
+    let rows = read(state, move |db| {
+        let mut statement = db.prepare("SELECT id, config, paused FROM watcher WHERE session = ?1 ORDER BY created_at, id").map_err(|e| e.to_string())?;
+        let found = statement.query_map(rusqlite::params![owner], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, bool>(2)?))
+        }).map_err(|e| e.to_string())?;
+        let found: Vec<(String, String, bool)> = found.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+        let mut listed = Vec::new();
+        for (id, config, paused) in found {
+            let last: Option<(String, String)> = db.query_row(
+                "SELECT at, status FROM watcher_run WHERE session = ?1 AND watcher = ?2 ORDER BY seq DESC LIMIT 1",
+                rusqlite::params![owner, id], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).ok();
+            let warnings: i64 = db.query_row(
+                "SELECT COALESCE(SUM(json_array_length(json_extract(result, '$.warnings')) + json_array_length(json_extract(result, '$.drift'))), 0)
+                 FROM watcher_run WHERE session = ?1 AND watcher = ?2",
+                rusqlite::params![owner, id], |row| row.get(0),
+            ).unwrap_or(0);
+            listed.push((id, serde_json::from_str::<Value>(&config).unwrap_or_default(), paused, last, warnings));
+        }
+        Ok(listed)
+    }).await?;
+    let checking = state.watchers.checking.lock().unwrap().clone();
+    Ok(rows.into_iter().map(|(id, config, paused, last, warnings)| {
+        let status = if checking.contains(&(session.to_string(), id.clone())) {
+            "checking"
+        } else {
+            match last.as_ref().map(|(_, status)| status.as_str()) {
+                Some("warned") => "warned",
+                Some("error") => "error",
+                _ => "idle",
+            }
+        };
+        json!({
+            "id": id, "name": config["name"], "status": status, "lastRun": last.map(|(at, _)| at),
+            "warnings": warnings, "paused": paused, "triggers": config["triggers"], "scope": config["scope"],
+        })
+    }).collect())
+}
+
+// --- The engine --------------------------------------------------------------------------
+
+#[derive(Clone)]
+struct Watcher {
+    session: String,
+    id: String,
+    name: String,
+    prompt: String,
+    tree: bool,
+    events: Vec<String>,
+    interval: u64,
+    tool_calls: u64,
+    paused: bool,
+}
+
+async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
+    let rows = read(state, |db| {
+        let mut statement = db.prepare("SELECT session, id, config, paused FROM watcher").map_err(|e| e.to_string())?;
+        let found = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, bool>(3)?))
+        }).map_err(|e| e.to_string())?;
+        found.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }).await.unwrap_or_default();
+    rows.into_iter().map(|(session, id, config, paused)| {
+        let config: Value = serde_json::from_str(&config).unwrap_or_default();
+        let triggers = &config["triggers"];
+        Watcher {
+            session,
+            name: config["name"].as_str().unwrap_or(&id).to_string(),
+            id,
+            prompt: config["prompt"].as_str().unwrap_or("").to_string(),
+            tree: config["scope"] != "chat",
+            events: triggers["events"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+            interval: triggers["intervalSeconds"].as_u64().unwrap_or(0),
+            tool_calls: triggers["toolCalls"].as_u64().unwrap_or(0),
+            paused,
+        }
+    }).collect()
+}
+
+/// How much of a chat's recent activity the engine keeps.
+const KEEP_ITEMS: usize = 200;
+/// How much activity one run reads.
+const READ_MOST: usize = 12_000;
+
+struct Item {
+    message: Option<String>,
+    text: String,
+    /// The chat's `version` when this item last changed.
+    changed: u64,
+}
+
+#[derive(Default)]
+struct Activity {
+    items: Vec<Item>,
+    /// Goes up with every word or tool call.
+    version: u64,
+    tools: u64,
+}
+
+impl Activity {
+    fn said(&mut self, message: &str, text: &str) {
+        self.version += 1;
+        let version = self.version;
+        match self.items.iter_mut().rev().find(|item| item.message.as_deref() == Some(message)) {
+            Some(item) => {
+                item.text.push_str(text);
+                item.changed = version;
+            }
+            None => self.items.push(Item { message: Some(message.to_string()), text: text.to_string(), changed: version }),
+        }
+        self.trim();
+    }
+
+    fn tool(&mut self, line: String) {
+        self.version += 1;
+        self.tools += 1;
+        self.items.push(Item { message: None, text: line, changed: self.version });
+        self.trim();
+    }
+
+    fn trim(&mut self) {
+        if self.items.len() > KEEP_ITEMS {
+            self.items.drain(..self.items.len() - KEEP_ITEMS);
+        }
+    }
+
+    /// What changed after `version`, the most recent `READ_MOST` characters.
+    fn since(&self, version: u64) -> String {
+        let text: Vec<&str> = self.items.iter().filter(|item| item.changed > version).map(|item| item.text.as_str()).collect();
+        let text = text.join("\n");
+        let count = text.chars().count();
+        text.chars().skip(count.saturating_sub(READ_MOST)).collect()
+    }
+}
+
+/// What a watcher has read of one chat.
+struct Cursor {
+    version: u64,
+    tools: u64,
+    last: Instant,
+    running: bool,
+}
+
+struct Engine {
+    state: WorkbenchState,
+    watchers: Vec<Watcher>,
+    activity: HashMap<String, Activity>,
+    parents: HashMap<String, Option<String>>,
+    states: HashMap<String, String>,
+    cursors: HashMap<(String, String, String), Cursor>,
+    finished: mpsc::UnboundedSender<(String, String, String)>,
+}
+
+/// Start the engine for this app.
+pub(super) fn start(state: WorkbenchState) {
+    let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+    let Some(mut messages) = state.watchers.receiver.lock().unwrap().take() else { return };
+    let mut updates = state.database().subscribe_all();
+    handle.spawn(async move {
+        use tokio::sync::broadcast::error::RecvError;
+        let (finished, mut done) = mpsc::unbounded_channel();
+        let mut engine = Engine {
+            watchers: configs(&state).await,
+            state,
+            activity: HashMap::new(),
+            parents: HashMap::new(),
+            states: HashMap::new(),
+            cursors: HashMap::new(),
+            finished,
+        };
+        let mut tick = tokio::time::interval(Duration::from_millis(250));
+        loop {
+            tokio::select! {
+                update = updates.recv() => match update {
+                    Ok(update) => engine.follow(&update.session_id, &update.event).await,
+                    Err(RecvError::Lagged(missed)) => tracing::warn!("watchers fell {missed} events behind"),
+                    Err(RecvError::Closed) => break,
+                },
+                message = messages.recv() => match message {
+                    Some(Message::Reload) => engine.watchers = configs(&engine.state).await,
+                    Some(Message::Run { session, watcher }) => {
+                        engine.watchers = configs(&engine.state).await;
+                        engine.run_now(&session, &watcher);
+                    }
+                    None => break,
+                },
+                Some(key) = done.recv() => {
+                    if let Some(cursor) = engine.cursors.get_mut(&key) {
+                        cursor.running = false;
+                    }
+                }
+                _ = tick.tick() => engine.tick(),
+            }
+        }
+    });
+}
+
+impl Engine {
+    async fn parent(&mut self, chat: &str) -> Option<String> {
+        if let Some(known) = self.parents.get(chat) {
+            return known.clone();
+        }
+        let parent = self.state.database().get_session(chat.to_string()).await.ok().flatten().and_then(|s| s.parent_session_id);
+        self.parents.insert(chat.to_string(), parent.clone());
+        parent
+    }
+
+    /// The watchers that read chat `chat`, with `parent` its orchestrator.
+    fn covering(&self, chat: &str, parent: Option<&str>) -> Vec<Watcher> {
+        self.watchers.iter()
+            .filter(|w| !w.paused && (w.session == chat || (w.tree && Some(w.session.as_str()) == parent)))
+            .cloned()
+            .collect()
+    }
+
+    async fn follow(&mut self, chat: &str, event: &crate::workbench::protocol::Event) {
+        let fields = &event.fields;
+        let text = |key: &str| fields.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+        if matches!(event.kind, EventKind::TextDelta | EventKind::ToolStarted) {
+            // Known before the tick asks which watchers cover the chat.
+            self.parent(chat).await;
+        }
+        match event.kind {
+            EventKind::TextDelta => {
+                let message = text("messageId");
+                self.activity.entry(chat.to_string()).or_default().said(&message, &text("text"));
+            }
+            EventKind::ToolStarted => {
+                let input = fields.get("input").map(Value::to_string).unwrap_or_default();
+                let input: String = input.chars().take(300).collect();
+                let title = if text("title").is_empty() { text("name") } else { text("title") };
+                self.activity.entry(chat.to_string()).or_default().tool(format!("[tool] {title}: {input}"));
+            }
+            EventKind::SessionState => {
+                let now = text("state");
+                let before = self.states.insert(chat.to_string(), now.clone());
+                let parent = self.parent(chat).await;
+                if before.as_deref() == Some("summarising") && now != "summarising" {
+                    let state = self.state.clone();
+                    let id = chat.to_string();
+                    tokio::spawn(async move { tell_ledger(&state, &id).await });
+                }
+                if now == "summarising" && before.as_deref() != Some("summarising") {
+                    self.fire(chat, parent.as_deref(), &["compaction"], "compaction");
+                }
+                if matches!(now.as_str(), "stopped" | "errored") {
+                    let id = chat.to_string();
+                    let _ = write(&self.state, move |db| ledger::abandon(db, &id)).await;
+                }
+                let ended = before.as_deref().is_some_and(is_mid_turn)
+                    && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now.as_str());
+                if ended && !continues(event) {
+                    self.fire(chat, parent.as_deref(), &["turn-end", "worker-report"], "turn-end");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Run each watcher of `chat` listening for one of `events`, when the
+    /// chat said something since it last ran.
+    fn fire(&mut self, chat: &str, parent: Option<&str>, events: &[&str], trigger: &str) {
+        for watcher in self.covering(chat, parent) {
+            let listens = watcher.events.iter().any(|e| {
+                // A worker's report is its turn's end, heard by its orchestrator's watcher.
+                events.contains(&e.as_str()) && (e != "worker-report" || watcher.session != chat)
+            });
+            if listens && self.dirty(&watcher, chat) {
+                self.launch(&watcher, chat, trigger);
+            }
+        }
+    }
+
+    fn cursor(&mut self, watcher: &Watcher, chat: &str) -> &mut Cursor {
+        self.cursors.entry((watcher.session.clone(), watcher.id.clone(), chat.to_string()))
+            .or_insert_with(|| Cursor { version: 0, tools: 0, last: Instant::now(), running: false })
+    }
+
+    fn dirty(&mut self, watcher: &Watcher, chat: &str) -> bool {
+        let version = self.activity.get(chat).map_or(0, |a| a.version);
+        let cursor = self.cursor(watcher, chat);
+        !cursor.running && version > cursor.version
+    }
+
+    fn tick(&mut self) {
+        let chats: Vec<String> = self.activity.keys().cloned().collect();
+        for chat in chats {
+            let parent = self.parents.get(&chat).cloned().flatten();
+            let (version, tools) = self.activity.get(&chat).map_or((0, 0), |a| (a.version, a.tools));
+            for watcher in self.covering(&chat, parent.as_deref()) {
+                let cursor = self.cursor(&watcher, &chat);
+                if cursor.running || version <= cursor.version {
+                    continue;
+                }
+                if watcher.tool_calls > 0 && tools.saturating_sub(cursor.tools) >= watcher.tool_calls {
+                    self.launch(&watcher, &chat, "tool-calls");
+                } else if watcher.interval > 0 && cursor.last.elapsed() >= Duration::from_secs(watcher.interval) {
+                    self.launch(&watcher, &chat, "interval");
+                }
+            }
+        }
+    }
+
+    fn run_now(&mut self, session: &str, id: &str) {
+        let Some(watcher) = self.watchers.iter().find(|w| w.session == session && w.id == id).cloned() else { return };
+        // The chat itself and, for a tree, the worker that spoke last.
+        let mut chat = session.to_string();
+        if watcher.tree {
+            if let Some((worker, _)) = self.activity.iter()
+                .filter(|(c, _)| self.parents.get(*c).cloned().flatten().as_deref() == Some(session))
+                .max_by_key(|(_, a)| a.version)
+            {
+                if self.activity.get(session).is_none_or(|own| own.version == 0) {
+                    chat = worker.clone();
+                }
+            }
+        }
+        if self.cursor(&watcher, &chat).running {
+            return;
+        }
+        self.launch(&watcher, &chat, "manual");
+    }
+
+    fn launch(&mut self, watcher: &Watcher, chat: &str, trigger: &str) {
+        let (version, tools, said) = self.activity.get(chat).map_or((0, 0, String::new()), |a| {
+            let cursor = self.cursors.get(&(watcher.session.clone(), watcher.id.clone(), chat.to_string()));
+            (a.version, a.tools, a.since(cursor.map_or(0, |c| c.version)))
+        });
+        let cursor = self.cursor(watcher, chat);
+        cursor.version = version;
+        cursor.tools = tools;
+        cursor.last = Instant::now();
+        cursor.running = true;
+        let key = (watcher.session.clone(), watcher.id.clone(), chat.to_string());
+        let (state, watcher, chat, trigger, finished) =
+            (self.state.clone(), watcher.clone(), chat.to_string(), trigger.to_string(), self.finished.clone());
+        tokio::spawn(async move {
+            let checking = (watcher.session.clone(), watcher.id.clone());
+            state.watchers.checking.lock().unwrap().insert(checking.clone());
+            run(&state, &watcher, &chat, &trigger, &said).await;
+            state.watchers.checking.lock().unwrap().remove(&checking);
+            let _ = finished.send(key);
+        });
+    }
+}
+
+// --- One run ---------------------------------------------------------------------------------
+
+async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &str, said: &str) {
+    let mut result = json!({"warnings": [], "drift": [], "entries": [], "asks": []});
+    let status = match check(state, watcher, chat, said, &mut result).await {
+        Ok(()) if result["warnings"].as_array().is_some_and(|w| !w.is_empty()) || result["drift"].as_array().is_some_and(|d| !d.is_empty()) => "warned",
+        Ok(()) => "quiet",
+        Err(error) => {
+            tracing::warn!(chat, watcher = watcher.id, error, "a watcher run failed");
+            result["error"] = json!(error);
+            "error"
+        }
+    };
+    let (session, id, chat, trigger) = (watcher.session.clone(), watcher.id.clone(), chat.to_string(), trigger.to_string());
+    let stored = write(state, move |db| {
+        db.execute(
+            "INSERT INTO watcher_run (session, watcher, chat, at, trigger, status, result) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params![session, id, chat, now(), trigger, status, result.to_string()],
+        ).map_err(|e| e.to_string())
+    }).await;
+    if let Err(error) = stored {
+        tracing::warn!(error = error.message, "a watcher run could not be recorded");
+    }
+}
+
+fn charter_lines(charter: &Value) -> String {
+    let list = |key: &str| charter[key].as_array().into_iter().flatten()
+        .map(|item| item.as_str().map(str::to_string).unwrap_or_else(|| item["text"].as_str().unwrap_or("").to_string()))
+        .map(|line| format!("- {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "Goal: {}\nDone when:\n{}\nConstraints:\n{}\nNon-goals:\n{}",
+        charter["goal"].as_str().unwrap_or(""), list("done_when"), list("constraints"), list("non_goals")
+    )
+}
+
+async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str, result: &mut Value) -> Result<(), String> {
+    let session = state.database().get_session(chat.to_string()).await?.ok_or_else(|| format!("{chat} is gone"))?;
+    let found = sections(state, &session).await.map_err(|e| e.message)?;
+    let (id, parent) = (session.id.clone(), session.parent_session_id.clone());
+    let charter = read(state, move |db| ledger::charter_for(db, &id, parent.as_deref())).await.map_err(|e| e.message)?;
+    let lines: Vec<String> = found.iter()
+        .flat_map(|(topic, entries)| entries.iter().map(move |entry| format!("[{}] {}", topic.slug, ledger::summary_line(entry))))
+        .collect();
+    let name = crate::workbench::chat_name::name_session(&session);
+    let prompt = format!(
+        "{}\n\n{REPLY_SHAPE}\n\nCharter:\n{}\n\nLedger (topics: {}):\n{}\n\nThe chat \"{name}\"'s new activity:\n{}\n",
+        watcher.prompt,
+        charter.as_ref().map(charter_lines).unwrap_or_else(|| "(none)".into()),
+        found.iter().map(|(t, _)| t.slug.as_str()).collect::<Vec<_>>().join(", "),
+        if lines.is_empty() { "(empty)".to_string() } else { lines.join("\n") },
+        if said.trim().is_empty() { "(nothing new)" } else { said },
+    );
+    let reply = ask_model(state, &prompt).await?;
+    let reply = reply_json(&reply).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
+    let orchestrator = session.parent_session_id.clone();
+    let label = watcher.name.clone();
+
+    // Entries go to the chat's first topic.
+    let mut unexplained = Vec::new();
+    let new_entries = reply["entries"].as_array().cloned().unwrap_or_default();
+    if let Some((topic, _)) = found.first().filter(|_| !new_entries.is_empty()) {
+        for mut entry in new_entries {
+            let folder = std::path::PathBuf::from(&topic.path);
+            entry = tokio::task::spawn_blocking(move || { ledger::resolve_commits(&folder, &mut entry); entry }).await.map_err(|e| e.to_string())?;
+            let (kept, by) = (topic.clone(), chat.to_string());
+            match write(state, move |db| ledger::add(db, &kept, Some(&by), entry)).await {
+                Ok(row) => {
+                    let shown = presented(topic.clone(), vec![row]).await.pop().unwrap_or_default();
+                    result["entries"].as_array_mut().unwrap().push(json!({"topic": topic.slug, "id": shown["id"]}));
+                    if shown["status"] == "unexplained" {
+                        unexplained.push((topic.slug.clone(), shown));
+                    }
+                }
+                Err(error) => tracing::warn!(chat, error = error.message, "a watcher's entry was refused"),
+            }
+        }
+    }
+    for (slug, entry) in unexplained {
+        let n = &entry["id"];
+        let title = entry["title"].as_str().unwrap_or("");
+        let ask = format!(
+            "#{n} in {slug}, \"{title}\", was dropped without a reason. Why did the outcome differ from what you expected? Find the technical cause with evidence (a profile, a measurement, a log), then record it: atelier tool ledger explain {slug} {n}"
+        );
+        tell_chat(state, chat, format!("Ledger: why did #{n} fail?\n\n{}", block(&ask)), from("watcher", label.clone())).await;
+        if let Some(orchestrator) = &orchestrator {
+            let line = format!("Worker \"{name}\": #{n} unexplained");
+            let details = format!("Worker \"{name}\" ({chat}) dropped #{n} in {slug}, \"{title}\", without explaining why it turned out as it did. It was asked to find out why.");
+            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(&details)), from("watcher", line)).await;
+        }
+    }
+
+    // Warnings cite an entry; a chat mid-turn is interrupted.
+    let mut warned = Vec::new();
+    for warning in reply["warnings"].as_array().into_iter().flatten() {
+        let Some(entry) = warning["entry"].as_i64() else { continue };
+        let slug = warning["topic"].as_str()
+            .filter(|slug| found.iter().any(|(t, _)| t.slug == *slug))
+            .map(str::to_string)
+            .or_else(|| found.iter().find(|(_, es)| es.iter().any(|e| e["id"] == json!(entry))).map(|(t, _)| t.slug.clone()));
+        let Some(slug) = slug else { continue };
+        let text = warning["text"].as_str().unwrap_or("").trim().to_string();
+        warned.push(format!("#{entry} ({slug}): {text}"));
+        result["warnings"].as_array_mut().unwrap().push(json!({"entry": entry, "topic": slug, "text": text}));
+    }
+    let mut drifted = Vec::new();
+    for drift in reply["drift"].as_array().into_iter().flatten() {
+        let line = drift["charter"].as_str().unwrap_or("").trim().to_string();
+        let text = drift["text"].as_str().unwrap_or("").trim().to_string();
+        drifted.push(format!("Charter: \"{line}\". {text}"));
+        result["drift"].as_array_mut().unwrap().push(json!({"charter": line, "text": text}));
+    }
+    if !warned.is_empty() || !drifted.is_empty() {
+        let mut body = Vec::new();
+        if !warned.is_empty() {
+            body.push(format!("This repeats work the ledger already holds:\n{}", warned.join("\n")));
+        }
+        if !drifted.is_empty() {
+            body.push(format!("This works against the charter:\n{}", drifted.join("\n")));
+        }
+        body.push("Stop and reconsider. If you are sure, say why in the ledger (`atelier tool ledger contest` with evidence) before going on.".into());
+        let cited: Vec<String> = result["warnings"].as_array().unwrap().iter().map(|w| format!("#{}", w["entry"])).collect();
+        let line = if cited.is_empty() { format!("{label}: off course") } else { format!("{label}: repeats {}", cited.join(", ")) };
+        let message = format!("{line}\n\n{}", block(&body.join("\n\n")));
+        warn_chat(state, chat, message, from("watcher", line.clone())).await;
+        if let Some(orchestrator) = &orchestrator {
+            let details = format!("Worker \"{name}\" ({chat}) was warned:\n{}\n{}", warned.join("\n"), drifted.join("\n"));
+            let line = format!("Worker \"{name}\" warned: {}", if cited.is_empty() { "off course".to_string() } else { cited.join(", ") });
+            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), from("watcher", line)).await;
+        }
+    }
+    for ask in reply["asks"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|a| !a.trim().is_empty()) {
+        tell_chat(state, chat, format!("{label} asks\n\n{}", block(ask)), from("watcher", format!("{label} asks"))).await;
+    }
+    Ok(())
+}
+
+/// A warning goes to the chat now: a chat mid-turn is interrupted, as an
+/// orchestrator's message to a busy worker is.
+async fn warn_chat(state: &WorkbenchState, chat: &str, text: String, from: Value) {
+    if state.registry.mid_turn(chat).await.unwrap_or(false) {
+        let fields = serde_json::Map::from_iter([
+            ("sessionId".into(), json!(chat)),
+            ("text".into(), json!(text)),
+            ("images".into(), json!([])),
+            ("from".into(), from.clone()),
+        ]);
+        match state.registry.execute(&Command { kind: CommandKind::PromptSend, fields }).await {
+            Ok(_) => {
+                state.publish_holds().await;
+                return;
+            }
+            Err(error) => tracing::warn!(chat, %error, "a watcher could not interrupt its chat"),
+        }
+    }
+    tell_chat(state, chat, text, from).await;
+}

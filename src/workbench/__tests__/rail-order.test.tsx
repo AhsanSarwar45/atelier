@@ -2,7 +2,7 @@
  * The order of the chat's right-hand column, pinned (bw-pl2v.1).
  *
  * The agents it sent off, and nothing in their place when there are none
- * (docs/agent-workbench.md §8.2.6).
+ * (docs/agent-workbench.md §8.2.6); the chat's watchers always come last.
  */
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -63,12 +63,12 @@ const rail = (agents: SentAway[]) =>
 describe('what the rail holds, in order', () => {
   it('draws the agents it sent off', () => {
     rail(oneAgent());
-    expect(sections()).toEqual(['Subagents']);
+    expect(sections()).toEqual(['Subagents', 'Watchers']);
   });
 
   it('says so plainly when the chat has touched nothing at all', () => {
     rail([]);
-    expect(sections()).toEqual([]);
+    expect(sections()).toEqual(['Watchers']);
     expect(screen.queryByTestId('rail-empty')).not.toBeInTheDocument();
   });
 });

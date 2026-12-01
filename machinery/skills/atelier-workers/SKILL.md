@@ -10,7 +10,7 @@ worker is a full chat the owner can open. Give one worker one clear job.
 
 | Do | Run |
 |---|---|
-| Start a worker | `atelier tool worker start --title TITLE [--brief FILE \| --text TEXT]` |
+| Start a worker | `atelier tool worker start --title TITLE [--brief FILE \| --text TEXT] [--despite N --reason TEXT]` |
 | Send a worker a message | `atelier tool worker send ID [--queue] [--message FILE \| --text TEXT]` |
 | Take back a queued message | `atelier tool worker cancel ID [MESSAGE_ID]` |
 | List this chat's workers | `atelier tool worker list` |
@@ -28,3 +28,7 @@ worker is a full chat the owner can open. Give one worker one clear job.
   Only the owner can answer it. Send a message to change course, or stop it.
 - `list` shows each worker's ID, state and title. Read a worker after it
   finishes rather than polling it.
+- Attach this chat to the work's ledger topic (`atelier-ledger` skill), so
+  each worker gets what was already tried with its brief. A brief that
+  repeats a settled entry is refused; `--despite N --reason TEXT` sends it
+  anyway and keeps the reason.

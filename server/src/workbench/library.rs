@@ -735,6 +735,7 @@ fn builtins() -> Vec<Item> {
             ("atelier-library", "Atelier library", include_str!("../../../machinery/skills/atelier-library/SKILL.md"), vec![]),
             ("atelier-workflows", "Atelier workflows", include_str!("../../../machinery/skills/atelier-workflows/SKILL.md"), vec![]),
             ("atelier-workers", "Atelier workers", include_str!("../../../machinery/skills/atelier-workers/SKILL.md"), vec![]),
+            ("atelier-ledger", "Atelier ledgers", include_str!("../../../machinery/skills/atelier-ledger/SKILL.md"), vec![]),
             ("atelier-chats", "Atelier chats", include_str!("../../../machinery/skills/atelier-chats/SKILL.md"), vec![]),
             ("atelier-projects", "Atelier projects", include_str!("../../../machinery/skills/atelier-projects/SKILL.md"), vec![]),
             ("atelier-settings", "Atelier settings", include_str!("../../../machinery/skills/atelier-settings/SKILL.md"), vec![]),

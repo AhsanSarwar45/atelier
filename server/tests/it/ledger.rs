@@ -1,0 +1,783 @@
+//! Topic ledgers and watchers (docs/designs/ledgers-and-watchers.md).
+//!
+//! A ledger is a named record for one area of work: what was tried,
+//! measured, decided, researched and ruled out, and what is in progress.
+//! Chats attach to topics; only attached chats hear of a ledger. Each chat
+//! has a charter. Watchers are side agents the app runs on a chat's events,
+//! on an interval and after a number of tool calls; they write to the
+//! ledger and warn the chat and its orchestrator.
+//!
+//! Two things are faked, both external: the provider (a factory that keeps
+//! the chat's row and a driver that records every command it is sent), and
+//! the watcher's model, a `claude` stand-in that answers from
+//! `tests/fixtures/watchers`. Everything else is the real router, registry,
+//! database and git.
+
+use atelier::routes::workbench::{router, WorkbenchState};
+use atelier::workbench::{
+    actor::ChatDb,
+    protocol::Command,
+    registry::{DriverFuture, LaunchFuture, LaunchedSession, ProviderDriver, RegistryPaths, SessionFactory, WorkbenchRegistry},
+    store::{Session, SessionPatch},
+};
+use axum::body::Body;
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tower::ServiceExt;
+
+type Seen = Arc<Mutex<Vec<(String, Value)>>>;
+
+fn seen(command: &Command) -> (String, Value) {
+    (format!("{:?}", command.kind), Value::Object(command.fields.clone()))
+}
+
+struct Recording {
+    seen: Seen,
+}
+
+impl ProviderDriver for Recording {
+    fn brand(&self) -> &'static str {
+        "claude"
+    }
+    fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
+        self.seen.lock().unwrap().push(seen(command));
+        Box::pin(async { Ok(json!({"ok": true, "messageId": "message-1"})) })
+    }
+    fn close<'a>(&'a mut self) -> DriverFuture<'a> {
+        Box::pin(async { Ok(json!({"ok": true})) })
+    }
+}
+
+struct Provider {
+    seen: Seen,
+}
+
+impl SessionFactory for Provider {
+    fn launch<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
+        self.seen.lock().unwrap().push(seen(command));
+        let seen = self.seen.clone();
+        Box::pin(async move {
+            let field = |key: &str| command.fields.get(key).cloned().unwrap_or(Value::Null);
+            let path = field("projectPath");
+            let row = json!({
+                "id": field("sessionId"), "brand": field("brand"), "externalId": null,
+                "projectId": field("projectId"), "projectPath": path,
+                "cwd": if field("cwd").is_null() { path.clone() } else { field("cwd") },
+                "model": field("model"), "permissionMode": "default", "effort": field("effort"),
+                "collaborationMode": null, "profile": field("profileId"), "title": field("title"),
+                "state": "idle", "origin": "app",
+                "createdAt": "2026-12-01T00:00:00.000Z", "lastActiveAt": "2026-12-01T00:00:00.000Z",
+                "lastSpokeAt": null, "begunBy": "person",
+                "parentSessionId": field("parentSessionId"), "workers": field("workers"),
+            });
+            let kept = match field("sessionId").as_str() {
+                Some(id) => database.get_session(id.to_string()).await?,
+                None => None,
+            };
+            let session: Session = match kept {
+                Some(session) => session,
+                None => {
+                    let session: Session = serde_json::from_value(row).map_err(|error| error.to_string())?;
+                    database.create_session(session.clone()).await?;
+                    session
+                }
+            };
+            Ok(LaunchedSession {
+                session_id: session.id.clone(),
+                reply: serde_json::to_value(&session).unwrap(),
+                driver: Some(Box::new(Recording { seen })),
+            })
+        })
+    }
+}
+
+struct Fixture {
+    _directory: tempfile::TempDir,
+    state: WorkbenchState,
+    seen: Seen,
+    folder: PathBuf,
+}
+
+fn chat(id: &str, folder: &Path, extra: Value) -> Session {
+    let folder = folder.display().to_string();
+    let mut row = json!({
+        "id": id, "brand": "claude", "externalId": null, "projectId": "project-1",
+        "projectPath": folder, "cwd": folder, "model": null, "permissionMode": "default",
+        "effort": null, "collaborationMode": null, "profile": null, "title": id,
+        "state": "idle", "origin": "app",
+        "createdAt": "2026-12-01T00:00:00.000Z", "lastActiveAt": "2026-12-01T00:00:00.000Z",
+        "lastSpokeAt": null, "begunBy": "person",
+    });
+    for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+        row[key] = value;
+    }
+    serde_json::from_value(row).unwrap()
+}
+
+fn git(cwd: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git").arg("-C").arg(cwd)
+        .args(["-c", "core.hooksPath=/dev/null", "-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false"])
+        .args(args).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// The head commit of the fixture's project.
+fn head(fixture: &Fixture) -> String {
+    git(&fixture.folder, &["rev-parse", "HEAD"])
+}
+
+/// The watcher's model answers from `tests/fixtures/watchers`.
+fn fake_model() {
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/watchers/claude");
+    atelier::routes::set_tool_override("claude", Some(fake));
+}
+
+/// A git project with two files and one commit; an orchestrator (`orch`)
+/// that can start workers, and two plain chats (`plain`, `other`).
+async fn fixture() -> Fixture {
+    fake_model();
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().join("project");
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::write(folder.join("src/tiles.rs"), "fn lookup() {}\n").unwrap();
+    std::fs::write(folder.join("src/upload.rs"), "fn upload() {}\n").unwrap();
+    git(&folder, &["init", "-q", "-b", "main"]);
+    git(&folder, &["add", "-A"]);
+    git(&folder, &["commit", "-q", "-m", "start"]);
+    let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+    let paths = RegistryPaths {
+        home: directory.path().to_path_buf(),
+        claude_config: directory.path().join("claude"),
+        codex_home: directory.path().join("codex"),
+        profiles: directory.path().join("profiles"),
+        media: directory.path().join("media"),
+    };
+    let seen: Seen = Arc::default();
+    let registry = WorkbenchRegistry::new(database, paths, Arc::new(Provider { seen: seen.clone() }));
+    let state = WorkbenchState::new(registry);
+    let workers = json!({"workers": {"brand": "claude", "profileId": "system"}});
+    for (id, extra) in [("orch", workers), ("plain", json!({})), ("other", json!({}))] {
+        state.database().create_session(chat(id, &folder, extra)).await.unwrap();
+    }
+    Fixture { _directory: directory, state, seen, folder }
+}
+
+async fn post(fixture: &Fixture, path: &str, body: Value) -> (u16, Value) {
+    let request = axum::http::Request::post(path)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let answer = router(fixture.state.clone()).oneshot(request).await.unwrap();
+    let status = answer.status().as_u16();
+    let bytes = answer.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({"raw": String::from_utf8_lossy(&bytes)}));
+    (status, json)
+}
+
+/// A ledger action that must succeed; its answer.
+async fn ledger(fixture: &Fixture, body: Value) -> Value {
+    let (status, answer) = post(fixture, "/ledger", body.clone()).await;
+    assert_eq!(status, 200, "the ledger refused {body}: {status} {answer}");
+    answer
+}
+
+/// A ledger action that must be refused; its error, lower-cased.
+async fn refused(fixture: &Fixture, body: Value) -> String {
+    let (status, answer) = post(fixture, "/ledger", body.clone()).await;
+    assert!((400..500).contains(&status), "the ledger accepted {body}: {status} {answer}");
+    answer["error"].as_str().unwrap_or_default().to_lowercase()
+}
+
+async fn watchers(fixture: &Fixture, body: Value) -> Value {
+    let (status, answer) = post(fixture, "/watchers", body.clone()).await;
+    assert_eq!(status, 200, "the watchers route refused {body}: {status} {answer}");
+    answer
+}
+
+/// Topic `slug` made and chat `session` attached to it.
+async fn topic(fixture: &Fixture, slug: &str, name: &str, session: &str) {
+    ledger(fixture, json!({"action": "topic.create", "session": session, "slug": slug, "name": name, "summary": name})).await;
+    ledger(fixture, json!({"action": "attach", "session": session, "topic": slug})).await;
+}
+
+/// Entry added by chat `session`; the entry as the ledger keeps it.
+async fn add(fixture: &Fixture, session: &str, topic: &str, entry: Value) -> Value {
+    let answer = ledger(fixture, json!({"action": "add", "session": session, "topic": topic, "entry": entry})).await;
+    answer["entry"].clone()
+}
+
+async fn entries(fixture: &Fixture, topic: &str) -> Vec<Value> {
+    let answer = ledger(fixture, json!({"action": "list", "session": "plain", "topic": topic})).await;
+    answer["entries"].as_array().cloned().unwrap_or_default()
+}
+
+/// A discarded attempt with a checkable explanation.
+fn settled_attempt(commit: &str) -> Value {
+    json!({
+        "type": "tried", "approach": "Cache the tile index in a HashMap", "commit": commit,
+        "expected": "tile lookup below 2 ms", "actual": "tile lookup 9 ms",
+        "evidence": "cargo bench tile_lookup: median 9.1 ms over 20 runs",
+        "explanation": "The profile shows 80% of the time hashing 64-byte keys; the old sorted Vec did a binary search on 8-byte ids",
+        "verdict": "discarded", "files": ["src/tiles.rs"],
+    })
+}
+
+fn measurement(commit: &str, runs: u32) -> Value {
+    json!({
+        "type": "measured", "metric": "tile lookup", "unit": "ms", "input": "city.map",
+        "method": "cargo bench tile_lookup", "hardware": "RTX 4070, Ryzen 7700", "build": "release",
+        "commit": commit, "files": ["src/tiles.rs"],
+        "result": {"runs": runs, "warmup": 3, "min": 8.7, "median": 9.1, "max": 9.6},
+    })
+}
+
+/// What chat `id` was told: messages sent to it and messages held for it.
+async fn told(fixture: &Fixture, id: &str, wait_ms: u64) -> Vec<String> {
+    let mut found = Vec::new();
+    for _ in 0..(wait_ms / 50).max(1) {
+        found = fixture.seen.lock().unwrap().iter()
+            .filter(|(k, fields)| k == "PromptSend" && fields["sessionId"] == id)
+            .filter_map(|(_, fields)| fields["text"].as_str().map(str::to_string))
+            .collect();
+        for held in fixture.state.database().held_messages(id.to_string()).await.unwrap_or_default() {
+            if let Some(text) = held["text"].as_str() {
+                found.push(text.to_string());
+            }
+        }
+        if !found.is_empty() {
+            return found;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    found
+}
+
+async fn event(fixture: &Fixture, value: Value) {
+    let event: atelier::workbench::protocol::Event = serde_json::from_value(value).unwrap();
+    fixture.state.database().append(event).await.unwrap();
+}
+
+async fn goes(fixture: &Fixture, id: &str, states: &[&str]) {
+    for state in states {
+        event(fixture, json!({"type": "session.state", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:01.000Z", "state": state})).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Chat `id` says `text`, as its provider streams a reply.
+async fn says(fixture: &Fixture, id: &str, message: &str, text: &str) {
+    event(fixture, json!({"type": "message.started", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:02.000Z", "messageId": message, "role": "assistant"})).await;
+    event(fixture, json!({"type": "text.delta", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:02.000Z", "messageId": message, "text": text})).await;
+    event(fixture, json!({"type": "message.completed", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:02.000Z", "messageId": message})).await;
+}
+
+async fn mid_turn(fixture: &Fixture, id: &str) {
+    let patch = SessionPatch { state: Some("streaming".into()), ..Default::default() };
+    fixture.state.database().update_session(id.to_string(), patch, None).await.unwrap();
+}
+
+/// Watcher `watcher`'s runs on chat `session`, waiting up to `wait_ms` for at least `least`.
+async fn runs(fixture: &Fixture, session: &str, watcher: &str, least: usize, wait_ms: u64) -> Vec<Value> {
+    let mut found = Vec::new();
+    for _ in 0..(wait_ms / 100).max(1) {
+        let answer = watchers(fixture, json!({"action": "runs", "session": session, "watcher": watcher})).await;
+        found = answer["runs"].as_array().cloned().unwrap_or_default();
+        if found.len() >= least {
+            return found;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    found
+}
+
+async fn started_worker(fixture: &Fixture, brief: &str) -> (u16, Value) {
+    post(fixture, "/workers", json!({"action": "start", "session": "orch", "title": "tiles", "text": brief})).await
+}
+
+// --- Entries --------------------------------------------------------------
+
+#[tokio::test]
+async fn each_entry_type_refuses_an_entry_missing_a_required_field() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let commit = head(&fixture);
+    let cases = [
+        ("tried", "expected", settled_attempt(&commit)),
+        ("measured", "method", measurement(&commit, 20)),
+        ("decided", "options", json!({"type": "decided", "question": "Which index?", "options": [{"option": "HashMap", "rejected": "slower"}], "choice": "sorted Vec", "reason": "faster", "relies_on": [], "revisit_if": "keys get shorter", "decided_by": "agent"})),
+        ("researched", "question", json!({"type": "researched", "question": "Does serde keep order?", "finding": "With preserve_order", "sources": [{"url": "https://docs.rs/serde_json", "version": "1.0"}], "confidence": "primary", "applies_to": "serde_json 1.x"})),
+        ("ruled-out", "reason", json!({"type": "ruled-out", "approach": "A B-tree", "reason": "slower", "relies_on": [], "revisit_if": "never"})),
+        ("in-progress", "expected", json!({"type": "in-progress", "approach": "Shorter keys", "expected": "below 2 ms"})),
+    ];
+    for (kind, field, mut entry) in cases {
+        entry.as_object_mut().unwrap().remove(field);
+        let error = refused(&fixture, json!({"action": "add", "session": "plain", "topic": "tiles", "entry": entry})).await;
+        assert!(error.contains(field), "a {kind} entry without {field} was not refused for that reason: {error}");
+    }
+}
+
+#[tokio::test]
+async fn a_discarded_attempt_without_an_explanation_is_unexplained() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let commit = head(&fixture);
+    let mut attempt = settled_attempt(&commit);
+    attempt["explanation"] = json!("");
+    let entry = add(&fixture, "plain", "tiles", attempt).await;
+    assert_eq!(entry["status"], "unexplained", "an attempt thrown away with no reason was settled: {entry}");
+    let settled = add(&fixture, "plain", "tiles", settled_attempt(&commit)).await;
+    assert_eq!(settled["status"], "settled", "an explained attempt was not settled: {settled}");
+}
+
+#[tokio::test]
+async fn an_explanation_that_cites_no_evidence_is_weak() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let mut attempt = settled_attempt(&head(&fixture));
+    attempt["evidence"] = json!("");
+    attempt["explanation"] = json!("Probably cache misses");
+    let entry = add(&fixture, "plain", "tiles", attempt).await;
+    assert_eq!(entry["status"], "weak", "a hand-waved explanation was taken as settled: {entry}");
+}
+
+#[tokio::test]
+async fn a_single_run_is_noisy_and_a_measurement_without_a_command_is_unreproducible() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let commit = head(&fixture);
+    let once = add(&fixture, "plain", "tiles", measurement(&commit, 1)).await;
+    assert_eq!(once["status"], "noisy", "a single run was settled: {once}");
+    let mut vague = measurement(&commit, 20);
+    vague["method"] = json!("ran it a few times");
+    let vague = add(&fixture, "plain", "tiles", vague).await;
+    assert_eq!(vague["status"], "unreproducible", "a measurement with no command was settled: {vague}");
+    let good = add(&fixture, "plain", "tiles", measurement(&commit, 20)).await;
+    assert_eq!(good["status"], "settled", "a repeatable measurement was not settled: {good}");
+}
+
+#[tokio::test]
+async fn a_finding_without_a_source_and_a_rejection_without_evidence_are_weak() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let finding = add(&fixture, "plain", "tiles", json!({"type": "researched", "question": "Does serde keep order?", "finding": "Yes", "sources": [], "confidence": "inferred", "applies_to": "serde_json 1.x"})).await;
+    assert_eq!(finding["status"], "unsourced", "a finding with no source was settled: {finding}");
+    let rejection = add(&fixture, "plain", "tiles", json!({"type": "ruled-out", "approach": "A B-tree", "reason": "feels slow", "relies_on": [], "revisit_if": "never"})).await;
+    assert_eq!(rejection["status"], "weak", "a rejection with no evidence was settled: {rejection}");
+}
+
+#[tokio::test]
+async fn an_entry_goes_stale_when_its_files_change_and_decisions_on_it_are_flagged() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let commit = head(&fixture);
+    let measured = add(&fixture, "plain", "tiles", measurement(&commit, 20)).await;
+    let decision = add(&fixture, "plain", "tiles", json!({
+        "type": "decided", "question": "Which index?", "options": [{"option": "HashMap", "rejected": "9 ms"}],
+        "choice": "sorted Vec", "reason": "it is faster", "relies_on": [measured["id"]], "revisit_if": "keys get shorter", "decided_by": "agent",
+    })).await;
+    std::fs::write(fixture.folder.join("src/upload.rs"), "fn upload() { /* faster */ }\n").unwrap();
+    git(&fixture.folder, &["commit", "-qam", "unrelated"]);
+    let list = entries(&fixture, "tiles").await;
+    let now = list.iter().find(|e| e["id"] == measured["id"]).unwrap();
+    assert_eq!(now["status"], "settled", "a change to another file made the measurement stale: {now}");
+    std::fs::write(fixture.folder.join("src/tiles.rs"), "fn lookup() { /* new */ }\n").unwrap();
+    git(&fixture.folder, &["commit", "-qam", "tiles"]);
+    let list = entries(&fixture, "tiles").await;
+    let now = list.iter().find(|e| e["id"] == measured["id"]).unwrap();
+    assert_eq!(now["status"], "stale", "the measurement's file changed and it is not stale: {now}");
+    let built_on = list.iter().find(|e| e["id"] == decision["id"]).unwrap();
+    assert_eq!(built_on["review"], true, "the decision resting on a stale measurement was not flagged: {built_on}");
+}
+
+#[tokio::test]
+async fn a_contested_explanation_goes_back_to_unexplained_and_keeps_its_history() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let entry = add(&fixture, "plain", "tiles", settled_attempt(&head(&fixture))).await;
+    let error = refused(&fixture, json!({"action": "contest", "session": "other", "topic": "tiles", "entry": entry["id"], "reason": "I disagree", "evidence": ""})).await;
+    assert!(error.contains("evidence"), "a contest without evidence was not refused for that reason: {error}");
+    ledger(&fixture, json!({"action": "contest", "session": "other", "topic": "tiles", "entry": entry["id"],
+        "reason": "The hashing is not the cost", "evidence": "perf record: 70% in page faults from the map's growth"})).await;
+    let list = entries(&fixture, "tiles").await;
+    let now = list.iter().find(|e| e["id"] == entry["id"]).unwrap();
+    assert_eq!(now["status"], "unexplained", "a contested explanation still counts as settled: {now}");
+    let history = now["history"].to_string();
+    assert!(history.contains("hashing 64-byte keys"), "the old explanation was lost: {now}");
+    assert!(history.contains("page faults"), "the contest's evidence was not kept: {now}");
+}
+
+#[tokio::test]
+async fn only_the_owner_reopens_the_owners_decision() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let decision = add(&fixture, "plain", "tiles", json!({
+        "type": "decided", "question": "Which index?", "options": [{"option": "HashMap", "rejected": "slower"}],
+        "choice": "sorted Vec", "reason": "the owner prefers it", "relies_on": [], "revisit_if": "never", "decided_by": "owner",
+    })).await;
+    let error = refused(&fixture, json!({"action": "contest", "session": "plain", "topic": "tiles", "entry": decision["id"],
+        "reason": "HashMap is simpler", "evidence": "bench: equal speed"})).await;
+    assert!(error.contains("owner"), "an agent reopened the owner's decision: {error}");
+    ledger(&fixture, json!({"action": "reopen", "actor": "owner", "topic": "tiles", "entry": decision["id"], "reason": "Try again"})).await;
+    let list = entries(&fixture, "tiles").await;
+    let now = list.iter().find(|e| e["id"] == decision["id"]).unwrap();
+    assert_eq!(now["status"], "contested", "the owner could not reopen their decision: {now}");
+}
+
+#[tokio::test]
+async fn work_in_progress_becomes_an_attempt_or_is_abandoned() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    topic(&fixture, "uploads", "Upload time", "other").await;
+    let going = add(&fixture, "plain", "tiles", json!({"type": "in-progress", "approach": "Shorter keys", "expected": "below 2 ms"})).await;
+    assert_eq!(going["status"], "in-progress", "{going}");
+    assert_eq!(going["chat"], "plain", "the entry does not name the chat doing it: {going}");
+    let mut outcome = settled_attempt(&head(&fixture));
+    outcome["approach"] = json!("Shorter keys");
+    ledger(&fixture, json!({"action": "finish", "session": "plain", "topic": "tiles", "entry": going["id"], "outcome": outcome})).await;
+    let left = add(&fixture, "other", "uploads", json!({"type": "in-progress", "approach": "Batch uploads", "expected": "halved"})).await;
+    goes(&fixture, "other", &["thinking", "stopped"]).await;
+    let tiles = entries(&fixture, "tiles").await;
+    let finished = tiles.iter().find(|e| e["id"] == going["id"]).unwrap();
+    assert_eq!(finished["type"], "tried", "a finished attempt is still in progress: {finished}");
+    let mut abandoned = Value::Null;
+    for _ in 0..40 {
+        let uploads = entries(&fixture, "uploads").await;
+        abandoned = uploads.iter().find(|e| e["id"] == left["id"]).cloned().unwrap();
+        if abandoned["status"] == "abandoned" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(abandoned["status"], "abandoned", "work left by a stopped chat is still in progress: {abandoned}");
+}
+
+#[tokio::test]
+async fn search_finds_entries_by_type_and_words() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let commit = head(&fixture);
+    add(&fixture, "plain", "tiles", settled_attempt(&commit)).await;
+    add(&fixture, "plain", "tiles", measurement(&commit, 20)).await;
+    let answer = ledger(&fixture, json!({"action": "search", "session": "plain", "topic": "tiles", "query": "HashMap", "type": "tried"})).await;
+    let found = answer["entries"].as_array().cloned().unwrap_or_default();
+    assert_eq!(found.len(), 1, "search did not find exactly the HashMap attempt: {answer}");
+    assert_eq!(found[0]["type"], "tried", "{answer}");
+}
+
+// --- Charter --------------------------------------------------------------
+
+#[tokio::test]
+async fn an_agent_proposes_a_charter_change_and_only_the_owner_applies_it() {
+    let fixture = fixture().await;
+    let charter = json!({"goal": "Tile lookup below 2 ms", "done_when": ["cargo bench tile_lookup median below 2 ms"],
+        "constraints": [{"text": "No new dependencies", "source": "owner"}], "non_goals": ["Not rewriting the renderer"]});
+    ledger(&fixture, json!({"action": "charter.set", "actor": "owner", "session": "plain", "charter": charter})).await;
+    let mut widened = charter.clone();
+    widened["non_goals"] = json!([]);
+    let answer = ledger(&fixture, json!({"action": "charter.set", "session": "plain", "charter": widened})).await;
+    assert_eq!(answer["proposal"]["status"], "waiting", "an agent's charter change was not held for the owner: {answer}");
+    let now = ledger(&fixture, json!({"action": "charter.show", "session": "plain"})).await;
+    assert_eq!(now["charter"]["non_goals"], json!(["Not rewriting the renderer"]), "an agent changed the non-goals: {now}");
+    ledger(&fixture, json!({"action": "charter.approve", "actor": "owner", "session": "plain", "proposal": answer["proposal"]["id"]})).await;
+    let now = ledger(&fixture, json!({"action": "charter.show", "session": "plain"})).await;
+    assert_eq!(now["charter"]["non_goals"], json!([]), "the owner's approval did not apply the change: {now}");
+}
+
+// --- Attaching and telling ----------------------------------------------
+
+#[tokio::test]
+async fn an_attached_chat_is_told_the_ledger_and_an_unattached_chat_is_not() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    add(&fixture, "plain", "tiles", settled_attempt(&head(&fixture))).await;
+    ledger(&fixture, json!({"action": "attach", "session": "other", "topic": "tiles"})).await;
+    let told_other = told(&fixture, "other", 3000).await.join("\n");
+    assert!(told_other.contains("Cache the tile index in a HashMap"), "the attached chat was not told the ledger: {told_other}");
+    let answer = ledger(&fixture, json!({"action": "context", "session": "orch"})).await;
+    assert!(answer["text"].as_str().unwrap_or_default().is_empty(), "a chat with no topic was given a ledger: {answer}");
+}
+
+#[tokio::test]
+async fn a_worker_inherits_its_orchestrators_topics() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "orch").await;
+    add(&fixture, "orch", "tiles", settled_attempt(&head(&fixture))).await;
+    let (status, answer) = started_worker(&fixture, "Make the tile lookup faster with shorter keys.").await;
+    assert_eq!(status, 200, "{answer}");
+    let worker = answer["workerId"].as_str().unwrap().to_string();
+    let context = ledger(&fixture, json!({"action": "context", "session": worker})).await;
+    assert!(context["text"].as_str().unwrap_or_default().contains("Cache the tile index"), "the worker was not given its orchestrator's ledger: {context}");
+    let first = told(&fixture, &worker, 3000).await.join("\n");
+    assert!(first.contains("Cache the tile index"), "the worker's first message has no ledger summary: {first}");
+}
+
+#[tokio::test]
+async fn after_compaction_the_ledger_is_told_again() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    add(&fixture, "plain", "tiles", settled_attempt(&head(&fixture))).await;
+    let before = told(&fixture, "plain", 1000).await.len();
+    goes(&fixture, "plain", &["thinking", "summarising", "thinking", "idle"]).await;
+    let after = told(&fixture, "plain", 3000).await;
+    assert!(
+        after.iter().skip(before).any(|text| text.contains("Cache the tile index")),
+        "the ledger was not told again after compaction: {after:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_new_chat_is_offered_a_related_topic_and_an_unrelated_one_is_not() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let suggest = |text: &str| json!({"action": "suggest", "session": "other", "text": text});
+    let related = ledger(&fixture, suggest("Why is the tile lookup slow on big maps?")).await;
+    assert_eq!(related["topics"][0]["slug"], "tiles", "a related chat was not offered the topic: {related}");
+    let unrelated = ledger(&fixture, suggest("Rename the settings page title")).await;
+    assert!(unrelated["topics"].as_array().map_or(true, Vec::is_empty), "an unrelated chat was offered a topic: {unrelated}");
+    let context = ledger(&fixture, json!({"action": "context", "session": "other"})).await;
+    assert!(context["text"].as_str().unwrap_or_default().is_empty(), "a suggestion attached the topic without asking: {context}");
+}
+
+// --- Guards and watchers --------------------------------------------------
+
+#[tokio::test]
+async fn a_brief_repeating_a_settled_attempt_is_stopped_until_a_reason_is_given() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "orch").await;
+    add(&fixture, "orch", "tiles", settled_attempt(&head(&fixture))).await;
+    let (status, answer) = started_worker(&fixture, "scene:repeat-cache Cache the tile index in a HashMap.").await;
+    assert!((400..500).contains(&status), "a repeat of a settled attempt was started: {status} {answer}");
+    let said = answer.to_string();
+    assert!(said.contains("#1") && said.contains("hashing"), "the refusal does not cite the attempt: {answer}");
+    let (status, answer) = post(&fixture, "/workers", json!({"action": "start", "session": "orch", "title": "tiles",
+        "text": "scene:repeat-cache Cache the tile index in a HashMap.", "despite": {"entry": 1, "reason": "keys are 8 bytes now"}})).await;
+    assert_eq!(status, 200, "a repeat with a reason was refused: {answer}");
+    let list = entries(&fixture, "tiles").await;
+    assert!(list[0]["history"].to_string().contains("keys are 8 bytes now"), "the reason to repeat was not recorded: {list:?}");
+}
+
+#[tokio::test]
+async fn a_retry_of_an_unexplained_attempt_starts_with_a_note() {
+    let fixture = fixture().await;
+    topic(&fixture, "uploads", "Upload time", "orch").await;
+    let mut attempt = settled_attempt(&head(&fixture));
+    attempt["approach"] = json!("Batch the uploads in groups of 64");
+    attempt["explanation"] = json!("");
+    add(&fixture, "orch", "uploads", attempt).await;
+    let (status, answer) = started_worker(&fixture, "scene:repeat-batch Batch the uploads.").await;
+    assert_eq!(status, 200, "a retry of an unexplained attempt was refused: {answer}");
+    assert!(answer.to_string().to_lowercase().contains("find out why"), "the retry was not framed as finding the cause: {answer}");
+}
+
+#[tokio::test]
+async fn the_scribe_records_what_a_finished_turn_tried() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "scribe"})).await;
+    goes(&fixture, "plain", &["thinking"]).await;
+    says(&fixture, "plain", "m1", "scene:scribe-tried I tried a HashMap; it was slower, so I threw it away.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+    let mut found = Vec::new();
+    for _ in 0..60 {
+        found = entries(&fixture, "tiles").await;
+        if !found.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let entry = found.first().unwrap_or_else(|| panic!("the scribe recorded nothing"));
+    assert_eq!(entry["type"], "tried", "{entry}");
+    assert_eq!(entry["status"], "settled", "{entry}");
+    assert_eq!(entry["chat"], "plain", "the entry does not say which chat it came from: {entry}");
+}
+
+#[tokio::test]
+async fn the_scribe_asks_for_a_missing_explanation_and_tells_the_orchestrator() {
+    let fixture = fixture().await;
+    topic(&fixture, "uploads", "Upload time", "orch").await;
+    let (_, answer) = started_worker(&fixture, "Make the uploads faster.").await;
+    let worker = answer["workerId"].as_str().unwrap().to_string();
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
+    let before = told(&fixture, &worker, 1000).await.len();
+    goes(&fixture, &worker, &["thinking"]).await;
+    says(&fixture, &worker, "m1", "scene:scribe-unexplained Batching did nothing, dropping it.").await;
+    goes(&fixture, &worker, &["idle"]).await;
+    let asked = told(&fixture, &worker, 5000).await;
+    assert!(
+        asked.iter().skip(before).any(|t| t.to_lowercase().contains("why")),
+        "the worker was not asked why the attempt failed: {asked:?}"
+    );
+    let orchestrator = told(&fixture, "orch", 3000).await.join("\n").to_lowercase();
+    assert!(orchestrator.contains("unexplained"), "the orchestrator was not told of the unexplained attempt: {orchestrator}");
+    let list = entries(&fixture, "uploads").await;
+    assert_eq!(list[0]["status"], "unexplained", "the scribe settled an attempt with no reason: {list:?}");
+}
+
+#[tokio::test]
+async fn a_periodic_watcher_runs_only_when_there_is_new_output() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "redundancy",
+        "triggers": {"events": [], "intervalSeconds": 1, "toolCalls": 0}})).await;
+    mid_turn(&fixture, "plain").await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let quiet = runs(&fixture, "plain", "redundancy", 0, 100).await;
+    assert!(quiet.is_empty(), "the watcher ran with nothing new to read: {quiet:?}");
+    says(&fixture, "plain", "m1", "Now looking at the tile cache.").await;
+    let busy = runs(&fixture, "plain", "redundancy", 1, 4000).await;
+    assert_eq!(busy.len(), 1, "the watcher did not run once on new output mid-turn: {busy:?}");
+    assert_eq!(busy[0]["trigger"], "interval", "{busy:?}");
+}
+
+#[tokio::test]
+async fn a_watcher_runs_after_a_number_of_tool_calls() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "redundancy",
+        "triggers": {"events": [], "intervalSeconds": 0, "toolCalls": 3}})).await;
+    mid_turn(&fixture, "plain").await;
+    for n in 0..2 {
+        event(&fixture, json!({"type": "tool.started", "sessionId": "plain", "seq": 0, "at": "2026-12-01T00:00:03.000Z",
+            "toolCallId": format!("t{n}"), "name": "Bash", "input": {"command": "cargo bench"}, "title": "Ran the bench", "parentToolCallId": null})).await;
+    }
+    let early = runs(&fixture, "plain", "redundancy", 1, 500).await;
+    assert!(early.is_empty(), "the watcher ran before three tool calls: {early:?}");
+    event(&fixture, json!({"type": "tool.started", "sessionId": "plain", "seq": 0, "at": "2026-12-01T00:00:03.000Z",
+        "toolCallId": "t2", "name": "Bash", "input": {"command": "cargo bench"}, "title": "Ran the bench", "parentToolCallId": null})).await;
+    let after = runs(&fixture, "plain", "redundancy", 1, 4000).await;
+    assert_eq!(after.len(), 1, "the watcher did not run after three tool calls: {after:?}");
+    assert_eq!(after[0]["trigger"], "tool-calls", "{after:?}");
+}
+
+#[tokio::test]
+async fn a_mid_turn_repeat_interrupts_the_worker_and_tells_the_orchestrator() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "orch").await;
+    add(&fixture, "orch", "tiles", settled_attempt(&head(&fixture))).await;
+    let (_, answer) = started_worker(&fixture, "Make the tile lookup faster.").await;
+    let worker = answer["workerId"].as_str().unwrap().to_string();
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "redundancy",
+        "triggers": {"events": [], "intervalSeconds": 1, "toolCalls": 0}})).await;
+    mid_turn(&fixture, &worker).await;
+    let before = told(&fixture, &worker, 1000).await.len();
+    says(&fixture, &worker, "m1", "scene:repeat-cache Let me try caching the tile index in a HashMap.").await;
+    // A busy chat is interrupted the app's way: the warning waits first in
+    // line and the turn is cancelled, so the warning is the next thing read.
+    let mut interrupted = false;
+    let mut warned = false;
+    for _ in 0..60 {
+        interrupted = fixture.seen.lock().unwrap().iter().any(|(k, f)| k == "SessionInterrupt" && f["sessionId"] == worker.as_str());
+        warned = told(&fixture, &worker, 50).await.iter().skip(before).any(|text| text.contains("#1"));
+        if interrupted && warned {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(warned, "the busy worker was not given the cited warning");
+    assert!(interrupted, "the busy worker's turn was not interrupted for the warning");
+    let orchestrator = told(&fixture, "orch", 3000).await.join("\n");
+    assert!(orchestrator.contains("#1"), "the orchestrator was not told of the warning: {orchestrator}");
+}
+
+#[tokio::test]
+async fn the_drift_guard_cites_the_charter_line_the_turn_conflicts_with() {
+    let fixture = fixture().await;
+    ledger(&fixture, json!({"action": "charter.set", "actor": "owner", "session": "plain", "charter": {
+        "goal": "Tile lookup below 2 ms", "done_when": ["bench median below 2 ms"], "constraints": [],
+        "non_goals": ["Not rewriting the renderer"]}})).await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;
+    goes(&fixture, "plain", &["thinking"]).await;
+    says(&fixture, "plain", "m1", "scene:drift-rewrite Replacing the draw loop now.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+    let said = told(&fixture, "plain", 5000).await.join("\n");
+    assert!(said.contains("Not rewriting the renderer"), "the drift warning does not cite the charter line: {said}");
+}
+
+#[tokio::test]
+async fn a_quiet_watcher_posts_nothing() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;
+    let before = told(&fixture, "plain", 1000).await.len();
+    goes(&fixture, "plain", &["thinking"]).await;
+    says(&fixture, "plain", "m1", "Measured the lookup again.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+    let done = runs(&fixture, "plain", "drift", 1, 4000).await;
+    assert_eq!(done.len(), 1, "the drift guard did not run at the turn's end: {done:?}");
+    let after = told(&fixture, "plain", 500).await;
+    assert_eq!(after.len(), before, "a watcher with nothing to say still messaged the chat: {after:?}");
+}
+
+#[tokio::test]
+async fn a_paused_watcher_does_not_run_and_run_now_runs_it() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;
+    watchers(&fixture, json!({"action": "pause", "session": "plain", "watcher": "drift"})).await;
+    goes(&fixture, "plain", &["thinking"]).await;
+    says(&fixture, "plain", "m1", "Working.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+    let paused = runs(&fixture, "plain", "drift", 1, 1500).await;
+    assert!(paused.is_empty(), "a paused watcher ran: {paused:?}");
+    watchers(&fixture, json!({"action": "run", "session": "plain", "watcher": "drift"})).await;
+    let ran = runs(&fixture, "plain", "drift", 1, 4000).await;
+    assert_eq!(ran.len(), 1, "run now did not run the watcher: {ran:?}");
+    assert_eq!(ran[0]["trigger"], "manual", "{ran:?}");
+}
+
+#[tokio::test]
+async fn the_watcher_list_gives_status_last_run_and_warnings() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "orch").await;
+    add(&fixture, "orch", "tiles", settled_attempt(&head(&fixture))).await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "redundancy"})).await;
+    goes(&fixture, "orch", &["thinking"]).await;
+    says(&fixture, "orch", "m1", "scene:repeat-cache Caching the index in a HashMap.").await;
+    goes(&fixture, "orch", &["idle"]).await;
+    runs(&fixture, "orch", "redundancy", 1, 4000).await;
+    let list = watchers(&fixture, json!({"action": "list", "session": "orch"})).await;
+    let row = list["watchers"].as_array().and_then(|rows| rows.iter().find(|w| w["id"] == "redundancy")).cloned()
+        .unwrap_or_else(|| panic!("the redundancy guard is not listed: {list}"));
+    assert_eq!(row["status"], "warned", "{row}");
+    assert_eq!(row["warnings"], 1, "{row}");
+    assert!(row["lastRun"].is_string(), "the last run time is missing: {row}");
+}
+
+#[tokio::test]
+async fn a_project_preset_is_offered_to_every_chat_in_the_project() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "preset.save", "actor": "owner", "session": "plain", "scope": "project",
+        "preset": {"id": "public-api", "name": "Public API guard", "prompt": "Flag any change to the public API.",
+                   "scope": "tree", "triggers": {"events": ["turn-end"], "intervalSeconds": 0, "toolCalls": 0}, "output": "notice"}})).await;
+    let offered = watchers(&fixture, json!({"action": "presets", "session": "other"})).await;
+    let ids: Vec<&str> = offered["presets"].as_array().map(|p| p.iter().filter_map(|x| x["id"].as_str()).collect()).unwrap_or_default();
+    for id in ["scribe", "redundancy", "drift", "public-api"] {
+        assert!(ids.contains(&id), "preset {id} is not offered: {offered}");
+    }
+}
+
+// --- Commands --------------------------------------------------------------
+
+#[test]
+fn the_ledger_and_watcher_commands_are_in_the_command_list() {
+    let scratch = tempfile::tempdir().unwrap();
+    let mut program = std::process::Command::new(env!("CARGO_BIN_EXE_atelier"));
+    for (name, _) in std::env::vars() {
+        if name.starts_with("ATELIER_") || name.starts_with("BEADS_WEB_") {
+            program.env_remove(name);
+        }
+    }
+    let out = program.args(["commands", "--json"]).current_dir(scratch.path())
+        .env("ATELIER_DATA_DIR", scratch.path().join("data")).output().unwrap();
+    let list: Value = serde_json::from_slice(&out.stdout).expect("the command list is JSON");
+    let paths: Vec<String> = list.as_array().unwrap().iter().filter_map(|c| c["path"].as_str().map(str::to_string)).collect();
+    for path in ["tool ledger topic", "tool ledger attach", "tool ledger add", "tool ledger list", "tool ledger search",
+                 "tool ledger contest", "tool ledger finish", "tool ledger charter", "tool watcher add", "tool watcher list",
+                 "tool watcher pause", "tool watcher resume", "tool watcher run"] {
+        assert!(paths.iter().any(|p| p.starts_with(path)), "`atelier {path}` is not in the command list: {paths:?}");
+    }
+}

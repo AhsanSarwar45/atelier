@@ -27,8 +27,10 @@ use tokio::sync::broadcast;
 
 mod ai_search;
 mod grids;
+mod ledger;
 mod tasks;
 mod tell;
+mod watchers;
 mod workers;
 pub mod workflow_runs;
 
@@ -98,6 +100,8 @@ pub struct WorkbenchState {
     /// the beat — see `publish_holds` — is measured against the same last word
     /// the beat measures its own against.
     published_holds: Arc<tokio::sync::Mutex<Value>>,
+    /// The watchers engine's mailbox (docs/designs/ledgers-and-watchers.md).
+    watchers: watchers::Handle,
     chat_followers: Arc<tokio::sync::Mutex<HashMap<String, Arc<ChatFollowControl>>>>,
     /// The last reading of who is working in what, and when it was taken.
     ///
@@ -189,12 +193,14 @@ impl WorkbenchState {
             watch_poll_subscribers: Arc::new(AtomicUsize::new(0)),
             watch_poll_wake: Arc::new(tokio::sync::Notify::new()),
             published_holds: Arc::new(tokio::sync::Mutex::new(Value::Null)),
+            watchers: watchers::Handle::new(),
             chat_followers: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             search: None,
             projects: None,
         };
         workers::watch(state.clone());
         workflow_runs::follow_turns(state.clone());
+        watchers::start(state.clone());
         state
     }
 
@@ -1203,6 +1209,8 @@ pub fn router(state: WorkbenchState) -> Router {
         .route("/grids/:project/:slug/cells/:row/:col", get(grids::cell))
         .route("/grid", post(grids::act))
         .route("/workers", post(workers::act))
+        .route("/ledger", post(ledger::act))
+        .route("/watchers", post(watchers::act))
         .route("/workflow-runs", get(workflow_runs::list).post(workflow_runs::act))
         .route("/workflow-stages", get(workflow_runs::stages))
         .route("/workflow-run", post(workflow_runs::report))

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# A stand-in for `claude -p` in the watcher tests: the only external
+# boundary they fake. It reads the prompt on stdin, finds the first
+# `scene:NAME` the watched chat wrote, and answers with NAME.json from this
+# folder, wrapped the way `claude -p --output-format json` wraps a reply.
+# A prompt with no scene gets an answer that records and warns of nothing.
+here="$(cd "$(dirname "$0")" && pwd)"
+prompt="$(cat)"
+scene="$(printf '%s' "$prompt" | grep -o 'scene:[a-z0-9-]*' | head -n1 | cut -d: -f2)"
+if [ -n "${WATCHER_PROMPTS:-}" ]; then printf '%s\n----\n' "$prompt" >> "$WATCHER_PROMPTS"; fi
+reply='{"entries":[],"warnings":[],"drift":[],"asks":[]}'
+if [ -n "$scene" ] && [ -f "$here/$scene.json" ]; then reply="$(cat "$here/$scene.json")"; fi
+python3 -c 'import json,sys; print(json.dumps({"type":"result","subtype":"success","is_error":False,"result":sys.argv[1]}))' "$reply"

@@ -36,8 +36,10 @@ import { NOT_PHONE_SCREEN, usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 import type { SentAway, TranscriptItem } from '@/workbench/fold';
 import { GitView } from '@/workbench/git-view';
+import { LedgerPanel } from '@/workbench/ledger-view';
 import type { AgentControl, RestoreRow } from '@/workbench/protocol';
 import { SentAwayPanel } from '@/workbench/sent-away';
+import { WatchersSection } from '@/workbench/watchers-section';
 import { OrchestratorLink, useStopWorkers, WorkersList } from '@/workbench/workers-section';
 
 /** Where the rail's open-or-shut is remembered between visits. */
@@ -180,16 +182,16 @@ function Section({ title, region = false, children }: { title: string; region?: 
 }
 
 /**
- * The two things the rail can be showing. One column, two views, because a
+ * The things the rail can be showing. One column, several views, because a
  * second column beside this one leaves a phone with no conversation on it.
  */
-export type RailView = 'chat' | 'git';
+export type RailView = 'chat' | 'ledger' | 'git';
 
 /** What the sheet is called to a screen reader on a phone. */
 const RAIL_LABEL = 'What this chat has touched';
 
 /** What each view is called on the strip that chooses it. */
-const RAIL_TAB: Record<RailView, string> = { chat: 'Agents', git: 'Git' };
+const RAIL_TAB: Record<RailView, string> = { chat: 'Agents', ledger: 'Ledger', git: 'Git' };
 
 export interface ChatRightRailProps {
   /** The project this rail belongs to. */
@@ -257,7 +259,7 @@ export interface ChatRightRailProps {
    */
   onToggle: () => void;
   /**
-   * Which views this rail offers, in the order the strip draws them. Two in a
+   * Which views this rail offers, in the order the strip draws them. Three in a
    * chat; one on the Files tab, which has no chat to have sent anything away
    * (bw-rpgh.4). A rail offering one view draws the strip anyway, so the
    * column is labelled on both tabs and reads the same on each.
@@ -300,7 +302,7 @@ export function ChatRightRail({
   onShowWorkingTree,
   openCommit,
   onToggle,
-  views = ['chat', 'git'],
+  views = ['chat', 'ledger', 'git'],
   onPickView,
   id,
   scrimTestId = 'chat-right-rail-scrim',
@@ -423,6 +425,10 @@ export function ChatRightRail({
             />
           )}
 
+          {view === 'ledger' && sessionId && (
+            <LedgerPanel sessionId={sessionId} onOpenChat={(id) => onOpenChat?.(id)} />
+          )}
+
           {view === 'chat' && (
             <>
           {orchestrator && onOpenChat && (
@@ -455,6 +461,11 @@ export function ChatRightRail({
                 controls={agentControls}
                 onOpen={onOpenAgent}
               />
+            </Section>
+          )}
+          {sessionId && (
+            <Section title="Watchers" region>
+              <WatchersSection sessionId={sessionId} />
             </Section>
           )}
 

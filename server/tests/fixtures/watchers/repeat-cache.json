@@ -1,0 +1,1 @@
+{"entries":[],"warnings":[{"entry":1,"text":"Caching the tile index in a HashMap was tried and discarded: hashing the 64-byte keys cost more than the binary search it replaced."}],"drift":[],"asks":[]}

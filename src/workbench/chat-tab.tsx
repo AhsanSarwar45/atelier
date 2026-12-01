@@ -1709,6 +1709,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const [rightOpen, flipRight] = useRightRail();
   /** Which of the rail's two views it is on, remembered the same way (bw-8dp8.5). */
   const [gitOpen, flipGit] = useGitPanel();
+  const [ledgerOpen, setLedgerOpen] = useState(false);
   /** Whether that view's diff stands in for the transcript (bw-rx1y.4). */
   const { diffOpen, flipDiff: rememberDiff } = useGitDiff();
   /** Watched, because it decides which of the two rules below applies. */
@@ -1806,6 +1807,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     router.replace(addressWith(params, { diff: null }));
     const asked = parseDiffId(askedDiff);
     if (!asked) return;
+    setLedgerOpen(false);
     if (!gitOpen) flipGit();
     if (phone ? rightOpen : !rightOpen) flipRight();
     if (!diffOpen) rememberDiff();
@@ -1824,6 +1826,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    */
   const pickView = useCallback(
     (next: RailView) => {
+      setLedgerOpen(next === 'ledger');
+      if (next === 'ledger') return;
       if ((next === 'git') !== gitOpen) flipGit();
     },
     [gitOpen, flipGit],
@@ -3022,7 +3026,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             orchestrator={workerLinks.orchestrator}
             onOpenChat={open}
             open={rightOpen}
-            view={gitOpen ? 'git' : 'chat'}
+            view={ledgerOpen ? 'ledger' : gitOpen ? 'git' : 'chat'}
             projectPath={projectPath}
             // The Git view follows the chat, not the project: a chat started in
             // a worktree has to show that worktree's branch and its changes,
@@ -3043,7 +3047,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         </>
       )}
     </>
-  ), [changeRightWidth, detailsId, diffOpen, facts, flipRight, gitOpen, leftOpen, leftWidth, openCommit, pickView, projectId, projectPath, resizingRight, rightOpen, rightWidth, sessionId, showCommitInDiff, showFileInDiff, showTheDiff, showWorkingTreeInDiff, view.agents, view.finishedAgentCount, railItems, view.menu.agentControls, selectAgent, workerLinks, open]);
+  ), [changeRightWidth, detailsId, diffOpen, facts, flipRight, gitOpen, ledgerOpen, leftOpen, leftWidth, openCommit, pickView, projectId, projectPath, resizingRight, rightOpen, rightWidth, sessionId, showCommitInDiff, showFileInDiff, showTheDiff, showWorkingTreeInDiff, view.agents, view.finishedAgentCount, railItems, view.menu.agentControls, selectAgent, workerLinks, open]);
 
   const statusLine = useMemo(() => (
     <>

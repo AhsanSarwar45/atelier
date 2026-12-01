@@ -202,8 +202,9 @@ pub async fn chat(rest: &[String]) -> Result<i32, String> {
 }
 
 const WORKER_USAGE: &str = "usage:
-  atelier tool worker start --title TITLE [--brief FILE | --text TEXT]   brief from stdin when neither is given
-  atelier tool worker send ID [--queue] [--message FILE | --text TEXT]   message from stdin when neither is given
+  atelier tool worker start --title TITLE [--brief FILE | --text TEXT] [--despite N --reason TEXT]
+  atelier tool worker send ID [--queue] [--message FILE | --text TEXT] [--despite N --reason TEXT]
+                    the brief or message from stdin when no --brief, --message or --text is given
   atelier tool worker cancel ID [MESSAGE_ID]                             all your queued messages when no ID is given
   atelier tool worker list
   atelier tool worker read ID [--all]
@@ -213,6 +214,8 @@ Workers run on the provider and account the owner chose for this chat.
 A message to a worker mid-turn interrupts that turn and goes next; --queue makes
 it wait until the turn ends instead. cancel takes back messages you queued.
 stop ends the worker's turn without a message.
+A brief that repeats a settled ledger entry is refused; --despite N --reason
+sends it anyway and keeps the reason in entry #N's history.
 After start or send, end your turn: Atelier tells you when the worker's turn
 ends, and when it stops to wait for an answer.
 ";
@@ -220,6 +223,14 @@ ends, and when it stops to wait for an answer.
 /// The value after `flag` in `rest`.
 fn flag<'a>(rest: &'a [String], flag: &str) -> Option<&'a str> {
     rest.iter().position(|word| word == flag).and_then(|at| rest.get(at + 1)).map(String::as_str)
+}
+
+/// `--despite N --reason TEXT`: send a brief repeating ledger entry N anyway.
+fn despite(rest: &[String]) -> serde_json::Value {
+    match flag(rest, "--despite") {
+        Some(entry) => serde_json::json!({"entry": entry, "reason": flag(rest, "--reason").unwrap_or("")}),
+        None => serde_json::Value::Null,
+    }
 }
 
 /// Text from `--text`, the file after `file_flag`, or standard input.
@@ -254,11 +265,12 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
         "start" => serde_json::json!({
             "action": "start", "session": session,
             "title": flag(rest, "--title").ok_or_else(|| WORKER_USAGE.to_string())?,
-            "text": worker_text(rest, "--brief")?,
+            "text": worker_text(rest, "--brief")?, "despite": despite(rest),
         }),
         "send" => serde_json::json!({
             "action": "send", "session": session, "worker": id()?,
             "text": worker_text(rest, "--message")?, "queue": rest.iter().any(|w| w == "--queue"),
+            "despite": despite(rest),
         }),
         "cancel" => serde_json::json!({
             "action": "cancel", "session": session, "worker": id()?,
@@ -281,10 +293,15 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
         return Err(value["error"].as_str().unwrap_or("Atelier refused the worker request").to_string());
     }
     match action {
-        "start" => println!(
-            "Started worker {}. End your turn; Atelier tells you when its turn ends.",
-            value["workerId"].as_str().unwrap_or_default()
-        ),
+        "start" => {
+            println!(
+                "Started worker {}. End your turn; Atelier tells you when its turn ends.",
+                value["workerId"].as_str().unwrap_or_default()
+            );
+            if let Some(note) = value["note"].as_str() {
+                println!("From the ledger: {note}");
+            }
+        }
         "send" => {
             let said = match value["delivery"].as_str() {
                 Some("queued") => "Queued",

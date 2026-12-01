@@ -42,6 +42,7 @@ const BROWSER: &str = "atelier-browser";
 const LIBRARY: &str = "atelier-library";
 const MEMORY: &str = "atelier-memory";
 const WORKERS: &str = "atelier-workers";
+const LEDGER: &str = "atelier-ledger";
 const WORKFLOWS: &str = "atelier-workflows";
 const CHATS: &str = "atelier-chats";
 const PROJECTS: &str = "atelier-projects";
@@ -85,12 +86,33 @@ pub const COMMANDS: &[Spec] = &[
     agent(MEMORY, "tool memory add", "ID --scope global|project --description TEXT [--type TYPE] (--body TEXT | --body-file PATH | --body -)", "Save a memory", "atelier tool memory add port --scope project --description Port --body 3008", "write"),
     agent(MEMORY, "tool memory edit", "ID [--scope global|project] [--rename NEW-ID] [--description TEXT] [--type TYPE] [--body TEXT]", "Change a memory", "atelier tool memory edit port --body 3009", "write"),
     agent(MEMORY, "tool memory remove", "ID [--scope global|project]", "Remove a memory", "atelier tool memory remove port", "delete"),
-    agent(WORKERS, "tool worker start", "--title TITLE [--brief FILE | --text TEXT]", "Start a worker chat from an orchestrator", "atelier tool worker start --title Tests --text Run the tests", "run"),
-    agent(WORKERS, "tool worker send", "ID [--queue] [--message FILE | --text TEXT]", "Send a worker chat a message", "atelier tool worker send chat-2 --text Continue", "write"),
+    agent(WORKERS, "tool worker start", "--title TITLE [--brief FILE | --text TEXT] [--despite N --reason TEXT]", "Start a worker chat from an orchestrator", "atelier tool worker start --title Tests --text Run the tests", "run"),
+    agent(WORKERS, "tool worker send", "ID [--queue] [--message FILE | --text TEXT] [--despite N --reason TEXT]", "Send a worker chat a message", "atelier tool worker send chat-2 --text Continue", "write"),
     agent(WORKERS, "tool worker cancel", "ID [MESSAGE_ID]", "Take back messages queued for a worker chat", "atelier tool worker cancel chat-2", "write"),
     agent(WORKERS, "tool worker list", "", "List this orchestrator's workers", "atelier tool worker list", "read"),
     agent(WORKERS, "tool worker read", "ID [--all]", "Read a worker chat's latest turn", "atelier tool worker read chat-2", "read"),
     agent(WORKERS, "tool worker stop", "ID", "Stop a worker chat's turn", "atelier tool worker stop chat-2", "run"),
+    agent(LEDGER, "tool ledger topic create", "SLUG --name NAME [--summary TEXT]", "Make a ledger topic for an area of work", "atelier tool ledger topic create tiles --name \"Tile lookup speed\"", "write"),
+    agent(LEDGER, "tool ledger topic list", "", "List this project's ledger topics", "atelier tool ledger topic list", "read"),
+    agent(LEDGER, "tool ledger attach", "SLUG", "Attach this chat to a ledger topic", "atelier tool ledger attach tiles", "write"),
+    agent(LEDGER, "tool ledger detach", "SLUG", "Detach this chat from a ledger topic", "atelier tool ledger detach tiles", "write"),
+    agent(LEDGER, "tool ledger add", "SLUG [--file FILE]", "Record a ledger entry from JSON", "atelier tool ledger add tiles --file entry.json", "write"),
+    agent(LEDGER, "tool ledger list", "SLUG [--type TYPE]", "List a topic's ledger entries", "atelier tool ledger list tiles", "read"),
+    agent(LEDGER, "tool ledger search", "SLUG WORDS [--type TYPE]", "Search a topic's ledger entries", "atelier tool ledger search tiles HashMap", "read"),
+    agent(LEDGER, "tool ledger contest", "SLUG N --reason TEXT --evidence TEXT", "Dispute a ledger entry with evidence", "atelier tool ledger contest tiles 3 --reason \"not hashing\" --evidence \"perf: page faults\"", "write"),
+    agent(LEDGER, "tool ledger explain", "SLUG N --explanation TEXT --evidence TEXT", "Explain why an attempt turned out as it did", "atelier tool ledger explain tiles 3 --explanation \"hashing 64-byte keys\" --evidence \"perf record\"", "write"),
+    agent(LEDGER, "tool ledger finish", "SLUG N [--file FILE]", "Turn work in progress into the attempt it became", "atelier tool ledger finish tiles 4 --file outcome.json", "write"),
+    agent(LEDGER, "tool ledger charter", "show | set [--file FILE]", "Show this chat's charter, or propose one", "atelier tool ledger charter show", "write"),
+    agent(LEDGER, "tool ledger context", "", "Print what this chat's ledger holds", "atelier tool ledger context", "read"),
+    agent(LEDGER, "tool ledger suggest", "TEXT", "List topics related to some text", "atelier tool ledger suggest tile lookup", "read"),
+    agent(LEDGER, "tool watcher presets", "", "List the watcher presets this chat can add", "atelier tool watcher presets", "read"),
+    agent(LEDGER, "tool watcher add", "PRESET [--interval SECONDS] [--tool-calls N] [--events LIST]", "Add a watcher to this chat", "atelier tool watcher add redundancy", "write"),
+    agent(LEDGER, "tool watcher list", "", "List this chat's watchers", "atelier tool watcher list", "read"),
+    agent(LEDGER, "tool watcher pause", "ID", "Pause a watcher", "atelier tool watcher pause redundancy", "write"),
+    agent(LEDGER, "tool watcher resume", "ID", "Resume a paused watcher", "atelier tool watcher resume redundancy", "write"),
+    agent(LEDGER, "tool watcher run", "ID", "Run a watcher now", "atelier tool watcher run redundancy", "run"),
+    agent(LEDGER, "tool watcher runs", "ID", "List a watcher's recent runs", "atelier tool watcher runs redundancy", "read"),
+    agent(LEDGER, "tool watcher remove", "ID", "Remove a watcher from this chat", "atelier tool watcher remove redundancy", "write"),
     agent(TASKS, "task types", "[TYPE]", "List task types, or print one type's payloads", "atelier task types feature", "read"),
     agent(TASKS, "task types create", "[--scope install|project]", "Add a task type from JSON on stdin", "atelier task types create < type.json", "write"),
     agent(TASKS, "task types edit", "TYPE [--scope install|project]", "Change a task type from JSON on stdin", "atelier task types edit feature < type.json", "write"),

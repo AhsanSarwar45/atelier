@@ -339,7 +339,7 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "tool worker start",
-    "args": "--title TITLE [--brief FILE | --text TEXT]",
+    "args": "--title TITLE [--brief FILE | --text TEXT] [--despite N --reason TEXT]",
     "summary": "Start a worker chat from an orchestrator",
     "example": "atelier tool worker start --title Tests --text Run the tests",
     "effect": "run",
@@ -348,7 +348,7 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "tool worker send",
-    "args": "ID [--queue] [--message FILE | --text TEXT]",
+    "args": "ID [--queue] [--message FILE | --text TEXT] [--despite N --reason TEXT]",
     "summary": "Send a worker chat a message",
     "example": "atelier tool worker send chat-2 --text Continue",
     "effect": "write",
@@ -390,6 +390,195 @@ export const ATELIER_COMMANDS = [
     "effect": "run",
     "audience": "agent",
     "guide": "atelier-workers"
+  },
+  {
+    "path": "tool ledger topic create",
+    "args": "SLUG --name NAME [--summary TEXT]",
+    "summary": "Make a ledger topic for an area of work",
+    "example": "atelier tool ledger topic create tiles --name \"Tile lookup speed\"",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger topic list",
+    "args": "",
+    "summary": "List this project's ledger topics",
+    "example": "atelier tool ledger topic list",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger attach",
+    "args": "SLUG",
+    "summary": "Attach this chat to a ledger topic",
+    "example": "atelier tool ledger attach tiles",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger detach",
+    "args": "SLUG",
+    "summary": "Detach this chat from a ledger topic",
+    "example": "atelier tool ledger detach tiles",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger add",
+    "args": "SLUG [--file FILE]",
+    "summary": "Record a ledger entry from JSON",
+    "example": "atelier tool ledger add tiles --file entry.json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger list",
+    "args": "SLUG [--type TYPE]",
+    "summary": "List a topic's ledger entries",
+    "example": "atelier tool ledger list tiles",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger search",
+    "args": "SLUG WORDS [--type TYPE]",
+    "summary": "Search a topic's ledger entries",
+    "example": "atelier tool ledger search tiles HashMap",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger contest",
+    "args": "SLUG N --reason TEXT --evidence TEXT",
+    "summary": "Dispute a ledger entry with evidence",
+    "example": "atelier tool ledger contest tiles 3 --reason \"not hashing\" --evidence \"perf: page faults\"",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger explain",
+    "args": "SLUG N --explanation TEXT --evidence TEXT",
+    "summary": "Explain why an attempt turned out as it did",
+    "example": "atelier tool ledger explain tiles 3 --explanation \"hashing 64-byte keys\" --evidence \"perf record\"",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger finish",
+    "args": "SLUG N [--file FILE]",
+    "summary": "Turn work in progress into the attempt it became",
+    "example": "atelier tool ledger finish tiles 4 --file outcome.json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger charter",
+    "args": "show | set [--file FILE]",
+    "summary": "Show this chat's charter, or propose one",
+    "example": "atelier tool ledger charter show",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger context",
+    "args": "",
+    "summary": "Print what this chat's ledger holds",
+    "example": "atelier tool ledger context",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool ledger suggest",
+    "args": "TEXT",
+    "summary": "List topics related to some text",
+    "example": "atelier tool ledger suggest tile lookup",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher presets",
+    "args": "",
+    "summary": "List the watcher presets this chat can add",
+    "example": "atelier tool watcher presets",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher add",
+    "args": "PRESET [--interval SECONDS] [--tool-calls N] [--events LIST]",
+    "summary": "Add a watcher to this chat",
+    "example": "atelier tool watcher add redundancy",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher list",
+    "args": "",
+    "summary": "List this chat's watchers",
+    "example": "atelier tool watcher list",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher pause",
+    "args": "ID",
+    "summary": "Pause a watcher",
+    "example": "atelier tool watcher pause redundancy",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher resume",
+    "args": "ID",
+    "summary": "Resume a paused watcher",
+    "example": "atelier tool watcher resume redundancy",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher run",
+    "args": "ID",
+    "summary": "Run a watcher now",
+    "example": "atelier tool watcher run redundancy",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher runs",
+    "args": "ID",
+    "summary": "List a watcher's recent runs",
+    "example": "atelier tool watcher runs redundancy",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher remove",
+    "args": "ID",
+    "summary": "Remove a watcher from this chat",
+    "example": "atelier tool watcher remove redundancy",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
   },
   {
     "path": "task types",

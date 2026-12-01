@@ -1,0 +1,92 @@
+---
+name: atelier-ledger
+description: Atelier ledgers and watchers. Read before recording what you tried, measured, decided or found, setting a chat's charter, or adding a watcher.
+---
+
+# Atelier ledgers and watchers
+
+A topic ledger is the record of one area of work: what was tried, measured,
+decided, researched and ruled out, and what is in progress. Chats attach to
+topics; a worker sees its orchestrator's. Check the ledger before you try
+something, and record the result when you have one.
+
+| Do | Run |
+|---|---|
+| Make a topic | `atelier tool ledger topic create SLUG --name NAME [--summary TEXT]` |
+| List the project's topics | `atelier tool ledger topic list` |
+| Find topics about some text | `atelier tool ledger suggest TEXT` |
+| Attach this chat to a topic, or detach | `atelier tool ledger attach SLUG`, `atelier tool ledger detach SLUG` |
+| Read what this chat's ledger holds | `atelier tool ledger context` |
+| Record an entry (JSON on stdin) | `atelier tool ledger add SLUG [--file FILE]` |
+| List or search a topic | `atelier tool ledger list SLUG [--type TYPE]`, `atelier tool ledger search SLUG WORDS [--type TYPE]` |
+| Dispute an entry | `atelier tool ledger contest SLUG N --reason TEXT --evidence TEXT` |
+| Explain an attempt | `atelier tool ledger explain SLUG N --explanation TEXT --evidence TEXT` |
+| Finish work in progress | `atelier tool ledger finish SLUG N [--file FILE]` |
+| Show or propose the charter | `atelier tool ledger charter show`, `atelier tool ledger charter set [--file FILE]` |
+| Add, list and steer watchers | `atelier tool watcher presets`, `atelier tool watcher add PRESET`, `atelier tool watcher list`, `atelier tool watcher pause ID`, `atelier tool watcher resume ID`, `atelier tool watcher run ID`, `atelier tool watcher runs ID`, `atelier tool watcher remove ID` |
+
+## Entries
+
+Each entry is a JSON object with a `type` and the fields that type needs.
+`commit` may be `HEAD`; the ledger keeps the sha. `files` are the paths the
+result rests on.
+
+| Type | Needs | Also |
+|---|---|---|
+| `tried` | `approach`, `expected`, `actual`, `verdict` (`kept`, `discarded`, `unexplained`) | `evidence`, `explanation`, `commit`, `files` |
+| `measured` | `metric`, `unit`, `method` (the command run), `commit`, `result` {`runs`, `warmup`, `min`, `median`, `max`} | `input`, `hardware`, `build`, `files` |
+| `decided` | `question`, `options` [{`option`, `rejected`}], `choice`, `reason`, `decided_by` (`agent`, `owner`) | `relies_on` [N], `revisit_if` |
+| `researched` | `question`, `finding`, `sources` [{`url`, `version`}], `confidence` (`primary`, `secondary`, `inferred`), `applies_to` | |
+| `ruled-out` | `approach`, `reason` | `relies_on` [N], `revisit_if` |
+| `in-progress` | `approach`, `expected` | |
+
+```json
+{"type": "tried", "approach": "Cache the tile index in a HashMap", "commit": "HEAD",
+ "expected": "lookup below 2 ms", "actual": "9 ms",
+ "evidence": "cargo bench tile_lookup: median 9.1 ms over 20 runs",
+ "explanation": "80% of the time is spent hashing 64-byte keys; the sorted Vec did a binary search on 8-byte ids",
+ "verdict": "discarded", "files": ["src/tiles.rs"]}
+```
+
+## Status
+
+The ledger gives each entry a status from what it gives.
+
+- `settled`: the evidence holds. Do not repeat it without a reason.
+- `unexplained`: an attempt thrown away with no explanation of why the
+  outcome differed from the expectation. Retry it only to find out why, then
+  `explain` it.
+- `weak`: an explanation with no evidence, or a rejection that relies on
+  nothing.
+- `noisy`: a measurement of one run. `unreproducible`: its method is not a
+  command that runs here.
+- `unsourced`: a finding with no source, or one only inferred.
+- `stale`: a file the entry rests on changed since its commit. A decision
+  that relies on a stale entry is flagged for review.
+- `contested`: disputed. `in-progress`, or `abandoned` when its chat stopped.
+
+An explanation is technical: what a profile, a measurement or a log showed,
+not a guess. A contest needs evidence too; a contested attempt goes back to
+unexplained and keeps the old explanation in its history. Only the owner
+reopens the owner's decision.
+
+## Charter
+
+Each chat has a charter: `goal`, `done_when` [], `constraints` [{`text`,
+`source`}] and `non_goals` []. You may add constraints. A change to the goal,
+done-when or non-goals waits for the owner to approve it in the chat's
+Ledger view.
+
+## Guards and watchers
+
+- `atelier tool worker start` and `send` check a brief against the ledger. A
+  brief that repeats a settled entry is refused with the entry's number. If
+  it is worth repeating, send it with `--despite N --reason TEXT`; the
+  reason is kept in the entry's history. A retry of an unexplained attempt
+  goes, with a note to find out why.
+- Watchers are side agents the app runs on this chat and its workers: at a
+  turn's end, when a compaction starts, every few minutes and after a number
+  of tool calls, only when there is something new to read. `scribe` records
+  entries, `redundancy` warns of repeats, `drift` warns of work against the
+  charter. A warning cites the entry or the charter line; answer it with
+  evidence, or change course.

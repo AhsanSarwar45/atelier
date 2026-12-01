@@ -4778,6 +4778,8 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     super::waiting::ensure_schema(transaction)?;
     // Each item's way through a workflow (`workflows.rs`).
     super::workflows::ensure_schema(transaction)?;
+    // Topic ledgers, charters and watchers (`ledger.rs`).
+    super::ledger::ensure_schema(transaction)?;
 
     one_row_per_external_chat(transaction)
 }

@@ -382,6 +382,12 @@ pub async fn tool(name: &str, rest: &[String]) -> Result<i32, String> {
     if name == "worker" {
         return crate::workbench::cli::worker(rest).await;
     }
+    if name == "ledger" {
+        return crate::workbench::ledger_cli::ledger(rest).await;
+    }
+    if name == "watcher" {
+        return crate::workbench::ledger_cli::watcher(rest).await;
+    }
     if name == "workflow" {
         if let Some(managed) = crate::workbench::app_cli::workflow(rest).await {
             return managed;

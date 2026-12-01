@@ -31,6 +31,9 @@ pub(super) struct Ask {
     queue: bool,
     /// A queued message `cancel` takes back; all of this chat's when absent.
     message: Option<String>,
+    /// Send a brief that repeats a settled ledger entry anyway:
+    /// `{"entry": N, "reason": "..."}`, kept in the entry's history.
+    despite: Option<Value>,
 }
 
 pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Ask>) -> Result<Json<Value>, ApiError> {
@@ -84,6 +87,17 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
     })?;
     let title = words(&ask.title, "title")?;
     let brief = words(&ask.text, "brief")?;
+    // The brief is checked against the ledger before anything starts, and the
+    // worker gets what the ledger holds with it.
+    let checked = super::ledger::guard(state, orchestrator, brief, ask.despite.as_ref()).await?;
+    let mut brief = brief.to_string();
+    if let Some(note) = &checked.note {
+        brief.push_str(&format!("\n\nFrom the ledger: {note}"));
+    }
+    let context = super::ledger::context_for(state, orchestrator).await;
+    if !context.is_empty() {
+        brief.push_str(&format!("\n\n{}", super::ledger::block(&context)));
+    }
     let id = uuid::Uuid::new_v4().to_string();
     let mut fields = serde_json::Map::from_iter([
         ("sessionId".into(), json!(id)),
@@ -116,8 +130,11 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
     if let Err(error) = state.registry.execute(&Command { kind: CommandKind::SessionRename, fields }).await {
         tracing::warn!(chat = id, %error, "a worker could not be named");
     }
-    tell_chat(state, &id, brief.to_string(), super::tell::from("worker", "Brief from the main chat")).await;
-    Ok(Json(json!({"workerId": id})))
+    tell_chat(state, &id, brief, super::tell::from("worker", "Brief from the main chat")).await;
+    Ok(Json(match checked.note {
+        Some(note) => json!({"workerId": id, "note": note}),
+        None => json!({"workerId": id}),
+    }))
 }
 
 /// Where a message the orchestrator sends its worker came from.
@@ -128,6 +145,11 @@ fn from_the_orchestrator() -> Value {
 async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let worker = own_worker(state, orchestrator, ask.worker.as_deref()).await?;
     let text = words(&ask.text, "message")?;
+    let checked = super::ledger::guard(state, orchestrator, text, ask.despite.as_ref()).await?;
+    let text = &match &checked.note {
+        Some(note) => format!("{text}\n\nFrom the ledger: {note}"),
+        None => text.to_string(),
+    };
     let busy = state.registry.mid_turn(&worker.id).await.unwrap_or(false);
     if busy && !ask.queue {
         // A send into a turn is held and pushed through at once, as the

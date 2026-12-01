@@ -1,0 +1,142 @@
+# Topic ledgers and watchers
+
+Agents forget what was already tried, measured or researched, and redo it.
+They forget to record results. They drift onto work that contradicts the
+task. Ledgers keep a durable, structured record of an area of work, and
+watchers are side agents that keep the record and warn when a chat repeats
+settled work or drifts.
+
+## Topics
+
+A topic is a named ledger in a project (`slug`, `name`, `summary`). The
+project holds topics; only chats attached to a topic see it. A worker sees
+its orchestrator's topics as well as its own. A new chat is offered topics
+whose words match its own (`suggest`), and never attached without asking.
+
+## Entries
+
+Each entry is typed and must give its type's fields; the ledger refuses one
+that does not. Numbers count within a topic (#1, #2 …).
+
+| Type | Needs | Also |
+|---|---|---|
+| tried | approach, expected, actual, verdict | evidence, explanation, commit, files |
+| measured | metric, unit, method, commit, result {runs, warmup, min, median, max} | input, hardware, build, files |
+| decided | question, options, choice, reason, decided_by | relies_on, revisit_if |
+| researched | question, finding, sources, confidence, applies_to | |
+| ruled-out | approach, reason | relies_on, revisit_if |
+| in-progress | approach, expected | |
+
+### Status
+
+- tried: discarded with no explanation, or verdict unexplained → unexplained;
+  no evidence → weak; otherwise settled.
+- measured: fewer than two runs → noisy; a method whose first word is not a
+  program on the path or a file in the project → unreproducible.
+- researched: no sources, or confidence inferred → unsourced.
+- ruled-out: relies on nothing → weak.
+- in-progress stays so until `finish` turns it into the attempt it became,
+  or its chat stops or errors (abandoned).
+- An entry with a commit and files is stale when `git diff COMMIT HEAD --
+  FILES` is not empty. A decision relying on a stale entry is flagged for
+  review. Staleness is worked out when entries are read, outside the
+  database writer.
+- A contest needs a reason and evidence. A contested attempt goes back to
+  unexplained; other entries become contested. The history keeps what was
+  argued with, the reason and the evidence. Only the owner reopens a
+  decision whose decided_by is owner.
+
+## Charter
+
+One per chat: goal, done_when, constraints [{text, source}], non_goals. A
+worker without its own uses its orchestrator's. An agent's change to the
+goal, done_when or non_goals waits as a proposal for the owner, who approves
+or declines it in the Ledger view; a constraint-only change applies.
+
+## What a chat is told
+
+The ledger summary (the latest 30 entries per topic, with status, and how
+to search the rest) is sent:
+
+- when a chat attaches to a topic that has entries;
+- with a worker's brief, when it starts;
+- again after a compaction ends, since the summary may have been lost.
+
+## The dispatch guard
+
+`worker start` and `worker send` check the brief against the
+orchestrator's ledger with a model call. A brief that repeats a settled,
+non-stale entry is refused (409) with the entry's number and the reason it
+was settled. `despite: {entry, reason}` (`--despite N --reason TEXT`) sends it
+anyway and records the reason in the entry's history. A retry of an
+unexplained or weak attempt goes, with a note telling the worker to find out
+why. When the model cannot run, the brief goes unchecked.
+
+## Watchers
+
+A watcher belongs to a chat. With scope `tree` it reads the chat's workers
+too. One engine per app follows every chat's events and keeps a short
+record of each chat's recent words and tool calls, and for each watcher how
+much it has read.
+
+### Triggers
+
+| Trigger | Runs |
+|---|---|
+| events: `turn-end` | a turn ends (a mid-turn state goes to idle, waiting_for_agents, stopped or errored, and no waiting message continues it) |
+| events: `compaction` | a compaction starts |
+| events: `worker-report` | a worker's turn ends, for its orchestrator's watcher |
+| `intervalSeconds` | the interval passed since the last run |
+| `toolCalls` | that many tool calls since the last run |
+| Run now | at once, even with nothing new |
+
+Every trigger but Run now runs only when the chat said something since the
+watcher's last run, so an idle chat costs nothing. A paused watcher does not
+run.
+
+### A run
+
+The model gets the watcher's prompt, the reply shape, the chat's charter,
+its ledger and its new activity, and answers
+`{"entries", "warnings", "drift", "asks"}`.
+
+- Entries go to the chat's first topic, as that chat's. An unexplained
+  attempt makes the watcher ask the chat why, and tells its orchestrator.
+- Warnings cite an entry (#N). A chat mid-turn is interrupted: the warning
+  waits first in line and the turn is cancelled, as an orchestrator's
+  message to a busy worker is. The orchestrator is told too.
+- Drift quotes the charter line it conflicts with.
+- A run with nothing to say posts nothing.
+
+Each run is recorded (at, trigger, chat, status, warnings, drift, entries,
+error). The watcher list shows status (idle, checking, warned, error), last
+run and the warnings so far.
+
+### Presets
+
+Built in:
+
+| Preset | Does | Triggers |
+|---|---|---|
+| scribe | records entries; asks for missing explanations | turn-end, compaction, worker-report; intervalSeconds 600; toolCalls 30 |
+| redundancy | warns of repeats of the ledger | as scribe |
+| drift | warns of work against the charter | turn-end; intervalSeconds 900 |
+
+The owner saves more presets for a project or the whole install
+(`preset.save`, scope project or install); every chat there is offered them.
+Watchers use the background model chosen for commit messages.
+
+## How it looks
+
+- The chat's Agents view has a Watchers section: each watcher's name,
+  status, last run and warnings, with Pause or Resume, Run now and Open (its
+  runs). Add watcher offers the presets.
+- The Ledger tab shows the charter, with Approve and Decline on a waiting
+  change, then the entries, filtered by type, each with its status and a
+  link to the chat it came from, and topics the chat may want to attach.
+
+## HTTP
+
+`POST /api/workbench/ledger` and `POST /api/workbench/watchers`, with an
+`action`; `atelier tool ledger` and `atelier tool watcher` post to them as
+the chat they run in. The owner's screens add `actor: owner`.
