@@ -97,8 +97,8 @@ reopens the owner's decision.
   goes, with a note to find out why.
 - Watchers are side agents the app runs on this chat and its workers: at a
   turn's end, when a compaction starts, every few minutes and after a number
-  of tool calls, only when there is something new to read. `scribe` catches an
-  attempt you dropped without saying why and asks you, `redundancy` warns of repeats, `drift` warns of work against what the
+  of tool calls, only when there is something new to read. `scribe` records
+  entries, `redundancy` warns of repeats, `drift` warns of work against what the
   chat was asked to do: the owner's messages, the brief and messages from
   the main chat, a workflow stage's prompt and the chat's open tasks. A
   warning cites the entry or the words of the request; answer it with

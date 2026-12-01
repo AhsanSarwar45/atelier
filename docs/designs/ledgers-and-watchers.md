@@ -152,7 +152,7 @@ Built in:
 
 | Preset | Does | Triggers |
 |---|---|---|
-| scribe | records an attempt dropped without a reason, so the chat is asked why; agents record their own results | turn-end, compaction, worker-report; intervalSeconds 600; toolCalls 30 |
+| scribe | records entries; asks for missing explanations | turn-end, compaction, worker-report; intervalSeconds 600; toolCalls 30 |
 | redundancy | warns of repeats of the ledger | as scribe |
 | drift | warns of work against what the chat was asked to do | turn-end; intervalSeconds 900 |
 
