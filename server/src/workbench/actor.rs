@@ -6,7 +6,7 @@
 
 use super::protocol::{Event, EventKind};
 use super::store::{
-    Backfill, Notice, SearchHit, Session, SessionActivity, SessionPatch, Spend, Store, TokenStats,
+    Notice, SearchHit, Session, SessionActivity, SessionPatch, Spend, Store, TokenStats,
     TranscriptItemPage,
 };
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,6 @@ const READERS: usize = 3;
 
 /// The longest the writer spends on one slice of the background fill of
 /// older chats' id rows before it looks for a command again.
-const BACKFILL_SLICE: std::time::Duration = std::time::Duration::from_millis(20);
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,9 +57,6 @@ pub struct SnapshotParts {
     pub page: TranscriptItemPage,
     pub agents: Vec<serde_json::Value>,
     pub finished_agent_count: usize,
-    /// Whether the page came from the chat's stored items, current with its
-    /// log. When not, the open asks the writer to build them.
-    pub items_current: bool,
 }
 
 /// Upkeep the writer runs as one command: archiving, trimming, reclaiming.
@@ -69,11 +65,9 @@ type Upkeep = Box<dyn FnOnce(&mut Store) -> Result<serde_json::Value, String> + 
 enum Command {
     CreateSession(Session, Reply<()>),
     Upkeep(Upkeep, Reply<serde_json::Value>),
-    BackfillSlice(Reply<(bool, u64)>),
     /// Bring a chat's stored items up to date with its log, a run at a time
     /// while the writer has nothing else to do. Sent by an open that found
     /// them behind; nothing waits for it.
-    BuildItems(String),
     DeleteSession(String, Reply<()>),
     Notices(Reply<HashMap<String, Notice>>),
     MarkRead(Vec<(String, String)>, String, Reply<()>),
@@ -285,13 +279,6 @@ impl ChatDb {
         self.request(|reply| Command::Upkeep(Box::new(work), reply)).await
     }
 
-    /// One slice of filing older chats' events by id. Answers whether any
-    /// is left and how many bytes the writer read and wrote for it, which
-    /// the upkeep job that asked pays for (`upkeep::Pace::spent`).
-    pub async fn backfill_slice(&self) -> Result<(bool, u64), String> {
-        self.request(Command::BackfillSlice).await
-    }
-
     pub async fn get_session(&self, id: String) -> Result<Option<Session>, String> {
         self.request(|reply| Command::GetSession(id, reply)).await
     }
@@ -398,7 +385,6 @@ impl ChatDb {
         // A reader, not the writer: a chat never opened since its ids were
         // first filed pays that one pass here, and sends must not wait on it.
         self.read(move |store, _| {
-            store.ensure_event_refs(&session_id)?;
             store.background_outputs(&session_id, &tool_call_ids)
         })
         .await
@@ -461,7 +447,6 @@ impl ChatDb {
         tool: String,
     ) -> Result<Option<serde_json::Value>, String> {
         self.read(move |store, _| {
-            store.ensure_event_refs(&session)?;
             store.tool_details(&session, &tool)
         })
         .await
@@ -521,6 +506,14 @@ impl ChatDb {
             .await
     }
 
+    /// The seq of the chat's newest event, 0 for a chat with none.
+    pub async fn newest_seq(&self, session_id: String) -> Result<i64, String> {
+        self.read(move |store, _| store.newest_seq(&session_id)).await
+    }
+
+    /// Every event the store accepted for the chat after `since`, as a test
+    /// recorded them (`Store::recorded_events`); the app keeps no such list.
+    #[cfg(test)]
     pub async fn events_since(&self, session_id: String, since: i64) -> Result<Vec<Event>, String> {
         self.read(move |store, menus| {
             let live = menus.lock().unwrap().get(&session_id).cloned().filter(|menu| {
@@ -529,7 +522,7 @@ impl ChatDb {
                     .and_then(serde_json::Value::as_i64)
                     .is_some_and(|seq| seq > since)
             });
-            let events = store.events_since(&session_id, since)?;
+            let events = store.recorded_events(&session_id, since)?;
             Ok(view_with_live_menu(events, live.as_ref()))
         })
         .await
@@ -580,7 +573,6 @@ impl ChatDb {
     }
     pub async fn unfinished_tools(&self, session_id: String) -> Result<Vec<String>, String> {
         self.read(move |store, _| {
-            store.ensure_event_refs(&session_id)?;
             store.unfinished_tools(&session_id)
         })
         .await
@@ -736,12 +728,7 @@ impl ChatDb {
     }
 
     pub async fn snapshot(&self, session_id: String) -> Result<SnapshotParts, String> {
-        let id = session_id.clone();
-        let parts = self.read(move |store, menus| snapshot(store, menus, &session_id)).await?;
-        if !parts.items_current {
-            let _ = self.owner.commands.send(Command::BuildItems(id));
-        }
-        Ok(parts)
+        self.read(move |store, menus| snapshot(store, menus, &session_id)).await
     }
 
     pub async fn transcript_items(
@@ -1395,37 +1382,8 @@ fn run(
     // broadcast and replayed while this process is alive, and never restored
     // from a chat's durable history; only the provider's own last menu is
     // (`Store::provider_catalogue`).
-    // Chats an older build stored without id rows or status rows are
-    // filled a short slice at a time (`Store::backfill_step`); their items
-    // are built only when one is opened. The writer does not start a slice
-    // by itself: upkeep asks for each one (`ChatDb::backfill_slice`), so the
-    // fill is held to upkeep's pace and waits like every other job.
-    let mut backfill = Some(Backfill::default());
-    // Chats whose stored items an open found behind, built a run at a time
-    // whenever no command is waiting (`Store::build_items_step`).
-    let mut building: std::collections::VecDeque<String> = Default::default();
     loop {
-        let command = if let Some(chat) = building.front().cloned() {
-            match commands.try_recv() {
-                Ok(command) => Some(command),
-                Err(mpsc::error::TryRecvError::Empty) => {
-                    match store.build_items_step(&chat) {
-                        Ok(false) => {}
-                        Ok(true) => {
-                            building.pop_front();
-                        }
-                        Err(error) => {
-                            tracing::warn!(session_id = chat, %error, "could not build a chat's stored items");
-                            building.pop_front();
-                        }
-                    }
-                    continue;
-                }
-                Err(mpsc::error::TryRecvError::Disconnected) => None,
-            }
-        } else {
-            commands.blocking_recv()
-        };
+        let command = commands.blocking_recv();
         let Some(command) = command else {
             let _ = store.store_grown(None);
             break;
@@ -1476,37 +1434,6 @@ fn run(
             }
             Command::Upkeep(work, reply) => {
                 let _ = reply.send(work(&mut store));
-            }
-            Command::BuildItems(chat) => {
-                if !building.contains(&chat) {
-                    building.push_back(chat);
-                }
-            }
-            Command::BackfillSlice(reply) => {
-                let before = crate::upkeep::thread_bytes();
-                // Each run of the job lists the chats again: a chat's
-                // copies can be dropped while the app runs (a trim, a
-                // migration), and the next run fills them.
-                let fill = backfill.get_or_insert_with(Backfill::default);
-                let left = match store.backfill_step(fill, BACKFILL_SLICE) {
-                    Ok(true) => true,
-                    Ok(false) => {
-                        backfill = None;
-                        false
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "could not file an older chat's events by id");
-                        if let Some(fill) = backfill.as_mut() {
-                            fill.skip();
-                        }
-                        true
-                    }
-                };
-                let spent = match (before, crate::upkeep::thread_bytes()) {
-                    (Some(before), Some(now)) => now.saturating_sub(before),
-                    _ => 0,
-                };
-                let _ = reply.send(Ok((left, spent)));
             }
             Command::GetSession(id, reply) => respond(reply, store.get_session(&id)),
             Command::Notices(reply) => respond(reply, store.notices()),
@@ -1832,7 +1759,6 @@ fn snapshot(store: &Store, menus: &LiveMenus, session_id: &str) -> rusqlite::Res
         let history = view_with_live_menu(store.view_events(session_id)?, live.as_ref());
         let after_history = started.elapsed();
         let page = store.transcript_items(session_id, None, 40)?;
-        let items_current = store.transcript_projection_current(session_id)?;
         let after_page = started.elapsed();
         let (agents, finished_agent_count) = store.snapshot_agents(session_id)?;
         tracing::info!(
@@ -1847,7 +1773,6 @@ fn snapshot(store: &Store, menus: &LiveMenus, session_id: &str) -> rusqlite::Res
             page,
             agents,
             finished_agent_count,
-            items_current,
         })
     })();
     let _ = store.end_read();
@@ -2434,65 +2359,6 @@ mod tests {
         }
     }
 
-    /// A chat stored before its events were filed by id is filled by the
-    /// writer a slice at a time, each one asked for by upkeep
-    /// (`backfill_slice`), and pruning resumes.
-    ///
-    /// Filing the owner's busiest chat reads about a gigabyte once; done at
-    /// once on the writer that would have held every send and stop for ten
-    /// seconds, and done when the chat was opened it made the open take 15
-    /// (bw-0xeav.3).
-    #[tokio::test]
-    async fn a_chat_filed_before_the_id_rows_is_filled_in_the_background() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("workbench.db");
-        let progress = |seq: i64, output: &str| -> Event {
-            serde_json::from_value(json!({
-                "type":"tool.progress","sessionId":"chat","seq":seq,"at":"now",
-                "toolCallId":"call","output":output
-            }))
-            .unwrap()
-        };
-        {
-            let store = Store::open(&path).unwrap();
-            let started: Event = serde_json::from_value(json!({
-                "type":"tool.started","sessionId":"chat","seq":1,"at":"now","toolCallId":"call","name":"Bash"
-            }))
-            .unwrap();
-            assert!(store.append_event(&started).unwrap());
-            assert!(store.append_event(&progress(2, "one")).unwrap());
-            // As an older build left it.
-            store
-                .connection()
-                .execute_batch("DELETE FROM event_ref; DELETE FROM event_ref_filled;")
-                .unwrap();
-        }
-        let database = ChatDb::open(&path).unwrap();
-        let reports = |database: ChatDb| async move {
-            database
-                .read(|store, _| {
-                    store.connection().query_row(
-                        "SELECT COUNT(*), (SELECT COUNT(*) FROM event_ref_filled),
-                                (SELECT COUNT(*) FROM event_ref)
-                           FROM event WHERE type='tool.progress'",
-                        [],
-                        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?)),
-                    )
-                })
-                .await
-                .unwrap()
-        };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut seen = reports(database.clone()).await;
-        while seen.1 == 0 && std::time::Instant::now() < deadline {
-            database.backfill_slice().await.unwrap();
-            seen = reports(database.clone()).await;
-        }
-        assert_eq!(seen, (1, 1, 2), "the chat was never filled (reports, filled, id rows)");
-        database.append(progress(0, "two")).await.unwrap();
-        assert_eq!(reports(database.clone()).await, (1, 1, 2), "the old report was not pruned");
-    }
-
     #[tokio::test]
     async fn workbench_core_actor_serializes_and_publishes_monotone_updates() {
         let directory = tempfile::tempdir().unwrap();
@@ -2875,48 +2741,6 @@ mod tests {
             append(json!({"type":"tool.completed","toolCallId":call,"status":"completed","output":output}));
         }
         store.commit_event_batch().unwrap();
-        store
-            .connection()
-            .execute_batch("DELETE FROM event_ref; DELETE FROM event_ref_filled;")
-            .unwrap();
-    }
-
-    fn id_rows(store: &Store, chat: &str) -> (i64, i64) {
-        store
-            .connection()
-            .query_row(
-                "SELECT (SELECT COUNT(*) FROM event_ref WHERE session_id=?1),
-                        (SELECT COUNT(*) FROM event_ref_filled WHERE session_id=?1)",
-                [chat],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap()
-    }
-
-    /// Opening a chat an older build left without id rows shows its newest
-    /// page and does not fill the whole chat's id rows first: on the owner's
-    /// data that fill made the first open of a chat take 15 seconds. Filling
-    /// is the background job's (`Store::backfill_event_refs`).
-    #[test]
-    fn opening_a_chat_left_without_id_rows_does_not_fill_them() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("workbench.db");
-        unfilled_big_chat(&path, "old", 200, 64);
-        let reader = Store::open_reader(&path).unwrap();
-        let menus: LiveMenus = Default::default();
-        assert_eq!(id_rows(&reader, "old"), (0, 0));
-        let parts = snapshot(&reader, &menus, "old").unwrap();
-        assert!(
-            parts.page.items.iter().any(|item| item["id"] == "call-199"),
-            "the newest call is not on the first page"
-        );
-        let page = reader.transcript_items("old", None, 40).unwrap();
-        assert!(!page.items.is_empty());
-        assert_eq!(
-            id_rows(&reader, "old"),
-            (0, 0),
-            "opening the chat filled its id rows (rows, filled mark)"
-        );
     }
 
     /// Benchmark: the first open (snapshot) of a big chat with no id rows.
@@ -2996,7 +2820,8 @@ mod tests {
             database
                 .read(|store, _| {
                     store.connection().query_row(
-                        "SELECT COUNT(json_extract(json,'$.detail')) FROM event WHERE type='session.state'",
+                        "SELECT COUNT(json_extract(json,'$.detail')) FROM recorded_event
+                          WHERE json_extract(json,'$.type')='session.state'",
                         [],
                         |row| row.get::<_, i64>(0),
                     )

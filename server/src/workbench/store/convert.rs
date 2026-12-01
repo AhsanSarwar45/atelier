@@ -1,0 +1,367 @@
+//! The one-time move off the event log.
+//!
+//! Every chat used to keep every event it was sent in one table, and its
+//! items, helpers, notices and counts were read back from it. Those now live
+//! in their own rows, written as each event arrives. This fills them from the
+//! log for each chat an older build wrote, then drops the log.
+//!
+//! Each chat is converted in its own transactions and marked when done, so a
+//! conversion cut short goes on from the next chat the next time.
+
+use super::*;
+
+/// How many events a chat's items are built from at a time.
+const RUN: i64 = 256;
+
+/// The kinds `keep_what_items_cannot_say` keeps something of.
+const KEPT_KINDS: &str = "'provider.message','notice','tool.started','tool.completed','tool.progress','diff',\
+     'message.started','message.completed','note','ask.permission','agent.started'";
+
+impl Store {
+    /// Convert every chat in the event log to rows, then drop the log.
+    pub(super) fn convert_event_log(&self) -> rusqlite::Result<()> {
+        if !table_exists(&self.connection, "event")? {
+            return Ok(());
+        }
+        self.connection
+            .execute_batch("CREATE TABLE IF NOT EXISTS log_converted (session_id TEXT PRIMARY KEY) WITHOUT ROWID;")?;
+        let chats = self.logged_chats()?;
+        let started = std::time::Instant::now();
+        tracing::info!(chats = chats.len(), "moving chats off the event log");
+        for (done, session_id) in chats.iter().enumerate() {
+            if self
+                .connection
+                .prepare_cached("SELECT 1 FROM log_converted WHERE session_id=?1")?
+                .exists([session_id])?
+            {
+                continue;
+            }
+            while !self.build_items_from_log(session_id)? {}
+            self.keep_from_log(session_id)?;
+            if done % 50 == 0 {
+                tracing::info!(done, chats = chats.len(), seconds = started.elapsed().as_secs(), "moving chats off the event log");
+            }
+        }
+        self.connection.execute_batch(
+            "DROP TABLE IF EXISTS event;
+             DROP TABLE IF EXISTS event_ref;
+             DROP TABLE IF EXISTS event_ref_filled;
+             DROP TABLE IF EXISTS event_scrub;
+             DROP TABLE IF EXISTS log_converted;",
+        )?;
+        tracing::info!(seconds = started.elapsed().as_secs(), "the event log is gone");
+        Ok(())
+    }
+
+    /// Every chat with an event, found one index probe a chat.
+    fn logged_chats(&self) -> rusqlite::Result<Vec<String>> {
+        let mut chats = Vec::new();
+        let mut next: Option<String> =
+            self.connection.query_row("SELECT MIN(session_id) FROM event", [], |row| row.get(0))?;
+        let mut after = self.connection.prepare("SELECT MIN(session_id) FROM event WHERE session_id > ?1")?;
+        while let Some(chat) = next {
+            next = after.query_row([&chat], |row| row.get(0))?;
+            chats.push(chat);
+        }
+        Ok(chats)
+    }
+
+    /// Bring a chat's items a run of events nearer its log, and say whether
+    /// they hold all of it. A chat with none, or with items an older fold
+    /// left, starts again from its last reset.
+    fn build_items_from_log(&self, session_id: &str) -> rusqlite::Result<bool> {
+        let (newest_seq, reset_seq): (i64, i64) = self.connection.query_row(
+            "SELECT (SELECT COALESCE(MAX(seq),0) FROM event WHERE session_id=?1),
+                    (SELECT COALESCE(MAX(seq),0) FROM event WHERE type='transcript.reset' AND session_id=?1)",
+            [session_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let held: Option<(i64, i64, i64)> = self
+            .connection
+            .query_row(
+                "SELECT projected_seq, reset_seq, fold_version FROM transcript_projection WHERE session_id=?1",
+                [session_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let current = |(projected, held_reset, fold): (i64, i64, i64)| {
+            fold == TRANSCRIPT_FOLD_VERSION && held_reset == reset_seq && projected >= newest_seq
+        };
+        if held.is_some_and(current) {
+            return Ok(true);
+        }
+        self.projected_agents.borrow_mut().remove(session_id);
+        let transaction = self.connection.unchecked_transaction()?;
+        let from = match held {
+            Some((projected, held_reset, fold)) if fold == TRANSCRIPT_FOLD_VERSION && held_reset == reset_seq => {
+                projected
+            }
+            _ => {
+                for table in ["transcript_item", "transcript_agent", "removed_item"] {
+                    transaction.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [session_id])?;
+                }
+                transaction.execute(
+                    r#"INSERT INTO transcript_projection
+                         (session_id,projected_seq,reset_seq,fold_version,event_seq)
+                       VALUES (?1,?2,?2,?3,?4)
+                       ON CONFLICT(session_id) DO UPDATE SET
+                         projected_seq=excluded.projected_seq,
+                         reset_seq=excluded.reset_seq,
+                         fold_version=excluded.fold_version,
+                         event_seq=excluded.event_seq,
+                         live_agents='[]', finished_agents=0"#,
+                    params![session_id, reset_seq, TRANSCRIPT_FOLD_VERSION, newest_seq],
+                )?;
+                reset_seq
+            }
+        };
+        let events = self.logged_events(session_id, from, newest_seq, RUN)?;
+        let done = (events.len() as i64) < RUN;
+        let reached = if done {
+            newest_seq
+        } else {
+            events.last().and_then(|event| event.fields.get("seq")).and_then(Value::as_i64).unwrap_or(newest_seq)
+        };
+        if !events.is_empty() {
+            let agents = self.projected_agents_without_ensuring(session_id)?;
+            self.project_events(&transaction, session_id, &events, agents)?;
+        }
+        transaction.execute(
+            "UPDATE transcript_projection SET projected_seq=?2, event_seq=MAX(event_seq,?3) WHERE session_id=?1",
+            params![session_id, reached, newest_seq],
+        )?;
+        transaction.commit()?;
+        Ok(done)
+    }
+
+    /// At most `limit` of the chat's logged events after `after` and up to `upto`.
+    fn logged_events(&self, session_id: &str, after: i64, upto: i64, limit: i64) -> rusqlite::Result<Vec<Event>> {
+        self.connection
+            .prepare_cached(
+                "SELECT seq, json FROM event WHERE session_id = ?1 AND seq > ?2 AND seq <= ?3
+                  ORDER BY seq LIMIT ?4",
+            )?
+            .query_map(params![session_id, after, upto, limit], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?
+            .filter_map(|row| {
+                let (seq, json) = match row {
+                    Ok(row) => row,
+                    Err(error) => return Some(Err(error)),
+                };
+                // A row that is not an event says nothing, as the log's own
+                // reader would have refused it.
+                let mut event: Event = serde_json::from_str(&json).ok()?;
+                event.fields.insert("seq".to_string(), json!(seq));
+                super::super::wire::bound_event(&mut event);
+                Some(Ok(event))
+            })
+            .collect()
+    }
+
+    /// Keep from a chat's log what its items cannot say, in one transaction
+    /// that also marks the chat done: the provider's ids, the notices, each
+    /// call's whole input and output, the counts, the view and its place in
+    /// the list of changed chats.
+    fn keep_from_log(&self, session_id: &str) -> rusqlite::Result<()> {
+        let transaction = self.connection.unchecked_transaction()?;
+        transaction.execute(
+            "INSERT OR IGNORE INTO provider_event
+               SELECT session_id, provider, provider_thread_id, provider_event_id FROM event
+                WHERE session_id=?1 AND provider IS NOT NULL AND provider_thread_id IS NOT NULL
+                  AND provider_event_id IS NOT NULL",
+            [session_id],
+        )?;
+        for table in ["chat_notice", "tool_detail"] {
+            transaction.execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [session_id])?;
+        }
+        transaction.execute(
+            "UPDATE transcript_projection SET replied_seq=0, turns=0, tool_calls=0, helpers=0,
+               forgettings=0, entries=0, timeline=0
+              WHERE session_id=?1",
+            [session_id],
+        )?;
+        let kept: Vec<(i64, String, String, String)> = self
+            .connection
+            .prepare(&format!(
+                "SELECT seq, at, type, json FROM event WHERE session_id=?1 AND type IN ({KEPT_KINDS}) ORDER BY seq"
+            ))?
+            .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (seq, at, kind, json) in kept {
+            if let Ok(event) = serde_json::from_str::<Event>(&json) {
+                self.keep_what_items_cannot_say(session_id, seq, &at, &kind, &event, &json)?;
+            }
+        }
+        transaction.execute("DELETE FROM view_event WHERE session_id=?1", [session_id])?;
+        let viewed: Vec<(i64, String)> = self
+            .connection
+            .prepare(&format!(
+                "SELECT seq, json FROM event WHERE session_id=?1 AND type IN ('session.pinned',{}) ORDER BY seq",
+                VIEW_STATUS_TYPES.iter().map(|kind| format!("'{kind}'")).collect::<Vec<_>>().join(",")
+            ))?
+            .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (seq, json) in viewed {
+            if let Ok(event) = serde_json::from_str::<Event>(&json) {
+                self.file_view_event(session_id, seq, &event, &json)?;
+            }
+        }
+        transaction.execute(
+            "INSERT INTO chat_change (session_id, changed)
+               VALUES (?1, (SELECT COALESCE(MAX(changed),0)+1 FROM chat_change))
+             ON CONFLICT(session_id) DO UPDATE SET changed=excluded.changed",
+            [session_id],
+        )?;
+        transaction.execute("INSERT OR IGNORE INTO log_converted VALUES (?1)", [session_id])?;
+        transaction.commit()
+    }
+}
+
+/// Write `events` into an event log as a build before this one kept it, for
+/// the next `Store::open` of `path` to convert.
+#[cfg(test)]
+pub(crate) fn write_old_log(path: &std::path::Path, events: &[Event]) {
+    let connection = Connection::open(path).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS event (
+               session_id TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL,
+               type TEXT NOT NULL, json TEXT NOT NULL,
+               provider TEXT, provider_thread_id TEXT, provider_event_id TEXT,
+               PRIMARY KEY (session_id, seq));",
+        )
+        .unwrap();
+    let mut insert = connection
+        .prepare(
+            "INSERT INTO event (session_id, seq, at, type, json, provider, provider_thread_id, provider_event_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        )
+        .unwrap();
+    for event in events {
+        let fields = &event.fields;
+        let text = |name: &str| fields.get(name).and_then(Value::as_str).map(str::to_string);
+        let identity = fields.get("providerEvent");
+        let from = |name: &str| identity.and_then(|value| value.get(name)).and_then(Value::as_str).map(str::to_string);
+        insert
+            .execute(params![
+                text("sessionId").unwrap(),
+                fields.get("seq").and_then(Value::as_i64).unwrap(),
+                text("at").unwrap_or_default(),
+                serde_json::to_value(event.kind).unwrap().as_str().unwrap(),
+                serde_json::to_string(event).unwrap(),
+                from("provider"),
+                from("threadId"),
+                from("eventId"),
+            ])
+            .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(value: Value) -> Event {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn chat_events() -> Vec<Event> {
+        vec![
+            event(json!({"type":"session.pinned","sessionId":"old","seq":1,"at":"t1","title":"Named by hand","titleSource":"user"})),
+            event(json!({"type":"message.started","sessionId":"old","seq":2,"at":"t2","messageId":"q","role":"user"})),
+            event(json!({"type":"text.delta","sessionId":"old","seq":3,"at":"t2","messageId":"q","text":"find the bug"})),
+            event(json!({"type":"message.completed","sessionId":"old","seq":4,"at":"t2","messageId":"q"})),
+            event(json!({"type":"tool.started","sessionId":"old","seq":5,"at":"t3","toolCallId":"t","name":"Bash","input":{"command":"ls"}})),
+            event(json!({"type":"tool.completed","sessionId":"old","seq":6,"at":"t3","toolCallId":"t","output":"a b c"})),
+            event(json!({"type":"notice","sessionId":"old","seq":7,"at":"t4","text":"kept"})),
+            event(json!({"type":"report.available","sessionId":"old","seq":8,"at":"t5","project":"keystone","slug":"review"})),
+            event(json!({"type":"session.state","sessionId":"old","seq":9,"at":"t6","state":"idle"})),
+        ]
+    }
+
+    /// A database an older build left is moved off its event log on open:
+    /// every chat's items, notices, call details, view and count are filled
+    /// from it, and the log is dropped.
+    #[test]
+    fn opening_an_old_database_moves_every_chat_off_the_log_and_drops_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        drop(Store::open(&path).unwrap());
+        write_old_log(&path, &chat_events());
+        // A row no build could read does not stop the move.
+        Connection::open(&path)
+            .unwrap()
+            .execute("INSERT INTO event VALUES ('old', 10, 't7', 'notice', 'not json', NULL, NULL, NULL)", [])
+            .unwrap();
+
+        let store = Store::open(&path).unwrap();
+        for table in ["event", "event_ref", "event_ref_filled", "log_converted"] {
+            assert!(!table_exists(&store.connection, table).unwrap(), "{table} is gone");
+        }
+        // The unreadable row still took seq 10: the chat goes on after it.
+        assert_eq!(store.newest_seq("old").unwrap(), 10);
+        let items = store.transcript_items("old", None, 40).unwrap().items;
+        let kinds: Vec<&str> = items.iter().filter_map(|item| item["kind"].as_str()).collect();
+        assert!(kinds.contains(&"message") && kinds.contains(&"tool") && kinds.contains(&"notice"), "{kinds:?}");
+        let message = items.iter().find(|item| item["kind"] == "message").unwrap();
+        assert_eq!(message["text"], "find the bug");
+        assert_eq!(
+            store.tool_details("old", "t").unwrap().unwrap()["output"],
+            "a b c"
+        );
+        assert_eq!(store.explicit_title("old").unwrap().as_deref(), Some("Named by hand"));
+        assert_eq!(store.session_status("old").unwrap().unwrap()["state"], "idle");
+
+        // A second open has nothing left to move.
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.transcript_items("old", None, 40).unwrap().items, items);
+    }
+
+    /// The provider's ids move too, so history the provider sends again
+    /// after the move is still not stored twice.
+    #[test]
+    fn history_sent_again_after_the_move_is_not_stored_twice() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        drop(Store::open(&path).unwrap());
+        let said = |seq: i64| {
+            event(json!({"type":"notice","sessionId":"old","seq":seq,"at":"t","text":"once",
+                "providerEvent":{"provider":"codex","threadId":"th","eventId":"e1"}}))
+        };
+        write_old_log(&path, &[said(1)]);
+        let store = Store::open(&path).unwrap();
+        assert!(!store.append_event(&said(2)).unwrap(), "the provider's event is already stored");
+        assert_eq!(store.newest_seq("old").unwrap(), 1);
+    }
+
+    /// A move cut short goes on from the chats not yet done.
+    #[test]
+    fn a_move_cut_short_goes_on_from_where_it_stopped() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        drop(Store::open(&path).unwrap());
+        write_old_log(&path, &chat_events());
+        let other: Vec<Event> = chat_events()
+            .into_iter()
+            .map(|mut event| {
+                event.fields.insert("sessionId".into(), json!("other"));
+                event
+            })
+            .collect();
+        write_old_log(&path, &other);
+        {
+            // As a first open that moved only "old" before it stopped.
+            let connection = Connection::open(&path).unwrap();
+            connection
+                .execute_batch("CREATE TABLE log_converted (session_id TEXT PRIMARY KEY) WITHOUT ROWID;
+                                INSERT INTO log_converted VALUES ('old');")
+                .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.newest_seq("other").unwrap(), 9);
+        assert!(!store.transcript_items("other", None, 40).unwrap().items.is_empty());
+        assert!(!table_exists(&store.connection, "event").unwrap());
+    }
+}

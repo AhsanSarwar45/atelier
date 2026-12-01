@@ -169,33 +169,26 @@ fn a_chat_of_many_helpers(id: &str, helpers: usize, events: usize) -> Vec<Event>
     written
 }
 
-/// Building an older chat's items runs on the writer between commands, so
-/// every chat waits on its pace. A chat that ran hundreds of helpers must
-/// build about as fast as one that ran none.
+/// An older chat's items are built from its log when the database is first
+/// opened, before anything else is served. A chat that ran hundreds of
+/// helpers must build about as fast as one that ran none.
 #[test]
-fn an_old_chat_of_many_helpers_builds_its_items_at_the_pace_of_one_without() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("workbench.db");
+fn an_old_chat_of_many_helpers_moves_off_the_log_at_the_pace_of_one_without() {
     let pace = |id: &str, helpers: usize| {
-        write(&path, id, &a_chat_of_many_helpers(id, helpers, 4_000));
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        drop(Store::open(&path).unwrap());
+        crate::workbench::store::write_old_log(&path, &a_chat_of_many_helpers(id, helpers, 4_000));
+        let started = std::time::Instant::now();
         let store = Store::open(&path).unwrap();
-        for table in ["transcript_item", "transcript_agent", "transcript_projection"] {
-            store.connection().execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [id]).unwrap();
-        }
-        // The helpers themselves are built first and not timed.
-        let started = loop {
-            store.build_items_step(id).unwrap();
-            let projected: i64 = store.connection()
-                .query_row("SELECT projected_seq FROM transcript_projection WHERE session_id=?1", [id], |r| r.get(0)).unwrap();
-            if projected > (helpers * 3) as i64 { break std::time::Instant::now(); }
-        };
-        while !store.build_items_step(id).unwrap() {}
-        started.elapsed()
+        let elapsed = started.elapsed();
+        assert!(store.newest_seq(id).unwrap() > 4_000);
+        elapsed
     };
     let without = pace("few", 0);
     let with = pace("many", 800);
-    println!("events built in {without:?} with no helpers and {with:?} after 800 helpers");
-    assert!(with < without * 3, "events built in {with:?} after 800 helpers and {without:?} with none: each event copies the helpers");
+    println!("chat moved in {without:?} with no helpers and {with:?} after 800 helpers");
+    assert!(with < without * 3, "chat moved in {with:?} after 800 helpers and {without:?} with none: each event copies the helpers");
 }
 
 /// Each event a working chat writes is projected in its own write, so a

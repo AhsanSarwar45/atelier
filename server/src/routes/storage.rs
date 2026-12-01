@@ -389,20 +389,14 @@ mod tests {
         for chat in 0..50usize {
             database.create_session(session(data, &format!("c{chat}"))).await.unwrap();
         }
-        let writer = rusqlite::Connection::open(&chats_db).unwrap();
         for n in 0..1_000usize {
-            writer
-                .execute(
-                    "INSERT INTO event (session_id, seq, at, type, json) VALUES (?1, ?2, '2026-01-01T00:00:00.000Z', 'message', ?3)",
-                    rusqlite::params![
-                        format!("c{}", n % 50),
-                        (n / 50) as i64 + 1,
-                        format!(r#"{{"text":"see","asset":"{n:064x}.png"}}"#)
-                    ],
-                )
-                .unwrap();
+            let shown: crate::workbench::protocol::Event = serde_json::from_value(serde_json::json!({
+                "type": "notice", "sessionId": format!("c{}", n % 50), "seq": 0,
+                "at": "2026-01-01T00:00:00.000Z", "text": "see", "asset": format!("{n:064x}.png")
+            }))
+            .unwrap();
+            database.append(shown).await.unwrap();
         }
-        drop(writer);
         let paths = RegistryPaths {
             home: data.to_path_buf(),
             claude_config: data.join("claude"),
