@@ -41,12 +41,26 @@ const controls: ChatWidget[] = [
   { type: 'control', control: 'section.appearance' },
 ];
 
-/** A chat whose assistant replies are the given widgets, served on the chat's socket. */
-async function chatWith(page: Page, widgets: ChatWidget[]) {
+/**
+ * A chat that shows the given widgets, served on the chat's socket: pasted in
+ * the assistant's replies, or printed by the command the agent ran.
+ */
+async function chatWith(page: Page, widgets: ChatWidget[], printedBy?: string) {
   const common = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', brand: 'claude', externalId: CHAT, model: 'opus', cwd: folder!, permissionMode: 'default' }];
   let seq = 2;
-  widgets.forEach((widget, index) => {
+  if (printedBy) {
+    // What the server keeps of a command's output: the widgets it printed.
+    const output = widgets.map((widget) => `\`\`\`atelier-widget\n${JSON.stringify(widget)}\n\`\`\``).join('\n');
+    events.push(
+      { ...common, seq: seq++, type: 'tool.started', toolCallId: 'run', name: 'Bash', title: printedBy, input: { command: printedBy }, parentToolCallId: null },
+      { ...common, seq: seq++, type: 'tool.completed', toolCallId: 'run', ok: true, output, presented: widgets },
+      { ...common, seq: seq++, type: 'message.started', messageId: 'after', role: 'assistant' },
+      { ...common, seq: seq++, type: 'text.delta', messageId: 'after', text: 'The sign-in is above.' },
+      { ...common, seq: seq++, type: 'message.completed', messageId: 'after' },
+    );
+  }
+  (printedBy ? [] : widgets).forEach((widget, index) => {
     const messageId = `control-${index}`;
     events.push(
       { ...common, seq: seq++, type: 'message.started', messageId, role: 'assistant' },
@@ -135,6 +149,16 @@ test('an MCP server that needs sign-in is signed in from the chat, and the contr
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(mcp.getByText('Signed in')).toBeVisible();
   await mcp.screenshot({ path: join(results, 'mcp-signed-in.png') });
+});
+
+test('the control an agent\'s command prints is drawn in the chat without being pasted', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await chatWith(page, [controls[0]!], `atelier mcp login ${SERVER} --brand claude`);
+  const mcp = control(page, 'mcp.server');
+  await expect(mcp.getByText('Not signed in')).toBeVisible();
+  await expect(mcp.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await mcp.screenshot({ path: join(results, 'mcp-from-command.png') });
+  await page.screenshot({ path: join(results, 'chat-command-control-after.png') });
 });
 
 test('Open in settings goes to the control\'s own page', async ({ page }) => {
