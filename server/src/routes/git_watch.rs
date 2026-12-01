@@ -52,8 +52,9 @@ use super::validate_path_security;
 /// state rather than the middle of it.
 const DEBOUNCE_MS: u64 = 200;
 
-/// How often a folder with no repository is looked at for one, in ms.
-const WAIT_FOR_INIT_MS: u64 = 1_000;
+/// How long the writes that make a repository (`git init`, a clone) must be
+/// quiet before git is asked whether there is one now, in ms.
+const SETTLE_INIT_MS: u64 = 300;
 
 /// What this feed ever says, as it goes on the wire.
 ///
@@ -223,19 +224,12 @@ pub(super) async fn watch_repo(repo: PathBuf, tx: mpsc::Sender<Tagged>, tag: Opt
     let mut dirs = git_dirs(&repo).await;
     if dirs.is_empty() {
         // Not a repository yet. The panel offers to make one, and somebody
-        // can run `git init` in a terminal, so this waits for a `.git` to
-        // appear rather than leaving the panel unwatched for the rest of the
-        // window's life. It still ends when the window goes away.
+        // can run `git init` in a terminal, so this waits for one to appear
+        // rather than leaving the panel unwatched for the rest of the window's
+        // life. It still ends when the window goes away.
         info!("Nothing to watch yet: {:?} is not a git repository", repo);
-        while dirs.is_empty() {
-            tokio::select! {
-                _ = tx.closed() => return,
-                _ = tokio::time::sleep(Duration::from_millis(WAIT_FOR_INIT_MS)) => {}
-            }
-            if repo.join(".git").exists() {
-                dirs = git_dirs(&repo).await;
-            }
-        }
+        let Some(found) = wait_for_repository(&repo, &tx).await else { return };
+        dirs = found;
         super::repository_reads::moved(&repo);
         if tx.send(changed(tag, "changed")).await.is_err() {
             return;
@@ -276,6 +270,82 @@ pub(super) async fn watch_repo(repo: PathBuf, tx: mpsc::Sender<Tagged>, tag: Opt
                 }
                 Err(broadcast::error::RecvError::Closed) => break,
             },
+        }
+    }
+}
+
+/// The git directories of `repo` once it becomes a repository, or `None` when
+/// the window goes away first.
+///
+/// Git is asked only after something is written at `.git` or inside it. It was
+/// asked every second whenever a `.git` existed at all, and an empty or broken
+/// `.git` is not a repository, so a panel left on such a folder (a home folder
+/// with a stray `.git`) started sixty git processes a minute for as long as
+/// the window stayed open.
+async fn wait_for_repository(repo: &Path, tx: &mpsc::Sender<Tagged>) -> Option<Vec<PathBuf>> {
+    let marker = repo.join(".git");
+    let (written_tx, mut written) = mpsc::channel::<()>(16);
+    let watched_marker = marker.clone();
+    let watcher = RecommendedWatcher::new(
+        move |res: notify::Result<notify::Event>| {
+            let Ok(event) = res else { return };
+            if event.paths.iter().any(|path| path.starts_with(&watched_marker)) {
+                let _ = written_tx.try_send(());
+            }
+        },
+        Config::default(),
+    );
+    let mut watcher = match watcher {
+        Ok(watcher) => watcher,
+        Err(error) => {
+            warn!("Cannot wait for a repository in {:?}: {}", repo, error);
+            tx.closed().await;
+            return None;
+        }
+    };
+    // The folder itself, for a `.git` made or removed; a `.git` folder that is
+    // already there, for what `git init` writes inside it.
+    let mut watching_marker = false;
+    if let Err(error) = watcher.watch(repo, RecursiveMode::NonRecursive) {
+        warn!("Cannot wait for a repository in {:?}: {}", repo, error);
+        tx.closed().await;
+        return None;
+    }
+    let mut asked_already = true;
+    loop {
+        if !watching_marker && marker.is_dir() {
+            watching_marker = watcher.watch(&marker, RecursiveMode::Recursive).is_ok();
+            // What was written inside before the watch began went unheard.
+            if watching_marker && !asked_already {
+                let dirs = git_dirs(repo).await;
+                if !dirs.is_empty() {
+                    return Some(dirs);
+                }
+            }
+        }
+        asked_already = false;
+        tokio::select! {
+            _ = tx.closed() => return None,
+            heard = written.recv() => { heard?; }
+        }
+        // One look at the end of the burst, not one for each file it writes.
+        loop {
+            tokio::select! {
+                _ = tx.closed() => return None,
+                _ = tokio::time::sleep(Duration::from_millis(SETTLE_INIT_MS)) => break,
+                heard = written.recv() => { heard?; }
+            }
+        }
+        if watching_marker && !marker.is_dir() {
+            let _ = watcher.unwatch(&marker);
+            watching_marker = false;
+        }
+        if marker.exists() {
+            let dirs = git_dirs(repo).await;
+            if !dirs.is_empty() {
+                return Some(dirs);
+            }
+            asked_already = true;
         }
     }
 }
@@ -396,6 +466,9 @@ async fn run(
     info!("Git watcher stopped");
     Ok(())
 }
+
+#[cfg(test)]
+mod idle_tests;
 
 #[cfg(test)]
 mod tests {
