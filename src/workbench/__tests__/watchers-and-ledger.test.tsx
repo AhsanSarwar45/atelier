@@ -2,8 +2,9 @@
  * The Watchers section of the chat's details and the Ledger view
  * (docs/designs/ledgers-and-watchers.md, How it looks).
  *
- * A watcher row shows its name, status, last run and warning count, with
- * Pause or Resume, Run now and Open. The ledger shows the chat's charter,
+ * A watcher card shows its name, status, last run and warning count, with
+ * Pause or Resume, Run now and Open; paused watchers sit behind a "Show N
+ * paused" toggle, as finished subagents do. The ledger shows the chat's charter,
  * then its entries, filtered by type, each linking to the chat it came from.
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -29,7 +30,8 @@ it('shows each watcher with its status, last run and warnings', () => {
   watchers();
   const guard = screen.getByRole('listitem', { name: 'Redundancy guard' });
   expect(within(guard).getByText('Warned')).toBeTruthy();
-  expect(within(guard).getByText('2 warnings')).toBeTruthy();
+  expect(guard.querySelector('[data-slot="watcher-warnings"]')?.textContent).toBe('2');
+  fireEvent.click(screen.getByRole('button', { name: 'Show 1 paused' }));
   const scribe = screen.getByRole('listitem', { name: 'Scribe' });
   expect(within(scribe).getByText('Paused')).toBeTruthy();
   expect(within(scribe).getByText('Not run yet')).toBeTruthy();
@@ -42,8 +44,9 @@ it('pauses, resumes, runs and opens a watcher', () => {
   expect(props.onPause).toHaveBeenCalledWith('redundancy');
   fireEvent.click(within(guard).getByRole('button', { name: 'Run now' }));
   expect(props.onRun).toHaveBeenCalledWith('redundancy');
-  fireEvent.click(within(guard).getByRole('button', { name: 'Open' }));
+  fireEvent.click(within(guard).getByRole('button', { name: 'Open Redundancy guard' }));
   expect(props.onOpen).toHaveBeenCalledWith('redundancy');
+  fireEvent.click(screen.getByRole('button', { name: 'Show 1 paused' }));
   const scribe = screen.getByRole('listitem', { name: 'Scribe' });
   fireEvent.click(within(scribe).getByRole('button', { name: 'Resume' }));
   expect(props.onResume).toHaveBeenCalledWith('scribe');

@@ -28,26 +28,22 @@
  */
 'use client';
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { Bot, ChevronDown, ChevronRight, Clock, Coins, Eye, Gauge, SendToBack, Square, Terminal, Workflow } from 'lucide-react';
+import { Bot, Clock, Coins, Cpu, Eye, Gauge, SendToBack, Square, Terminal, Workflow } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Panel } from '@/components/ui/panel';
-import { Row } from '@/components/ui/row';
 import { Tooltip } from '@/components/ui/tooltip';
-import { cn } from '@/lib/utils';
 import { request } from '@/lib/api';
+import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList, groupLabel } from '@/workbench/agent-card';
 import { helperState } from '@/workbench/chat-state';
-import { ChatStateChip } from '@/workbench/chat-state-chip';
 import { forHowLong } from '@/workbench/elapsed';
 import type { SentAway, TranscriptItem } from '@/workbench/fold';
 import { effortInWords } from '@/workbench/machine-words';
-import { modelName } from '@/workbench/what-it-runs';
 import type { AgentControl, AgentKind, AgentState } from '@/workbench/protocol';
 import { isOver } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
+import { modelName } from '@/workbench/what-it-runs';
 
 export { isOver };
 
@@ -226,41 +222,40 @@ export function AgentSteering({
       .finally(() => setBusy(null));
   };
 
-  const header = placement === 'header';
+  if (placement === 'row') {
+    return (
+      <CardActions testId="sent-away-steer" error={refused} errorTestId="sent-away-steer-error">
+        {canBackground && (
+          <CardAction label="Run in background" icon={SendToBack} testId="sent-away-park" disabled={busy !== null} onClick={() => act('park')} />
+        )}
+        {canStop && (
+          <CardAction label="Stop subagent" icon={Square} testId="sent-away-stop" disabled={busy !== null} onClick={() => act('stop')} />
+        )}
+      </CardActions>
+    );
+  }
   return (
-    <div className={header ? 'flex flex-col items-end' : 'border-t border-border/60'}>
-      <div data-testid="sent-away-steer" className={cn('flex items-center gap-1', !header && 'px-2 py-1')}>
+    <div className="flex flex-col items-end">
+      <div data-testid="sent-away-steer" className="flex items-center gap-1">
         {canBackground && (
           <Tooltip label="Run in background">
-            <Button
-              size={header ? 'sm' : 'xs'}
-              variant={header ? 'outline' : 'ghost'}
-              data-testid="sent-away-park"
-              disabled={busy !== null}
-              onClick={() => act('park')}
-            >
-              <SendToBack className={header ? 'h-3.5 w-3.5' : 'h-3 w-3'} aria-hidden="true" />
+            <Button size="sm" variant="outline" data-testid="sent-away-park" disabled={busy !== null} onClick={() => act('park')}>
+              <SendToBack className="h-3.5 w-3.5" aria-hidden="true" />
               Background
             </Button>
           </Tooltip>
         )}
         {canStop && (
           <Tooltip label="Stop subagent">
-            <Button
-              size={header ? 'sm' : 'xs'}
-              variant={header ? 'outline' : 'ghost'}
-              data-testid="sent-away-stop"
-              disabled={busy !== null}
-              onClick={() => act('stop')}
-            >
-              <Square className={header ? 'h-3.5 w-3.5' : 'h-3 w-3'} aria-hidden="true" />
+            <Button size="sm" variant="outline" data-testid="sent-away-stop" disabled={busy !== null} onClick={() => act('stop')}>
+              <Square className="h-3.5 w-3.5" aria-hidden="true" />
               Stop
             </Button>
           </Tooltip>
         )}
       </div>
       {refused && (
-        <p data-testid="sent-away-steer-error" className={cn('text-[11px] text-red-500', header ? 'mt-1 max-w-64 text-right' : 'px-2 pb-1')}>
+        <p data-testid="sent-away-steer-error" className="mt-1 max-w-64 text-right text-[11px] text-red-500">
           {refused}
         </p>
       )}
@@ -293,140 +288,83 @@ function AgentRow({
   const shell = row.kind === 'command';
 
   return (
-    <Panel
-      role="listitem"
-      inset="none"
-      data-testid="sent-away-row"
-      data-agent={row.id}
-      data-kind={row.kind}
-      data-state={row.state}
-      className={cn(
-        'text-xs',
-        // Over is quiet: the eye belongs on whatever is still moving.
-        over && 'opacity-60',
-      )}
-    >
-      {/* The whole row is the way in, not a mark on it: the row IS the thing,
-          and a target the size of one word beside it is a target the reader
-          misses. The padding lives here rather than on the box for the same
-          reason — a click anywhere in the row is a click on the row. */}
-      <Tooltip label={row.what ? `Open ${row.what}` : `Open this ${kind}`}>
-        <Row
-          inset="sm"
-          data-testid="sent-away-open"
-          onClick={onOpen ? () => onOpen(row.id, row) : undefined}
-          className="flex flex-col gap-1"
-        >
-        <div className="flex items-center gap-1.5">
-          <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          {/* What kind of thing this is, said in words rather than left to the
-              icon alone — a lucide glyph names nothing to a sighted reader who
-              has not learned the four of them by heart. */}
-          <span
-            data-testid="sent-away-kind"
-            className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
-          >
-            {kind}
-          </span>
-          {/* Which agent definition the kit was asked for, when it said one —
-              null for a command or a watch, and for a helper the kit never
-              named, and drawn as nothing then rather than as a placeholder that
-              claims to know. Capped and truncated, its full name on the title,
-              the same bargain the model further down makes: this column is
-              narrow and a name like general-purpose does not fit it whole. */}
-          {row.agentType && (
+    // The row's own facts stay on a box of their own, which tests and the
+    // e2e suites find it by; the card inside is the one every agent shares.
+    <div data-testid="sent-away-row" data-agent={row.id} data-kind={row.kind} data-state={row.state} className="min-w-0">
+      <AgentCard
+        kind={row.kind}
+        kindLabel={kind}
+        kindTestId="sent-away-kind"
+        icon={<Icon className="h-3.5 w-3.5" aria-hidden="true" />}
+        // Which agent definition the kit was asked for, when it said one. Capped
+        // and truncated, its full name on the tooltip: this column is narrow.
+        badge={
+          row.agentType && (
             <Tooltip label={row.agentType}>
-              <span
-                data-testid="sent-away-agent-type"
-                className="max-w-16 shrink-0 truncate text-[10px] font-medium text-foreground/80"
-              >
+              <span data-testid="sent-away-agent-type" className="max-w-16 shrink-0 truncate text-[10px] font-medium text-foreground/80">
                 {row.agentType}
               </span>
             </Tooltip>
-          )}
-        </div>
-
-        {/* What the work actually is, on a line of its own. It shared the line
-            above until a shell's command was cut to a dozen characters by the
-            labels beside it — SHELL, shell and a truncated `python3 -c 'import
-            time…'` said nothing about which command was running. The labels
-            are short and fixed; this is the long, variable part, so it takes
-            the width of the card rather than what the labels leave over. */}
-        <Tooltip label={row.what}>
-          <span data-testid="sent-away-what" className="block min-w-0 truncate">
-            {row.what || kind}
-          </span>
-        </Tooltip>
-
-        {/* The three numbers, in the order they are asked for: which model, how
-            long, what it has spent. Each wears its own mark — three bare numbers
-            in a row read as one (bw-7ks.22.13). */}
-        <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
-          {model && (
-            <Tooltip label={row.model ?? undefined}>
-              <span data-testid="sent-away-model" className="max-w-24 shrink truncate">
+          )
+        }
+        name={row.what || kind}
+        nameTip={row.what}
+        nameTestId="sent-away-what"
+        openLabel={row.what ? `Open ${row.what}` : `Open this ${kind}`}
+        openTestId="sent-away-open"
+        onOpen={onOpen ? () => onOpen(row.id, row) : undefined}
+        // Over is quiet: the eye belongs on whatever is still moving.
+        quiet={over}
+        stats={
+          <>
+            {model && (
+              <CardStat icon={Cpu} slot="agent-card-model" testId="sent-away-model" tip={row.model ?? undefined} shrink>
                 {model}
-              </span>
-            </Tooltip>
-          )}
-          {effort && (
-            <Tooltip label={`Reasoning effort — ${effort}`}>
-              <span data-testid="sent-away-effort" className="flex max-w-20 shrink items-center gap-1 truncate">
-                <Gauge className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span className="truncate">{effort}</span>
-              </span>
-            </Tooltip>
-          )}
-          <span data-testid="sent-away-for" className="flex shrink-0 items-center gap-1">
-            <Clock className="h-3 w-3" aria-hidden="true" />
-            {forHowLong(liveSeconds(row, now))}
-          </span>
-          {/* Nothing was billed for a shell. A command is run by this machine,
-              not by a model, so its coins were always `0` — a price tag on a
-              thing that has no price (bw-sb5g.2). */}
-          {!shell && (
-            <Tooltip label={`${row.tokens.toLocaleString()} tokens over ${row.calls} call${row.calls === 1 ? '' : 's'}`}>
-              <span data-testid="sent-away-spend" className="flex shrink-0 items-center gap-1">
-                <Coins className="h-3 w-3" aria-hidden="true" />
+              </CardStat>
+            )}
+            {effort && (
+              <CardStat icon={Gauge} testId="sent-away-effort" tip={`Reasoning effort — ${effort}`} shrink>
+                {effort}
+              </CardStat>
+            )}
+            <CardStat icon={Clock} slot="agent-card-for" testId="sent-away-for">
+              {forHowLong(liveSeconds(row, now))}
+            </CardStat>
+            {/* Nothing was billed for a shell: a command is run by this machine, not a model (bw-sb5g.2). */}
+            {!shell && (
+              <CardStat
+                icon={Coins}
+                testId="sent-away-spend"
+                tip={`${row.tokens.toLocaleString()} tokens over ${row.calls} call${row.calls === 1 ? '' : 's'}`}
+              >
                 {spend(row.tokens)}
-              </span>
+              </CardStat>
+            )}
+            {row.calls > 0 && (
+              <CardStat testId="sent-away-calls">
+                {row.calls} call{row.calls === 1 ? '' : 's'}
+              </CardStat>
+            )}
+          </>
+        }
+        state={helperState(row, items)}
+        stateTestId="sent-away-state"
+        // Its answer once it is done. A shell has no answer to quote; its output
+        // is in the panel it opens (bw-sb5g.2).
+        after={
+          over &&
+          row.result &&
+          !shell && (
+            <Tooltip label={row.result}>
+              <p data-testid="sent-away-result" className="line-clamp-2 text-[11px] text-muted-foreground">
+                {row.result}
+              </p>
             </Tooltip>
-          )}
-          {row.calls > 0 && (
-            <span data-testid="sent-away-calls" className="shrink-0">
-              {row.calls} call{row.calls === 1 ? '' : 's'}
-            </span>
-          )}
-        </div>
-
-        {/* Where it stands and what it is on, in the one mark the reader already
-            knows from the chat's own line and from the row in the list. It is the
-            whole of what this card says about the helper's own work now that the
-            transcript no longer draws that work inline — so it settles rather
-            than vanishing when the helper finishes, and it reads its own rows
-            rather than the kit's half-minute progress (bw-pukk.2). */}
-        <ChatStateChip
-          state={helperState(row, items)}
-          size="inline"
-          testId="sent-away-state"
-          className="text-[11px]"
-        />
-        {/* Its answer once it is done. Never beside the present tense of a thing
-            that has finished, which is why the mark above settles first. A shell
-            has no answer to quote: what it "said" is the last two lines of its
-            own output, and two lines of a build torn out of the middle of it say
-            less than nothing. Its output is in the panel it opens (bw-sb5g.2). */}
-        {over && row.result && !shell && (
-          <Tooltip label={row.result}>
-            <p data-testid="sent-away-result" className="line-clamp-2 text-[11px] text-muted-foreground">
-              {row.result}
-            </p>
-          </Tooltip>
-        )}
-        </Row>
-      </Tooltip>
-      <AgentSteering row={row} sessionId={sessionId} controls={controls} />
-    </Panel>
+          )
+        }
+        actions={<AgentSteering row={row} sessionId={sessionId} controls={controls} />}
+      />
+    </div>
   );
 }
 
@@ -457,57 +395,12 @@ export interface SentAwayPanelProps {
  * word once it is open.
  */
 export function finishedLabel(showing: boolean, count: number): string {
-  const verb = showing ? 'Hide' : 'Show';
-  return `${verb} ${count} completed`;
+  return groupLabel(showing, count, 'completed');
 }
 
 export function SentAwayPanel(props: SentAwayPanelProps) {
   // A new chat starts collapsed and cannot receive an older chat's pending page.
   return <SentAwayContents key={props.sessionId} {...props} />;
-}
-
-/** Share the rail's scrollbar; only visible agent cards need to mount. */
-function AgentList({ rows, draw }: { rows: SentAway[]; draw: (row: SentAway) => ReactNode }) {
-  // Small lists also work outside the rail (for example in an agent detail pane).
-  return rows.length <= 12
-    ? <>{rows.map(draw)}</>
-    : <VirtualAgentList rows={rows} draw={draw} />;
-}
-
-function VirtualAgentList({ rows, draw }: { rows: SentAway[]; draw: (row: SentAway) => ReactNode }) {
-  const list = useRef<HTMLDivElement>(null);
-  const [margin, setMargin] = useState(0);
-  const host = () => list.current?.closest<HTMLElement>('[data-testid="chat-right-rail-body"]') ?? null;
-  const virtual = useVirtualizer({
-    count: rows.length,
-    getScrollElement: host,
-    estimateSize: () => 130,
-    getItemKey: index => rows[index].id,
-    overscan: 3,
-    scrollMargin: margin,
-  });
-  useLayoutEffect(() => {
-    const scroll = host();
-    const element = list.current;
-    if (!scroll || !element) return;
-    const measure = () => setMargin(element.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop - scroll.clientTop);
-    measure();
-    // Content above this list can change height independently of its rows.
-    const observer = new ResizeObserver(measure);
-    for (let node: HTMLElement | null = element.parentElement; node; node = node.parentElement) {
-      observer.observe(node);
-      if (node === scroll) break;
-    }
-    return () => observer.disconnect();
-  }, []);
-  return <div ref={list} data-testid="virtual-agent-list" data-count={rows.length}
-    className="relative w-full" style={{ height: virtual.getTotalSize() }}>
-    {virtual.getVirtualItems().map(item => <div key={item.key} data-index={item.index}
-      ref={virtual.measureElement} className="absolute left-0 top-0 w-full pb-1.5"
-      style={{ transform: `translateY(${item.start - margin}px)` }}>
-      {draw(rows[item.index])}
-    </div>)}
-  </div>;
 }
 
 function SentAwayContents({ agents, finishedAgentCount, items, sessionId, controls, onOpen }: SentAwayPanelProps) {
@@ -521,7 +414,6 @@ function SentAwayContents({ agents, finishedAgentCount, items, sessionId, contro
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const generation = useRef(0);
-  const finishedId = useId();
   useEffect(() => () => { generation.current += 1; }, []);
   useEffect(() => {
     // Reconnect snapshots can move live completions into historical storage.
@@ -589,54 +481,29 @@ function SentAwayContents({ agents, finishedAgentCount, items, sessionId, contro
       data-rows={running.length + finishedCount}
       data-running={running.length}
       data-finished={finishedCount}
-      className="flex flex-col gap-1.5"
     >
-      {/* Always drawn, even with nothing in it: an empty list under a control
-          reading "show the 3 that have finished" says where they will land. */}
-      <div role="list" data-testid="sent-away-running" className="flex flex-col gap-1.5">
-        <AgentList rows={running} draw={draw} />
-      </div>
-
-      {finishedCount > 0 && (
-        <>
-          <Row
-            gap="sm"
-            inset="xs"
-            radius="md"
-            aria-expanded={showingFinished}
-            aria-controls={finishedId}
-            data-testid="toggle-stopped-agents"
-            data-showing={showingFinished}
-            onClick={expand}
-            className="text-[11px] text-muted-foreground"
-          >
-            {showingFinished ? (
-              <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <GroupedCardList
+        live={running}
+        finished={finished}
+        finishedCount={finishedCount}
+        keyOf={(row) => row.id}
+        draw={draw}
+        showing={showingFinished}
+        onToggle={expand}
+        liveTestId="sent-away-running"
+        finishedTestId="sent-away-stopped"
+        finishedFooter={
+          <>
+            {loading && <p role="status">Loading…</p>}
+            {error && <p role="alert">{error}</p>}
+            {!loading && (error || (loaded && hasMore)) && (
+              <Button size="sm" variant="ghost" data-testid="load-more-agents" onClick={() => void load()}>
+                {error ? 'Retry' : 'Load more'}
+              </Button>
             )}
-            <span className="min-w-0 truncate">{finishedLabel(showingFinished, finishedCount)}</span>
-          </Row>
-          {/* Closed history mounts no rows, tooltips or result text. */}
-          <div
-            role="list"
-            id={finishedId}
-            data-testid="sent-away-stopped"
-            className={cn('flex-col gap-1.5', showingFinished ? 'flex' : 'hidden')}
-          >
-            {showingFinished && <>
-              <AgentList rows={finished} draw={draw} />
-              {loading && <p role="status">Loading…</p>}
-              {error && <p role="alert">{error}</p>}
-              {!loading && (error || (loaded && hasMore)) && (
-                <Button size="sm" variant="ghost" data-testid="load-more-agents" onClick={() => void load()}>
-                  {error ? 'Retry' : 'Load more'}
-                </Button>
-              )}
-            </>}
-          </div>
-        </>
-      )}
+          </>
+        }
+      />
     </div>
   );
 }

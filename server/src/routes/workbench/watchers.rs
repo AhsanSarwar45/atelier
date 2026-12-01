@@ -20,7 +20,7 @@ use crate::workbench::status::{continues, is_mid_turn};
 use crate::workbench::store::Session;
 use axum::{extract::State, Json};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -90,8 +90,9 @@ pub(super) enum Message {
 pub(crate) struct Handle {
     sender: mpsc::UnboundedSender<Message>,
     receiver: Arc<Mutex<Option<mpsc::UnboundedReceiver<Message>>>>,
-    /// Watchers running now, as (owner chat, watcher).
-    checking: Arc<Mutex<HashSet<(String, String)>>>,
+    /// Watchers running now, as (owner chat, watcher), with the chat each
+    /// reads, why it runs and since when.
+    checking: Arc<Mutex<HashMap<(String, String), Value>>>,
 }
 
 impl Handle {
@@ -234,6 +235,11 @@ async fn list(state: &WorkbenchState, session: &str) -> Result<Vec<Value>, ApiEr
         let found: Vec<(String, String, bool)> = found.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
         let mut listed = Vec::new();
         for (id, config, paused) in found {
+            let (runs, entries): (i64, i64) = db.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(json_array_length(json_extract(result, '$.entries'))), 0)
+                 FROM watcher_run WHERE session = ?1 AND watcher = ?2",
+                rusqlite::params![owner, id], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap_or((0, 0));
             let last: Option<(String, String)> = db.query_row(
                 "SELECT at, status FROM watcher_run WHERE session = ?1 AND watcher = ?2 ORDER BY seq DESC LIMIT 1",
                 rusqlite::params![owner, id], |row| Ok((row.get(0)?, row.get(1)?)),
@@ -243,13 +249,31 @@ async fn list(state: &WorkbenchState, session: &str) -> Result<Vec<Value>, ApiEr
                  FROM watcher_run WHERE session = ?1 AND watcher = ?2",
                 rusqlite::params![owner, id], |row| row.get(0),
             ).unwrap_or(0);
-            listed.push((id, serde_json::from_str::<Value>(&config).unwrap_or_default(), paused, last, warnings));
+            listed.push((id, serde_json::from_str::<Value>(&config).unwrap_or_default(), paused, last, warnings, runs, entries));
         }
         Ok(listed)
     }).await?;
     let checking = state.watchers.checking.lock().unwrap().clone();
-    Ok(rows.into_iter().map(|(id, config, paused, last, warnings)| {
-        let status = if checking.contains(&(session.to_string(), id.clone())) {
+    // What every run of this chat's watchers is asked on: the model chosen for
+    // commit messages (ledger::ask_model).
+    let settings = state.projects()
+        .and_then(|projects| crate::routes::commit_message::commit_message_settings(projects).ok())
+        .unwrap_or_default();
+    let provider = settings.provider.clone().unwrap_or_else(|| "claude".to_string());
+    let names: HashMap<String, String> = if checking.keys().any(|(owner, _)| owner == session) {
+        state.database().list_sessions(None).await.unwrap_or_default().iter()
+            .map(|chat| (chat.id.clone(), crate::workbench::chat_name::name_session(chat)))
+            .collect()
+    } else {
+        HashMap::new()
+    };
+    Ok(rows.into_iter().map(|(id, config, paused, last, warnings, runs, entries)| {
+        let current = checking.get(&(session.to_string(), id.clone())).map(|now| {
+            let mut now = now.clone();
+            now["chatName"] = json!(now["chat"].as_str().and_then(|chat| names.get(chat)));
+            now
+        });
+        let status = if current.is_some() {
             "checking"
         } else {
             match last.as_ref().map(|(_, status)| status.as_str()) {
@@ -261,6 +285,8 @@ async fn list(state: &WorkbenchState, session: &str) -> Result<Vec<Value>, ApiEr
         json!({
             "id": id, "name": config["name"], "status": status, "lastRun": last.map(|(at, _)| at),
             "warnings": warnings, "paused": paused, "triggers": config["triggers"], "scope": config["scope"],
+            "runs": runs, "entries": entries, "provider": provider, "model": settings.model, "effort": settings.effort,
+            "current": current,
         })
     }).collect())
 }
@@ -564,7 +590,8 @@ impl Engine {
             (self.state.clone(), watcher.clone(), chat.to_string(), trigger.to_string(), self.finished.clone());
         tokio::spawn(async move {
             let checking = (watcher.session.clone(), watcher.id.clone());
-            state.watchers.checking.lock().unwrap().insert(checking.clone());
+            state.watchers.checking.lock().unwrap()
+                .insert(checking.clone(), json!({"chat": chat, "trigger": trigger, "since": now()}));
             run(&state, &watcher, &chat, &trigger, &said).await;
             state.watchers.checking.lock().unwrap().remove(&checking);
             let _ = finished.send(key);

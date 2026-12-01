@@ -8,8 +8,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { Ban, BookOpen, FlaskConical, Gauge, Loader, MessageSquare, Scale, type LucideIcon } from 'lucide-react';
+
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Panel } from '@/components/ui/panel';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Tooltip } from '@/components/ui/tooltip';
 import { addressWith } from '@/lib/address';
 import { request } from '@/lib/api';
 
@@ -44,6 +49,24 @@ const TYPES: { value: 'all' | LedgerEntry['type']; label: string }[] = [
   { value: 'ruled-out', label: 'Ruled out' },
   { value: 'in-progress', label: 'In progress' },
 ];
+
+/** Each type's mark, so a list of entries reads at a glance. */
+const TYPE_ICON: Record<LedgerEntry['type'], LucideIcon> = {
+  tried: FlaskConical,
+  measured: Gauge,
+  decided: Scale,
+  researched: BookOpen,
+  'ruled-out': Ban,
+  'in-progress': Loader,
+};
+
+/** How loudly a status is drawn: settled is good, a gap in the evidence asks for attention. */
+function statusVariant(status: string): 'success' | 'warning' | 'destructive' | 'secondary' {
+  if (status === 'settled') return 'success';
+  if (['unexplained', 'weak', 'noisy', 'unreproducible', 'unsourced', 'stale'].includes(status)) return 'warning';
+  if (status === 'contested') return 'destructive';
+  return 'secondary';
+}
 
 const capital = (word: string) => (word ? word[0]!.toUpperCase() + word.slice(1).replace(/-/g, ' ') : word);
 
@@ -101,9 +124,9 @@ export function LedgerView({
   const waiting = proposals.filter((p) => !p.status || p.status === 'waiting');
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <section aria-label="Charter" className="flex min-w-0 flex-col gap-2 rounded-md border border-border/60 p-2">
-        <h3 className="text-xs font-semibold">Charter</h3>
+    <div data-testid="ledger-view" className="flex min-w-0 flex-col gap-3 px-3 py-2">
+      <Panel role="region" aria-label="Charter" inset="sm" className="flex min-w-0 flex-col gap-2">
+        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Charter</h3>
         {charter ? <CharterBody charter={charter} /> : <p className="text-sm text-muted-foreground">No charter</p>}
         {waiting.map((proposal) => (
           <div key={proposal.id} className="flex min-w-0 flex-col gap-2 border-t border-border/60 pt-2">
@@ -123,7 +146,7 @@ export function LedgerView({
             </div>
           </div>
         ))}
-      </section>
+      </Panel>
 
       <ToggleGroup
         type="single"
@@ -143,43 +166,65 @@ export function LedgerView({
       {shown.length === 0 ? (
         <p className="text-sm text-muted-foreground">No entries</p>
       ) : (
-        <ul aria-label="Entries" className="flex min-w-0 flex-col gap-1">
-          {shown.map((entry) => (
-            <li
-              key={`${entry.topic ?? ''}-${entry.id}`}
-              aria-label={entry.title}
-              className="flex min-w-0 flex-col gap-0.5 rounded-md px-1.5 py-1 hover:bg-muted/50"
-            >
-              <div className="flex min-w-0 items-center gap-2 text-sm">
-                <span className="shrink-0 text-xs text-muted-foreground">#{entry.id}</span>
-                <span data-truncate className="min-w-0 flex-1 truncate" title={entry.title}>
-                  {entry.title}
-                </span>
-              </div>
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                <span>{capital(entry.status)}</span>
-                {entry.review && <span className="text-warning">Needs review</span>}
-                {entry.chat && (
-                  <a
-                    href={chatHref(entry.chat)}
-                    className="min-w-0 truncate underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      onOpenChat(entry.chat!);
-                    }}
-                  >
-                    {entry.chatTitle || 'Chat'}
-                  </a>
-                )}
-              </div>
-            </li>
-          ))}
+        <ul aria-label="Entries" className="flex min-w-0 flex-col gap-1.5">
+          {shown.map((entry) => {
+            const Mark = TYPE_ICON[entry.type] ?? FlaskConical;
+            return (
+              <Panel
+                asChild
+                key={`${entry.topic ?? ''}-${entry.id}`}
+                inset="sm"
+                className="flex min-w-0 flex-col gap-1 text-xs"
+              >
+                <li aria-label={entry.title} data-testid="ledger-entry">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <Tooltip label={capital(entry.type)}>
+                      <span data-slot="ledger-type-icon" className="flex shrink-0 items-center text-muted-foreground">
+                        <Mark className="h-3.5 w-3.5" aria-label={capital(entry.type)} />
+                      </span>
+                    </Tooltip>
+                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground">#{entry.id}</span>
+                    <Tooltip label={entry.title}>
+                      <span data-truncate className="min-w-0 flex-1 truncate">
+                        {entry.title}
+                      </span>
+                    </Tooltip>
+                  </div>
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span data-slot="ledger-status" className="flex shrink-0">
+                      <Badge size="xs" variant={statusVariant(entry.status)}>
+                        {capital(entry.status)}
+                      </Badge>
+                    </span>
+                    {entry.review && (
+                      <Badge size="xs" variant="warning">
+                        Needs review
+                      </Badge>
+                    )}
+                    {entry.chat && (
+                      <a
+                        href={chatHref(entry.chat)}
+                        className="flex min-w-0 items-center gap-1 text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          onOpenChat(entry.chat!);
+                        }}
+                      >
+                        <MessageSquare className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 truncate">{entry.chatTitle || 'Chat'}</span>
+                      </a>
+                    )}
+                  </div>
+                </li>
+              </Panel>
+            );
+          })}
         </ul>
       )}
 
       {suggestions.length > 0 && (
         <section aria-label="Related topics" className="flex min-w-0 flex-col gap-1">
-          <h3 className="text-xs font-semibold">Related topics</h3>
+          <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Related topics</h3>
           {suggestions.map((topic) => (
             <div key={topic.slug} className="flex min-w-0 items-center gap-2 text-sm">
               <span className="min-w-0 flex-1 truncate">{topic.name || topic.slug}</span>

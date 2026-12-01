@@ -748,6 +748,42 @@ async fn the_watcher_list_gives_status_last_run_and_warnings() {
 }
 
 #[tokio::test]
+async fn the_watcher_list_says_its_model_its_counts_and_what_it_is_checking() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "orch").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
+    goes(&fixture, "orch", &["thinking"]).await;
+    says(&fixture, "orch", "m1", "scene:scribe-tried Cached the index in a HashMap; it was slower.").await;
+    goes(&fixture, "orch", &["idle"]).await;
+    runs(&fixture, "orch", "scribe", 1, 4000).await;
+    let row = |list: &Value| list["watchers"].as_array().and_then(|rows| rows.iter().find(|w| w["id"] == "scribe")).cloned()
+        .unwrap_or_else(|| panic!("the scribe is not listed: {list}"));
+    let done = row(&watchers(&fixture, json!({"action": "list", "session": "orch"})).await);
+    assert_eq!(done["runs"], 1, "the run count is missing: {done}");
+    assert_eq!(done["entries"], 1, "the count of entries it recorded is missing: {done}");
+    assert!(done["provider"].is_string(), "the provider it runs on is missing: {done}");
+    assert!(done.get("model").is_some(), "the model it runs on is missing: {done}");
+    assert!(done["current"].is_null(), "an idle watcher says it is checking: {done}");
+
+    goes(&fixture, "orch", &["thinking"]).await;
+    says(&fixture, "orch", "m2", "scene:slow-quiet Reading the profile again.").await;
+    goes(&fixture, "orch", &["idle"]).await;
+    let mut seen = Value::Null;
+    for _ in 0..30 {
+        let now = row(&watchers(&fixture, json!({"action": "list", "session": "orch"})).await);
+        if now["status"] == "checking" {
+            seen = now;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(seen["status"], "checking", "the watcher was never seen checking");
+    assert_eq!(seen["current"]["chat"], "orch", "what it is checking is missing: {seen}");
+    assert_eq!(seen["current"]["trigger"], "turn-end", "why it is checking is missing: {seen}");
+    assert!(seen["current"]["since"].is_string(), "when it started checking is missing: {seen}");
+}
+
+#[tokio::test]
 async fn a_project_preset_is_offered_to_every_chat_in_the_project() {
     let fixture = fixture().await;
     watchers(&fixture, json!({"action": "preset.save", "actor": "owner", "session": "plain", "scope": "project",

@@ -29,6 +29,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { Square } from 'lucide-react';
+
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -441,11 +443,12 @@ export function ChatRightRail({
               <WorkersList workers={workers} onOpen={onOpenChat} />
               <Button
                 variant="outline"
-                size="sm"
-                className="mt-1 self-start"
+                size="xs"
+                className="self-start"
                 disabled={!stopWorkers.canStop}
                 onClick={() => void stopWorkers.stop()}
               >
+                <Square className="h-3.5 w-3.5" aria-hidden="true" />
                 Stop workers
               </Button>
               {stopWorkers.failed && <p className="text-xs text-danger">{stopWorkers.failed}</p>}

@@ -125,6 +125,8 @@ test('a chat records a ledger, shows its watchers, and the ledger view filters a
   await expect(guard).toContainText('Not run yet');
   await page.screenshot({ path: `${SHOTS}/1-watchers.png`, fullPage: true });
   await guard.getByRole('button', { name: 'Pause' }).click();
+  // A paused watcher goes behind the toggle finished subagents use.
+  await section.getByRole('button', { name: 'Show 1 paused' }).click();
   await expect(guard).toContainText('Paused');
   expect(tool(tiles, 'watcher', ['list'])).toMatch(/redundancy\s+paused/);
   await guard.getByRole('button', { name: 'Resume' }).click();
@@ -163,6 +165,9 @@ test('a chat records a ledger, shows its watchers, and the ledger view filters a
   await page.getByRole('tab', { name: 'Agents' }).click();
   const pause = page.getByRole('region', { name: 'Watchers' }).getByRole('button', { name: 'Pause' });
   await pause.focus();
+  await page.keyboard.press('Enter');
+  const paused = page.getByRole('region', { name: 'Watchers' }).getByRole('button', { name: 'Show 1 paused' });
+  await paused.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('region', { name: 'Watchers' }).getByRole('listitem', { name: 'Redundancy guard' })).toContainText('Paused');
 });

@@ -8,7 +8,9 @@
  * Run now and Open; Open lists its runs and what each found.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useState, type ComponentProps } from 'react';
+
+import { AlertTriangle, Clock, Cpu, Eye, NotebookPen, Pause, Play, Plus, RotateCw, Zap } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -17,8 +19,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Spinner } from '@/components/ui/spinner';
 import { request } from '@/lib/api';
+import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList } from '@/workbench/agent-card';
+import { chatState, type ChatState } from '@/workbench/chat-state';
+import { useNow } from '@/workbench/sent-away';
+import { modelName } from '@/workbench/what-it-runs';
 
 export type WatcherRow = {
   id: string;
@@ -27,6 +32,15 @@ export type WatcherRow = {
   lastRun: string | null;
   warnings: number;
   paused: boolean;
+  /** How many times it has run on this chat, and how many entries those runs recorded. */
+  runs?: number;
+  entries?: number;
+  /** The background model it runs on: the one chosen for commit messages. */
+  provider?: string | null;
+  model?: string | null;
+  effort?: string | null;
+  /** The run in flight, while it is checking. */
+  current?: { chat: string; chatName?: string | null; trigger: string; since: string } | null;
 };
 
 export type WatcherRun = {
@@ -38,13 +52,6 @@ export type WatcherRun = {
   drift?: { charter: string; text: string }[];
   entries?: { topic: string; id: number }[];
   error?: string | null;
-};
-
-const STATUS: Record<WatcherRow['status'], string> = {
-  idle: 'Idle',
-  checking: 'Checking',
-  warned: 'Warned',
-  error: 'Error',
 };
 
 const TRIGGER: Record<string, string> = {
@@ -67,6 +74,81 @@ export function since(at: string, now = Date.now()): string {
   return `${Math.floor(seconds / 86400)} d ago`;
 }
 
+/** Where a watcher stands, in the chip every agent card wears. */
+function watcherState(row: WatcherRow): ChatState {
+  if (row.paused) return chatState({ state: 'stopped', label: 'Paused' });
+  if (row.status === 'checking') {
+    const since = row.current?.since ? Date.parse(row.current.since) : null;
+    const what = row.current?.chatName || row.current?.chat;
+    return chatState({ state: 'running_tool', label: what ? `Checking ${what}` : 'Checking', since });
+  }
+  if (row.status === 'error') return chatState({ state: 'errored', label: 'Error' });
+  if (row.status === 'warned') return chatState({ state: 'idle', label: 'Warned' });
+  return chatState({ state: 'idle', label: 'Idle' });
+}
+
+function WatcherCard({
+  row,
+  now,
+  onPause,
+  onResume,
+  onRun,
+  onOpen,
+}: {
+  row: WatcherRow;
+  now: number;
+  onPause: (id: string) => void;
+  onResume: (id: string) => void;
+  onRun: (id: string) => void;
+  onOpen: (id: string) => void;
+}) {
+  const model = modelName(row.model ?? null) ?? row.provider ?? null;
+  return (
+    <AgentCard
+      key={row.id}
+      kind="watcher"
+      kindLabel="watcher"
+      icon={<Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+      name={row.name}
+      openLabel={`Open ${row.name}`}
+      onOpen={() => onOpen(row.id)}
+      quiet={row.paused}
+      state={watcherState(row)}
+      stats={
+        <>
+          {model && (
+            <CardStat icon={Cpu} slot="agent-card-model" tip={row.model ?? row.provider ?? undefined} shrink>
+              {model}
+            </CardStat>
+          )}
+          <CardStat icon={Clock} slot="watcher-last-run" tip="Last run">
+            {row.lastRun ? since(row.lastRun, now) : 'Not run yet'}
+          </CardStat>
+          <CardStat icon={RotateCw} slot="watcher-runs" tip="Runs">
+            {row.runs ?? 0}
+          </CardStat>
+          <CardStat icon={NotebookPen} slot="watcher-entries" tip="Entries recorded">
+            {row.entries ?? 0}
+          </CardStat>
+          <CardStat icon={AlertTriangle} slot="watcher-warnings" tip="Warnings">
+            <span className={row.warnings > 0 ? 'text-warning' : undefined}>{row.warnings}</span>
+          </CardStat>
+        </>
+      }
+      actions={
+        <CardActions>
+          {row.paused ? (
+            <CardAction label="Resume" icon={Play} onClick={() => onResume(row.id)} />
+          ) : (
+            <CardAction label="Pause" icon={Pause} onClick={() => onPause(row.id)} />
+          )}
+          <CardAction label="Run now" icon={Zap} onClick={() => onRun(row.id)} />
+        </CardActions>
+      }
+    />
+  );
+}
+
 export function WatchersList({
   watchers,
   onPause,
@@ -82,57 +164,38 @@ export function WatchersList({
   onOpen: (id: string) => void;
   onAdd?: () => void;
 }) {
+  const now = useNow(watchers.some((row) => row.status === 'checking'));
   if (watchers.length === 0) {
     return (
-      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>No watchers</span>
-        <Button variant="outline" size="sm" onClick={() => onAdd?.()}>
-          Add watcher
-        </Button>
+        <AddWatcherButton onClick={() => onAdd?.()} />
       </div>
     );
   }
   return (
-    <ul className="flex flex-col gap-1.5" data-testid="watchers-list">
-      {watchers.map((row) => (
-        <li key={row.id} aria-label={row.name} className="flex min-w-0 flex-col gap-1 rounded-md px-1.5 py-1 hover:bg-muted/50">
-          <div className="flex min-w-0 items-center gap-2 text-sm">
-            <span className="min-w-0 flex-1 truncate">{row.name}</span>
-            <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-              {row.status === 'checking' && !row.paused && <Spinner className="size-3" />}
-              {row.paused ? 'Paused' : STATUS[row.status] ?? 'Idle'}
-            </span>
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <span>{row.lastRun ? since(row.lastRun) : 'Not run yet'}</span>
-            {row.warnings > 0 && (
-              <span className={row.status === 'warned' ? 'text-warning' : undefined}>
-                {row.warnings === 1 ? '1 warning' : `${row.warnings} warnings`}
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-1">
-            {row.paused ? (
-              <Button variant="ghost" size="xs" onClick={() => onResume(row.id)}>
-                Resume
-              </Button>
-            ) : (
-              <Button variant="ghost" size="xs" onClick={() => onPause(row.id)}>
-                Pause
-              </Button>
-            )}
-            <Button variant="ghost" size="xs" onClick={() => onRun(row.id)}>
-              Run now
-            </Button>
-            <Button variant="ghost" size="xs" onClick={() => onOpen(row.id)}>
-              Open
-            </Button>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <GroupedCardList
+      testId="watchers-list"
+      live={watchers.filter((row) => !row.paused)}
+      finished={watchers.filter((row) => row.paused)}
+      finishedWord="paused"
+      keyOf={(row) => row.id}
+      draw={(row) => (
+        <WatcherCard key={row.id} row={row} now={now} onPause={onPause} onResume={onResume} onRun={onRun} onOpen={onOpen} />
+      )}
+    />
   );
 }
+
+// Forwards its ref: the presets menu hangs off it.
+const AddWatcherButton = forwardRef<HTMLButtonElement, ComponentProps<typeof Button>>(function AddWatcherButton(props, ref) {
+  return (
+    <Button ref={ref} variant="outline" size="xs" className="self-start" {...props}>
+      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+      Add watcher
+    </Button>
+  );
+});
 
 /** One watcher's runs, newest first. */
 export function WatcherRuns({ runs, onClose }: { runs: WatcherRun[]; onClose: () => void }) {
@@ -270,9 +333,7 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
       <DropdownMenu open={menu} onOpenChange={(next) => (next ? void openMenu() : setMenu(false))}>
         {watchers.length > 0 ? (
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="self-start">
-              Add watcher
-            </Button>
+            <AddWatcherButton />
           </DropdownMenuTrigger>
         ) : (
           // The empty list draws its own button; the menu hangs off this anchor.

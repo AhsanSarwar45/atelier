@@ -11,25 +11,28 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+
 import { useSearchParams } from 'next/navigation';
 
-import { Spinner } from '@/components/ui/spinner';
+import { Clock, Cpu, Square } from 'lucide-react';
+
 import { addressWith } from '@/lib/address';
 import { request } from '@/lib/api';
+import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList } from '@/workbench/agent-card';
 import { BrandIcon } from '@/workbench/brand-icon';
+import { chatState } from '@/workbench/chat-state';
+import { forHowLong } from '@/workbench/elapsed';
 import { useLiveSessions } from '@/workbench/live';
 import type { RestoreRow, SessionState } from '@/workbench/protocol';
+import { useNow } from '@/workbench/sent-away';
 import { sendCommand } from '@/workbench/use-session';
+import { modelName } from '@/workbench/what-it-runs';
 
 /** Mid-turn, as the server counts it (status::is_mid_turn). */
 const MID_TURN: readonly SessionState[] = ['starting', 'thinking', 'streaming', 'running_tool', 'waiting_permission', 'summarising'];
 
-function stateWord(state: SessionState): string {
-  if (MID_TURN.includes(state)) return 'Working';
-  if (state === 'errored') return 'Error';
-  if (state === 'stopped') return 'Stopped';
-  return 'Idle';
-}
+/** A worker whose chat has ended: drawn behind the "completed" toggle. */
+const OVER: readonly SessionState[] = ['stopped', 'errored'];
 
 /** The project's chats, read once per chat opened and again when one of its workers changes. */
 function useProjectRows(projectId: string, projectPath: string, sessionId: string, liveKey: string): RestoreRow[] {
@@ -67,8 +70,21 @@ export function useWorkerLinks(projectId: string, projectPath: string, sessionId
   );
   const rows = useProjectRows(projectId, projectPath, sessionId, liveKey);
   return useMemo(() => {
-    const states = new Map(live.map((one) => [one.id, one.state as SessionState]));
-    const withLive = (row: RestoreRow) => (row.sessionId && states.has(row.sessionId) ? { ...row, state: states.get(row.sessionId)! } : row);
+    const byId = new Map(live.map((one) => [one.id, one]));
+    // The live stream says what a worker is doing now, between reads of the list.
+    const withLive = (row: RestoreRow): RestoreRow => {
+      const one = row.sessionId ? byId.get(row.sessionId) : undefined;
+      if (!one) return row;
+      return {
+        ...row,
+        state: one.state,
+        model: one.model ?? row.model,
+        activity: one.activity,
+        activityDetail: one.activityDetail ?? null,
+        activityCall: one.activityCall ?? null,
+        busySince: one.busySince,
+      };
+    };
     const self = rows.find((row) => row.sessionId === sessionId);
     const parent = self?.parentSessionId;
     return {
@@ -117,25 +133,77 @@ export function useStopWorkers(workers: RestoreRow[]) {
   return { stop, canStop: working.length > 0 && !stopping, failed };
 }
 
-export function WorkersList({ workers, onOpen }: { workers: RestoreRow[]; onOpen: (id: string) => void }) {
+/** One worker, drawn as every agent beside the chat is: the shared card. */
+function WorkerCard({ row, now, onOpen }: { row: RestoreRow; now: number; onOpen: (id: string) => void }) {
+  const id = row.sessionId!;
+  const [stopping, setStopping] = useState(false);
+  const since = row.busySince ? Date.parse(row.busySince) : null;
+  const model = modelName(row.model ?? null);
+  const working = MID_TURN.includes(row.state);
+  const state = chatState({
+    state: row.state,
+    label: row.activity,
+    detail: row.activityDetail || null,
+    call: row.activityCall ?? null,
+    since,
+  });
   return (
-    <div className="flex flex-col gap-1" data-testid="workers-list">
-      {workers.map((row) => (
-        <ChatLink
-          key={row.sessionId}
-          id={row.sessionId!}
-          onOpen={onOpen}
-          className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <BrandIcon brand={row.brand} />
-          <span className="min-w-0 flex-1 truncate">{row.name}</span>
-          <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-            {MID_TURN.includes(row.state) && <Spinner className="size-3" />}
-            {stateWord(row.state)}
-          </span>
-        </ChatLink>
-      ))}
-    </div>
+    <AgentCard
+      key={id}
+      kind="worker"
+      kindLabel="worker"
+      icon={<BrandIcon brand={row.brand} className="size-3.5" />}
+      name={row.name}
+      label={row.name}
+      openLabel={`Open ${row.name}`}
+      onOpen={() => onOpen(id)}
+      quiet={OVER.includes(row.state)}
+      state={state}
+      stats={
+        <>
+          {model && (
+            <CardStat icon={Cpu} slot="agent-card-model" tip={row.model ?? undefined} shrink>
+              {model}
+            </CardStat>
+          )}
+          {working && since !== null && (
+            <CardStat icon={Clock} slot="agent-card-for" tip="Working for">
+              {forHowLong(Math.max(0, (now - since) / 1000))}
+            </CardStat>
+          )}
+        </>
+      }
+      actions={
+        working ? (
+          <CardActions>
+            <CardAction
+              label="Stop worker"
+              icon={Square}
+              disabled={stopping}
+              onClick={() => {
+                setStopping(true);
+                void sendCommand({ type: 'session.stop', sessionId: id }).finally(() => setStopping(false));
+              }}
+            />
+          </CardActions>
+        ) : undefined
+      }
+    />
+  );
+}
+
+export function WorkersList({ workers, onOpen }: { workers: RestoreRow[]; onOpen: (id: string) => void }) {
+  const live = workers.filter((row) => !OVER.includes(row.state));
+  const finished = workers.filter((row) => OVER.includes(row.state));
+  const now = useNow(workers.some((row) => MID_TURN.includes(row.state)));
+  return (
+    <GroupedCardList
+      testId="workers-list"
+      live={live}
+      finished={finished}
+      keyOf={(row) => row.sessionId!}
+      draw={(row) => <WorkerCard key={row.sessionId} row={row} now={now} onOpen={onOpen} />}
+    />
   );
 }
 

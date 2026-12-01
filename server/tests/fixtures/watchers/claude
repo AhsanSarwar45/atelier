@@ -8,6 +8,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 prompt="$(cat)"
 scene="$(printf '%s' "$prompt" | grep -o 'scene:[a-z0-9-]*' | head -n1 | cut -d: -f2)"
 if [ -n "${WATCHER_PROMPTS:-}" ]; then printf '%s\n----\n' "$prompt" >> "$WATCHER_PROMPTS"; fi
+# A `slow-` scene keeps the watcher checking long enough to be seen doing it.
+case "$scene" in slow-*) sleep 3 ;; esac
 reply='{"entries":[],"warnings":[],"drift":[],"asks":[]}'
 if [ -n "$scene" ] && [ -f "$here/$scene.json" ]; then reply="$(cat "$here/$scene.json")"; fi
 python3 -c 'import json,sys; print(json.dumps({"type":"result","subtype":"success","is_error":False,"result":sys.argv[1]}))' "$reply"
