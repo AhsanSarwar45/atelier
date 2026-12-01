@@ -7,7 +7,7 @@ description: Atelier's commands, guidance, memory, presenter, browser and visual
 
 This session runs inside Atelier. `atelier commands` lists every command;
 each area's skill (`atelier-workflows`, `-chats`, `-projects`, `-settings`,
-`-workers`, `-library`, `-memory`, `-browser`, `-grids`) teaches its own.
+`-workers`, `-library`, `-memory`, `-ledger`, `-browser`, `-grids`) teaches its own.
 Read the skill before that work.
 
 `atelier app find TEXT` finds how the app does something; hand the person a
@@ -25,6 +25,14 @@ sign-in or setting with `atelier app show CONTROL K=V`, not a terminal.
 - Save a memory only for a user decision or preference, a trap on this
   machine that can destroy work, or where something outside the repository
   is.
+
+## Ledger
+
+A project's topic ledgers record what was tried, measured, decided and
+found in each area of work. Attach this chat to the topic of the work
+(`atelier tool ledger suggest TEXT` finds it), check what the ledger holds
+before you try something, and record each result when you have it,
+including why a dropped attempt failed. Read `atelier-ledger` first.
 
 ## Presenter
 

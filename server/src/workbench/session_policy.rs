@@ -85,7 +85,6 @@ You own the owner's goal. Worker chats do most of the coding, on the provider an
 - A message to a worker that is mid-turn interrupts that turn, and your message goes next. Add `--queue` only to let it wait for the turn's end; `atelier tool worker cancel ID` takes a queued message back. To end the work without a new instruction, use `stop ID`.
 - When a worker stops to wait for an answer, Atelier tells you what it asks. Only the owner can answer it: tell them, or send the worker a new instruction, which interrupts the wait.
 - Write each brief so it stands alone: the goal, why, where to start, the checks it must pass, and what is out of scope.
-- Keep the work's ledger: attach this chat to its topic (`atelier tool ledger`, skill atelier-ledger). Workers get it with their brief, and a brief that repeats a settled entry is refused.
 - Run as many workers at once as the work splits into. They share this folder, so give each its own files. Idle workers keep their context, so send follow-ups to the same worker.
 - After starting or messaging a worker, end your turn. Atelier wakes you with a short note such as Worker \"login form\" finished, followed by its report.
 - Treat a report as a claim. Check the diff, run the checks and try the change before you accept it.
@@ -98,7 +97,6 @@ const WORKER: &str = "# Worker
 An orchestrator chat started you and is waiting for your report. Do the brief, and nothing beyond it.
 
 - Run the brief's checks before you finish.
-- Record what you try, measure, decide and find with `atelier tool ledger add`; an attempt you drop needs the technical reason it failed.
 - End every turn with a short report under these headings: Done, Left, Blocked, Files changed, Checks run.
 - {TASK}Put questions for the owner under Blocked instead of asking.";
 
@@ -140,6 +138,19 @@ mod tests {
             assert!(guidance.contains(rules.trim()), "the tasks skill is missing:\n{guidance}");
             assert!(guidance.contains("atelier task create"), "{guidance}");
             assert!(guidance.contains("atelier grid prove"), "{guidance}");
+        }
+    }
+
+    /// The ledger is a general feature: every chat hears of it in the main
+    /// Atelier instructions, and no role's section repeats it.
+    #[test]
+    fn every_session_hears_of_the_ledger_and_no_role_repeats_it() {
+        let data = tempfile::tempdir().unwrap();
+        let guidance = super::super::library::resolve(data.path(), None).unwrap().guidance();
+        assert!(guidance.contains("## Ledger"), "{guidance}");
+        assert!(guidance.contains("Read `atelier-ledger` first."), "{guidance}");
+        for role in [ORCHESTRATOR, WORKER] {
+            assert!(!role.contains("ledger"), "a role repeats the ledger:\n{role}");
         }
     }
 
