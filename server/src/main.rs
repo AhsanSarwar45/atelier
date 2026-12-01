@@ -503,7 +503,7 @@ async fn serve(open_browser: bool) {
         workbench::registry::RegistryPaths {
             home,
             claude_config: claude_config.clone(),
-            codex_home,
+            codex_home: codex_home.clone(),
             profiles: identity::data_dir()
                 .expect("Failed to resolve the data directory")
                 .join("profiles"),
@@ -515,9 +515,14 @@ async fn serve(open_browser: bool) {
                 .expect("Failed to resolve the presentation media directory"),
         },
         Arc::new(workbench::provider::NativeProviderFactory::new(
-            claude_config.clone(),
+            workbench::profiles::Profiles::new(
+                data_dir.join("profiles"),
+                claude_config.clone(),
+                codex_home.clone(),
+            ),
         )),
-    );
+    )
+    .with_settings(database.clone());
     // Every chat's words, the ones only a provider's record holds included,
     // indexed in a file of their own by a thread of their own (bw-21a2.1).
     let search_accounts: workbench::search_index::AccountDirs = Arc::new(|brand: &str| {

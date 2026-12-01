@@ -12,7 +12,6 @@ use super::mcp_servers;
 use super::media;
 use super::profiles::Profiles;
 use super::protocol::{Command, CommandKind};
-use super::provider_defaults::ProviderDefaultFiles;
 use super::provider_settings;
 use super::screen_check::{self, StoredCapture, StoredComparison};
 use serde_json::{json, Value};
@@ -541,8 +540,11 @@ pub struct WorkbenchRegistry {
     drivers: Arc<RwLock<HashMap<String, Driver>>>,
     launching: Arc<std::sync::atomic::AtomicUsize>,
     paths: RegistryPaths,
-    defaults: ProviderDefaultFiles,
     profiles: Profiles,
+    /// The app's own settings, where the defaults that are Atelier's and not
+    /// a provider's are kept (`routes::new_chat`). `None` in tests that start
+    /// no chat on them.
+    settings: Option<Arc<crate::db::Database>>,
     /// The sign-ins in flight, which belong to the process and not to a
     /// connection: a person who reloads the page mid-sign-in should find the
     /// same code waiting, not a new one (signin.rs).
@@ -611,7 +613,6 @@ async fn end_supervising(
 
 impl WorkbenchRegistry {
     pub fn new(database: ChatDb, paths: RegistryPaths, factory: Arc<dyn SessionFactory>) -> Self {
-        let defaults = ProviderDefaultFiles::new(&paths.claude_config, &paths.codex_home);
         let profiles = Profiles::new(
             paths.profiles.clone(),
             paths.claude_config.clone(),
@@ -679,8 +680,8 @@ impl WorkbenchRegistry {
             drivers,
             launching,
             paths,
-            defaults,
             profiles,
+            settings: None,
             signins: Arc::default(),
             supervising: Arc::default(),
             owned: Default::default(),
@@ -691,18 +692,27 @@ impl WorkbenchRegistry {
         &self.database
     }
 
-    /// The provider's own settings files for one account.
+    /// Read the app's own new-chat defaults from `settings`.
+    pub fn with_settings(mut self, settings: Arc<crate::db::Database>) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+
+    /// The command a chat starts from, with the app's own new-chat defaults
+    /// filled in where it says nothing.
     ///
-    /// A default is a fact about the account it is saved under, so starring a
-    /// model while working on the work profile must not rewrite the settings
-    /// the owner's own terminal reads.
-    fn defaults_for(&self, brand: &str, profile: Option<&str>) -> ProviderDefaultFiles {
-        match profile.filter(|id| *id != super::profiles::SYSTEM) {
-            None => self.defaults.clone(),
-            Some(id) => {
-                ProviderDefaultFiles::in_directory(&self.profiles.chat_dir(brand, Some(id)))
-            }
+    /// Every way a chat is started comes through here: the new-chat dialog,
+    /// an orchestrator's workers, tasks and workflow runs. A chat that already
+    /// exists ignores these fields, so a resume is not changed by them.
+    fn with_new_chat_defaults(&self, command: &Command) -> Command {
+        let mut starting = command.clone();
+        if let Some(settings) = &self.settings {
+            starting
+                .fields
+                .entry("autoApprove")
+                .or_insert_with(|| json!(crate::routes::new_chat::auto_approve_default(settings)));
         }
+        starting
     }
 
     /// One account's own config directory for a brand: the directory the
@@ -1893,7 +1903,7 @@ impl WorkbenchRegistry {
                 },
                 session.id.clone(),
                 None,
-                &self.paths.claude_config,
+                &self.profiles,
             )?;
             session.brand = starting.brand;
             session.model = starting.model;
@@ -2449,14 +2459,14 @@ impl WorkbenchRegistry {
             }
             CommandKind::ProviderDefaultsRead => {
                 let brand = Self::field(command, "brand")?;
-                let files = self.defaults_for(brand, Self::maybe(command, "profileId"));
+                let files = self.profiles.default_files(brand, Self::maybe(command, "profileId"));
                 serde_json::to_value(files.read(brand)?).map_err(|e| e.to_string())
             }
             CommandKind::ProviderDefaultsWrite => {
                 let brand = Self::field(command, "brand")?;
                 let kind = Self::field(command, "kind")?;
                 let value = Self::field(command, "value")?;
-                let files = self.defaults_for(brand, Self::maybe(command, "profileId"));
+                let files = self.profiles.default_files(brand, Self::maybe(command, "profileId"));
                 serde_json::to_value(files.write(brand, kind, value)?).map_err(|e| e.to_string())
             }
             CommandKind::ProviderAuthenticate => {
@@ -2693,14 +2703,14 @@ impl WorkbenchRegistry {
                 if let Some(session) = self.already_live_open(command).await? {
                     return Ok(session);
                 }
-                self.launch(command).await
+                self.launch(&self.with_new_chat_defaults(command)).await
             }
             CommandKind::SessionStart | CommandKind::SessionResume => {
                 if let Some(session) = self.already_live_open(command).await? {
                     return Ok(session);
                 }
                 self.prepare_unattached(command, false).await?;
-                self.launch(command).await
+                self.launch(&self.with_new_chat_defaults(command)).await
             }
             // Hold a message rather than interrupt the turn with it.
             //
@@ -3193,6 +3203,45 @@ mod tests {
                 })
             })
         }
+    }
+
+    /// Remembers every command a chat was launched from, and launches nothing.
+    struct LaunchedFrom {
+        commands: Arc<std::sync::Mutex<Vec<Command>>>,
+    }
+    impl SessionFactory for LaunchedFrom {
+        fn launch<'a>(&'a self, _: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
+            self.commands.lock().unwrap().push(command.clone());
+            Box::pin(async { Err("not launched".to_string()) })
+        }
+    }
+
+    /// Every chat start carries the app's own auto-approve default, which is
+    /// one setting, not a file in some provider's account folder. A start
+    /// that says what it wants keeps it.
+    #[tokio::test]
+    async fn a_new_chat_starts_on_the_apps_auto_approve_default() {
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let settings = Arc::new(crate::db::Database::new_in_memory().unwrap());
+        let commands = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let registry = WorkbenchRegistry::new(
+            database,
+            paths(root.path()),
+            Arc::new(LaunchedFrom { commands: commands.clone() }),
+        )
+        .with_settings(settings.clone());
+        let start = |fields: Value| command(CommandKind::SessionStart, fields);
+
+        settings.set_setting("workbench.new-chat.auto-approve", Some("on")).unwrap();
+        let _ = registry.execute(&start(json!({"brand":"claude","profileId":"work"}))).await;
+        let _ = registry.execute(&start(json!({"brand":"codex"}))).await;
+        let _ = registry.execute(&start(json!({"brand":"claude","autoApprove":false}))).await;
+        settings.set_setting("workbench.new-chat.auto-approve", Some("off")).unwrap();
+        let _ = registry.execute(&start(json!({"brand":"claude"}))).await;
+
+        let seen: Vec<Value> = commands.lock().unwrap().iter().map(|c| c.at("autoApprove").clone()).collect();
+        assert_eq!(seen, vec![json!(true), json!(true), json!(false), json!(false)]);
     }
 
     fn a_chat(state: &str) -> crate::workbench::store::Session {
@@ -4576,7 +4625,7 @@ mod tests {
                 media: root.path().join("media"),
             },
             Arc::new(crate::workbench::provider::NativeProviderFactory::new(
-                root.path().join("claude"),
+                Profiles::new(root.path().join("profiles"), root.path().join("claude"), root.path().join("codex")),
             )),
         );
 
@@ -4645,7 +4694,7 @@ mod tests {
                 media: root.path().join("media"),
             },
             Arc::new(crate::workbench::provider::NativeProviderFactory::new(
-                root.path().join("claude"),
+                Profiles::new(root.path().join("profiles"), root.path().join("claude"), root.path().join("codex")),
             )),
         );
 

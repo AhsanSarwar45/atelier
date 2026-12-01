@@ -1,9 +1,15 @@
 //! What a new chat starts as, before anybody has touched the dialog.
 //!
-//! Two choices live here: which agent the dialog opens on, and which account
-//! of that agent it opens on. Both are stars in the dialog rather than fields
-//! in a settings screen, and both mean the same modest thing — *start me here*
-//! — which is why neither of them skips the dialog.
+//! Three choices live here: which agent the dialog opens on, which account
+//! of that agent it opens on, and whether a new chat starts with auto-approve
+//! on. The first two are stars in the dialog rather than fields in a settings
+//! screen, and both mean the same modest thing — *start me here* — which is why
+//! neither of them skips the dialog.
+//!
+//! Auto-approve is Atelier's own behaviour, not a provider's, so its default is
+//! kept here rather than in any account's provider files. The registry fills it
+//! into every chat start that does not name it: the dialog, workers, tasks and
+//! workflows alike.
 //!
 //! ## Why the server holds them
 //!
@@ -54,6 +60,12 @@ const MIGRATED: &str = "workbench.new-chat.migrated";
 /// The workers choice the dialog opens on, as JSON, or nothing for workers off.
 const WORKERS: &str = "workbench.new-chat.workers";
 
+/// Whether a new chat starts with the app approving its tool requests, `on`
+/// or `off`. Auto-approve is the app's own setting, so its default is kept
+/// here with the app's other new-chat defaults, one answer for every agent
+/// and account, and never in a provider's folder.
+const AUTO_APPROVE: &str = "workbench.new-chat.auto-approve";
+
 /// Which account of `brand` the dialog opens on.
 fn profile_key(brand: &str) -> String {
     format!("workbench.new-chat.profile.{brand}")
@@ -79,6 +91,8 @@ struct NewChatDefaults {
     /// The workers choice last used: `{brand, profileId?, model?}`, or `null`
     /// for a chat without workers (docs/designs/orchestrator-workers.md).
     workers: Option<serde_json::Value>,
+    /// Whether new chats start with auto-approve on.
+    auto_approve: bool,
 }
 
 /// What the dialog sends when a star is pressed.
@@ -99,6 +113,8 @@ enum Choosing {
     },
     /// Where a new chat's workers run. `null` turns workers off.
     Workers { workers: Option<serde_json::Value> },
+    /// Whether new chats start with auto-approve on.
+    AutoApprove { on: bool },
 }
 
 /// What the browser sends once, carrying `workbench.new-chat-default` across.
@@ -155,6 +171,9 @@ async fn write(
                 }
             }
             save(&db, WORKERS, workers.map(|choice| choice.to_string()).as_deref())?;
+        }
+        Choosing::AutoApprove { on } => {
+            save(&db, AUTO_APPROVE, Some(if on { "on" } else { "off" }))?;
         }
     }
 
@@ -215,7 +234,33 @@ fn as_it_stands(db: &AppState) -> Result<NewChatDefaults, Refusal> {
         profiles: profiles_chosen,
         migrated: read(MIGRATED)?.is_some(),
         workers: read(WORKERS)?.and_then(|json| serde_json::from_str(&json).ok()),
+        auto_approve: auto_approve_default(db),
     })
+}
+
+/// Whether a new chat starts with auto-approve on.
+///
+/// Until it is set here, a default an older build starred is still honoured.
+/// Those builds kept it per account, beside each account's provider settings,
+/// so it was on for whichever accounts it was starred on; now it is one
+/// setting, and it is on if it was on anywhere.
+pub fn auto_approve_default(db: &crate::db::Database) -> bool {
+    auto_approve_on(db, profiles::ambient().as_ref())
+}
+
+fn auto_approve_on(db: &crate::db::Database, accounts: Option<&profiles::Profiles>) -> bool {
+    match db.setting(AUTO_APPROVE) {
+        Ok(Some(stored)) => stored == "on",
+        Ok(None) => accounts.is_some_and(|accounts| {
+            ["claude", "codex"].iter().any(|brand| {
+                accounts
+                    .everywhere(brand)
+                    .iter()
+                    .any(|(_, directory)| crate::workbench::provider_defaults::legacy_auto_approve(directory))
+            })
+        }),
+        Err(_) => false,
+    }
 }
 
 /// A value as stored, with the two spellings of "nothing" folded into one.
@@ -314,6 +359,50 @@ mod tests {
         assert!(answer["provider"].is_null(), "{said}");
         assert_eq!(answer["profiles"], json!({}), "{said}");
         assert_eq!(answer["migrated"], json!(false), "{said}");
+    }
+
+    /// Auto-approve's default is the app's own, one setting for every agent
+    /// and account, read back the same in any browser.
+    #[tokio::test]
+    async fn the_auto_approve_default_is_the_apps_own_setting() {
+        let (db, app) = served();
+        let (status, said) =
+            ask(&app, Method::PUT, WHERE, Some(json!({ "set": "autoApprove", "on": true }))).await;
+        assert_eq!(status, StatusCode::OK, "{said}");
+        assert_eq!(as_json(&said)["autoApprove"], json!(true), "{said}");
+        let (_, said) = ask(&another_browser(&db), Method::GET, WHERE, None).await;
+        assert_eq!(as_json(&said)["autoApprove"], json!(true), "{said}");
+        assert!(auto_approve_default(&db));
+
+        let (_, said) =
+            ask(&app, Method::PUT, WHERE, Some(json!({ "set": "autoApprove", "on": false }))).await;
+        assert_eq!(as_json(&said)["autoApprove"], json!(false), "{said}");
+        assert!(!auto_approve_default(&db));
+    }
+
+    /// A default an older build starred on one account still counts, until
+    /// the star is pressed here.
+    #[test]
+    fn an_older_builds_auto_approve_default_is_carried_until_set_here() {
+        let root = tempfile::tempdir().unwrap();
+        let accounts = profiles::Profiles::new(
+            root.path().join("profiles"),
+            root.path().join("system-claude"),
+            root.path().join("system-codex"),
+        );
+        let db = Database::new_in_memory().unwrap();
+        assert!(!auto_approve_on(&db, Some(&accounts)));
+
+        let work = accounts.create("claude", "Work").unwrap();
+        std::fs::write(
+            accounts.chat_dir("claude", Some(&work.id)).join("atelier-defaults.json"),
+            r#"{"autoApprove":true}"#,
+        )
+        .unwrap();
+        assert!(auto_approve_on(&db, Some(&accounts)));
+
+        db.set_setting(AUTO_APPROVE, Some("off")).unwrap();
+        assert!(!auto_approve_on(&db, Some(&accounts)), "the star pressed here wins");
     }
 
     #[tokio::test]

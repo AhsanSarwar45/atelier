@@ -35,6 +35,11 @@ export interface NewChatDefaults {
   migrated: boolean;
   /** The workers choice last used, or null for a chat without workers. */
   workers?: WorkersChoice | null;
+  /**
+   * Whether new chats start with auto-approve on. The app's own setting, so
+   * one answer for every agent and account.
+   */
+  autoApprove?: boolean;
 }
 
 /** Nothing chosen, which is what a browser that cannot reach the app draws. */
@@ -83,6 +88,11 @@ export async function saveNewChatProfile(
 /** Remember where new chats' workers run. `null` turns workers off. */
 export async function saveNewChatWorkers(workers: WorkersChoice | null): Promise<NewChatDefaults> {
   return answered(WHERE, sending({ set: 'workers', workers }));
+}
+
+/** Star auto-approve on or off for new chats. */
+export async function saveNewChatAutoApprove(on: boolean): Promise<NewChatDefaults> {
+  return answered(WHERE, sending({ set: 'autoApprove', on }));
 }
 
 /**

@@ -75,7 +75,7 @@ import { currentProviderMessages } from '@/workbench/provider-messages';
 import { drawnRows } from '@/workbench/machine-lines';
 import { inWords, PERMISSION_MODE } from '@/workbench/machine-words';
 import { openableAsks, openableIn } from '@/workbench/mentions';
-import { loadNewChatDefaults, NO_DEFAULTS, saveNewChatProfile, saveNewChatProvider, type NewChatDefaults } from '@/workbench/new-chat-defaults';
+import { loadNewChatDefaults, NO_DEFAULTS, saveNewChatAutoApprove, saveNewChatProfile, saveNewChatProvider, type NewChatDefaults } from '@/workbench/new-chat-defaults';
 import { useWorkerLinks } from '@/workbench/workers-section';
 import { usePathActions } from '@/workbench/path-menu';
 import { PathChip } from '@/workbench/path-chip';
@@ -385,7 +385,20 @@ function ChoiceWithStar({
   );
 }
 
-type ProviderDefaultsReply = { model: string | null; effort: string | null; permissionMode: string | null; autoApprove?: boolean };
+type ProviderDefaultsReply = { model: string | null; effort: string | null; permissionMode: string | null };
+
+/**
+ * The check beside the picked row of a setting menu. Bold text alone was hard
+ * to tell from the rows around it. Every row keeps the space, so the labels
+ * line up whichever one is picked.
+ */
+function PickedMark({ picked, testid }: { picked: boolean; testid: string }) {
+  return (
+    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
+      {picked && <Check data-testid={`${testid}-picked-mark`} className="h-3.5 w-3.5 text-primary" />}
+    </span>
+  );
+}
 
 export function Picker({
   icon,
@@ -462,19 +475,24 @@ export function Picker({
                 data-value={o.value}
                 data-picked={o.value === current}
                 data-unavailable={o.unavailable ? true : undefined}
+                role="menuitemradio"
+                aria-checked={o.value === current}
                 disabled={Boolean(o.unavailable)}
                 onSelect={() => onPick(o.value)}
-                className="group min-w-0 flex-1 flex-col items-start gap-0.5 px-2 py-1.5"
+                className="group min-w-0 flex-1 items-start gap-2 px-2 py-1.5"
               >
-                <span className={cn('flex max-w-full items-center gap-2 truncate text-sm', o.value === current && 'font-semibold text-foreground')}>{o.icon}{o.label}{o.after}</span>
-                {(o.unavailable ?? o.hint) && (
-                  <span
-                    data-testid={`${testid}-option-hint`}
-                    className="whitespace-pre-line text-pretty text-left text-xs text-muted-foreground group-focus:text-accent-foreground"
-                  >
-                    {glued(o.unavailable ?? o.hint)}
-                  </span>
-                )}
+                <PickedMark picked={o.value === current} testid={testid} />
+                <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+                  <span className={cn('flex max-w-full items-center gap-2 truncate text-sm', o.value === current && 'font-semibold text-foreground')}>{o.icon}{o.label}{o.after}</span>
+                  {(o.unavailable ?? o.hint) && (
+                    <span
+                      data-testid={`${testid}-option-hint`}
+                      className="whitespace-pre-line text-pretty text-left text-xs text-muted-foreground group-focus:text-accent-foreground"
+                    >
+                      {glued(o.unavailable ?? o.hint)}
+                    </span>
+                  )}
+                </span>
               </DropdownMenuItem>
               {onDefault && (
                 <DefaultStar
@@ -518,7 +536,7 @@ export function AutoApprovePicker({
   on: boolean;
   asleep: boolean;
   mobile?: boolean;
-  /** The account's default for new chats, or null where there is none to set. */
+  /** The app's default for new chats, or null where there is none to set. */
   defaultOn: boolean | null;
   onDefault?: (on: boolean) => void;
   onError: (message: string | null) => void;
@@ -600,10 +618,13 @@ export function WorkersPicker({
           onError(error instanceof Error ? error.message : String(error)),
         );
       }}
-      footer={choice && <WorkerModelMenus sessionId={sessionId} choice={choice} mobile={mobile} onError={onError} />}
+      footer={<WorkerModelMenus sessionId={sessionId} choice={choice ?? null} mobile={mobile} onError={onError} />}
     />
   );
 }
+
+/** Why the worker model and effort cannot be set yet. */
+const NO_WORKERS_YET = 'Choose workers first';
 
 /**
  * The model and effort a chat's workers start on, from what that provider
@@ -616,14 +637,20 @@ function WorkerModelMenus({
   onError,
 }: {
   sessionId: string;
-  choice: WorkersChoice;
+  /** Null while the chat has no workers: the rows show, unavailable. */
+  choice: WorkersChoice | null;
   mobile: boolean;
   onError: (message: string | null) => void;
 }) {
   const [offered, setOffered] = useState<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ models: [], efforts: [] });
-  const { brand, profileId } = choice;
+  const brand = choice?.brand;
+  const profileId = choice?.profileId;
   useEffect(() => {
     let current = true;
+    if (!brand) {
+      setOffered({ models: [], efforts: [] });
+      return () => { current = false; };
+    }
     sendCommand<{ models?: ModelChoice[]; efforts?: EffortChoice[] }>({ type: 'workers.models', sessionId, brand, profileId })
       .then((answer) => {
         if (current) setOffered({ models: answer.models ?? [], efforts: answer.efforts ?? [] });
@@ -638,6 +665,7 @@ function WorkerModelMenus({
   const prefix = mobile ? 'mobile-' : '';
   const save = (change: Partial<WorkersChoice>) => {
     onError(null);
+    if (!choice) return;
     void sendCommand({ type: 'session.workers', sessionId, workers: { ...choice, ...change } }).catch((error: unknown) =>
       onError(error instanceof Error ? error.message : String(error)),
     );
@@ -654,12 +682,13 @@ function WorkerModelMenus({
     <>
       <DropdownMenuSeparator />
       <WorkerSubmenu
-        icon={<ModelIcon brand={brand} model={choice.model ?? null} />}
+        icon={<ModelIcon brand={brand} model={choice?.model ?? null} />}
         label="Worker model"
         name="Model"
         testid={`${prefix}workers-model-picker`}
-        current={choice.model ?? 'default'}
+        current={choice?.model ?? 'default'}
         inline={mobile}
+        unavailable={choice ? undefined : NO_WORKERS_YET}
         options={models}
         onPick={(value) => save({ model: value === 'default' ? null : value })}
       />
@@ -668,8 +697,9 @@ function WorkerModelMenus({
         label="Worker effort"
         name="Effort"
         testid={`${prefix}workers-effort-picker`}
-        current={choice.effort ?? 'default'}
+        current={choice?.effort ?? 'default'}
         inline={mobile}
+        unavailable={choice ? undefined : NO_WORKERS_YET}
         options={efforts}
         onPick={(value) => save({ effort: value === 'default' ? null : value })}
       />
@@ -689,6 +719,7 @@ function WorkerSubmenu({
   testid,
   current,
   inline = false,
+  unavailable,
   options,
   onPick,
 }: {
@@ -700,41 +731,51 @@ function WorkerSubmenu({
   testid: string;
   current: string;
   inline?: boolean;
+  /** Why it cannot be set now. The row still shows, so the setting can be found. */
+  unavailable?: string;
   options: { value: string; label: string; hint?: string }[];
   onPick: (value: string) => void;
 }) {
-  const shown = options.find((o) => o.value === current)?.label ?? current;
+  const shown = unavailable ?? options.find((o) => o.value === current)?.label ?? current;
   const choices = options.map((o) => (
     <DropdownMenuItem
       key={o.value}
       data-testid={`${testid}-option`}
       data-value={o.value}
       data-picked={o.value === current}
+      role="menuitemradio"
+      aria-checked={o.value === current}
       onSelect={() => onPick(o.value)}
-      className="group flex-col items-start gap-0.5"
+      className="group items-start gap-2"
     >
-      <span className={cn('flex max-w-full items-center gap-2 truncate text-sm', o.value === current && 'font-semibold text-foreground')}>
-        {o.label}
-        {o.value === current && <Check className="h-3.5 w-3.5" />}
+      <PickedMark picked={o.value === current} testid={testid} />
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+        <span className={cn('flex max-w-full items-center gap-2 truncate text-sm', o.value === current && 'font-semibold text-foreground')}>{o.label}</span>
+        {o.hint && <span className="text-pretty text-left text-xs text-muted-foreground group-focus:text-accent-foreground">{glued(o.hint)}</span>}
       </span>
-      {o.hint && <span className="text-pretty text-left text-xs text-muted-foreground group-focus:text-accent-foreground">{glued(o.hint)}</span>}
     </DropdownMenuItem>
   ));
   if (inline) {
     return (
       <div className="px-1 py-0.5" role="group" aria-label={label}>
-        <DropdownMenuLabel data-testid={testid} data-current={current} className="flex items-center gap-2 text-muted-foreground [&>svg]:size-4">
+        <DropdownMenuLabel
+          data-testid={testid}
+          data-current={current}
+          data-disabled={unavailable ? '' : undefined}
+          className={cn('flex items-center gap-2 text-muted-foreground [&>svg]:size-4', unavailable && 'opacity-50')}
+        >
           {icon}
           {name}
+          {unavailable && <span className="ml-auto min-w-0 truncate pl-2 text-xs font-normal">{unavailable}</span>}
         </DropdownMenuLabel>
-        {choices}
+        {!unavailable && choices}
       </div>
     );
   }
   return (
     <div className="px-1 py-0.5">
       <DropdownMenuSub>
-        <DropdownMenuSubTrigger data-testid={testid} data-current={current} aria-label={`${label}: ${shown}`} className="text-muted-foreground">
+        <DropdownMenuSubTrigger data-testid={testid} data-current={current} disabled={Boolean(unavailable)} aria-label={`${label}: ${shown}`} className="text-muted-foreground">
           {icon}
           <span className="text-foreground">{name}</span>
           <span className="ml-auto min-w-0 truncate pl-2 text-xs">{shown}</span>
@@ -1450,7 +1491,6 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const [modelDefaults, setModelDefaults] = useState<Partial<Record<Brand, string>>>({});
   const [effortDefaults, setEffortDefaults] = useState<Partial<Record<Brand, string>>>({});
   const [permissionDefaults, setPermissionDefaults] = useState<Partial<Record<Brand, string>>>({});
-  const [autoApproveDefaults, setAutoApproveDefaults] = useState<Partial<Record<Brand, boolean>>>({});
   const [composerSettingsOpen, setComposerSettingsOpen] = useState(false);
   const [moreSettingsOpen, setMoreSettingsOpen] = useState(false);
   const availableBrand = firstAvailableProvider(providers);
@@ -1488,6 +1528,17 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   }, []);
   /** What went wrong the last time he changed the mode or the model. */
   const [steerError, setSteerError] = useState<string | null>(null);
+  /**
+   * Star auto-approve for new chats. The app's own setting, kept with the
+   * other new-chat defaults, not in any agent's account.
+   */
+  const setAutoApproveDefault = useCallback((on: boolean) => {
+    setNewChatDefaults((was) => ({ ...was, autoApprove: on }));
+    setSteerError(null);
+    void saveNewChatAutoApprove(on)
+      .then(setNewChatDefaults)
+      .catch((e: unknown) => setSteerError(e instanceof Error ? e.message : String(e)));
+  }, []);
   /** Why the last thing he wrote did not go, if it did not go. */
   const [sendError, setSendError] = useState<string | null>(null);
   /** The waiting message a click is in flight for, so it is clicked once. */
@@ -2262,12 +2313,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         setModelDefaults((was) => ({ ...was, [sessionBrand]: defaults.model ?? undefined }));
         setEffortDefaults((was) => ({ ...was, [sessionBrand]: defaults.effort ?? undefined }));
         setPermissionDefaults((was) => ({ ...was, [sessionBrand]: defaults.permissionMode ?? undefined }));
-        setAutoApproveDefaults((was) => ({ ...was, [sessionBrand]: defaults.autoApprove === true }));
       })
       .catch((e: unknown) => current && setSteerError(e instanceof Error ? e.message : String(e)));
     return () => { current = false; };
   }, [sessionBrand, view.profile]);
-  const makeProviderDefault = useCallback((kind: 'model' | 'effort' | 'permission' | 'autoApprove', value: string) => {
+  const makeProviderDefault = useCallback((kind: 'model' | 'effort' | 'permission', value: string) => {
     setSteerError(null);
     void sendCommand<ProviderDefaultsReply>({
       type: 'provider-defaults.write', brand: sessionBrand, kind, value, profileId: view.profile ?? undefined,
@@ -2275,7 +2325,6 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       setModelDefaults((was) => ({ ...was, [sessionBrand]: defaults.model ?? undefined }));
       setEffortDefaults((was) => ({ ...was, [sessionBrand]: defaults.effort ?? undefined }));
       setPermissionDefaults((was) => ({ ...was, [sessionBrand]: defaults.permissionMode ?? undefined }));
-      setAutoApproveDefaults((was) => ({ ...was, [sessionBrand]: defaults.autoApprove === true }));
     }).catch((e: unknown) => setSteerError(e instanceof Error ? e.message : String(e)));
   }, [sessionBrand, view.profile]);
   /** The selected provider account's allowance, never the other provider's. */
@@ -3222,8 +3271,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
               sessionId={chatId}
               on={view.autoApprove}
               asleep={asleep}
-              defaultOn={sessionBrand === 'local' ? null : autoApproveDefaults[sessionBrand] ?? false}
-              onDefault={sessionBrand === 'local' ? undefined : (on) => makeProviderDefault('autoApprove', on ? 'on' : 'off')}
+              defaultOn={newChatDefaults.autoApprove ?? false}
+              onDefault={setAutoApproveDefault}
               onError={setSteerError}
             />
             {sessionAccounts.length > 1 && (
@@ -3431,7 +3480,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             />
           </div>
     </>
-  ), [asleep, busy, cannotSend, chatId, moreSettingsOpen, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, effortDefaults, holdSteady, autoApproveDefaults, makeProviderDefault, midTurn, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionBrand, sessionProfile, sessionProfileLabel, sessionStanding, submitSteady, switchAccount, view.collaborationMode, view.effort, view.menu.agentDefinitions, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers]);
+  ), [asleep, busy, cannotSend, chatId, moreSettingsOpen, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, effortDefaults, holdSteady, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, midTurn, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionBrand, sessionProfile, sessionProfileLabel, sessionStanding, submitSteady, switchAccount, view.collaborationMode, view.effort, view.menu.agentDefinitions, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers]);
 
   const mobileSettings = useMemo(() => (
     <>
@@ -3466,8 +3515,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
                 on={view.autoApprove}
                 asleep={asleep}
                 mobile
-                defaultOn={sessionBrand === 'local' ? null : autoApproveDefaults[sessionBrand] ?? false}
-                onDefault={sessionBrand === 'local' ? undefined : (on) => makeProviderDefault('autoApprove', on ? 'on' : 'off')}
+                defaultOn={newChatDefaults.autoApprove ?? false}
+                onDefault={setAutoApproveDefault}
                 onError={setSteerError}
               />
               <WorkersPicker sessionId={chatId} choice={view.workers} accounts={accounts} providers={providers} asleep={asleep} mobile onError={setSteerError} />
@@ -3568,7 +3617,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           </DialogContent>
         </Dialog>
     </>
-  ), [asleep, busy, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, composerSettingsOpen, effortDefaults, autoApproveDefaults, makeProviderDefault, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionBrand, chatId, sessionProfile, sessionProfileLabel, sessionStanding, switchAccount, view.collaborationMode, view.effort, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers]);
+  ), [asleep, busy, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, composerSettingsOpen, effortDefaults, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionBrand, chatId, sessionProfile, sessionProfileLabel, sessionStanding, switchAccount, view.collaborationMode, view.effort, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers]);
 
   if (!projectId || !projectPath) {
     return <div className="p-8 text-muted-foreground">Select a project</div>;

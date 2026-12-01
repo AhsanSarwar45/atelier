@@ -17,13 +17,17 @@ use tokio::task::JoinHandle;
 #[derive(Clone)]
 pub struct NativeProviderFactory {
     claude_config: PathBuf,
+    /// Every account a chat can start on, which is where its starting model,
+    /// effort and permission mode are read from.
+    accounts: super::profiles::Profiles,
     imports: Arc<Mutex<HashMap<String, JoinHandle<()>>>>,
 }
 
 impl NativeProviderFactory {
-    pub fn new(claude_config: PathBuf) -> Self {
+    pub fn new(accounts: super::profiles::Profiles) -> Self {
         Self {
-            claude_config,
+            claude_config: accounts.chat_dir("claude", None),
+            accounts,
             imports: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -326,7 +330,7 @@ pub(super) fn new_session(
     command: &Command,
     id: String,
     external_id: Option<String>,
-    claude_config: &Path,
+    accounts: &super::profiles::Profiles,
 ) -> Result<Session, String> {
     let brand = required(command, "brand")?.to_string();
     if brand != "claude" && brand != "codex" && brand != super::local::BRAND {
@@ -337,19 +341,20 @@ pub(super) fn new_session(
     let at = field(command, "lastActiveAt")
         .map(str::to_string)
         .unwrap_or_else(now);
+    // What was starred on the account the chat runs on, read from the same
+    // files the star writes (`Profiles::default_files`).
     let owner = if brand == "claude" {
-        Some(super::provider_defaults::read_owner_settings(claude_config, Path::new(&project_path)))
+        Some(super::provider_defaults::read_owner_settings(
+            &accounts.chat_dir(&brand, profile),
+            Path::new(&project_path),
+        ))
     } else if brand == "codex" {
-        let files = match profile.and_then(|id| super::profiles::ambient()?.directory(&brand, id).ok()) {
-            Some(directory) => super::provider_defaults::ProviderDefaultFiles::in_directory(&directory),
-            None => super::provider_defaults::ProviderDefaultFiles::new(
-                claude_config,
-                &super::profiles::system_dir("codex").ok_or("cannot resolve Codex settings directory")?,
-            ),
-        };
-        files.read("codex").ok().map(|defaults| super::provider_defaults::OwnerSettings {
-            model: defaults.model, permission_mode: defaults.permission_mode, effort: defaults.effort,
-            auto_approve: defaults.auto_approve,
+        accounts.default_files(&brand, profile).read("codex").ok().map(|defaults| {
+            super::provider_defaults::OwnerSettings {
+                model: defaults.model,
+                permission_mode: defaults.permission_mode,
+                effort: defaults.effort,
+            }
         })
     } else { None };
     Ok(Session {
@@ -422,7 +427,7 @@ pub(super) fn new_session(
             .fields
             .get("autoApprove")
             .and_then(Value::as_bool)
-            .unwrap_or_else(|| owner.as_ref().is_some_and(|settings| settings.auto_approve)),
+            .unwrap_or(false),
         // Set by the app when it starts a chat: a worker names the
         // orchestrator that started it, and an orchestrator carries the
         // owner's choice of where its workers run.
@@ -876,7 +881,7 @@ impl SessionFactory for NativeProviderFactory {
                             command,
                             id,
                             field(command, "externalId").map(str::to_string),
-                            &self.claude_config,
+                            &self.accounts,
                         )?;
                         database.create_session(session.clone()).await?;
                         append_state(&database, &session.id, "dormant", "Asleep").await?;
@@ -910,7 +915,7 @@ impl SessionFactory for NativeProviderFactory {
                             command,
                             id,
                             field(command, "externalId").map(str::to_string),
-                            &self.claude_config,
+                            &self.accounts,
                         )?,
                         true,
                     )
@@ -1055,6 +1060,11 @@ pub(super) async fn record_user_for_transport(
 mod tests {
     use super::*;
 
+    /// Accounts for a test that starts on none of them.
+    fn unused_accounts() -> crate::workbench::profiles::Profiles {
+        crate::workbench::profiles::Profiles::new("/unused/profiles".into(), "/unused/claude".into(), "/unused/codex".into())
+    }
+
     #[tokio::test]
     async fn locally_sent_images_are_durable_parts_of_the_user_turn() {
         let root = tempfile::tempdir().unwrap();
@@ -1116,7 +1126,7 @@ mod tests {
     async fn live_attach_waits_for_cold_history_reconciliation() {
         use std::sync::atomic::{AtomicBool, Ordering};
 
-        let factory = NativeProviderFactory::new(PathBuf::from("/unused"));
+        let factory = NativeProviderFactory::new(unused_accounts());
         let completed = Arc::new(AtomicBool::new(false));
         let task_completed = completed.clone();
         factory.imports.lock().await.insert(
@@ -1188,7 +1198,7 @@ mod tests {
             "projectPath": project.display().to_string(), "cwd": cwd,
         }))
         .unwrap();
-        new_session(&command, "chat-1".into(), None, Path::new("/unused"))
+        new_session(&command, "chat-1".into(), None, &unused_accounts())
     }
 
     /// The whole point of the field: a chat that opens in a worktree, and one
@@ -1294,8 +1304,77 @@ mod tests {
         }))
         .unwrap();
         let session =
-            new_session(&command, "chat-1".into(), None, Path::new("/unused")).unwrap();
+            new_session(&command, "chat-1".into(), None, &unused_accounts()).unwrap();
         assert_eq!(session.cwd, gone.display().to_string());
+    }
+
+    /// A new chat starts on the defaults starred on the account it runs on.
+    ///
+    /// The star and a new chat once read different folders: a Claude chat on
+    /// a named account showed the star from that account's folder, then
+    /// started on the computer's own `~/.claude`, so its starred model, effort
+    /// and mode never reached a new chat. Both now go through
+    /// `Profiles::default_files`, for every setting and both brands.
+    /// Auto-approve is not among them: it is the app's own setting, filled in
+    /// by the registry from `routes::new_chat`, never read from an account.
+    #[test]
+    fn a_new_chat_starts_on_the_defaults_starred_on_its_account() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let profiles = crate::workbench::profiles::Profiles::new(
+            root.path().join("profiles"),
+            root.path().join("system-claude"),
+            root.path().join("system-codex"),
+        );
+        for (brand, permission) in [("claude", "acceptEdits"), ("codex", "never")] {
+            let work = profiles.create(brand, "Work").unwrap();
+            let files = profiles.default_files(brand, Some(&work.id));
+            for (kind, value) in [
+                ("model", "model-starred-on-work"),
+                ("effort", "high"),
+                ("permission", permission),
+            ] {
+                files.write(brand, kind, value).unwrap();
+            }
+            let start = |profile: Option<&str>| {
+                let command: Command = serde_json::from_value(json!({
+                    "type":"session.start", "brand":brand, "projectId":"p1",
+                    "projectPath": project.display().to_string(),
+                    "profileId": profile,
+                }))
+                .unwrap();
+                new_session(&command, "chat-1".into(), None, &profiles).unwrap()
+            };
+
+            let on_work = start(Some(&work.id));
+            assert_eq!(on_work.model.as_deref(), Some("model-starred-on-work"), "{brand}");
+            assert_eq!(on_work.effort.as_deref(), Some("high"), "{brand}");
+            assert_eq!(on_work.permission_mode, permission, "{brand}");
+            assert!(!on_work.auto_approve, "{brand}: auto-approve is not an account's");
+
+            // The computer's own account was starred nothing.
+            let on_system = start(None);
+            assert_eq!(on_system.model, None, "{brand}");
+            assert!(!on_system.auto_approve, "{brand}");
+        }
+
+        // A project's own Claude settings still win over the account's.
+        std::fs::create_dir_all(project.join(".claude")).unwrap();
+        std::fs::write(
+            project.join(".claude/settings.json"),
+            json!({"model":"model-the-project-pins"}).to_string(),
+        )
+        .unwrap();
+        let work = profiles.list("claude").into_iter().find(|p| !p.system).unwrap();
+        let command: Command = serde_json::from_value(json!({
+            "type":"session.start", "brand":"claude", "projectId":"p1",
+            "projectPath": project.display().to_string(), "profileId": work.id,
+        }))
+        .unwrap();
+        let session = new_session(&command, "chat-1".into(), None, &profiles).unwrap();
+        assert_eq!(session.model.as_deref(), Some("model-the-project-pins"));
+        assert_eq!(session.effort.as_deref(), Some("high"));
     }
 
     /// Saying nothing still means the project itself, which is every chat
@@ -1308,7 +1387,7 @@ mod tests {
         }))
         .unwrap();
         let session =
-            new_session(&command, "chat-1".into(), None, Path::new("/unused")).unwrap();
+            new_session(&command, "chat-1".into(), None, &unused_accounts()).unwrap();
         assert_eq!(session.cwd, "/project");
     }
 
@@ -1325,7 +1404,7 @@ mod tests {
             &command,
             "chat-1".into(),
             Some("thread-1".into()),
-            Path::new("/unused"),
+            &unused_accounts(),
         )
         .unwrap();
 

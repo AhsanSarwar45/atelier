@@ -231,6 +231,17 @@ impl Profiles {
         }
     }
 
+    /// The settings files one account's defaults are read from and starred
+    /// into: its model, effort and permission mode.
+    ///
+    /// The one answer for both the star and a new chat. They once resolved
+    /// the folder separately, and a Claude chat on a named account showed the
+    /// star from that account's folder and then started on the computer's
+    /// own, so nothing starred there ever reached a new chat.
+    pub fn default_files(&self, brand: &str, profile: Option<&str>) -> super::provider_defaults::ProviderDefaultFiles {
+        super::provider_defaults::ProviderDefaultFiles::in_directory(&self.chat_dir(brand, profile))
+    }
+
     /// Every account one brand can be read on, as an id and the directory that
     /// holds it.
     ///
