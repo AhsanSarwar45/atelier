@@ -122,9 +122,11 @@ Built in:
 | redundancy | warns of repeats of the ledger | as scribe |
 | drift | warns of work against the charter | turn-end; intervalSeconds 900 |
 
-Every preset is editable, from Add watcher → Edit presets… or `atelier tool
+Every preset is editable in Settings → Watchers or with `atelier tool
 watcher preset show|save|delete`. A preset is saved for a project or for
-every project (`preset.save` / `preset.delete`, scope project or install).
+every project (`preset.save` / `preset.delete`, scope project or install):
+the project's settings save for the project, the app settings for every
+project.
 One saved for the project beats one saved for every project, which beats a
 built-in with the same id; deleting a saved copy brings back the one below
 it, so deleting a changed built-in resets it to its default. Triggers are
@@ -138,7 +140,13 @@ Watchers use the background model chosen for commit messages.
 - The chat's Agents view has a Watchers section: each watcher's name,
   status, last run and warnings, with Pause or Resume, Run now and Open (its
   runs). Add watcher offers the presets, and Edit presets… opens the
-  presets editor.
+  project settings at Watchers.
+- Settings → Watchers, in the project and the app settings, lists the
+  presets like workflows: name, triggers and where each comes from (Built
+  in, All projects, Edited, Custom). One opens in an editor of settings
+  rows: General (name, Watch workers), Prompt, and Runs (one switch per
+  event, Every N minutes, After N tool calls), with Duplicate, Reset to
+  default and Delete under More actions.
 - The Ledger tab shows the charter, with Approve and Decline on a waiting
   change, then the entries, filtered by type, each with its status and a
   link to the chat it came from, and topics the chat may want to attach.

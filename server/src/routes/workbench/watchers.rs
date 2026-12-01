@@ -56,7 +56,7 @@ pub fn built_in() -> Vec<Value> {
 }
 
 async fn presets(state: &WorkbenchState, project: &str) -> Result<Vec<Value>, ApiError> {
-    super::watcher_presets::effective(state, project).await
+    super::watcher_presets::effective(state, Some(project)).await
 }
 
 // --- The engine's handle ----------------------------------------------------------------
@@ -102,11 +102,17 @@ async fn chat(state: &WorkbenchState, id: &str) -> Result<Session, ApiError> {
 
 pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Value>) -> Result<Json<Value>, ApiError> {
     let action = field(&ask, "action").ok_or_else(|| ApiError::from("action is required".to_string()))?.to_string();
+    // Settings edits presets without a chat: for `projectId`, or for every project.
+    if matches!(action.as_str(), "presets" | "preset.save" | "preset.delete") && field(&ask, "session").is_none() {
+        return Ok(Json(super::watcher_presets::act(&state, field(&ask, "projectId"), &action, &ask).await?));
+    }
     let session = chat(&state, field(&ask, "session").ok_or_else(|| ApiError::from("session is required".to_string()))?).await?;
     let watcher = || field(&ask, "watcher").map(str::to_string).ok_or_else(|| ApiError::from("watcher is required".to_string()));
     match action.as_str() {
         "list" => Ok(Json(json!({"watchers": list(&state, &session.id).await?}))),
-        "presets" => Ok(Json(json!({"presets": presets(&state, &session.project_id).await?}))),
+        "presets" | "preset.save" | "preset.delete" => {
+            Ok(Json(super::watcher_presets::act(&state, Some(&session.project_id), &action, &ask).await?))
+        }
         "add" => {
             let wanted = field(&ask, "preset").ok_or_else(|| ApiError::from("preset is required".to_string()))?;
             let all = presets(&state, &session.project_id).await?;
@@ -162,8 +168,6 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let runs = read(&state, move |db| runs_of(db, &owner, &id, 50)).await?;
             Ok(Json(json!({"runs": runs})))
         }
-        "preset.save" => Ok(Json(super::watcher_presets::save(&state, &session.project_id, &ask).await?)),
-        "preset.delete" => Ok(Json(super::watcher_presets::delete(&state, &session.project_id, &ask).await?)),
         other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, runs, preset.save or preset.delete").into()),
     }
 }

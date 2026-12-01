@@ -5,19 +5,18 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * Watcher presets are editable: the Add watcher menu opens an editor where a
- * built-in shows its prompt and triggers, is changed for this project and
- * reset to its default, and a copy is saved for every project, offered in the
- * menu and deleted. `atelier tool watcher preset` sees the same presets.
+ * Watcher presets live in Settings > Watchers, built like Workflows: a list,
+ * then an editor of settings rows. "Edit presets…" in the chat's Add watcher
+ * menu opens the project's Watchers settings. A built-in is changed for the
+ * project and reset to its default; a preset made in the app settings is
+ * offered to the chat and deleted. `atelier tool watcher preset` sees the same
+ * presets.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/watcher-presets.spec.ts
- * With SHOTS_ONLY=before it only takes the menu picture, for a build from
- * before the change.
  */
 
 const ROOT = join(__dirname, '..', '.workbench-run-watcher-presets');
 const SHOTS = 'tests/results/watcher-presets';
-const PHASE = process.env.SHOTS_ONLY ?? 'after';
 const ATELIER = process.env.ATELIER_BINARY ?? join(__dirname, '..', '..', 'server', 'target', 'debug', 'atelier');
 
 test.describe.configure({ timeout: 240_000 });
@@ -69,82 +68,91 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     const show = page.getByRole('button', { name: 'Show chat details' });
     if (await show.isVisible()) await show.click();
     const section = page.getByRole('region', { name: 'Watchers' });
-    await section.getByRole('button', { name: 'Add watcher' }).click();
-    const menu = page.getByRole('menu');
-    await settled(page, menu);
-    await page.screenshot({ path: `${SHOTS}/add-watcher-menu-${PHASE}.png` });
-    if (PHASE === 'before') return;
+    const openMenu = async () => {
+      await section.getByRole('button', { name: 'Add watcher' }).click();
+      await settled(page, page.getByRole('menu'));
+    };
 
-    // 1. A built-in shows its prompt and triggers.
-    await menu.getByRole('menuitem', { name: 'Edit presets…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Watcher presets' });
-    await settled(page, dialog);
-    await dialog.getByRole('button', { name: /^Scribe/ }).click();
-    const prompt = dialog.getByLabel('Prompt');
+    // 1. Edit presets… opens the project's Watchers settings: the list.
+    await openMenu();
+    await page.screenshot({ path: `${SHOTS}/add-watcher-menu.png` });
+    await page.getByRole('menuitem', { name: 'Edit presets…' }).click();
+    await expect(page).toHaveURL(/settings=watchers/);
+    const presets = page.getByTestId('watcher-presets-settings');
+    const scribeRow = presets.getByTestId('watcher-preset-row-scribe');
+    await expect(scribeRow).toContainText('Built in');
+    await expect(scribeRow).toContainText('Turn end · compaction · worker report · every 10 min · after 30 tool calls');
+    await page.screenshot({ path: `${SHOTS}/settings-list.png` });
+
+    // 2. A built-in shows its prompt and triggers as settings rows.
+    await scribeRow.click();
+    const prompt = presets.getByLabel('Prompt');
     await expect(prompt).toHaveValue(/^You are the scribe/);
-    await expect(dialog.getByLabel('A turn ends')).toBeChecked();
-    await expect(dialog.getByLabel('Every N minutes')).toHaveValue('10');
-    await expect(dialog.getByLabel('After N tool calls')).toHaveValue('30');
-    await page.screenshot({ path: `${SHOTS}/editor-built-in-${PHASE}.png` });
+    await expect(presets.getByLabel('When a turn ends')).toHaveAttribute('data-state', 'checked');
+    await expect(presets.getByLabel('Every')).toHaveValue('10');
+    await expect(presets.getByLabel('After')).toHaveValue('30');
+    await page.screenshot({ path: `${SHOTS}/settings-editor.png` });
 
-    // 2. Changed for this project; the command line sees the change.
+    // 3. Changed for this project; the command line sees the change.
     await prompt.fill('Record only benchmark results.');
-    await dialog.getByLabel('The chat compacts').uncheck();
-    await dialog.getByLabel('Every N minutes').fill('5');
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog.getByRole('button', { name: /^Scribe/ })).toContainText('Edited');
+    await presets.getByLabel('When the chat compacts').click();
+    await presets.getByLabel('Every').fill('5');
+    await presets.getByRole('button', { name: 'Save' }).click();
+    await expect(presets.getByRole('status')).toHaveText('Saved');
     const shown = watcher(chat, ['preset', 'show', 'scribe']);
-    expect(shown).toContain('Record only benchmark results.');
+    expect(JSON.parse(shown).prompt).toBe('Record only benchmark results.');
     expect(JSON.parse(shown).triggers).toEqual({ events: ['turn-end', 'worker-report'], intervalSeconds: 300, toolCalls: 30 });
     expect(watcher(chat, ['presets'])).toMatch(/scribe\s+Scribe\s+\(saved for this project, replaces the built-in\)/);
-    await page.screenshot({ path: `${SHOTS}/editor-edited-${PHASE}.png` });
+    await presets.getByTestId('back-to-list').click();
+    await expect(scribeRow).toContainText('Edited');
 
-    // 3. Reset to default brings the built-in back.
-    await dialog.getByRole('button', { name: 'Reset to default' }).click();
+    // 4. Reset to default brings the built-in back.
+    await scribeRow.click();
+    await presets.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Reset to default' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Reset' }).click();
     await expect(prompt).toHaveValue(/^You are the scribe/);
-    await expect(dialog.getByLabel('The chat compacts')).toBeChecked();
     expect(watcher(chat, ['presets'])).toMatch(/scribe\s+Scribe\s+\(built in\)/);
 
-    // 4. A copy of the drift guard, saved for every project.
-    await dialog.getByRole('button', { name: /^Drift guard/ }).click();
-    await dialog.getByRole('button', { name: 'Duplicate' }).click();
-    await dialog.getByLabel('Name').fill('API guard');
-    await prompt.fill('Warn when the chat changes the public API.');
-    await dialog.getByLabel('Watch its workers too').click();
-    await dialog.getByRole('radio', { name: 'All projects' }).click();
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog.getByRole('button', { name: /^API guard/ })).toContainText('All projects');
+    // 5. A preset made in the app settings, for every project.
+    await page.goto('/settings?section=watchers');
+    const app = page.getByTestId('watcher-presets-settings');
+    await app.getByRole('button', { name: 'New preset' }).click();
+    await app.getByLabel('Name').fill('API guard');
+    await app.getByLabel('Prompt').fill('Warn when the chat changes the public API.');
+    await app.getByLabel('Watch workers').click();
+    await app.getByRole('button', { name: 'Save' }).click();
+    await expect(app.getByRole('status')).toHaveText('Saved');
     expect(watcher(chat, ['presets'])).toMatch(/api-guard\s+API guard\s+\(saved for every project\)/);
     expect(JSON.parse(watcher(chat, ['preset', 'show', 'api-guard'])).scope).toBe('chat');
-    await page.screenshot({ path: `${SHOTS}/editor-copy-${PHASE}.png` });
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
 
-    // 5. The copy is offered in the menu and added as a watcher.
-    await section.getByRole('button', { name: 'Add watcher' }).click();
+    // 6. The chat is offered it and adds it.
+    await page.goto(`/project?id=${project.id}&tab=chat&chat=${chat}`);
+    await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
+    if (await show.isVisible()) await show.click();
+    await openMenu();
     await page.getByRole('menuitem', { name: 'API guard' }).click();
     await expect(section.getByRole('listitem', { name: 'API guard' })).toBeVisible({ timeout: 15_000 });
 
-    // 6. Deleted from the editor; the watcher already added keeps its copy.
-    await section.getByRole('button', { name: 'Add watcher' }).click();
-    await page.getByRole('menuitem', { name: 'Edit presets…' }).click();
-    await dialog.getByRole('button', { name: /^API guard/ }).click();
-    await dialog.getByRole('button', { name: 'Delete' }).click();
-    await expect(dialog.getByRole('button', { name: /^API guard/ })).toHaveCount(0);
+    // 7. Deleted in the app settings; the watcher already added keeps its copy.
+    await page.goto('/settings?section=watchers');
+    await app.getByTestId('watcher-preset-row-api-guard').click();
+    await app.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(app.getByTestId('watcher-preset-row-api-guard')).toHaveCount(0);
     expect(watcher(chat, ['presets'])).not.toContain('api-guard');
-    await page.keyboard.press('Escape');
-    await expect(section.getByRole('listitem', { name: 'API guard' })).toBeVisible();
 
-    // 7. One saved from the command line shows in the editor.
+    // 8. One saved from the command line shows in the project's settings.
     watcher(chat, ['preset', 'save', '--scope', 'project'], JSON.stringify({
       id: 'docs-guard', name: 'Docs guard', prompt: 'Warn when code changes without its docs.',
       triggers: { events: ['turn-end'], intervalSeconds: 0, toolCalls: 0 },
     }));
-    await section.getByRole('button', { name: 'Add watcher' }).click();
-    await page.getByRole('menuitem', { name: 'Edit presets…' }).click();
-    await dialog.getByRole('button', { name: /^Docs guard/ }).click();
+    await page.goto(`/project?id=${project.id}&tab=chat&chat=${chat}&settings=watchers`);
+    await expect(presets.getByTestId('watcher-preset-row-docs-guard')).toContainText('Custom', { timeout: 60_000 });
+    await presets.getByTestId('watcher-preset-row-docs-guard').click();
     await expect(prompt).toHaveValue('Warn when code changes without its docs.');
-    await expect(dialog.getByLabel('Every N minutes')).toHaveValue('');
+    await expect(presets.getByLabel('Every')).toHaveValue('');
   } finally {
     if (chat) await request.post('/api/workbench/command', { data: { type: 'session.stop', sessionId: chat } });
     // Presets saved for every project live outside the test project.

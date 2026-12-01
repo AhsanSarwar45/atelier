@@ -12,7 +12,7 @@ import { Suspense, useCallback, useMemo } from 'react';
 
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import { Bell, FileCode2, Gauge, GitBranch, Globe, HardDrive, Info, ListChecks, MemoryStick, Palette, Puzzle, Search, SquareTerminal, Tag, Users } from 'lucide-react';
+import { Bell, FileCode2, Gauge, GitBranch, Globe, HardDrive, Info, ListChecks, MemoryStick, Palette, Puzzle, Search, SquareTerminal, Tag, Users, Eye } from 'lucide-react';
 
 import { AboutSettings } from '@/components/settings/about-settings';
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
@@ -29,6 +29,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { stepsOut } from '@/lib/address';
 import { TasksSwitch } from '@/components/settings/tasks-switch';
 import { TaskTypesSettings } from '@/components/settings/task-types-settings';
+import { WatcherPresetsSettings } from '@/components/settings/watcher-presets-settings';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { AccountsSettings } from '@/workbench/accounts-settings';
 import { BrandIcon, brandName } from '@/workbench/brand-icon';
@@ -52,6 +53,7 @@ const SECTIONS: SettingsSectionDef[] = [
   { id: 'search', label: 'Search', hint: 'AI search', icon: <Search /> },
   { id: 'git', label: 'Git', hint: 'Commit messages', icon: <GitBranch /> },
   { id: 'task-types', label: 'Tasks', hint: 'Use tasks, types', icon: <ListChecks /> },
+  { id: 'watchers', label: 'Watchers', hint: 'Presets', icon: <Eye /> },
   { id: 'limits', label: 'Usage limits', hint: 'Resume', icon: <Gauge /> },
   { id: 'memory', label: 'Memory', hint: 'Chat limit', icon: <MemoryStick /> },
   { id: 'storage', label: 'Storage', hint: 'Usage, cleanup', icon: <HardDrive /> },
@@ -131,6 +133,7 @@ function Settings() {
       {known === 'notifications' && <NotificationSettings />}
       {known === 'library' && <SharedLibrary />}
       {known === 'task-types' && <><TasksSwitch /><TaskTypesSettings /></>}
+      {known === 'watchers' && <WatcherPresetsSettings item={params.get('item')} onItem={(item) => set('item', item)} />}
       {known === 'accounts' && (
         <SettingsGroup>
           <div className="p-3">

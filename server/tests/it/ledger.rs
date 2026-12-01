@@ -856,6 +856,23 @@ async fn a_watcher_added_after_an_edit_runs_the_edited_preset() {
 }
 
 #[tokio::test]
+async fn settings_edit_presets_without_a_chat() {
+    let fixture = fixture().await;
+    // App settings: no project, so only presets for every project.
+    watchers(&fixture, json!({"action": "preset.save", "scope": "install", "preset": scribe_with("Install scribe.")})).await;
+    let (status, answer) = post(&fixture, "/watchers", json!({"action": "preset.save", "scope": "project", "preset": scribe_with("x")})).await;
+    assert_eq!(status, 400, "a project preset was saved without a project: {answer}");
+    // Project settings: the project's own, seen by its chats.
+    watchers(&fixture, json!({"action": "preset.save", "projectId": "project-1", "scope": "project", "preset": scribe_with("Project scribe.")})).await;
+    let app = watchers(&fixture, json!({"action": "presets"})).await;
+    let scribe = app["presets"].as_array().and_then(|p| p.iter().find(|x| x["id"] == "scribe")).cloned().unwrap();
+    assert_eq!(scribe["prompt"], "Install scribe.", "{scribe}");
+    assert_eq!(offered(&fixture, "plain", "scribe").await["prompt"], "Project scribe.");
+    watchers(&fixture, json!({"action": "preset.delete", "projectId": "project-1", "scope": "project", "id": "scribe"})).await;
+    assert_eq!(offered(&fixture, "plain", "scribe").await["prompt"], "Install scribe.");
+}
+
+#[tokio::test]
 async fn a_preset_with_bad_triggers_is_refused() {
     let fixture = fixture().await;
     let mut preset = scribe_with("x");

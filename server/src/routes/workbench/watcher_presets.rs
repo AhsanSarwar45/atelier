@@ -12,18 +12,33 @@ use serde_json::{json, Value};
 const EVENTS: [&str; 3] = ["turn-end", "compaction", "worker-report"];
 
 /// Where a saved preset lives, as `(name, scope_key)`, from the least to the
-/// most specific.
-fn places(project: &str) -> [(&'static str, String); 2] {
-    [("install", "install".to_string()), ("project", format!("project:{project}"))]
+/// most specific. Without a project, only the presets for every project.
+fn places(project: Option<&str>) -> Vec<(&'static str, String)> {
+    let mut all = vec![("install", "install".to_string())];
+    if let Some(project) = project {
+        all.push(("project", format!("project:{project}")));
+    }
+    all
 }
 
-fn place_key(project: &str, place: Option<&str>) -> Result<String, ApiError> {
+fn place_key(project: Option<&str>, place: Option<&str>) -> Result<String, ApiError> {
     places(project).into_iter().find(|(name, _)| Some(*name) == place).map(|(_, key)| key)
-        .ok_or_else(|| ApiError::from("scope is project or install".to_string()))
+        .ok_or_else(|| ApiError::from(if project.is_some() { "scope is project or install" } else { "scope is install without a project" }.to_string()))
+}
+
+/// The preset actions: `presets`, `preset.save` and `preset.delete`, for
+/// `project` or, without one, for every project.
+pub(super) async fn act(state: &WorkbenchState, project: Option<&str>, action: &str, ask: &Value) -> Result<Value, ApiError> {
+    match action {
+        "presets" => Ok(json!({"presets": effective(state, project).await?})),
+        "preset.save" => save(state, project, ask).await,
+        "preset.delete" => delete(state, project, ask).await,
+        other => Err(format!("{other} is not a preset action").into()),
+    }
 }
 
 /// Each place's saved presets, from the least to the most specific.
-async fn saved(state: &WorkbenchState, project: &str) -> Result<Vec<(&'static str, Vec<Value>)>, ApiError> {
+async fn saved(state: &WorkbenchState, project: Option<&str>) -> Result<Vec<(&'static str, Vec<Value>)>, ApiError> {
     let mut found = Vec::new();
     for (name, key) in places(project) {
         let presets = read(state, move |db| {
@@ -40,7 +55,7 @@ async fn saved(state: &WorkbenchState, project: &str) -> Result<Vec<(&'static st
 /// Every preset a chat in `project` is offered, each with `savedIn` (where
 /// it is saved, or null for a built-in) and `replaces` (what it brings back
 /// when deleted, or null).
-pub(super) async fn effective(state: &WorkbenchState, project: &str) -> Result<Vec<Value>, ApiError> {
+pub(super) async fn effective(state: &WorkbenchState, project: Option<&str>) -> Result<Vec<Value>, ApiError> {
     let mut all: Vec<Value> = built_in().into_iter().map(|mut p| {
         p["savedIn"] = Value::Null;
         p["replaces"] = Value::Null;
@@ -118,7 +133,7 @@ fn checked(preset: &Value) -> Result<Value, String> {
 }
 
 /// `preset.save`: stores `preset` for the project or every project.
-pub(super) async fn save(state: &WorkbenchState, project: &str, ask: &Value) -> Result<Value, ApiError> {
+async fn save(state: &WorkbenchState, project: Option<&str>, ask: &Value) -> Result<Value, ApiError> {
     let key = place_key(project, ask.get("scope").and_then(Value::as_str))?;
     let preset = checked(ask.get("preset").unwrap_or(&Value::Null)).map_err(ApiError::from)?;
     let id = preset["id"].as_str().unwrap_or_default().to_string();
@@ -134,7 +149,7 @@ pub(super) async fn save(state: &WorkbenchState, project: &str, ask: &Value) -> 
 
 /// `preset.delete`: removes the preset saved there; a built-in or a preset
 /// saved for every project takes its place again.
-pub(super) async fn delete(state: &WorkbenchState, project: &str, ask: &Value) -> Result<Value, ApiError> {
+async fn delete(state: &WorkbenchState, project: Option<&str>, ask: &Value) -> Result<Value, ApiError> {
     let place = ask.get("scope").and_then(Value::as_str);
     let key = place_key(project, place)?;
     let id = ask.get("id").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty())

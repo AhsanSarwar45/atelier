@@ -10,6 +10,9 @@
 
 import { forwardRef, useCallback, useEffect, useState, type ComponentProps } from 'react';
 
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+
 import { AlertTriangle, Clock, Cpu, Eye, NotebookPen, Pause, Play, Plus, RotateCw, Settings2, Zap } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -24,7 +27,6 @@ import { request } from '@/lib/api';
 import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList } from '@/workbench/agent-card';
 import { chatState, type ChatState } from '@/workbench/chat-state';
 import { useNow } from '@/workbench/sent-away';
-import { WatcherPresetsDialog } from '@/workbench/watcher-presets';
 import { modelName } from '@/workbench/what-it-runs';
 
 export type WatcherRow = {
@@ -266,7 +268,14 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
   const [opened, setOpened] = useState<string | null>(null);
   const [runs, setRuns] = useState<WatcherRun[]>([]);
   const [menu, setMenu] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const params = useSearchParams();
+  // The presets live in the project's settings, opened over this page.
+  const presetsHref = (() => {
+    const next = new URLSearchParams(params?.toString() ?? '');
+    next.set('settings', 'watchers');
+    next.delete('pitem');
+    return `/project?${next.toString()}`;
+  })();
 
   const load = useCallback(async () => {
     const answer = await ask<{ watchers: WatcherRow[] }>({ action: 'list', session: sessionId });
@@ -352,13 +361,14 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setEditing(true)}>
-            <Settings2 aria-hidden="true" />
-            Edit presets…
+          <DropdownMenuItem asChild>
+            <Link href={presetsHref}>
+              <Settings2 aria-hidden="true" />
+              Edit presets…
+            </Link>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <WatcherPresetsDialog sessionId={sessionId} open={editing} onOpenChange={setEditing} />
     </div>
   );
 }
