@@ -253,7 +253,7 @@ test('workers show in their orchestrator details, not the chat list, and link ba
     await page.screenshot({ path: `${SHOTS}/rail-after.png` });
 
     // The worker links back to the chat that started it.
-    await section.getByRole('link', { name: /Login form/ }).click();
+    await section.getByRole('button', { name: 'Open Login form' }).click();
     await expect(page).toHaveURL(new RegExp(`chat=${worker.id}`));
     await page.getByRole('link', { name: 'Worker of Plan the login work' }).click();
     await expect(page).toHaveURL(new RegExp(`chat=${orchestrator.id}`));
