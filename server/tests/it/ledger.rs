@@ -754,7 +754,9 @@ async fn a_retry_of_an_unexplained_attempt_starts_with_a_note() {
 }
 
 #[tokio::test]
-async fn the_scribe_records_what_a_finished_turn_tried() {
+async fn a_watchers_entries_are_recorded_as_the_watched_chats() {
+    // The scripted reply decides what is recorded; any watcher's entries take
+    // this path, the scribe's dropped attempts included.
     let fixture = fixture().await;
     topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
     watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "scribe"})).await;
@@ -769,7 +771,7 @@ async fn the_scribe_records_what_a_finished_turn_tried() {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let entry = found.first().unwrap_or_else(|| panic!("the scribe recorded nothing"));
+    let entry = found.first().unwrap_or_else(|| panic!("the watcher recorded nothing"));
     assert_eq!(entry["type"], "tried", "{entry}");
     assert_eq!(entry["status"], "settled", "{entry}");
     assert_eq!(entry["chat"], "plain", "the entry does not say which chat it came from: {entry}");
