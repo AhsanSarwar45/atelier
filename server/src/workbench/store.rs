@@ -164,6 +164,86 @@ fn event_refs(
     refs
 }
 
+/// `events` with each run of streamed pieces of one message made one piece.
+///
+/// A piece adds its text to the message, and the first of a thinking run
+/// makes the row from its own fields, so the run folds to what its pieces
+/// fold to one by one; the joined piece carries the last one's seq.
+fn joined_pieces(events: &[Event]) -> Vec<Event> {
+    let mut joined: Vec<Event> = Vec::with_capacity(events.len());
+    for event in events {
+        let piece = matches!(event.kind, EventKind::TextDelta | EventKind::ThinkingDelta);
+        if let Some(last) = joined.last_mut().filter(|last| {
+            piece && last.kind == event.kind && last.fields.get("messageId") == event.fields.get("messageId")
+        }) {
+            let text = event.fields.get("text").and_then(Value::as_str).unwrap_or_default();
+            let mut sum = last.fields.get("text").and_then(Value::as_str).unwrap_or_default().to_string();
+            sum.push_str(text);
+            last.fields.insert("text".into(), json!(sum));
+            if let Some(seq) = event.fields.get("seq") {
+                last.fields.insert("seq".into(), seq.clone());
+            }
+            continue;
+        }
+        joined.push(event.clone());
+    }
+    joined
+}
+
+/// Marks a chat's `view_event` rows as holding all its older events too.
+const VIEW_FILLED_SQL: &str =
+    "INSERT OR IGNORE INTO view_event (session_id, slot, seq, json) VALUES (?1, '', 0, '')";
+
+/// The kinds a chat's view keeps only the newest of.
+const VIEW_STATUS_TYPES: &[&str] = &[
+    "session.started", "session.state", "session.menu", "todo",
+    "cost", "context", "error", "thinking.progress",
+];
+
+/// The slots of a chat's view that `event` sets (`view_event`).
+///
+/// A status event sets one, its kind. A pin sets each setting it carries,
+/// by the rule both folds read it with (`projection.rs` and `fold.ts`). Where
+/// the two read a field differently, each reading has its own slot, so the
+/// newest pin under either reading is kept: the browser's fold takes a
+/// missing mode or model as a value and ignores `clearModel`, the server's
+/// does the opposite. Folding the kept events in seq order then ends on what
+/// folding every one does.
+fn view_slots(event: &Event) -> Vec<String> {
+    let kind = serde_json::to_value(event.kind).ok();
+    let Some(kind) = kind.as_ref().and_then(Value::as_str) else {
+        return Vec::new();
+    };
+    if VIEW_STATUS_TYPES.contains(&kind) {
+        return vec![kind.to_string()];
+    }
+    if kind != "session.pinned" {
+        return Vec::new();
+    }
+    let field = |name: &str| event.fields.get(name);
+    let mut slots = Vec::new();
+    for name in ["permissionMode", "model", "effort", "collaborationMode"] {
+        match field(name) {
+            Some(sent) if !sent.is_null() => slots.push(format!("pin:{name}")),
+            None if matches!(name, "permissionMode" | "model") => slots.push(format!("pin:{name}:missing")),
+            _ => {}
+        }
+    }
+    if field("clearModel").and_then(Value::as_bool) == Some(true) {
+        slots.push("pin:model:cleared".into());
+    }
+    if field("autoApprove").is_some_and(Value::is_boolean) {
+        slots.push("pin:autoApprove".into());
+    }
+    if field("workers").is_some() {
+        slots.push("pin:workers".into());
+    }
+    for option in field("configOptions").and_then(Value::as_array).into_iter().flatten() {
+        slots.push(format!("pin:config:{}", option["id"]));
+    }
+    slots
+}
+
 /// The parts of a provider's menu that describe the provider rather than one
 /// chat: its commands, skills and agents stay with the chat that announced
 /// them (bw-y5dc.1).
@@ -330,6 +410,12 @@ pub struct Store {
     /// Each chat's helpers as last folded, with the newest lifecycle row and
     /// the count of them they were folded from (`projected_agents`).
     agents_folded: std::cell::RefCell<HashMap<String, ((i64, i64), Vec<Value>)>>,
+    /// The writer's stored helpers of each chat it has written to, with the
+    /// seq the chat's items held them at (`project_appended`).
+    projected_agents: std::cell::RefCell<HashMap<String, (i64, Vec<Value>)>>,
+    /// Chats whose streamed pieces the writer is holding back from their
+    /// items, with the seq the items stood at when the run began.
+    held_pieces: std::cell::RefCell<HashMap<String, i64>>,
     /// Each chat's helpers and their states as last read (`agent_states`).
     agent_states_seen: std::cell::RefCell<HashMap<String, ((i64, i64), Vec<(i64, Value)>)>>,
     /// A reader beside the writer (`open_reader`): it may write nothing but
@@ -650,6 +736,8 @@ impl Store {
         Ok(Self {
             connection,
             agents_folded: Default::default(),
+            projected_agents: Default::default(),
+            held_pieces: Default::default(),
             agent_states_seen: Default::default(),
             reader: false,
             active_seen: Default::default(),
@@ -673,6 +761,8 @@ impl Store {
         Ok(Self {
             connection,
             agents_folded: Default::default(),
+            projected_agents: Default::default(),
+            held_pieces: Default::default(),
             agent_states_seen: Default::default(),
             reader: true,
             active_seen: Default::default(),
@@ -775,10 +865,13 @@ impl Store {
     pub fn delete_session(&mut self, id: &str) -> rusqlite::Result<()> {
         self.agents_folded.borrow_mut().remove(id);
         self.agent_states_seen.borrow_mut().remove(id);
+        self.projected_agents.borrow_mut().remove(id);
+        self.held_pieces.borrow_mut().remove(id);
         let transaction = self.connection.transaction()?;
         transaction.execute("DELETE FROM event WHERE session_id = ?1", [id])?;
         transaction.execute("DELETE FROM event_ref WHERE session_id = ?1", [id])?;
         transaction.execute("DELETE FROM event_ref_filled WHERE session_id = ?1", [id])?;
+        transaction.execute("DELETE FROM view_event WHERE session_id = ?1", [id])?;
         transaction.execute("DELETE FROM bead_link WHERE session_id = ?1", [id])?;
         transaction.execute("DELETE FROM session_handoff WHERE session_id = ?1", [id])?;
         transaction.execute("DELETE FROM session_notice WHERE session_id = ?1", [id])?;
@@ -1495,6 +1588,26 @@ fn held_in_its_project(
                 self.connection
                     .prepare_cached("INSERT OR IGNORE INTO event_ref_filled (session_id) VALUES (?1)")?
                     .execute([session_id])?;
+                self.connection
+                    .prepare_cached(VIEW_FILLED_SQL)?
+                    .execute([session_id])?;
+            }
+            self.file_view_event(session_id, seq, event, &json)?;
+            // The items are a copy kept for reading; failing to keep them
+            // must not lose the event. They are dropped instead, and built
+            // again from the log when the chat is next opened.
+            self.connection.execute_batch("SAVEPOINT project_appended")?;
+            match self.project_appended(session_id, seq, &json) {
+                Ok(()) => self.connection.execute_batch("RELEASE project_appended")?,
+                Err(error) => {
+                    tracing::warn!(session_id, seq, %error, "could not keep the chat's items current");
+                    self.connection
+                        .execute_batch("ROLLBACK TO project_appended; RELEASE project_appended")?;
+                    self.projected_agents.borrow_mut().remove(session_id);
+                    self.connection
+                        .prepare_cached("DELETE FROM transcript_projection WHERE session_id=?1")?
+                        .execute([session_id])?;
+                }
             }
             self.remove_superseded_progress(event, session_id, seq)?;
             self.note_the_person_spoke(event, session_id, at)?;
@@ -1722,7 +1835,8 @@ fn held_in_its_project(
         })
     }
 
-    /// The chats that have events but no `event_ref_filled` row, in id order.
+    /// The chats that have events but no `event_ref_filled` row or no status
+    /// rows (`view_event`), in id order.
     ///
     /// Found by seeking the event key one chat at a time, so the list costs
     /// one index probe a chat and never reads an event.
@@ -1736,7 +1850,7 @@ fn held_in_its_project(
             .prepare("SELECT MIN(session_id) FROM event WHERE session_id > ?1")?;
         while let Some(chat) = next {
             next = after.query_row([&chat], |row| row.get(0))?;
-            if !self.event_refs_ready(&chat)? {
+            if !self.event_refs_ready(&chat)? || !self.view_events_ready(&chat)? {
                 chats.push(chat);
             }
         }
@@ -1763,6 +1877,9 @@ fn held_in_its_project(
                 None => return Ok(false),
             },
         };
+        if after == 0 && !self.view_events_ready(&session_id)? {
+            self.fill_view_events(&session_id)?;
+        }
         // A reader may have filled it meanwhile, for a call's details.
         if self.event_refs_ready(&session_id)? {
             return Ok(!fill.done());
@@ -1873,6 +1990,27 @@ fn held_in_its_project(
         }
         self.agents_folded.borrow_mut().clear();
         self.agent_states_seen.borrow_mut().clear();
+    }
+
+    /// At most `limit` of the chat's events after `after` and up to `upto`,
+    /// read as `events_since` reads them.
+    fn events_in(&self, session_id: &str, after: i64, upto: i64, limit: i64) -> rusqlite::Result<Vec<Event>> {
+        self.connection
+            .prepare_cached(
+                "SELECT seq, json FROM event WHERE session_id = ?1 AND seq > ?2 AND seq <= ?3
+                  ORDER BY seq LIMIT ?4",
+            )?
+            .query_map(params![session_id, after, upto, limit], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?
+            .map(|row| {
+                let (seq, json) = row?;
+                let mut event: Event = serde_json::from_str(&json).map_err(json_error)?;
+                event.fields.insert("seq".to_string(), serde_json::json!(seq));
+                super::wire::bound_event(&mut event);
+                Ok(event)
+            })
+            .collect()
     }
 
     pub fn events_since(&self, session_id: &str, since: i64) -> rusqlite::Result<Vec<Event>> {
@@ -2184,12 +2322,23 @@ fn held_in_its_project(
     /// Transcript rows and agents already live in indexed projection tables;
     /// replaying their raw deltas here defeats on-demand history loading.
     pub fn view_events(&self, session_id: &str) -> rusqlite::Result<Vec<Event>> {
-        let mut statement = self.connection.prepare(VIEW_EVENTS_SQL)?;
-        let rows = statement.query_map([session_id], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-        })?;
-        rows.map(|row| {
-            let (seq, json) = row?;
+        // The mark sorts first, as seq 0, and is not an event.
+        let mut filed: Vec<(i64, String)> = self
+            .connection
+            .prepare_cached("SELECT DISTINCT seq, json FROM view_event WHERE session_id = ?1 ORDER BY seq")?
+            .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let rows = if filed.first().is_some_and(|(seq, json)| *seq == 0 && json.is_empty()) {
+            filed.remove(0);
+            filed
+        } else {
+            self.connection
+                .prepare_cached(VIEW_EVENTS_SQL)?
+                .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        rows.into_iter().map(|row| {
+            let (seq, json): (i64, String) = row;
             let mut event: Event = serde_json::from_str(&json).map_err(|error| {
                 rusqlite::Error::FromSqlConversionFailure(
                     1,
@@ -2204,6 +2353,69 @@ fn held_in_its_project(
             Ok(event)
         })
         .collect()
+    }
+
+    fn view_events_ready(&self, session_id: &str) -> rusqlite::Result<bool> {
+        self.connection
+            .prepare_cached("SELECT 1 FROM view_event WHERE session_id=?1 AND slot=''")?
+            .exists([session_id])
+    }
+
+    /// File `event` under each slot of the chat's view it sets, unless a
+    /// newer event already holds that slot.
+    fn file_view_event(&self, session_id: &str, seq: i64, event: &Event, json: &str) -> rusqlite::Result<()> {
+        let slots = view_slots(event);
+        if slots.is_empty() {
+            return Ok(());
+        }
+        let mut file = self.connection.prepare_cached(
+            "INSERT INTO view_event (session_id, slot, seq, json) VALUES (?1,?2,?3,?4)
+             ON CONFLICT(session_id, slot) DO UPDATE SET seq = excluded.seq, json = excluded.json
+               WHERE excluded.seq > view_event.seq",
+        )?;
+        for slot in slots {
+            file.execute(params![session_id, slot, seq, json])?;
+        }
+        Ok(())
+    }
+
+    /// File a chat's older view events, from the log, once. Run by the
+    /// writer, so no append lands between the read and the mark.
+    fn fill_view_events(&self, session_id: &str) -> rusqlite::Result<()> {
+        let rows: Vec<(i64, String)> = self
+            .connection
+            .prepare_cached(VIEW_EVENTS_SQL)?
+            .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let owns_transaction = self.connection.is_autocommit();
+        if owns_transaction {
+            self.connection.execute_batch("BEGIN IMMEDIATE")?;
+        }
+        let filled = (|| {
+            for (seq, json) in &rows {
+                // A row that is not an event says nothing the view can use,
+                // as the log's own reader would have refused it.
+                if let Ok(event) = serde_json::from_str::<Event>(json) {
+                    self.file_view_event(session_id, *seq, &event, json)?;
+                }
+            }
+            self.connection
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO view_event (session_id, slot, seq, json)
+                       SELECT ?1, '', 0, '' WHERE EXISTS(SELECT 1 FROM event WHERE session_id=?1)",
+                )?
+                .execute([session_id])?;
+            Ok(())
+        })();
+        if owns_transaction {
+            match &filled {
+                Ok(()) => self.connection.execute_batch("COMMIT")?,
+                Err(_) => {
+                    let _ = self.connection.execute_batch("ROLLBACK");
+                }
+            }
+        }
+        filled
     }
 
     /// Durable values selected for provider-owned config options.
@@ -3073,7 +3285,8 @@ fn held_in_its_project(
                        ON CONFLICT(session_id) DO UPDATE SET
                          projected_seq=excluded.projected_seq,
                          reset_seq=excluded.reset_seq,
-                         fold_version=excluded.fold_version"#,
+                         fold_version=excluded.fold_version,
+                         live_agents='[]', finished_agents=0"#,
                     params![session_id, reset_seq, TRANSCRIPT_FOLD_VERSION],
                 )?;
                 transaction.commit()?;
@@ -3081,6 +3294,87 @@ fn held_in_its_project(
                 Ok(newest_seq)
             }
         }
+    }
+
+    /// Whether the chat's stored items hold every event it has.
+    ///
+    /// Read off the chat's projection row alone: the writer notes there each
+    /// event it writes (`project_appended`), so the log need not be asked.
+    pub(crate) fn transcript_projection_current(&self, session_id: &str) -> rusqlite::Result<bool> {
+        self.connection
+            .prepare_cached(
+                "SELECT 1 FROM transcript_projection
+                  WHERE session_id=?1 AND projected_seq=event_seq AND fold_version=?2",
+            )?
+            .exists(params![session_id, TRANSCRIPT_FOLD_VERSION])
+    }
+
+    /// Bring a chat's stored items a run of events nearer its log, and say
+    /// whether they are current. The writer runs this for a chat an open
+    /// found behind, between its commands. A chat with none, or with items
+    /// an older fold left, starts again from its last reset. Each run is its
+    /// own short transaction, so the writer answers between runs even on a
+    /// chat of gigabytes; chats nobody opens are never read for it.
+    pub fn build_items_step(&self, session_id: &str) -> rusqlite::Result<bool> {
+        if self.transcript_projection_current(session_id)? {
+            return Ok(true);
+        }
+        const RUN: i64 = 256;
+        let (newest_seq, reset_seq): (i64, i64) = self
+            .connection
+            .prepare_cached(PROJECTION_HEAD_SQL)?
+            .query_row([session_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let held: Option<(i64, i64, i64)> = self
+            .connection
+            .prepare_cached(
+                "SELECT projected_seq, reset_seq, fold_version FROM transcript_projection WHERE session_id=?1",
+            )?
+            .query_row([session_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .optional()?;
+        self.projected_agents.borrow_mut().remove(session_id);
+        let transaction = self.connection.unchecked_transaction()?;
+        let from = match held {
+            Some((projected, held_reset, fold))
+                if fold == TRANSCRIPT_FOLD_VERSION && held_reset == reset_seq =>
+            {
+                projected
+            }
+            _ => {
+                for table in ["transcript_item", "transcript_agent"] {
+                    transaction.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [session_id])?;
+                }
+                transaction.execute(
+                    r#"INSERT INTO transcript_projection
+                         (session_id,projected_seq,reset_seq,fold_version,event_seq)
+                       VALUES (?1,?2,?2,?3,?4)
+                       ON CONFLICT(session_id) DO UPDATE SET
+                         projected_seq=excluded.projected_seq,
+                         reset_seq=excluded.reset_seq,
+                         fold_version=excluded.fold_version,
+                         event_seq=excluded.event_seq,
+                         live_agents='[]', finished_agents=0"#,
+                    params![session_id, reset_seq, TRANSCRIPT_FOLD_VERSION, newest_seq],
+                )?;
+                reset_seq
+            }
+        };
+        let events = self.events_in(session_id, from, newest_seq, RUN)?;
+        let done = (events.len() as i64) < RUN;
+        let reached = if done {
+            newest_seq
+        } else {
+            events.last().and_then(|event| event.fields.get("seq")).and_then(Value::as_i64).unwrap_or(newest_seq)
+        };
+        if !events.is_empty() {
+            let agents = self.projected_agents_without_ensuring(session_id)?;
+            self.project_events(&transaction, session_id, &events, agents)?;
+        }
+        transaction.execute(
+            "UPDATE transcript_projection SET projected_seq=?2, event_seq=MAX(event_seq,?3) WHERE session_id=?1",
+            params![session_id, reached, newest_seq],
+        )?;
+        transaction.commit()?;
+        Ok(done)
     }
 
     /// Advance an existing projection through only its unseen event tail.
@@ -3096,19 +3390,43 @@ fn held_in_its_project(
         reset_seq: i64,
     ) -> rusqlite::Result<()> {
         let events = self.events_since(session_id, projected_seq)?;
-        if events.is_empty() {
-            return Ok(());
+        let transaction = self.connection.unchecked_transaction()?;
+        if !events.is_empty() {
+            let agents = self.projected_agents_without_ensuring(session_id)?;
+            self.project_events(&transaction, session_id, &events, agents)?;
         }
-        let mut agents = self.projected_agents_without_ensuring(session_id)?;
-        let mut next_position: i64 = self.connection.query_row(
+        transaction.execute(
+            r#"UPDATE transcript_projection
+                 SET projected_seq=?1,reset_seq=?2,fold_version=?4,event_seq=MAX(event_seq,?1)
+               WHERE session_id=?3"#,
+            params![newest_seq, reset_seq, session_id, TRANSCRIPT_FOLD_VERSION],
+        )?;
+        transaction.commit()?;
+        self.projected_agents.borrow_mut().remove(session_id);
+        Ok(())
+    }
+
+    /// Fold `events` into the chat's stored items and helpers, rewriting
+    /// only the rows each one can affect, inside the caller's transaction.
+    /// `agents` are the chat's stored helpers; the helpers after `events`
+    /// are returned.
+    fn project_events(
+        &self,
+        transaction: &rusqlite::Connection,
+        session_id: &str,
+        events: &[Event],
+        mut agents: Vec<Value>,
+    ) -> rusqlite::Result<Vec<Value>> {
+        let events = joined_pieces(events);
+        let mut helpers_changed = false;
+        let mut next_position: i64 = transaction.query_row(
             "SELECT COALESCE(MAX(position), 0) + 1 FROM transcript_item WHERE session_id = ?1",
             [session_id],
             |row| row.get(0),
         )?;
-        let transaction = self.connection.unchecked_transaction()?;
 
-        for event in events {
-            let selected = projection_items_for_event(&transaction, session_id, &event, &agents)?;
+        for event in &events {
+            let selected = projection_items_for_event(transaction, session_id, event, &agents)?;
             let positions: HashMap<String, i64> = selected
                 .iter()
                 .filter_map(|(position, item)| item_key(item).map(|key| (key, *position)))
@@ -3120,7 +3438,7 @@ fn held_in_its_project(
                 Value::Array(selected.into_iter().map(|(_, item)| item).collect()),
             );
             view.insert("agents".into(), Value::Array(agents.clone()));
-            let projection = fold_from(&mut view, std::slice::from_ref(&event));
+            let projection = fold_from(&mut view, std::slice::from_ref(event));
             let after: std::collections::HashSet<String> =
                 projection.items().iter().filter_map(item_key).collect();
 
@@ -3159,7 +3477,35 @@ fn held_in_its_project(
                     ],
                 )?;
             }
-            if projection.agents() != agents.as_slice() {
+            let same_helpers = |left: &[Value], right: &[Value]| {
+                left.len() == right.len()
+                    && left.iter().zip(right).all(|(left, right)| left["id"] == right["id"])
+            };
+            if projection.agents() == agents.as_slice() {
+                // Nothing a helper shows changed.
+                continue;
+            }
+            helpers_changed = true;
+            if same_helpers(projection.agents(), &agents) {
+                // The same helpers in the same order: only the ones that
+                // changed are written, not every helper the chat ever ran.
+                for (was, now) in agents.iter().zip(projection.agents()) {
+                    if was != now {
+                        transaction
+                            .prepare_cached(
+                                "UPDATE transcript_agent SET tool_call_id=?3, json=?4
+                                  WHERE session_id=?1 AND agent_id=?2",
+                            )?
+                            .execute(params![
+                                session_id,
+                                now["id"].as_str().unwrap_or_default(),
+                                now["toolCallId"].as_str(),
+                                serde_json::to_string(now).map_err(json_error)?,
+                            ])?;
+                    }
+                }
+                agents = projection.agents().to_vec();
+            } else {
                 agents = projection.agents().to_vec();
                 transaction.execute(
                     "DELETE FROM transcript_agent WHERE session_id = ?1",
@@ -3179,12 +3525,126 @@ fn held_in_its_project(
                 }
             }
         }
-        transaction.execute(
-            r#"UPDATE transcript_projection
-                 SET projected_seq=?1,reset_seq=?2,fold_version=?4 WHERE session_id=?3"#,
-            params![newest_seq, reset_seq, session_id, TRANSCRIPT_FOLD_VERSION],
-        )?;
-        transaction.commit()
+        if helpers_changed {
+            let (finished, live): (Vec<&Value>, Vec<&Value>) =
+                agents.iter().partition(|agent| agent_is_finished(agent));
+            transaction
+                .prepare_cached(
+                    "UPDATE transcript_projection SET live_agents=?2, finished_agents=?3 WHERE session_id=?1",
+                )?
+                .execute(params![
+                    session_id,
+                    serde_json::to_string(&live).map_err(json_error)?,
+                    finished.len() as i64,
+                ])?;
+        }
+        Ok(agents)
+    }
+
+    /// Keep the chat's stored items current with the event just written, in
+    /// the same transaction, so a chat is opened from them and never from
+    /// its event log. A chat whose items are not current (from before this,
+    /// or trimmed) is left alone: it is read from the log until an open has
+    /// the writer build them (`build_items_step`).
+    fn project_appended(&self, session_id: &str, seq: i64, json: &str) -> rusqlite::Result<()> {
+        if seq == 1 {
+            self.connection
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO transcript_projection
+                       (session_id,projected_seq,reset_seq,fold_version) VALUES (?1,0,0,?2)",
+                )?
+                .execute(params![session_id, TRANSCRIPT_FOLD_VERSION])?;
+        }
+        let held = self
+            .connection
+            .prepare_cached(
+                "SELECT projected_seq, event_seq, fold_version FROM transcript_projection WHERE session_id=?1",
+            )?
+            .query_row([session_id], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?))
+            })
+            .optional()?;
+        let Some((projected, written, fold)) = held else {
+            return Ok(());
+        };
+        if seq <= projected {
+            // Written below what the items already hold: they can no longer
+            // say what the log does, so they are built again.
+            self.projected_agents.borrow_mut().remove(session_id);
+            self.connection
+                .prepare_cached("DELETE FROM transcript_projection WHERE session_id=?1")?
+                .execute([session_id])?;
+            return Ok(());
+        }
+        let mut event: Event = serde_json::from_str(json).map_err(json_error)?;
+        event.fields.insert("seq".into(), json!(seq));
+        super::wire::bound_event(&mut event);
+        let piece = matches!(event.kind, EventKind::TextDelta | EventKind::ThinkingDelta);
+        let current = fold == TRANSCRIPT_FOLD_VERSION && projected == written;
+        // A reply streams in as many small pieces, and folding each into its
+        // message rewrote the whole message every time: a 600 KB reply in
+        // 2,000 pieces wrote about a gigabyte. The pieces are held back and
+        // folded as one when anything else is written, which is at the
+        // latest the message's own end. Meanwhile the chat is read from its
+        // log, as one whose items are behind.
+        let holding = self.held_pieces.borrow().get(session_id) == Some(&projected);
+        if !(current || holding) || piece {
+            if current && piece {
+                self.held_pieces.borrow_mut().insert(session_id.to_string(), projected);
+            }
+            // Behind: note how far the log has gone, for the build.
+            self.connection
+                .prepare_cached(
+                    "UPDATE transcript_projection SET event_seq=MAX(event_seq,?2) WHERE session_id=?1",
+                )?
+                .execute(params![session_id, seq])?;
+            return Ok(());
+        }
+        self.held_pieces.borrow_mut().remove(session_id);
+        let events = if holding {
+            self.events_in(session_id, projected, seq, i64::MAX)?
+        } else {
+            vec![event]
+        };
+        let Some(event) = events.last() else {
+            return Ok(());
+        };
+        if event.kind == EventKind::TranscriptReset {
+            self.projected_agents.borrow_mut().remove(session_id);
+            for table in ["transcript_item", "transcript_agent"] {
+                self.connection
+                    .prepare_cached(&format!("DELETE FROM {table} WHERE session_id=?1"))?
+                    .execute([session_id])?;
+            }
+            self.connection
+                .prepare_cached(
+                    "UPDATE transcript_projection SET projected_seq=?2, reset_seq=?2, event_seq=?2,
+                       live_agents='[]', finished_agents=0
+                      WHERE session_id=?1",
+                )?
+                .execute(params![session_id, seq])?;
+            return Ok(());
+        }
+        // The helpers held from the last event written, if nothing else has
+        // moved the items since; read again otherwise.
+        let held_agents = self
+            .projected_agents
+            .borrow_mut()
+            .remove(session_id)
+            .filter(|(at, _)| *at == projected)
+            .map(|(_, agents)| agents);
+        let agents = match held_agents {
+            Some(agents) => agents,
+            None => self.projected_agents_without_ensuring(session_id)?,
+        };
+        let agents = self.project_events(&self.connection, session_id, &events, agents)?;
+        self.connection
+            .prepare_cached(
+                "UPDATE transcript_projection SET projected_seq=?2, event_seq=?2 WHERE session_id=?1",
+            )?
+            .execute(params![session_id, seq])?;
+        self.projected_agents.borrow_mut().insert(session_id.to_string(), (seq, agents));
+        Ok(())
     }
 
     /// A fixed-size page of complete visible transcript items, in reading order.
@@ -3194,37 +3654,42 @@ fn held_in_its_project(
         before: Option<i64>,
         limit: usize,
     ) -> rusqlite::Result<TranscriptItemPage> {
-        let has_projection = self
+        let held: Option<(i64, bool)> = self
             .connection
-            .query_row(
-                "SELECT 1 FROM transcript_projection WHERE session_id=?1",
-                [session_id],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some();
-        // First paint is always an event-anchor page. A projection left by an
-        // older build may be far behind a newly imported provider record; its
-        // catch-up is useful as an optional cache, but must never put the full
-        // event tail back on the chat-open path. Negative cursors keep every
-        // older page on the same provider-agnostic event contract.
-        if before.is_none() || before.is_some_and(|cursor| cursor < 0) || !has_projection {
+            .prepare_cached(
+                "SELECT projected_seq, projected_seq=event_seq AND fold_version=?2
+                   FROM transcript_projection WHERE session_id=?1",
+            )?
+            .query_row(params![session_id, TRANSCRIPT_FOLD_VERSION], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let has_projection = held.is_some();
+        let current = held.filter(|(_, current)| *current).map(|(seq, _)| seq);
+        // The first page is read from the chat's stored items when the
+        // writer has kept them current, which it does as it writes each
+        // event: a few rows, however long the chat. Items that are behind (a
+        // chat from before, or trimmed, not yet filled again) are never
+        // caught up here, which would put the chat's event tail on the open;
+        // the page is read from the log, and negative cursors keep that
+        // chat's older pages on the same log reading.
+        if before.is_some_and(|cursor| cursor < 0)
+            || !has_projection
+            || (before.is_none() && current.is_none())
+        {
             return self.event_transcript_items(session_id, before, limit);
         }
-        // Only a cursor from a page an older build served comes here; its
-        // catch-up writes, which a reader is let do for this alone.
-        let newest_seq = self.allow_writes(|| self.ensure_transcript_projection(session_id))?;
+        // Current items are read as they stand. An older page of items that
+        // are behind is caught up first, which a reader is let do for this
+        // alone.
+        let newest_seq = match current {
+            Some(seq) => seq,
+            None => self.allow_writes(|| self.ensure_transcript_projection(session_id))?,
+        };
         let ceiling = before.unwrap_or(i64::MAX);
-        let page_predicate = r#"(
-            json_extract(json,'$.kind') NOT IN ('tool','message','thinking')
-            OR json_extract(json,'$.parentId') IS NULL
-            OR (json_extract(json,'$.kind')='tool' AND json_extract(json,'$.status')='failed')
-        )"#;
-        let mut statement = self.connection.prepare(&format!(
-            r#"SELECT position, json FROM transcript_item
-                 WHERE session_id = ?1 AND visible = 1 AND position < ?2 AND {page_predicate}
+        let mut statement = self.connection.prepare_cached(
+            r#"SELECT position, json FROM transcript_item INDEXED BY transcript_item_by_nesting
+                 WHERE session_id = ?1 AND visible = 1 AND nested = 0 AND position < ?2
                  ORDER BY position DESC LIMIT ?3"#,
-        ))?;
+        )?;
         let mut rows: Vec<(i64, serde_json::Value)> = statement
             .query_map(params![session_id, ceiling, limit as i64], |row| {
                 let position = row.get(0)?;
@@ -3241,17 +3706,24 @@ fn held_in_its_project(
             .collect::<rusqlite::Result<_>>()?;
         rows.reverse();
         let oldest = rows.first().map(|row| row.0);
-        let lower = oldest.unwrap_or(ceiling);
-        let mut nested_statement = self.connection.prepare(
-            r#"SELECT position,json FROM transcript_item
-               WHERE session_id=?1 AND visible=1 AND position>=?2 AND position<?3
-                 AND json_extract(json,'$.kind') IN ('tool','message','thinking')
-                 AND json_extract(json,'$.parentId') IS NOT NULL
-                 AND NOT(json_extract(json,'$.kind')='tool' AND json_extract(json,'$.status')='failed')
-               ORDER BY position DESC LIMIT ?4"#,
+        let has_older = match oldest {
+            Some(cursor) => self.connection.prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM transcript_item INDEXED BY transcript_item_by_nesting \
+                 WHERE session_id=?1 AND visible=1 AND nested=0 AND position<?2)",
+            )?.query_row(params![session_id, cursor], |row| row.get::<_, bool>(0))?,
+            None => false,
+        };
+        // The helpers' newest rows below the page, counted apart from the
+        // chat's own items, as the log's reading counts them
+        // (`bounded_page_items`): a helper's thought begun before the page's
+        // oldest item is still on it while it runs.
+        let mut nested_statement = self.connection.prepare_cached(
+            r#"SELECT position,json FROM transcript_item INDEXED BY transcript_item_by_nesting
+               WHERE session_id=?1 AND visible=1 AND nested=1 AND position<?2
+               ORDER BY position DESC LIMIT ?3"#,
         )?;
         let nested = nested_statement
-            .query_map(params![session_id, lower, ceiling, limit as i64], |row| {
+            .query_map(params![session_id, ceiling, limit as i64], |row| {
                 let position = row.get(0)?;
                 let json: String = row.get(1)?;
                 let item = serde_json::from_str(&json).map_err(|error| {
@@ -3266,14 +3738,6 @@ fn held_in_its_project(
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.extend(nested);
         rows.sort_by_key(|row| row.0);
-        let has_older = match oldest {
-            Some(cursor) => self.connection.query_row(
-                &format!("SELECT EXISTS(SELECT 1 FROM transcript_item WHERE session_id=?1 AND visible=1 AND position<?2 AND {page_predicate})"),
-                params![session_id, cursor],
-                |row| row.get::<_, bool>(0),
-            )?,
-            None => false,
-        };
         Ok(TranscriptItemPage {
             items: rows.into_iter().map(|row| row.1).collect(),
             cursor: if has_older { oldest } else { None },
@@ -3371,6 +3835,19 @@ fn held_in_its_project(
     }
 
     pub fn snapshot_agents(&self, session_id: &str) -> rusqlite::Result<(Vec<Value>, usize)> {
+        // The stored helpers, when current: the live ones and a count of the
+        // rest, however many the chat has run.
+        let held: Option<(String, i64)> = self
+            .connection
+            .prepare_cached(
+                "SELECT live_agents, finished_agents FROM transcript_projection
+                  WHERE session_id=?1 AND projected_seq=event_seq AND fold_version=?2",
+            )?
+            .query_row(params![session_id, TRANSCRIPT_FOLD_VERSION], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        if let Some((live, finished)) = held {
+            return Ok((serde_json::from_str(&live).map_err(json_error)?, finished as usize));
+        }
         let rows = self.agent_states(session_id)?;
         let ids = rows.iter().filter(|(_, row)| !agent_is_finished(row))
             .filter_map(|(_, row)| row["id"].as_str().map(str::to_string)).collect::<Vec<_>>();
@@ -4113,7 +4590,7 @@ fn bounded_page_items(items: &[Value], limit: usize) -> Vec<Value> {
 }
 
 fn projection_items_for_event(
-    transaction: &Transaction<'_>,
+    transaction: &rusqlite::Connection,
     session_id: &str,
     event: &Event,
     agents: &[Value],
@@ -4182,7 +4659,7 @@ fn projection_items_for_event(
 }
 
 fn projection_items_matching(
-    transaction: &Transaction<'_>,
+    transaction: &rusqlite::Connection,
     session_id: &str,
     pattern: &str,
 ) -> rusqlite::Result<Vec<(i64, Value)>> {
@@ -4466,11 +4943,17 @@ fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
     if held.is_none() {
         transaction.execute("INSERT INTO schema_version VALUES (0)", [])?;
     }
+    let from = version;
     for migration in LEGACY_MIGRATIONS.iter().skip(version) {
         transaction.execute_batch(migration)?;
         version += 1;
     }
     reconcile_capabilities(&transaction)?;
+    // A migration may rewrite stored events, and `view_event` holds copies
+    // of some. They are dropped, and each chat is filed again from its log.
+    if version > from {
+        transaction.execute_batch("DELETE FROM view_event;")?;
+    }
     transaction.execute("UPDATE schema_version SET version = ?1", [version as i64])?;
     transaction.commit()
 }
@@ -4633,6 +5116,27 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
          CREATE INDEX IF NOT EXISTS event_ref_by_seq ON event_ref(session_id, seq, type);
          DROP TABLE IF EXISTS event_ref_ready;",
     )?;
+    /*
+      A chat's settings and status as they stand: for each thing the screen
+      draws from them, the newest event that set it. Opening a chat read them
+      out of the event log, every pin the chat ever wrote among them, so an
+      old chat opened on hundreds of pages where a new one took a few. Each
+      event is filed here as it is written, in the same transaction, under
+      every slot it sets (`view_slots`); a later one for the same slot takes
+      its place, so a chat's rows stay a handful however long it runs.
+      A row with the empty slot marks a chat whose older events are filed
+      too, so the open finds the mark and the rows in one read; a chat not
+      yet filled is read from the log until the writer gets to it.
+    */
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS view_event (
+           session_id TEXT NOT NULL,
+           slot TEXT NOT NULL,
+           seq INTEGER NOT NULL,
+           json TEXT NOT NULL,
+           PRIMARY KEY (session_id, slot)
+         ) WITHOUT ROWID;",
+    )?;
     transaction.execute_batch(
         "CREATE TABLE IF NOT EXISTS held_message (
            id TEXT PRIMARY KEY,
@@ -4782,6 +5286,73 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
             "ALTER TABLE transcript_projection ADD COLUMN fold_version INTEGER NOT NULL DEFAULT 0;",
         )?;
     }
+    // The newest event the writer has written for the chat. The items are
+    // current when they hold it (`projected_seq = event_seq`), which a
+    // chat's open reads off this one row rather than the event log. Rows
+    // from before read as 0, behind, and are caught up by the fill.
+    if !columns(transaction, "transcript_projection")?
+        .iter()
+        .any(|name| name == "event_seq")
+    {
+        transaction.execute_batch(
+            "ALTER TABLE transcript_projection ADD COLUMN event_seq INTEGER NOT NULL DEFAULT 0;",
+        )?;
+    }
+    // Whether an item is a helper's row: a tool call, message or thought
+    // inside a helper, other than a failed call. A page takes the chat's own
+    // items and the helpers' rows by separate counts, each off this index,
+    // so neither walks past the other kind of row when one is rare.
+    if !columns(transaction, "transcript_item")?
+        .iter()
+        .any(|name| name == "nested")
+    {
+        transaction.execute_batch(
+            r#"ALTER TABLE transcript_item ADD COLUMN nested INTEGER GENERATED ALWAYS AS (
+                 COALESCE(json_extract(json,'$.kind'),'') IN ('tool','message','thinking')
+                 AND json_extract(json,'$.parentId') IS NOT NULL
+                 AND NOT (json_extract(json,'$.kind') IS 'tool' AND json_extract(json,'$.status') IS 'failed')
+               ) VIRTUAL;
+               CREATE INDEX IF NOT EXISTS transcript_item_by_nesting
+                 ON transcript_item(session_id, visible, nested, position);"#,
+        )?;
+    }
+    // One row per chat, read on every open: kept in its key's own tree, so
+    // finding it is one lookup rather than the key's index and then the row.
+    let clustered: bool = transaction.query_row(
+        "SELECT sql LIKE '%WITHOUT ROWID%' FROM sqlite_master WHERE name='transcript_projection'",
+        [],
+        |row| row.get(0),
+    )?;
+    if !clustered {
+        transaction.execute_batch(
+            "CREATE TABLE transcript_projection_by_chat (
+               session_id TEXT PRIMARY KEY,
+               projected_seq INTEGER NOT NULL,
+               reset_seq INTEGER NOT NULL,
+               fold_version INTEGER NOT NULL DEFAULT 0,
+               event_seq INTEGER NOT NULL DEFAULT 0
+             ) WITHOUT ROWID;
+             INSERT INTO transcript_projection_by_chat
+               SELECT session_id, projected_seq, reset_seq, fold_version, event_seq FROM transcript_projection;
+             DROP TABLE transcript_projection;
+             ALTER TABLE transcript_projection_by_chat RENAME TO transcript_projection;",
+        )?;
+    }
+    // The chat's live helpers and how many have finished, kept on its
+    // projection row as its helpers change, so an open reads them with the
+    // row rather than every helper the chat ever ran. Rows from before are
+    // marked as an older fold, so they are built again from the chat's last
+    // reset before an open reads them.
+    if !columns(transaction, "transcript_projection")?
+        .iter()
+        .any(|name| name == "live_agents")
+    {
+        transaction.execute_batch(
+            "ALTER TABLE transcript_projection ADD COLUMN live_agents TEXT NOT NULL DEFAULT '[]';
+             ALTER TABLE transcript_projection ADD COLUMN finished_agents INTEGER NOT NULL DEFAULT 0;
+             UPDATE transcript_projection SET fold_version = 0;",
+        )?;
+    }
 
     // Where in its record a driver of this process began running the chat,
     // NULL when none does, so a chat whose driver died with the server is
@@ -4918,13 +5489,45 @@ fn one_row_per_external_chat(transaction: &Transaction<'_>) -> rusqlite::Result<
 fn columns(transaction: &Transaction<'_>, table: &str) -> rusqlite::Result<Vec<String>> {
     debug_assert!(matches!(
         table,
-        "session" | "event" | "transcript_projection" | "session_notice" | "held_message"
+        "session"
+            | "event"
+            | "transcript_projection"
+            | "session_notice"
+            | "held_message"
+            | "transcript_item"
     ));
-    let mut statement = transaction.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut statement = transaction.prepare(&format!("PRAGMA table_xinfo({table})"))?;
     let found = statement
         .query_map([], |row| row.get::<_, String>(1))?
         .collect();
     found
+}
+
+#[cfg(test)]
+impl Store {
+    /// Run `run` and count the pages SQLite took from the file meanwhile.
+    /// The file is read through calls rather than mapped for the count, so
+    /// it says what the reads needed, not what the machine had in memory.
+    pub(crate) fn pages_read<R>(&self, run: impl FnOnce() -> R) -> (R, i64) {
+        self.connection.execute_batch("PRAGMA mmap_size = 0").unwrap();
+        let missed = |reset: bool| {
+            let (mut current, mut highest) = (0, 0);
+            // SAFETY: the handle is this open connection's, used on its thread.
+            unsafe {
+                rusqlite::ffi::sqlite3_db_status(
+                    self.connection.handle(),
+                    rusqlite::ffi::SQLITE_DBSTATUS_CACHE_MISS,
+                    &mut current,
+                    &mut highest,
+                    i32::from(reset),
+                );
+            }
+            i64::from(current)
+        };
+        missed(true);
+        let result = run();
+        (result, missed(false))
+    }
 }
 
 #[cfg(test)]
@@ -6408,6 +7011,14 @@ mod tests {
             .unwrap();
             assert!(store.append_event(&event).unwrap());
         }
+        // A chat from before items were kept as they are written has none.
+        store
+            .connection()
+            .execute_batch(
+                "DELETE FROM transcript_item WHERE session_id='cold';
+                 DELETE FROM transcript_projection WHERE session_id='cold';",
+            )
+            .unwrap();
 
         let newest = store.transcript_items("cold", None, 40).unwrap();
         assert_eq!(newest.items.len(), 40);
@@ -7227,11 +7838,12 @@ mod tests {
             .unwrap();
             assert!(store.append_event(&event).unwrap());
         }
+        // Items an older build left a full history behind.
         store
             .connection()
-            .execute(
-                "INSERT INTO transcript_projection(session_id,projected_seq,reset_seq) VALUES('stale',1,0)",
-                [],
+            .execute_batch(
+                "DELETE FROM transcript_item WHERE session_id='stale';
+                 UPDATE transcript_projection SET projected_seq=1, reset_seq=0 WHERE session_id='stale';",
             )
             .unwrap();
         for value in [
@@ -7512,10 +8124,13 @@ mod tests {
         );
     }
 
-    /// A chat's view is rebuilt from every pin and the newest of each status
-    /// kind, and those rows are found through the type index, never by
-    /// visiting each of the chat's rows to test its type. That visit read
-    /// about 1 GB from a cold disk to open a 2.2 GB chat (bw-xeeqg.1).
+    /// A chat's view is rebuilt from the newest pin of each setting and the
+    /// newest of each status kind, kept as they are written. A pin that every
+    /// later pin overrides is not kept: a title-only pin sets nothing the
+    /// next one does not set again. A chat not filled yet reads them through
+    /// the type index, never by visiting each of the chat's rows to test its
+    /// type. That visit read about 1 GB from a cold disk to open a 2.2 GB
+    /// chat (bw-xeeqg.1).
     #[test]
     fn workbench_core_a_chats_view_is_read_from_its_status_rows_alone() {
         let directory = tempfile::tempdir().unwrap();
@@ -7556,12 +8171,11 @@ mod tests {
         assert_eq!(
             kinds,
             vec![
-                (1, "session.pinned".to_string()),
                 (4, "session.state".to_string()),
                 (5, "session.pinned".to_string()),
                 (6, "context".to_string()),
             ],
-            "every pin and the newest of each status kind, in order"
+            "the newest pin of each setting and the newest of each status kind, in order"
         );
 
         let plan: Vec<String> = store

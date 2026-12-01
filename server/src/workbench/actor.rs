@@ -58,6 +58,9 @@ pub struct SnapshotParts {
     pub page: TranscriptItemPage,
     pub agents: Vec<serde_json::Value>,
     pub finished_agent_count: usize,
+    /// Whether the page came from the chat's stored items, current with its
+    /// log. When not, the open asks the writer to build them.
+    pub items_current: bool,
 }
 
 /// Upkeep the writer runs as one command: archiving, trimming, reclaiming.
@@ -67,6 +70,10 @@ enum Command {
     CreateSession(Session, Reply<()>),
     Upkeep(Upkeep, Reply<serde_json::Value>),
     BackfillSlice(Reply<(bool, u64)>),
+    /// Bring a chat's stored items up to date with its log, a run at a time
+    /// while the writer has nothing else to do. Sent by an open that found
+    /// them behind; nothing waits for it.
+    BuildItems(String),
     DeleteSession(String, Reply<()>),
     Notices(Reply<HashMap<String, Notice>>),
     MarkRead(Vec<(String, String)>, String, Reply<()>),
@@ -729,7 +736,12 @@ impl ChatDb {
     }
 
     pub async fn snapshot(&self, session_id: String) -> Result<SnapshotParts, String> {
-        self.read(move |store, menus| snapshot(store, menus, &session_id)).await
+        let id = session_id.clone();
+        let parts = self.read(move |store, menus| snapshot(store, menus, &session_id)).await?;
+        if !parts.items_current {
+            let _ = self.owner.commands.send(Command::BuildItems(id));
+        }
+        Ok(parts)
     }
 
     pub async fn transcript_items(
@@ -1383,13 +1395,38 @@ fn run(
     // broadcast and replayed while this process is alive, and never restored
     // from a chat's durable history; only the provider's own last menu is
     // (`Store::provider_catalogue`).
-    // Chats an older build stored without id rows are filled a short slice
-    // at a time (`Store::backfill_step`). The writer does not start a slice
+    // Chats an older build stored without id rows or status rows are
+    // filled a short slice at a time (`Store::backfill_step`); their items
+    // are built only when one is opened. The writer does not start a slice
     // by itself: upkeep asks for each one (`ChatDb::backfill_slice`), so the
     // fill is held to upkeep's pace and waits like every other job.
     let mut backfill = Some(Backfill::default());
+    // Chats whose stored items an open found behind, built a run at a time
+    // whenever no command is waiting (`Store::build_items_step`).
+    let mut building: std::collections::VecDeque<String> = Default::default();
     loop {
-        let Some(command) = commands.blocking_recv() else {
+        let command = if let Some(chat) = building.front().cloned() {
+            match commands.try_recv() {
+                Ok(command) => Some(command),
+                Err(mpsc::error::TryRecvError::Empty) => {
+                    match store.build_items_step(&chat) {
+                        Ok(false) => {}
+                        Ok(true) => {
+                            building.pop_front();
+                        }
+                        Err(error) => {
+                            tracing::warn!(session_id = chat, %error, "could not build a chat's stored items");
+                            building.pop_front();
+                        }
+                    }
+                    continue;
+                }
+                Err(mpsc::error::TryRecvError::Disconnected) => None,
+            }
+        } else {
+            commands.blocking_recv()
+        };
+        let Some(command) = command else {
             let _ = store.store_grown(None);
             break;
         };
@@ -1440,16 +1477,24 @@ fn run(
             Command::Upkeep(work, reply) => {
                 let _ = reply.send(work(&mut store));
             }
+            Command::BuildItems(chat) => {
+                if !building.contains(&chat) {
+                    building.push_back(chat);
+                }
+            }
             Command::BackfillSlice(reply) => {
                 let before = crate::upkeep::thread_bytes();
-                let left = match backfill.as_mut().map(|fill| store.backfill_step(fill, BACKFILL_SLICE)) {
-                    None => false,
-                    Some(Ok(true)) => true,
-                    Some(Ok(false)) => {
+                // Each run of the job lists the chats again: a chat's
+                // copies can be dropped while the app runs (a trim, a
+                // migration), and the next run fills them.
+                let fill = backfill.get_or_insert_with(Backfill::default);
+                let left = match store.backfill_step(fill, BACKFILL_SLICE) {
+                    Ok(true) => true,
+                    Ok(false) => {
                         backfill = None;
                         false
                     }
-                    Some(Err(error)) => {
+                    Err(error) => {
                         tracing::warn!(%error, "could not file an older chat's events by id");
                         if let Some(fill) = backfill.as_mut() {
                             fill.skip();
@@ -1787,6 +1832,7 @@ fn snapshot(store: &Store, menus: &LiveMenus, session_id: &str) -> rusqlite::Res
         let history = view_with_live_menu(store.view_events(session_id)?, live.as_ref());
         let after_history = started.elapsed();
         let page = store.transcript_items(session_id, None, 40)?;
+        let items_current = store.transcript_projection_current(session_id)?;
         let after_page = started.elapsed();
         let (agents, finished_agent_count) = store.snapshot_agents(session_id)?;
         tracing::info!(
@@ -1801,11 +1847,15 @@ fn snapshot(store: &Store, menus: &LiveMenus, session_id: &str) -> rusqlite::Res
             page,
             agents,
             finished_agent_count,
+            items_current,
         })
     })();
     let _ = store.end_read();
     result
 }
+
+#[cfg(test)]
+mod open_cost_tests;
 
 #[cfg(test)]
 mod tests {

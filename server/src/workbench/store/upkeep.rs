@@ -723,6 +723,12 @@ mod tests {
         store.compact().unwrap();
         assert!(store.reclaims_space().unwrap());
         assert_eq!(store.reclaim(1000).unwrap(), 0);
-        assert!(std::fs::metadata(&path).unwrap().len() < 400_000);
+        // The 1.6 MB the chat took is handed back: what is left is about
+        // what an empty store's tables and indexes take, one page each.
+        let empty_path = dir.path().join("empty.db");
+        drop(Store::open(&empty_path).unwrap());
+        let empty = std::fs::metadata(&empty_path).unwrap().len();
+        let left = std::fs::metadata(&path).unwrap().len();
+        assert!(left < empty + 64 * 1024, "{left} bytes left; an empty store takes {empty}");
     }
 }
