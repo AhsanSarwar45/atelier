@@ -16,7 +16,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/compon
 import { Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
 import {
-  baselineFor, benchLine, checkFieldName, checkSentence, flagTitle, flagsFor, itemRuns, kindLabel, measured, readRun,
+  baselineFor, benchLine, checkFieldName, checkSentence, flagGroupTitle, flagTitle, flagWhere, flagsFor, itemRuns, kindLabel, measured, readRun,
   sortedFlags, tally, tallyLine, type Check, type CheckFlag, type CheckRun, type ItemCheckDiff,
 } from '@/workbench/tasks/checks';
 
@@ -39,10 +39,10 @@ export function useCheckGate(): CheckGate | null {
 }
 
 /** A check's dot: green when its last run passed, red when it failed, hollow before it ran. */
-function Dot({ run }: { run: CheckRun | undefined }) {
+function Dot({ run, testId = 'check-dot' }: { run: CheckRun | undefined; testId?: string }) {
   const state = measured(run) ? (run.passed ? 'pass' : 'fail') : 'none';
   return (
-    <span aria-hidden data-testid="check-dot" data-state={state} className={cn('inline-block size-2 shrink-0 rounded-full',
+    <span aria-hidden data-testid={testId} data-state={state} className={cn('inline-block size-2 shrink-0 rounded-full',
       state === 'pass' ? 'bg-[var(--color-success-accent)]' : state === 'fail' ? 'bg-destructive' : 'border border-muted-foreground/60')} />
   );
 }
@@ -116,7 +116,7 @@ export function ItemChecks({ itemId, checks, flags: given }: { itemId: string; c
       <Collapsible>
         <CollapsibleTriggerRow size="sm" data-testid="item-checks-toggle" className="gap-2">
           <span data-testid="item-checks-tally" className={cn('tabular-nums', count.ran && count.passed < count.total && 'text-foreground')}>{tallyLine(count)}</span>
-          {count.ran && <span className="flex items-center gap-1">{checks.map((check) => <Dot key={check.name} run={runs.get(check.name)} />)}</span>}
+          <span className="flex items-center gap-1">{checks.map((check) => <Dot key={check.name} testId="task-check-dot" run={runs.get(check.name)} />)}</span>
         </CollapsibleTriggerRow>
         <CollapsibleContent>
           <ul className="ml-1 divide-y divide-border/60 border-l border-border/60 pl-3">
@@ -169,31 +169,52 @@ export function TestCommandRun({ run: value }: { run: unknown }) {
   );
 }
 
+/** The flags of one kind: a file a flag names is listed by its path alone. */
+function FlagGroup({ kind, flags }: { kind: string; flags: readonly CheckFlag[] }) {
+  return (
+    <section data-testid="task-flag-group" data-kind={kind} className="min-w-0 space-y-1">
+      <h5 className="text-sm font-medium text-foreground">{flagGroupTitle(kind, flags.length)}</h5>
+      <ul className="space-y-0.5">
+        {flags.map((flag, index) => {
+          const where = flagWhere(flag);
+          const byPath = Boolean(flag.path) && (kind === 'check-file-changed' || kind === 'hash-changed');
+          return (
+            <li key={index} data-testid="task-check-flag" data-kind={flag.kind} className="min-w-0 text-xs">
+              {byPath ? <code className="block break-all font-mono text-[11px] text-muted-foreground">{flag.path}</code> : (
+                <>
+                  {where && <code className="block break-all font-mono text-[11px] text-foreground">{where}</code>}
+                  {flag.text && <span className="block break-words text-muted-foreground">{flag.text}</span>}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /**
- * What the server found that may make the work prove less than it claims:
- * a check that passes with the change undone, skips, exits and deleted tests
- * first, then the notes on weak checks. With the test command's result.
+ * What the server found that may make the work prove less than it claims,
+ * one group per kind: a check that passes with the change undone, skips,
+ * exits and deleted tests first, then the notes on weak checks. With the
+ * test command's result.
  */
 export function CheckFlagsPanel({ flags, testCommand }: { flags: readonly CheckFlag[]; testCommand?: unknown }) {
   const sorted = sortedFlags(flags);
   const run = readRun(testCommand);
   if (!sorted.length && !run) return null;
+  const groups = new Map<string, CheckFlag[]>();
+  for (const flag of sorted) groups.set(flag.kind, [...(groups.get(flag.kind) ?? []), flag]);
   return (
-    <Panel tone={sorted.length ? 'attention' : 'default'} inset="sm" data-testid="task-check-flags" className="space-y-2">
+    <Panel tone={sorted.length ? 'attention' : 'default'} inset="sm" data-testid="task-check-flags" className="min-w-0 space-y-2">
       {sorted.length > 0 && (
         <>
-          <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-            <AlertTriangle aria-hidden className="size-4 text-[var(--color-warning-accent)]" />
+          <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-[var(--color-warning-accent)]">
+            <AlertTriangle aria-hidden className="size-3.5 shrink-0" />
             {`${sorted.length} ${sorted.length === 1 ? 'flag' : 'flags'} to look at before approving`}
           </div>
-          <ul className="space-y-1">
-            {sorted.map((flag, index) => (
-              <li key={index} data-testid="task-check-flag" data-kind={flag.kind} className="text-sm">
-                <span className="font-medium">{flagTitle(flag)}</span>
-                {flag.text && <span className="block break-words text-xs text-muted-foreground">{flag.text}</span>}
-              </li>
-            ))}
-          </ul>
+          {[...groups].map(([kind, group]) => <FlagGroup key={kind} kind={kind} flags={group} />)}
         </>
       )}
       <TestCommandRun run={testCommand} />

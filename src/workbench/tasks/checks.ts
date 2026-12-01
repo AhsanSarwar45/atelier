@@ -203,6 +203,7 @@ export function readFlags(value: unknown): CheckFlag[] {
     text: str(f.text),
     item: str(f.item) || undefined,
     check: str(f.check) || undefined,
+    path: str(f.path) || undefined,
   })).filter((f) => f.kind || f.text);
 }
 
@@ -224,8 +225,22 @@ const FLAG_LABEL: Record<string, string> = {
 /** A flag's short name: "Proves nothing: export/b", "Skip added". */
 export function flagTitle(flag: CheckFlag): string {
   const label = FLAG_LABEL[flag.kind] ?? (flag.kind || 'Flag');
-  const where = flag.item && flag.check ? `${flag.item}/${flag.check}` : flag.check || flag.path || '';
+  const where = flagWhere(flag);
   return where ? `${label}: ${where}` : label;
+}
+
+/** Where a flag points: "export/b", a check's name or a file's path. */
+export function flagWhere(flag: CheckFlag): string {
+  return flag.item && flag.check ? `${flag.item}/${flag.check}` : flag.check || flag.path || '';
+}
+
+/** The heading over flags of one kind: "4 check files changed after you approved the checks", "Weak check (2)". */
+export function flagGroupTitle(kind: string, count: number): string {
+  if (kind === 'check-file-changed' || kind === 'hash-changed') {
+    return `${count} check ${count === 1 ? 'file' : 'files'} changed after you approved the checks`;
+  }
+  const label = FLAG_LABEL[kind] ?? (kind || 'Flag');
+  return count > 1 ? `${label} (${count})` : label;
 }
 
 /** The flags that say the work may not prove what it claims, before the lint's notes on how the checks were written. */

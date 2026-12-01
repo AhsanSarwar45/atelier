@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TodoPanel } from '@/workbench/chat-tab';
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
-import { checklistForTasks } from '@/workbench/tasks/checklist';
 import { makeTask } from '@/workbench/tasks/__tests__/fixtures';
+import { checklistForTasks } from '@/workbench/tasks/checklist';
 import { itemProgress } from '@/workbench/tasks/progress';
 import { TaskCard } from '@/workbench/tasks/task-card';
 import TasksTab from '@/workbench/tasks/tasks-tab';
@@ -136,7 +136,7 @@ describe('plan items ticked while a task is in progress', () => {
     expect(itemProgress({ type, plan, result: null, checks }).map((i) => i.state)).toEqual(['met', missed ? 'missed' : 'open', 'open']);
   });
 
-  it('optimization: measured targets read as the before and after table', () => {
+  it('optimization: measured targets are ticked or missed with what was measured', () => {
     const plan = { targets: [
       { id: 'load', name: 'Load', metric: 'ms', unit: 'ms', baseline: 900, target: 300, higher_is_better: false },
       { id: 'size', name: 'Size', metric: 'kB', unit: 'kB', baseline: 500, target: 200, higher_is_better: false },
@@ -147,9 +147,10 @@ describe('plan items ticked while a task is in progress', () => {
       { id: 'size', before: 500, after: 420, runs: 3, failure_reason: 'Fonts are the bulk' },
     ] };
     render(<TaskCard task={working({ type: 'optimization', plan, checks })} />);
-    const rows = screen.getAllByTestId('optimization-row');
+    const rows = screen.getAllByTestId('task-plan-item');
     expect(rows.map((r) => r.getAttribute('data-met'))).toEqual(['yes', 'no', 'pending']);
-    expect(screen.getByText('Fonts are the bulk')).toBeVisible();
+    expect(within(rows[0]!).getByText('Measured: 900 → 250 ms')).toBeVisible();
+    expect(within(rows[1]!).getByText('Fonts are the bulk')).toBeVisible();
   });
 
   it.each(['ui_change', 'visual_bug', 'render_change'])('%s: a checked item shows its before and after behind a toggle', (type) => {

@@ -33,6 +33,7 @@ import { claimShapeLabel } from '@/workbench/grids/task-cells';
 import { useLiveSessions, type LiveSession } from '@/workbench/live';
 import { ComposerPrefillContext, prefillChat } from '@/workbench/tasks/composer-prefill';
 import { lineForNewChat, NEW_TASK_LINE, startTaskIn } from '@/workbench/tasks/new-task';
+import { itemProgress } from '@/workbench/tasks/progress';
 import { isStale, STALE_REASON } from '@/workbench/tasks/stale';
 import { MergeBadge, ProposalActions, TaskCard, TaskStatusChip, ownerActions, shownStatus, type ShownStatus } from '@/workbench/tasks/task-card';
 import { eventText } from '@/workbench/tasks/task-event-row';
@@ -120,25 +121,75 @@ export function historyTime(at: number, now: number = Date.now()): string {
   });
 }
 
+/** History entries newest first, with a run of two or more checked items as one entry. */
+type HistoryEntry = { kind: 'one'; event: TaskEvent } | { kind: 'checked'; events: TaskEvent[] };
+
+export function historyEntries(events: readonly TaskEvent[]): HistoryEntry[] {
+  const out: HistoryEntry[] = [];
+  for (const event of [...events].sort((a, b) => b.seq - a.seq)) {
+    const last = out[out.length - 1];
+    if (event.kind === 'checked' && last?.kind === 'checked' && last.events[0]!.actor === event.actor) last.events.push(event);
+    else if (event.kind === 'checked' && last?.kind === 'one' && last.event.kind === 'checked' && last.event.actor === event.actor) out[out.length - 1] = { kind: 'checked', events: [last.event, event] };
+    else out.push({ kind: 'one', event });
+  }
+  return out;
+}
+
+function HistoryRow({ event, now, children }: { event: TaskEvent; now: number; children: ReactNode }) {
+  return (
+    <li className="flex gap-3 text-xs">
+      <Tooltip label={new Date(event.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}>
+        <time className="w-16 shrink-0 tabular-nums text-muted-foreground" dateTime={new Date(event.at).toISOString()}>
+          {historyTime(event.at, now)}
+        </time>
+      </Tooltip>
+      <div className="min-w-0 flex-1 whitespace-pre-wrap break-words">{children}</div>
+    </li>
+  );
+}
+
+const actorLabel = (event: TaskEvent) => ` · ${event.actor === 'owner' ? 'Owner' : 'Agent'}`;
+
 function History({ events, task }: { events: TaskEvent[] | null; task: Task }) {
+  const names = useMemo(() => new Map(itemProgress(task).map((item) => [item.id, item.text])), [task]);
   if (events === null) return <Spinner className="size-4 text-muted-foreground" />;
   if (!events.length) return <p className="text-xs text-muted-foreground">No history</p>;
   const now = Date.now();
   return (
     <ol data-testid="task-history" className="space-y-1.5">
-      {[...events].sort((a, b) => b.seq - a.seq).map((event) => (
-        <li key={event.seq} className="flex gap-3 text-xs">
-          <Tooltip label={new Date(event.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}>
-            <time className="w-16 shrink-0 tabular-nums text-muted-foreground" dateTime={new Date(event.at).toISOString()}>
-              {historyTime(event.at, now)}
-            </time>
-          </Tooltip>
-          <p className="min-w-0 whitespace-pre-wrap break-words">
-            <span className="text-foreground">{historyText(event, task)}</span>
-            <span className="text-muted-foreground">{` · ${event.actor === 'owner' ? 'Owner' : 'Agent'}`}</span>
-          </p>
-        </li>
-      ))}
+      {historyEntries(events).map((entry) => {
+        if (entry.kind === 'one') {
+          const { event } = entry;
+          return (
+            <HistoryRow key={event.seq} event={event} now={now}>
+              <span className="text-foreground">{historyText(event, task)}</span>
+              <span className="text-muted-foreground">{actorLabel(event)}</span>
+            </HistoryRow>
+          );
+        }
+        const newest = entry.events[0]!;
+        // Oldest first inside, as they were checked.
+        const checked = [...entry.events].reverse();
+        return (
+          <HistoryRow key={newest.seq} event={newest} now={now}>
+            <Collapsible>
+              <div className="flex flex-wrap items-baseline gap-x-1">
+                <CollapsibleTriggerRow size="sm" className="text-foreground">{`Checked ${checked.length} items`}</CollapsibleTriggerRow>
+                <span className="text-muted-foreground">{actorLabel(newest)}</span>
+              </div>
+              <CollapsibleContent>
+                <ul className="mt-1 space-y-0.5 border-l border-border/60 pl-3">
+                  {checked.map((event) => {
+                    const item = rec(event.payload).item;
+                    const id = typeof item === 'string' ? item : '';
+                    return <li key={event.seq} className="text-muted-foreground"><span>{names.get(id) || id || historyText(event, task)}</span></li>;
+                  })}
+                </ul>
+              </CollapsibleContent>
+            </Collapsible>
+          </HistoryRow>
+        );
+      })}
     </ol>
   );
 }

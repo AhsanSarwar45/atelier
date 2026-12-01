@@ -145,35 +145,35 @@ describe('task card rendering', () => {
   // A chat shows one card per task, when it is created; a finished task is a
   // line there, and its whole result is in the detail (TaskCard without event).
   const detail = (widget: TaskWidget) => render(<TaskCard task={widget.task!} />);
-  const showAll = () => fireEvent.click(screen.getByTestId('task-result-all'));
 
   it('draws an optimization as a table of targets, met and missed', () => {
     detail(optimization);
     expect(screen.getByText('#4')).toBeVisible();
     expect(screen.getByText('Optimization')).toBeVisible();
     expect(screen.getByTestId('task-status')).toHaveAttribute('data-status', 'done');
-    expect(screen.getByTestId('task-done-counts')).toHaveTextContent('1 of 2 met · 1 missed');
-    // Only the missed target is listed until Show all.
-    expect(screen.getAllByTestId('task-missed').map((row) => row.textContent)).toEqual(['ScrollLayout still thrashes']);
-    expect(screen.queryByTestId('optimization-row')).toBeNull();
+    expect(screen.getByTestId('task-summary-checks')).toHaveTextContent('1 of 2 met · 1 missed');
+    // The checklist ticks the met target and marks the missed one.
+    const items = within(screen.getByTestId('task-plan-items')).getAllByTestId('task-plan-item');
+    expect(items.map((row) => row.getAttribute('data-met'))).toEqual(['yes', 'no']);
+    expect(within(items[1]!).getByText('Scroll')).toBeVisible();
     expect(screen.getByText('abcdef1234')).toBeVisible();
-    showAll();
-    const rows = screen.getAllByTestId('optimization-row');
+    // The result is the before and after table, shown open.
+    const rows = within(screen.getByTestId('task-result')).getAllByTestId('optimization-row');
     expect(rows.map((row) => row.getAttribute('data-met'))).toEqual(['yes', 'no']);
     expect(within(rows[0]!).getByText('Met')).toBeVisible();
     expect(within(rows[1]!).getByText('Missed')).toBeVisible();
     expect(screen.getByText('The index is cached')).toBeVisible();
+    expect(screen.getByText('Layout still thrashes')).toBeVisible();
   });
 
   it('puts a follow-up into the composer as an @task line', () => {
     const prefill = vi.fn();
     render(<ComposerPrefillContext.Provider value={prefill}><TaskCard task={optimization.task!} /></ComposerPrefillContext.Provider>);
-    showAll();
     fireEvent.click(within(screen.getByTestId('task-followup')).getByRole('button', { name: 'Create task' }));
     expect(prefill).toHaveBeenCalledWith('@task bug: Fix the layout thrash — Scroll is still slow');
   });
 
-  it('draws a UI change in review with its before and after pictures shown, read from the chat folder, and the answer after them', () => {
+  it('draws a UI change in review with its before and after pictures shown, read from the chat folder, and the answer before them', () => {
     detail(uiChange);
     // What is reviewed is looked at: no Show all, no toggle per screen.
     expect(screen.queryByTestId('task-result-all')).toBeNull();
@@ -185,16 +185,16 @@ describe('task card rendering', () => {
     const approve = screen.getByRole('button', { name: 'Approve' });
     expect(approve).toBeVisible();
     expect(screen.getByRole('button', { name: 'Reopen' })).toBeVisible();
-    expect(screenRow.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The answer comes first, under the strip, where it is seen without scrolling past the images.
+    expect(approve.compareDocumentPosition(screenRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('draws a plan as its document, decisions, questions and proposed tasks', () => {
     const prefill = vi.fn();
     render(<ComposerPrefillContext.Provider value={prefill}><TaskCard task={plan.task!} /></ComposerPrefillContext.Provider>);
-    // The document comes first, before the summary, and only once.
+    // The summary leads the result, then the document, shown once.
     const document = screen.getByTestId('plan-document');
-    expect(document.compareDocumentPosition(screen.getByText('Wrote it')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    showAll();
+    expect(screen.getByText('Wrote it').compareDocumentPosition(document) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByTestId('plan-document')).toHaveLength(1);
     expect(within(document).getByRole('heading', { name: 'The design' })).toBeVisible();
     expect(screen.getByText('Store in workbench.db')).toBeVisible();
@@ -205,14 +205,11 @@ describe('task card rendering', () => {
 
   it('draws a feature as criteria with evidence, and a missed one in amber with its reason', () => {
     detail(feature);
-    const missed = screen.getAllByTestId('task-missed');
-    expect(missed).toHaveLength(1);
-    expect(within(missed[0]!).getByText('Exports images')).toBeVisible();
-    expect(within(missed[0]!).getByText('Needs the asset server')).toHaveClass('text-[var(--color-warning-accent)]');
-    showAll();
-    const checks = screen.getAllByTestId('task-check');
+    const checks = within(screen.getByTestId('task-plan-items')).getAllByTestId('task-plan-item');
     expect(checks.map((row) => row.getAttribute('data-met'))).toEqual(['yes', 'no']);
     expect(within(checks[0]!).getByText('chat-export.spec.ts')).toBeVisible();
+    expect(within(checks[1]!).getByText('Exports images')).toBeVisible();
+    expect(within(checks[1]!).getByText('Needs the asset server')).toHaveClass('text-[var(--color-warning-accent)]');
   });
 
   it('draws only the plan before the task is finished', () => {

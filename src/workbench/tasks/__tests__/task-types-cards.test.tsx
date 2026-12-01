@@ -46,7 +46,7 @@ describe('the task card', () => {
   it('shows the reason for the chosen type first, and the reasons for the others', () => {
     const decisions = { ui_change: 'the change is to a screen that is there', feature: 'nothing new is added', bug: 'nothing is broken' };
     show(makeTask({ type: 'ui_change', plan: { screens: [] }, decisions } as Partial<Task>));
-    fireEvent.click(screen.getByRole('button', { name: 'Why this type' }));
+    fireEvent.click(screen.getByRole('button', { name: 'UI change: why this type' }));
     const reasons = within(screen.getByTestId('task-decisions')).getAllByTestId('task-decision');
     expect(reasons).toHaveLength(3);
     expect(reasons[0]).toHaveTextContent('the change is to a screen that is there');

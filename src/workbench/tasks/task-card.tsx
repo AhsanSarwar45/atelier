@@ -7,33 +7,37 @@
  * The same card is the `task` chat widget and the body of the Tasks tab's
  * detail panel.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { AlertTriangle, Ban, Check, Circle, CircleDot, CircleSlash, GitMerge, Images, Minus, Pause, Pencil, Plus } from 'lucide-react';
+import { AlertTriangle, Ban, Check, ChevronDown, Circle, CircleDot, CircleSlash, GitMerge, Images, Minus, Pause, Pencil, Plus } from 'lucide-react';
 
 import { MarkdownBody } from '@/components/markdown-body';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
 import { Panel } from '@/components/ui/panel';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Progress } from '@/components/ui/progress';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { tasks as tasksApi } from '@/lib/api';
 import { apiUrl } from '@/lib/api-base';
 import { cn } from '@/lib/utils';
 import { mediaUrl, presentationAssetUrl } from '@/workbench/attachment-store';
+import { ClaimShapeLink, ProposalCells, TaskCells } from '@/workbench/grids/task-cells';
 import { ImageComparisonView } from '@/workbench/image-comparison';
 import { useLiveSessions } from '@/workbench/live';
 import { onWorkbench } from '@/workbench/live-wire';
+import { NotesView } from '@/workbench/notes';
 import { PictureViewer } from '@/workbench/picture-viewer';
 import type { LookableImage, SessionState } from '@/workbench/protocol';
-import { ClaimShapeLink, ProposalCells, TaskCells } from '@/workbench/grids/task-cells';
-import { NotesView } from '@/workbench/notes';
+import { CheckDiffView, CheckFlagsPanel, CheckGateProvider, FlagLines, ItemChecks, PlanChecks, useCheckGate, type CheckGate } from '@/workbench/tasks/check-views';
+import { checkDiff, flagsFor, itemChecks, planChecks, readFlags, tallyLine, withoutChecks } from '@/workbench/tasks/checks';
 import { useComposerPrefill } from '@/workbench/tasks/composer-prefill';
 import { openTaskDetail } from '@/workbench/tasks/open-task';
-import { CheckDiffView, CheckFlagsPanel, CheckGateProvider, FlagLines, ItemChecks, PlanChecks, useCheckGate, type CheckGate } from '@/workbench/tasks/check-views';
-import { checkDiff, flagsFor, itemChecks, readFlags, tallyLine, withoutChecks } from '@/workbench/tasks/checks';
 import { fieldName, planDiff } from '@/workbench/tasks/plan-diff';
+import { ITEM_LISTS, VISUAL_TYPES, entryOutcome, gated, itemCounts, itemProgress, itemText, recordedEntries, shapeOf, withCheckedEntries, type ItemProgress } from '@/workbench/tasks/progress';
 import {
   STATUS_LABEL,
   followupLine,
@@ -50,7 +54,6 @@ import {
   type TaskProposal,
   type TaskStatus,
 } from '@/workbench/tasks/types';
-import { ITEM_LISTS, VISUAL_TYPES, entryOutcome, gated, itemCounts, itemProgress, itemText, recordedEntries, shapeOf, withCheckedEntries, type ItemProgress } from '@/workbench/tasks/progress';
 import { tasksChangedFor, useLiveTask } from '@/workbench/tasks/use-tasks';
 import { ZoomableImage } from '@/workbench/zoomable-image';
 
@@ -204,30 +207,6 @@ function Checklist({ children }: { children: ReactNode }) {
 
 /* ------------------------------------------------------------------ plans */
 
-function OptimizationPlanTable({ targets }: { targets: OptimizationTarget[] }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-max min-w-full text-left text-xs">
-        <thead className="border-b bg-muted/40">
-          <tr>{['Target', 'Metric', 'Baseline', 'Goal', 'Measured by', 'Environment'].map((h) => <th key={h} className="px-2 py-1.5 font-medium">{h}</th>)}</tr>
-        </thead>
-        <tbody>
-          {targets.map((t) => (
-            <tr key={t.id} className="border-b last:border-0">
-              <td className="px-2 py-1.5 font-medium">{t.name}</td>
-              <td className="px-2 py-1.5 text-muted-foreground">{t.metric} ({t.higher_is_better ? 'higher is better' : 'lower is better'})</td>
-              <td className="px-2 py-1.5 tabular-nums">{t.baseline} {t.unit}</td>
-              <td className="px-2 py-1.5 tabular-nums">{t.target} {t.unit}</td>
-              <td className="px-2 py-1.5 text-muted-foreground">{t.how_measured}</td>
-              <td className="px-2 py-1.5 text-muted-foreground">{t.environment}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 /**
  * The before and after images of one screen or scene, and a render's
  * reference image. Folded behind a toggle, so a card with many takes no room
@@ -333,6 +312,9 @@ function EntryDetail({ type, item, entry, cwd }: { type: string; item: Loose; en
     case 'investigation':
       shown = <div className="whitespace-pre-wrap text-xs text-muted-foreground">{str(entry.answer)}</div>;
       break;
+    case 'optimization':
+      if (num(entry.after) !== null) shown = <span className="text-xs tabular-nums text-foreground">{`Measured: ${str(entry.before) || '?'} → ${str(entry.after)} ${str(item.unit)}`}</span>;
+      break;
     case 'ui_change': case 'ui_feature': case 'ui_bug': case 'render_change': case 'render_feature': case 'render_bug':
       shown = <ShotPair name={itemText(type, item)} before={str(entry.before) || undefined} after={str(entry.after)} reference={str(entry.reference) || undefined} cwd={cwd} />;
       break;
@@ -347,6 +329,13 @@ function EntryDetail({ type, item, entry, cwd }: { type: string; item: Loose; en
 }
 
 /**
+ * Whether a plan item shows what its entry says. Off on a finished card whose
+ * result section already shows the entries (a table, images, answers): the
+ * item is still ticked or marked missed.
+ */
+const EntryDetailShown = createContext(true);
+
+/**
  * One plan item: an open circle until it is checked, then ticked or marked
  * missed with what its entry says.
  */
@@ -359,6 +348,7 @@ function PlanItem({ type, item, entries, cwd, text, children }: {
   children?: ReactNode;
 }) {
   const gate = useCheckGate();
+  const detailed = useContext(EntryDetailShown);
   const id = str(item.id);
   const checks = itemChecks(item);
   const raw = entries?.get(id);
@@ -372,7 +362,7 @@ function PlanItem({ type, item, entries, cwd, text, children }: {
   return (
     <CheckRow testId="task-plan-item" itemId={id} ok={ok} text={text} full={typeof text === 'string' ? text : undefined}>
       {children}
-      {entry && <EntryDetail type={type} item={item} entry={entry} cwd={cwd} />}
+      {entry && detailed && <EntryDetail type={type} item={item} entry={entry} cwd={cwd} />}
       <ItemChecks itemId={id} checks={checks} />
     </CheckRow>
   );
@@ -429,27 +419,54 @@ function Requirements({ type, plan, entries, cwd }: {
 }
 
 /**
- * The agent's reason for each type it could have picked, its own type's
- * first (docs/tasks.md, "Task types"), folded behind "Why this type".
+ * The type's badge. Where the agent gave its reason for each type it could
+ * have picked (docs/tasks.md, "Task types"), the badge opens them, its own
+ * type's first.
  */
-export function TypeDecisions({ type, decisions }: { type: string; decisions?: Record<string, string> | null }) {
+export function TypeBadge({ type, decisions }: { type: string; decisions?: Record<string, string> | null }) {
+  const label = typeLabel(type);
   const reasons = Object.entries(decisions ?? {}).filter(([, why]) => typeof why === 'string' && why.trim());
-  if (!reasons.length) return null;
+  if (!reasons.length) return <Badge variant="secondary" size="sm"><span>{label}</span></Badge>;
   reasons.sort(([a], [b]) => Number(b === type) - Number(a === type));
   return (
-    <Collapsible>
-      <CollapsibleTriggerRow size="sm">Why this type</CollapsibleTriggerRow>
-      <CollapsibleContent className="pt-1">
-        <ul data-testid="task-decisions" className="space-y-0.5 text-xs">
+    <Popover>
+      <PopoverTrigger asChild>
+        <Badge asChild variant="secondary" size="sm">
+          <Button variant="ghost" size="none" aria-label={`${label}: why this type`} data-testid="task-type">
+            <span>{label}</span><ChevronDown aria-hidden />
+          </Button>
+        </Badge>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="max-h-[60vh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto p-3">
+        <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Why this type</div>
+        <ul data-testid="task-decisions" className="space-y-1 text-xs">
           {reasons.map(([name, why]) => (
             <li key={name} data-testid="task-decision" data-chosen={name === type ? 'yes' : 'no'}
               className={cn('break-words', name === type ? 'text-foreground' : 'text-muted-foreground')}>
-              <span className={cn('font-mono', name === type && 'font-semibold')}>{name}</span>{`: ${why}`}
+              <span className={cn(name === type && 'font-semibold')}>{typeLabel(name)}</span>{': '}<span>{why}</span>
             </li>
           ))}
         </ul>
-      </CollapsibleContent>
-    </Collapsible>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** A task's why: two lines, with More to read the rest when it runs longer. */
+const WHY_SHOWN = 140;
+
+function Why({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > WHY_SHOWN;
+  return (
+    <div className="min-w-0">
+      <p data-testid="task-why" className={cn('whitespace-pre-wrap break-words text-xs text-muted-foreground', long && !open && 'line-clamp-2')}>{text}</p>
+      {long && (
+        <Button type="button" variant="ghost" size="xs" aria-expanded={open} className="-ml-2 h-6 text-muted-foreground" onClick={() => setOpen((shown) => !shown)}>
+          {open ? 'Less' : 'More'}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -568,9 +585,15 @@ function PlanFields({ type, plan, entries, cwd }: {
         </div>
       );
     case 'optimization':
-      // Once a target is measured, the plan reads as the before/after table.
-      if (entries?.size) return <OptimizationResultTable plan={p} result={{ targets: [...entries.values()] }} />;
-      return <OptimizationPlanTable targets={list(p.targets) as unknown as OptimizationTarget[]} />;
+      return (
+        <div><Label>Targets</Label>
+          <Checklist>{(list(p.targets) as unknown as OptimizationTarget[]).map((t) => (
+            <PlanItem key={t.id} type={type} item={t as unknown as Loose} entries={entries} cwd={cwd} text={t.name}>
+              <div className="break-words text-xs text-muted-foreground">{`Goal: ${t.target} ${t.unit} (was ${t.baseline} ${t.unit}, ${t.higher_is_better ? 'higher' : 'lower'} is better)`}</div>
+            </PlanItem>
+          ))}</Checklist>
+        </div>
+      );
     case 'plan':
       return (
         <div className="space-y-2">
@@ -634,44 +657,44 @@ function OptimizationResultTable({ plan, result }: { plan: Loose; result: Loose 
   return (
     <div className="space-y-2">
       <Field label="Method">{str(result.method)}</Field>
-      <div className="overflow-x-auto">
-        <table data-testid="optimization-table" className="w-max min-w-full text-left text-xs">
-          <thead className="border-b bg-muted/40">
-            <tr>{['Target', 'Baseline', 'Goal', 'Before', 'After', 'Runs', ''].map((h, i) => <th key={i} className="px-2 py-1.5 font-medium">{h}</th>)}</tr>
-          </thead>
-          <tbody>
-            {targets.map((t) => {
-              const o = outcomes.get(t.id) as unknown as OptimizationOutcome | undefined;
-              const after = num(o?.after);
-              const met = o?.met ?? (after !== null ? targetMet(t, after) : null);
-              const note = met ? o?.why_faster : o?.failure_reason;
-              return [
-                <tr key={t.id} data-testid="optimization-row" data-met={met === null ? 'pending' : met ? 'yes' : 'no'}
-                  className={cn(note ? '' : 'border-b last:border-0', met === false && 'bg-[var(--color-warning-soft)]')}>
-                  <td className="px-2 py-1.5 font-medium">{t.name}<div className="font-normal text-muted-foreground">{t.metric}</div></td>
-                  <td className="px-2 py-1.5 tabular-nums">{t.baseline} {t.unit}</td>
-                  <td className="px-2 py-1.5 tabular-nums">{t.target} {t.unit}</td>
-                  <td className="px-2 py-1.5 tabular-nums">{o ? `${str(o.before)} ${t.unit}` : '—'}</td>
-                  <td className="px-2 py-1.5 font-semibold tabular-nums">{after !== null ? `${after} ${t.unit}` : '—'}</td>
-                  <td className="px-2 py-1.5 tabular-nums text-muted-foreground">{o ? str(o.runs) : ''}</td>
-                  <td className="px-2 py-1.5">
-                    {met !== null && (
-                      <Badge variant={met ? 'success' : 'warning'} appearance="light" size="sm">
-                        {met ? <Check aria-hidden /> : <AlertTriangle aria-hidden />}<span>{met ? 'Met' : 'Missed'}</span>
-                      </Badge>
-                    )}
-                  </td>
-                </tr>,
-                note ? (
-                  <tr key={`${t.id}:note`} className={cn('border-b last:border-0', met === false && 'bg-[var(--color-warning-soft)]')}>
-                    <td colSpan={7} className={cn('px-2 pb-1.5 text-xs', met ? 'text-muted-foreground' : 'text-[var(--color-warning-accent)]')}>{note}</td>
-                  </tr>
-                ) : null,
-              ];
-            })}
-          </tbody>
-        </table>
-      </div>
+      <Table data-testid="optimization-table">
+        <TableHeader>
+          <TableRow>{['Target', 'Before', 'After', 'Goal', ''].map((h, i) => <TableHead key={i} className="px-2 py-1.5">{h}</TableHead>)}</TableRow>
+        </TableHeader>
+        <TableBody>
+          {targets.map((t) => {
+            const o = outcomes.get(t.id) as unknown as OptimizationOutcome | undefined;
+            const after = num(o?.after);
+            const met = o?.met ?? (after !== null ? targetMet(t, after) : null);
+            const note = met ? o?.why_faster : o?.failure_reason;
+            const runs = o ? str(o.runs) : '';
+            return [
+              <TableRow key={t.id} data-testid="optimization-row" data-met={met === null ? 'pending' : met ? 'yes' : 'no'}
+                className={cn(note && 'border-b-0', met === false && 'bg-[var(--color-warning-soft)]')}>
+                <TableCell className="max-w-64 whitespace-normal px-2 py-1.5 font-medium text-foreground">
+                  <span className="break-words">{t.name}</span>
+                  {runs && <span className="block font-normal text-muted-foreground">{`${runs} ${runs === '1' ? 'run' : 'runs'}`}</span>}
+                </TableCell>
+                <TableCell className="px-2 py-1.5 tabular-nums">{o ? `${str(o.before)} ${t.unit}` : '—'}</TableCell>
+                <TableCell className="px-2 py-1.5 font-semibold tabular-nums text-foreground">{after !== null ? `${after} ${t.unit}` : '—'}</TableCell>
+                <TableCell className="px-2 py-1.5 tabular-nums">{`${t.target} ${t.unit}`}</TableCell>
+                <TableCell className="px-2 py-1.5">
+                  {met !== null && (
+                    <Badge variant={met ? 'success' : 'warning'} appearance="light" size="sm">
+                      {met ? <Check aria-hidden /> : <AlertTriangle aria-hidden />}<span>{met ? 'Met' : 'Missed'}</span>
+                    </Badge>
+                  )}
+                </TableCell>
+              </TableRow>,
+              note ? (
+                <TableRow key={`${t.id}:note`} className={cn(met === false && 'bg-[var(--color-warning-soft)]')}>
+                  <TableCell colSpan={5} className={cn('max-w-0 whitespace-normal px-2 pb-1.5 pt-0 text-xs', met ? 'text-muted-foreground' : 'text-[var(--color-warning-accent)]')}>{note}</TableCell>
+                </TableRow>
+              ) : null,
+            ];
+          })}
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -1117,18 +1140,27 @@ export function countsLine(items: readonly ItemProgress[]): string {
   return `${met} of ${total} met${missed ? ` · ${missed} missed` : ''}`;
 }
 
+/** The types whose result is answered item by item on the plan's own checklist. */
+const ANSWERED_ON_CHECKLIST: ReadonlySet<string> = new Set(['feature', 'general', 'qa', 'chore', 'docs', 'tests']);
+
 /**
  * What a finished task came to, short: how many plan items were met, only
  * the missed ones with their reasons, the summary, and the commits with
  * whether they are merged. The whole result sits behind Show all, except
  * what is reviewed by looking at it: a visual task's images are shown as
  * they are, and a plan's document comes first.
+ *
+ * In the open card (`inCard`) the strip above already counts the items and
+ * commits, the flags have their own box and the checklist below shows each
+ * item, so this is the result alone, shown open.
  */
-export function DoneSummary({ task, cwd, counted = false }: {
+export function DoneSummary({ task, cwd, counted = false, inCard = false }: {
   task: Task;
   cwd?: string | null;
   /** The line above already gives the counts (a done line in a chat). */
   counted?: boolean;
+  /** Drawn in the open card, between the flags and the checklist. */
+  inCard?: boolean;
 }) {
   const result = task.result;
   const items = useMemo(() => itemProgress(task), [task]);
@@ -1141,6 +1173,27 @@ export function DoneSummary({ task, cwd, counted = false }: {
   const r = rec(result);
   const shape = shapeOf(task);
   const visual = VISUAL_TYPES.has(shape);
+  const summary = typeof result.summary === 'string' && result.summary
+    ? <p className="whitespace-pre-wrap break-words text-sm text-foreground">{result.summary}</p> : null;
+  const bugged = ['bug', 'ui_bug', 'render_bug'].includes(shape) && (
+    <div className="grid gap-2 sm:grid-cols-2">
+      <Field label="Root cause">{str(r.root_cause)}</Field>
+      <Field label="Fix">{str(r.fix)}</Field>
+    </div>
+  );
+  if (inCard) {
+    return (
+      <div data-testid="task-done-summary" className="space-y-3">
+        {summary}
+        {task.type === 'plan' && <PlanDocument result={r} />}
+        {bugged}
+        {(task.type === 'feature' || task.type === 'bug') && <Screenshots result={r} cwd={cwd} />}
+        {visual && <VisualResult type={shape} plan={rec(task.plan)} result={r} cwd={cwd} inline />}
+        {!visual && !ANSWERED_ON_CHECKLIST.has(shape) && <ResultView type={shape} plan={task.plan} result={withCheckedEntries(task)} cwd={cwd} summarised />}
+        <Followups label="Follow-ups" items={followups as Followup[]} />
+      </div>
+    );
+  }
   return (
     <div data-testid="task-done-summary" className="space-y-2">
       {task.type === 'plan' && <PlanDocument result={r} />}
@@ -1159,13 +1212,8 @@ export function DoneSummary({ task, cwd, counted = false }: {
           ))}
         </Checklist>
       )}
-      {['bug', 'ui_bug', 'render_bug'].includes(shapeOf(task)) && (
-        <>
-          <Field label="Root cause">{str(r.root_cause)}</Field>
-          <Field label="Fix">{str(r.fix)}</Field>
-        </>
-      )}
-      {typeof result.summary === 'string' && result.summary && <p className="whitespace-pre-wrap break-words text-sm">{result.summary}</p>}
+      {bugged}
+      {summary}
       {(task.type === 'feature' || task.type === 'bug') && <Screenshots result={r} cwd={cwd} />}
       {visual && <VisualResult type={shape} plan={rec(task.plan)} result={r} cwd={cwd} inline />}
       {commits.length > 0 && (
@@ -1188,6 +1236,74 @@ export function DoneSummary({ task, cwd, counted = false }: {
       <CheckFlagsPanel flags={readFlags(task.checkFlags)} testCommand={task.testCommandRun} />
     </div>
   );
+}
+
+/* ------------------------------------------------------------------ summary */
+
+function SummaryCell({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
+  return (
+    <div data-testid={testId} className="min-w-0">
+      <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 text-sm font-medium text-foreground">{children}</dd>
+    </div>
+  );
+}
+
+const STRIP = 'grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-border/60 bg-muted/30 px-3 py-2 sm:flex sm:flex-wrap sm:gap-x-8';
+
+/**
+ * Where a task stands at a glance: its items met with a bar, its commits and
+ * whether they are merged, and how many flags to look at.
+ */
+export function TaskSummary({ task }: { task: Task }) {
+  const items = useMemo(() => itemProgress(task), [task]);
+  const { met, missed, total } = itemCounts(items);
+  const commits = strings(task.result?.commits);
+  const flags = readFlags(task.checkFlags).length;
+  const finished = Boolean(task.result) || commits.length > 0;
+  if (!total && !finished && !flags) return null;
+  return (
+    <dl data-testid="task-summary" className={STRIP}>
+      {total > 0 && (
+        <SummaryCell testId="task-summary-checks" label="Checklist">
+          <span className={cn('tabular-nums', missed > 0 && 'text-[var(--color-warning-accent)]')}>{countsLine(items)}</span>
+          <Progress value={met} max={total} size="xs" aria-label="Checks met"
+            tone={missed ? 'warning' : met === total ? 'success' : 'default'} className="mt-1 w-28 max-w-full" />
+        </SummaryCell>
+      )}
+      {finished && (
+        <SummaryCell testId="task-summary-commits" label="Commits">
+          <span className="flex flex-wrap items-center gap-x-1.5">
+            <span className="tabular-nums">{commits.length || 'None'}</span>
+            {commits.length > 0 && typeof task.merged === 'boolean' && (
+              <span className={cn('inline-flex items-center gap-1 text-xs font-normal', task.merged ? 'text-[var(--color-success-accent)]' : 'text-muted-foreground')}>
+                <GitMerge aria-hidden className="size-3.5" />{task.merged ? 'Merged' : 'Not merged'}
+              </span>
+            )}
+          </span>
+        </SummaryCell>
+      )}
+      {flags > 0 && (
+        <SummaryCell testId="task-summary-flags" label="Flags">
+          <span className="inline-flex items-center gap-1 text-[var(--color-warning-accent)]">
+            <AlertTriangle aria-hidden className="size-3.5 shrink-0" />{`${flags} ${flags === 1 ? 'flag' : 'flags'}`}
+          </span>
+        </SummaryCell>
+      )}
+    </dl>
+  );
+}
+
+/** A proposal at a glance: how many items its plan has and how many checks prove them. */
+function ProposalSummary({ proposal }: { proposal: TaskProposal }) {
+  const shape = shapeOf(proposal);
+  const items = itemCounts(itemProgress({ type: proposal.type, shape: proposal.shape, plan: proposal.plan, result: null, checks: undefined })).total;
+  const plan = rec(proposal.plan);
+  const checks = [...planChecks(plan, ITEM_LISTS[shape]?.plan).values()].reduce((sum, found) => sum + found.length, 0)
+    + list(plan.requirements).filter((item) => !str(item.declined)).reduce((sum, item) => sum + itemChecks(item).length, 0);
+  if (!items && !checks) return null;
+  const parts = [items ? `${items} ${items === 1 ? 'item' : 'items'}` : '', checks ? `${checks} ${checks === 1 ? 'check' : 'checks'}` : ''].filter(Boolean);
+  return <div data-testid="task-summary" className={cn(STRIP, 'block text-sm font-medium tabular-nums text-foreground')}>{parts.join(' · ')}</div>;
 }
 
 /** How many plan items a chat card lists before "Show all". */
@@ -1279,53 +1395,64 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
   // Plan items checked so far, ticked on the plan while the work goes on.
   const shape = shapeOf(task);
   const checked = useMemo(() => recordedEntries({ type: shape, result: null, checks: task.checks }), [shape, task.checks]);
-  const counts = countsLine(itemProgress(task));
   const flags = useMemo(() => readFlags(task.checkFlags), [task.checkFlags]);
   const gate = useMemo<CheckGate | null>(() => (gated(task) || flags.length
     ? { runs: task.checkRuns, met: task.checkMet ?? {}, baseline: task.checkBaseline, flags }
     : null), [task, flags]);
 
-  const title = <h4 className={cn('text-sm font-semibold text-foreground', task.status === 'cancelled' && 'text-muted-foreground line-through')}>{task.title}</h4>;
+  const title = (
+    <h4 className={cn('break-words text-base font-semibold leading-snug text-foreground [overflow-wrap:anywhere]', task.status === 'cancelled' && 'text-muted-foreground line-through')}>
+      {task.title}
+    </h4>
+  );
   const header = (
-    <header className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs text-muted-foreground">#{task.number}</span>
-          <Badge variant="secondary" size="sm"><span>{typeLabel(task.type)}</span></Badge>
-          {event && EVENT_LABEL[event] && <span className="text-xs text-muted-foreground">{EVENT_LABEL[event]}</span>}
-          <span className="ml-auto flex items-center gap-2">
-            {event && counts && <span data-testid="task-card-counts" className="text-xs tabular-nums text-muted-foreground">{counts}</span>}
-            <TaskStatusChip status={status} />
-          </span>
-        </div>
-        {event ? (
-          <Button type="button" variant="ghost" size="inherit" data-testid="task-card-open" onClick={() => openTaskDetail(task.number)}
-            className="block h-auto w-full whitespace-normal rounded-sm text-left hover:bg-transparent hover:underline">
-            {title}
-          </Button>
-        ) : title}
-        {task.why && (event
-          ? <Tooltip label={task.why}><p tabIndex={0} className="truncate text-xs text-muted-foreground">{task.why}</p></Tooltip>
-          : <p className="text-xs text-muted-foreground">{task.why}</p>)}
-        <TypeDecisions type={task.type} decisions={task.decisions} />
+    <header className="min-w-0 space-y-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-xs text-muted-foreground">#{task.number}</span>
+        <TypeBadge type={task.type} decisions={task.decisions} />
+        {event && EVENT_LABEL[event] && <span className="text-xs text-muted-foreground">{EVENT_LABEL[event]}</span>}
+        <TaskStatusChip status={status} className="ml-auto" />
+      </div>
+      {event ? (
+        <Button type="button" variant="ghost" size="inherit" data-testid="task-card-open" onClick={() => openTaskDetail(task.number)}
+          className="block h-auto w-full whitespace-normal rounded-sm text-left hover:bg-transparent hover:underline">
+          {title}
+        </Button>
+      ) : title}
+      {task.why && <Why text={task.why} />}
     </header>
   );
+  const answer = reviewing && (
+    <TaskOwnerActions task={task} only={actions.filter((a) => a === 'approve' || a === 'reopen')} onChanged={setActed} />
+  );
 
-  // In a chat: the header and the plan's items, nothing more. What happens
-  // to the task later is told by one-line rows, and the detail has the rest.
+  // In a chat: where the task stands, the owner's answer when it waits on
+  // one, and the plan's items while it is worked. What happens to the task
+  // later is told by one-line rows, and the detail has the rest.
   if (event) return (
-    <div data-testid="task-card" data-task-type={task.type} data-task-status={status} data-compact="yes" className="space-y-2">
+    <div data-testid="task-card" data-task-type={task.type} data-task-status={status} data-compact="yes" className="min-w-0 space-y-3">
       {header}
+      <TaskSummary task={task} />
+      {answer}
       {task.claimShape && <ClaimShapeLink shape={task.claimShape} projectId={task.projectId} />}
-      <CompactPlan task={task} />
+      {!result && <CompactPlan task={task} />}
     </div>
   );
 
+  // A finished task's checklist is ticked from its result, and shows what
+  // each entry says only where the result is answered item by item; the rest
+  // of the result is in the section above it.
+  const entries = result ? recordedEntries(task) : checked;
+  const detailed = !result || ANSWERED_ON_CHECKLIST.has(shape);
+  const commits = strings(result?.commits);
+
   return (
-    <div data-testid="task-card" data-task-type={task.type} data-task-status={status} className="space-y-3">
+    <div data-testid="task-card" data-task-type={task.type} data-task-status={status} className="min-w-0 space-y-4">
       {header}
+      <TaskSummary task={task} />
 
       {task.status === 'blocked' && task.blocked && (
-        <Panel tone="attention" inset="sm" data-testid="task-blocked" className="space-y-1">
+        <Panel tone="attention" inset="sm" data-testid="task-blocked" className="min-w-0 space-y-1">
           <Field label="Blocked by">{task.blocked.cause}</Field>
           <Field label="Needed to continue">{task.blocked.needed_to_resume}</Field>
         </Panel>
@@ -1335,23 +1462,35 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
         <Panel tone="default" inset="sm"><Field label="Cancelled">{task.cancelReason}</Field></Panel>
       )}
 
-      {result ? (
-        <>
-          <Section label="Result"><DoneSummary task={task} cwd={cwd} /></Section>
-          {/* The answer to a result sits right after it. */}
-          {reviewing && (
-            <TaskOwnerActions task={task} only={actions.filter((a) => a === 'approve' || a === 'reopen')} onChanged={setActed} />
-          )}
-          <Collapsible>
-            <CollapsibleTriggerRow size="sm">Plan</CollapsibleTriggerRow>
-            <CollapsibleContent className="pt-2"><CheckGateProvider gate={gate}><PlanView type={shape} plan={task.plan} /></CheckGateProvider></CollapsibleContent>
-          </Collapsible>
-        </>
-      ) : (
+      {answer}
+
+      {/* What may make the result prove less, read before it is answered. */}
+      <CheckFlagsPanel flags={flags} testCommand={task.testCommandRun} />
+
+      {result && (
+        <section data-testid="task-result" className="min-w-0 space-y-1.5">
+          <Label>Result</Label>
+          <DoneSummary task={task} cwd={cwd} inCard />
+        </section>
+      )}
+
+      <div data-testid="task-plan-items" className="min-w-0">
         <PlanSection type={shape}>
-          <CheckGateProvider gate={gate}><PlanView type={shape} plan={task.plan} entries={checked} cwd={cwd} /></CheckGateProvider>
-          <FlagLines flags={flagsFor(flags, undefined)} />
+          <EntryDetailShown.Provider value={detailed}>
+            <CheckGateProvider gate={gate}><PlanView type={shape} plan={task.plan} entries={entries} cwd={cwd} /></CheckGateProvider>
+          </EntryDetailShown.Provider>
+          {!result && <FlagLines flags={flagsFor(flags, undefined)} />}
         </PlanSection>
+      </div>
+
+      {commits.length > 0 && (
+        <section data-testid="task-commits" className="min-w-0 space-y-1.5">
+          <Label>Commits</Label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {commits.map((sha) => <Badge key={sha} data-testid="task-commit" variant="outline" size="sm"><span className="font-mono">{sha.slice(0, 10)}</span></Badge>)}
+            <MergeBadge task={task} />
+          </div>
+        </section>
       )}
 
       <TaskCells task={task} />
@@ -1366,10 +1505,6 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
           }}
         />
       </Section>
-
-      {reviewing && !result && (
-        <TaskOwnerActions task={task} only={actions.filter((a) => a === 'approve' || a === 'reopen')} onChanged={setActed} />
-      )}
     </div>
   );
 }
@@ -1430,16 +1565,16 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
   }
 
   return (
-    <div data-testid="task-proposal" data-proposal-id={id} data-proposal-status={proposal.status} className="space-y-3">
-      <header className="space-y-1">
+    <div data-testid="task-proposal" data-proposal-id={id} data-proposal-status={proposal.status} className="min-w-0 space-y-3">
+      <header className="min-w-0 space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-muted-foreground">Proposed task</span>
-          <Badge variant="secondary" size="sm"><span>{typeLabel(proposal.type)}</span></Badge>
+          <TypeBadge type={proposal.type} decisions={proposal.decisions} />
         </div>
-        <h4 className={cn('text-sm font-semibold text-foreground', proposal.status === 'cancelled' && 'text-muted-foreground line-through')}>{proposal.title}</h4>
-        {proposal.why && <p className="text-xs text-muted-foreground">{proposal.why}</p>}
-        <TypeDecisions type={proposal.type} decisions={proposal.decisions} />
+        <h4 className={cn('break-words text-base font-semibold leading-snug text-foreground [overflow-wrap:anywhere]', proposal.status === 'cancelled' && 'text-muted-foreground line-through')}>{proposal.title}</h4>
+        {proposal.why && <Why text={proposal.why} />}
       </header>
+      <ProposalSummary proposal={proposal} />
       <PlanSection type={shapeOf(proposal)}>
         <CheckGateProvider gate={proposalGate}><PlanView type={shapeOf(proposal)} plan={proposal.plan} /></CheckGateProvider>
         <FlagLines flags={flagsFor(proposalGate.flags ?? [], undefined)} />

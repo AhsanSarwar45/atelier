@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { makeTask } from '@/workbench/tasks/__tests__/fixtures';
-import { checkDiff, checkSentence, benchLine, flagTitle, readCheck, tally, tallyLine, itemRuns } from '@/workbench/tasks/checks';
 import { TodoPanel } from '@/workbench/chat-tab';
+import { makeTask } from '@/workbench/tasks/__tests__/fixtures';
 import { checklistForTasks } from '@/workbench/tasks/checklist';
-import { eventText } from '@/workbench/tasks/task-event-row';
+import { checkDiff, checkSentence, benchLine, flagTitle, readCheck, tally, tallyLine, itemRuns } from '@/workbench/tasks/checks';
 import { itemProgress, withCheckedEntries } from '@/workbench/tasks/progress';
 import { AmendDiff, ProposalCard, TaskCard } from '@/workbench/tasks/task-card';
+import { eventText } from '@/workbench/tasks/task-event-row';
 import type { Task, TaskProposal } from '@/workbench/tasks/types';
 
 vi.mock('@/lib/api', async (original) => ({
@@ -136,7 +136,7 @@ describe('screen 2: an in-progress task shows how many checks pass', () => {
     const [ops, speed] = screen.getAllByTestId('task-plan-item');
     expect(ops).toHaveAttribute('data-met', 'pending');
     expect(within(ops!).getByTestId('item-checks-tally')).toHaveTextContent('2 of 3 checks pass');
-    expect(within(ops!).getAllByTestId('check-dot').map((d) => d.getAttribute('data-state'))).toEqual(['pass', 'pass', 'fail']);
+    expect(within(ops!).getAllByTestId('task-check-dot').map((d) => d.getAttribute('data-state'))).toEqual(['pass', 'pass', 'fail']);
     expect(speed).toHaveAttribute('data-met', 'yes');
   });
 
@@ -160,7 +160,7 @@ describe('screen 2: an in-progress task shows how many checks pass', () => {
   });
 });
 
-describe('screen 3: the review card lists the flags before its buttons', () => {
+describe('screen 3: the review card lists the flags under its buttons', () => {
   const review: Task = makeTask({
     status: 'review', type: 'feature', plan: { outcome: 'o', criteria: [{ id: 'export', text: 'Export', checks: [check('b')] }] },
     checked: true, checkMet: { export: true },
@@ -173,19 +173,24 @@ describe('screen 3: the review card lists the flags before its buttons', () => {
     testCommandRun: { name: 'test_command', command: 'cargo test', exit: 0, passed: true, outputTail: 'ok', phase: 'done' },
   });
 
-  it('lists every flag, the serious ones first, and the test command, before Approve', () => {
+  it('lists every flag, the serious ones first, grouped by kind, and the test command, right under Approve', () => {
     render(<TaskCard task={review} />);
     const panel = screen.getByTestId('task-check-flags');
     expect(within(panel).getAllByTestId('task-check-flag').map((f) => f.getAttribute('data-kind'))).toEqual(['proves-nothing', 'skip-added', 'weak']);
-    expect(panel).toHaveTextContent('Proves nothing: export/b');
+    const provesNothing = within(panel).getAllByTestId('task-flag-group')[0]!;
+    expect(provesNothing).toHaveAttribute('data-kind', 'proves-nothing');
+    expect(within(provesNothing).getByRole('heading')).toHaveTextContent('Proves nothing');
+    expect(within(provesNothing).getByTestId('task-check-flag')).toHaveTextContent('export/b');
     expect(within(panel).getByTestId('test-command-run')).toHaveTextContent('Test command passed');
+    // The buttons sit right above the flags, and both before the result.
     const approve = screen.getByRole('button', { name: 'Approve' });
-    expect(panel.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(approve.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.compareDocumentPosition(screen.getByTestId('task-result')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('counts the met items from the checks, not from missing entries', () => {
     render(<TaskCard task={review} />);
-    expect(screen.getByTestId('task-done-counts')).toHaveTextContent('1 of 1 met');
+    expect(screen.getByTestId('task-summary-checks')).toHaveTextContent('1 of 1 met');
   });
 });
 

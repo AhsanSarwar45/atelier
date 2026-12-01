@@ -121,7 +121,8 @@ describe('screenshots on a feature or bug', () => {
     expect(within(shots).getByAltText('Export menu after')).toHaveAttribute('src', asset('b'));
     fireEvent.click(within(shots).getByRole('button', { name: 'Show after' }));
     expect(within(shots).getByAltText('Export dialog after')).toHaveAttribute('src', asset('c'));
-    fireEvent.click(screen.getByRole('button', { name: 'Show all 1' }));
+    // The whole result is shown open, with the screenshots in it once.
+    expect(screen.queryByTestId('task-result-all')).toBeNull();
     expect(screen.getAllByTestId('task-screenshots')).toHaveLength(1);
   });
 

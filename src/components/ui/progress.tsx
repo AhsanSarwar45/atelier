@@ -67,7 +67,7 @@ const Progress = React.forwardRef<
        */
       indeterminate?: boolean
     }
->(({ className, value, tone, pace, size, indeterminate, ...props }, ref) => (
+>(({ className, value, max, tone, pace, size, indeterminate, ...props }, ref) => (
   <ProgressPrimitive.Root
     ref={ref}
     // Handed to the primitive as well as drawn, so the bar says how full it is
@@ -77,6 +77,7 @@ const Progress = React.forwardRef<
     // `null` is how the primitive spells "no idea yet", which is the honest
     // answer for a download whose size nothing declared.
     value={indeterminate ? null : (value ?? null)}
+    max={max}
     className={cn(progressVariants({ size }), className)}
     {...props}
   >
@@ -90,7 +91,9 @@ const Progress = React.forwardRef<
       <ProgressPrimitive.Indicator
         data-tone={tone ?? "default"}
         className={progressIndicatorVariants({ tone, pace })}
-        style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
+        // A share of `max`, not of 100: three of six steps is half full. Drawn
+        // by width, so the fill never sits outside the track.
+        style={{ width: `${Math.min(100, Math.max(0, ((value || 0) / (max || 100)) * 100))}%` }}
       />
     )}
   </ProgressPrimitive.Root>

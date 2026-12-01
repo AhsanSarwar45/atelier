@@ -69,7 +69,7 @@ describe('the create card', () => {
     const live = byNumber([feature({ status: 'in_progress', checks, updatedAt: 5 })]);
     render(<LiveTasksContext.Provider value={live}><ChatWidgetView widget={{ type: 'task', event: 'create', task: feature() }} /></LiveTasksContext.Provider>);
     expect(screen.getAllByTestId('task-plan-item').slice(0, 3).map((row) => row.getAttribute('data-met'))).toEqual(['yes', 'no', 'pending']);
-    expect(screen.getByTestId('task-card-counts')).toHaveTextContent('1 of 7 met · 1 missed');
+    expect(screen.getByTestId('task-summary-checks')).toHaveTextContent('1 of 7 met · 1 missed');
     // Nothing more than the header and the items: no result, no amend panel.
     expect(screen.queryByTestId('task-done-summary')).toBeNull();
     expect(screen.queryByTestId('task-amend')).toBeNull();
@@ -226,7 +226,7 @@ describe('the visual types, finished', () => {
       result: { summary: 'SVG icons', root_cause: '1x sprites', fix: 'Inline SVG', screens: [{ id: 'menu', before: asset('a'), after: asset('b') }] },
     })} />);
     const summary = screen.getByTestId('task-done-summary');
-    expect(summary).toHaveTextContent('1 of 1 met');
+    expect(screen.getByTestId('task-summary-checks')).toHaveTextContent('1 of 1 met');
     expect(screen.getAllByText('1x sprites')).toHaveLength(1);
     expect(summary).toHaveTextContent('Inline SVG');
     expect(within(summary).queryByTestId('task-result-all')).toBeNull();
