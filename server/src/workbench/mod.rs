@@ -19,6 +19,7 @@ pub mod disk_usage;
 pub mod docker;
 pub mod codex;
 pub mod codex_sweep;
+pub mod controls;
 pub mod extensions;
 pub mod external;
 pub mod handback;

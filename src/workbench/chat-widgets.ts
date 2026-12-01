@@ -1,3 +1,4 @@
+import { APP_CONTROLS } from '@/workbench/controls.generated';
 import type { GridWidget } from '@/workbench/grids/types';
 import { TASK_STATUSES, type TaskTypesWidget, type TaskWidget } from '@/workbench/tasks/types';
 
@@ -47,7 +48,9 @@ export type ExplainerWidget = {
   steps: Array<{ label: string; detail?: string; active: string[] }>;
   evidence?: Array<{ label: string; path: string; line?: number }>;
 };
-export type ChatWidget = MetricWidget | ChartWidget | ProgressWidget | TimelineWidget | TableWidget | VideoWidget | ImageWidget | ImageCompareWidget | ArtifactWidget | ExplainerWidget | TaskWidget | GridWidget | TaskTypesWidget;
+/** One of the app's own controls (`atelier app controls`), drawn live in the chat. */
+export type ControlWidget = { type: 'control'; title?: never; control: string; params?: Record<string, string> };
+export type ChatWidget = ControlWidget | MetricWidget | ChartWidget | ProgressWidget | TimelineWidget | TableWidget | VideoWidget | ImageWidget | ImageCompareWidget | ArtifactWidget | ExplainerWidget | TaskWidget | GridWidget | TaskTypesWidget;
 
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -68,6 +71,7 @@ export function widget(value: unknown): ChatWidget | null {
   if (value.type === 'task') return taskWidget(value);
   if (value.type === 'grid') return gridWidget(value);
   if (value.type === 'taskTypes') return taskTypesWidget(value);
+  if (value.type === 'control') return controlWidget(value);
   const nodes = value.nodes;
   const edges = value.edges;
   const steps = value.steps;
@@ -123,6 +127,21 @@ export function widget(value: unknown): ChatWidget | null {
     && columns.every(text) && Array.isArray(value.rows) && value.rows.length <= 30
     && value.rows.every((row) => Array.isArray(row) && row.length === columns.length && row.every(text))) return value as TableWidget;
   return null;
+}
+
+/** A listed control with exactly its params, each a short string it may take. */
+function controlWidget(value: Record<string, unknown>): ControlWidget | null {
+  const control = APP_CONTROLS.find((c) => c.id === value.control);
+  if (!control) return null;
+  const params = value.params ?? {};
+  if (!object(params)) return null;
+  const names = new Set(control.params.map((p) => p.name));
+  if (!Object.keys(params).every((name) => names.has(name))) return null;
+  for (const param of control.params) {
+    const given = params[param.name];
+    if (!text(given) || (param.values && !param.values.includes(given))) return null;
+  }
+  return value as ControlWidget;
 }
 
 /**
@@ -185,6 +204,7 @@ function gridWidget(value: Record<string, unknown>): GridWidget | null {
 }
 
 const TOP_LEVEL_FIELDS: Record<ChatWidget['type'], Set<string>> = {
+  control: new Set(['type', 'control', 'params']),
   metrics: new Set(['type', 'title', 'items']),
   chart: new Set(['type', 'title', 'chart', 'series', 'data']),
   progress: new Set(['type', 'title', 'items']),

@@ -191,6 +191,15 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'settings list': fixed('Listed the settings'),
   'settings get': { say: (a) => `Read the ${nth(a, 0)} settings` },
   'settings set': { say: (a) => `Changed the ${nth(a, 0)} settings` },
+  'app controls': fixed('Listed the app controls'),
+  'app find': fixed('Looked up an app control'),
+  'app show': { say: (a) => `Showed the ${nth(a, 0)} control` },
+  'mcp list': fixed('Listed MCP servers'),
+  'mcp login': { say: (a) => `Showed sign-in for ${nth(a, 0)}` },
+  'mcp logout': { say: (a) => `Showed sign-out for ${nth(a, 0)}` },
+  'plugin list': fixed('Listed plugins'),
+  'plugin enable': { say: (a) => `Turned on plugin ${nth(a, 0)}` },
+  'plugin disable': { say: (a) => `Turned off plugin ${nth(a, 0)}` },
 };
 
 export const BY_EFFECT: Record<string, RanKind> = { read: 'read', write: 'edit', delete: 'edit', run: 'run' };

@@ -1173,6 +1173,87 @@ export const ATELIER_COMMANDS = [
     "effect": "write",
     "audience": "agent",
     "guide": "atelier-settings"
+  },
+  {
+    "path": "app controls",
+    "args": "[--json]",
+    "summary": "List the app's controls: what each changes, where it is and who may change it",
+    "example": "atelier app controls --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "app find",
+    "args": "TEXT [--json]",
+    "summary": "Find the control that does what the text asks",
+    "example": "atelier app find sign in to an mcp server",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "app show",
+    "args": "CONTROL [NAME=VALUE ...]",
+    "summary": "Show one of the app's controls to the person in the chat",
+    "example": "atelier app show mcp.server brand=claude id=linear",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "mcp list",
+    "args": "[--brand claude|codex] [--json]",
+    "summary": "List an account's MCP servers and whether each is signed in",
+    "example": "atelier mcp list --brand claude",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "mcp login",
+    "args": "ID [--brand claude|codex]",
+    "summary": "Show the person the sign-in for an MCP server",
+    "example": "atelier mcp login linear --brand claude",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "mcp logout",
+    "args": "ID [--brand claude|codex]",
+    "summary": "Show the person the sign-out for an MCP server",
+    "example": "atelier mcp logout linear --brand claude",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "plugin list",
+    "args": "[--brand claude|codex] [--json]",
+    "summary": "List an account's plugins and whether each is on",
+    "example": "atelier plugin list --brand claude",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "plugin enable",
+    "args": "ID [--brand claude|codex]",
+    "summary": "Turn a plugin on",
+    "example": "atelier plugin enable skilltap@market --brand claude",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "plugin disable",
+    "args": "ID [--brand claude|codex]",
+    "summary": "Turn a plugin off",
+    "example": "atelier plugin disable skilltap@market --brand claude",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-settings"
   }
 ] as const;
 

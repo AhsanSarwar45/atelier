@@ -1,0 +1,176 @@
+//! The app's controls are written down once, in the list `atelier app
+//! controls --json` prints. An agent finds the control for a question with
+//! `atelier app find`, does what it may do itself on the command line, and
+//! hands the person the control for anything that needs them: a sign-in, or
+//! a change they must confirm. The chat draws the control as a widget, and
+//! the front end's copy of the list is held to the program's.
+use serde_json::Value;
+use std::{path::Path, process::{Command, Output}};
+
+fn dead_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+fn run(args: &[&str]) -> Output {
+    let scratch = tempfile::tempdir().unwrap();
+    let mut program = Command::new(env!("CARGO_BIN_EXE_atelier"));
+    for (name, _) in std::env::vars() {
+        if name.starts_with("ATELIER_") || name.starts_with("BEADS_WEB_") {
+            program.env_remove(name);
+        }
+    }
+    program.args(args).current_dir(scratch.path())
+        .env("ATELIER_DATA_DIR", scratch.path().join("data"))
+        .env("ATELIER_PORT", dead_port().to_string())
+        .stdin(std::process::Stdio::null())
+        .output().unwrap()
+}
+
+fn text(out: &Output) -> String {
+    format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+}
+
+fn controls() -> Vec<Value> {
+    let out = run(&["app", "controls", "--json"]);
+    assert!(out.status.success(), "atelier app controls --json failed: {}", text(&out));
+    serde_json::from_slice::<Value>(&out.stdout).expect("the control list is JSON")
+        .as_array().expect("the control list is an array").clone()
+}
+
+fn control<'a>(all: &'a [Value], id: &str) -> &'a Value {
+    all.iter().find(|c| c["id"] == id).unwrap_or_else(|| panic!("no control {id} in the list"))
+}
+
+/// The widget fences a command printed, read back as JSON.
+fn fences(out: &Output) -> Vec<Value> {
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    stdout.split("```atelier-widget\n").skip(1)
+        .map(|rest| serde_json::from_str(rest.split("\n```").next().unwrap()).expect("a fence holds JSON"))
+        .collect()
+}
+
+const SECTIONS: &[&str] = &[
+    "appearance", "notifications", "accounts", "library", "claude", "codex", "files", "search", "git",
+    "task-types", "limits", "memory", "storage", "terminal", "remote", "dependencies", "tags", "about",
+];
+const PROJECT_SECTIONS: &[&str] =
+    &["project", "library", "chat-names", "task-types", "workflows", "claude", "codex", "files"];
+
+#[test]
+fn every_settings_section_is_a_control_that_links_to_its_page() {
+    let all = controls();
+    for section in SECTIONS {
+        let one = control(&all, &format!("section.{section}"));
+        assert_eq!(one["link"], format!("/settings?section={section}"), "section.{section} links elsewhere");
+    }
+    for section in PROJECT_SECTIONS {
+        let one = control(&all, &format!("project-section.{section}"));
+        assert_eq!(
+            one["link"], format!("/project?id={{project}}&settings={section}"),
+            "project-section.{section} links elsewhere"
+        );
+    }
+}
+
+#[test]
+fn every_control_says_where_it_lives_and_who_may_do_each_action() {
+    let all = controls();
+    for id in ["mcp.server", "plugin", "account", "setting"] {
+        control(&all, id);
+    }
+    for one in &all {
+        let id = one["id"].as_str().expect("every control has an id");
+        assert!(one["summary"].as_str().is_some_and(|s| !s.is_empty()), "{id} has no summary");
+        assert!(one["link"].as_str().is_some_and(|l| l.starts_with('/')), "{id} has no link inside the app");
+        assert!(one["example"].is_object(), "{id} has no example params");
+        for action in one["actions"].as_array().unwrap_or_else(|| panic!("{id} lists no actions")) {
+            let actor = action["actor"].as_str().unwrap_or_default();
+            assert!(matches!(actor, "agent" | "user" | "confirm"), "{id}: actor {actor:?} is not agent, user or confirm");
+            assert!(action["command"].as_str().is_some_and(|c| c.starts_with("atelier ")), "{id}: an action has no command");
+        }
+    }
+    let mcp = control(&all, "mcp.server");
+    let actor = |name: &str| mcp["actions"].as_array().unwrap().iter()
+        .find(|a| a["id"] == name).map(|a| a["actor"].clone()).unwrap_or(Value::Null);
+    assert_eq!(actor("login"), "user", "signing in to an MCP server needs the person");
+    assert_eq!(actor("logout"), "confirm", "signing out of an MCP server needs the person's OK");
+}
+
+#[test]
+fn find_answers_a_question_with_the_control_that_does_it() {
+    for (question, expected) in [
+        ("sign in to an mcp server", "mcp.server"),
+        ("turn a plugin on", "plugin"),
+        ("change the theme", "section.appearance"),
+        ("default model for new chats", "setting"),
+    ] {
+        let out = run(&["app", "find", question, "--json"]);
+        assert!(out.status.success(), "atelier app find {question:?}: {}", text(&out));
+        let found: Value = serde_json::from_slice(&out.stdout).expect("find --json prints JSON");
+        assert_eq!(found[0]["id"], expected, "the first answer to {question:?} is not {expected}: {found}");
+    }
+}
+
+#[test]
+fn an_action_that_needs_the_person_hands_them_the_control() {
+    for args in [
+        &["mcp", "login", "skilltap", "--brand", "claude"][..],
+        &["mcp", "logout", "skilltap", "--brand", "claude"][..],
+    ] {
+        let out = run(args);
+        assert!(out.status.success(), "atelier {}: {}", args.join(" "), text(&out));
+        let shown = fences(&out);
+        assert_eq!(
+            shown,
+            vec![serde_json::json!({"type": "control", "control": "mcp.server", "params": {"brand": "claude", "id": "skilltap"}})],
+            "atelier {} did not hand over the control", args.join(" ")
+        );
+        assert!(
+            text(&out).contains("/settings?section=claude&tab=mcp&item=skilltap"),
+            "atelier {} does not name the settings page: {}", args.join(" "), text(&out)
+        );
+    }
+}
+
+#[test]
+fn app_show_presents_a_control_and_refuses_one_that_is_not_listed() {
+    let out = run(&["app", "show", "plugin", "brand=claude", "id=skilltap@market"]);
+    assert!(out.status.success(), "atelier app show plugin: {}", text(&out));
+    assert_eq!(
+        fences(&out),
+        vec![serde_json::json!({"type": "control", "control": "plugin", "params": {"brand": "claude", "id": "skilltap@market"}})]
+    );
+
+    let out = run(&["app", "show", "no.such.control"]);
+    assert!(!out.status.success(), "an unknown control was shown");
+    assert!(text(&out).contains("atelier app find"), "the refusal does not point at app find: {}", text(&out));
+
+    let out = run(&["app", "show", "mcp.server", "brand=claude"]);
+    assert!(!out.status.success(), "a control missing a required param was shown");
+    assert!(text(&out).contains("id"), "the refusal does not name the missing param: {}", text(&out));
+}
+
+#[test]
+fn the_new_commands_are_in_the_command_list() {
+    let out = run(&["commands", "--json"]);
+    let listed: Value = serde_json::from_slice(&out.stdout).expect("the command list is JSON");
+    let paths: Vec<&str> = listed.as_array().unwrap().iter().filter_map(|c| c["path"].as_str()).collect();
+    for path in [
+        "app controls", "app find", "app show",
+        "mcp list", "mcp login", "mcp logout",
+        "plugin list", "plugin enable", "plugin disable",
+    ] {
+        assert!(paths.contains(&path), "atelier {path} is not in the command list");
+    }
+}
+
+#[test]
+fn the_front_ends_control_list_is_the_programs() {
+    let file = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/workbench/controls.generated.ts"),
+    ).expect("src/workbench/controls.generated.ts exists");
+    let start = file.find('[').expect("the file exports a list");
+    let end = file.rfind(']').expect("the list is closed") + 1;
+    let generated: Value = serde_json::from_str(&file[start..end]).expect("the exported list is JSON");
+    assert_eq!(generated, Value::Array(controls()), "regenerate with scripts/app-controls.mjs");
+}

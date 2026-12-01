@@ -3045,6 +3045,89 @@
       },
       "verdict": "accept",
       "why": "Isolated composition"
+    },
+    {
+      "name": "control: an MCP server",
+      "verdict": "accept",
+      "why": "a listed control with its required params",
+      "payload": {
+        "type": "control",
+        "control": "mcp.server",
+        "params": {
+          "brand": "claude",
+          "id": "linear"
+        }
+      }
+    },
+    {
+      "name": "control: a settings section",
+      "verdict": "accept",
+      "why": "a section control needs no params",
+      "payload": {
+        "type": "control",
+        "control": "section.appearance"
+      }
+    },
+    {
+      "name": "control: a setting group",
+      "verdict": "accept",
+      "why": "a listed control with its required params",
+      "payload": {
+        "type": "control",
+        "control": "setting",
+        "params": {
+          "group": "new-chat"
+        }
+      }
+    },
+    {
+      "name": "control: not in the list",
+      "verdict": "refuse",
+      "why": "only listed controls can be drawn",
+      "payload": {
+        "type": "control",
+        "control": "project.delete",
+        "params": {
+          "id": "x"
+        }
+      }
+    },
+    {
+      "name": "control: no control named",
+      "verdict": "refuse",
+      "why": "control is required",
+      "payload": {
+        "type": "control",
+        "params": {
+          "id": "x"
+        }
+      }
+    },
+    {
+      "name": "control: a required param missing",
+      "verdict": "refuse",
+      "why": "mcp.server needs brand and id",
+      "payload": {
+        "type": "control",
+        "control": "mcp.server",
+        "params": {
+          "brand": "claude"
+        }
+      }
+    },
+    {
+      "name": "control: a param it does not take",
+      "verdict": "refuse",
+      "why": "an agent cannot add a url or command to a control",
+      "payload": {
+        "type": "control",
+        "control": "mcp.server",
+        "params": {
+          "brand": "claude",
+          "id": "linear",
+          "url": "https://evil.test"
+        }
+      }
     }
   ],
   "artifacts": [
@@ -9320,7 +9403,7 @@
         "version": 1,
         "kind": "render",
         "title": "Unsharp masking boosts edges and can overshoot",
-        "description": "Computed three-tap horizontal and vertical filters, followed by source + amount \u00d7 (source \u2212 blur). Raw values can exceed the display range; inspect an edge to see overshoot.",
+        "description": "Computed three-tap horizontal and vertical filters, followed by source + amount × (source − blur). Raw values can exceed the display range; inspect an edge to see overshoot.",
         "width": 32,
         "height": 20,
         "frames": 1,

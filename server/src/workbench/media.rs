@@ -628,13 +628,30 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
         "task" => &["type", "event", "task", "proposal", "detail"][..],
         "grid" => &["type", "title", "event", "grid", "cell", "template", "audit"][..],
         "taskTypes" => &["type", "projectId", "scope", "summary", "change"][..],
+        "control" => &["type", "control", "params"][..],
         other => {
             return Err(format!(
-                "{other} is not a widget type: use metrics, chart, progress, timeline, table, video, image, image_compare, artifact, explainer, task, grid or taskTypes"
+                "{other} is not a widget type: use metrics, chart, progress, timeline, table, video, image, image_compare, artifact, explainer, task, grid, taskTypes or control"
             ))
         }
     };
     only_fields(object, allowed, kind)?;
+    if kind == "control" {
+        let id = object
+            .get("control")
+            .and_then(Value::as_str)
+            .ok_or("control is required and names an app control: run `atelier app find`")?;
+        let params = match object.get("params") {
+            None => serde_json::Map::new(),
+            Some(Value::Object(params)) => params.clone(),
+            Some(_) => return Err("params is an object of strings".into()),
+        };
+        crate::workbench::controls::widget(id, &params)?;
+        return Ok(format!(
+            "```atelier-widget\n{}\n```\n",
+            serde_json::to_string(&ordered(value)).unwrap()
+        ));
+    }
     optional_string(object, "title", 200)?;
     match kind {
         "image" => {

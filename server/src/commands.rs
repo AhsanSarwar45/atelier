@@ -179,10 +179,19 @@ pub const COMMANDS: &[Spec] = &[
     agent(SETTINGS, "settings list", "", "List the settings an agent may read and change", "atelier settings list", "read"),
     agent(SETTINGS, "settings get", "NAME", "Print one group of settings as JSON", "atelier settings get search", "read"),
     agent(SETTINGS, "settings set", "NAME [--input FILE]", "Replace one group of settings from JSON on stdin", "atelier settings set search < search.json", "write"),
+    agent(SETTINGS, "app controls", "[--json]", "List the app's controls: what each changes, where it is and who may change it", "atelier app controls --json", "read"),
+    agent(SETTINGS, "app find", "TEXT [--json]", "Find the control that does what the text asks", "atelier app find sign in to an mcp server", "read"),
+    agent(SETTINGS, "app show", "CONTROL [NAME=VALUE ...]", "Show one of the app's controls to the person in the chat", "atelier app show mcp.server brand=claude id=linear", "read"),
+    agent(SETTINGS, "mcp list", "[--brand claude|codex] [--json]", "List an account's MCP servers and whether each is signed in", "atelier mcp list --brand claude", "read"),
+    agent(SETTINGS, "mcp login", "ID [--brand claude|codex]", "Show the person the sign-in for an MCP server", "atelier mcp login linear --brand claude", "read"),
+    agent(SETTINGS, "mcp logout", "ID [--brand claude|codex]", "Show the person the sign-out for an MCP server", "atelier mcp logout linear --brand claude", "read"),
+    agent(SETTINGS, "plugin list", "[--brand claude|codex] [--json]", "List an account's plugins and whether each is on", "atelier plugin list --brand claude", "read"),
+    agent(SETTINGS, "plugin enable", "ID [--brand claude|codex]", "Turn a plugin on", "atelier plugin enable skilltap@market --brand claude", "write"),
+    agent(SETTINGS, "plugin disable", "ID [--brand claude|codex]", "Turn a plugin off", "atelier plugin disable skilltap@market --brand claude", "write"),
 ];
 
 /// Areas reached as `atelier tool AREA …` as well as `atelier AREA …`.
-const TOOL_ALIASES: &[&str] = &["task", "grid", "case", "workflow", "chat", "project", "worktree", "library", "settings"];
+const TOOL_ALIASES: &[&str] = &["task", "grid", "case", "workflow", "chat", "project", "worktree", "library", "settings", "app", "mcp", "plugin"];
 
 /// The list as `atelier commands --json` prints it.
 pub fn json() -> Value {

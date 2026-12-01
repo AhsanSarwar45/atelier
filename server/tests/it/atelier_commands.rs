@@ -66,6 +66,8 @@ const EXPECTED: &[&str] = &[
     "worktree list", "worktree delete",
     "library list", "library show", "library save", "library delete",
     "settings list", "settings get", "settings set",
+    "app controls", "app find", "app show", "mcp list", "mcp login", "mcp logout",
+    "plugin list", "plugin enable", "plugin disable",
 ];
 
 #[test]

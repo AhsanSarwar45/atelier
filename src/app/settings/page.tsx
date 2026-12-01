@@ -14,9 +14,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 
 import { Bell, FileCode2, Gauge, GitBranch, Globe, HardDrive, Info, ListChecks, MemoryStick, Palette, Puzzle, Search, SquareTerminal, Tag, Users, Eye } from 'lucide-react';
 
-import { AboutSettings } from '@/components/settings/about-settings';
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
-import { SharedLibrary } from '@/components/settings/shared-library';
+import { AboutSettings } from '@/components/settings/about-settings';
 import { useProfiles } from '@/components/settings/account-picker';
 import { AppearanceSettings } from '@/components/settings/appearance-settings';
 import { NotificationSettings } from '@/components/settings/notification-settings';
@@ -24,20 +23,23 @@ import { ProviderSection } from '@/components/settings/provider-section';
 import { RemoteAccessSettings } from '@/components/settings/remote-access-settings';
 import { SettingsGroup } from '@/components/settings/section';
 import { SettingsScreen, type SettingsSectionDef } from '@/components/settings/settings-screen';
+import { SharedLibrary } from '@/components/settings/shared-library';
 import { TagsSettings } from '@/components/settings/tags-settings';
+import { TaskTypesSettings } from '@/components/settings/task-types-settings';
+import { TasksSwitch } from '@/components/settings/tasks-switch';
+import { WatcherPresetsSettings } from '@/components/settings/watcher-presets-settings';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { stepsOut } from '@/lib/address';
-import { TasksSwitch } from '@/components/settings/tasks-switch';
-import { TaskTypesSettings } from '@/components/settings/task-types-settings';
-import { WatcherPresetsSettings } from '@/components/settings/watcher-presets-settings';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { AccountsSettings } from '@/workbench/accounts-settings';
 import { BrandIcon, brandName } from '@/workbench/brand-icon';
 import { CommitMessageSettings } from '@/workbench/commit-message-settings';
+import { GROUP_SECTION } from '@/workbench/controls/control-body';
 import { DependenciesSettings } from '@/workbench/dependencies-settings';
-import { SYSTEM_PROFILE } from '@/workbench/protocol';
 import { LimitSettings } from '@/workbench/limit-settings';
 import { MemorySettings } from '@/workbench/memory-settings';
+import { NewChatSettings } from '@/workbench/new-chat-settings';
+import { SYSTEM_PROFILE } from '@/workbench/protocol';
 import { SearchSettings } from '@/workbench/search-settings';
 import { StorageSettings } from '@/workbench/storage-settings';
 import { TerminalSettings } from '@/workbench/terminal-settings';
@@ -67,7 +69,8 @@ const SECTIONS: SettingsSectionDef[] = [
 function Settings() {
   const router = useRouter();
   const params = useSearchParams();
-  const section = params.get('section');
+  // A setting control links to its group; the group's section shows it.
+  const section = params.get('section') ?? GROUP_SECTION[params.get('group') ?? ''] ?? null;
 
   const open = useCallback(
     (id: string | null) => {
@@ -78,6 +81,7 @@ function Settings() {
       next.delete('account');
       next.delete('tab');
       next.delete('item');
+      next.delete('group');
       const q = next.toString();
       router.push(q ? `/settings?${q}` : '/settings');
     },
@@ -141,6 +145,7 @@ function Settings() {
           </div>
         </SettingsGroup>
       )}
+      {known === 'accounts' && <NewChatSettings />}
       {(known === 'claude' || known === 'codex') && (
         <ProviderSection
           brand={known}

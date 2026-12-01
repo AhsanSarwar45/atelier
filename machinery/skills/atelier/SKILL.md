@@ -10,6 +10,9 @@ each area's skill (`atelier-workflows`, `-chats`, `-projects`, `-settings`,
 `-workers`, `-library`, `-memory`, `-browser`, `-grids`) teaches its own.
 Read the skill before that work.
 
+`atelier app find TEXT` finds how the app does something; hand the person a
+sign-in or setting with `atelier app show CONTROL K=V`, not a terminal.
+
 ## Agent guidance and memory
 
 - Change instructions, skills, commands or output styles in Atelier's
@@ -43,21 +46,19 @@ Do not copy its stdout.
 | Diagram, scene or mockup | `atelier tool present artifact --file FILE` |
 
 Video proof uses the `video` widget, not a file link. The presenter
-uploads files to the running Atelier app, so reading is enough. Never
-create or write `ATELIER_DATA_DIR` or `presentation-media`, or request
+uploads files to the running Atelier app. Never create or write `ATELIER_DATA_DIR` or `presentation-media`, or request
 provider-specific filesystem permission.
 
 ## Browser
 
 All Chrome work goes through Atelier's `chrome` MCP server, connected only
-to this worktree's private Chrome. Chrome starts headless on the first
-browser tool call. When the person asks to watch, run `atelier tool chrome up` first.
+to this worktree's private Chrome. Chrome starts headless on first use.
+To let the person watch, run `atelier tool chrome up` first.
 
-- Give each simulated user one `isolatedContext` name in `new_page` and
-  reuse it for every page that user opens.
-- Open pages with `background: true`. Close each page with `close_page`
-  when done, and run `atelier tool chrome down` when the browser work is
-  finished.
+- Give each simulated user one `isolatedContext` name in `new_page`,
+  reused for all their pages.
+- Open pages with `background: true`; close each with `close_page`, and
+  run `atelier tool chrome down` when done.
 - Scripts: `eval "$(atelier tool chrome env)"`, Playwright
   `chromium.connectOverCDP(process.env.CDP_URL)`, one context per user.
 - Never stop a browser by name (`pkill`, `killall`), pick a fixed port, or

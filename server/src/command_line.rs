@@ -135,7 +135,7 @@ pub fn asked<I: IntoIterator<Item = String>>(args: I) -> Ask {
         },
         // What an agent reads and changes in the app: its chats, projects,
         // worktrees, library and settings (src/commands.rs lists each command).
-        "chat" | "project" | "worktree" | "library" | "settings" => Ask::Tool {
+        "chat" | "project" | "worktree" | "library" | "settings" | "app" | "mcp" | "plugin" => Ask::Tool {
             name: first.clone(),
             rest: args[1..].to_vec(),
         },

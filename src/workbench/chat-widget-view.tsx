@@ -1,7 +1,8 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { useEffect, useState, type ReactNode } from 'react';
+
+import dynamic from 'next/dynamic';
 
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Check, Circle, Clock, FileCode2, Pause, Play } from 'lucide-react';
 
@@ -12,17 +13,19 @@ import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import { apiUrl } from '@/lib/api-base';
 import { cn } from '@/lib/utils';
+import { presentationAssetUrl } from '@/workbench/attachment-store';
 import type { ChartWidget, ChatWidget, ExplainerWidget } from '@/workbench/chat-widgets';
+import { ControlBody } from '@/workbench/controls/control-body';
+import { APP_CONTROLS } from '@/workbench/controls.generated';
+import { GridCard } from '@/workbench/grids/grid-card';
 import { ImageComparisonView } from '@/workbench/image-comparison';
+import { useOpenPath } from '@/workbench/open-path';
 import { PictureViewer } from '@/workbench/picture-viewer';
 import type { LookableImage } from '@/workbench/protocol';
-import { TaskEventRow } from '@/workbench/tasks/task-event-row';
-import { ZoomableImage } from '@/workbench/zoomable-image';
-import { useOpenPath } from '@/workbench/open-path';
-import { presentationAssetUrl } from '@/workbench/attachment-store';
-import { GridCard } from '@/workbench/grids/grid-card';
-import { TaskTypesCard } from '@/workbench/tasks/task-types-card';
 import { ProposalCard, TaskCard } from '@/workbench/tasks/task-card';
+import { TaskEventRow } from '@/workbench/tasks/task-event-row';
+import { TaskTypesCard } from '@/workbench/tasks/task-types-card';
+import { ZoomableImage } from '@/workbench/zoomable-image';
 
 // Diagrams bring mermaid, ELK, React Flow and motion — megabytes a chat with
 // no diagram in it never needs, fetched when one is drawn (bw-fbzd.4).
@@ -39,8 +42,9 @@ function Heading({ title }: { title?: string }) {
   return title ? <h4 className="mb-3 text-sm font-semibold text-foreground">{title}</h4> : null;
 }
 
-function WidgetFrame({ kind, title, children, wide = false, className, artifactKind }: {
+function WidgetFrame({ kind, title, children, wide = false, className, artifactKind, control }: {
   kind: ChatWidget['type'];
+  control?: string;
   title?: string;
   children: ReactNode;
   wide?: boolean;
@@ -52,6 +56,7 @@ function WidgetFrame({ kind, title, children, wide = false, className, artifactK
       data-testid="chat-widget"
       data-widget={kind}
       data-artifact-kind={artifactKind}
+      data-control={control}
       tone="frame"
       inset="md"
       className={cn('my-4', wide ? 'max-w-4xl' : 'max-w-2xl', className)}
@@ -284,6 +289,11 @@ export function ChatWidgetView({ widget }: { widget: ChatWidget }) {
     </WidgetFrame>
   );
   if (widget.type === 'explainer') return <Explainer widget={widget} />;
+  if (widget.type === 'control') return (
+    <WidgetFrame kind="control" control={widget.control} title={APP_CONTROLS.find((c) => c.id === widget.control)?.title}>
+      <ControlBody widget={widget} />
+    </WidgetFrame>
+  );
   // A task prints one card, when it is created; every later change is a line.
   if (widget.type === 'task' && widget.task && widget.event !== 'create') return (
     <TaskEventRow task={widget.task} event={widget.event} detail={widget.detail} />

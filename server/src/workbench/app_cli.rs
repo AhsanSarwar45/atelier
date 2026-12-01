@@ -558,3 +558,151 @@ pub async fn settings(rest: &[String]) -> Result<i32, String> {
         _ => Err(crate::commands::area_help("settings")),
     }
 }
+
+// ── app controls ────────────────────────────────────────────────────────
+
+/// `--brand claude|codex`, Claude when not given.
+fn brand(rest: &[String]) -> Result<&str, String> {
+    match flag(rest, "--brand").unwrap_or("claude") {
+        brand @ ("claude" | "codex") => Ok(brand),
+        other => Err(format!("--brand is claude or codex, not {other}")),
+    }
+}
+
+fn params(words: &[String]) -> Result<serde_json::Map<String, Value>, String> {
+    words
+        .iter()
+        .map(|word| {
+            word.split_once('=')
+                .map(|(name, value)| (name.to_string(), Value::String(value.to_string())))
+                .ok_or_else(|| format!("{word} is not NAME=VALUE"))
+        })
+        .collect()
+}
+
+/// `atelier app controls|find|show`.
+pub async fn app(rest: &[String]) -> Result<i32, String> {
+    use crate::workbench::controls;
+    let json = rest.iter().any(|word| word == "--json");
+    let words = positional(rest, &[]);
+    match words.first().map(String::as_str) {
+        Some("controls") => {
+            let all = controls::list();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&all).unwrap_or_default());
+            } else {
+                for one in &all {
+                    println!("{:<30}{}", one["id"].as_str().unwrap_or_default(), one["summary"].as_str().unwrap_or_default());
+                }
+            }
+            Ok(0)
+        }
+        Some("find") => {
+            let question = words[1..].join(" ");
+            if question.trim().is_empty() {
+                return Err("usage: atelier app find TEXT".into());
+            }
+            let found: Vec<Value> = controls::find(&question).into_iter().take(5).collect();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&found).unwrap_or_default());
+                return Ok(0);
+            }
+            if found.is_empty() {
+                println!("Nothing in the app matches. Run `atelier app controls` to see every control.");
+                return Ok(1);
+            }
+            for one in &found {
+                println!("{}  {}", one["id"].as_str().unwrap_or_default(), one["summary"].as_str().unwrap_or_default());
+                println!("    page: {}", one["link"].as_str().unwrap_or_default());
+                for action in one["actions"].as_array().into_iter().flatten() {
+                    let who = match action["actor"].as_str() {
+                        Some("agent") => "you may run",
+                        Some("confirm") => "the person confirms",
+                        _ => "the person does",
+                    };
+                    println!("    {}: {} ({who})", action["label"].as_str().unwrap_or_default(), action["command"].as_str().unwrap_or_default());
+                }
+            }
+            println!("Hand the person a control with `atelier app show CONTROL NAME=VALUE`.");
+            Ok(0)
+        }
+        Some("show") => {
+            let id = words.get(1).ok_or("usage: atelier app show CONTROL [NAME=VALUE ...]")?;
+            print!("{}", controls::handed_over(id, &params(&words[2..])?, "Shown in the chat.")?);
+            Ok(0)
+        }
+        _ => Err(crate::commands::area_help("app")),
+    }
+}
+
+/// `atelier mcp list|login|logout`. Signing in and out are the person's:
+/// both hand them the server's control rather than act.
+pub async fn mcp(rest: &[String]) -> Result<i32, String> {
+    let brand = brand(rest)?;
+    let words = positional(rest, &["--brand"]);
+    match (words.first().map(String::as_str), words.get(1)) {
+        (Some("list"), _) => {
+            let listed = command(json!({ "type": "mcp.list", "brand": brand, "scope": "account" })).await?;
+            if rest.iter().any(|word| word == "--json") {
+                println!("{}", serde_json::to_string_pretty(&listed["servers"]).unwrap_or_default());
+                return Ok(0);
+            }
+            for server in listed["servers"].as_array().into_iter().flatten() {
+                let auth = match server["auth"].as_str() {
+                    Some("signedIn") => "signed in",
+                    Some("notSignedIn") => "not signed in",
+                    Some("expired") => "sign-in expired",
+                    _ => "",
+                };
+                println!("{:<32}{:<8}{auth}", server["id"].as_str().unwrap_or_default(), server["transport"].as_str().unwrap_or_default());
+            }
+            Ok(0)
+        }
+        (Some(action @ ("login" | "logout")), Some(id)) => {
+            let mut params = serde_json::Map::new();
+            params.insert("brand".into(), json!(brand));
+            params.insert("id".into(), json!(id));
+            let why = if action == "login" {
+                format!("Signing in to {id} needs the person: the sign-in is shown in the chat.")
+            } else {
+                format!("Signing out of {id} needs the person's OK: the sign-out is shown in the chat.")
+            };
+            print!("{}", crate::workbench::controls::handed_over("mcp.server", &params, &why)?);
+            Ok(0)
+        }
+        (Some(action @ ("login" | "logout")), None) => Err(format!("usage: atelier mcp {action} ID [--brand claude|codex]")),
+        _ => Err(crate::commands::area_help("mcp")),
+    }
+}
+
+/// `atelier plugin list|enable|disable`.
+pub async fn plugin(rest: &[String]) -> Result<i32, String> {
+    let brand = brand(rest)?;
+    let words = positional(rest, &["--brand"]);
+    match (words.first().map(String::as_str), words.get(1)) {
+        (Some("list"), _) => {
+            let listed = command(json!({ "type": "extensions.list", "brand": brand, "scope": "account" })).await?;
+            let plugins: Vec<Value> = listed["kinds"].as_array().into_iter().flatten()
+                .filter(|kind| kind["kind"] == "plugins")
+                .flat_map(|kind| kind["items"].as_array().cloned().unwrap_or_default())
+                .collect();
+            if rest.iter().any(|word| word == "--json") {
+                println!("{}", serde_json::to_string_pretty(&plugins).unwrap_or_default());
+                return Ok(0);
+            }
+            for one in &plugins {
+                let on = if one["enabled"] == false { "off" } else { "on" };
+                println!("{:<40}{on}", one["id"].as_str().unwrap_or_default());
+            }
+            Ok(0)
+        }
+        (Some(action @ ("enable" | "disable")), Some(id)) => {
+            let enabled = action == "enable";
+            command(json!({ "type": "plugin.set-enabled", "brand": brand, "scope": "account", "id": id, "enabled": enabled })).await?;
+            println!("{id} is {}", if enabled { "on" } else { "off" });
+            Ok(0)
+        }
+        (Some(action @ ("enable" | "disable")), None) => Err(format!("usage: atelier plugin {action} ID [--brand claude|codex]")),
+        _ => Err(crate::commands::area_help("plugin")),
+    }
+}

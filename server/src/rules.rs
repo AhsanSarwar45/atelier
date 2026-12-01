@@ -379,6 +379,15 @@ pub async fn tool(name: &str, rest: &[String]) -> Result<i32, String> {
     if name == "settings" {
         return crate::workbench::app_cli::settings(rest).await;
     }
+    if name == "app" {
+        return crate::workbench::app_cli::app(rest).await;
+    }
+    if name == "mcp" {
+        return crate::workbench::app_cli::mcp(rest).await;
+    }
+    if name == "plugin" {
+        return crate::workbench::app_cli::plugin(rest).await;
+    }
     if name == "worker" {
         return crate::workbench::cli::worker(rest).await;
     }

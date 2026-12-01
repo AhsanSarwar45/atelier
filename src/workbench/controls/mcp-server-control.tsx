@@ -1,0 +1,114 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+
+import { LogIn, LogOut } from 'lucide-react';
+
+import { McpAuthBadge, shownName, Subtitle } from '@/components/settings/mcp-servers-panel';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import type { Brand, McpServer } from '@/workbench/protocol';
+import { sendCommand } from '@/workbench/use-session';
+
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * One MCP server of the account, with the sign-in and sign-out its settings
+ * row has. Read again whenever the window comes back, so a sign-in finished
+ * in the browser shows here without drawing the chat again.
+ */
+export function McpServerControl({ brand, id }: { brand: Brand; id: string }) {
+  const [servers, setServers] = useState<McpServer[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  const read = useCallback(() => {
+    sendCommand<{ servers: McpServer[] }>({ type: 'mcp.list', brand, scope: 'account' })
+      .then((r) => {
+        setServers(r.servers);
+        setProblem(null);
+      })
+      .catch((e: unknown) => setProblem(said(e)));
+  }, [brand]);
+
+  useEffect(() => {
+    read();
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
+  }, [read]);
+
+  const act = async (run: () => Promise<{ url?: string } | unknown>, done: string) => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const r = (await run()) as { url?: string } | null;
+      if (r?.url) window.open(r.url, '_blank', 'noopener');
+      setStatus(done);
+      read();
+    } catch (e) {
+      setStatus(`Not done: ${said(e)}`);
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  };
+
+  if (problem) return <p role="alert" className="text-sm text-danger">{problem}</p>;
+  if (!servers) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-t-tertiary">
+        <Spinner /> Loading…
+      </p>
+    );
+  }
+  const server = servers.find((s) => s.id === id);
+  if (!server) return <p className="text-sm text-t-tertiary">Not found</p>;
+
+  const remote = server.transport !== 'stdio' && !(server.source === 'connector' && server.auth === 'signedIn');
+  const signedIn = server.auth === 'signedIn';
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-sm font-medium text-t-primary">{shownName(server)}</span>
+            <McpAuthBadge server={server} />
+          </div>
+          <Subtitle server={server} />
+        </div>
+        {remote && !confirming && (signedIn ? (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirming(true)}>
+            <LogOut /> Sign out
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => void act(() => sendCommand({ type: 'mcp.login', brand, scope: 'account', id }), 'Sign-in opened in the browser')}
+          >
+            <LogIn /> Sign in
+          </Button>
+        ))}
+      </div>
+      {confirming && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={busy}
+            onClick={() => void act(() => sendCommand({ type: 'mcp.logout', brand, scope: 'account', id }), 'Signed out')}
+          >
+            Sign out of {shownName(server)}
+          </Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirming(false)}>
+            Cancel
+          </Button>
+        </div>
+      )}
+      {status && <p className="text-xs text-t-muted" role="status">{status}</p>}
+    </div>
+  );
+}

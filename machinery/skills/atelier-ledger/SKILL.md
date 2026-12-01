@@ -24,6 +24,7 @@ something, and record the result when you have one.
 | Finish work in progress | `atelier tool ledger finish SLUG N [--file FILE]` |
 | Show or propose the charter | `atelier tool ledger charter show`, `atelier tool ledger charter set [--file FILE]` |
 | Add, list and steer watchers | `atelier tool watcher presets`, `atelier tool watcher add PRESET`, `atelier tool watcher list`, `atelier tool watcher pause ID`, `atelier tool watcher resume ID`, `atelier tool watcher run ID`, `atelier tool watcher runs ID`, `atelier tool watcher remove ID` |
+| Read or change a watcher preset | `atelier tool watcher preset show ID`, `atelier tool watcher preset save --scope project\|install [--file FILE]` (JSON on stdin), `atelier tool watcher preset delete ID --scope project\|install` |
 
 ## Entries
 

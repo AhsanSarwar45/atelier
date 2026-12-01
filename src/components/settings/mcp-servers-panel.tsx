@@ -8,8 +8,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { ChevronRight, LogIn, LogOut, Plus, Trash2 } from 'lucide-react';
 
-import { KindIcon } from '@/components/settings/kind-icon';
 import { ItemDialog, useOpenItem } from '@/components/settings/item-page';
+import { KindIcon } from '@/components/settings/kind-icon';
 import { McpCatalogue } from '@/components/settings/mcp-catalogue';
 import { infoOfServer, McpPage } from '@/components/settings/mcp-page';
 import type { Scope } from '@/components/settings/provider-settings-api';
@@ -52,7 +52,7 @@ function bundled(s: McpServer): boolean {
 }
 
 /** `plugin:design:slack` reads as `slack`; `claude.ai Gmail` as `Gmail`. */
-function shownName(s: McpServer): string {
+export function shownName(s: McpServer): string {
   if (s.source === 'plugin') return s.id.split(':').slice(2).join(':') || s.id;
   if (s.source === 'connector') return s.id.replace(/^claude\.ai /, '');
   return s.id;
@@ -88,7 +88,7 @@ function launchOf(s: McpServer): string {
  * becomes a detail the reader can open. Where it does not, the command stays:
  * something true is better than nothing.
  */
-function Subtitle({ server }: { server: McpServer }) {
+export function Subtitle({ server }: { server: McpServer }) {
   const launch = launchOf(server);
   if (!server.description) {
     return (
@@ -109,6 +109,16 @@ function Subtitle({ server }: { server: McpServer }) {
         </p>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+/** Whether a remote server is signed in, as a badge. Nothing for a server without a sign-in. */
+export function McpAuthBadge({ server }: { server: McpServer }) {
+  if (!server.auth) return null;
+  return (
+    <Badge variant={server.auth === 'signedIn' ? 'success' : 'warning'} size="sm" data-testid={`mcp-auth-${server.id}`}>
+      {server.auth === 'signedIn' ? 'Signed in' : server.auth === 'expired' ? 'Sign-in expired' : 'Not signed in'}
+    </Badge>
   );
 }
 
@@ -464,11 +474,7 @@ export function McpServersPanel({
                       Not yet approved
                     </Badge>
                   )}
-                  {s.auth && (
-                    <Badge variant={s.auth === 'signedIn' ? 'success' : 'warning'} size="sm" data-testid={`mcp-auth-${s.id}`}>
-                      {s.auth === 'signedIn' ? 'Signed in' : s.auth === 'expired' ? 'Sign-in expired' : 'Not signed in'}
-                    </Badge>
-                  )}
+                  <McpAuthBadge server={s} />
                   {busy === key && <Spinner size="2xs" className="text-t-muted" />}
                 </div>
                 <Subtitle server={s} />

@@ -56,4 +56,5 @@ mod workflows;
 mod grid_without_approvals;
 mod grid_branches;
 mod ledger;
+mod app_controls;
 mod mcp_login;

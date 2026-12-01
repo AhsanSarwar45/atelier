@@ -9,10 +9,10 @@ import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 
 import { ChevronRight, Plus, Trash2 } from 'lucide-react';
 
+import { ItemDialog, useOpenItem } from '@/components/settings/item-page';
 import { KindIcon } from '@/components/settings/kind-icon';
 import { wireScope } from '@/components/settings/mcp-servers-panel';
 import { PluginCatalogue } from '@/components/settings/plugin-catalogue';
-import { ItemDialog, useOpenItem } from '@/components/settings/item-page';
 import { PluginPage } from '@/components/settings/plugin-page';
 import type { Scope } from '@/components/settings/provider-settings-api';
 import { SettingsGroup } from '@/components/settings/section';
@@ -22,15 +22,48 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
-import { Tooltip } from '@/components/ui/tooltip';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
+import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
 import type { Brand, ExtensionItem, ExtensionKind, ExtensionKindList } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** A plugin's or marketplace's name, version, marketplace and description. */
+export function ExtensionSummary({ item, project = false, busy = false }: { item: ExtensionItem; project?: boolean; busy?: boolean }) {
+  const detail = item.description ?? '';
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <span className="truncate text-sm font-medium text-t-primary">{item.name}</span>
+        {item.version && (
+          <Badge variant="outline" size="sm">
+            {item.version}
+          </Badge>
+        )}
+        {item.marketplace && (
+          <Badge variant="secondary" size="sm">
+            {item.marketplace}
+          </Badge>
+        )}
+        {item.source && project && (
+          <Badge variant="secondary" size="sm">
+            {item.source === 'user' ? 'Account' : 'Project'}
+          </Badge>
+        )}
+        {busy && <Spinner size="2xs" className="text-t-muted" />}
+      </div>
+      {detail && (
+        <Tooltip label={detail}>
+          <p className="truncate text-xs text-t-muted">{detail}</p>
+        </Tooltip>
+      )}
+    </>
+  );
 }
 
 const KIND_NAME: Record<ExtensionKind, string> = {
@@ -250,7 +283,6 @@ export function ExtensionsPanel({
             {items.length === 0 && <p className="p-3 text-sm text-t-tertiary">None</p>}
             {items.map((item) => {
               const key = `${kind}:${item.id}`;
-              const detail = item.description ?? '';
               return (
                 <div
                   key={key}
@@ -285,30 +317,7 @@ export function ExtensionsPanel({
                         }
                       : {})}
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium text-t-primary">{item.name}</span>
-                      {item.version && (
-                        <Badge variant="outline" size="sm">
-                          {item.version}
-                        </Badge>
-                      )}
-                      {item.marketplace && (
-                        <Badge variant="secondary" size="sm">
-                          {item.marketplace}
-                        </Badge>
-                      )}
-                      {item.source && scope.kind === 'project' && (
-                        <Badge variant="secondary" size="sm">
-                          {item.source === 'user' ? 'Account' : 'Project'}
-                        </Badge>
-                      )}
-                      {busy === key && <Spinner size="2xs" className="text-t-muted" />}
-                    </div>
-                    {detail && (
-                      <Tooltip label={detail}>
-                        <p className="truncate text-xs text-t-muted">{detail}</p>
-                      </Tooltip>
-                    )}
+                    <ExtensionSummary item={item} project={scope.kind === 'project'} busy={busy === key} />
                   </div>
                   {kind === 'plugins' && (
                     <Button variant="ghost" size="sm" aria-label={`Open ${item.name}`} onClick={() => setOpen(item.id)} tabIndex={-1}>
