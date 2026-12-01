@@ -241,7 +241,7 @@ describe('task card rendering', () => {
 
   it('shows a plan change on one line, and counts it beside the diff once open', () => {
     const amend = { outcome: 'Chats export', criteria: [{ id: 'md', text: 'Exports markdown' }, { id: 'img', text: 'Exports images' }, { id: 'pdf', text: 'Exports PDF' }] };
-    render(<ChatWidgetView widget={{ ...card({ status: 'in_progress', plan: amend }, 'amend'), detail: { previous: feature.task!.plan } }} />);
+    render(<ChatWidgetView widget={{ ...card({ status: 'in_progress', plan: amend }, 'amend'), detail: { previous: feature.task!.plan } } as ChatWidget} />);
     expect(screen.getByTestId('task-event-text')).toHaveTextContent('Plan changed: +1 criterion “Exports PDF”');
     expect(screen.getByTestId('task-event')).toHaveAttribute('data-waiting', 'no');
     expect(screen.queryByTestId('task-event-more')).toBeNull();

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PlanUsage } from '@/workbench/plan-usage';
+import { UsageView, readableName } from '@/workbench/usage-view';
 
 const usage: PlanUsage = {
   available: true,
@@ -27,15 +28,13 @@ const usage: PlanUsage = {
   at: '2026-09-20T00:00:00Z',
 };
 
-const request = vi.fn(async () => ({ ok: true, json: async () => usage }));
+const request = vi.fn(async (..._args: unknown[]) => ({ ok: true, json: async () => usage }));
 vi.mock('@/lib/api', () => ({ request: (...args: unknown[]) => request(...args) }));
 
 vi.mock('@/workbench/live', () => ({
   useChatNames: () => new Map(),
   usePlanUsage: () => usage,
 }));
-
-import { UsageView, readableName } from '@/workbench/usage-view';
 
 describe('usage explanations', () => {
   it('turns internal identifiers into readable names', () => {

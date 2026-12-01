@@ -79,7 +79,7 @@ describe('Agent files browser', () => {
     expect(removed).toBe(false);
     fireEvent.contextMenu(target);
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete file', exact: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete file' }));
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith({ type: 'agent-files.delete', path: file.path, ...(project ? { projectPath: '/repo' } : { profileId: 'work' }) }));
     await waitFor(() => expect(screen.queryByTestId('agent-file-CLAUDE.md')).not.toBeInTheDocument());
     expect(screen.getByText('No file selected')).toBeInTheDocument();
@@ -94,7 +94,7 @@ describe('Agent files browser', () => {
     render(<AgentFilesBrowser />);
     fireEvent.contextMenu(await screen.findByTestId('agent-file-CLAUDE.md'));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete file', exact: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete file' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Permission denied');
     expect(screen.getByTestId('agent-file-CLAUDE.md')).toBeInTheDocument();
   });
