@@ -34,6 +34,7 @@ mod worktree_proofs;
 mod proposal_changes;
 mod carried_folders_reach_the_build;
 mod retired_hooks_allow;
+mod root_grant;
 mod legacy_database_clone;
 mod native_machinery;
 mod no_node_runtime;

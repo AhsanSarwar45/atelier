@@ -47,6 +47,7 @@ const WORKFLOWS: &str = "atelier-workflows";
 const CHATS: &str = "atelier-chats";
 const PROJECTS: &str = "atelier-projects";
 const SETTINGS: &str = "atelier-settings";
+const SUDO: &str = "atelier-sudo";
 
 pub const COMMANDS: &[Spec] = &[
     owner("run", "[--no-browser]", "Start Atelier and open it", "atelier run --no-browser", "run"),
@@ -63,6 +64,23 @@ pub const COMMANDS: &[Spec] = &[
     owner("service uninstall", "", "Stop starting Atelier at login", "atelier service uninstall", "write"),
     owner("remote status", "", "Show remote access status", "atelier remote status", "read"),
     owner("remote install", "[--yes]", "Install private remote access", "atelier remote install", "write"),
+    owner("sudo setup", "[--yes]", "Set up root access for chats (asks for your password once)", "atelier sudo setup", "write"),
+    owner("sudo enroll-code", "[--json]", "Print a setup code for adding a passkey (run as root)", "atelier sudo enroll-code", "write"),
+    owner("sudo helper", "[--socket PATH] [--state DIR] [--rp-id NAME]...", "Serve root access (run by the system as root)", "atelier sudo helper", "run"),
+    owner("sudo approve", "ID", "Approve a grant with a passkey assertion on stdin", "atelier sudo approve g1a2b3c4d < assertion.json", "write"),
+    owner("sudo deny", "ID", "Deny a grant that is waiting", "atelier sudo deny g1a2b3c4d", "write"),
+    owner("sudo revoke", "ID", "End an approved grant now", "atelier sudo revoke g1a2b3c4d", "write"),
+    owner("sudo undo", "ID", "Undo every change a grant made", "atelier sudo undo g1a2b3c4d", "write"),
+    agent(SUDO, "sudo request", "[--json]", "Ask the owner for root access from JSON on stdin", "atelier sudo request < grant.json", "write"),
+    agent(SUDO, "sudo wait", "ID [--timeout SECONDS]", "Wait for the owner to answer a grant", "atelier sudo wait g1a2b3c4d", "read"),
+    agent(SUDO, "sudo status", "ID", "Show a grant and what it changed", "atelier sudo status g1a2b3c4d", "read"),
+    agent(SUDO, "sudo list", "", "List root access grants", "atelier sudo list", "read"),
+    agent(SUDO, "sudo extend", "ID [--json]", "Ask for more items on a grant from JSON on stdin", "atelier sudo extend g1a2b3c4d < more.json", "write"),
+    agent(SUDO, "sudo package", "install|reinstall|remove ID PACKAGE...", "Install, reinstall or remove packages a grant lists", "atelier sudo package install g1a2b3c4d pipewire", "run"),
+    agent(SUDO, "sudo service", "ID ACTION NAME", "Start, stop, restart, reload, enable or disable a service a grant lists", "atelier sudo service g1a2b3c4d restart wireplumber", "run"),
+    agent(SUDO, "sudo write", "ID PATH", "Write a file a grant lists from stdin", "atelier sudo write g1a2b3c4d /etc/pipewire/pipewire.conf < pipewire.conf", "write"),
+    agent(SUDO, "sudo run", "ID -- COMMAND...", "Run any command as root under a full-access grant", "atelier sudo run g1a2b3c4d -- grub2-mkconfig -o /boot/grub2/grub.cfg", "run"),
+    agent(SUDO, "sudo log", "ID", "Print every action tried under a grant", "atelier sudo log g1a2b3c4d", "read"),
     agent(RULES, "tool present widget", "[--input FILE]", "Show a widget in the chat from JSON", "atelier tool present widget --input widget.json", "write"),
     agent(RULES, "tool present image", "--file PATH --alt TEXT", "Show an image in the chat", "atelier tool present image --file screen.png --alt screen", "write"),
     agent(RULES, "tool present compare", "--before PATH --after PATH --before-alt TEXT --after-alt TEXT", "Show a before and after comparison in the chat", "atelier tool present compare --before old.png --after new.png --before-alt old --after-alt new", "write"),

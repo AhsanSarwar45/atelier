@@ -50,6 +50,8 @@ function brief(text: string): string {
   return text.length > SHORT ? `${text.slice(0, SHORT - 1)}…` : text;
 }
 
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
 /** The nth object, cut to fit, or `fallback`. */
 function nth(args: AtelierArgs, at: number, fallback = ''): string {
   const word = args.words[at];
@@ -75,6 +77,23 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'service uninstall': fixed('Stopped Atelier from starting at login', 'system'),
   'remote status': fixed('Checked remote access', 'system'),
   'remote install': fixed('Installed remote access', 'system'),
+  'sudo setup': fixed('Set up root access', 'system'),
+  'sudo enroll-code': fixed('Made a passkey setup code', 'system'),
+  'sudo helper': fixed('Served root access', 'system'),
+  'sudo approve': { say: (a) => `Approved root access ${nth(a, 0)}` },
+  'sudo deny': { say: (a) => `Denied root access ${nth(a, 0)}` },
+  'sudo revoke': { say: (a) => `Revoked root access ${nth(a, 0)}` },
+  'sudo undo': { say: (a) => `Undid root access ${nth(a, 0)}` },
+  'sudo request': fixed('Asked for root access', 'system'),
+  'sudo wait': { say: (a) => `Waited for root access ${nth(a, 0)}` },
+  'sudo status': { say: (a) => `Checked root access ${nth(a, 0)}` },
+  'sudo list': fixed('Listed root access grants'),
+  'sudo extend': { say: (a) => `Asked for more on root access ${nth(a, 0)}` },
+  'sudo package': { kind: 'system', say: (a) => `${capital(nth(a, 0, 'change'))} ${a.words.slice(2).map(brief).join(', ') || 'packages'} as root` },
+  'sudo service': { kind: 'system', say: (a) => `${capital(nth(a, 1, 'change'))} ${nth(a, 2, 'a service')} as root` },
+  'sudo write': { kind: 'system', say: (a) => `Wrote ${nth(a, 1, 'a file')} as root` },
+  'sudo run': { kind: 'system', say: (a) => `Ran ${a.words.slice(1).map(brief).join(' ') || 'a command'} as root` },
+  'sudo log': { say: (a) => `Read the root access log of ${nth(a, 0)}` },
   'tool present widget': fixed('Presented a widget', 'agent'),
   'tool present image': fixed('Presented an image', 'agent'),
   'tool present compare': fixed('Presented an image comparison', 'agent'),

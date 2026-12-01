@@ -740,6 +740,7 @@ fn builtins() -> Vec<Item> {
             ("atelier-projects", "Atelier projects", include_str!("../../../machinery/skills/atelier-projects/SKILL.md"), vec![]),
             ("atelier-settings", "Atelier settings", include_str!("../../../machinery/skills/atelier-settings/SKILL.md"), vec![]),
             ("atelier-grids", "Atelier grids", include_str!("../../../machinery/skills/atelier-grids/SKILL.md"), vec![]),
+            ("atelier-sudo", "Atelier root access", include_str!("../../../machinery/skills/atelier-sudo/SKILL.md"), vec![]),
         ]
         .into_iter()
         .map(|(id, name, text, resources)| Item {

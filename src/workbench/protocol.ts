@@ -15,8 +15,8 @@
 
 /** Brands we can drive. One string per driver. */
 import type { HeldChat } from './chat-state';
-import type { EditChange } from './line-diff';
 import type { ChatWidget } from './chat-widgets';
+import type { EditChange } from './line-diff';
 import type { PlanUsage } from './plan-usage';
 import type { ProviderMessageSignal } from './provider-messages';
 
@@ -1157,6 +1157,17 @@ export interface ExtensionKindList {
   items: ExtensionItem[];
 }
 
+/** Root access (`atelier sudo`): what a grant lists, as the root helper keeps it. */
+export interface RootGrantPackages { install: string[]; reinstall: string[]; remove: string[] }
+export interface RootGrantService { name: string; actions: string[] }
+/** A passkey's signature over a grant's challenge; every field is base64url. */
+export interface RootGrantAssertion {
+  credentialId: string;
+  authenticatorData: string;
+  clientDataJSON: string;
+  signature: string;
+}
+
 export type WbpCommand =
   | { type: 'agent-files.list'; projectPath?: string; profileId?: string }
   | { type: 'agent-files.read'; path: string; projectPath?: string; profileId?: string }
@@ -1166,6 +1177,14 @@ export type WbpCommand =
   | { type: 'mcp.catalogue'; search?: string }
   | ({ type: 'mcp.add-from-catalogue'; brand: Brand; source: McpSource; entry: McpCatalogueEntry; id?: string; env?: Record<string, string> } & SettingsScope)
   | ({ type: 'mcp.list'; brand: Brand } & SettingsScope)
+  | { type: 'sudo.status'; id: string }
+  | { type: 'sudo.approve'; id: string; assertion: RootGrantAssertion }
+  | { type: 'sudo.narrow'; id: string; packages: RootGrantPackages; services: RootGrantService[]; files: string[] }
+  | { type: 'sudo.deny'; id: string }
+  | { type: 'sudo.revoke'; id: string }
+  | { type: 'sudo.undo'; id: string }
+  | { type: 'sudo.keys' }
+  | { type: 'sudo.enroll'; code: string; credentialId: string; publicKey: string }
   | ({ type: 'mcp.add'; brand: Brand; source: McpSource; id: string; config: Record<string, unknown> } & SettingsScope)
   | ({ type: 'mcp.remove'; brand: Brand; source: McpSource; id: string } & SettingsScope)
   | ({ type: 'mcp.set-enabled'; brand: Brand; source: McpSource; id: string; enabled: boolean } & SettingsScope)

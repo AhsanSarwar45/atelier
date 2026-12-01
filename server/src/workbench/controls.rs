@@ -46,6 +46,7 @@ const SECTIONS: &[(&str, &str, &str, &[&str])] = &[
     ("storage", "Storage", "disk use and cleanup", &["storage", "disk", "cleanup", "space"]),
     ("terminal", "Terminal", "the shell terminals run", &["terminal", "shell"]),
     ("remote", "Remote access", "reaching the app from another device", &["remote", "remote access", "tailscale", "network", "phone"]),
+    ("root-access", "Root access", "the passkeys that approve root access for a chat", &["root", "root access", "sudo", "passkey", "passkeys", "admin"]),
     ("dependencies", "Dependencies", "the tools the app needs", &["dependencies", "tools", "install"]),
     ("tags", "Tags", "project tags", &["tags", "tag", "labels"]),
     ("about", "About", "the version and updates", &["about", "version", "update", "updates", "upgrade"]),

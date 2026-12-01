@@ -12,7 +12,7 @@ import { Suspense, useCallback, useMemo } from 'react';
 
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import { Bell, FileCode2, Gauge, GitBranch, Globe, HardDrive, Info, ListChecks, MemoryStick, Palette, Puzzle, Search, SquareTerminal, Tag, Users, Eye } from 'lucide-react';
+import { Bell, FileCode2, KeyRound, Gauge, GitBranch, Globe, HardDrive, Info, ListChecks, MemoryStick, Palette, Puzzle, Search, SquareTerminal, Tag, Users, Eye } from 'lucide-react';
 
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
 import { AboutSettings } from '@/components/settings/about-settings';
@@ -21,6 +21,7 @@ import { AppearanceSettings } from '@/components/settings/appearance-settings';
 import { NotificationSettings } from '@/components/settings/notification-settings';
 import { ProviderSection } from '@/components/settings/provider-section';
 import { RemoteAccessSettings } from '@/components/settings/remote-access-settings';
+import { RootAccessSettings } from '@/components/settings/root-access-settings';
 import { SettingsGroup } from '@/components/settings/section';
 import { SettingsScreen, type SettingsSectionDef } from '@/components/settings/settings-screen';
 import { SharedLibrary } from '@/components/settings/shared-library';
@@ -61,6 +62,7 @@ const SECTIONS: SettingsSectionDef[] = [
   { id: 'storage', label: 'Storage', hint: 'Usage, cleanup', icon: <HardDrive /> },
   { id: 'terminal', label: 'Terminal', hint: 'Shell', icon: <SquareTerminal /> },
   { id: 'remote', label: 'Remote access', hint: 'Network access', icon: <Globe /> },
+  { id: 'root-access', label: 'Root access', hint: 'Passkeys', icon: <KeyRound /> },
   { id: 'dependencies', label: 'Dependencies', hint: 'Tools', icon: <Puzzle /> },
   { id: 'tags', label: 'Tags', hint: 'Projects', icon: <Tag /> },
   { id: 'about', label: 'About', hint: 'Version, updates', icon: <Info /> },
@@ -195,6 +197,7 @@ function Settings() {
       {known === 'remote' && (
         <RemoteAccessSettings />
       )}
+      {known === 'root-access' && <RootAccessSettings />}
       {known === 'about' && <AboutSettings />}
       {known === 'dependencies' && (
         <SettingsGroup>

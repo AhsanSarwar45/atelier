@@ -196,6 +196,17 @@ async fn run() {
         atelier::commands::Gate::Done(code) => std::process::exit(code),
     };
     let asked = command_line::asked(args);
+    // Root access answers before anything else is read or carried across: the
+    // helper runs as root, and must not make or move the owner's files.
+    if let command_line::Ask::Sudo(rest) = &asked {
+        match atelier::root_grant::cli(rest) {
+            Ok(code) => std::process::exit(code),
+            Err(e) => {
+                eprintln!("atelier sudo: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     let guidance_discovery = matches!(&asked, command_line::Ask::Tool { name, rest }
         if name == "skills" && matches!(rest.first().map(String::as_str),
             None | Some("locations" | "help" | "--help" | "-h"))
@@ -273,6 +284,7 @@ async fn run() {
         // log nobody reads. Asking it where it is has to be something a person
         // can type, and it must not bring a second server up to answer
         // (bw-sxdg.1).
+        command_line::Ask::Sudo(_) => unreachable!("answered above"),
         command_line::Ask::Where => print!("{}", whereabouts()),
         // Where this computer keeps this program's data, printed and nothing
         // else. External helpers can ask the program instead of duplicating

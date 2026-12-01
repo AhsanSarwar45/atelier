@@ -1158,6 +1158,31 @@ impl WorkbenchRegistry {
             .map_err(|error| error.to_string())
     }
 
+    /// Pass a root access command on to the root helper. The helper checks
+    /// every approval's passkey signature itself, so this only relays.
+    async fn root_helper(command: &Command) -> Result<Value, String> {
+        let op = match command.kind {
+            CommandKind::SudoStatus => "status",
+            CommandKind::SudoApprove => "approve",
+            CommandKind::SudoNarrow => "narrow",
+            CommandKind::SudoDeny => "deny",
+            CommandKind::SudoRevoke => "revoke",
+            CommandKind::SudoUndo => "undo",
+            CommandKind::SudoKeys => "keys",
+            _ => "enroll",
+        }
+        .to_string();
+        let mut request = Value::Object(command.fields.clone());
+        request["op"] = Value::String(op.clone());
+        let reply = tokio::task::spawn_blocking(move || crate::root_grant::call(request))
+            .await
+            .map_err(|error| error.to_string())??;
+        Ok(match op.as_str() {
+            "keys" | "enroll" | "narrow" => reply,
+            _ => reply["grant"].clone(),
+        })
+    }
+
     fn field<'a>(command: &'a Command, name: &str) -> Result<&'a str, String> {
         command
             .fields
@@ -2396,6 +2421,14 @@ impl WorkbenchRegistry {
                 serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
             }
+            CommandKind::SudoStatus
+            | CommandKind::SudoApprove
+            | CommandKind::SudoNarrow
+            | CommandKind::SudoDeny
+            | CommandKind::SudoRevoke
+            | CommandKind::SudoUndo
+            | CommandKind::SudoKeys
+            | CommandKind::SudoEnroll => Self::root_helper(command).await,
             CommandKind::McpList => {
                 let brand = Self::field(command, "brand")?;
                 let scope = Self::settings_scope(command)?;

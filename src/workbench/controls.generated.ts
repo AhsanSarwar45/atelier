@@ -535,6 +535,30 @@ export const APP_CONTROLS: AppControls = [
     ]
   },
   {
+    "id": "section.root-access",
+    "title": "Root access",
+    "summary": "Settings for the passkeys that approve root access for a chat",
+    "keywords": [
+      "root",
+      "root access",
+      "sudo",
+      "passkey",
+      "passkeys",
+      "admin"
+    ],
+    "params": [],
+    "link": "/settings?section=root-access",
+    "example": {},
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.root-access"
+      }
+    ]
+  },
+  {
     "id": "section.dependencies",
     "title": "Dependencies",
     "summary": "Settings for the tools the app needs",

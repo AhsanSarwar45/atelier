@@ -1,0 +1,140 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ChatWidgetView } from '@/workbench/chat-widget-view';
+import type { ChatWidget } from '@/workbench/chat-widgets';
+
+/**
+ * Root access asked for by an agent is drawn as a card in the chat. It lists
+ * exactly what the agent may do as root, and the owner approves it once with a
+ * passkey, narrows it, or denies it. The app's API and the browser's passkey
+ * prompt are the only boundaries stubbed.
+ */
+
+type Grant = Record<string, unknown>;
+let grant: Grant;
+let narrowed: string;
+let sent: Record<string, unknown>[];
+let challenges: string[];
+
+const decode = (value: string) => atob(value.replace(/-/g, '+').replace(/_/g, '/'));
+const bytes = (text: string) => new TextEncoder().encode(text).buffer;
+
+const waiting = (): Grant => ({
+  id: 'g1', title: 'Fix audio after the kernel update', why: 'wireplumber crashes on the new kernel',
+  minutes: 60, scope: 'listed', rollback: 'undo', state: 'waiting', challenge: 'Y2hhbGxlbmdlLTE',
+  packages: { install: ['pipewire'], reinstall: ['wireplumber'], remove: [] },
+  services: [{ name: 'wireplumber', actions: ['restart'] }],
+  files: ['/etc/pipewire/pipewire.conf', '/etc/modprobe.d/alsa-base.conf'],
+  added: null, endsAt: null, changes: [],
+});
+
+beforeEach(() => {
+  grant = waiting();
+  narrowed = 'bmFycm93ZWQ';
+  sent = [];
+  challenges = [];
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    sent.push(body);
+    const value = body.type === 'sudo.status' ? grant : body.type === 'sudo.narrow' ? { challenge: narrowed } : {};
+    return new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  Object.defineProperty(navigator, 'credentials', {
+    configurable: true,
+    value: {
+      get: vi.fn(async (options: CredentialRequestOptions) => {
+        challenges.push(new TextDecoder().decode(options.publicKey!.challenge as ArrayBuffer));
+        return {
+          id: 'Y3JlZA', rawId: bytes('cred'), type: 'public-key',
+          response: { authenticatorData: bytes('auth'), clientDataJSON: bytes('client'), signature: bytes('sig'), userHandle: null },
+        };
+      }),
+    },
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const widget = { type: 'root-grant', id: 'g1' } as unknown as ChatWidget;
+
+describe('root access card', () => {
+  it('lists what the agent asked for and why', async () => {
+    render(<ChatWidgetView widget={widget} />);
+    const card = await screen.findByTestId('chat-widget');
+    expect(card).toHaveAttribute('data-widget', 'root-grant');
+    expect(await screen.findByText('Fix audio after the kernel update')).toBeVisible();
+    expect(screen.getByText('wireplumber crashes on the new kernel')).toBeVisible();
+    for (const item of ['pipewire', '/etc/pipewire/pipewire.conf', '/etc/modprobe.d/alsa-base.conf']) {
+      expect(within(card).getAllByText(item, { exact: false }).length).toBeGreaterThan(0);
+    }
+    for (const name of ['Approve', 'Edit', 'Deny']) {
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+    }
+  });
+
+  it('approves with a passkey over the grant\'s own challenge', async () => {
+    render(<ChatWidgetView widget={widget} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.approve', id: 'g1' })));
+    expect(challenges).toEqual([decode('Y2hhbGxlbmdlLTE')]);
+    const approval = sent.find((body) => body.type === 'sudo.approve') as { assertion: Record<string, string> };
+    expect(Object.keys(approval.assertion).sort()).toEqual(['authenticatorData', 'clientDataJSON', 'credentialId', 'signature']);
+  });
+
+  it('approves less after an item is unticked', async () => {
+    render(<ChatWidgetView widget={widget} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '/etc/modprobe.d/alsa-base.conf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.approve', id: 'g1' })));
+    const narrow = sent.find((body) => body.type === 'sudo.narrow') as { files: string[] } | undefined;
+    expect(narrow, 'the card asked for a narrower grant').toBeDefined();
+    expect(narrow!.files).toEqual(['/etc/pipewire/pipewire.conf']);
+    expect(challenges).toEqual([decode(narrowed)]);
+  });
+
+  it('denies without asking for a passkey', async () => {
+    render(<ChatWidgetView widget={widget} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Deny' }));
+    await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.deny', id: 'g1' })));
+    expect(challenges).toEqual([]);
+  });
+
+  it('says plainly when full access has no rollback', async () => {
+    grant = { ...waiting(), scope: 'anything', rollback: 'none', packages: null, services: [], files: [] };
+    render(<ChatWidgetView widget={widget} />);
+    expect(await screen.findByText('No rollback on this system')).toBeVisible();
+  });
+
+  it('asks only for the items added to an approved grant', async () => {
+    grant = { ...waiting(), state: 'approved', endsAt: new Date(Date.now() + 45 * 60_000).toISOString(),
+      added: { packages: { install: ['alsa-ucm'] }, challenge: 'bW9yZQ' } };
+    render(<ChatWidgetView widget={widget} />);
+    expect(await screen.findByText('Wants 1 more', { exact: false })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.approve', id: 'g1' })));
+    expect(challenges).toEqual([decode('bW9yZQ')]);
+  });
+
+  it('can be revoked while it is running', async () => {
+    grant = { ...waiting(), state: 'approved', endsAt: new Date(Date.now() + 45 * 60_000).toISOString() };
+    render(<ChatWidgetView widget={widget} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+    await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.revoke', id: 'g1' })));
+  });
+
+  it('shows what changed when it ends, and undoes all of it', async () => {
+    grant = { ...waiting(), state: 'ended', changes: [
+      { kind: 'package', action: 'install', target: 'pipewire' },
+      { kind: 'file', action: 'write', target: '/etc/pipewire/pipewire.conf' },
+    ] };
+    render(<ChatWidgetView widget={widget} />);
+    const card = await screen.findByTestId('chat-widget');
+    expect(await within(card).findByText('/etc/pipewire/pipewire.conf', { exact: false })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo all' }));
+    await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.undo', id: 'g1' })));
+  });
+});

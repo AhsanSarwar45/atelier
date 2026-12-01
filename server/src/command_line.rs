@@ -37,6 +37,8 @@ pub enum Ask {
     /// Set this computer up to be reached from away, or say how far along it
     /// already is.
     Remote(crate::remote::Ask),
+    /// Root access for chats (`root_grant`), with the words after `sudo`.
+    Sudo(Vec<String>),
     /// Set a project up: lay the working rules down and wire that project to
     /// them. The words after it are passed to the rules' own joining tool.
     Init(Vec<String>),
@@ -149,6 +151,7 @@ pub fn asked<I: IntoIterator<Item = String>>(args: I) -> Ask {
             }),
             Some(other) => Ask::Unknown(other.to_string()),
         },
+        "sudo" => Ask::Sudo(args[1..].to_vec()),
         "where" => Ask::Where,
         // "What do I have to install?" had only ever been answerable by
         // reading our own code. This is the answer, from the same lookup the

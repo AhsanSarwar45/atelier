@@ -26,9 +26,10 @@ import type { TranscriptItem, TranscriptMessage, TranscriptTool } from '@/workbe
  * `atelier tool grid`), whose every change prints its card the same way
  * (docs/tasks.md, docs/grids.md), and the app's control commands (`app`,
  * `mcp`, `plugin`, `settings`), which print the control for an action that
- * needs the person instead of taking it.
+ * needs the person instead of taking it, and `atelier sudo`, whose request
+ * and extend print the root access card the owner approves.
  */
-const PRESENTER = /\batelier\s+(?:tool\s+present|(?:tool\s+)?(?:task|grid|app|mcp|plugin|settings))\b/;
+const PRESENTER = /\batelier\s+(?:tool\s+present|(?:tool\s+)?(?:task|grid|app|mcp|plugin|settings)|sudo)\b/;
 
 /** Whether this call ran the presenter, read from what it was asked to run. */
 export function ranThePresenter(tool: TranscriptTool): boolean {

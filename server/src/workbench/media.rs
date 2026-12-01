@@ -629,9 +629,10 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
         "grid" => &["type", "title", "event", "grid", "cell", "template", "audit"][..],
         "taskTypes" => &["type", "projectId", "scope", "summary", "change"][..],
         "control" => &["type", "control", "params"][..],
+        "root-grant" => &["type", "id"][..],
         other => {
             return Err(format!(
-                "{other} is not a widget type: use metrics, chart, progress, timeline, table, video, image, image_compare, artifact, explainer, task, grid, taskTypes or control"
+                "{other} is not a widget type: use metrics, chart, progress, timeline, table, video, image, image_compare, artifact, explainer, task, grid, taskTypes, control or root-grant"
             ))
         }
     };
@@ -647,6 +648,16 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
             Some(_) => return Err("params is an object of strings".into()),
         };
         crate::workbench::controls::widget(id, &params)?;
+        return Ok(format!(
+            "```atelier-widget\n{}\n```\n",
+            serde_json::to_string(&ordered(value)).unwrap()
+        ));
+    }
+    if kind == "root-grant" {
+        let id = object.get("id").and_then(Value::as_str).unwrap_or_default();
+        if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            return Err("id is required and names a grant: atelier sudo list shows them".into());
+        }
         return Ok(format!(
             "```atelier-widget\n{}\n```\n",
             serde_json::to_string(&ordered(value)).unwrap()

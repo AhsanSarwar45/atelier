@@ -17,6 +17,7 @@ pub mod push;
 pub mod published;
 pub mod reachable;
 pub mod remote;
+pub mod root_grant;
 pub mod routes;
 pub mod rules;
 pub mod search;

@@ -51,7 +51,7 @@ fn fences(out: &Output) -> Vec<Value> {
 
 const SECTIONS: &[&str] = &[
     "appearance", "notifications", "accounts", "library", "claude", "codex", "files", "search", "git",
-    "task-types", "limits", "memory", "storage", "terminal", "remote", "dependencies", "tags", "about",
+    "task-types", "limits", "memory", "storage", "terminal", "remote", "root-access", "dependencies", "tags", "about",
 ];
 const PROJECT_SECTIONS: &[&str] =
     &["project", "library", "chat-names", "task-types", "workflows", "claude", "codex", "files"];

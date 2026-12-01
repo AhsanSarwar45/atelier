@@ -3128,6 +3128,42 @@
           "url": "https://evil.test"
         }
       }
+    },
+    {
+      "name": "root-grant: a grant",
+      "verdict": "accept",
+      "why": "a grant id the root helper made",
+      "payload": {
+        "type": "root-grant",
+        "id": "g1a2b3c4d"
+      }
+    },
+    {
+      "name": "root-grant: no id",
+      "verdict": "refuse",
+      "why": "id is required",
+      "payload": {
+        "type": "root-grant"
+      }
+    },
+    {
+      "name": "root-grant: an id that is not plain",
+      "verdict": "refuse",
+      "why": "an id is letters, digits, dash or underscore",
+      "payload": {
+        "type": "root-grant",
+        "id": "../g1"
+      }
+    },
+    {
+      "name": "root-grant: a title",
+      "verdict": "refuse",
+      "why": "the card names itself from the grant",
+      "payload": {
+        "type": "root-grant",
+        "id": "g1",
+        "title": "Root"
+      }
     }
   ],
   "artifacts": [

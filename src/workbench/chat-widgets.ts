@@ -50,7 +50,9 @@ export type ExplainerWidget = {
 };
 /** One of the app's own controls (`atelier app controls`), drawn live in the chat. */
 export type ControlWidget = { type: 'control'; title?: never; control: string; params?: Record<string, string> };
-export type ChatWidget = ControlWidget | MetricWidget | ChartWidget | ProgressWidget | TimelineWidget | TableWidget | VideoWidget | ImageWidget | ImageCompareWidget | ArtifactWidget | ExplainerWidget | TaskWidget | GridWidget | TaskTypesWidget;
+/** Root access an agent asked for (`atelier sudo request`), drawn live from the root helper. */
+export type RootGrantWidget = { type: 'root-grant'; title?: never; id: string };
+export type ChatWidget = RootGrantWidget | ControlWidget | MetricWidget | ChartWidget | ProgressWidget | TimelineWidget | TableWidget | VideoWidget | ImageWidget | ImageCompareWidget | ArtifactWidget | ExplainerWidget | TaskWidget | GridWidget | TaskTypesWidget;
 
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -66,12 +68,16 @@ const asset = (value: unknown): value is string => typeof value === 'string'
   && /^[a-f0-9]{64}\.(png|jpg|gif|webp)$/.test(value);
 const artifactAsset = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}\.artifact\.json$/.test(value);
 
+/** A grant id as the root helper makes them: short, plain and safe to send back. */
+const GRANT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 export function widget(value: unknown): ChatWidget | null {
   if (!object(value) || !text(value.type) || !title(value.title)) return null;
   if (value.type === 'task') return taskWidget(value);
   if (value.type === 'grid') return gridWidget(value);
   if (value.type === 'taskTypes') return taskTypesWidget(value);
   if (value.type === 'control') return controlWidget(value);
+  if (value.type === 'root-grant') return typeof value.id === 'string' && GRANT_ID.test(value.id) ? value as RootGrantWidget : null;
   const nodes = value.nodes;
   const edges = value.edges;
   const steps = value.steps;
@@ -204,6 +210,7 @@ function gridWidget(value: Record<string, unknown>): GridWidget | null {
 }
 
 const TOP_LEVEL_FIELDS: Record<ChatWidget['type'], Set<string>> = {
+  'root-grant': new Set(['type', 'id']),
   control: new Set(['type', 'control', 'params']),
   metrics: new Set(['type', 'title', 'items']),
   chart: new Set(['type', 'title', 'chart', 'series', 'data']),

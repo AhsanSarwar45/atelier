@@ -131,6 +131,159 @@ export const ATELIER_COMMANDS = [
     "guide": null
   },
   {
+    "path": "sudo setup",
+    "args": "[--yes]",
+    "summary": "Set up root access for chats (asks for your password once)",
+    "example": "atelier sudo setup",
+    "effect": "write",
+    "audience": "owner",
+    "guide": null
+  },
+  {
+    "path": "sudo enroll-code",
+    "args": "[--json]",
+    "summary": "Print a setup code for adding a passkey (run as root)",
+    "example": "atelier sudo enroll-code",
+    "effect": "write",
+    "audience": "owner",
+    "guide": null
+  },
+  {
+    "path": "sudo helper",
+    "args": "[--socket PATH] [--state DIR] [--rp-id NAME]...",
+    "summary": "Serve root access (run by the system as root)",
+    "example": "atelier sudo helper",
+    "effect": "run",
+    "audience": "owner",
+    "guide": null
+  },
+  {
+    "path": "sudo approve",
+    "args": "ID",
+    "summary": "Approve a grant with a passkey assertion on stdin",
+    "example": "atelier sudo approve g1a2b3c4d < assertion.json",
+    "effect": "write",
+    "audience": "owner",
+    "guide": null
+  },
+  {
+    "path": "sudo deny",
+    "args": "ID",
+    "summary": "Deny a grant that is waiting",
+    "example": "atelier sudo deny g1a2b3c4d",
+    "effect": "write",
+    "audience": "owner",
+    "guide": null
+  },
+  {
+    "path": "sudo revoke",
+    "args": "ID",
+    "summary": "End an approved grant now",
+    "example": "atelier sudo revoke g1a2b3c4d",
+    "effect": "write",
+    "audience": "owner",
+    "guide": null
+  },
+  {
+    "path": "sudo undo",
+    "args": "ID",
+    "summary": "Undo every change a grant made",
+    "example": "atelier sudo undo g1a2b3c4d",
+    "effect": "write",
+    "audience": "owner",
+    "guide": null
+  },
+  {
+    "path": "sudo request",
+    "args": "[--json]",
+    "summary": "Ask the owner for root access from JSON on stdin",
+    "example": "atelier sudo request < grant.json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sudo"
+  },
+  {
+    "path": "sudo wait",
+    "args": "ID [--timeout SECONDS]",
+    "summary": "Wait for the owner to answer a grant",
+    "example": "atelier sudo wait g1a2b3c4d",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sudo"
+  },
+  {
+    "path": "sudo status",
+    "args": "ID",
+    "summary": "Show a grant and what it changed",
+    "example": "atelier sudo status g1a2b3c4d",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sudo"
+  },
+  {
+    "path": "sudo list",
+    "args": "",
+    "summary": "List root access grants",
+    "example": "atelier sudo list",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sudo"
+  },
+  {
+    "path": "sudo extend",
+    "args": "ID [--json]",
+    "summary": "Ask for more items on a grant from JSON on stdin",
+    "example": "atelier sudo extend g1a2b3c4d < more.json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sudo"
+  },
+  {
+    "path": "sudo package",
+    "args": "install|reinstall|remove ID PACKAGE...",
+    "summary": "Install, reinstall or remove packages a grant lists",
+    "example": "atelier sudo package install g1a2b3c4d pipewire",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-sudo"
+  },
+  {
+    "path": "sudo service",
+    "args": "ID ACTION NAME",
+    "summary": "Start, stop, restart, reload, enable or disable a service a grant lists",
+    "example": "atelier sudo service g1a2b3c4d restart wireplumber",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-sudo"
+  },
+  {
+    "path": "sudo write",
+    "args": "ID PATH",
+    "summary": "Write a file a grant lists from stdin",
+    "example": "atelier sudo write g1a2b3c4d /etc/pipewire/pipewire.conf < pipewire.conf",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sudo"
+  },
+  {
+    "path": "sudo run",
+    "args": "ID -- COMMAND...",
+    "summary": "Run any command as root under a full-access grant",
+    "example": "atelier sudo run g1a2b3c4d -- grub2-mkconfig -o /boot/grub2/grub.cfg",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-sudo"
+  },
+  {
+    "path": "sudo log",
+    "args": "ID",
+    "summary": "Print every action tried under a grant",
+    "example": "atelier sudo log g1a2b3c4d",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sudo"
+  },
+  {
     "path": "tool present widget",
     "args": "[--input FILE]",
     "summary": "Show a widget in the chat from JSON",

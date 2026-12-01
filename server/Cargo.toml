@@ -108,6 +108,8 @@ sysinfo = "0.33"
 # axum and reqwest; this only names them.
 hyper = { version = "1", features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+# Checks the passkey signature on a root grant's approval (`root_grant::passkey`).
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 http-body-util = "0.1"
 bytes = "1"
 
@@ -139,6 +141,8 @@ reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-feature
 # Counts the work SQLite does, so a test can prove opening a chat reads the
 # same rows however long the chat grows (bw-yg67a.1).
 rusqlite = { version = "0.31", features = ["bundled", "hooks"] }
+# Signs test passkey approvals the way an authenticator does (`tests/it/root_grant.rs`).
+p256 = { version = "0.13", features = ["ecdsa"] }
 
 # The installed program is the one a person downloads and keeps running, so it
 # is built for size and speed together: one codegen unit and whole-program LTO

@@ -1,0 +1,60 @@
+import type { RootGrantAssertion } from '@/workbench/protocol';
+
+/** Bytes from base64url, the encoding the root helper uses for challenges. */
+export function fromBase64Url(value: string): ArrayBuffer {
+  const plain = atob(value.replace(/-/g, '+').replace(/_/g, '/'));
+  const bytes = new Uint8Array(plain.length);
+  for (let i = 0; i < plain.length; i++) bytes[i] = plain.charCodeAt(i);
+  return bytes.buffer;
+}
+
+export function toBase64Url(value: ArrayBuffer): string {
+  let plain = '';
+  for (const byte of new Uint8Array(value)) plain += String.fromCharCode(byte);
+  return btoa(plain).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * Sign a challenge with one of the owner's passkeys. The browser asks for the
+ * owner's fingerprint, face or PIN; the root helper checks the signature.
+ */
+export async function signChallenge(challenge: string): Promise<RootGrantAssertion> {
+  const credential = await navigator.credentials.get({
+    publicKey: {
+      challenge: fromBase64Url(challenge),
+      rpId: location.hostname,
+      userVerification: 'required',
+      timeout: 120_000,
+    },
+  }) as PublicKeyCredential | null;
+  if (!credential) throw new Error('No passkey was used');
+  const response = credential.response as AuthenticatorAssertionResponse;
+  return {
+    credentialId: toBase64Url(credential.rawId),
+    authenticatorData: toBase64Url(response.authenticatorData),
+    clientDataJSON: toBase64Url(response.clientDataJSON),
+    signature: toBase64Url(response.signature),
+  };
+}
+
+/**
+ * Make a passkey for root access on this device. Returns what the root helper
+ * keeps: the credential's id and its public key (SPKI), both base64url.
+ */
+export async function createPasskey(): Promise<{ credentialId: string; publicKey: string }> {
+  const credential = await navigator.credentials.create({
+    publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { id: location.hostname, name: 'Atelier root access' },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'atelier-root', displayName: 'Atelier root access' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+      authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' },
+      timeout: 120_000,
+    },
+  }) as PublicKeyCredential | null;
+  if (!credential) throw new Error('No passkey was made');
+  const response = credential.response as AuthenticatorAttestationResponse;
+  const publicKey = response.getPublicKey?.();
+  if (!publicKey) throw new Error('This browser cannot share the passkey\'s public key');
+  return { credentialId: toBase64Url(credential.rawId), publicKey: toBase64Url(publicKey) };
+}
