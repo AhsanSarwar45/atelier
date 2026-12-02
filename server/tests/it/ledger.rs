@@ -649,11 +649,18 @@ async fn a_worker_inherits_its_orchestrators_topics() {
 #[tokio::test]
 async fn after_compaction_the_ledger_is_told_again() {
     let fixture = fixture().await;
-    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
-    add(&fixture, "plain", "tiles", settled_attempt(&head(&fixture))).await;
-    let before = told(&fixture, "plain", 1000).await.len();
-    goes(&fixture, "plain", &["thinking", "compacting", "thinking", "idle"]).await;
-    let after = told(&fixture, "plain", 3000).await;
+    // A chat compacts only while its agent runs, so a worker with a live agent.
+    let worker = busy_worker(&fixture).await;
+    let before = told(&fixture, &worker, 1000).await.len();
+    goes(&fixture, &worker, &["thinking", "compacting", "thinking", "idle"]).await;
+    let mut after = Vec::new();
+    for _ in 0..60 {
+        after = told(&fixture, &worker, 50).await;
+        if after.iter().skip(before).any(|text| text.contains("Cache the tile index")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert!(
         after.iter().skip(before).any(|text| text.contains("Cache the tile index")),
         "the ledger was not told again after compaction: {after:?}"
@@ -695,6 +702,22 @@ async fn a_compaction_mid_turn_interrupts_the_turn_with_the_ledger_named_by_its_
     }
     assert!(interrupted, "the ledger waited for the turn to end instead of going in now");
     assert_eq!(waiting_ledgers(&fixture, &worker).await, vec!["Ledger summary: tiles, 1 entry".to_string()]);
+}
+
+#[tokio::test]
+async fn a_chat_stopped_while_compacting_is_not_woken_by_the_ledger() {
+    let fixture = fixture().await;
+    let worker = busy_worker(&fixture).await;
+    let before = fixture.seen.lock().unwrap().iter().filter(|(_, f)| f["sessionId"] == worker.as_str()).count();
+    goes(&fixture, &worker, &["compacting", "stopped"]).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let after: Vec<String> = fixture.seen.lock().unwrap().iter()
+        .filter(|(_, f)| f["sessionId"] == worker.as_str())
+        .skip(before)
+        .map(|(k, _)| k.clone())
+        .collect();
+    assert!(!after.iter().any(|k| k == "PromptSend"), "the stopped chat was sent the ledger and woken: {after:?}");
+    assert!(waiting_ledgers(&fixture, &worker).await.is_empty(), "a ledger summary waits to wake the stopped chat");
 }
 
 #[tokio::test]

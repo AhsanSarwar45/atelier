@@ -141,8 +141,14 @@ pub(super) fn block(context: &str) -> String {
 /// Tell chat `id` what its ledger holds, when it holds anything. It goes in
 /// now, into a running turn, since the chat needs it before it goes on (it
 /// has just attached, or a compaction may have dropped it); a summary still
-/// waiting from before is taken back, as this one is newer.
-pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str) {
+/// waiting from before is taken back, as this one is newer. With
+/// `running_only` it goes only into a running turn and never starts one, so
+/// a chat the user stopped stays stopped.
+pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str, running_only: bool) {
+    let running = || async { state.registry.mid_turn(id).await.unwrap_or(false) };
+    if running_only && !running().await {
+        return;
+    }
     let Ok(Some(session)) = state.database().get_session(id.to_string()).await else { return };
     let found = match sections(state, &session).await {
         Ok(found) => found,
@@ -157,6 +163,10 @@ pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str) {
     }
     let line = ledger_line(&found);
     take_back(state, id, |queued| queued["from"]["kind"] == "ledger").await;
+    // The turn may have been stopped while the ledger was read.
+    if running_only && !running().await {
+        return;
+    }
     let text = format!("{line}
 
 {}
@@ -254,7 +264,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let added = write(&state, move |db| ledger::attach(db, &asked, &project, &slug)).await?;
             if added {
                 let telling = state.clone();
-                tokio::spawn(async move { tell_ledger(&telling, &id).await });
+                tokio::spawn(async move { tell_ledger(&telling, &id, false).await });
             }
             Ok(Json(json!({"ok": true, "attached": added})))
         }

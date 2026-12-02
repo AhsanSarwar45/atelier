@@ -707,10 +707,12 @@ impl Engine {
                 let now = text("state");
                 let before = self.states.insert(chat.to_string(), now.clone());
                 let parent = self.parent(chat).await;
-                if before.as_deref() == Some("compacting") && now != "compacting" {
+                // Only a turn that goes on after its compaction is told; one
+                // the user stopped (or that ended) is not started again.
+                if before.as_deref() == Some("compacting") && is_mid_turn(&now) {
                     let state = self.state.clone();
                     let id = chat.to_string();
-                    tokio::spawn(async move { tell_ledger(&state, &id).await });
+                    tokio::spawn(async move { tell_ledger(&state, &id, true).await });
                 }
                 if now == "compacting" && before.as_deref() != Some("compacting") {
                     self.fire(chat, parent.as_deref(), &["compaction"], "compaction");
