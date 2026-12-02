@@ -105,8 +105,12 @@ INSERT INTO session (
   '2026-08-20T00:01:00.000Z', 3, '2026-08-20T00:00:30.000Z', 901, 4, 'high'
 );
 INSERT INTO event VALUES (
-  'old-chat', 1, '2026-08-20T00:00:01.000Z', 'text.delta',
-  '{"seq":1,"sessionId":"old-chat","at":"2026-08-20T00:00:01.000Z","type":"text.delta","messageId":"answer-1","text":"kept exactly"}'
+  'old-chat', 1, '2026-08-20T00:00:01.000Z', 'message.started',
+  '{"seq":1,"sessionId":"old-chat","at":"2026-08-20T00:00:01.000Z","type":"message.started","messageId":"answer-1","role":"assistant"}'
+);
+INSERT INTO event VALUES (
+  'old-chat', 2, '2026-08-20T00:00:01.000Z', 'text.delta',
+  '{"seq":2,"sessionId":"old-chat","at":"2026-08-20T00:00:01.000Z","type":"text.delta","messageId":"answer-1","text":"kept exactly"}'
 );
 INSERT INTO bead_link VALUES ('old-chat', 'bw-old', 'tool', '2026-08-20T00:00:02.000Z');
 INSERT INTO message VALUES ('old-chat', 'answer-1', 'assistant', 'kept exactly', '2026-08-20T00:00:01.000Z');

@@ -3109,17 +3109,10 @@ fn session_tail(
                     ));
                 }
                 match receiver.recv().await {
-                    Ok(crate::workbench::actor::SessionUpdate::ReplayCommitted {
-                        from, ..
-                    }) => {
-                        let Ok(events) = database
-                            .events_since(session_id.clone(), after.min(from.saturating_sub(1)))
-                            .await
-                        else {
-                            return None;
-                        };
-                        replay.extend(events);
-                    }
+                    // A gap the feed cannot fill from events: the stream
+                    // ends and the window, reconnecting with its last seq,
+                    // is sent the chat's newest page.
+                    Ok(crate::workbench::actor::SessionUpdate::ReplayCommitted { .. }) => return None,
                     Ok(crate::workbench::actor::SessionUpdate::Event(event)) => {
                         let seq = event
                             .fields
@@ -3134,13 +3127,7 @@ fn session_tail(
                             (receiver, database, session_id, seq, replay),
                         ));
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {
-                        let Ok(events) = database.events_since(session_id.clone(), after).await
-                        else {
-                            return None;
-                        };
-                        replay.extend(events);
-                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => return None,
                     Err(broadcast::error::RecvError::Closed) => return None,
                 }
             }
@@ -3160,20 +3147,12 @@ async fn events(
         let view = snapshot(&state, &query.session).await?;
         let watermark = view["lastSeq"].as_i64().unwrap_or_default();
         (vec![Ok(snapshot_frame(&view))], watermark)
+    } else if state.database().newest_seq(query.session.clone()).await? <= since {
+        (Vec::new(), since)
     } else {
-        let replay = state
-            .database()
-            .events_since(query.session.clone(), since)
-            .await?;
-        let watermark = replay
-            .last()
-            .and_then(|event| event.fields.get("seq"))
-            .and_then(Value::as_i64)
-            .unwrap_or(since);
-        (
-            replay.iter().map(|event| Ok(event_frame(event))).collect(),
-            watermark,
-        )
+        let view = snapshot(&state, &query.session).await?;
+        let watermark = view["lastSeq"].as_i64().unwrap_or_default();
+        (vec![Ok(snapshot_frame(&view))], watermark)
     };
     // The compatibility endpoint follows the multiplexed feed's latency
     // contract too: publish the bounded stored page first, then reconcile the
@@ -5536,7 +5515,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn native_workbench_session_tail_replays_every_durable_event_after_a_lag() {
+    async fn native_workbench_session_tail_ends_after_a_lag_so_the_window_reopens_on_the_newest_page() {
         let (_directory, state) = fixture();
         state
             .database()
@@ -5553,10 +5532,9 @@ mod tests {
             state.database().append(event).await.unwrap();
         }
         let mut tail = session_tail(receiver, state.database().clone(), "chat-1".into(), 0);
-        let first = tail.next().await.unwrap().unwrap();
         assert!(
-            format!("{first:?}").contains("burst 0"),
-            "the lag recovery skipped the oldest durable event"
+            tail.next().await.is_none(),
+            "a tail that fell behind ends, and the window reconnecting is sent the chat's newest page"
         );
     }
 }

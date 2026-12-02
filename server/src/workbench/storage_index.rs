@@ -1,10 +1,10 @@
-//! What each chat holds on disk: the bytes of its events, and the stored
-//! pictures and files its events name.
+//! What each chat holds on disk: the bytes of its rows, and the stored
+//! pictures and files they name.
 //!
 //! Kept in a database of its own beside the chats (`storage.db`), filled the
 //! way the search index is filled: by reading `workbench.db` and never writing
-//! to it. Each chat is read once up to its newest event and from there on only
-//! its new events are read, so the storage screen and the cleanup rules can
+//! to it. A chat is measured again only once it has been sent something since
+//! it was last measured, so the storage screen and the cleanup rules can
 //! answer "how much would this free" without reading every chat again.
 //!
 //! Also where the cleanup writes down which of a chat's pictures or files it
@@ -21,10 +21,7 @@ use regex::Regex;
 use super::store::{trim_saves, TRIM_OVER};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
-/// Events read per query while catching a chat up.
-const BATCH: i64 = 400;
-
-/// How long to rest after a batch that read this much, so the first fill of a
+/// How long to rest after measuring a chat this large, so the first fill of a
 /// large store is never the heavy read that slows the chats themselves.
 const HEAVY_BATCH: i64 = 8 * 1024 * 1024;
 const REST: Duration = Duration::from_millis(15);
@@ -348,12 +345,13 @@ impl StorageIndex {
                 None
             } else {
                 chats
-                    .query_row("SELECT MAX(seq) FROM event WHERE session_id = ?1", [id], |r| r.get(0))
+                    .query_row("SELECT event_seq FROM transcript_projection WHERE session_id = ?1", [id], |r| r.get(0))
+                    .optional()
                     .map_err(text)?
             };
             if newest.is_some_and(|newest| newest > through) {
                 moved();
-                self.catch_up(&chats, &mut index, id, through).map_err(text)?;
+                self.measure(&chats, &mut index, id, newest.unwrap_or_default()).map_err(text)?;
             } else if !known.contains_key(id) {
                 moved();
                 index
@@ -426,67 +424,86 @@ impl StorageIndex {
         Ok(true)
     }
 
-    fn catch_up(&self, chats: &Connection, index: &mut Connection, id: &str, mut through: i64) -> rusqlite::Result<()> {
-        let mut read = chats.prepare(
-            "SELECT seq, octet_length(json), type,
-                    CASE WHEN instr(json, 'asset') > 0
-                           OR (type IN ('tool.progress', 'tool.completed') AND octet_length(json) > ?4)
-                         THEN json END
-               FROM event WHERE session_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
+    /// Measure one chat afresh, as of its event numbered `newest`: the bytes
+    /// of its rows, the pictures and files they name with the seq that last
+    /// named each, and the calls' output a trim would shorten.
+    fn measure(&self, chats: &Connection, index: &mut Connection, id: &str, newest: i64) -> rusqlite::Result<()> {
+        let bytes: i64 = chats.query_row(
+            "SELECT (SELECT COALESCE(SUM(octet_length(json)),0) FROM transcript_item WHERE session_id=?1)
+                  + (SELECT COALESCE(SUM(octet_length(json)),0) FROM chat_notice WHERE session_id=?1)
+                  + (SELECT COALESCE(SUM(octet_length(json)),0) FROM view_event WHERE session_id=?1)
+                  + (SELECT COALESCE(SUM(COALESCE(octet_length(input),0) + COALESCE(octet_length(output),0)
+                                         + COALESCE(octet_length(diff),0)),0)
+                       FROM tool_detail WHERE session_id=?1)",
+            [id],
+            |r| r.get(0),
         )?;
-        loop {
-            let rows: Vec<(i64, i64, String, Option<String>)> = read
-                .query_map(params![id, through, BATCH, TRIM_OVER as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-                .collect::<rusqlite::Result<_>>()?;
-            let Some(last) = rows.last().map(|row| row.0) else {
-                return Ok(());
-            };
-            let mut bytes = 0;
-            let (mut long, mut spare) = (0i64, 0i64);
-            let mut named: HashMap<String, i64> = HashMap::new();
-            for (seq, size, kind, json) in &rows {
-                bytes += size;
-                // Counted only where a trim would shorten it (store/upkeep.rs).
-                if matches!(kind.as_str(), "tool.progress" | "tool.completed") && *size as usize > TRIM_OVER {
-                    let saves = json.as_deref().map_or(0, trim_saves);
-                    if saves > 0 {
-                        long += 1;
-                        spare += saves as i64;
-                    }
-                }
-                for asset in json.as_deref().into_iter().flat_map(names_in) {
-                    named.insert(asset.to_string(), *seq);
-                }
+        // Only rows that name a stored file are read in full.
+        let mut named: HashMap<String, i64> = HashMap::new();
+        let mut note = |seq: i64, text: &str| {
+            for asset in names_in(text) {
+                let last = named.entry(asset.to_string()).or_insert(seq);
+                *last = (*last).max(seq);
             }
-            let transaction = index.transaction()?;
-            transaction.execute(
-                "INSERT INTO measured (session_id, through_seq, bytes) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(session_id) DO UPDATE SET through_seq = ?2, bytes = bytes + ?3",
-                params![id, last, bytes],
-            )?;
-            if long > 0 {
-                transaction.execute(
-                    "INSERT INTO trimmable (session_id, events, bytes) VALUES (?1, ?2, ?3)
-                     ON CONFLICT(session_id) DO UPDATE SET events = events + ?2, bytes = bytes + ?3",
-                    params![id, long, spare],
-                )?;
-            }
-            for (asset, seq) in named {
-                transaction.execute(
-                    "INSERT INTO asset_ref (asset, session_id, last_seq) VALUES (?1, ?2, ?3)
-                     ON CONFLICT(asset, session_id) DO UPDATE SET last_seq = MAX(last_seq, ?3)",
-                    params![asset, id, seq],
-                )?;
-            }
-            transaction.commit()?;
-            through = last;
-            if bytes > HEAVY_BATCH {
-                std::thread::sleep(REST);
-            }
-            if (rows.len() as i64) < BATCH {
-                return Ok(());
+        };
+        let said: Vec<(i64, String)> = chats
+            .prepare(
+                "SELECT updated_seq, json FROM transcript_item WHERE session_id=?1 AND instr(json,'asset') > 0
+                 UNION ALL SELECT seq, json FROM chat_notice WHERE session_id=?1 AND instr(json,'asset') > 0
+                 UNION ALL SELECT seq, json FROM view_event WHERE session_id=?1 AND instr(json,'asset') > 0
+                 UNION ALL SELECT COALESCE(item.updated_seq, 0),
+                                  COALESCE(detail.input,'') || COALESCE(detail.output,'') || COALESCE(detail.diff,'')
+                             FROM tool_detail AS detail
+                             LEFT JOIN transcript_item AS item
+                               ON item.session_id=detail.session_id AND item.item_key='tool:' || detail.tool_call_id
+                            WHERE detail.session_id=?1
+                              AND (instr(detail.input,'asset') > 0 OR instr(detail.output,'asset') > 0
+                                   OR instr(detail.diff,'asset') > 0)",
+            )?
+            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (seq, text) in &said {
+            note(*seq, text);
+        }
+        // Counted only where a trim would shorten it (store/upkeep.rs).
+        let (mut long, mut spare) = (0i64, 0i64);
+        let outputs: Vec<String> = chats
+            .prepare("SELECT output FROM tool_detail WHERE session_id=?1 AND octet_length(output) > ?2")?
+            .query_map(params![id, TRIM_OVER as i64], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for output in &outputs {
+            let saves = trim_saves(output);
+            if saves > 0 {
+                long += 1;
+                spare += saves as i64;
             }
         }
+        let transaction = index.transaction()?;
+        for table in ["asset_ref", "trimmable"] {
+            transaction.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
+        }
+        transaction.execute(
+            "INSERT INTO measured (session_id, through_seq, bytes) VALUES (?1, ?2, ?3)
+             ON CONFLICT(session_id) DO UPDATE SET through_seq = ?2, bytes = ?3",
+            params![id, newest, bytes],
+        )?;
+        if long > 0 {
+            transaction.execute(
+                "INSERT INTO trimmable (session_id, events, bytes) VALUES (?1, ?2, ?3)",
+                params![id, long, spare],
+            )?;
+        }
+        for (asset, seq) in named {
+            transaction.execute(
+                "INSERT INTO asset_ref (asset, session_id, last_seq) VALUES (?1, ?2, ?3)",
+                params![asset, id, seq],
+            )?;
+        }
+        transaction.commit()?;
+        if bytes > HEAVY_BATCH {
+            std::thread::sleep(REST);
+        }
+        Ok(())
     }
 
     /// The chat database this index reads, which names this copy of the app
@@ -716,14 +733,48 @@ pub fn stored_file(media: &Path, asset: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    fn chats_db(path: &Path) -> Connection {
-        let c = Connection::open(path).unwrap();
-        c.execute_batch(
-            "CREATE TABLE session (id TEXT PRIMARY KEY);
-             CREATE TABLE event (session_id TEXT, seq INTEGER, json TEXT, type TEXT NOT NULL DEFAULT 'message', PRIMARY KEY (session_id, seq));",
-        )
-        .unwrap();
-        c
+    /// A chat record as the app keeps it, and its raw connection.
+    fn chats_db(path: &Path) -> Chats {
+        let store = crate::workbench::store::Store::open(path).unwrap();
+        Chats { connection: Connection::open(path).unwrap(), store }
+    }
+
+    struct Chats {
+        connection: Connection,
+        store: crate::workbench::store::Store,
+    }
+
+    impl std::ops::Deref for Chats {
+        type Target = Connection;
+        fn deref(&self) -> &Connection {
+            &self.connection
+        }
+    }
+
+    impl Chats {
+        fn chat(&self, id: &str) {
+            self.connection
+                .execute(
+                    "INSERT INTO session (id,brand,project_id,project_path,cwd,permission_mode,state,origin,created_at,last_active_at)
+                     VALUES (?1,'claude','p','/p','/p','default','dormant','app','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+                    [id],
+                )
+                .unwrap();
+        }
+
+        /// Append an event of `kind` with `fields` to chat `id` at `seq`.
+        fn say(&self, id: &str, seq: i64, kind: &str, fields: serde_json::Value) {
+            let mut value = serde_json::json!({"type": kind, "sessionId": id, "seq": seq, "at": "2026-01-01T00:00:00Z"});
+            value.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+            assert!(self.store.append_event(&serde_json::from_value(value).unwrap()).unwrap());
+        }
+
+        /// A call that answered with `output`.
+        fn call(&self, id: &str, seq: i64, output: &str) {
+            let call = format!("call-{seq}");
+            self.say(id, seq, "tool.started", serde_json::json!({"toolCallId": call, "name": "Bash"}));
+            self.say(id, seq + 1, "tool.completed", serde_json::json!({"toolCallId": call, "output": output}));
+        }
     }
 
     const PNG: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png";
@@ -738,11 +789,9 @@ mod tests {
             let folder = dir.path().join(name);
             std::fs::create_dir_all(&folder).unwrap();
             let chats = chats_db(&folder.join("workbench.db"));
-            chats.execute("INSERT INTO session VALUES ('c')", []).unwrap();
+            chats.chat("c");
             for (seq, asset) in shows.iter().enumerate() {
-                chats
-                    .execute("INSERT INTO event (session_id, seq, json) VALUES ('c', ?1, ?2)", params![seq as i64 + 1, format!(r#"{{"asset":"{asset}"}}"#)])
-                    .unwrap();
+                chats.say("c", seq as i64 + 1, "notice", serde_json::json!({"text": "a file", "asset": asset}));
             }
             let index = StorageIndex::new(folder.join("storage.db"), folder.join("workbench.db"));
             index.refresh().unwrap();
@@ -773,16 +822,10 @@ mod tests {
     fn a_rewritten_chat_is_measured_again_and_long_output_is_counted() {
         let dir = tempfile::tempdir().unwrap();
         let chats = chats_db(&dir.path().join("workbench.db"));
-        chats.execute("INSERT INTO session VALUES ('a')", []).unwrap();
-        let long = format!(r#"{{"output":"{}"}}"#, "x".repeat(TRIM_OVER + 1000));
-        chats
-            .execute("INSERT INTO event (session_id, seq, json, type) VALUES ('a', 1, ?1, 'tool.completed')", [&long])
-            .unwrap();
+        chats.chat("a");
+        chats.call("a", 1, &"a line of output\n".repeat(TRIM_OVER / 17 + 100));
         // Long, but a trim leaves a widget whole, so it is not counted.
-        let widget = format!(r#"{{"output":"atelier-widget {}"}}"#, "x".repeat(TRIM_OVER + 1000));
-        chats
-            .execute("INSERT INTO event (session_id, seq, json, type) VALUES ('a', 2, ?1, 'tool.completed')", [&widget])
-            .unwrap();
+        chats.call("a", 3, &format!("atelier-widget {}", "x".repeat(TRIM_OVER + 1000)));
         let index = StorageIndex::new(dir.path().join("storage.db"), dir.path().join("workbench.db"));
         index.refresh().unwrap();
         let read = index.read().unwrap();
@@ -791,8 +834,9 @@ mod tests {
 
         chats
             .execute_batch(
-                "UPDATE event SET json = '{\"output\":\"short\"}';
-                 CREATE TABLE event_rewrite (session_id TEXT PRIMARY KEY, generation INTEGER NOT NULL);
+                "UPDATE tool_detail SET output = '\"short\"';
+                 UPDATE transcript_item SET json = '{}';
+                 CREATE TABLE IF NOT EXISTS event_rewrite (session_id TEXT PRIMARY KEY, generation INTEGER NOT NULL);
                  INSERT INTO event_rewrite VALUES ('a', 1);",
             )
             .unwrap();
@@ -806,11 +850,8 @@ mod tests {
     fn an_index_from_before_long_output_was_counted_measures_every_chat_again() {
         let dir = tempfile::tempdir().unwrap();
         let chats = chats_db(&dir.path().join("workbench.db"));
-        chats.execute("INSERT INTO session VALUES ('a')", []).unwrap();
-        let long = format!(r#"{{"output":"{}"}}"#, "x".repeat(TRIM_OVER + 1000));
-        chats
-            .execute("INSERT INTO event (session_id, seq, json, type) VALUES ('a', 1, ?1, 'tool.completed')", [&long])
-            .unwrap();
+        chats.chat("a");
+        chats.call("a", 1, &"a line of output\n".repeat(TRIM_OVER / 17 + 100));
         let index = StorageIndex::new(dir.path().join("storage.db"), dir.path().join("workbench.db"));
         index.refresh().unwrap();
         // As the older build left it: chat measured, no long output counted.
@@ -827,16 +868,11 @@ mod tests {
     fn storage_index_reads_new_events_once_and_forgets_deleted_chats() {
         let dir = tempfile::tempdir().unwrap();
         let chats = chats_db(&dir.path().join("workbench.db"));
-        chats.execute("INSERT INTO session VALUES ('a'), ('b')", []).unwrap();
-        chats
-            .execute(
-                "INSERT INTO event (session_id, seq, json) VALUES ('a', 1, ?1), ('a', 2, '{\"text\":\"hi\"}'), ('b', 1, ?2)",
-                params![
-                    format!(r#"{{"images":[{{"asset":"{PNG}"}}]}}"#),
-                    format!(r#"{{"text":"```atelier-widget {{\"asset\":\"{PDF}\"}}```"}}"#),
-                ],
-            )
-            .unwrap();
+        chats.chat("a");
+        chats.chat("b");
+        chats.say("a", 1, "notice", serde_json::json!({"text": "a picture", "images": [{"asset": PNG}]}));
+        chats.say("a", 2, "notice", serde_json::json!({"text": "hi"}));
+        chats.say("b", 1, "notice", serde_json::json!({"text": format!(r#"```atelier-widget {{"asset":"{PDF}"}}```"#)}));
         let index = StorageIndex::new(dir.path().join("storage.db"), dir.path().join("workbench.db"));
         assert!(index.refresh().unwrap().ready());
         let read = index.read().unwrap();
@@ -845,9 +881,7 @@ mod tests {
         assert!(read.refs.contains(&AssetRef { asset: PNG.into(), session_id: "a".into(), last_seq: 1 }));
         assert!(read.refs.contains(&AssetRef { asset: PDF.into(), session_id: "b".into(), last_seq: 1 }));
 
-        chats
-            .execute("INSERT INTO event (session_id, seq, json) VALUES ('a', 3, ?1)", [format!(r#"{{"asset":"{PNG}"}}"#)])
-            .unwrap();
+        chats.say("a", 3, "notice", serde_json::json!({"text": "again", "asset": PNG}));
         chats.execute("DELETE FROM session WHERE id = 'b'", []).unwrap();
         index.refresh().unwrap();
         let read = index.read().unwrap();

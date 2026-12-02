@@ -520,33 +520,22 @@ async fn relay_native_chat(
             follow_native_record(follow_state, followed_session, control).await;
         });
     }
+    // A window that comes back after a moment away says the last seq it
+    // has. If the chat has moved on since, it is sent the chat's newest page
+    // again: what it missed is in the stored items, not in a list of events.
     let mut watermark;
     if let Some(sent) = opening_watermark {
         watermark = sent;
-    } else if let Ok(events) = state
-        .database()
-        .events_since(session_id.clone(), since)
-        .await
-    {
-        watermark = events
-            .last()
-            .and_then(|event| event.fields.get("seq"))
-            .and_then(serde_json::Value::as_i64)
-            .unwrap_or(since);
-        for event in events {
-            let Ok(data) = serde_json::to_string(&event) else {
-                continue;
-            };
-            if tx
-                .send(Tagged::scoped("chat", &session_id, data))
-                .await
-                .is_err()
-            {
-                return;
+    } else {
+        match state.database().newest_seq(session_id.clone()).await {
+            Ok(newest) if newest <= since => watermark = since,
+            _ => {
+                let Some(sent) = recover_chat_snapshot(&state, &session_id, &tx).await else {
+                    return;
+                };
+                watermark = sent;
             }
         }
-    } else {
-        watermark = since;
     }
     loop {
         tokio::select! {

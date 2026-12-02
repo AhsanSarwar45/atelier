@@ -570,7 +570,6 @@ async fn serve(open_browser: bool) {
     // Tool events stored before pictures were kept out of them still hold
     // their base64; clean them a batch at a time, so the cleaning is never
     // the heavy read it removes (bw-xeeqg.14).
-    upkeep_jobs.push(workbench::store::scrub_job(data_dir.join("workbench.db")));
 
     // Records of chats an agent ran keep every picture the provider saw or
     // made, as base64, for good; a picture generator's runs filled 31 GB in a
@@ -580,33 +579,6 @@ async fn serve(open_browser: bool) {
         data_dir.join("profiles"),
         data_dir.join("records-without-pictures.json"),
     ));
-
-    // Chats an older build stored without id rows are filed by id, a slice
-    // at a time on the writer, each slice asked for and paid for by upkeep.
-    {
-        let registry = Arc::downgrade(workbench_state.registry());
-        let runtime = tokio::runtime::Handle::current();
-        upkeep_jobs.push(atelier::upkeep::Job::new(
-            "older chats' id rows",
-            std::time::Duration::from_secs(24 * 3600),
-            move |pace| {
-                let Some(registry) = registry.upgrade() else {
-                    return atelier::upkeep::Turn::Done;
-                };
-                match runtime.block_on(registry.database().backfill_slice()) {
-                    Ok((left, spent)) => {
-                        pace.spent(spent);
-                        if left {
-                            atelier::upkeep::Turn::More
-                        } else {
-                            atelier::upkeep::Turn::Done
-                        }
-                    }
-                    Err(_) => atelier::upkeep::Turn::Done,
-                }
-            },
-        ));
-    }
 
     // What tells a phone whose app is closed that a chat is waiting. The page
     // does the same while it is open; this is the half that survives the

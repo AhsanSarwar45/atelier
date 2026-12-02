@@ -2,11 +2,10 @@
 //! bringing it back, shortening long tool output in old chats, and handing
 //! the pages that leaves unused back to the disk.
 //!
-//! Each rewrite of a chat's stored events is counted in `event_rewrite`, so
+//! Each rewrite of a chat's stored rows is counted in `event_rewrite`, so
 //! the storage index (`storage_index.rs`), which reads this record and never
 //! writes to it, knows to measure that chat again from the start.
 
-use std::collections::HashSet;
 use std::io::Read;
 use std::path::Path;
 
@@ -19,16 +18,19 @@ use serde_json::{json, Map, Value};
 use super::Store;
 
 /// Tables kept by chat that an archive leaves out: what was spent (`turn`,
-/// `summary_run`) stays counted, the transcript rows are a cache rebuilt from
-/// the events, and the rest are this record's own bookkeeping.
-const NOT_ARCHIVED: [&str; 7] = [
-    "turn",
-    "summary_run",
-    "transcript_item",
-    "transcript_projection",
-    "transcript_agent",
-    "event_scrub",
-    "event_rewrite",
+/// `summary_run`) stays counted, and the rest are this record's own
+/// bookkeeping.
+const NOT_ARCHIVED: [&str; 4] = ["turn", "summary_run", "event_rewrite", "chat_change"];
+
+/// The columns of a chat's rows that hold what it said, which its size and
+/// the pictures and files it names are read from.
+const SAID: [(&str, &str); 6] = [
+    ("transcript_item", "json"),
+    ("chat_notice", "json"),
+    ("view_event", "json"),
+    ("tool_detail", "input"),
+    ("tool_detail", "output"),
+    ("tool_detail", "diff"),
 ];
 
 /// Tool output longer than this, in an old chat, is shortened by a rule.
@@ -155,14 +157,6 @@ fn note_rewrite(connection: &Connection, session_id: &str) -> rusqlite::Result<(
     Ok(())
 }
 
-/// Write down that these chats' events were rewritten in place.
-pub(super) fn note_rewrites(connection: &Connection, sessions: &HashSet<String>) -> rusqlite::Result<()> {
-    for id in sessions {
-        note_rewrite(connection, id)?;
-    }
-    Ok(())
-}
-
 fn to_json(value: SqlValue) -> Value {
     match value {
         SqlValue::Null => Value::Null,
@@ -258,9 +252,10 @@ impl Store {
         }
         let mut assets: Vec<String> = Vec::new();
         let mut bytes = 0u64;
-        if let Some(events) = tables.get("event") {
-            let at = events["columns"].as_array().and_then(|c| c.iter().position(|n| n == "json"));
-            for row in events["rows"].as_array().into_iter().flatten() {
+        for (table, column) in SAID {
+            let Some(rows) = tables.get(table) else { continue };
+            let at = rows["columns"].as_array().and_then(|c| c.iter().position(|n| n == column));
+            for row in rows["rows"].as_array().into_iter().flatten() {
                 let Some(text) = at.and_then(|at| row.get(at)).and_then(Value::as_str) else {
                     continue;
                 };
@@ -415,8 +410,15 @@ impl Store {
                 insert.execute(rusqlite::params_from_iter(values))?;
             }
         }
-        // Measured again from the start, whatever an earlier copy of it left.
+        // Measured again from the start, whatever an earlier copy of it left,
+        // and searched again.
         note_rewrite(&transaction, id)?;
+        transaction.execute(
+            "INSERT INTO chat_change (session_id, changed)
+               VALUES (?1, (SELECT COALESCE(MAX(changed),0)+1 FROM chat_change))
+             ON CONFLICT(session_id) DO UPDATE SET changed=excluded.changed",
+            [id],
+        )?;
         shelf(&transaction)?;
         transaction.execute("DELETE FROM archived_external WHERE session_id = ?1", [id])?;
         transaction.commit()
@@ -424,21 +426,21 @@ impl Store {
 
     /// Shorten every tool output in one chat longer than `TRIM_OVER`, keeping
     /// its start and end. Output that names a stored picture or file, or
-    /// carries a widget, is left whole. How many events were shortened, and
-    /// by how many bytes.
+    /// carries a widget, is left whole. How many outputs were shortened, and
+    /// by how many bytes. The chat's items keep only the start of each
+    /// output already; this shortens the whole one a call's details show.
     pub fn trim_tool_output(&mut self, id: &str) -> rusqlite::Result<(usize, u64)> {
-        let found: Vec<(i64, String)> = self
+        let found: Vec<(String, String)> = self
             .connection
             .prepare(
-                "SELECT seq, json FROM event
-                  WHERE session_id = ?1 AND type IN ('tool.progress', 'tool.completed')
-                    AND octet_length(json) > ?2",
+                "SELECT tool_call_id, output FROM tool_detail
+                  WHERE session_id = ?1 AND octet_length(output) > ?2",
             )?
             .query_map(params![id, TRIM_OVER as i64], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         let transaction = self.connection.transaction()?;
-        let (mut events, mut saved) = (0, 0u64);
-        for (seq, text) in found {
+        let (mut outputs, mut saved) = (0, 0u64);
+        for (call, text) in found {
             let Ok(mut value) = serde_json::from_str::<Value>(&text) else {
                 continue;
             };
@@ -451,24 +453,16 @@ impl Store {
             }
             saved += text.len().saturating_sub(shorter.len()) as u64;
             transaction.execute(
-                "UPDATE event SET json = ?3 WHERE session_id = ?1 AND seq = ?2",
-                params![id, seq, shorter],
+                "UPDATE tool_detail SET output = ?3 WHERE session_id = ?1 AND tool_call_id = ?2",
+                params![id, call, shorter],
             )?;
-            events += 1;
+            outputs += 1;
         }
-        if events > 0 {
-            // The transcript rows hold the long text too; they are a cache,
-            // and the next read builds them again from the shortened events.
-            for table in ["transcript_item", "transcript_agent", "transcript_projection"] {
-                transaction.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
-            }
+        if outputs > 0 {
             note_rewrite(&transaction, id)?;
         }
         transaction.commit()?;
-        if events > 0 {
-            self.agents_folded.borrow_mut().remove(id);
-        }
-        Ok((events, saved))
+        Ok((outputs, saved))
     }
 
     /// Whether freed pages go back to the disk as they are freed: true once
@@ -503,7 +497,7 @@ impl Store {
 
 /// Whether a long text is one an old chat can do without: anything but a
 /// picture's or file's name, or a widget, which the chat still draws.
-/// How many bytes `trim_tool_output` would take out of one event's JSON, so
+/// How many bytes `trim_tool_output` would take out of one call's output, so
 /// what is counted as trimmable is exactly what a trim shortens.
 pub fn trim_saves(json: &str) -> u64 {
     if json.len() <= TRIM_OVER {
@@ -591,14 +585,22 @@ mod tests {
         }
     }
 
+    /// Append an event of `kind` with `json`'s fields; a "message" is a
+    /// notice with that text.
     fn event(store: &Store, id: &str, seq: i64, kind: &str, json: &str) {
-        store
-            .connection
-            .execute(
-                "INSERT INTO event (session_id, seq, at, type, json) VALUES (?1, ?2, '2026-01-01T00:00:00.000Z', ?3, ?4)",
-                params![id, seq, kind, json],
-            )
-            .unwrap();
+        let mut value: Value = serde_json::from_str(json).unwrap();
+        let kind = if kind == "message" { "notice" } else { kind };
+        let fields = value.as_object_mut().unwrap();
+        fields.insert("type".into(), json!(kind));
+        fields.insert("sessionId".into(), json!(id));
+        fields.insert("seq".into(), json!(seq + 1));
+        fields.insert("at".into(), json!("2026-01-01T00:00:00.000Z"));
+        assert!(store.append_event(&serde_json::from_value(value).unwrap()).unwrap());
+    }
+
+    /// The seq of the chat's newest event, 0 for none.
+    fn newest(store: &Store, id: &str) -> i64 {
+        store.newest_seq(id).unwrap()
     }
 
     #[test]
@@ -608,7 +610,8 @@ mod tests {
         store.create_session(&session("c")).unwrap();
         let picture = format!("{}.png", "a".repeat(64));
         event(&store, "c", 1, "message", &json!({"text": "hello"}).to_string());
-        event(&store, "c", 2, "image", &json!({"asset": picture}).to_string());
+        event(&store, "c", 2, "message.started", &json!({"messageId": "m", "role": "assistant"}).to_string());
+        event(&store, "c", 3, "image", &json!({"messageId": "m", "image": {"asset": picture}}).to_string());
         // A link from the retired board travels with the chat and comes back.
         store
             .connection
@@ -629,11 +632,8 @@ mod tests {
 
         store.restore_session("c", &archives).unwrap();
         assert_eq!(store.get_session("c").unwrap().unwrap().title.as_deref(), Some("Old chat"));
-        let events: i64 = store
-            .connection
-            .query_row("SELECT COUNT(*) FROM event WHERE session_id = 'c'", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(events, 2);
+        assert_eq!(newest(&store, "c"), 4);
+        assert_eq!(store.transcript_items("c", None, 40).unwrap().items.len(), 2);
         let linked: String = store
             .connection
             .query_row("SELECT bead_id FROM bead_link WHERE session_id = 'c'", [], |r| r.get(0))
@@ -658,11 +658,7 @@ mod tests {
         let refused = store.restore_session("c", &archives).unwrap_err();
         assert!(refused.contains("opened again"), "{refused}");
         assert!(store.get_session("c").unwrap().is_none());
-        let orphans: i64 = store
-            .connection
-            .query_row("SELECT COUNT(*) FROM event WHERE session_id = 'c'", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(orphans, 0);
+        assert_eq!(newest(&store, "c"), 0);
         assert!(archive_file(&archives, "c").exists());
     }
 
@@ -671,7 +667,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(&dir.path().join("workbench.db")).unwrap();
         store.create_session(&session("c")).unwrap();
-        let long = format!("START{}END", "x".repeat(40_000));
+        // Words, not one long run a base64 scrub would take for a picture.
+        let long = format!("START{}END", "a line of output\n".repeat(2_500));
         let picture = format!("see {}.png {}", "b".repeat(64), "y".repeat(40_000));
         let tool = |kind: &str, id: &str, fields: Value| {
             let mut value = json!({"type": kind, "sessionId": "c", "toolCallId": id, "seq": 0});
@@ -681,7 +678,6 @@ mod tests {
         event(&store, "c", 1, "tool.completed", &tool("tool.completed", "t1", json!({"output": long, "acp": {"rawOutput": long}})));
         event(&store, "c", 2, "tool.completed", &tool("tool.completed", "t2", json!({"output": picture})));
         event(&store, "c", 3, "tool.started", &tool("tool.started", "t3", json!({"input": long})));
-        store.ensure_transcript_projection("c").unwrap();
         let cached = |store: &Store| -> i64 {
             store
                 .connection
@@ -690,17 +686,15 @@ mod tests {
         };
         assert!(cached(&store) > 0);
 
-        let (events, saved) = store.trim_tool_output("c").unwrap();
-        assert_eq!(cached(&store), 0, "the cached transcript kept the long text");
-        assert_eq!(events, 1);
-        assert!(saved > 60_000, "{saved}");
-        let kept: String = store
-            .connection
-            .query_row("SELECT json FROM event WHERE session_id = 'c' AND seq = 1", [], |r| r.get(0))
-            .unwrap();
-        let kept: Value = serde_json::from_str(&kept).unwrap();
-        let output = kept["output"].as_str().unwrap();
+        let (outputs, saved) = store.trim_tool_output("c").unwrap();
+        assert!(cached(&store) > 0, "the chat's items stay");
+        assert_eq!(outputs, 1);
+        assert!(saved > 30_000, "{saved}");
+        let output = store.tool_details("c", "t1").unwrap().unwrap()["output"].clone();
+        let output = output.as_str().unwrap();
         assert!(output.starts_with("START") && output.ends_with("END") && output.contains("removed by cleanup"));
+        let whole = store.tool_details("c", "t2").unwrap().unwrap()["output"].clone();
+        assert_eq!(whole.as_str().unwrap().len(), picture.len(), "a picture's output is left whole");
         let rewrites: i64 = store
             .connection
             .query_row("SELECT generation FROM event_rewrite WHERE session_id = 'c'", [], |r| r.get(0))

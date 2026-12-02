@@ -97,11 +97,6 @@ const TITLE: &str = "title";
 /// line that matched.
 const TOOL_WORDS: usize = 4_000;
 
-/// The event types that carry words. Everything else in the log — progress,
-/// costs, state, deltas of thinking — is skipped by the query, not the loop.
-const WORD_EVENTS: &str =
-    "'message.started','text.delta','message.retracted','tool.started','transcript.reset'";
-
 #[derive(Clone)]
 pub struct SearchIndex {
     inner: Arc<Inner>,
@@ -1170,7 +1165,13 @@ fn index_session(
     let from_events = known.is_some_and(|known| known.kind == Kind::Events.name());
     let spoken = if events {
         chats
-            .prepare_cached("SELECT 1 FROM event WHERE type='text.delta' AND session_id=?1 LIMIT 1")
+            .prepare_cached(
+                "SELECT 1 FROM transcript_item WHERE session_id=?1 AND item_key >= 'message:' AND item_key < 'message;'
+                   AND json_extract(json,'$.text') <> ''
+                 UNION ALL
+                 SELECT 1 FROM held_piece WHERE session_id=?1 AND item_key >= 'message:' AND item_key < 'message;'
+                 LIMIT 1",
+            )
             .and_then(|mut statement| statement.exists([&session.id]))
             .map_err(text)?
     } else {
@@ -1183,7 +1184,12 @@ fn index_session(
         (Some(Kind::Events), known.map(|known| known.mark.clone()).unwrap_or_default(), None)
     } else if spoken {
         let seq: i64 = chats
-            .prepare_cached("SELECT COALESCE(MAX(seq), 0) FROM event WHERE session_id=?1")
+            .prepare_cached(
+                // A reply still arriving is held aside until it is folded in
+                // (`held_piece`); its words count as said.
+                "SELECT MAX(COALESCE((SELECT projected_seq FROM transcript_projection WHERE session_id=?1), 0),
+                            COALESCE((SELECT MAX(seq) FROM held_piece WHERE session_id=?1), 0))",
+            )
             .and_then(|mut statement| statement.query_row([&session.id], |row| row.get(0)))
             .map_err(text)?;
         (Some(Kind::Events), seq.to_string(), None)
@@ -1246,26 +1252,76 @@ fn index_session(
         let mut words = Words::new(&transaction, &session.id);
         match kind {
             Some(Kind::Events) => {
-                // The same source as last pass continues where that pass
-                // stopped; any other starts the chat's words over.
-                let after = if same_kind {
-                    known
-                        .and_then(|known| known.mark.parse::<i64>().ok())
-                        .unwrap_or(0)
-                } else {
-                    words.reset();
-                    0
-                };
-                let mut statement = chats
-                    .prepare_cached(&format!(
-                        "SELECT json FROM event WHERE session_id=?1 AND seq>?2 AND type IN ({WORD_EVENTS}) ORDER BY seq"
-                    ))
+                // The same source as last pass reads only the items changed
+                // since; any other, or a chat reset since, starts its words
+                // over.
+                let reset_seq: i64 = chats
+                    .prepare_cached("SELECT COALESCE((SELECT reset_seq FROM transcript_projection WHERE session_id=?1), 0)")
+                    .and_then(|mut statement| statement.query_row([&session.id], |row| row.get(0)))
                     .map_err(text)?;
-                let mut rows = statement.query(params![session.id, after]).map_err(text)?;
+                let after = known
+                    .filter(|_| same_kind)
+                    .and_then(|known| known.mark.parse::<i64>().ok())
+                    .filter(|after| *after >= reset_seq);
+                if after.is_none() {
+                    words.reset();
+                }
+                let mut statement = chats
+                    .prepare_cached(
+                        "SELECT item.json, COALESCE(message.at, ''), item.item_key FROM transcript_item AS item
+                           LEFT JOIN message ON message.session_id = item.session_id
+                                AND message.message_id = substr(item.item_key, 9)
+                                AND item.item_key >= 'message:' AND item.item_key < 'message;'
+                          WHERE item.session_id=?1 AND item.parent_id IS NULL
+                            AND (item.updated_seq>?2 OR item.item_key IN
+                                  (SELECT item_key FROM held_piece WHERE session_id=?1))
+                            AND item.visible = 1
+                            AND ((item.item_key >= 'message:' AND item.item_key < 'message;')
+                              OR (item.item_key >= 'tool:' AND item.item_key < 'tool;'))
+                          ORDER BY item.position",
+                    )
+                    .map_err(text)?;
+                let mut held: HashMap<String, String> = HashMap::new();
+                {
+                    let mut pieces = chats
+                        .prepare_cached("SELECT item_key, text FROM held_piece WHERE session_id=?1 ORDER BY seq")
+                        .map_err(text)?;
+                    let mut rows = pieces.query([&session.id]).map_err(text)?;
+                    while let Some(row) = rows.next().map_err(text)? {
+                        let key: String = row.get(0).map_err(text)?;
+                        let piece: String = row.get(1).map_err(text)?;
+                        held.entry(key).or_default().push_str(&piece);
+                    }
+                }
+                let mut rows = statement.query(params![session.id, after.unwrap_or(0)]).map_err(text)?;
                 while let Some(row) = rows.next().map_err(text)? {
                     let json: String = row.get(0).map_err(text)?;
-                    if let Ok(event) = serde_json::from_str::<Value>(&json) {
-                        words.apply(&event)?;
+                    let at: String = row.get(1).map_err(text)?;
+                    let key: String = row.get(2).map_err(text)?;
+                    if let Ok(mut item) = serde_json::from_str::<Value>(&json) {
+                        if let Some(piece) = held.get(&key) {
+                            let said = item["text"].as_str().unwrap_or_default().to_string() + piece;
+                            item["text"] = json!(said);
+                        }
+                        words.item(&item, &at)?;
+                    }
+                }
+                drop(rows);
+                if let Some(after) = after {
+                    let removed: Vec<String> = chats
+                        .prepare_cached(
+                            "SELECT substr(item_key, 9) FROM removed_item AS removed WHERE session_id=?1 AND seq>?2
+                               AND NOT EXISTS (SELECT 1 FROM transcript_item AS item
+                                 WHERE item.session_id=removed.session_id AND item.item_key=removed.item_key)",
+                        )
+                        .and_then(|mut statement| {
+                            statement
+                                .query_map(params![session.id, after], |row| row.get(0))?
+                                .collect::<rusqlite::Result<_>>()
+                        })
+                        .map_err(text)?;
+                    for id in removed {
+                        words.removed(&id);
                     }
                 }
             }
@@ -1360,6 +1416,9 @@ struct Words<'a> {
     connection: &'a Connection,
     session_id: &'a str,
     parts: HashMap<String, Part>,
+    /// The parts in the order the chat said them, which is the order they
+    /// are written in: lines of one time are read back in this order.
+    order: Vec<String>,
     gone: HashSet<String>,
     helpers: HashSet<String>,
     reset: bool,
@@ -1371,6 +1430,7 @@ impl<'a> Words<'a> {
             connection,
             session_id,
             parts: HashMap::new(),
+            order: Vec::new(),
             gone: HashSet::new(),
             helpers: HashSet::new(),
             reset: false,
@@ -1379,6 +1439,7 @@ impl<'a> Words<'a> {
 
     fn reset(&mut self) {
         self.parts.clear();
+        self.order.clear();
         self.gone.clear();
         self.reset = true;
     }
@@ -1410,6 +1471,7 @@ impl<'a> Words<'a> {
                     .map_err(text)?
             };
             self.gone.remove(id);
+            self.order.push(id.to_string());
             self.parts.insert(
                 id.to_string(),
                 stored.unwrap_or(Part {
@@ -1420,6 +1482,38 @@ impl<'a> Words<'a> {
             );
         }
         Ok(self.parts.get_mut(id).unwrap())
+    }
+
+    /// Drop a message the chat no longer has.
+    fn removed(&mut self, id: &str) {
+        self.parts.remove(id);
+        self.gone.insert(id.to_string());
+    }
+
+    /// Take a message's or call's words as the chat's stored item has them.
+    fn item(&mut self, item: &Value, at: &str) -> Result<(), String> {
+        let Some(id) = item["id"].as_str() else {
+            return Ok(());
+        };
+        match item["kind"].as_str() {
+            Some("message") => {
+                let field = if item["role"] == "user" { "me" } else { "agent" };
+                let part = self.held(id, field, at)?;
+                part.field = field;
+                if part.at.is_empty() {
+                    part.at = at.to_string();
+                }
+                part.text = item["text"].as_str().unwrap_or_default().to_string();
+            }
+            Some("tool") => {
+                let words = tool_words(item);
+                if !words.is_empty() {
+                    self.held(&format!("tool:{id}"), "tool", at)?.text = words;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     fn apply(&mut self, event: &Value) -> Result<(), String> {
@@ -1510,7 +1604,7 @@ impl<'a> Words<'a> {
                    WHERE doc.text<>excluded.text OR doc.field<>excluded.field"#,
             )
             .map_err(text)?;
-        for (id, part) in &self.parts {
+        for (id, part) in self.order.iter().filter_map(|id| self.parts.get(id).map(|part| (id, part))) {
             let words = part.text.trim();
             if words.is_empty() {
                 continue;

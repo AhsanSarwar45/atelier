@@ -1405,14 +1405,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (database, registry, chats_db, media) = stage(dir.path());
         database.create_session(saved(dir.path(), "c", None)).await.unwrap();
-        let writer = rusqlite::Connection::open(&chats_db).unwrap();
-        writer
-            .execute(
-                "INSERT INTO event (session_id, seq, at, type, json) VALUES ('c', 1, '2026-01-01T00:00:00.000Z', 'message', ?1)",
-                [format!(r#"{{"text":"{}","asset":"{A}"}}"#, "z".repeat(200_000))],
-            )
-            .unwrap();
-        drop(writer);
+        let shown: crate::workbench::protocol::Event = serde_json::from_value(serde_json::json!({
+            "type": "notice", "sessionId": "c", "seq": 0, "at": "2026-01-01T00:00:00.000Z",
+            "text": "z".repeat(200_000), "asset": A
+        }))
+        .unwrap();
+        database.append(shown).await.unwrap();
         // A picture the chat shows, and one nothing shows; both old enough.
         let old = SystemTime::now() - Duration::from_secs(30 * 86_400);
         for name in [A, B] {
