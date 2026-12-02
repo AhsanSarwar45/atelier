@@ -77,7 +77,7 @@ async function startChat(request: APIRequestContext, project: { id: string; path
       projectId: project.id,
       projectPath: project.path,
       cwd: WORKTREE,
-      brand: 'claude',
+      provider: 'claude',
       permissionMode: 'bypassPermissions',
     },
   });

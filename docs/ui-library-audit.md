@@ -168,7 +168,7 @@ drawing but use library parts for any ordinary control inside them.
 - `globals.tsx` tray count → `Badge size="xs"` with no padding of its own
 - `app/page.tsx` tag filter → `Badge color colorFill`, `solid` when chosen and `faint` when not
 - `project-card.tsx`, `tag-picker.tsx` tag list → `Badge color`
-- `brand-icon.tsx` agent chip → `Badge hue`, each agent's own hue mixed against the theme
+- `provider-icon.tsx` agent chip → `Badge hue`, each agent's own hue mixed against the theme
 - `transcript-rows.tsx` compaction bar → `Progress size="xs" pace="steady"`, test id and fill unchanged
 - `usage-view.tsx` usage window → `Progress size="sm"`, its severity as the `tone`
 - `token-view.tsx` token split → `Progress size="xs"`

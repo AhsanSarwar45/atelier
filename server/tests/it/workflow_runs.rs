@@ -30,7 +30,7 @@ struct Recording {
 }
 
 impl ProviderDriver for Recording {
-    fn brand(&self) -> &'static str {
+    fn provider(&self) -> &'static str {
         "claude"
     }
     fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -61,7 +61,7 @@ impl SessionFactory for Provider {
                 Some(session) => session,
                 None => {
                     let row = json!({
-                        "id": field("sessionId"), "brand": field("brand"), "externalId": null,
+                        "id": field("sessionId"), "provider": field("provider"), "externalId": null,
                         "projectId": field("projectId"), "projectPath": path,
                         "cwd": if field("cwd").is_null() { path.clone() } else { field("cwd") },
                         "model": field("model"), "permissionMode": "default", "effort": field("effort"),
@@ -153,7 +153,7 @@ fn ticket_flow() -> Value {
     json!({
         "id": "ticket", "name": "Ticket", "enabled": true,
         "trigger": {"kind": "manual"},
-        "agent": {"brand": "claude"},
+        "agent": {"provider": "claude"},
         "setup": {"branch": "{{item.branchName}}", "base": "staging"},
         "stages": [
             agent("implement", "Work on {{item.identifier}}: {{item.title}}", json!([{"outcome": "done", "to": "qa"}])),
@@ -343,7 +343,7 @@ async fn a_reported_outcome_moves_the_run_to_the_routed_stage() {
 async fn the_last_stage_finishes_the_run() {
     let fixture = fixture().await;
     save(&fixture, json!({
-        "id": "one", "name": "One", "enabled": true, "trigger": {"kind": "manual"}, "agent": {"brand": "claude"},
+        "id": "one", "name": "One", "enabled": true, "trigger": {"kind": "manual"}, "agent": {"provider": "claude"},
         "setup": {"branch": "{{item.branchName}}", "base": "staging"},
         "stages": [agent("ship", "Ship {{item.identifier}}", json!([]))]
     }));
@@ -359,7 +359,7 @@ async fn a_wait_stage_routes_on_what_its_check_prints() {
     let status = fixture._directory.path().join("status");
     std::fs::write(&status, "In Tapforce QA\n").unwrap();
     save(&fixture, json!({
-        "id": "wait", "name": "Wait", "enabled": true, "trigger": {"kind": "manual"}, "agent": {"brand": "claude"},
+        "id": "wait", "name": "Wait", "enabled": true, "trigger": {"kind": "manual"}, "agent": {"provider": "claude"},
         "setup": {"branch": "{{item.branchName}}", "base": "staging"},
         "stages": [
             {"id": "qa-result", "name": "Wait for QA", "kind": "wait", "prompt": format!("cat {}", status.display()),
@@ -507,7 +507,7 @@ async fn max_attempts_hands_a_looping_stage_to_the_owner() {
 async fn an_approval_stage_waits_until_the_owner_continues() {
     let fixture = fixture().await;
     save(&fixture, json!({
-        "id": "ask", "name": "Ask", "enabled": true, "trigger": {"kind": "manual"}, "agent": {"brand": "claude"},
+        "id": "ask", "name": "Ask", "enabled": true, "trigger": {"kind": "manual"}, "agent": {"provider": "claude"},
         "setup": {"branch": "{{item.branchName}}", "base": "staging"},
         "stages": [
             agent("implement", "Work on {{item.identifier}}", json!([{"outcome": "done", "to": "check"}])),
@@ -760,7 +760,7 @@ fn chats_started(fixture: &Fixture) -> Vec<Value> {
 fn single(limit: u32) -> Value {
     json!({
         "id": "single", "name": "Single", "enabled": true, "trigger": {"kind": "manual"},
-        "agent": {"brand": "claude"}, "max_concurrent": limit,
+        "agent": {"provider": "claude"}, "max_concurrent": limit,
         "setup": {"branch": "{{item.branchName}}", "base": "main"},
         "stages": [agent("work", "Work on {{item.identifier}}", json!([]))],
     })
@@ -770,12 +770,12 @@ fn single(limit: u32) -> Value {
 async fn a_run_starts_its_chat_with_the_workflows_agent() {
     let fixture = fixture().await;
     let mut flow = ticket_flow();
-    flow["agent"] = json!({"brand": "claude", "profile_id": "work", "model": "opus", "effort": "high"});
+    flow["agent"] = json!({"provider": "claude", "profile_id": "work", "model": "opus", "effort": "high"});
     save(&fixture, flow);
     start(&fixture, "ticket", item(30)).await;
     let started = chats_started(&fixture);
     let chat = started.last().unwrap_or_else(|| panic!("no chat was started"));
-    for (key, want) in [("brand", "claude"), ("profileId", "work"), ("model", "opus"), ("effort", "high")] {
+    for (key, want) in [("provider", "claude"), ("profileId", "work"), ("model", "opus"), ("effort", "high")] {
         assert_eq!(chat[key], want, "the chat did not start with the workflow's {key}: {chat}");
     }
 }
@@ -784,14 +784,14 @@ async fn a_run_starts_its_chat_with_the_workflows_agent() {
 async fn a_manual_run_can_choose_another_agent() {
     let fixture = fixture().await;
     let mut flow = ticket_flow();
-    flow["agent"] = json!({"brand": "claude", "profile_id": "work", "model": "opus", "effort": "high"});
+    flow["agent"] = json!({"provider": "claude", "profile_id": "work", "model": "opus", "effort": "high"});
     save(&fixture, flow);
     let (code, body) = act(&fixture, json!({"action": "start", "workflow": "ticket", "items": [item(31)],
-        "agent": {"brand": "claude", "profile_id": "personal", "model": "sonnet", "effort": "low"}})).await;
+        "agent": {"provider": "claude", "profile_id": "personal", "model": "sonnet", "effort": "low"}})).await;
     assert_eq!(code, 200, "starting with another agent failed: {body}");
     let started = chats_started(&fixture);
     let chat = started.last().unwrap_or_else(|| panic!("no chat was started"));
-    for (key, want) in [("brand", "claude"), ("profileId", "personal"), ("model", "sonnet"), ("effort", "low")] {
+    for (key, want) in [("provider", "claude"), ("profileId", "personal"), ("model", "sonnet"), ("effort", "low")] {
         assert_eq!(chat[key], want, "the run's own choice of {key} was not used: {chat}");
     }
 }
@@ -1313,7 +1313,7 @@ async fn after_a_restart_a_command_stage_that_was_running_runs_again() {
     let fixture = fixture().await;
     let log = format!("{}/ran.log", fixture._directory.path().display());
     save(&fixture, json!({
-        "id": "build", "name": "Build", "enabled": true, "trigger": {"kind": "manual"}, "agent": {"brand": "claude"},
+        "id": "build", "name": "Build", "enabled": true, "trigger": {"kind": "manual"}, "agent": {"provider": "claude"},
         "setup": {"branch": "{{item.branchName}}", "base": "staging"},
         "stages": [{"id": "make", "name": "Make", "kind": "command", "prompt": format!("echo ran >> {log}; exit 1"), "routes": []}]
     }));
@@ -1502,7 +1502,7 @@ fn qa_flow(fixture: &Fixture) -> Value {
     let status = fixture._directory.path().join("qa-status");
     std::fs::write(&status, "In Tapforce QA\n").unwrap();
     json!({
-        "id": "qa", "name": "Linear work", "enabled": true, "trigger": {"kind": "manual"}, "agent": {"brand": "claude"},
+        "id": "qa", "name": "Linear work", "enabled": true, "trigger": {"kind": "manual"}, "agent": {"provider": "claude"},
         "setup": {"branch": "{{item.branchName}}", "base": "staging"},
         "stages": [
             agent("implement", "Work on {{item.identifier}}: {{item.title}}", json!([{"outcome": "done", "to": "qa-result"}])),

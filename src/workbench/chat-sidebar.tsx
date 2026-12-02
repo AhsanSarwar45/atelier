@@ -45,7 +45,6 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { git, request } from '@/lib/api';
 import { copyAndSay } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
-import { BrandIcon, brandName } from '@/workbench/brand-icon';
 import { chatState, holderOnly, HOLDER_WORD, type HeldChat } from '@/workbench/chat-state';
 import { ChatStateChip } from '@/workbench/chat-state-chip';
 import { CloseChatDialog } from '@/workbench/close-chat-dialog';
@@ -60,7 +59,8 @@ import {
 } from '@/workbench/live';
 import { PointerAnchor, type PointerAt } from '@/workbench/menu-anchor';
 import { ModelIcon } from '@/workbench/model-icon';
-import { byWhatIsWorking, laterOf, laterSpoke, whenHeSpoke, type Brand, type RestoreRow } from '@/workbench/protocol';
+import { byWhatIsWorking, laterOf, laterSpoke, whenHeSpoke, type Provider, type RestoreRow } from '@/workbench/protocol';
+import { ProviderIcon, providerName } from '@/workbench/provider-icon';
 import { useProviders, whyUnavailable } from '@/workbench/providers';
 import { formatAtelierReference } from '@/workbench/references';
 import { heldElsewhere, sessionOwnership } from '@/workbench/running';
@@ -234,7 +234,7 @@ export function holdStill(fresh: RestoreRow[], settled: readonly SettledRow[], n
  * The chats the live stream knows in this project that the list does not hold
  * as they now are: one begun since the list was asked for, or one whose
  * conversation has been replaced under it (a profile switch). Each is named by
- * what it is — id, brand and conversation — so the same change is asked about
+ * what it is — id, provider and conversation — so the same change is asked about
  * once.
  *
  * The list never adds or drops a chat on the stream's word. Which chats belong
@@ -245,11 +245,11 @@ export function holdStill(fresh: RestoreRow[], settled: readonly SettledRow[], n
  * (bw-ljko.1). What this returns is only a reason to ask the server again.
  */
 export function unlisted(rows: readonly RestoreRow[], live: readonly LiveSession[], projectId: string): string[] {
-  const what = (id: string, brand: string, externalId: string | null) => `${id}:${brand}:${externalId ?? ''}`;
-  const held = new Set(rows.filter((r) => r.sessionId).map((r) => what(r.sessionId!, r.brand, r.externalId)));
+  const what = (id: string, provider: string, externalId: string | null) => `${id}:${provider}:${externalId ?? ''}`;
+  const held = new Set(rows.filter((r) => r.sessionId).map((r) => what(r.sessionId!, r.provider, r.externalId)));
   return live
     .filter((session) => session.projectId === projectId)
-    .map((session) => what(session.id, session.brand, session.externalId))
+    .map((session) => what(session.id, session.provider, session.externalId))
     .filter((key) => !held.has(key));
 }
 
@@ -445,7 +445,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
       // comes back on.
       data-external-id={row.externalId ?? ''}
       data-origin={row.origin}
-      data-brand={row.brand}
+      data-provider={row.provider}
       data-state={row.state}
       // Somebody is working in this conversation right now, in a
       // terminal or under another host. Not the same fact as
@@ -483,9 +483,9 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
           beside it — the two boxes are the same height, so centring
           them is what puts the clock on the name's own line. */}
       <div data-testid="row-line-name" className="flex items-center gap-2">
-        {row.brand === 'local'
-          ? <ModelIcon brand={row.brand} model={row.model} className="text-muted-foreground" />
-          : <BrandIcon brand={row.brand} className="text-muted-foreground" />}
+        {row.provider === 'local'
+          ? <ModelIcon provider={row.provider} model={row.model} className="text-muted-foreground" />
+          : <ProviderIcon provider={row.provider} className="text-muted-foreground" />}
         <Button
           type="button"
           variant="foreground"
@@ -768,9 +768,9 @@ interface ChatSidebarProps {
    */
   onSearch?: () => void;
   onToggleEverything?: () => void;
-  onNewChat?: (brand?: Brand) => void;
+  onNewChat?: (provider?: Provider) => void;
   /** Move a chat of ours to another provider; the tab owns that dialog. */
-  onSwitchProvider?: (chat: { sessionId: string; brand: Brand }) => void;
+  onSwitchProvider?: (chat: { sessionId: string; provider: Provider }) => void;
   startingNewChat?: boolean;
 }
 
@@ -960,7 +960,7 @@ export const ChatSidebar = memo(function ChatSidebar({
             type: 'session.open',
             sessionId: row.sessionId ?? undefined,
             externalId: row.externalId ?? undefined,
-            brand: row.brand,
+            provider: row.provider,
             projectId,
             projectPath,
             title: row.title,
@@ -1127,17 +1127,17 @@ export const ChatSidebar = memo(function ChatSidebar({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   <DropdownMenuLabel>Start with</DropdownMenuLabel>
-                  {providers.map((provider) => (
+                  {providers.map((option) => (
                     <Tooltip
-                      key={provider.brand}
+                      key={option.provider}
                       side="left"
-                      label={provider.available ? undefined : whyUnavailable(provider)}
+                      label={option.available ? undefined : whyUnavailable(option)}
                     >
                       <DropdownMenuItem
-                        disabled={!provider.available}
-                        onSelect={() => onNewChat(provider.brand)}
+                        disabled={!option.available}
+                        onSelect={() => onNewChat(option.provider)}
                       >
-                        <BrandIcon brand={provider.brand} /> New {brandName(provider.brand)} chat
+                        <ProviderIcon provider={option.provider} /> New {providerName(option.provider)} chat
                       </DropdownMenuItem>
                     </Tooltip>
                   ))}
@@ -1182,7 +1182,7 @@ export const ChatSidebar = memo(function ChatSidebar({
               disabled={!menu?.row.sessionId}
               onSelect={() => {
                 const sessionId = menu?.row.sessionId;
-                if (menu && sessionId) onSwitchProvider({ sessionId, brand: menu.row.brand });
+                if (menu && sessionId) onSwitchProvider({ sessionId, provider: menu.row.provider });
               }}
             >
               <ArrowLeftRight aria-hidden="true" /> Switch provider…

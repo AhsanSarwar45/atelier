@@ -27,7 +27,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { hueFor } from '@/lib/hue';
 import { cn } from '@/lib/utils';
 import { effortInWords, inWords, PERMISSION_MODE, UNKNOWN_MODE_TONE } from '@/workbench/machine-words';
-import { BRAND_DEFAULT_MODEL, type ApiProvider, type CollaborationModeChoice, type EffortChoice, type ModelChoice } from '@/workbench/protocol';
+import { PROVIDER_DEFAULT_MODEL, type ApiProvider, type CollaborationModeChoice, type EffortChoice, type ModelChoice } from '@/workbench/protocol';
 
 /**
  * The endpoint a chat is talking to, drawn only when it is not the ordinary one.
@@ -60,8 +60,8 @@ export function endpointWords(providers: ApiProvider[]): { label: string; title:
   };
 }
 
-/** The brand's own word for a chat nobody has pinned a model to. */
-const BRAND_DEFAULT_LABEL = 'Default model';
+/** The provider's own word for a chat nobody has pinned a model to. */
+const PROVIDER_DEFAULT_LABEL = 'Default model';
 
 /**
  * The one distance between two chips on the chat's status line.
@@ -112,7 +112,7 @@ const BUILD_NAME: Record<string, string> = {
 export function modelName(wire: string | null, announced?: string | null): string | null {
   if (!wire) return null;
   const id = wire.toLowerCase();
-  if (id === BRAND_DEFAULT_MODEL) return BRAND_DEFAULT_LABEL;
+  if (id === PROVIDER_DEFAULT_MODEL) return PROVIDER_DEFAULT_LABEL;
 
   // Codex model ids are identifiers, not labels. Both the picker and the
   // status chip use this branch, so `gpt-5-3-codex` cannot be raw in one and
@@ -260,10 +260,10 @@ export function WhatItRuns({
 }) {
   const mode = modeWords(permissionMode);
   const named = modelWords(model, models);
-  // A chat this app drives with no model pinned is on the brand's default, and
+  // A chat this app drives with no model pinned is on the provider's default, and
   // saying so is the same fact the picker's top row carries. A chat it does not
   // drive has nothing to say until its record answers.
-  const modelLabel = named ?? (models.length ? BRAND_DEFAULT_LABEL : null);
+  const modelLabel = named ?? (models.length ? PROVIDER_DEFAULT_LABEL : null);
   const effortLabel = effort
     ? efforts.find((choice) => choice.value === effort)?.displayName ?? effortInWords(effort)
     : null;
@@ -293,7 +293,7 @@ export function WhatItRuns({
       className={cn('flex min-w-0 shrink items-center truncate whitespace-nowrap', CHIP_GAP, className)}
     >
       {modelLabel && (
-        <Tooltip label={model ? `Model — ${model}` : 'Model — the brand’s own default'}>
+        <Tooltip label={model ? `Model — ${model}` : 'Model — the provider’s own default'}>
           <Badge
             // Hashed off the model's family and never off the words: the words
             // are the picker's where there is a picker and `inWords` where there

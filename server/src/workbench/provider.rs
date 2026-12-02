@@ -46,7 +46,7 @@ impl NativeProviderFactory {
         imports.insert(
             session_id,
             tokio::spawn(async move {
-                if matches!(session.brand.as_str(), "claude" | "codex") {
+                if matches!(session.provider.as_str(), "claude" | "codex") {
                     let delegated = {
                         let (config, session) = (claude_config.clone(), session.clone());
                         tokio::task::spawn_blocking(move || delegated_claude_chat(&config, &session))
@@ -76,20 +76,20 @@ impl NativeProviderFactory {
                         let acp_ms = asked.elapsed().as_millis();
                         if let Err(error) = loaded {
                             let fell_back = std::time::Instant::now();
-                            if session.brand == "claude" {
+                            if session.provider == "claude" {
                                 let _ =
                                     import_claude_history(&database, &claude_config, &session).await;
                             } else {
                                 let _ = import_codex_history(&database, &session).await;
                             }
                             tracing::warn!(
-                                provider = %session.brand, %error, acp_ms,
+                                provider = %session.provider, %error, acp_ms,
                                 record_ms = fell_back.elapsed().as_millis(),
                                 "ACP session/load unavailable; using compatibility history reader"
                             );
                         }
                     }
-                } else if session.brand == super::local::BRAND {
+                } else if session.provider == super::local::PROVIDER {
                     let models = json!(super::local::catalog().await);
                     if let Ok(menu) = database.steering_menu(session.id.clone()).await {
                         if let Some(event) = refreshed_local_menu(menu, &session.id, models) {
@@ -124,18 +124,18 @@ async fn ask_provider_to_load(
     times: &super::acp::client::CallTimes,
     held: bool,
 ) -> Result<(), String> {
-    if super::acp::client::adapter_refused_recently(&session.brand).await {
-        return Err(format!("{} refused this app a moment ago", session.brand));
+    if super::acp::client::adapter_refused_recently(&session.provider).await {
+        return Err(format!("{} refused this app a moment ago", session.provider));
     }
     let loaded = super::acp::client::load_history(database, session, times, held).await;
-    super::acp::client::note_adapter_answer(&session.brand, loaded.is_err()).await;
+    super::acp::client::note_adapter_answer(&session.provider, loaded.is_err()).await;
     loaded
 }
 
 /// When each call in a saved Claude chat began and ended, read off its record;
-/// empty for any other brand or when the record cannot be found.
+/// empty for any other provider or when the record cannot be found.
 fn claude_call_times(config: &Path, session: &Session) -> super::acp::client::CallTimes {
-    if session.brand != "claude" {
+    if session.provider != "claude" {
         return Default::default();
     }
     let config = super::profiles::chat_dir("claude", session.profile.as_deref(), config);
@@ -153,7 +153,7 @@ fn held_elsewhere(config: &Path, session: &Session) -> bool {
     let Some(external_id) = session.external_id.as_deref() else {
         return false;
     };
-    if session.brand != "claude" {
+    if session.provider != "claude" {
         return false;
     }
     let config = super::profiles::chat_dir("claude", session.profile.as_deref(), config);
@@ -166,7 +166,7 @@ fn held_elsewhere(config: &Path, session: &Session) -> bool {
 /// cannot replay. Anything else — every Codex chat, and every Claude chat that
 /// worked alone — goes through ACP.
 fn delegated_claude_chat(config: &Path, session: &Session) -> bool {
-    if session.brand != "claude" {
+    if session.provider != "claude" {
         return false;
     }
     let config = super::profiles::chat_dir("claude", session.profile.as_deref(), config);
@@ -332,9 +332,9 @@ pub(super) fn new_session(
     external_id: Option<String>,
     accounts: &super::profiles::Profiles,
 ) -> Result<Session, String> {
-    let brand = required(command, "brand")?.to_string();
-    if brand != "claude" && brand != "codex" && brand != super::local::BRAND {
-        return Err(format!("unknown provider {brand}"));
+    let provider = required(command, "provider")?.to_string();
+    if provider != "claude" && provider != "codex" && provider != super::local::PROVIDER {
+        return Err(format!("unknown provider {provider}"));
     }
     let project_path = required(command, "projectPath")?.to_string();
     let profile = field(command, "profileId").filter(|id| *id != super::profiles::SYSTEM);
@@ -343,13 +343,13 @@ pub(super) fn new_session(
         .unwrap_or_else(now);
     // What was starred on the account the chat runs on, read from the same
     // files the star writes (`Profiles::default_files`).
-    let owner = if brand == "claude" {
+    let owner = if provider == "claude" {
         Some(super::provider_defaults::read_owner_settings(
-            &accounts.chat_dir(&brand, profile),
+            &accounts.chat_dir(&provider, profile),
             Path::new(&project_path),
         ))
-    } else if brand == "codex" {
-        accounts.default_files(&brand, profile).read("codex").ok().map(|defaults| {
+    } else if provider == "codex" {
+        accounts.default_files(&provider, profile).read("codex").ok().map(|defaults| {
             super::provider_defaults::OwnerSettings {
                 model: defaults.model,
                 permission_mode: defaults.permission_mode,
@@ -359,7 +359,7 @@ pub(super) fn new_session(
     } else { None };
     Ok(Session {
         id,
-        brand: brand.clone(),
+        provider: provider.clone(),
         external_id,
         project_id: required(command, "projectId")?.to_string(),
         project_path: project_path.clone(),
@@ -388,7 +388,7 @@ pub(super) fn new_session(
                     .and_then(|settings| settings.permission_mode.clone())
             })
             .unwrap_or_else(|| {
-                if brand == "codex" || brand == super::local::BRAND {
+                if provider == "codex" || provider == super::local::PROVIDER {
                     "on-request"
                 } else {
                     "default"
@@ -440,7 +440,7 @@ pub(super) fn new_session(
             .get("workers")
             .filter(|choice| !choice.is_null())
             .and_then(|choice| serde_json::from_value(choice.clone()).ok())
-            .filter(|choice: &super::store::WorkersChoice| !choice.brand.is_empty()),
+            .filter(|choice: &super::store::WorkersChoice| !choice.provider.is_empty()),
     })
 }
 
@@ -498,7 +498,7 @@ pub(super) async fn append_started(
 ) -> Result<(), String> {
     let event: Event = serde_json::from_value(json!({
         "type":"session.started","sessionId":session.id,"seq":0,"at":now(),
-        "brand":session.brand,"externalId":session.external_id,"model":session.model,
+        "provider":session.provider,"externalId":session.external_id,"model":session.model,
         "cwd":session.cwd,"permissionMode":session.permission_mode,"effort":session.effort,
         "collaborationMode":session.collaboration_mode,"profile":session.profile,
         "autoApprove":session.auto_approve,"readOnly":read_only
@@ -933,19 +933,19 @@ impl SessionFactory for NativeProviderFactory {
             // the answer — so pick it, and keep the menu for the case where the
             // runtime offers nothing at all (bw-u6cl.7).
             let offered = if create
-                && session.brand == super::local::BRAND
+                && session.provider == super::local::PROVIDER
                 && session.model.is_none()
             {
                 let models = super::local::catalog().await;
                 let remembered = database
-                    .last_model_for_brand(super::local::BRAND.to_string())
+                    .last_model_for_provider(super::local::PROVIDER.to_string())
                     .await?;
                 session.model = super::local::preferred_model(&models, remembered.as_deref());
                 Some(models)
             } else {
                 None
             };
-            let brand = session.brand.clone();
+            let provider = session.provider.clone();
             if let Some(models) = offered.filter(|_| session.model.is_none()) {
                 database.create_session(session.clone()).await?;
                 append_started(&database, &session, false).await?;
@@ -970,8 +970,8 @@ impl SessionFactory for NativeProviderFactory {
                     driver: None,
                 });
             }
-            let mut driver: Box<dyn ProviderDriver> = match brand.as_str() {
-                "claude" | "codex" | super::local::BRAND => Box::new(
+            let mut driver: Box<dyn ProviderDriver> = match provider.as_str() {
+                "claude" | "codex" | super::local::PROVIDER => Box::new(
                     super::acp::client::AcpDriver::connect(
                         database.clone(),
                         session.clone(),
@@ -979,7 +979,7 @@ impl SessionFactory for NativeProviderFactory {
                     )
                     .await?,
                 ),
-                _ => return Err(format!("unknown provider {brand}")),
+                _ => return Err(format!("unknown provider {provider}")),
             };
             if !create {
                 append_notice(&database, &session.id, "Continuing this chat.").await?;
@@ -1074,7 +1074,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let session = Session {
             id: "chat-1".into(),
-            brand: "codex".into(),
+            provider: "codex".into(),
             external_id: Some("thread-1".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -1197,7 +1197,7 @@ mod tests {
 
     fn started_at(project: &Path, cwd: &str) -> Result<Session, String> {
         let command: Command = serde_json::from_value(json!({
-            "type":"session.start", "brand":"claude", "projectId":"p1",
+            "type":"session.start", "provider":"claude", "projectId":"p1",
             "projectPath": project.display().to_string(), "cwd": cwd,
         }))
         .unwrap();
@@ -1301,7 +1301,7 @@ mod tests {
         let (root, project) = a_project_with_a_worktree();
         let gone = root.path().join("a-worktree-that-was-removed");
         let command: Command = serde_json::from_value(json!({
-            "type":"session.open", "brand":"claude", "projectId":"p1",
+            "type":"session.open", "provider":"claude", "projectId":"p1",
             "projectPath": project.display().to_string(),
             "cwd": gone.display().to_string(),
         }))
@@ -1317,7 +1317,7 @@ mod tests {
     /// a named account showed the star from that account's folder, then
     /// started on the computer's own `~/.claude`, so its starred model, effort
     /// and mode never reached a new chat. Both now go through
-    /// `Profiles::default_files`, for every setting and both brands.
+    /// `Profiles::default_files`, for every setting and both providers.
     /// Auto-approve is not among them: it is the app's own setting, filled in
     /// by the registry from `routes::new_chat`, never read from an account.
     #[test]
@@ -1330,19 +1330,19 @@ mod tests {
             root.path().join("system-claude"),
             root.path().join("system-codex"),
         );
-        for (brand, permission) in [("claude", "acceptEdits"), ("codex", "never")] {
-            let work = profiles.create(brand, "Work").unwrap();
-            let files = profiles.default_files(brand, Some(&work.id));
+        for (provider, permission) in [("claude", "acceptEdits"), ("codex", "never")] {
+            let work = profiles.create(provider, "Work").unwrap();
+            let files = profiles.default_files(provider, Some(&work.id));
             for (kind, value) in [
                 ("model", "model-starred-on-work"),
                 ("effort", "high"),
                 ("permission", permission),
             ] {
-                files.write(brand, kind, value).unwrap();
+                files.write(provider, kind, value).unwrap();
             }
             let start = |profile: Option<&str>| {
                 let command: Command = serde_json::from_value(json!({
-                    "type":"session.start", "brand":brand, "projectId":"p1",
+                    "type":"session.start", "provider":provider, "projectId":"p1",
                     "projectPath": project.display().to_string(),
                     "profileId": profile,
                 }))
@@ -1351,15 +1351,15 @@ mod tests {
             };
 
             let on_work = start(Some(&work.id));
-            assert_eq!(on_work.model.as_deref(), Some("model-starred-on-work"), "{brand}");
-            assert_eq!(on_work.effort.as_deref(), Some("high"), "{brand}");
-            assert_eq!(on_work.permission_mode, permission, "{brand}");
-            assert!(!on_work.auto_approve, "{brand}: auto-approve is not an account's");
+            assert_eq!(on_work.model.as_deref(), Some("model-starred-on-work"), "{provider}");
+            assert_eq!(on_work.effort.as_deref(), Some("high"), "{provider}");
+            assert_eq!(on_work.permission_mode, permission, "{provider}");
+            assert!(!on_work.auto_approve, "{provider}: auto-approve is not an account's");
 
             // The computer's own account was starred nothing.
             let on_system = start(None);
-            assert_eq!(on_system.model, None, "{brand}");
-            assert!(!on_system.auto_approve, "{brand}");
+            assert_eq!(on_system.model, None, "{provider}");
+            assert!(!on_system.auto_approve, "{provider}");
         }
 
         // A project's own Claude settings still win over the account's.
@@ -1371,7 +1371,7 @@ mod tests {
         .unwrap();
         let work = profiles.list("claude").into_iter().find(|p| !p.system).unwrap();
         let command: Command = serde_json::from_value(json!({
-            "type":"session.start", "brand":"claude", "projectId":"p1",
+            "type":"session.start", "provider":"claude", "projectId":"p1",
             "projectPath": project.display().to_string(), "profileId": work.id,
         }))
         .unwrap();
@@ -1385,7 +1385,7 @@ mod tests {
     #[test]
     fn a_chat_that_names_no_folder_works_in_the_project() {
         let command: Command = serde_json::from_value(json!({
-            "type":"session.start", "brand":"claude", "projectId":"p1",
+            "type":"session.start", "provider":"claude", "projectId":"p1",
             "projectPath":"/project",
         }))
         .unwrap();
@@ -1397,7 +1397,7 @@ mod tests {
     #[test]
     fn imported_session_keeps_provider_human_clock_separate_from_activity() {
         let command: Command = serde_json::from_value(json!({
-            "type":"session.open", "brand":"codex", "projectId":"p1",
+            "type":"session.open", "provider":"codex", "projectId":"p1",
             "projectPath":"/project", "externalId":"thread-1",
             "lastActiveAt":"2026-09-01T09:50:00Z",
             "lastSpokeAt":"2026-08-30T22:05:00Z"
@@ -1421,7 +1421,7 @@ mod tests {
     fn imported_session() -> Session {
         Session {
             id: "chat-1".into(),
-            brand: "codex".into(),
+            provider: "codex".into(),
             external_id: Some("thread-1".into()),
             project_id: "project-1".into(),
             project_path: "/project".into(),
@@ -1475,7 +1475,7 @@ mod tests {
         .unwrap();
 
         let mut session = imported_session();
-        session.brand = "claude".into();
+        session.provider = "claude".into();
         session.external_id = Some(external.into());
         session.permission_mode = "bypassPermissions".into();
         session.effort = Some("high".into());
@@ -1540,7 +1540,7 @@ mod tests {
         .unwrap();
 
         let mut session = imported_session();
-        session.brand = "claude".into();
+        session.provider = "claude".into();
         session.external_id = Some(external.into());
         database.create_session(session.clone()).await.unwrap();
 
@@ -1581,7 +1581,7 @@ mod tests {
     #[test]
     fn archived_claude_menu_offers_no_catalog_of_its_own() {
         let mut session = imported_session();
-        session.brand = "claude".into();
+        session.provider = "claude".into();
         session.model = Some("provider-model".into());
         session.effort = Some("provider-effort".into());
 

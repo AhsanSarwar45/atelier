@@ -265,17 +265,17 @@ impl WorkbenchState {
     pub(crate) fn codex_home_directory(&self) -> &std::path::Path {
         self.registry.codex_home_directory()
     }
-    /// Every directory one brand's accounts keep their records in, for the
+    /// Every directory one provider's accounts keep their records in, for the
     /// scans that read files rather than spawn a CLI.
-    fn account_directories(&self, brand: &str) -> Vec<std::path::PathBuf> {
+    fn account_directories(&self, provider: &str) -> Vec<std::path::PathBuf> {
         let known: Vec<std::path::PathBuf> = self
             .registry
-            .every_account(brand)
+            .every_account(provider)
             .into_iter()
             .map(|(_, directory)| directory)
             .collect();
         if known.is_empty() {
-            vec![match brand {
+            vec![match provider {
                 "claude" => self.claude_config_directory().to_path_buf(),
                 _ => self.codex_home_directory().to_path_buf(),
             }]
@@ -390,10 +390,10 @@ impl WorkbenchState {
             .clone()
     }
 
-    async fn usage_refresh(&self, brand: &str) -> Arc<tokio::sync::Mutex<()>> {
+    async fn usage_refresh(&self, provider: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut refreshes = self.usage_refreshes.lock().await;
         refreshes
-            .entry(brand.to_string())
+            .entry(provider.to_string())
             .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
             .clone()
     }
@@ -561,7 +561,7 @@ impl WorkbenchState {
         }
     }
 
-    /// Read every account of every brand, each on its own task, and send each
+    /// Read every account of every provider, each on its own task, and send each
     /// reading the moment it lands.
     ///
     /// An allowance belongs to a login, and the browser keeps them apart by
@@ -572,13 +572,13 @@ impl WorkbenchState {
     /// the per-account refresh lock keeps two rounds from asking twice
     /// (bw-kde0.1).
     fn spread_usage(&self) {
-        for brand in ["claude", "codex"] {
-            for (profile, _) in self.registry.every_account(brand) {
+        for provider in ["claude", "codex"] {
+            for (profile, _) in self.registry.every_account(provider) {
                 let state = self.clone();
                 tokio::spawn(async move {
-                    if let Ok(usage) = state.account_usage(brand, Some(&profile)).await {
+                    if let Ok(usage) = state.account_usage(provider, Some(&profile)).await {
                         let _ = state.watch_polls.send(
-                            json!({"kind":"usage","brand":brand,"profile":profile,"usage":usage}),
+                            json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage}),
                         );
                     }
                 });
@@ -965,16 +965,16 @@ impl WorkbenchState {
 
     /// What one account has left of its plan.
     ///
-    /// Keyed by brand and account, everywhere: the cache, the in-flight
+    /// Keyed by provider and account, everywhere: the cache, the in-flight
     /// refresh, and the connection it is read over. An allowance belongs to a
-    /// login, so a single reading per brand meant a chat on the work account
+    /// login, so a single reading per provider meant a chat on the work account
     /// drew the owner's own remaining hours (bw-5ihw.8).
     pub(crate) async fn account_usage(
         &self,
-        brand: &str,
+        provider: &str,
         profile: Option<&str>,
     ) -> Result<Value, String> {
-        self.account_usage_with(brand, profile, false).await
+        self.account_usage_with(provider, profile, false).await
     }
 
     /// The same reading, with `breakdown` also asking what is driving the
@@ -983,14 +983,14 @@ impl WorkbenchState {
     /// only the open Plan usage view asks for it (bw-xeeqg.17).
     pub(crate) async fn account_usage_with(
         &self,
-        brand: &str,
+        provider: &str,
         profile: Option<&str>,
         breakdown: bool,
     ) -> Result<Value, String> {
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
-        let key = usage_key(brand, profile);
+        let key = usage_key(provider, profile);
         let wants_scan = |breakdowns: &HashMap<String, (std::time::Instant, Value)>| {
-            breakdown && brand == "claude" && !breakdown_fresh(breakdowns, &key)
+            breakdown && provider == "claude" && !breakdown_fresh(breakdowns, &key)
         };
         if !wants_scan(&*self.usage_breakdowns.lock().await) {
             if let Some(value) = fresh_usage(&self.usage_cache, &key).await {
@@ -999,7 +999,7 @@ impl WorkbenchState {
         }
         // Only callers for this account share an in-flight refresh. Claude and
         // Codex must never wait behind each other's fifteen-second native
-        // allowance request, and neither must two accounts of one brand.
+        // usage limit request, and neither must two accounts of one provider.
         let refresh = self.usage_refresh(&key).await;
         let _refresh = refresh.lock().await;
         let scan = wants_scan(&*self.usage_breakdowns.lock().await);
@@ -1013,12 +1013,12 @@ impl WorkbenchState {
         // already has, which is the one thing that cannot be spelled out; see
         // `read_claude_once`.
         let named = (profile != crate::workbench::profiles::SYSTEM)
-            .then(|| self.registry.profile_directory(brand, profile));
+            .then(|| self.registry.profile_directory(provider, profile));
         let at = chrono::Utc::now().to_rfc3339();
-        let value = if brand == "codex" {
+        let value = if provider == "codex" {
             serde_json::to_value(self.codex_reading(profile, named.as_deref(), at).await?)
                 .map_err(|e| e.to_string())?
-        } else if brand == "claude" {
+        } else if provider == "claude" {
             let mut value = self
                 .claude_reading(&key, profile, named.as_deref(), scan, at)
                 .await?;
@@ -1030,7 +1030,7 @@ impl WorkbenchState {
             }
             value
         } else {
-            return Err(format!("unknown usage provider {brand}"));
+            return Err(format!("unknown usage provider {provider}"));
         };
         let mut cache = self.usage_cache.lock().await;
         cache.insert(key, (std::time::Instant::now(), value.clone()));
@@ -1039,9 +1039,9 @@ impl WorkbenchState {
     /// An account has just been signed in: forget everything read on its old
     /// login and read it again now, so the plan chip comes back at once rather
     /// than on some later beat.
-    pub(crate) async fn account_signed_in(&self, brand: &str, profile: &str) {
-        self.registry.retire_idle_on_account(brand, profile).await;
-        let key = usage_key(brand, profile);
+    pub(crate) async fn account_signed_in(&self, provider: &str, profile: &str) {
+        self.registry.retire_idle_on_account(provider, profile).await;
+        let key = usage_key(provider, profile);
         let refresh = self.usage_refresh(&key).await;
         {
             let _refresh = refresh.lock().await;
@@ -1057,12 +1057,12 @@ impl WorkbenchState {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 self.usage_cache.lock().await.remove(&key);
             }
-            let Ok(usage) = self.account_usage(brand, Some(profile)).await else {
+            let Ok(usage) = self.account_usage(provider, Some(profile)).await else {
                 continue;
             };
             let known = usage["available"] == true;
             let _ = self.watch_polls.send(
-                json!({"kind":"usage","brand":brand,"profile":profile,"usage":usage}),
+                json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage}),
             );
             if known {
                 break;
@@ -1074,38 +1074,38 @@ impl WorkbenchState {
     /// the refilled windows at once.
     pub(crate) async fn use_usage_reset(
         &self,
-        brand: &str,
+        provider: &str,
         profile: Option<&str>,
         id: &str,
         attempt: &str,
     ) -> Result<crate::workbench::usage::ResetOutcome, String> {
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
-        let key = usage_key(brand, profile);
+        let key = usage_key(provider, profile);
         // Held for the whole attempt, so a beat of the poller cannot cache a
         // reading taken half-way through it.
         let refresh = self.usage_refresh(&key).await;
         let outcome = {
             let _refresh = refresh.lock().await;
-            let outcome = if brand == "codex" {
+            let outcome = if provider == "codex" {
                 let named = (profile != crate::workbench::profiles::SYSTEM)
-                    .then(|| self.registry.profile_directory(brand, profile));
+                    .then(|| self.registry.profile_directory(provider, profile));
                 // Started for this one use and closed, like a login renewal.
                 let transport = start_codex_app_server(named.as_deref()).await?;
                 let outcome = crate::workbench::usage::use_codex_reset(&transport, id, attempt).await;
                 transport.close().await;
                 outcome
-            } else if brand == "claude" {
-                let directory = self.registry.profile_directory(brand, profile);
+            } else if provider == "claude" {
+                let directory = self.registry.profile_directory(provider, profile);
                 crate::workbench::usage::use_claude_reset(&directory, id, attempt).await
             } else {
-                return Err(format!("unknown usage provider {brand}"));
+                return Err(format!("unknown usage provider {provider}"));
             };
             self.usage_cache.lock().await.remove(&key);
             outcome
         };
-        if let Ok(usage) = self.account_usage(brand, Some(profile)).await {
+        if let Ok(usage) = self.account_usage(provider, Some(profile)).await {
             let _ = self.watch_polls.send(
-                json!({"kind":"usage","brand":brand,"profile":profile,"usage":usage}),
+                json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage}),
             );
         }
         Ok(outcome)
@@ -1115,12 +1115,12 @@ impl WorkbenchState {
     }
 }
 
-/// One account's allowance, under the brand it belongs to.
+/// One account's usage limit, under the provider it belongs to.
 ///
 /// Exercised on its own so that the shape the cache and the refresh lock share
 /// cannot drift apart (bw-5ihw.8).
-pub(crate) fn usage_key(brand: &str, profile: &str) -> String {
-    format!("{brand}/{profile}")
+pub(crate) fn usage_key(provider: &str, profile: &str) -> String {
+    format!("{provider}/{profile}")
 }
 
 /// How long one account's reading stands before a beat reads it again.
@@ -1349,7 +1349,7 @@ fn name_the_chats(chats: Option<&mut Vec<Value>>) {
             cwd: chat["cwd"].as_str(),
             project_path: chat["projectPath"].as_str().unwrap_or_default(),
             folder: folder.as_deref(),
-            brand: chat["brand"].as_str().unwrap_or_default(),
+            provider: chat["provider"].as_str().unwrap_or_default(),
         });
         chat["name"] = json!(name);
     }
@@ -1406,7 +1406,7 @@ async fn spend(State(state): State<WorkbenchState>) -> Result<Json<Value>, ApiEr
 
 #[derive(Deserialize)]
 struct UsageQuery {
-    brand: Option<String>,
+    provider: Option<String>,
     /// Which account to ask. Absent means the one the computer is signed in
     /// with, which is what every caller meant before accounts existed.
     profile: Option<String>,
@@ -1419,9 +1419,9 @@ async fn usage(
     State(state): State<WorkbenchState>,
     Query(query): Query<UsageQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let brand = query.brand.as_deref().unwrap_or("claude");
+    let provider = query.provider.as_deref().unwrap_or("claude");
     let usage = state
-        .account_usage_with(brand, query.profile.as_deref(), query.breakdown)
+        .account_usage_with(provider, query.profile.as_deref(), query.breakdown)
         .await?;
     if query.breakdown {
         // The view draws from the stream, as every chip does.
@@ -1430,7 +1430,7 @@ async fn usage(
             .as_deref()
             .unwrap_or(crate::workbench::profiles::SYSTEM);
         let _ = state.watch_polls.send(
-            json!({"kind":"usage","brand":brand,"profile":profile,"usage":usage.clone()}),
+            json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage.clone()}),
         );
     }
     Ok(Json(usage))
@@ -1439,7 +1439,7 @@ async fn usage(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UsageResetBody {
-    brand: String,
+    provider: String,
     profile: Option<String>,
     /// The reset's own id, as the usage reading gave it.
     #[serde(default)]
@@ -1458,7 +1458,7 @@ async fn usage_reset(
     }
     Ok(Json(
         state
-            .use_usage_reset(&body.brand, body.profile.as_deref(), &body.id, &body.attempt)
+            .use_usage_reset(&body.provider, body.profile.as_deref(), &body.id, &body.attempt)
             .await?,
     ))
 }
@@ -1480,7 +1480,7 @@ async fn tokens(
     let record = session
         .external_id
         .as_deref()
-        .filter(|_| session.brand == "claude")
+        .filter(|_| session.provider == "claude")
         .and_then(|id| {
             let config = crate::workbench::profiles::chat_dir(
                 "claude",
@@ -1762,7 +1762,7 @@ fn name_the_rows(rows: &mut [Value], project_path: Option<&str>) {
             cwd: row["cwdHint"].as_str(),
             project_path: row["projectPath"].as_str().or(project_path).unwrap_or_default(),
             folder: row["folder"].as_str(),
-            brand: row["brand"].as_str().unwrap_or_default(),
+            provider: row["provider"].as_str().unwrap_or_default(),
         });
         row["name"] = json!(name);
     }
@@ -1807,7 +1807,7 @@ fn restore_row(
         .as_deref()
         .and_then(|id| holds.iter().find(|hold| hold.id.eq_ignore_ascii_case(id)));
     json!({
-        "sessionId": session.id, "externalId": session.external_id, "brand": session.brand, "model":session.model,
+        "sessionId": session.id, "externalId": session.external_id, "provider": session.provider, "model":session.model,
         "title": session.title, "lastActiveAt": session.last_active_at,
         "lastSpokeAt": session.last_spoke_at, "state": session.state, "origin": session.origin,
         "begunBy": session.begun_by,
@@ -1939,20 +1939,20 @@ type Listings = Arc<
 /// answered.
 async fn ask_provider_to_list(
     state: &WorkbenchState,
-    brand: &str,
+    provider: &str,
     filter: Option<&std::path::Path>,
 ) -> Result<Vec<crate::workbench::acp::client::ListedSession>, String> {
-    if let Some(refused) = state.listing_refused.lock().await.get(brand) {
+    if let Some(refused) = state.listing_refused.lock().await.get(provider) {
         if refused.elapsed() < LISTING_REFUSED_FOR {
-            return Err(format!("{brand} refused session/list a moment ago"));
+            return Err(format!("{provider} refused session/list a moment ago"));
         }
     }
-    if let Some(slow) = state.listing_slow.lock().await.get(brand) {
+    if let Some(slow) = state.listing_slow.lock().await.get(provider) {
         if slow.elapsed() < LISTING_SLOW_FOR {
-            return Err(format!("{brand} was too slow to answer session/list a moment ago"));
+            return Err(format!("{provider} was too slow to answer session/list a moment ago"));
         }
     }
-    let key = (brand.to_string(), filter.map(std::path::Path::to_path_buf));
+    let key = (provider.to_string(), filter.map(std::path::Path::to_path_buf));
     if let Some((at, sessions)) = state.listings.lock().await.get(&key) {
         if at.elapsed() < LISTING_FRESH {
             return Ok(sessions.clone());
@@ -1963,16 +1963,16 @@ async fn ask_provider_to_list(
     // an account that is signed out refuses while the signed-in one answers,
     // and the list is only refused when nothing answered (bw-5ihw.8).
     let mut listed: Result<Vec<crate::workbench::acp::client::ListedSession>, String> =
-        Err(format!("no {brand} account answered session/list"));
-    // A brand with no relocatable account — the local one — has no accounts to
+        Err(format!("no {provider} account answered session/list"));
+    // A provider with no relocatable account — the local one — has no accounts to
     // walk and is asked once, the way it always was.
-    let accounts = match state.registry.every_account(brand) {
+    let accounts = match state.registry.every_account(provider) {
         empty if empty.is_empty() => vec![crate::workbench::profiles::SYSTEM.to_string()],
         known => known.into_iter().map(|(id, _)| id).collect(),
     };
     for profile in accounts {
         let named = (profile != crate::workbench::profiles::SYSTEM).then_some(profile.as_str());
-        let answer = crate::workbench::acp::client::list_sessions(brand, filter, named).await;
+        let answer = crate::workbench::acp::client::list_sessions(provider, filter, named).await;
         match (answer, &mut listed) {
             (Ok(sessions), Ok(known)) => known.extend(sessions),
             (Ok(sessions), slot) => *slot = Ok(sessions),
@@ -1983,10 +1983,10 @@ async fn ask_provider_to_list(
     let mut refusals = state.listing_refused.lock().await;
     match &listed {
         Err(_) => {
-            refusals.insert(brand.to_string(), std::time::Instant::now());
+            refusals.insert(provider.to_string(), std::time::Instant::now());
         }
         Ok(sessions) => {
-            refusals.remove(brand);
+            refusals.remove(provider);
             state
                 .listings
                 .lock()
@@ -1996,7 +1996,7 @@ async fn ask_provider_to_list(
     }
     // What the list learned is worth telling the transcript, which opens next
     // and would otherwise start the same adapter to hear the same refusal.
-    crate::workbench::acp::client::note_adapter_answer(brand, listed.is_err()).await;
+    crate::workbench::acp::client::note_adapter_answer(provider, listed.is_err()).await;
     listed
 }
 
@@ -2041,8 +2041,8 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
         }
         None => None,
     };
-    let ask = |brand: &'static str| async move {
-        match tokio::time::timeout(ANSWER_WITHIN, ask_provider_to_list(state, brand, filter)).await
+    let ask = |provider: &'static str| async move {
+        match tokio::time::timeout(ANSWER_WITHIN, ask_provider_to_list(state, provider, filter)).await
         {
             Ok(answer) => answer,
             Err(_) => {
@@ -2050,7 +2050,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
                     .listing_slow
                     .lock()
                     .await
-                    .insert(brand.to_string(), std::time::Instant::now());
+                    .insert(provider.to_string(), std::time::Instant::now());
                 Err(format!(
                     "no session/list answer within {}s",
                     ANSWER_WITHIN.as_secs()
@@ -2063,8 +2063,8 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
     // database, and adds nothing the listing uses (bw-xeeqg.19).
     let mut rows = recorded_sessions(state, "codex").await;
     {
-        let (brand, result) = ("claude", ask("claude").await);
-        let recorded = recorded_sessions(state, brand).await;
+        let (provider, result) = ("claude", ask("claude").await);
+        let recorded = recorded_sessions(state, provider).await;
         match result {
             Ok(sessions) => {
                 let mut recorded: std::collections::HashMap<String, Value> = recorded
@@ -2074,7 +2074,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
                 for session in sessions {
                     let known = recorded.remove(&session.session_id.to_lowercase());
                     let mut row = json!({
-                        "brand":brand,
+                        "provider":provider,
                         "externalId":session.session_id,
                         "lastActiveAt":session.updated_at,
                         "lastSpokeAt":Value::Null,
@@ -2115,7 +2115,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
                 rows.extend(recorded.into_values());
             }
             Err(error) => {
-                tracing::warn!(provider = brand, %error, "ACP session/list unavailable; using compatibility discovery");
+                tracing::warn!(provider = provider, %error, "ACP session/list unavailable; using compatibility discovery");
                 rows.extend(recorded);
             }
         }
@@ -2134,7 +2134,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
         .iter()
         .filter_map(|row| {
             Some((
-                row["brand"].as_str()?.to_string(),
+                row["provider"].as_str()?.to_string(),
                 row["externalId"].as_str()?.to_string(),
                 row["cwd"].as_str().filter(|cwd| !cwd.is_empty())?.to_string(),
             ))
@@ -2192,8 +2192,8 @@ fn registered_roots(state: &WorkbenchState) -> Vec<std::path::PathBuf> {
 /// Neither scan is narrowed to the project's folder here. A worktree outside
 /// that folder is still the project's, and `provider_sessions` drops what is
 /// held in none of its checkouts once, for every source (bw-ggbj.1).
-async fn recorded_sessions(state: &WorkbenchState, brand: &str) -> Vec<Value> {
-    if brand == "claude" {
+async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value> {
+    if provider == "claude" {
         // Every account's record directory. A chat saved on the work account
         // lives under the work account and was simply missing from this list
         // before (bw-5ihw.8).
@@ -2216,7 +2216,7 @@ async fn recorded_sessions(state: &WorkbenchState, brand: &str) -> Vec<Value> {
                 )
             })
             .map(|session| json!({
-                "brand":"claude", "externalId":session.session_id, "lastActiveAt":session.last_modified,
+                "provider":"claude", "externalId":session.session_id, "lastActiveAt":session.last_modified,
                 "name":session.name, "cwd":session.cwd, "branch":session.git_branch,
                 "lastSpokeAt":session.last_spoke_at,
                 "begunBy": if session.programmatic { "agent" } else { "person" },
@@ -2276,7 +2276,7 @@ async fn recorded_sessions(state: &WorkbenchState, brand: &str) -> Vec<Value> {
                     })
                 });
             let begun_by = crate::workbench::codex::history::begun_by(&thread);
-            Some(json!({"brand":"codex","externalId":id,"lastActiveAt":updated,"begunBy":begun_by,
+            Some(json!({"provider":"codex","externalId":id,"lastActiveAt":updated,"begunBy":begun_by,
                 "name":thread.get("name").filter(|v|!v.is_null()).cloned().unwrap_or_else(||thread["title"].clone()),
                 "cwd":thread["cwd"],"branch":thread["gitInfo"]["branch"],"lastSpokeAt":thread["path"].as_str().and_then(|path|crate::workbench::codex::history::last_spoke_at(std::path::Path::new(path)))}))
         })
@@ -2404,7 +2404,7 @@ async fn restore(
     for known in known_sessions {
         let key = format!(
             "{}:{}",
-            known["brand"].as_str().unwrap_or_default(),
+            known["provider"].as_str().unwrap_or_default(),
             known["externalId"].as_str().unwrap_or_default()
         );
         let held = known["externalId"]
@@ -2413,7 +2413,7 @@ async fn restore(
         if let Some(row) = rows.iter_mut().find(|row| {
             format!(
                 "{}:{}",
-                row["brand"].as_str().unwrap_or_default(),
+                row["provider"].as_str().unwrap_or_default(),
                 row["externalId"].as_str().unwrap_or_default()
             ) == key
         }) {
@@ -2532,7 +2532,7 @@ async fn restore(
         // session/list after this chat has continued on a replacement thread.
         // Its durable alias resolves to the already-drawn local row; never
         // adopt that abandoned provider ID as a second dead conversation.
-        // The chat may since have moved to another provider, so its brand is
+        // The chat may since have moved to another provider, so its provider is
         // not the record's (registry.rs, `switch_profile`).
         if let Some(external_id) = known["externalId"].as_str() {
             if let Some(cached) = state
@@ -2548,10 +2548,10 @@ async fn restore(
                 }
             }
         }
-        let durable_id = if let (Some(project_id), Some(external_id), Some(brand), Some(cwd)) = (
+        let durable_id = if let (Some(project_id), Some(external_id), Some(provider), Some(cwd)) = (
             query.project.as_deref(),
             known["externalId"].as_str(),
-            known["brand"].as_str(),
+            known["provider"].as_str(),
             known["cwd"].as_str(),
         ) {
             let at = known["lastActiveAt"]
@@ -2560,13 +2560,13 @@ async fn restore(
                 .unwrap_or_else(|| chrono::Utc::now().to_rfc3339());
             let session = Session {
                 id: uuid::Uuid::new_v4().to_string(),
-                brand: brand.to_string(),
+                provider: provider.to_string(),
                 external_id: Some(external_id.to_string()),
                 project_id: project_id.to_string(),
                 project_path: query.path.clone().unwrap_or_else(|| cwd.to_string()),
                 cwd: cwd.to_string(),
                 model: None,
-                permission_mode: if brand == "claude" {
+                permission_mode: if provider == "claude" {
                     "default"
                 } else {
                     "on-request"
@@ -2623,7 +2623,7 @@ async fn restore(
         } else {
             None
         };
-        rows.push(json!({"sessionId":durable_id,"externalId":known["externalId"],"brand":known["brand"],
+        rows.push(json!({"sessionId":durable_id,"externalId":known["externalId"],"provider":known["provider"],
             "title":known["name"],"lastActiveAt":known["lastActiveAt"],"lastSpokeAt":known["lastSpokeAt"],
             "begunBy":known["begunBy"],
             "state":"dormant","origin":"terminal","projectId":query.project,"cwdHint":known["cwd"],
@@ -2659,7 +2659,7 @@ async fn restore(
     let tried = UNPLACEABLE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let unplaced: Vec<(String, String)> = rows
         .iter()
-        .filter(|row| row["brand"] == "codex" && row["begunBy"].is_null())
+        .filter(|row| row["provider"] == "codex" && row["begunBy"].is_null())
         .filter(|row| {
             row["sessionId"].as_str().is_none_or(|id| {
                 tried.get(id).is_none_or(|at| at.elapsed() >= UNPLACED_FOR)
@@ -2733,7 +2733,7 @@ async fn session(
         .await
         .into_iter()
         .find(|known| {
-            known["brand"] == found.brand
+            known["provider"] == found.provider
                 && found.external_id.as_ref().is_some_and(|id| {
                     known["externalId"]
                         .as_str()
@@ -2774,7 +2774,7 @@ async fn session(
         .as_deref()
         .and_then(|id| holds.iter().find(|hold| hold.id.eq_ignore_ascii_case(id)));
     Ok(Json(json!({
-        "sessionId": found.id, "origin": found.origin, "brand": found.brand,
+        "sessionId": found.id, "origin": found.origin, "provider": found.provider,
         "externalId": found.external_id, "runningElsewhere": held.is_some(), "held": held,
         "title": known.as_ref().and_then(|row|row["name"].as_str()).map(str::to_string).or(found.title),
         "cwd": cwd, "folder": folder,
@@ -3045,7 +3045,7 @@ async fn chat_text(
     Ok(format!(
         "Chat {} — \"{name}\" ({}), in {}\n\n{}\n",
         session.id,
-        session.brand,
+        session.provider,
         session.cwd,
         if text.is_empty() { "(no messages yet)" } else { &text }
     ))
@@ -3284,7 +3284,7 @@ fn with_library(menu: &mut Value, mut native: Vec<Value>, shared: Vec<Value>) {
 /// True while the provider is being asked for this chat.
 fn ask_provider_for_menu(database: &ChatDb, session: &crate::workbench::store::Session) -> bool {
     static ASKS: std::sync::LazyLock<std::sync::Mutex<CommandAsks>> = std::sync::LazyLock::new(Default::default);
-    if !matches!(session.brand.as_str(), "claude" | "codex") {
+    if !matches!(session.provider.as_str(), "claude" | "codex") {
         return false;
     }
     let key = ask_key(session);
@@ -3340,7 +3340,7 @@ fn ask_provider_for_menu(database: &ChatDb, session: &crate::workbench::store::S
 /// provider reads its project commands, and Atelier its library, from there,
 /// so every chat waiting on one answer is in the folder it was asked from.
 fn ask_key(session: &crate::workbench::store::Session) -> String {
-    [session.brand.as_str(), session.profile.as_deref().unwrap_or_default(), &session.project_path, &session.cwd]
+    [session.provider.as_str(), session.profile.as_deref().unwrap_or_default(), &session.project_path, &session.cwd]
         .join("\u{0}")
 }
 
@@ -3411,7 +3411,7 @@ mod command_asks_tests {
     #[test]
     fn chats_in_other_folders_of_one_project_are_asked_for_apart() {
         let chat = |cwd: &str| crate::workbench::store::Session {
-            id: cwd.into(), brand: "claude".into(), external_id: None,
+            id: cwd.into(), provider: "claude".into(), external_id: None,
             project_id: "p".into(), project_path: "/repo".into(), cwd: cwd.into(),
             model: None, permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
@@ -3527,13 +3527,13 @@ async fn command(
         CommandKind::ProfileSignInStart | CommandKind::ProfileSignInRead | CommandKind::ProfileSignInPaste
     ) && reply["state"] == "signed-in"
     {
-        let brand = command.fields.get("brand").and_then(Value::as_str);
+        let provider = command.fields.get("provider").and_then(Value::as_str);
         let profile = command.fields.get("profileId").and_then(Value::as_str);
-        if let (Some(brand), Some(profile)) = (brand.map(str::to_owned), profile.map(str::to_owned)) {
+        if let (Some(provider), Some(profile)) = (provider.map(str::to_owned), profile.map(str::to_owned)) {
             // Not awaited: a fresh reading can take fifteen seconds, and the
             // dialog waiting on this reply should say "Signed in" now.
             let state = state.clone();
-            tokio::spawn(async move { state.account_signed_in(&brand, &profile).await });
+            tokio::spawn(async move { state.account_signed_in(&provider, &profile).await });
         }
     }
     // A chat moved to another provider has none of that provider's choices
@@ -3838,7 +3838,7 @@ mod tests {
             state: state.into(),
             title: Some(format!("Chat {id}")),
             // One chat per row, each its own: the saved fixture carries a
-            // provider id, and a brand may only claim one of those once.
+            // provider id, and a provider may only claim one of those once.
             external_id: None,
             ..saved_session()
         }
@@ -4244,7 +4244,7 @@ mod tests {
     fn saved_session() -> Session {
         Session {
             id: "chat-1".into(),
-            brand: "codex".into(),
+            provider: "codex".into(),
             external_id: Some("thread-1".into()),
             project_id: "project-1".into(),
             project_path: "/work/project".into(),
@@ -4331,9 +4331,9 @@ mod tests {
     }
 
     /// An allowance belongs to a login, so both the cache and the in-flight
-    /// refresh are keyed by the account and not only by the brand.
+    /// refresh are keyed by the account and not only by the provider.
     ///
-    /// Before this, one reading per brand was taken and handed to every chat:
+    /// Before this, one reading per provider was taken and handed to every chat:
     /// a chat on the work account drew the owner's own remaining hours, and
     /// the first reading taken kept the second from ever being asked for
     /// thirty seconds (bw-5ihw.8).
@@ -4343,12 +4343,12 @@ mod tests {
         assert_ne!(
             usage_key("claude", "system"),
             usage_key("claude", "work"),
-            "two accounts of one brand must not share a reading"
+            "two accounts of one provider must not share a reading"
         );
         assert_ne!(
             usage_key("claude", "work"),
             usage_key("codex", "work"),
-            "two brands must not share a reading"
+            "two providers must not share a reading"
         );
     }
 
@@ -4358,7 +4358,7 @@ mod tests {
         let claude = state.usage_refresh(&usage_key("claude", "system")).await;
         let same_claude = state.usage_refresh(&usage_key("claude", "system")).await;
         let codex = state.usage_refresh(&usage_key("codex", "system")).await;
-        // And one account of a brand never waits behind another's.
+        // And one account of a provider never waits behind another's.
         let work = state.usage_refresh(&usage_key("claude", "work")).await;
         assert!(!Arc::ptr_eq(&claude, &work));
 
@@ -4493,9 +4493,9 @@ mod tests {
         let (_directory, state) = fixture();
         {
             let mut cache = state.usage_cache.lock().await;
-            for brand in ["claude", "codex"] {
+            for provider in ["claude", "codex"] {
                 cache.insert(
-                    usage_key(brand, crate::workbench::profiles::SYSTEM),
+                    usage_key(provider, crate::workbench::profiles::SYSTEM),
                     (std::time::Instant::now(), json!({"at":"now"})),
                 );
             }
@@ -4534,7 +4534,7 @@ mod tests {
         let (_directory, state) = fixture();
         state.usage_cache.lock().await.insert(
             usage_key("codex", crate::workbench::profiles::SYSTEM),
-            (std::time::Instant::now(), json!({"brand":"codex"})),
+            (std::time::Instant::now(), json!({"provider":"codex"})),
         );
         // Claude's reading is stuck mid-request: nothing cached, lock held.
         let claude = state
@@ -4545,7 +4545,7 @@ mod tests {
         async fn codex(receiver: &mut broadcast::Receiver<Value>) -> Value {
             loop {
                 let frame = receiver.recv().await.unwrap();
-                if frame["kind"] == "usage" && frame["brand"] == "codex" {
+                if frame["kind"] == "usage" && frame["provider"] == "codex" {
                     return frame;
                 }
             }
@@ -4561,7 +4561,7 @@ mod tests {
             .await
             .expect("a joining page heard nothing until the next beat");
         assert_eq!(frame["profile"], crate::workbench::profiles::SYSTEM);
-        assert_eq!(frame["usage"]["brand"], "codex");
+        assert_eq!(frame["usage"]["provider"], "codex");
     }
 
     #[tokio::test]
@@ -4591,10 +4591,10 @@ mod tests {
         std::fs::create_dir_all(directory.path().join("codex/sessions")).unwrap();
         {
             let mut cache = state.usage_cache.lock().await;
-            for brand in ["claude", "codex"] {
+            for provider in ["claude", "codex"] {
                 cache.insert(
-                    usage_key(brand, crate::workbench::profiles::SYSTEM),
-                    (std::time::Instant::now(), json!({"brand":brand})),
+                    usage_key(provider, crate::workbench::profiles::SYSTEM),
+                    (std::time::Instant::now(), json!({"provider":provider})),
                 );
             }
         }
@@ -4749,7 +4749,7 @@ mod tests {
             .unwrap();
         let started: Event = serde_json::from_value(json!({
             "type":"session.started","sessionId":session.id,"seq":0,"at":session.created_at,
-            "brand":session.brand,"externalId":session.external_id,"model":session.model,
+            "provider":session.provider,"externalId":session.external_id,"model":session.model,
             "cwd":session.cwd,"permissionMode":session.permission_mode,"effort":session.effort,
             "collaborationMode":session.collaboration_mode
         }))
@@ -4788,7 +4788,7 @@ mod tests {
             .unwrap();
         let started: Event = serde_json::from_value(json!({
             "type":"session.started","sessionId":session.id,"seq":0,"at":session.created_at,
-            "brand":session.brand,"externalId":session.external_id,"model":session.model,
+            "provider":session.provider,"externalId":session.external_id,"model":session.model,
             "cwd":session.cwd,"permissionMode":"atelierAuto"
         }))
         .unwrap();
@@ -4889,12 +4889,12 @@ mod tests {
     async fn an_archived_provider_chat_is_not_taken_in_again() {
         let (directory, state) = fixture();
         let listed = vec![json!({
-            "brand": "claude", "externalId": "thread-1", "cwd": "/work/project",
+            "provider": "claude", "externalId": "thread-1", "cwd": "/work/project",
             "begunBy": "person", "lastActiveAt": "2026-01-02T00:00:00.000Z",
         })];
         let session = Session {
             id: "c".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: Some("thread-1".into()),
             project_id: "p".into(),
             project_path: "/work/project".into(),
@@ -4958,7 +4958,7 @@ mod tests {
     async fn native_workbench_shares_one_discovery_between_overlapping_asks() {
         let (_directory, state) = fixture();
         let key = "/work/project".to_string();
-        let listed = vec![json!({"brand":"claude","externalId":"thread-1"})];
+        let listed = vec![json!({"provider":"claude","externalId":"thread-1"})];
         state
             .discovery_cache
             .lock()
@@ -5001,7 +5001,7 @@ mod tests {
     async fn native_workbench_chat_facts_do_not_wait_for_a_listing_still_on_its_way() {
         let (_directory, state) = fixture();
         let key = "/work/project".to_string();
-        let listed = vec![json!({"brand":"codex","externalId":"thread-1"})];
+        let listed = vec![json!({"provider":"codex","externalId":"thread-1"})];
         state
             .discovery_cache
             .lock()
@@ -5195,7 +5195,7 @@ mod tests {
         let chat = |id: &str, cwd: &std::path::Path| {
             let mut session = saved_session();
             session.id = id.into();
-            session.brand = "claude".into();
+            session.provider = "claude".into();
             session.external_id = None;
             session.project_path = project_path.clone();
             session.cwd = cwd.to_str().unwrap().into();
@@ -5291,7 +5291,7 @@ mod tests {
         let (directory, state) = fixture();
         let external_id = "c0704045-2fd3-4e88-bbe2-b7361ebf6a32";
         let mut session = saved_session();
-        session.brand = "claude".into();
+        session.provider = "claude".into();
         session.external_id = Some(external_id.into());
         session.title = Some("Temporary stored label".into());
         state.database().create_session(session).await.unwrap();
@@ -5362,7 +5362,7 @@ mod tests {
         let gone = format!("{project}/worktrees/gone");
         let external_id = "9b4bf675-388c-4acd-a982-54c7d926078f";
         let mut session = saved_session();
-        session.brand = "claude".into();
+        session.provider = "claude".into();
         session.external_id = Some(external_id.into());
         session.begun_by = Some("person".into());
         session.project_path = project.clone();
@@ -5418,7 +5418,7 @@ mod tests {
         let (directory, state) = fixture();
         let left = "5b0e1c52-8a51-4d0c-9f43-2c1f7a0b6e11";
         let mut session = saved_session();
-        session.brand = "claude".into();
+        session.provider = "claude".into();
         session.external_id = Some(left.into());
         session.begun_by = Some("person".into());
         state.database().create_session(session).await.unwrap();
@@ -5485,7 +5485,7 @@ mod tests {
                     .uri("/command")
                     .header("content-type", "application/json")
                     .body(Body::from(
-                        r#"{"type":"provider-defaults.read","brand":"codex"}"#,
+                        r#"{"type":"provider-defaults.read","provider":"codex"}"#,
                     ))
                     .unwrap(),
             )

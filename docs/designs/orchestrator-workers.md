@@ -50,7 +50,7 @@ sequenceDiagram
 
 - **The orchestrator setting lives on the session.** A new optional field
   `workers` on `Session` (`server/src/workbench/store.rs`) holds
-  `{brand, profile_id, model?, effort?}`. A chat with this field set is an
+  `{provider, profile_id, model?, effort?}`. A chat with this field set is an
   orchestrator. It is set by `session.start` and can be changed later from
   the chat's settings, in the same place as model and effort. While Workers is
   on, the Workers menu also holds Model and Effort for the workers (submenus;
@@ -92,7 +92,7 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
   another orchestrator.
 - Starting a worker copies the server-side start-chat sequence that tasks
   already use (`routes/workbench/tasks.rs:675`): `session.start` with the
-  stored brand, profile and model, then a rename, then the brief through
+  stored provider, profile and model, then a rename, then the brief through
   `tell_chat`.
 - **Any number of workers at once.** Workers share the orchestrator's
   folder, as tasks forbid extra worktrees. Nothing limits how many work at

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -142,7 +143,7 @@ test('the composer row at 390, 700 and 900, with every steering control a chat c
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd: fixture, permissionMode: 'on-request' },
     // The busiest honest row: every steering control a Claude session offers,
     // because a row measured with two buttons in it proves nothing about a row.
     {
@@ -211,7 +212,7 @@ test('the composer row at 390, 700 and 900, with every steering control a chat c
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
         held: null,

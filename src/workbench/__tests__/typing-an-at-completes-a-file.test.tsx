@@ -226,7 +226,7 @@ describe('typing @ offers Atelier’s own things beside the files', () => {
     answers(
       { kind: 'skill', id: 'standup', label: 'Standup', detail: 'Write the standup' },
       { path: 'src/standup.ts', kind: 'file' },
-      { kind: 'chat', id: CHAT, label: 'Standup notes', brand: 'claude', projectId: 'p2' },
+      { kind: 'chat', id: CHAT, label: 'Standup notes', provider: 'claude', projectId: 'p2' },
     );
     const { editor } = await aComposer('@stand');
 
@@ -244,7 +244,7 @@ describe('typing @ offers Atelier’s own things beside the files', () => {
   });
 
   it('asks for only one kind when the kind is typed before a colon', async () => {
-    answers({ kind: 'chat', id: CHAT, label: 'Standup notes', brand: 'claude', projectId: 'p2' });
+    answers({ kind: 'chat', id: CHAT, label: 'Standup notes', provider: 'claude', projectId: 'p2' });
     const { editor } = await aComposer('@chat:stan');
 
     await menuOf(editor);
@@ -254,8 +254,8 @@ describe('typing @ offers Atelier’s own things beside the files', () => {
   });
 
   it('writes the reference and draws its badge with the name the menu showed', async () => {
-    answers({ kind: 'chat', id: CHAT, label: 'Standup notes', brand: 'codex', projectId: 'p2' });
-    const { editor, container } = await aComposer('Compare with @stan');
+    answers({ kind: 'chat', id: CHAT, label: 'Standup notes', provider: 'codex', projectId: 'p2' });
+    const { editor } = await aComposer('Compare with @stan');
 
     const menu = await menuOf(editor);
     act(() => {

@@ -4,7 +4,7 @@
 //! condition, the standing it puts a chat in, the word the reader sees. What
 //! does not is any reading of a particular kit's prose or of the free-form
 //! `data` it hangs off an ACP error — that lives in `kit_words.rs`, which
-//! takes a brand, and the test at the foot of this file keeps the two apart
+//! takes a provider, and the test at the foot of this file keeps the two apart
 //! (bw-d516).
 
 use serde_json::{json, Value};
@@ -129,7 +129,7 @@ mod tests {
     /// The manager, on the fix that first put a vendor's phrasing in this
     /// file: "you need to use proper acp integration, don't put any provider
     /// specific stuff". This is that line, drawn where it can be checked. A
-    /// reading that needs a kit's habits needs a brand to go with it, and
+    /// reading that needs a kit's habits needs a provider to go with it, and
     /// `kit_words.rs` is where both live.
     #[test]
     fn native_workbench_services_the_neutral_core_speaks_no_kit_s_language() {

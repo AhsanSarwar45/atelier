@@ -4039,7 +4039,7 @@ diff --git a/a.txt b/a.txt
         assert_eq!(files[0].deletions, 1);
     }
 
-    /// A brand new file: nothing on the old side, and a header that says so.
+    /// A new file: nothing on the old side, and a header that says so.
     #[test]
     fn a_pure_add_says_added_and_starts_the_old_side_at_zero() {
         let patch = "\

@@ -153,7 +153,7 @@ test.describe('a picture in a chat that already happened', () => {
         data: {
           type: 'session.open',
           externalId: chat.id,
-          brand: 'claude',
+          provider: 'claude',
           projectId: project.id,
           projectPath: FIXTURE,
         },
@@ -244,7 +244,7 @@ test.describe('a picture in a chat that already happened', () => {
         data: {
           type: 'session.open',
           externalId: chat.id,
-          brand: 'claude',
+          provider: 'claude',
           projectId: project.id,
           projectPath: MANY,
         },

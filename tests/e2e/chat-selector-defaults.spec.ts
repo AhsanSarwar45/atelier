@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 const FIXTURE = join(__dirname, '..', '.workbench-run-selector-defaults');
@@ -15,7 +16,7 @@ async function fixtureProject(request: APIRequestContext): Promise<{ id: string;
   return (await made.json()) as { id: string; path: string };
 }
 
-async function setAndProve(page: Page, request: APIRequestContext, brand: 'claude' | 'codex', pickerName: 'model-picker' | 'effort-picker' | 'mode-picker'): Promise<void> {
+async function setAndProve(page: Page, request: APIRequestContext, provider: 'claude' | 'codex', pickerName: 'model-picker' | 'effort-picker' | 'mode-picker'): Promise<void> {
   const kind = pickerName === 'model-picker' ? 'model' : pickerName === 'effort-picker' ? 'effort' : 'permissionMode';
   await page.getByTestId(pickerName).click();
   const controls = page.locator(`[data-testid^="${pickerName}-default-"]:not([disabled])`);
@@ -39,11 +40,11 @@ async function setAndProve(page: Page, request: APIRequestContext, brand: 'claud
   expect(writeResponse?.ok(), await writeResponse?.text()).toBeTruthy();
   await expect(page.getByTestId(`${pickerName}-default-${value}`)).toHaveAttribute('data-default', 'true');
   await expect.poll(async () => {
-    const response = await request.post('/api/workbench/command', { data: { type: 'provider-defaults.read', brand } });
+    const response = await request.post('/api/workbench/command', { data: { type: 'provider-defaults.read', provider } });
     const defaults = await response.json() as { model: string | null; effort: string | null; permissionMode: string | null };
     return defaults[kind];
   }).toBe(value);
-  await page.getByTestId(`${pickerName}-menu`).screenshot({ path: join(SHOTS, `${brand}-${pickerName}-default.png`) });
+  await page.getByTestId(`${pickerName}-menu`).screenshot({ path: join(SHOTS, `${provider}-${pickerName}-default.png`) });
   await page.reload();
   await page.getByTestId(pickerName).click();
   await expect(page.getByTestId(`${pickerName}-default-${value}`)).toHaveAttribute('data-default', 'true');
@@ -63,18 +64,18 @@ test('Claude and Codex selector defaults use provider-native configuration', asy
   });
   const project = await fixtureProject(request);
 
-  for (const brand of ['claude', 'codex'] as const) {
+  for (const provider of ['claude', 'codex'] as const) {
     const response = await request.post('/api/workbench/command', {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider },
     });
     expect(response.ok(), await response.text()).toBeTruthy();
     const started = (await response.json()) as { id: string };
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${started.id}`);
     await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
     await page.waitForTimeout(2_000);
-    await setAndProve(page, request, brand, 'model-picker');
-    await setAndProve(page, request, brand, 'effort-picker');
-    await setAndProve(page, request, brand, 'mode-picker');
+    await setAndProve(page, request, provider, 'model-picker');
+    await setAndProve(page, request, provider, 'effort-picker');
+    await setAndProve(page, request, provider, 'mode-picker');
     await request.post('/api/workbench/command', { data: { type: 'session.stop', sessionId: started.id } });
   }
 

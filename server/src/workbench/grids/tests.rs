@@ -617,7 +617,7 @@ fn chat(store: &Store, id: &str, title: &str) {
     store
         .connection()
         .execute(
-            "INSERT INTO session (id, brand, project_id, project_path, cwd, permission_mode, title, state, origin, created_at, last_active_at)
+            "INSERT INTO session (id, provider, project_id, project_path, cwd, permission_mode, title, state, origin, created_at, last_active_at)
              VALUES (?1, 'claude', 'p', '/p', '/p', 'default', ?2, 'idle', 'app', '2026', '2026')",
             rusqlite::params![id, title],
         )

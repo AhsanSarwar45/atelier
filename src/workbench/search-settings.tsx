@@ -99,8 +99,8 @@ export function SearchSettings() {
     [held],
   );
 
-  const brand = held?.provider === 'codex' ? 'codex' : 'claude';
-  const { profiles } = useProfiles(brand);
+  const provider = held?.provider === 'codex' ? 'codex' : 'claude';
+  const { profiles } = useProfiles(provider);
 
   if (unread) {
     return (
@@ -136,7 +136,7 @@ export function SearchSettings() {
       {hosted && profiles && (
         <SettingRow label="Account" description="Provider account used for AI search">
           <AccountPicker
-            brand={brand}
+            provider={provider}
             profiles={profiles}
             value={held.profile}
             onChange={(id) => void save({ profile: id === SYSTEM_PROFILE ? null : id })}

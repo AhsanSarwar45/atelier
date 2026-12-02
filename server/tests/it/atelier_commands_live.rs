@@ -44,7 +44,7 @@ fn git(cwd: &Path, args: &[&str]) {
 fn chat(id: &str, title: &str, folder: &Path) -> Session {
     let folder = folder.display().to_string();
     serde_json::from_value(json!({
-        "id": id, "brand": "claude", "externalId": null, "projectId": "live-project",
+        "id": id, "provider": "claude", "externalId": null, "projectId": "live-project",
         "projectPath": folder, "cwd": folder, "model": null, "permissionMode": "default",
         "effort": null, "collaborationMode": null, "profile": null, "title": title,
         "state": "idle", "origin": "app",

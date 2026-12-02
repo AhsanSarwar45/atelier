@@ -91,7 +91,7 @@ fn uuid_like() -> String {
 }
 
 impl ProviderDriver for Recording {
-    fn brand(&self) -> &'static str {
+    fn provider(&self) -> &'static str {
         "claude"
     }
     fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -127,7 +127,7 @@ impl SessionFactory for Provider {
             let field = |key: &str| command.fields.get(key).cloned().unwrap_or(Value::Null);
             let path = field("projectPath");
             let row = json!({
-                "id": field("sessionId"), "brand": field("brand"), "externalId": null,
+                "id": field("sessionId"), "provider": field("provider"), "externalId": null,
                 "projectId": field("projectId"), "projectPath": path,
                 "cwd": if field("cwd").is_null() { path.clone() } else { field("cwd") },
                 "model": field("model"), "permissionMode": "default", "effort": field("effort"),
@@ -169,7 +169,7 @@ struct Fixture {
 fn chat(id: &str, folder: &Path, extra: Value) -> Session {
     let folder = folder.display().to_string();
     let mut row = json!({
-        "id": id, "brand": "claude", "externalId": null, "projectId": "project-1",
+        "id": id, "provider": "claude", "externalId": null, "projectId": "project-1",
         "projectPath": folder, "cwd": folder, "model": null, "permissionMode": "default",
         "effort": null, "collaborationMode": null, "profile": null, "title": id,
         "state": "idle", "origin": "app",
@@ -224,7 +224,7 @@ async fn fixture() -> Fixture {
     let seen: Seen = Arc::default();
     let registry = WorkbenchRegistry::new(database, paths, Arc::new(Provider { seen: seen.clone() }));
     let state = WorkbenchState::new(registry);
-    let workers = json!({"workers": {"brand": "claude", "profileId": "system"}});
+    let workers = json!({"workers": {"provider": "claude", "profileId": "system"}});
     // `picky` runs on an account and model of its own choosing.
     let picky = json!({"profile": "work", "model": "claude-opus-4-1", "effort": "high"});
     for (id, extra) in [("orch", workers), ("plain", json!({})), ("other", json!({})), ("picky", picky)] {
@@ -1248,7 +1248,7 @@ async fn a_watcher_runs_in_a_chat_of_its_own_on_the_watched_chats_account_and_mo
     topic(&fixture, "tiles", "Tile lookup speed", "picky").await;
     watchers(&fixture, json!({"action": "add", "session": "picky", "preset": "scribe"})).await;
     let added = listed(&fixture, "picky", "scribe").await;
-    assert_eq!(added["brand"], "claude", "{added}");
+    assert_eq!(added["provider"], "claude", "{added}");
     assert_eq!(added["profile"], "work", "a new watcher does not run on the chat's account: {added}");
     assert_eq!(added["model"], "claude-opus-4-1", "a new watcher does not run on the chat's model: {added}");
     assert_eq!(added["effort"], "high", "a new watcher does not run at the chat's effort: {added}");
@@ -1289,7 +1289,7 @@ async fn a_watchers_account_and_model_can_be_changed() {
     runs(&fixture, "picky", "drift", 1, 4000).await;
 
     watchers(&fixture, json!({"action": "configure", "session": "picky", "watcher": "drift",
-        "runsOn": {"brand": "claude", "profileId": "system", "model": "claude-sonnet-4-5", "effort": "low"}})).await;
+        "runsOn": {"provider": "claude", "profileId": "system", "model": "claude-sonnet-4-5", "effort": "low"}})).await;
     let row = listed(&fixture, "picky", "drift").await;
     assert_eq!(row["profile"], "system", "{row}");
     assert_eq!(row["model"], "claude-sonnet-4-5", "{row}");

@@ -58,7 +58,7 @@ const REPO = '/tmp/a-project';
 const CHANGED = 'src/changed.ts';
 
 /** And the one git has never been told about, which would be deleted. */
-const NEW = 'brand-new.ts';
+const NEW = 'new-file.ts';
 
 const CHANGED_AND_NEW: GitStatus = {
   branch: 'a-line-of-work',

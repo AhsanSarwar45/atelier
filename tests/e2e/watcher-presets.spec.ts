@@ -61,7 +61,7 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
   const project = (await made.json()) as { id: string };
   let chat = '';
   try {
-    chat = (await command(request, { type: 'session.start', brand: 'claude', projectId: project.id, projectPath: ROOT, title: 'Presets' })).id;
+    chat = (await command(request, { type: 'session.start', provider: 'claude', projectId: project.id, projectPath: ROOT, title: 'Presets' })).id;
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${chat}`);
     await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });

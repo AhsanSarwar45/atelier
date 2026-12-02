@@ -14,7 +14,7 @@ test('a provider left behind by a dropped driver is recovered as ours', async ({
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
       title: 'Recover an owned provider',
     });
     expect(started.ok, started.body).toBe(true);
@@ -47,7 +47,7 @@ test('a provider left behind by a dropped driver is recovered as ours', async ({
     const resumed = await command(request, {
       type: 'session.resume',
       sessionId,
-      brand: 'claude',
+      provider: 'claude',
       projectId: project.id,
       projectPath: project.path,
     });

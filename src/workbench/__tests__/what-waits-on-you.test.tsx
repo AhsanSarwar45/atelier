@@ -8,8 +8,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { makeTask } from '@/workbench/tasks/__tests__/fixtures';
 import type { RestoreRow } from '@/workbench/protocol';
+import { makeTask } from '@/workbench/tasks/__tests__/fixtures';
 import type { Waiting } from '@/workbench/waiting';
 
 const taskAct = vi.fn();
@@ -213,7 +213,7 @@ describe('the Tasks tab', () => {
 describe('the chat’s row', () => {
   function aRow(sessionId: string, title: string): RestoreRow {
     return {
-      sessionId, externalId: null, brand: 'claude', title, name: title, lastActiveAt: '2026-08-16T10:00:00.000Z',
+      sessionId, externalId: null, provider: 'claude', title, name: title, lastActiveAt: '2026-08-16T10:00:00.000Z',
       state: 'dormant', origin: 'app', projectId: 'p1', cwdHint: '/repo', folder: 'repo', branch: 'main',
     } as RestoreRow;
   }

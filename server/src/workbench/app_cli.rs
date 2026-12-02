@@ -313,7 +313,7 @@ pub async fn chat(rest: &[String]) -> Result<i32, String> {
                     "{}  {}  {}  {}",
                     chat["id"].as_str().unwrap_or_default(),
                     chat["state"].as_str().unwrap_or_default(),
-                    chat["brand"].as_str().unwrap_or_default(),
+                    chat["provider"].as_str().unwrap_or_default(),
                     title
                 );
             }
@@ -561,11 +561,11 @@ pub async fn settings(rest: &[String]) -> Result<i32, String> {
 
 // ── app controls ────────────────────────────────────────────────────────
 
-/// `--brand claude|codex`, Claude when not given.
-fn brand(rest: &[String]) -> Result<&str, String> {
-    match flag(rest, "--brand").unwrap_or("claude") {
-        brand @ ("claude" | "codex") => Ok(brand),
-        other => Err(format!("--brand is claude or codex, not {other}")),
+/// `--provider claude|codex`, Claude when not given.
+fn provider(rest: &[String]) -> Result<&str, String> {
+    match flag(rest, "--provider").unwrap_or("claude") {
+        provider @ ("claude" | "codex") => Ok(provider),
+        other => Err(format!("--provider is claude or codex, not {other}")),
     }
 }
 
@@ -638,11 +638,11 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
 /// `atelier mcp list|login|logout`. Signing in and out are the person's:
 /// both hand them the server's control rather than act.
 pub async fn mcp(rest: &[String]) -> Result<i32, String> {
-    let brand = brand(rest)?;
-    let words = positional(rest, &["--brand"]);
+    let provider = provider(rest)?;
+    let words = positional(rest, &["--provider"]);
     match (words.first().map(String::as_str), words.get(1)) {
         (Some("list"), _) => {
-            let listed = command(json!({ "type": "mcp.list", "brand": brand, "scope": "account" })).await?;
+            let listed = command(json!({ "type": "mcp.list", "provider": provider, "scope": "account" })).await?;
             if rest.iter().any(|word| word == "--json") {
                 println!("{}", serde_json::to_string_pretty(&listed["servers"]).unwrap_or_default());
                 return Ok(0);
@@ -660,7 +660,7 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
         }
         (Some(action @ ("login" | "logout")), Some(id)) => {
             let mut params = serde_json::Map::new();
-            params.insert("brand".into(), json!(brand));
+            params.insert("provider".into(), json!(provider));
             params.insert("id".into(), json!(id));
             let why = if action == "login" {
                 format!("Signing in to {id} needs the person: the sign-in is shown in the chat.")
@@ -670,18 +670,18 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
             print!("{}", crate::workbench::controls::handed_over("mcp.server", &params, &why)?);
             Ok(0)
         }
-        (Some(action @ ("login" | "logout")), None) => Err(format!("usage: atelier mcp {action} ID [--brand claude|codex]")),
+        (Some(action @ ("login" | "logout")), None) => Err(format!("usage: atelier mcp {action} ID [--provider claude|codex]")),
         _ => Err(crate::commands::area_help("mcp")),
     }
 }
 
 /// `atelier plugin list|enable|disable`.
 pub async fn plugin(rest: &[String]) -> Result<i32, String> {
-    let brand = brand(rest)?;
-    let words = positional(rest, &["--brand"]);
+    let provider = provider(rest)?;
+    let words = positional(rest, &["--provider"]);
     match (words.first().map(String::as_str), words.get(1)) {
         (Some("list"), _) => {
-            let listed = command(json!({ "type": "extensions.list", "brand": brand, "scope": "account" })).await?;
+            let listed = command(json!({ "type": "extensions.list", "provider": provider, "scope": "account" })).await?;
             let plugins: Vec<Value> = listed["kinds"].as_array().into_iter().flatten()
                 .filter(|kind| kind["kind"] == "plugins")
                 .flat_map(|kind| kind["items"].as_array().cloned().unwrap_or_default())
@@ -698,11 +698,11 @@ pub async fn plugin(rest: &[String]) -> Result<i32, String> {
         }
         (Some(action @ ("enable" | "disable")), Some(id)) => {
             let enabled = action == "enable";
-            command(json!({ "type": "plugin.set-enabled", "brand": brand, "scope": "account", "id": id, "enabled": enabled })).await?;
+            command(json!({ "type": "plugin.set-enabled", "provider": provider, "scope": "account", "id": id, "enabled": enabled })).await?;
             println!("{id} is {}", if enabled { "on" } else { "off" });
             Ok(0)
         }
-        (Some(action @ ("enable" | "disable")), None) => Err(format!("usage: atelier plugin {action} ID [--brand claude|codex]")),
+        (Some(action @ ("enable" | "disable")), None) => Err(format!("usage: atelier plugin {action} ID [--provider claude|codex]")),
         _ => Err(crate::commands::area_help("plugin")),
     }
 }

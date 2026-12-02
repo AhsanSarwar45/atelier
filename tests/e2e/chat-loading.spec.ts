@@ -1,7 +1,8 @@
-import { expect, test } from '@playwright/test';
-import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+import { expect, test } from '@playwright/test';
 
 const CHAT = 'bd5664f1-5615-463b-9141-90532e848316';
 const ORDINARY = 'bw-1rgs-ordinary-chat';
@@ -22,13 +23,13 @@ function seedExactChat(project: { id: string; path: string }): { eventCount: num
   try {
     target.prepare(
       `INSERT INTO session
-        (id, brand, external_id, project_id, project_path, cwd, model,
+        (id, provider, external_id, project_id, project_path, cwd, model,
          permission_mode, effort, title, state, origin, created_at,
          last_active_at, ended_at, imported_at, imported_recipe,
          last_spoke_at, followed_to, followed_drawn)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
-      session.id, session.brand, session.external_id, project.id, project.path, project.path,
+      session.id, session.provider, session.external_id, project.id, project.path, project.path,
       session.model, session.permission_mode, session.effort, session.title, 'dormant', session.origin,
       session.created_at, session.last_active_at, session.ended_at, session.imported_at,
       session.imported_recipe, session.last_spoke_at, session.followed_to, session.followed_drawn,
@@ -85,7 +86,7 @@ function seedOrdinaryChat(project: { id: string; path: string }): void {
   const at = '2026-08-29T00:00:00.000Z';
   target.prepare(
     `INSERT INTO session
-      (id, brand, project_id, project_path, cwd, permission_mode, title, state,
+      (id, provider, project_id, project_path, cwd, permission_mode, title, state,
        origin, created_at, last_active_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(ORDINARY, 'codex', project.id, project.path, project.path, 'default', 'Ordinary paging chat', 'dormant', 'app', at, at);

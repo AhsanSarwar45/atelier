@@ -132,7 +132,7 @@ test.describe('a previous chat opened again', () => {
       // A chat on the same account and project speaks, so what its provider
       // offers is known to the app — as it is for anyone who has used it.
       const awake = (await command({
-        type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+        type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
       })) as { id: string };
       await command({ type: 'prompt.send', sessionId: awake.id, text: 'Say what you offer.' });
       await page.goto(`/project?id=${project.id}&tab=chat&chat=${awake.id}`);

@@ -719,9 +719,9 @@ JSON is camelCase.
   is handed out; `left` counts free cells in the whole grid. `400 {error}`
   for an unknown grid, row or column.
 - `POST /api/workbench/task` with `{action: "create", actor: "owner",
-  project, grid: {slug, rows, cols, onlyGaps}, chat, brand?}`: the owner's
+  project, grid: {slug, rows, cols, onlyGaps}, chat, provider?}`: the user's
   grid pick. `rows` and `cols` are lists of ids or `"*"`; `chat` is a
-  chat id or `"new"` (`brand` picks the new chat's provider). → `{task,
+  chat id or `"new"` (`provider` picks the new chat's provider). → `{task,
   sessionId}` or `400 {error}` when no selected cell needs work.
 - `POST /api/workbench/grid` with `{action, actor, session?, project?, slug?,
   row?, col?, payload?, files?}` → `{grid?, cell?, widget, summary, failed?,

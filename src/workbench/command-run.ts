@@ -22,7 +22,7 @@
  * 3. **The row itself**, which always has the command in `what` and the last
  *    thing said about it in `doing` or `result`.
  *
- * Nothing here is brand-shaped. A row that only reaches tier 3 is drawn as a
+ * Nothing here is provider-shaped. A row that only reaches tier 3 is drawn as a
  * terminal with less written on it, not as a chat.
  */
 import type { SentAway, TranscriptItem, TranscriptTool } from '@/workbench/fold';

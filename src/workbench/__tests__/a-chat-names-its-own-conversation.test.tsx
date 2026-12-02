@@ -19,7 +19,7 @@ vi.mock('@/lib/api', async (real) => ({
 }));
 
 function answer(externalId: string | null) {
-  return { ok: true, json: async () => ({ id: 's1', brand: 'claude', externalId }) };
+  return { ok: true, json: async () => ({ id: 's1', provider: 'claude', externalId }) };
 }
 
 afterEach(() => {

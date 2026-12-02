@@ -10,14 +10,14 @@ describe('model and reasoning defaults', () => {
     expect(source).toContain("type: 'provider-defaults.write'");
     expect(source).not.toContain("const MODEL_DEFAULTS = 'workbench.model-defaults'");
     expect(source).not.toContain("const EFFORT_DEFAULTS = 'workbench.effort-defaults'");
-    expect(source).not.toContain('model: modelDefaults[brand]');
-    expect(source).not.toContain('effort: effortDefaults[brand]');
+    expect(source).not.toContain('model: modelDefaults[provider]');
+    expect(source).not.toContain('effort: effortDefaults[provider]');
   });
 
   it('puts a default action beside every model and effort selector row', () => {
     expect(source).toContain('testid={`${testid}-default-${o.value}`}');
-    expect(source).toContain("defaultValue={sessionBrand === 'local' ? null : modelDefaults[sessionBrand] ?? null}");
-    expect(source).toContain('defaultValue={effortDefaults[sessionBrand] ?? null}');
+    expect(source).toContain("defaultValue={sessionProvider === 'local' ? null : modelDefaults[sessionProvider] ?? null}");
+    expect(source).toContain('defaultValue={effortDefaults[sessionProvider] ?? null}');
   });
 });
 
@@ -26,8 +26,8 @@ describe('new-chat provider default', () => {
     // The checkbox stood in the footer and could only ever speak for the
     // provider that happened to be selected; the star says which one it means
     // by being on it, the way the model and effort stars do.
-    expect(source).toContain('testid: `new-chat-provider-default-${provider.brand}`,');
-    expect(source).toContain("setNewChatDefault(newChatDefault === provider.brand ? 'ask' : provider.brand)");
+    expect(source).toContain('testid: `new-chat-provider-default-${option.provider}`,');
+    expect(source).toContain("setNewChatDefault(newChatDefault === option.provider ? 'ask' : option.provider)");
     expect(source).not.toContain('data-testid="new-chat-default"');
     // The one tick left in this file is the agent's checklist, which shows
     // each item's state; no other part of the chat draws a checkbox.
@@ -39,14 +39,14 @@ describe('new-chat provider default', () => {
   it('opens the dialog even when a provider is starred', () => {
     // A default is what the dialog opens holding. Skipping the dialog would
     // answer which account and where to work without asking (bw-5ihw.6).
-    expect(source).toContain("setShowing('new-chat');\n  }, [availableBrand, newBrand, newChatDefault, providers]);");
+    expect(source).toContain("setShowing('new-chat');\n  }, [availableProvider, newProvider, newChatDefault, providers]);");
     expect(source).not.toContain('void start(newChatDefault)');
   });
 
-  it('offers each brand its accounts, and the local brand none', () => {
-    expect(source).toContain("newBrand !== 'local' && (newAccounts.length > 1 || newAccountsUnread)");
+  it('offers each provider its accounts, and the local provider none', () => {
+    expect(source).toContain("newProvider !== 'local' && (newAccounts.length > 1 || newAccountsUnread)");
     expect(source).toContain('testid: `new-chat-profile-default-${profile.id}`,');
-    expect(source).toContain("start(newBrand, newWhere, newBrand === 'local' ? undefined : newAccount)");
+    expect(source).toContain("start(newProvider, newWhere, newProvider === 'local' ? undefined : newAccount)");
   });
 
   it('attaches each star to the choice it belongs to, as one split control', () => {
@@ -54,7 +54,7 @@ describe('new-chat provider default', () => {
     // choices read as eight scattered things; joined, it reads as four
     // controls that happen to have two halves (bw-ospn.1).
     expect(source).toContain('<ChoiceWithStar');
-    expect(source).not.toContain('<div key={provider.brand} className="flex items-center gap-1">');
+    expect(source).not.toContain('<div key={option.provider} className="flex items-center gap-1">');
     expect(source).not.toContain('<div key={profile.id} className="flex items-center gap-1">');
     // The seam: the choice is square on its right, the star square on its
     // left, and one line between them either way the pair is painted.
@@ -74,13 +74,13 @@ describe('new-chat provider default', () => {
     expect(source).not.toContain("const NEW_CHAT_DEFAULT = 'workbench.new-chat-default'");
     expect(source).not.toContain('localStorage.setItem(NEW_CHAT_DEFAULT');
     expect(source).toContain('loadNewChatDefaults()');
-    expect(source).toContain('saveNewChatProvider(brand)');
+    expect(source).toContain('saveNewChatProvider(provider)');
   });
 
   it('never starts a provider the installed backend says is unavailable', () => {
-    expect(source).toContain('if (!providerIsAvailable(providers, brand))');
-    expect(source).toContain('disabled={starting !== null || !newBrandAvailable || whereMissing !== null}');
-    expect(source).toContain('disabled={!provider.available ||');
+    expect(source).toContain('if (!providerIsAvailable(providers, provider))');
+    expect(source).toContain('disabled={starting !== null || !newProviderAvailable || whereMissing !== null}');
+    expect(source).toContain('disabled={!option.available ||');
   });
 });
 
@@ -119,7 +119,7 @@ describe('the screen with no chat on it', () => {
     const empty = source.slice(source.indexOf('if (!sessionId) {'), source.indexOf('data-testid="chat-tab"'));
     expect(empty).toContain('onClick={() => newChat()}');
     expect(empty).toContain('New Chat');
-    expect(empty).not.toContain('agent-${provider.brand}');
+    expect(empty).not.toContain('agent-${option.provider}');
     expect(empty).not.toContain('<WhereToWork');
     expect(empty).not.toContain('void start(');
   });

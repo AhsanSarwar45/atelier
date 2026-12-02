@@ -845,12 +845,12 @@ impl Cleaner {
                 .database()
                 .session_by_external_id(external.clone())
                 .await?
-                .is_some_and(|live| live.brand == session.brand);
+                .is_some_and(|live| live.provider == session.provider);
             if !reopened {
                 super::acp::client::delete_session(&session).await?;
                 // As a person's delete does: Codex's own delete leaves the
                 // thread's rows and files, and the archive goes either way.
-                if session.brand == "codex" {
+                if session.provider == "codex" {
                     let home = super::codex_sweep::home_for(registry, session.profile.as_deref());
                     let thread = external.clone();
                     let forgotten = tokio::task::spawn_blocking(move || super::codex_sweep::forget_thread(&home, &thread))
@@ -1326,7 +1326,7 @@ mod tests {
     fn saved(dir: &Path, id: &str, external: Option<&str>) -> Session {
         Session {
             id: id.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: external.map(String::from),
             project_id: "p".into(),
             project_path: dir.join("p").to_string_lossy().into(),
@@ -1384,7 +1384,7 @@ mod tests {
         // deleted, wherever the test runs.
         for n in 0..CHATS_PER_RUN {
             let mut stuck = saved(dir.path(), &format!("stuck-{n}"), Some(&format!("thread-{n}")));
-            stuck.brand = "retired-provider".into();
+            stuck.provider = "retired-provider".into();
             database.create_session(stuck).await.unwrap();
         }
         let mut free = saved(dir.path(), "free", None);

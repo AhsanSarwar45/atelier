@@ -118,7 +118,7 @@ async function click() {
     body: JSON.stringify({
       type: 'session.open',
       externalId: sessionId,
-      brand: 'claude',
+      provider: 'claude',
       projectId: 'p',
       projectPath: project,
     }),

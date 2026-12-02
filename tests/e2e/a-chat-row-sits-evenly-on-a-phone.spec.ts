@@ -80,7 +80,7 @@ function seed(project: { id: string; path: string }): void {
     database.exec('BEGIN IMMEDIATE');
     const session = database.prepare(
       `INSERT INTO session
-         (id, brand, project_id, project_path, cwd, permission_mode, title,
+         (id, provider, project_id, project_path, cwd, permission_mode, title,
           state, origin, created_at, last_active_at, last_spoke_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     );

@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { ProviderBadge } from '@/workbench/brand-icon';
+import { ProviderBadge } from '@/workbench/provider-icon';
 import { WhatItRuns } from '@/workbench/what-it-runs';
 
 const source = (name: string) => readFileSync(resolve(__dirname, `../${name}`), 'utf8');
@@ -20,11 +20,11 @@ const SHARED = '[&>span:not([data-slot])]:[text-box:trim-both_ex_alphabetic]';
 describe('compact workbench vertical alignment', () => {
   it('uses the same icon scale and gap on status badges', () => {
     render(<>
-      <ProviderBadge brand="codex" />
+      <ProviderBadge provider="codex" />
       <WhatItRuns model="gpt-5.6-sol" permissionMode="default" models={[]} />
     </>);
 
-    const provider = screen.getByTestId('session-brand');
+    const provider = screen.getByTestId('session-provider');
     expect(provider.className).toContain('gap-1');
     expect(provider.querySelector('svg')?.classList).toContain('size-3');
   });
@@ -41,11 +41,11 @@ describe('compact workbench vertical alignment', () => {
    */
   it('centers chip labels from the shared badge rather than caller by caller', () => {
     render(<>
-      <ProviderBadge brand="codex" />
+      <ProviderBadge provider="codex" />
       <WhatItRuns model="gpt-5.6-sol" permissionMode="default" effort="high" models={[]} />
     </>);
 
-    for (const id of ['session-brand', 'chat-model-chip', 'chat-mode-chip', 'chat-effort-chip']) {
+    for (const id of ['session-provider', 'chat-model-chip', 'chat-mode-chip', 'chat-effort-chip']) {
       const chip = screen.getByTestId(id);
       expect(chip.className, `${id} must inherit the shared correction`).toContain(SHARED);
       expect(chip.querySelector('span')?.className ?? '', `${id} must not nudge its own label`).not.toContain('top-px');
@@ -66,7 +66,7 @@ describe('compact workbench vertical alignment', () => {
   it('spells the correction in exactly one place', () => {
     const badge = readFileSync(resolve(__dirname, '../../components/ui/badge.tsx'), 'utf8');
     expect(badge).toContain(SHARED);
-    for (const name of ['brand-icon.tsx', 'what-it-runs.tsx', 'chat-tab.tsx']) {
+    for (const name of ['provider-icon.tsx', 'what-it-runs.tsx', 'chat-tab.tsx']) {
       const withoutComments = source(name).replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
       expect(withoutComments, `${name} must not hand-nudge a chip label`).not.toContain('relative top-px');
     }

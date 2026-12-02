@@ -46,12 +46,12 @@ const MODE = { claude: 'bypassPermissions', codex: 'agent-full-access' } as cons
 
 const table = (page: Page) => page.locator('[data-testid="chat-widget"][data-widget="table"]');
 
-for (const brand of ['claude', 'codex'] as const) {
+for (const provider of ['claude', 'codex'] as const) {
   for (const paste of [false, true]) {
-    test(`${brand}: a presented table is drawn once ${paste ? 'when the agent also pastes it' : 'without a paste'}`, async ({ page, request }) => {
+    test(`${provider}: a presented table is drawn once ${paste ? 'when the agent also pastes it' : 'without a paste'}`, async ({ page, request }) => {
       test.setTimeout(TURN_MS);
       test.skip(process.env.BEADS_E2E_LIVE_PROVIDERS !== '1', 'needs a live provider running a real shell call');
-      const name = `${brand}-${paste ? 'pasted' : 'unpasted'}`;
+      const name = `${provider}-${paste ? 'pasted' : 'unpasted'}`;
       const path = join(ROOT, name);
       rmSync(path, { recursive: true, force: true });
       mkdirSync(path, { recursive: true });
@@ -61,7 +61,7 @@ for (const brand of ['claude', 'codex'] as const) {
         expect(made.status(), await made.text()).toBe(201);
         project = (await made.json()) as Project;
         const started = await request.post('/api/workbench/command', {
-          data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand, permissionMode: MODE[brand] },
+          data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider, permissionMode: MODE[provider] },
         });
         expect(started.ok(), await started.text()).toBe(true);
         const sessionId = ((await started.json()) as { id: string }).id;

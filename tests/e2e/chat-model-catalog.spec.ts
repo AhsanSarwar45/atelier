@@ -38,8 +38,8 @@ const SCREEN = { width: 1440, height: 1000 };
 const PROVIDERS = ['claude', 'codex'] as const;
 const BINARY = process.env.ATELIER_BINARY ?? join(__dirname, '..', '..', 'server', 'target', 'debug', 'atelier');
 
-function installProviderCatalog(brand: typeof PROVIDERS[number], models: string[]) {
-  writeFileSync(join(process.env.WORKBENCH_E2E_RUN!, `${brand}-models.json`), JSON.stringify(models));
+function installProviderCatalog(provider: typeof PROVIDERS[number], models: string[]) {
+  writeFileSync(join(process.env.WORKBENCH_E2E_RUN!, `${provider}-models.json`), JSON.stringify(models));
 }
 
 /**
@@ -84,10 +84,10 @@ test.describe('the model menu', () => {
     });
   });
 
-  for (const brand of PROVIDERS) test(`${brand} draws exactly its active provider catalog and can select one of its models`, async ({
+  for (const provider of PROVIDERS) test(`${provider} draws exactly its active provider catalog and can select one of its models`, async ({
     page, request,
   }) => {
-    installProviderCatalog(brand, [`${brand}-installed-old`, `${brand}-installed-other`]);
+    installProviderCatalog(provider, [`${provider}-installed-old`, `${provider}-installed-other`]);
     const project = await fixtureProject(request);
     await page.goto(`/project?id=${project.id}&tab=chat`);
     await page.getByTestId('new-chat-tool').click();
@@ -95,7 +95,7 @@ test.describe('the model menu', () => {
     // must come from the selected agent rather than a shared release list.
     const asking = page.getByTestId('new-chat-provider-dialog');
     await asking.waitFor({ timeout: HELLO_MS });
-    await page.getByTestId(`new-chat-provider-${brand}`).click();
+    await page.getByTestId(`new-chat-provider-${provider}`).click();
     await asking.getByRole('button', { name: 'Start chat' }).click();
     await page.waitForURL((url) => Boolean(url.searchParams.get('chat')), { timeout: HELLO_MS });
     await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
@@ -119,11 +119,11 @@ test.describe('the model menu', () => {
     database.close();
     const durableMenu = JSON.parse(row.json) as Record<string, unknown>;
     expect(durableMenu.models, 'the live provider catalog was persisted in the chat').toBeUndefined();
-    expect(values).toEqual([`${brand}-installed-old`, `${brand}-installed-other`]);
+    expect(values).toEqual([`${provider}-installed-old`, `${provider}-installed-other`]);
     for (const option of await options.all()) await expect(option).not.toHaveText('');
 
     const menu = page.getByTestId('model-picker-menu');
-    await menu.screenshot({ path: `${SHOTS}/${brand === 'claude' ? 'model-menu-provider-catalog' : 'model-menu-codex-provider-catalog'}.png` });
+    await menu.screenshot({ path: `${SHOTS}/${provider === 'claude' ? 'model-menu-provider-catalog' : 'model-menu-codex-provider-catalog'}.png` });
     const current = await model.getAttribute('data-current');
     const selectable = values.find((value) => value !== current);
     if (selectable) {
@@ -134,10 +134,10 @@ test.describe('the model menu', () => {
     // Replace the executable's catalog in place. A new session must ask that
     // same user installation again; rebuilding Atelier is neither required nor
     // able to influence this fixture.
-    installProviderCatalog(brand, ['gpt-6-astra', `${brand}-installed-current`]);
+    installProviderCatalog(provider, ['gpt-6-astra', `${provider}-installed-current`]);
     await page.getByTestId('new-chat-tool').click();
     await asking.waitFor({ timeout: HELLO_MS });
-    await page.getByTestId(`new-chat-provider-${brand}`).click();
+    await page.getByTestId(`new-chat-provider-${provider}`).click();
     await asking.getByRole('button', { name: 'Start chat' }).click();
     await page.waitForURL((url) => url.searchParams.get('chat') !== sessionId, { timeout: HELLO_MS });
     await expect(model).toHaveAttribute('data-current', 'gpt-6-astra', { timeout: HELLO_MS });
@@ -145,7 +145,7 @@ test.describe('the model menu', () => {
     await expect(page.getByTestId('model-picker-option')).toHaveCount(2, { timeout: HELLO_MS });
     await expect(page.getByTestId('model-picker-option').first()).toHaveAttribute('data-value', 'gpt-6-astra');
     await page.getByTestId('model-picker-menu').screenshot({
-      path: `${SHOTS}/${brand === 'claude' ? 'model-menu-provider-catalog' : 'model-menu-codex-provider-catalog'}.png`,
+      path: `${SHOTS}/${provider === 'claude' ? 'model-menu-provider-catalog' : 'model-menu-codex-provider-catalog'}.png`,
     });
   });
 

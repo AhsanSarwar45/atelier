@@ -106,7 +106,7 @@ test.describe('a branch pushed somewhere other than it is followed', () => {
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
     });
     expect(started.ok, started.body).toBe(true);
     const sessionId = started.said.id!;

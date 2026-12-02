@@ -41,7 +41,7 @@ async function theProject(request: APIRequestContext): Promise<Project> {
 
 async function aChat(request: APIRequestContext, project: Project): Promise<string> {
   const started = await request.post(`${backend()}/api/workbench/command`, {
-    data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+    data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
   });
   expect(started.ok(), await started.text()).toBe(true);
   return ((await started.json()) as { id: string }).id;

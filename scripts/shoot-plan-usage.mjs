@@ -46,7 +46,7 @@ const started = await (
   await fetch(`${api}/api/workbench/command`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' }),
+    body: JSON.stringify({ type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' }),
   })
 ).json();
 

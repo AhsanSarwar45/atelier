@@ -24,7 +24,7 @@ const EFFORT: &str = "workbench.search.effort";
 const TIME_LIMIT: &str = "workbench.search.time-limit";
 
 /// The agents a search can run on.
-const BRANDS: &[&str] = &["claude", "codex", "local"];
+const PROVIDERS: &[&str] = &["claude", "codex", "local"];
 
 /// How long a search may run when nobody has said.
 pub const DEFAULT_TIME_LIMIT: u32 = 120;
@@ -86,7 +86,7 @@ async fn write(
 ) -> Result<Json<SearchSettings>, Refusal> {
     let provider = trimmed(asked.provider.as_deref());
     if let Some(named) = provider {
-        if !BRANDS.contains(&named) {
+        if !PROVIDERS.contains(&named) {
             return Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("There is no agent called {named} to search with."),

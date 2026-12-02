@@ -1,5 +1,5 @@
 /**
- * Which of a brand's accounts a settings page is about.
+ * Which of a provider's accounts a settings page is about.
  *
  * Every account has its own settings, MCP servers, plugins and files, so the
  * page cannot be drawn until one is chosen. The choice is in the address
@@ -10,44 +10,44 @@
 
 import { useEffect, useState } from 'react';
 
-import type { Brand } from '@/components/settings/provider-schema';
+import type { Provider } from '@/components/settings/provider-schema';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { SYSTEM_PROFILE, type ProfileChoice } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
-export function useProfiles(brand: Brand): { profiles: ProfileChoice[] | null; unread: string | null } {
+export function useProfiles(provider: Provider): { profiles: ProfileChoice[] | null; unread: string | null } {
   const [profiles, setProfiles] = useState<ProfileChoice[] | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    sendCommand<{ profiles: ProfileChoice[] }>({ type: 'profiles.list', brand })
+    sendCommand<{ profiles: ProfileChoice[] }>({ type: 'profiles.list', provider })
       .then((r) => live && setProfiles(r.profiles))
       .catch((e: unknown) => live && setUnread(e instanceof Error ? e.message : String(e)));
     return () => {
       live = false;
     };
-  }, [brand]);
+  }, [provider]);
   return { profiles, unread };
 }
 
 export function AccountPicker({
-  brand,
+  provider,
   profiles,
   value,
   onChange,
 }: {
-  brand: Brand;
+  provider: Provider;
   profiles: ProfileChoice[];
   /** The chosen profile id; the system account when none is named. */
   value: string | null;
   onChange: (profileId: string) => void;
 }) {
   const chosen = value ?? SYSTEM_PROFILE;
-  const standing = useStanding(brand);
+  const standing = useStanding(provider);
   return (
     <Select value={chosen} onValueChange={onChange}>
-      <SelectTrigger className="w-full sm:w-64" aria-label="Account" data-testid={`account-picker-${brand}`}>
+      <SelectTrigger className="w-full sm:w-64" aria-label="Account" data-testid={`account-picker-${provider}`}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

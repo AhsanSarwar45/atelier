@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -38,7 +39,7 @@ function seed(where: string): void {
 async function openTheBox(page: Page, request: APIRequestContext, fixture: string, said?: string) {
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     ...(said ? [
       { ...base, seq: 2, type: 'message.started', messageId: 'q', role: 'user' },
       { ...base, seq: 3, type: 'text.delta', messageId: 'q', text: said },
@@ -71,7 +72,7 @@ async function openTheBox(page: Page, request: APIRequestContext, fixture: strin
   });
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({
-    json: { sessionId: CHAT, origin: 'app', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'At menu', cwd: fixture },
+    json: { sessionId: CHAT, origin: 'app', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'At menu', cwd: fixture },
   }));
   const made = await request.post('/api/projects', { data: { name: `${basename(fixture)}-${Date.now()}`, path: fixture, isTest: true } });
   expect(made.status(), await made.text()).toBe(201);

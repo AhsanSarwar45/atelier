@@ -36,12 +36,12 @@ test('a worker card closes its chat, and the closed worker goes under Show 1 asl
       await route.continue({ url: url.toString() });
     });
     const orchestrator = await command(request, {
-      type: 'session.start', brand: 'claude', projectId: project.id, projectPath: folder,
-      title: 'Plan the login work', workers: { brand: 'claude', profileId: 'system' },
+      type: 'session.start', provider: 'claude', projectId: project.id, projectPath: folder,
+      title: 'Plan the login work', workers: { provider: 'claude', profileId: 'system' },
     });
     started.push(orchestrator.id as string);
     const worker = await command(request, {
-      type: 'session.start', brand: 'claude', projectId: project.id, projectPath: folder,
+      type: 'session.start', provider: 'claude', projectId: project.id, projectPath: folder,
       title: 'Login form', parentSessionId: orchestrator.id,
     });
     started.push(worker.id as string);

@@ -25,7 +25,7 @@ vi.mock('@/workbench/live', () => ({ useLiveSessions: () => live }));
 vi.mock('@/workbench/live-wire', () => ({ onWorkbench: () => () => undefined }));
 
 function aChat(id: string, state: string) {
-  return { id, state, brand: 'claude', projectId: 'project-1', projectPath: '/project', externalId: null, model: null };
+  return { id, state, provider: 'claude', projectId: 'project-1', projectPath: '/project', externalId: null, model: null };
 }
 
 const WORKING = ['thinking', 'running_tool', 'streaming'];

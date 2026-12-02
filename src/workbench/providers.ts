@@ -1,11 +1,13 @@
 "use client";
 
 import { useSyncExternalStore } from 'react';
-import type { Brand, ModelChoice } from './protocol';
+
 import { sendCommand } from './use-session';
 
+import type { Provider, ModelChoice } from './protocol';
+
 export interface ProviderAvailability {
-  brand: Brand;
+  provider: Provider;
   name: string;
   available: boolean;
   path: string | null;
@@ -15,9 +17,9 @@ export interface ProviderAvailability {
 }
 
 const fallback: ProviderAvailability[] = [
-  { brand: 'claude', name: 'Claude', available: false, path: null, installUrl: 'https://docs.anthropic.com/en/docs/claude-code', models: [] },
-  { brand: 'codex', name: 'Codex', available: false, path: null, installUrl: 'https://developers.openai.com/codex/cli', models: [] },
-  { brand: 'local', name: 'Local models', available: false, path: null, installUrl: 'https://block.github.io/goose/docs/getting-started/providers', models: [] },
+  { provider: 'claude', name: 'Claude', available: false, path: null, installUrl: 'https://docs.anthropic.com/en/docs/claude-code', models: [] },
+  { provider: 'codex', name: 'Codex', available: false, path: null, installUrl: 'https://developers.openai.com/codex/cli', models: [] },
+  { provider: 'local', name: 'Local models', available: false, path: null, installUrl: 'https://block.github.io/goose/docs/getting-started/providers', models: [] },
 ];
 
 let snapshot = fallback;
@@ -60,12 +62,12 @@ export function useProviders() {
 }
 
 /** Availability is a server fact; no caller may infer it from a CLI or model name. */
-export function providerIsAvailable(providers: ProviderAvailability[], brand: Brand): boolean {
-  return providers.some((provider) => provider.brand === brand && provider.available);
+export function providerIsAvailable(providers: ProviderAvailability[], provider: Provider): boolean {
+  return providers.some((entry) => entry.provider === provider && entry.available);
 }
 
-export function firstAvailableProvider(providers: ProviderAvailability[]): Brand | null {
-  return providers.find((provider) => provider.available)?.brand ?? null;
+export function firstAvailableProvider(providers: ProviderAvailability[]): Provider | null {
+  return providers.find((entry) => entry.available)?.provider ?? null;
 }
 
 /**

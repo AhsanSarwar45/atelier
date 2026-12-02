@@ -37,7 +37,7 @@ import type {
   ApiProvider,
   AskOption,
   Audience,
-  Brand,
+  Provider,
   CommandInfo,
   CollaborationModeChoice,
   Cost,
@@ -112,7 +112,7 @@ export interface TranscriptTool {
   name: string;
   title: string;
   status: 'running' | 'ok' | 'failed';
-  /** How long it has been running, as the brand counts it. */
+  /** How long it has been running, as the provider counts it. */
   seconds: number;
   /**
    * When the call began and ended, ms since the epoch, as the record dates
@@ -181,7 +181,7 @@ export interface TranscriptNote {
   kind: 'note';
   id: string;
   rank: NoteRank;
-  /** The brand's own name for this kind of message, shown when everything is open. */
+  /** The provider's own name for this kind of message, shown when everything is open. */
   noteKind: string;
   text: string;
   body: string | null;
@@ -403,7 +403,7 @@ function nothingIsDriving(agents: SentAway[], state: SessionState): SentAway[] {
 }
 
 export interface SessionView {
-  brand: Brand | null;
+  provider: Provider | null;
   items: TranscriptItem[];
   state: SessionState;
   stateLabel: string;
@@ -450,7 +450,7 @@ export interface SessionView {
   profile: string | null;
   /** What the writing box can offer for this session: its commands, skills, models. */
   menu: SessionMenu;
-  /** Thinking done in this turn when the thinking itself is withheld, as the brand estimates it. */
+  /** Thinking done in this turn when the thinking itself is withheld, as the provider estimates it. */
   thinkingTokens: number;
   error: string | null;
   lastSeq: number;
@@ -469,7 +469,7 @@ export interface SessionMenu {
   collaborationModes: CollaborationModeChoice[];
   agentDefinitions: AgentDefinition[];
   configOptions: SessionConfigOption[];
-  /** Which steering controls this session's brand has for the work it sent away. */
+  /** Which steering controls this session's provider has for its subagents. */
   agentControls: AgentControl[];
   /** The API endpoints this session's agent reports being pointed at. */
   providers: ApiProvider[];
@@ -485,7 +485,7 @@ const NO_MENU: SessionMenu = { commands: [], skills: [], models: [], efforts: []
 
 /** A chat with nothing drawn yet. Exported so the fold can be checked on its own. */
 export const EMPTY: SessionView = {
-  brand: null,
+  provider: null,
   items: [],
   state: 'starting',
   stateLabel: 'Starting',
@@ -603,8 +603,8 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
   switch (e.type) {
     case 'session.started':
       // A menu is one provider's; a chat moved to another waits for that one's.
-      if (view.brand !== null && e.brand !== view.brand) next.menu = NO_MENU;
-      next.brand = e.brand;
+      if (view.provider !== null && e.provider !== view.provider) next.menu = NO_MENU;
+      next.provider = e.provider;
       next.permissionMode = e.permissionMode || null;
       next.autoApprove = e.autoApprove === true;
       next.collaborationMode = e.collaborationMode ?? null;
@@ -1176,8 +1176,8 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
 
     switch (e.type) {
       case 'session.started':
-        if (view.brand !== null && e.brand !== view.brand) view.menu = NO_MENU;
-        view.brand = e.brand;
+        if (view.provider !== null && e.provider !== view.provider) view.menu = NO_MENU;
+        view.provider = e.provider;
         view.permissionMode = e.permissionMode || null;
         view.autoApprove = e.autoApprove === true;
         view.model = e.model;

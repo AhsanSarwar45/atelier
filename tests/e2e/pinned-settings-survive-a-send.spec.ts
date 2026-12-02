@@ -140,7 +140,7 @@ test.describe('what a chat is set to survives sending a message', () => {
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
     })) as { id: string };
     const chat = started.id;
 
@@ -227,14 +227,14 @@ test.describe('what a chat is set to survives sending a message', () => {
 
     // One chat asks the installed provider for its current catalogue.
     const awake = (await command({
-      type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+      type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
     })) as { id: string };
     await command({ type: 'prompt.send', sessionId: awake.id, text: 'Advertise the current controls.' });
 
     // This saved chat has never sent anything, so it owns no menu and opening
     // it must not wake an agent merely to draw the composer controls.
     const saved = (await command({
-      type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+      type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
     })) as { id: string };
     await command({ type: 'session.close', sessionId: saved.id });
     const launchesBeforeOpen = wire().filter((asked) => asked.method === 'session/new').length;
@@ -274,7 +274,7 @@ test.describe('what a chat is set to survives sending a message', () => {
     };
 
     const started = (await command({
-      type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+      type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
     })) as { id: string };
     const chat = started.id;
     await command({ type: 'prompt.send', sessionId: chat, text: 'The first message.' });
@@ -347,7 +347,7 @@ test.describe('what a chat is set to survives sending a message', () => {
       return response.json() as Promise<Record<string, unknown>>;
     };
     const started = (await command({
-      type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+      type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
     })) as { id: string };
     const chat = started.id;
     await command({ type: 'prompt.send', sessionId: chat, text: 'The first message.' });
@@ -373,7 +373,7 @@ test.describe('what a chat is set to survives sending a message', () => {
       projectId: project.id,
       projectPath: project.path,
       cwd: project.path,
-      brand: 'codex',
+      provider: 'codex',
       model: 'gpt-5.6-sol',
       permissionMode: 'on-request',
       effort: 'low',
@@ -385,7 +385,7 @@ test.describe('what a chat is set to survives sending a message', () => {
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${saved.id}`);
     await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
     const controls = page.getByTestId('desktop-composer-settings');
-    await expect(controls.getByTestId('session-brand')).toHaveCount(0);
+    await expect(controls.getByTestId('session-provider')).toHaveCount(0);
     await expect(controls.getByTestId('model-picker')).toBeVisible();
     await expect(controls.getByTestId('mode-picker')).toBeVisible();
     await expect(controls.getByTestId('effort-picker')).toBeVisible();
@@ -396,7 +396,7 @@ test.describe('what a chat is set to survives sending a message', () => {
     await expect(controls.getByTestId('effort-picker')).toHaveAttribute('data-current', 'high');
 
     const status = page.getByTestId('chat-status-line');
-    await expect(status.getByTestId('session-brand')).toHaveCount(0);
+    await expect(status.getByTestId('session-provider')).toHaveCount(0);
     await expect(status.getByTestId('chat-model-chip')).toHaveCount(0);
     await expect(status.getByTestId('chat-mode-chip')).toHaveCount(0);
     await expect(status.getByTestId('chat-effort-chip')).toHaveCount(0);

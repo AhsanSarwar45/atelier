@@ -64,7 +64,7 @@ const onlyAsk = (view: { items: readonly { kind: string }[] }) =>
 describe('auto-approve is its own setting, beside the permission mode', () => {
   const started = {
     type: 'session.started', sessionId: 'chat-1', seq: 1, at: '2026-10-27T00:00:00Z',
-    brand: 'claude', externalId: null, model: null, cwd: '/p', permissionMode: 'plan', autoApprove: true,
+    provider: 'claude', externalId: null, model: null, cwd: '/p', permissionMode: 'plan', autoApprove: true,
   } as WbpEvent;
   const turnedOff = {
     type: 'session.pinned', sessionId: 'chat-1', seq: 2, at: '2026-10-27T00:00:01Z',

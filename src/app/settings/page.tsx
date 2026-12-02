@@ -33,7 +33,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { stepsOut } from '@/lib/address';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { AccountsSettings } from '@/workbench/accounts-settings';
-import { BrandIcon, brandName } from '@/workbench/brand-icon';
 import { CommitMessageSettings } from '@/workbench/commit-message-settings';
 import { GROUP_SECTION } from '@/workbench/controls/control-body';
 import { DependenciesSettings } from '@/workbench/dependencies-settings';
@@ -41,6 +40,7 @@ import { LimitSettings } from '@/workbench/limit-settings';
 import { MemorySettings } from '@/workbench/memory-settings';
 import { NewChatSettings } from '@/workbench/new-chat-settings';
 import { SYSTEM_PROFILE } from '@/workbench/protocol';
+import { ProviderIcon, providerName } from '@/workbench/provider-icon';
 import { SearchSettings } from '@/workbench/search-settings';
 import { StorageSettings } from '@/workbench/storage-settings';
 import { TerminalSettings } from '@/workbench/terminal-settings';
@@ -50,8 +50,8 @@ const SECTIONS: SettingsSectionDef[] = [
   { id: 'notifications', label: 'Notifications', hint: 'Alerts, devices', icon: <Bell /> },
   { id: 'accounts', label: 'Accounts', hint: 'Sign-ins', icon: <Users /> },
   { id: 'library', label: 'Agent guidance', hint: 'Instructions, skills, commands', icon: <FileCode2 /> },
-  { id: 'claude', label: 'Claude Code', hint: 'Per account', icon: <BrandIcon brand="claude" /> },
-  { id: 'codex', label: 'Codex', hint: 'Per account', icon: <BrandIcon brand="codex" /> },
+  { id: 'claude', label: 'Claude Code', hint: 'Per account', icon: <ProviderIcon provider="claude" /> },
+  { id: 'codex', label: 'Codex', hint: 'Per account', icon: <ProviderIcon provider="codex" /> },
   { id: 'files', label: 'Agent files', hint: 'Per account', icon: <FileCode2 /> },
   { id: 'search', label: 'Search', hint: 'AI search', icon: <Search /> },
   { id: 'git', label: 'Git', hint: 'Commit messages', icon: <GitBranch /> },
@@ -98,9 +98,9 @@ function Settings() {
   /** Every account of either provider, for the files section: the system one once, then each named one. */
   const accounts = useMemo(
     () => [
-      { id: SYSTEM_PROFILE, label: 'System', brand: undefined },
-      ...(claude.profiles ?? []).filter((p) => !p.system).map((p) => ({ id: p.id, label: `${brandName('claude')} · ${p.name}`, brand: 'claude' as const })),
-      ...(codex.profiles ?? []).filter((p) => !p.system).map((p) => ({ id: p.id, label: `${brandName('codex')} · ${p.name}`, brand: 'codex' as const })),
+      { id: SYSTEM_PROFILE, label: 'System', provider: undefined },
+      ...(claude.profiles ?? []).filter((p) => !p.system).map((p) => ({ id: p.id, label: `${providerName('claude')} · ${p.name}`, provider: 'claude' as const })),
+      ...(codex.profiles ?? []).filter((p) => !p.system).map((p) => ({ id: p.id, label: `${providerName('codex')} · ${p.name}`, provider: 'codex' as const })),
     ],
     [claude.profiles, codex.profiles],
   );
@@ -150,7 +150,7 @@ function Settings() {
       {known === 'accounts' && <NewChatSettings />}
       {(known === 'claude' || known === 'codex') && (
         <ProviderSection
-          brand={known}
+          provider={known}
           account={account}
           tab={tab}
           onAccount={(id) => patch({ account: id, item: null })}
@@ -172,14 +172,14 @@ function Settings() {
                   <SelectItem key={a.id} value={a.id}>
                     <span className="flex items-center gap-2">
                       {a.label}
-                      <SignedOutMark standing={(a.brand === 'claude' ? claudeStanding : a.brand === 'codex' ? codexStanding : null)?.[a.id]} />
+                      <SignedOutMark standing={(a.provider === 'claude' ? claudeStanding : a.provider === 'codex' ? codexStanding : null)?.[a.id]} />
                     </span>
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-          <AgentFilesBrowser profileId={filesAccount.id === SYSTEM_PROFILE ? null : filesAccount.id} brand={filesAccount.brand} />
+          <AgentFilesBrowser profileId={filesAccount.id === SYSTEM_PROFILE ? null : filesAccount.id} provider={filesAccount.provider} />
         </div>
       )}
       {known === 'search' && <SearchSettings />}

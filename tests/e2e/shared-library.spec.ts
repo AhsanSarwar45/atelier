@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
@@ -155,11 +156,11 @@ test('resolver rejects stale edits, explains errors and serves immutable MCP res
   writeFileSync(join(project.path, 'package.json'), JSON.stringify({ dependencies: { next: '16.0.0' } }));
 });
 
-for (const brand of ['claude', 'codex']) {
-  test(`real ${brand} receives shared instructions, style, slash skill and MCP resource`, async ({ page, request }) => {
+for (const provider of ['claude', 'codex']) {
+  test(`real ${provider} receives shared instructions, style, slash skill and MCP resource`, async ({ page, request }) => {
     test.skip(process.env.BEADS_E2E_LIVE_PROVIDERS !== '1', 'requires isolated copied provider credentials');
     test.setTimeout(180_000);
-    const made = await request.post('/api/workbench/command', { data: { type: 'session.start', brand, projectId: project.id, projectPath: project.path, permissionMode: brand === 'claude' ? 'bypassPermissions' : 'never' } });
+    const made = await request.post('/api/workbench/command', { data: { type: 'session.start', provider, projectId: project.id, projectPath: project.path, permissionMode: provider === 'claude' ? 'bypassPermissions' : 'never' } });
     expect(made.ok(), await made.text()).toBeTruthy();
     const session = await made.json();
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${session.id}`);
@@ -173,7 +174,7 @@ for (const brand of ['claude', 'codex']) {
     await expect(page.getByTestId('chat-shared-library')).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('chat-shared-library')).toBeVisible({ timeout: 30_000 });
-    await page.screenshot({ path: join(results, `${brand}-proof.png`) });
+    await page.screenshot({ path: join(results, `${provider}-proof.png`) });
     await request.post('/api/workbench/command', { data: { type: 'session.close', sessionId: session.id } });
   });
 }

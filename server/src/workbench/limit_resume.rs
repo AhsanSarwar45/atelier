@@ -320,7 +320,7 @@ mod tests {
     fn standing(session_id: &str, seq: i64, retry_at: &str) -> StandingLimit {
         StandingLimit {
             session_id: session_id.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             seq,
             at: "2026-10-09T10:00:00Z".into(),
             signal: json!({"kind":"usage_limit","retryAt":retry_at}),

@@ -1,12 +1,14 @@
-import { expect, test } from '@playwright/test';
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { WbpEvent } from '../../src/workbench/protocol';
+import { expect, test } from '@playwright/test';
+
 import { discardFixture, makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * A file named in a message's words is a badge, and so is one quoted in
@@ -84,7 +86,7 @@ test('a file in a message is a badge, and one on a row stays a link', async ({ p
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: subfolder, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: subfolder, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'tool.started', toolCallId: 'ran', name: 'Bash', input: { command: `sed -n 132p ${renderer}` }, title: `Read a file in ${projectPath}`, parentToolCallId: null },
     { ...base, seq: 3, type: 'tool.completed', toolCallId: 'ran', ok: true, output: 'line 132' },
     { ...base, seq: 4, type: 'tool.started', toolCallId: 'edit', name: 'Edit', input: { file_path: edited }, title: `Changed ${edited}`, parentToolCallId: null },
@@ -125,8 +127,8 @@ test('a file in a message is a badge, and one on a row stays a link', async ({ p
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'Files in a message', name: 'Files in a message', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Files in a message', cwd: subfolder } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Files in a message', name: 'Files in a message', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Files in a message', cwd: subfolder } }));
 
   let project: { id: string } | null = null;
   try {

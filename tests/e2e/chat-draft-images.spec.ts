@@ -32,7 +32,7 @@ test('an image draft survives reload at its insertion point and picker labels cl
   const project = (await made.json()) as { id: string };
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: RUN, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: RUN, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'session.menu', commands: [], skills: [], models: [], permissionModes: ['on-request', 'plan'], collaborationModes: [], efforts: [], agentDefinitions: [], configOptions: [], agentControls: [] },
     { ...base, seq: 3, type: 'session.state', state: 'idle', label: 'Ready' },
   ];
@@ -56,7 +56,7 @@ test('an image draft survives reload at its insertion point and picker labels cl
 
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({
-    json: { sessionId: CHAT, origin: 'app', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Draft images', cwd: RUN },
+    json: { sessionId: CHAT, origin: 'app', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Draft images', cwd: RUN },
   }));
 
   try {

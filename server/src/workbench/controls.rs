@@ -15,7 +15,7 @@
 
 use serde_json::{json, Map, Value};
 
-const BRANDS: &[&str] = &["claude", "codex"];
+const PROVIDERS: &[&str] = &["claude", "codex"];
 
 /// The settings groups an agent may read and change (`atelier settings`),
 /// and the settings page that shows each.
@@ -83,13 +83,13 @@ pub fn list() -> Vec<Value> {
             "title": "MCP server",
             "summary": "Sign in to an MCP server, sign out, or see whether it is signed in",
             "keywords": ["mcp", "mcp server", "sign in", "sign out", "login", "log in", "oauth", "connector", "authenticate", "auth", "not signed in"],
-            "params": [param("brand", Some(BRANDS)), param("id", None)],
-            "link": "/settings?section={brand}&tab=mcp&item={id}",
-            "example": { "brand": "claude", "id": "linear" },
+            "params": [param("provider", Some(PROVIDERS)), param("id", None)],
+            "link": "/settings?section={provider}&tab=mcp&item={id}",
+            "example": { "provider": "claude", "id": "linear" },
             "actions": [
-                action("list", "List", "agent", "atelier mcp list --brand BRAND"),
-                action("login", "Sign in", "user", "atelier mcp login ID --brand BRAND"),
-                action("logout", "Sign out", "confirm", "atelier mcp logout ID --brand BRAND"),
+                action("list", "List", "agent", "atelier mcp list --provider PROVIDER"),
+                action("login", "Sign in", "user", "atelier mcp login ID --provider PROVIDER"),
+                action("logout", "Sign out", "confirm", "atelier mcp logout ID --provider PROVIDER"),
             ],
         }),
         json!({
@@ -97,13 +97,13 @@ pub fn list() -> Vec<Value> {
             "title": "Plugin",
             "summary": "Turn a plugin on or off",
             "keywords": ["plugin", "plugins", "turn on", "turn off", "enable", "disable", "extension"],
-            "params": [param("brand", Some(BRANDS)), param("id", None)],
-            "link": "/settings?section={brand}&tab=plugins&item={id}",
-            "example": { "brand": "claude", "id": "skilltap@market" },
+            "params": [param("provider", Some(PROVIDERS)), param("id", None)],
+            "link": "/settings?section={provider}&tab=plugins&item={id}",
+            "example": { "provider": "claude", "id": "skilltap@market" },
             "actions": [
-                action("list", "List", "agent", "atelier plugin list --brand BRAND"),
-                action("enable", "Turn on", "agent", "atelier plugin enable ID --brand BRAND"),
-                action("disable", "Turn off", "agent", "atelier plugin disable ID --brand BRAND"),
+                action("list", "List", "agent", "atelier plugin list --provider PROVIDER"),
+                action("enable", "Turn on", "agent", "atelier plugin enable ID --provider PROVIDER"),
+                action("disable", "Turn off", "agent", "atelier plugin disable ID --provider PROVIDER"),
             ],
         }),
         json!({
@@ -111,10 +111,10 @@ pub fn list() -> Vec<Value> {
             "title": "Accounts",
             "summary": "Sign in to a provider account, add one or pick the default",
             "keywords": ["account", "accounts", "provider account", "sign in to claude", "sign in to codex", "signed out", "default account", "add account"],
-            "params": [param("brand", Some(BRANDS))],
+            "params": [param("provider", Some(PROVIDERS))],
             "link": "/settings?section=accounts",
-            "example": { "brand": "claude" },
-            "actions": [action("signin", "Sign in", "user", "atelier app show account brand=BRAND")],
+            "example": { "provider": "claude" },
+            "actions": [action("signin", "Sign in", "user", "atelier app show account provider=PROVIDER")],
         }),
         json!({
             "id": "setting",

@@ -1,7 +1,8 @@
-import { expect, test } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+
+import { expect, test } from '@playwright/test';
 
 const run = process.env.WORKBENCH_E2E_RUN;
 const baseline = process.env.CHAT_RECONCILE_BASELINE === '1';
@@ -21,7 +22,7 @@ test('runtime reconciliation repairs missed status updates on open, send and a p
     expect(response.ok(), await response.text()).toBe(true);
     return response.json();
   };
-  const session = await command({ type: 'session.start', brand: 'claude', projectId: project.id, projectPath, title: 'Completed chat with stale status' });
+  const session = await command({ type: 'session.start', provider: 'claude', projectId: project.id, projectPath, title: 'Completed chat with stale status' });
   const db = new DatabaseSync(resolve(run!, 'xdg/atelier/workbench.db'));
   db.exec('PRAGMA busy_timeout=5000');
   const state = () => (db.prepare('SELECT state FROM session WHERE id=?').get(session.id) as { state: string }).state;

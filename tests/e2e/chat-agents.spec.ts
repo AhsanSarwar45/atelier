@@ -67,7 +67,7 @@ const HELLO_MS = 120_000;
 const DELEGATED_MS = 300_000;
 
 /**
- * How long the helper is told to wait. The brand forks its conversation for a
+ * How long the subagent is told to wait. The provider forks its conversation for a
  * present-tense line about every thirty seconds, so this has to outlast one.
  */
 const HELPER_WAITS = 45;
@@ -194,7 +194,7 @@ async function freshChat(
         type: 'session.start',
         projectId: project.id,
         projectPath: project.path,
-        brand: 'claude',
+        provider: 'claude',
         permissionMode,
       },
     })

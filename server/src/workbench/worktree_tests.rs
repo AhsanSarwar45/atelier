@@ -51,7 +51,7 @@ fn a_project() -> Project {
 
 struct IdleDriver;
 impl ProviderDriver for IdleDriver {
-    fn brand(&self) -> &'static str {
+    fn provider(&self) -> &'static str {
         "claude"
     }
     fn command<'a>(&'a mut self, _: &'a Command) -> DriverFuture<'a> {
@@ -69,7 +69,7 @@ impl SessionFactory for IdleFactory {
         Box::pin(async move {
             Ok(LaunchedSession {
                 session_id: id.clone(),
-                reply: json!({"id":id,"brand":"claude"}),
+                reply: json!({"id":id,"provider":"claude"}),
                 driver: Some(Box::new(IdleDriver)),
             })
         })
@@ -83,7 +83,7 @@ fn command(value: Value) -> Command {
 
 fn a_chat(id: &str, project: &Project, cwd: &Path, state: &str) -> Session {
     serde_json::from_value(json!({
-        "id": id, "brand": "claude", "externalId": format!("ext-{id}"),
+        "id": id, "provider": "claude", "externalId": format!("ext-{id}"),
         "projectId": "project", "projectPath": project.repo.display().to_string(),
         "cwd": cwd.display().to_string(), "model": null, "permissionMode": "default",
         "effort": null, "collaborationMode": null, "profile": null, "title": format!("Chat {id}"),
@@ -133,7 +133,7 @@ async fn an_idle_chat_moves_to_another_worktree_of_its_project() {
     let (database, registry) = a_registry(&project).await;
     database.create_session(a_chat("chat-1", &project, &project.repo, "idle")).await.unwrap();
     registry
-        .execute(&command(json!({"type":"session.start","sessionId":"chat-1","brand":"claude"})))
+        .execute(&command(json!({"type":"session.start","sessionId":"chat-1","provider":"claude"})))
         .await
         .unwrap();
     assert!(registry.has_driver("chat-1").await, "the chat's agent never started");

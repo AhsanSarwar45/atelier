@@ -1,9 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
+
 import { widgetSpecs, type ChatWidget } from '../../src/workbench/chat-widgets';
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 const CHAT = 'rich-visual-artifacts';
@@ -20,13 +23,13 @@ test('library-powered artifacts interact, expand, and survive reload', async ({ 
   ];
   const command = join(process.cwd(), 'server/target/debug/atelier'); const env = { ...process.env, ATELIER_DATA_DIR: join(run, 'data') };
   const widgets: ChatWidget[] = values.map((value, index) => { const file = join(fixtures, `${index}.json`); writeFileSync(file, JSON.stringify(value)); return widgetSpecs(execFileSync(command, ['tool', 'present', 'artifact', '--file', file], { env, encoding: 'utf8' }))[0]!; });
-  const common = { sessionId: CHAT, at: new Date(0).toISOString() }; const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', brand: 'codex', externalId: 'visuals', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' }]; let seq = 2;
+  const common = { sessionId: CHAT, at: new Date(0).toISOString() }; const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', provider: 'codex', externalId: 'visuals', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' }]; let seq = 2;
   widgets.forEach((widget, index) => { const messageId = `visual-${index}`; events.push({ ...common, seq: seq++, type: 'message.started', messageId, role: 'assistant' }, { ...common, seq: seq++, type: 'text.delta', messageId, text: `\`\`\`atelier-widget\n${JSON.stringify(widget)}\n\`\`\`` }, { ...common, seq: seq++, type: 'widget', messageId, widget }, { ...common, seq: seq++, type: 'message.completed', messageId }); });
   events.push({ ...common, seq, type: 'session.state', state: 'idle', label: 'Ready' }); const snapshot = foldAll(events);
   await page.addInitScript(({ chat, view }) => { class Socket { static OPEN = 1; readyState = 1; onmessage: ((event: MessageEvent) => void) | null = null; constructor(url: string) { if (new URL(url).searchParams.get('chat') === chat) setTimeout(() => this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ tag: 'chat.snapshot', scope: chat, data: JSON.stringify(view) }) })), 0); } close() { this.readyState = 3; } send() {} } Object.defineProperty(window, 'WebSocket', { value: Socket, configurable: true }); }, { chat: CHAT, view: snapshot });
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => { if (route.request().method() !== 'GET') return route.continue(); const url = new URL(route.request().url()); url.searchParams.set('include_test', 'true'); await route.continue({ url: url.toString() }); });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'visuals', brand: 'codex', title: 'Rich visual gallery', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'codex', externalId: 'visuals', runningElsewhere: false, held: null, title: 'Rich visual gallery', cwd: process.cwd() } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'visuals', provider: 'codex', title: 'Rich visual gallery', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'codex', externalId: 'visuals', runningElsewhere: false, held: null, title: 'Rich visual gallery', cwd: process.cwd() } }));
   let project: { id: string } | null = null;
   try {
     const made = await request.post('/api/projects', { data: { name: 'Rich visual proof', path: process.cwd(), isTest: true } }); expect(made.status(), await made.text()).toBe(201); project = await made.json();

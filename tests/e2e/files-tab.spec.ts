@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -206,7 +207,7 @@ test('a path in a message opens the file at its line, and lines copied there go 
   const said = `The constant you are after is on ${deep}:7 — read the four lines above it too.`;
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: said },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -237,8 +238,8 @@ test('a path in a message opens the file at its line, and lines copied there go 
   }, { chat: CHAT, view: foldAll(events) });
 
   await seeTestProjects(page);
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'The round trip', name: 'The round trip', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: fixture, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'The round trip', cwd: fixture } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'The round trip', name: 'The round trip', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: fixture, runningElsewhere: false, held: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'The round trip', cwd: fixture } }));
 
   // Every command the app sends the agent, so what "sent" means can be asserted
   // against the bytes rather than against the screen.

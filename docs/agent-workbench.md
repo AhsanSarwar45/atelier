@@ -11,7 +11,7 @@
 The app becomes the place the owner talks to coding agents. Per project, two
 tabs: **Chat** and **Tasks** (beside **Files**). A task knows the chat that
 holds it ([tasks](tasks.md)), and a report links to its chat. Claude Code and OpenAI
-Codex are supported from day one behind one internal protocol; a third brand is
+Codex are supported from day one behind one internal protocol; a third provider is
 one new driver file.
 
 This document is the design. Card: `bw-7ks`.
@@ -136,7 +136,7 @@ workbench/
     reports.ts          report detection
     drivers/
       types.ts          the Driver interface + Capabilities
-      index.ts          brand → driver
+      index.ts          provider → driver
       claude.ts         Agent SDK
       codex.ts          app-server JSON-RPC over stdio
 ```
@@ -165,8 +165,8 @@ prints an experimental warning and works). No native module to compile.
 
 ## 2. The internal protocol (WBP)
 
-One vocabulary. Drivers emit it; the UI consumes it; nothing brand-specific
-crosses the seam. Adding a brand — including ACP later, per decision 1 — means
+One vocabulary. Drivers emit it; the UI consumes it; nothing provider-specific
+crosses the seam. Adding a provider — including ACP later, per decision 1 — means
 writing one file that speaks this and nothing else.
 
 Every event carries `{ seq, sessionId, at, type, … }`. `seq` is a per-session
@@ -177,12 +177,12 @@ monotone integer, and it is the whole reconnect and replay story (§4).
 **Lifecycle**
 | event | payload |
 |---|---|
-| `session.started` | `brand, externalId, model, effort, cwd, projectId, permissionMode, resumedFrom?` |
+| `session.started` | `provider, externalId, model, effort, cwd, projectId, permissionMode, resumedFrom?` |
 | `session.state` | `state, label` — see §2.3 |
 | `session.title` | `title` (derived from the first user message) |
 | `session.ended` | `reason` |
 | `capabilities` | the matrix of §3.3 — the UI hides every control that is false |
-| `session.menu` | `commands[{name,description,argumentHint}], skills[], models[{value,displayName,description}], permissionModes[], collaborationModes[{value,displayName,description}]` — everything the writing box offers for THIS session (§7, §8.2.3). Sent at birth and again whenever the brand pushes a new list; an absent collaboration list means that provider offers no working-style control |
+| `session.menu` | `commands[{name,description,argumentHint}], skills[], models[{value,displayName,description}], permissionModes[], collaborationModes[{value,displayName,description}]` — everything the message input offers for THIS session (§7, §8.2.3). Sent at birth and again whenever the provider pushes a new list; an absent collaboration list means that provider offers no working-style control |
 | `error` | `message, fatal` |
 
 **Content**
@@ -201,7 +201,7 @@ monotone integer, and it is the whole reconnect and replay story (§4).
 |---|---|
 | `tool.started` | `toolCallId, name, input, title, parentToolCallId?` — `input` is kept and drawn behind the row's own click (§8.2.4), cut to `KEPT` |
 | `tool.completed` | `toolCallId, ok, output, error?` — `output` is kept and drawn the same way, cut the same way |
-| `tool.progress` | `toolCallId, seconds` — how long this call has been running, as the brand counts it (§8.2.2) |
+| `tool.progress` | `toolCallId, seconds` — how long this call has been running, as the provider counts it (§8.2.2) |
 | `diff` | `toolCallId, path, before, after` — side-by-side changed lines |
 | `todo` | `items[{text,status}]` — the agent's live checklist |
 | `subagent.started` / `subagent.ended` | `subagentId, name, parentToolCallId` |
@@ -230,7 +230,7 @@ freeText?`), `session.stop`, `session.end`, `session.mode` (`mode`) and
 `session.model` (`model`) — both acting on the LIVE session and both kept in
 the owner's own settings afterwards (§8.2.3) — and
 `compact`, `clear`. A typed command is not its own message: it is sent as
-ordinary prompt text, which is how the brand runs one (§7).
+ordinary prompt text, which is how the provider runs one (§7).
 
 ### 2.3 Session state
 
@@ -265,7 +265,7 @@ interface Driver {
 }
 ```
 
-That is the extension point. A third brand is `drivers/<brand>.ts` plus one
+That is the extension point. A third provider is `drivers/<provider>.ts` plus one
 line in `drivers/index.ts`.
 
 Permission mode and collaboration mode are deliberately different seams.
@@ -381,7 +381,7 @@ is the contract and we do not enumerate files there (§6.3).
 
 ### 3.3 Capability matrix
 
-Decision 13: where a brand lacks an ability the window **hides that control**.
+Decision 13: where a provider lacks an ability the window **hides that control**.
 It never greys it out with an excuse and never fakes parity.
 
 | capability | Claude | Codex |
@@ -404,10 +404,10 @@ It never greys it out with an excuse and never fakes parity.
 | compact | `/compact` | `thread/compact/start` |
 | clear | `/clear` | `thread/start` (new thread, same chat record) |
 
-`@`-file completion is **ours**, not a brand feature: the composer completes
+`@`-file completion is **ours**, not a provider feature: the composer completes
 from the project's file list via the existing `GET /api/fs/list`, and the
 driver's `mentionStyle` decides whether `@path` or a bare relative path is
-inserted. Identical behaviour on every brand.
+inserted. Identical behaviour on every provider.
 
 ---
 
@@ -467,7 +467,7 @@ already uses for `settings.db`
 only writer. `server/src/db.rs` is not touched.
 
 ```sql
-session(id PK, brand, external_id, project_id, project_path, cwd,
+session(id PK, provider, external_id, project_id, project_path, cwd,
         model, effort, permission_mode, title, state,
         origin,              -- 'app' | 'card' | 'terminal'
         created_at, last_active_at, ended_at)
@@ -482,7 +482,7 @@ transcript_agent(session_id, agent_id, tool_call_id, json,
                  PRIMARY KEY(session_id, agent_id))
 
 message(session_id, message_id, role, text, at)   -- flattened, for search
-turn(id PK, session_id, project_id, day, brand,
+turn(id PK, session_id, project_id, day, provider,
      usd REAL NULL, tokens_in INT NULL, tokens_out INT NULL, at)
 ask(session_id, ask_id, kind, json, answered_at, answer_json)
 report_link(session_id, project, slug, at)
@@ -496,7 +496,7 @@ report_link(session_id, project, slug, at)
 - `gevent` gives the cross-project stream a total order.
 - `ask` rows survive a restart, so a session that stopped mid-question comes
   back still asking (and still counted in the tray).
-- `turn` carries only what the brand reported — `usd` is null for Codex,
+- `turn` carries only what the provider reported — `usd` is null for Codex,
   `tokens_*` is null for Claude. Nothing is derived across that line.
 - Search is `LIKE` over `message.text` joined to `session`. Deliberately not
   FTS5: the corpus is one person's chats, `LIKE` is instant at this size, and
@@ -539,7 +539,7 @@ when a project has forty of them:
 
 | line | what it carries |
 |---|---|
-| first | the conversation's own **name** — the brand's title for it, not ours |
+| first | the conversation's own **name** — the provider's title for it, not ours |
 | second | a **chip per card** it worked on, which opens that card, and a **chip naming the folder** it ran in |
 | beside them | the **state chip** — what it is doing this second — and, when another program holds the conversation, the **external mark** beside the name, whose tooltip names the holder (§6.3.4). Said once: a badge under the name repeating the word "external" was removed (bw-68kf.1) |
 
@@ -903,7 +903,7 @@ side instead.
 
 ## 7. Typed-command menus
 
-Very important to the owner, and per-brand by construction: the driver hands the
+Very important to the user, and per-provider by construction: the driver hands the
 menu up, the composer renders whatever it gets.
 
 **Claude** — the install's real slash commands, which work in headless mode.
@@ -958,9 +958,9 @@ Results, questions, images and comparisons stay in the chat.
 
 ### 8.2 The chat tab
 
-- **Left sidebar** — every chat in this project, grouped by day, with brand
+- **Left sidebar** — every chat in this project, grouped by day, with provider
   icon, title and state pill. A "＋ New chat" header with the
-  brand / model / effort pickers.
+  provider / model / effort pickers.
 - **Transcript** — user and assistant bubbles; text arriving word by word;
   images as images; a collapsible thinking block; a tool row per call showing
   name and a one-line summary, expanding to full input and result; Edit and
@@ -989,13 +989,13 @@ first few cards and a count. It kept the line one line high and still put the
 thing that grows with the work on the axis there is least of. The header line
 now carries **no** cards at all: they move into the right rail (§8.2.6), which
 is a column, so twenty-six of them cost height nobody is competing for instead
-of width everything is. What stays on the line is what names the chat — brand,
+of width everything is. What stays on the line is what names the chat — provider,
 model, mode, and the one mark that says what it is doing (§8.2.9) — none of
 which grows, so the constraint holds by
 construction rather than by a count. What it has spent stays here too, beside
 how full the conversation is and how much of the account's own allowance is
 left — three numbers that do not grow, each wearing its own mark so a row of
-them does not read as one figure (bw-7ks.22.13). The spend is the brand's own
+them does not read as one figure (bw-7ks.22.13). The spend is the provider's own
 dollars while a chat is being driven and the record's own tokens on a chat that
 is not, and both count every agent the chat sent off (§8.2.7, bw-7ks.22.8). The
 two are never converted into one another and never added together.
@@ -1090,7 +1090,7 @@ person's choice in front of everyone who checks the repository out; writing unde
 a file that overrides it would write a value that never takes effect. That second
 one is not left to reasoning: the write is read back through the whole pile, and
 a value that did not survive the trip is an error the picker shows rather than a
-change the owner thinks he made. Picking the model list's top row — the brand's
+change the user thinks they made. Picking the model list's top row — the provider's
 own default — takes the key out of every file of his that holds it, because one
 left behind is the same as not having picked it.
 
@@ -1817,7 +1817,7 @@ just a stream with a parent. Clicking the row opens it in place of the parent's
 transcript, with the way back where the reader expects it.
 
 **Steering is three tiers, and the honest reason there are three**
-(bw-7ks.22.5). Neither brand gives anyone a private input channel into a running
+(bw-7ks.22.5). Neither provider gives anyone a private input channel into a running
 helper, so we do not pretend to have one:
 
 1. **Direct** — stop it, or put it in the background and let it run on. Both are
@@ -1828,7 +1828,7 @@ helper, so we do not pretend to have one:
    helper's row, attributed to the helper that raised it, not to the parent it
    arrived through.
 3. **Relayed** — a typed message goes to the parent, naming which helper it is
-   for, because that is the only road either brand offers. Codex's own
+   for, because that is the only road either provider offers. Codex's own
    documentation says to ask the parent to steer a running helper; Claude has
    no other door either. The row says the message was relayed, so nobody reads
    a delivered word as a private one.
@@ -1870,7 +1870,7 @@ which is a way of getting it wrong (kit 2.1.237, measured 2026-08-20):
   background arrives looking exactly like work started in front of you, and the
   click is what finds out which it was.
 - **Which controls exist is a per-session answer**, carried on `session.menu` as
-  `agentControls` and defaulting to none. A brand declares only the tiers it
+  `agentControls` and defaulting to none. A provider declares only the tiers it
   has, a chat nobody is driving declares none — which is the truth, there is
   nothing there to steer with — and a tier not declared is not drawn. The relay
   sends the turn to the parent first and marks the row second, so a row never
@@ -1934,8 +1934,8 @@ missing today rather than merely thin:
   (bw-7ks.22.8, and see bw-wg89 for what the same misreading does to the spend
   view).
 
-**One seam, both brands** (§2.1). The vocabulary grows by three lines and a
-command family, and a brand is still one driver file:
+**One seam, both providers** (§2.1). The vocabulary grows by three lines and a
+command family, and a provider is still one driver file:
 
 - `agent.started` / `agent.progress` / `agent.finished` — the row and its
   numbers;
@@ -1990,7 +1990,7 @@ open for the rest of the session.
 Codex helpers shipped 2026-03-16 and are the same shape: their own definition
 file, their own model and effort, threads the parent surfaces, steering asked of
 the parent. So the capability matrix row that said Codex has none is stale, and
-is corrected in §3.3. Where a brand cannot do one of the three tiers, that
+is corrected in §3.3. Where a provider cannot do one of the three tiers, that
 control is hidden and nothing is faked (decision 13).
 
 #### 8.2.8 What the plan has left (bw-malh)
@@ -2329,7 +2329,7 @@ lands on that chat with the ask focused.
 that is asked to make one (§8.3).
 
 **(c) Glance strip.** A collapsible one-line-per-running-session strip under the
-header: brand, project, title, current activity, elapsed. Same global stream,
+header: provider, project, title, current activity, elapsed. Same global stream,
 same store.
 
 **(d) Phone, home network only.** axum already binds `0.0.0.0:3008`, so the
@@ -2746,7 +2746,7 @@ always a screen, per the owner's standing rule on this job.
 
 5. **The Codex driver behind the same protocol, with the capability matrix hiding what it lacks.** | Two screenshots at the same size, a Claude chat and a Codex chat: both stream text and show tool rows; the Codex one shows a token-count chip and has no plan-approve control and no subagent panel; the Claude one shows a dollar chip and has both. (Blocked until `codex` is installed — see §11.3.)
 
-6. **The typed-command menu, per brand.** | A screenshot of the composer after typing `/` in a Claude chat shows a menu of that install's real slash commands with descriptions; the same composer in a Codex chat shows exactly four entries — Model, Review, Compact, Skills — with Skills expanding to the live skill list; running Compact in each puts a "compacted" divider in the transcript.
+6. **The typed-command menu, per provider.** | A screenshot of the composer after typing `/` in a Claude chat shows a menu of that install's real slash commands with descriptions; the same composer in a Codex chat shows exactly four entries — Model, Review, Compact, Skills — with Skills expanding to the live skill list; running Compact in each puts a "compacted" divider in the transcript.
 
 7. **Waiting-on-you tray, across projects.** | With sessions running in two different projects, a screenshot of the project list page `/` shows a header badge reading "2" and the tray open, listing both blocked sessions with project name and what each is waiting for; clicking a tray row lands on that chat with the ask focused.
 

@@ -1,7 +1,8 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
  * The reader chooses which kinds of message a conversation draws.
@@ -82,7 +83,7 @@ async function aBusyChat(request: APIRequestContext, page: Page): Promise<{ proj
           type: 'session.open',
           sessionId: past.sessionId ?? undefined,
           externalId: past.externalId,
-          brand: 'claude',
+          provider: 'claude',
           projectId: project.id,
           projectPath: project.path,
         },

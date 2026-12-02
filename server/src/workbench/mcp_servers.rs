@@ -192,7 +192,7 @@ impl Server {
     }
 }
 
-/// A server one of this brand's OTHER accounts defines.
+/// A server one of this provider's OTHER accounts defines.
 ///
 /// Each account keeps its own servers — the system account in `~/.claude.json`
 /// or the directory the server booted with, every other in its own profile
@@ -215,7 +215,7 @@ pub struct Elsewhere {
 #[serde(rename_all = "camelCase")]
 pub struct Listing {
     pub servers: Vec<Server>,
-    /// Servers the other accounts of this brand define, which this account's
+    /// Servers the other accounts of this provider define, which this account's
     /// agents do not load. Empty for a project scope, where the account is not
     /// what decides.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -233,26 +233,26 @@ pub struct Started {
     pub url: Option<String>,
 }
 
-/// Every server this scope of this brand can see.
-pub fn list(brand: &str, scope: &Scope, account: &Account) -> Result<Listing, String> {
+/// Every server this scope of this provider can see.
+pub fn list(provider: &str, scope: &Scope, account: &Account) -> Result<Listing, String> {
     // Unit tests hand in their own answer through `list_with`, so none of
     // them runs the real program.
     #[cfg(not(test))]
     let status: CodexStatus = &codex_status_by_cli;
     #[cfg(test)]
     let status: CodexStatus = &|_, _| None;
-    list_with(brand, scope, account, status)
+    list_with(provider, scope, account, status)
 }
 
 /// `list`, with the Codex CLI step supplied.
 pub fn list_with(
-    brand: &str,
+    provider: &str,
     scope: &Scope,
     account: &Account,
     status: CodexStatus,
 ) -> Result<Listing, String> {
-    check(brand, scope)?;
-    let mut servers = match (brand, scope) {
+    check(provider, scope)?;
+    let mut servers = match (provider, scope) {
         ("claude", Scope::Account { .. }) => {
             let mut servers = claude_user(account)?;
             servers.extend(claude_bundled(account, None)?);
@@ -278,7 +278,7 @@ pub fn list_with(
         }
         _ => unreachable!("checked above"),
     };
-    match brand {
+    match provider {
         "claude" => {
             let store = claude_credentials(account);
             // A connector signs in on claude.ai, so its state was read with it.
@@ -318,14 +318,14 @@ pub fn list_with(
 
 /// Put one server into the named file and answer the scope as it now reads.
 pub fn add(
-    brand: &str,
+    provider: &str,
     scope: &Scope,
     account: &Account,
     source: Source,
     id: &str,
     config: &Map<String, Value>,
 ) -> Result<Listing, String> {
-    check(brand, scope)?;
+    check(provider, scope)?;
     check_id(id)?;
     let has = |key: &str| {
         config
@@ -336,8 +336,8 @@ pub fn add(
     if !has("command") && !has("url") {
         return Err("a server needs a command to run or a url to reach".into());
     }
-    let path = file_for(brand, scope, account, source)?;
-    match brand {
+    let path = file_for(provider, scope, account, source)?;
+    match provider {
         "claude" => {
             let mut entry = config.clone();
             if !entry.contains_key("type") {
@@ -376,18 +376,18 @@ pub fn add(
             })?;
         }
     }
-    list(brand, scope, account)
+    list(provider, scope, account)
 }
 
 /// Take one server out of the named file and answer the scope as it now reads.
 pub fn remove(
-    brand: &str,
+    provider: &str,
     scope: &Scope,
     account: &Account,
     source: Source,
     id: &str,
 ) -> Result<Listing, String> {
-    check(brand, scope)?;
+    check(provider, scope)?;
     match source {
         Source::Plugin => {
             return Err(format!("{id} comes with a plugin; switch the plugin off on the Plugins tab"))
@@ -398,9 +398,9 @@ pub fn remove(
         _ => {}
     }
     check_id(id)?;
-    let path = file_for(brand, scope, account, source)?;
+    let path = file_for(provider, scope, account, source)?;
     let missing = || format!("{} has no server called {id}", path.display());
-    match brand {
+    match provider {
         "claude" => rewrite_json(&path, |root| {
             let servers = match source {
                 Source::Local => project_entry(root, scope)?,
@@ -419,7 +419,7 @@ pub fn remove(
             set_toml(document.as_item_mut(), &["mcp_servers", id], &Value::Null)
         })?,
     }
-    list(brand, scope, account)
+    list(provider, scope, account)
 }
 
 /// Switch one server on or off without removing it.
@@ -430,28 +430,28 @@ pub fn remove(
 /// path, and a `.mcp.json` server through the approval lists in
 /// `.claude/settings.local.json`. Codex sets `enabled` on the table.
 pub fn set_enabled(
-    brand: &str,
+    provider: &str,
     scope: &Scope,
     account: &Account,
     source: Source,
     id: &str,
     enabled: bool,
 ) -> Result<Listing, String> {
-    check(brand, scope)?;
+    check(provider, scope)?;
     if matches!(source, Source::Plugin | Source::Connector) {
-        return set_bundled_enabled(brand, scope, account, source, id, enabled);
+        return set_bundled_enabled(provider, scope, account, source, id, enabled);
     }
     check_id(id)?;
-    let path = file_for(brand, scope, account, source)?;
+    let path = file_for(provider, scope, account, source)?;
     let missing = || format!("{} has no server called {id}", path.display());
-    match (brand, scope, source) {
+    match (provider, scope, source) {
         ("claude", Scope::Account { .. }, _) => {
             return Err(
                 "Claude Code has no switch for a user server; it is on everywhere, and can only be switched off inside one project".into(),
             );
         }
         ("claude", Scope::Project { path: project }, Source::Project) => {
-            if !list(brand, scope, account)?
+            if !list(provider, scope, account)?
                 .servers
                 .iter()
                 .any(|server| server.source == Source::Project && server.id == id)
@@ -539,27 +539,27 @@ pub fn set_enabled(
             )
         })?,
     }
-    list(brand, scope, account)
+    list(provider, scope, account)
 }
 
-/// Start `<brand> mcp login <id>` (or `logout`) for this account, in the
+/// Start `<provider> mcp login <id>` (or `logout`) for this account, in the
 /// project when one is named, and answer as soon as it has printed the page to
 /// open or three seconds have passed. The command keeps running on its own:
 /// an OAuth flow finishes in the browser and calls back to the command, not
 /// to this server.
 pub async fn login(
-    brand: &str,
+    provider: &str,
     scope: &Scope,
     account: &Account,
     id: &str,
     out: bool,
 ) -> Result<Started, String> {
-    check(brand, scope)?;
+    check(provider, scope)?;
     if check_id(id).is_err() {
         check_bundled_name(id)?;
     }
-    let program = crate::routes::find_tool(brand, &[])
-        .ok_or_else(|| format!("the {brand} program was not found on this computer"))?;
+    let program = crate::routes::find_tool(provider, &[])
+        .ok_or_else(|| format!("the {provider} program was not found on this computer"))?;
     let verb = if out { "logout" } else { "login" };
     // On a terminal of its own: `claude mcp login` (2.1.x) refuses to sign in
     // when its input is not one, so that it can ask for a pasted redirect
@@ -571,14 +571,14 @@ pub async fn login(
             pixel_width: 0,
             pixel_height: 0,
         })
-        .map_err(|error| format!("{brand} mcp {verb} could not open a terminal: {error}"))?;
+        .map_err(|error| format!("{provider} mcp {verb} could not open a terminal: {error}"))?;
     let mut command = crate::launch::in_a_terminal(crate::launch::Purpose::Agent, &program);
     command.args(["mcp", verb, id]);
     if let Scope::Project { path } = scope {
         command.cwd(path);
     }
     if !account.system {
-        if let Some(variable) = super::profiles::variable(brand) {
+        if let Some(variable) = super::profiles::variable(provider) {
             command.env(variable, &account.dir);
         }
     }
@@ -587,12 +587,12 @@ pub async fn login(
     let mut child = pair
         .slave
         .spawn_command(command)
-        .map_err(|error| format!("{brand} mcp {verb} could not start: {error}"))?;
+        .map_err(|error| format!("{provider} mcp {verb} could not start: {error}"))?;
     drop(pair.slave);
     let mut reader = pair
         .master
         .try_clone_reader()
-        .map_err(|error| format!("{brand} mcp {verb} could not be read: {error}"))?;
+        .map_err(|error| format!("{provider} mcp {verb} could not be read: {error}"))?;
     let writer = pair.master.take_writer().ok();
     let (said_send, mut heard) = tokio::sync::mpsc::unbounded_channel::<Heard>();
     // A thread of its own rather than a blocking task: it lasts as long as the
@@ -644,8 +644,8 @@ pub async fn login(
                         if !status.success() {
                             let last = said.iter().rev().find(|line| !line.trim().is_empty());
                             return Err(match last {
-                                Some(line) => format!("{brand} mcp {verb} failed: {}", line.trim()),
-                                None => format!("{brand} mcp {verb} failed with exit code {}", status.exit_code()),
+                                Some(line) => format!("{provider} mcp {verb} failed: {}", line.trim()),
+                                None => format!("{provider} mcp {verb} failed with exit code {}", status.exit_code()),
                             });
                         }
                     }
@@ -847,14 +847,14 @@ fn check_bundled_name(id: &str) -> Result<(), String> {
 /// Switch a plugin's server or a connector on or off for one project, the way
 /// `/mcp` does: by its name in that project's `disabledMcpServers`.
 fn set_bundled_enabled(
-    brand: &str,
+    provider: &str,
     scope: &Scope,
     account: &Account,
     source: Source,
     id: &str,
     enabled: bool,
 ) -> Result<Listing, String> {
-    if let ("codex", Scope::Account { .. }, Source::Plugin) = (brand, scope, source) {
+    if let ("codex", Scope::Account { .. }, Source::Plugin) = (provider, scope, source) {
         check_id(id)?;
         let plugin = codex_plugin_of(account, id).ok_or_else(|| format!("no installed plugin has a server called {id}"))?;
         provider_settings::rewrite_toml(&account.dir.join("config.toml"), |document| {
@@ -878,17 +878,17 @@ fn set_bundled_enabled(
             entry["enabled"] = toml_edit::value(enabled);
             Ok(())
         })?;
-        return list(brand, scope, account);
+        return list(provider, scope, account);
     }
     check_bundled_name(id)?;
-    let project = match (brand, scope) {
+    let project = match (provider, scope) {
         ("claude", Scope::Project { path }) => path,
         ("claude", Scope::Account { .. }) => {
             return Err(
                 "Claude Code switches this server off only inside one project; open the project's MCP tab".into(),
             )
         }
-        _ => return Err(format!("a {brand} account has no plugin servers")),
+        _ => return Err(format!("a {provider} account has no plugin servers")),
     };
     if !claude_bundled(account, Some(project))?
         .iter()
@@ -905,7 +905,7 @@ fn set_bundled_enabled(
         }
         Ok(())
     })?;
-    list(brand, scope, account)
+    list(provider, scope, account)
 }
 
 fn claude_project(account: &Account, project: &Path) -> Result<Vec<Server>, String> {
@@ -1246,9 +1246,9 @@ const CODEX_KEYS: &[&str] = &[
     "tool_timeout_sec",
 ];
 
-fn check(brand: &str, scope: &Scope) -> Result<(), String> {
-    if brand != "claude" && brand != "codex" {
-        return Err("brand must be claude or codex".into());
+fn check(provider: &str, scope: &Scope) -> Result<(), String> {
+    if provider != "claude" && provider != "codex" {
+        return Err("provider must be claude or codex".into());
     }
     if let Scope::Project { path } = scope {
         if !path.is_absolute() {
@@ -1271,12 +1271,12 @@ fn check_id(id: &str) -> Result<(), String> {
 
 /// Which file a source names in this scope, or why it names none.
 fn file_for(
-    brand: &str,
+    provider: &str,
     scope: &Scope,
     account: &Account,
     source: Source,
 ) -> Result<PathBuf, String> {
-    Ok(match (brand, scope, source) {
+    Ok(match (provider, scope, source) {
         ("claude", Scope::Account { .. }, Source::User) => account.claude_json.clone(),
         ("claude", Scope::Project { .. }, Source::User) => account.claude_json.clone(),
         ("claude", Scope::Project { .. }, Source::Local) => account.claude_json.clone(),
@@ -1291,7 +1291,7 @@ fn file_for(
         }
         _ => {
             return Err(format!(
-                "a {brand} project has no {} servers",
+                "a {provider} project has no {} servers",
                 source.name()
             ))
         }

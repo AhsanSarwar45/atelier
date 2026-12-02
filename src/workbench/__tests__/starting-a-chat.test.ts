@@ -9,6 +9,7 @@
  * at all.
  */
 import { describe, expect, it } from 'vitest';
+
 import { startingChat } from '@/workbench/protocol';
 
 describe('the command that starts a chat', () => {
@@ -18,7 +19,7 @@ describe('the command that starts a chat', () => {
       type: 'session.start',
       projectId: 'p1',
       projectPath: '/home/dev/app',
-      brand: 'claude',
+      provider: 'claude',
       cwd: '/home/dev/app/worktrees/bw-1',
     });
   });

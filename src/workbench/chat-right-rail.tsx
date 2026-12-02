@@ -210,7 +210,7 @@ export interface ChatRightRailProps {
   items?: readonly TranscriptItem[];
   /** Whose chat these belong to; the steering on a row acts on it. */
   sessionId?: string;
-  /** Which steering controls this chat's brand has for them. None is a real answer. */
+  /** Which steering controls this chat's provider has for them. None is a real answer. */
   agentControls?: AgentControl[];
   /** Opening one of them onto its own conversation. */
   onOpenAgent?: (id: string, row?: SentAway) => void;

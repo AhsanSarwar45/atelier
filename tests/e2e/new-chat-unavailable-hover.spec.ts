@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 const FIXTURE = join(__dirname, '..', '.workbench-run-new-chat-hover');
@@ -25,7 +26,7 @@ test('the new-chat chooser explains a grey agent on hover, not in standing text'
     });
     expect(listed.ok(), await listed.text()).toBe(true);
     const providers = ((await listed.json()) as {
-      providers: Array<{ brand: string; available: boolean; availabilityReason?: string }>;
+      providers: Array<{ provider: string; available: boolean; availabilityReason?: string }>;
     }).providers;
     const grey = providers.find((entry) => !entry.available);
     expect(grey, 'every provider is available, so nothing here can be proved').toBeDefined();
@@ -49,7 +50,7 @@ test('the new-chat chooser explains a grey agent on hover, not in standing text'
 
     // The wrapper, not the button: a disabled control takes no pointer events,
     // so the one tooltip component puts the label on the span it wraps it in.
-    await page.getByTestId(`new-chat-provider-${grey!.brand}`).locator('xpath=..').hover();
+    await page.getByTestId(`new-chat-provider-${grey!.provider}`).locator('xpath=..').hover();
     await expect(page.getByRole('tooltip')).toContainText(grey!.availabilityReason ?? 'Install');
     await page.waitForTimeout(400);
     await page.screenshot({ path: `tests/results/bw-uyk2-${name}-hover.png`, clip: shot, animations: 'disabled' });

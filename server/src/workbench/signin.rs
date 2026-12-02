@@ -102,17 +102,17 @@ pub struct Progress {
     pub standing: Option<Standing>,
 }
 
-/// Where a brand keeps its identity, and what it is called on the command line.
-fn program(brand: &str) -> Option<PathBuf> {
-    match brand {
-        "claude" | "codex" => crate::routes::find_tool(brand, &[]),
+/// Where a provider keeps its identity, and what it is called on the command line.
+fn program(provider: &str) -> Option<PathBuf> {
+    match provider {
+        "claude" | "codex" => crate::routes::find_tool(provider, &[]),
         _ => None,
     }
 }
 
-/// The command that signs `brand` in, after the program itself.
-fn signing_in(brand: &str) -> &'static [&'static str] {
-    match brand {
+/// The command that signs `provider` in, after the program itself.
+fn signing_in(provider: &str) -> &'static [&'static str] {
+    match provider {
         "claude" => &["auth", "login"],
         // See the module note: a fixed port cannot be shared, a device code
         // can.
@@ -120,9 +120,9 @@ fn signing_in(brand: &str) -> &'static [&'static str] {
     }
 }
 
-/// The command that asks `brand` who it is signed in as.
-fn asking(brand: &str) -> &'static [&'static str] {
-    match brand {
+/// The command that asks `provider` who it is signed in as.
+fn asking(provider: &str) -> &'static [&'static str] {
+    match provider {
         "claude" => &["auth", "status", "--json"],
         _ => &["login", "status"],
     }
@@ -138,32 +138,32 @@ fn asking(brand: &str) -> &'static [&'static str] {
 /// directory rather than inside it, so pointing at `~/.claude` by hand made it
 /// look for `~/.claude/.claude.json`, find nothing, and answer with a `null`
 /// where the owner's own email belongs.
-pub async fn standing(brand: &str, directory: Option<&Path>) -> Standing {
-    let Some(variable) = super::profiles::variable(brand) else {
-        return Standing::unknown(format!("{brand} does not sign in."));
+pub async fn standing(provider: &str, directory: Option<&Path>) -> Standing {
+    let Some(variable) = super::profiles::variable(provider) else {
+        return Standing::unknown(format!("{provider} does not sign in."));
     };
-    let Some(program) = program(brand) else {
-        return Standing::unknown(format!("{brand} is not installed on this computer."));
+    let Some(program) = program(provider) else {
+        return Standing::unknown(format!("{provider} is not installed on this computer."));
     };
 
     // Claude is asked on a terminal and Codex through a pipe, because that is
     // what each of them answers on. See `asked_on_a_terminal`.
-    if brand == "claude" {
-        return match asked_on_a_terminal(&program, asking(brand), variable, directory).await {
+    if provider == "claude" {
+        return match asked_on_a_terminal(&program, asking(provider), variable, directory).await {
             Err(why) => Standing::unknown(why),
             Ok(said) => read_claude_status(&said),
         };
     }
 
     let mut command = crate::launch::command(crate::launch::Purpose::Agent, program);
-    command.args(asking(brand));
+    command.args(asking(provider));
     if let Some(directory) = directory {
         command.env(variable, directory);
     }
     command.stdin(std::process::Stdio::null());
 
     let finished = match tokio::time::timeout(ANSWER_WITHIN, command.output()).await {
-        Err(_) => return Standing::unknown(format!("{brand} did not answer in time.")),
+        Err(_) => return Standing::unknown(format!("{provider} did not answer in time.")),
         Ok(Err(why)) => return Standing::unknown(why),
         Ok(Ok(finished)) => finished,
     };
@@ -316,7 +316,7 @@ fn read_codex_status(said: &str) -> Standing {
 
 /// One sign-in, running.
 struct Attempt {
-    brand: String,
+    provider: String,
     /// The account's directory, or `None` for the system profile, which signs
     /// in with the environment left alone. See `standing`.
     directory: Option<PathBuf>,
@@ -342,8 +342,8 @@ pub struct SignIns {
 
 /// One account, named the one way, so a Claude profile and a Codex profile of
 /// the same name are two sign-ins and not one.
-fn key(brand: &str, profile: &str) -> String {
-    format!("{brand}/{profile}")
+fn key(provider: &str, profile: &str) -> String {
+    format!("{provider}/{profile}")
 }
 
 impl SignIns {
@@ -353,14 +353,14 @@ impl SignIns {
     /// a code that has already scrolled off their screen.
     pub async fn start(
         &self,
-        brand: &str,
+        provider: &str,
         profile: &str,
         directory: Option<&Path>,
     ) -> Result<Progress, String> {
-        let variable = super::profiles::variable(brand)
-            .ok_or_else(|| format!("{brand} does not sign in."))?;
-        let program = program(brand)
-            .ok_or_else(|| format!("{brand} is not installed on this computer."))?;
+        let variable = super::profiles::variable(provider)
+            .ok_or_else(|| format!("{provider} does not sign in."))?;
+        let program = program(provider)
+            .ok_or_else(|| format!("{provider} is not installed on this computer."))?;
 
         // The directory has to be there before the program is told to keep an
         // identity in it, or the first thing it does is fail to write. The
@@ -384,7 +384,7 @@ impl SignIns {
             .map_err(|why| format!("A terminal could not be opened to sign in with: {why}"))?;
 
         let mut command = crate::launch::in_a_terminal(crate::launch::Purpose::Agent, &program);
-        for word in signing_in(brand) {
+        for word in signing_in(provider) {
             command.arg(word);
         }
         if let Some(directory) = directory {
@@ -414,7 +414,7 @@ impl SignIns {
         drain(reader, Arc::clone(&said));
 
         let attempt = Arc::new(Attempt {
-            brand: brand.to_string(),
+            provider: provider.to_string(),
             directory: directory.map(Path::to_path_buf),
             started: Instant::now(),
             said,
@@ -426,7 +426,7 @@ impl SignIns {
 
         if let Ok(mut running) = self.running.lock() {
             self.forget_the_abandoned(&mut running);
-            if let Some(before) = running.insert(key(brand, profile), Arc::clone(&attempt)) {
+            if let Some(before) = running.insert(key(provider, profile), Arc::clone(&attempt)) {
                 stop(&before);
             }
         }
@@ -435,15 +435,15 @@ impl SignIns {
     }
 
     /// How far along the sign-in is now.
-    pub async fn read(&self, brand: &str, profile: &str) -> Result<Progress, String> {
-        let attempt = self.held(brand, profile)?;
+    pub async fn read(&self, provider: &str, profile: &str) -> Result<Progress, String> {
+        let attempt = self.held(provider, profile)?;
         Ok(look(&attempt).await)
     }
 
     /// Type the code the browser handed back. Claude's flow asks for one;
     /// Codex's does not, and there is nothing waiting to read it.
-    pub async fn paste(&self, brand: &str, profile: &str, code: &str) -> Result<Progress, String> {
-        let attempt = self.held(brand, profile)?;
+    pub async fn paste(&self, provider: &str, profile: &str, code: &str) -> Result<Progress, String> {
+        let attempt = self.held(provider, profile)?;
         let line = format!("{}\r", code.trim());
         {
             let mut typing = attempt
@@ -459,24 +459,24 @@ impl SignIns {
     }
 
     /// Stop a sign-in nobody is going to finish.
-    pub fn cancel(&self, brand: &str, profile: &str) -> Result<(), String> {
+    pub fn cancel(&self, provider: &str, profile: &str) -> Result<(), String> {
         let mut running = self
             .running
             .lock()
             .map_err(|_| "The sign-ins cannot be reached.".to_string())?;
-        if let Some(attempt) = running.remove(&key(brand, profile)) {
+        if let Some(attempt) = running.remove(&key(provider, profile)) {
             stop(&attempt);
         }
         Ok(())
     }
 
-    fn held(&self, brand: &str, profile: &str) -> Result<Arc<Attempt>, String> {
+    fn held(&self, provider: &str, profile: &str) -> Result<Arc<Attempt>, String> {
         let running = self
             .running
             .lock()
             .map_err(|_| "The sign-ins cannot be reached.".to_string())?;
         running
-            .get(&key(brand, profile))
+            .get(&key(provider, profile))
             .cloned()
             .ok_or_else(|| "That sign-in is not running.".to_string())
     }
@@ -630,7 +630,7 @@ async fn look(attempt: &Attempt) -> Progress {
         match already {
             Some(standing) => Some(standing),
             None => {
-                let standing = standing(&attempt.brand, attempt.directory.as_deref()).await;
+                let standing = standing(&attempt.provider, attempt.directory.as_deref()).await;
                 if let Ok(mut held) = attempt.ended.lock() {
                     *held = Some(standing.clone());
                 }

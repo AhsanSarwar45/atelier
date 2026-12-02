@@ -7,11 +7,11 @@
 //! accounts signed in at the same time rather than one person logging out and
 //! back in between a work chat and a personal one.
 //!
-//! A profile belongs to exactly one brand. Somebody with two Claude accounts
+//! A profile belongs to exactly one provider. Somebody with two Claude accounts
 //! and one Codex account should not have to invent a pairing between them, so
 //! there is no profile that spans providers.
 //!
-//! Every brand also has a *system* profile, which is not stored here: it is
+//! Every provider also has a *system* profile, which is not stored here: it is
 //! whatever directory the server itself resolved at boot, normally `~/.claude`
 //! and `~/.codex`. That is the account the owner already signed into from a
 //! terminal, so a fresh install has a working profile without being asked to
@@ -28,12 +28,12 @@ use super::provider_defaults::atomic_write;
 /// The id of the profile backed by the directory the server booted with.
 pub const SYSTEM: &str = "system";
 
-/// The brands whose CLI keeps its account in a relocatable directory. The
-/// local brand runs no hosted account, so it has no profiles at all.
-const BRANDS: &[(&str, &str)] = &[("claude", "CLAUDE_CONFIG_DIR"), ("codex", "CODEX_HOME")];
+/// The providers whose CLI keeps its account in a relocatable directory. The
+/// local provider runs no hosted account, so it has no profiles at all.
+const PROVIDERS: &[(&str, &str)] = &[("claude", "CLAUDE_CONFIG_DIR"), ("codex", "CODEX_HOME")];
 
-/// The environment variable a brand reads its config directory from, or `None`
-/// for a brand that has no account to switch.
+/// The environment variable a provider reads its config directory from, or `None`
+/// for a provider that has no account to switch.
 /// Held across every read-modify-write of the index.
 ///
 /// Adding, renaming and deleting all read `profiles.json` whole, change one
@@ -51,24 +51,24 @@ fn index_lock() -> MutexGuard<'static, ()> {
     INDEX.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-pub fn variable(brand: &str) -> Option<&'static str> {
-    BRANDS
+pub fn variable(provider: &str) -> Option<&'static str> {
+    PROVIDERS
         .iter()
-        .find(|(name, _)| *name == brand)
+        .find(|(name, _)| *name == provider)
         .map(|(_, variable)| *variable)
 }
 
-/// Where a brand's system profile lives: the directory the owner already
+/// Where a provider's system profile lives: the directory the user already
 /// signed into from a terminal. One rule, read both when the server boots and
 /// when a chat is spawned, so the two can never disagree about which directory
 /// "system" means.
-pub fn system_dir(brand: &str) -> Option<PathBuf> {
-    let variable = variable(brand)?;
+pub fn system_dir(provider: &str) -> Option<PathBuf> {
+    let variable = variable(provider)?;
     if let Some(configured) = std::env::var_os(variable) {
         return Some(PathBuf::from(configured));
     }
     let home = directories::BaseDirs::new()?.home_dir().to_path_buf();
-    Some(home.join(match brand {
+    Some(home.join(match provider {
         "claude" => ".claude",
         _ => ".codex",
     }))
@@ -77,11 +77,11 @@ pub fn system_dir(brand: &str) -> Option<PathBuf> {
 /// Where one chat reads its account from, for the call sites that hold a
 /// session but no registry handle. `system` is the directory the server booted
 /// with, which is what a chat on the system profile answers.
-pub fn chat_dir(brand: &str, profile: Option<&str>, system: &Path) -> PathBuf {
+pub fn chat_dir(provider: &str, profile: Option<&str>, system: &Path) -> PathBuf {
     match profile.filter(|id| *id != SYSTEM) {
         None => system.to_path_buf(),
         Some(id) => ambient()
-            .map(|profiles| profiles.chat_dir(brand, Some(id)))
+            .map(|profiles| profiles.chat_dir(provider, Some(id)))
             .unwrap_or_else(|| system.to_path_buf()),
     }
 }
@@ -100,7 +100,8 @@ pub fn ambient() -> Option<Profiles> {
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
     pub id: String,
-    pub brand: String,
+    #[serde(alias = "brand")]
+    pub provider: String,
     pub name: String,
     /// True for the boot-time directory, which cannot be renamed or deleted
     /// because the app does not own it.
@@ -117,7 +118,8 @@ struct Index {
 #[serde(rename_all = "camelCase")]
 struct Stored {
     id: String,
-    brand: String,
+    #[serde(alias = "brand")]
+    provider: String,
     name: String,
 }
 
@@ -130,7 +132,7 @@ pub struct Profiles {
 
 impl Profiles {
     /// `root` is where created profiles live; the two configured paths are the
-    /// system profile for their brand.
+    /// system profile for their provider.
     pub fn new(root: PathBuf, claude_config: PathBuf, codex_home: PathBuf) -> Self {
         Self {
             root,
@@ -160,27 +162,27 @@ impl Profiles {
         atomic_write(&self.index_path(), &bytes)
     }
 
-    fn system_profile(&self, brand: &str) -> Option<Profile> {
-        self.system.contains_key(brand).then(|| Profile {
+    fn system_profile(&self, provider: &str) -> Option<Profile> {
+        self.system.contains_key(provider).then(|| Profile {
             id: SYSTEM.to_string(),
-            brand: brand.to_string(),
+            provider: provider.to_string(),
             name: "System".to_string(),
             system: true,
         })
     }
 
-    /// Every profile for one brand, the system profile first. A brand with no
+    /// Every profile for one provider, the system profile first. A provider with no
     /// relocatable account answers with nothing, which is what hides the
     /// profile picker for it.
-    pub fn list(&self, brand: &str) -> Vec<Profile> {
-        let Some(system) = self.system_profile(brand) else {
+    pub fn list(&self, provider: &str) -> Vec<Profile> {
+        let Some(system) = self.system_profile(provider) else {
             return Vec::new();
         };
         let mut profiles = vec![system];
         profiles.extend(self.read_index().profiles.into_iter().filter_map(|stored| {
-            (stored.brand == brand).then_some(Profile {
+            (stored.provider == provider).then_some(Profile {
                 id: stored.id,
-                brand: stored.brand,
+                provider: stored.provider,
                 name: stored.name,
                 system: false,
             })
@@ -189,27 +191,27 @@ impl Profiles {
     }
 
     /// The directory a chat on this profile must point its CLI at.
-    pub fn directory(&self, brand: &str, id: &str) -> Result<PathBuf, String> {
+    pub fn directory(&self, provider: &str, id: &str) -> Result<PathBuf, String> {
         if id == SYSTEM {
             return self
                 .system
-                .get(brand)
+                .get(provider)
                 .cloned()
-                .ok_or_else(|| format!("{brand} has no account directory"));
+                .ok_or_else(|| format!("{provider} has no account directory"));
         }
         let known = self
             .read_index()
             .profiles
             .into_iter()
-            .any(|stored| stored.id == id && stored.brand == brand);
+            .any(|stored| stored.id == id && stored.provider == provider);
         if !known {
-            return Err(format!("no {brand} profile {id}"));
+            return Err(format!("no {provider} profile {id}"));
         }
-        Ok(self.directory_for(brand, id))
+        Ok(self.directory_for(provider, id))
     }
 
-    fn directory_for(&self, brand: &str, id: &str) -> PathBuf {
-        self.root.join(brand).join(id)
+    fn directory_for(&self, provider: &str, id: &str) -> PathBuf {
+        self.root.join(provider).join(id)
     }
 
     /// Where one chat's account lives, whether or not the profile is still
@@ -220,14 +222,14 @@ impl Profiles {
     /// because that would answer a work chat with the owner's own history. An
     /// unregistered profile simply names a path that is not there, and the
     /// read answers empty.
-    pub fn chat_dir(&self, brand: &str, profile: Option<&str>) -> PathBuf {
+    pub fn chat_dir(&self, provider: &str, profile: Option<&str>) -> PathBuf {
         match profile.filter(|id| *id != SYSTEM) {
-            Some(id) => self.directory_for(brand, id),
+            Some(id) => self.directory_for(provider, id),
             None => self
                 .system
-                .get(brand)
+                .get(provider)
                 .cloned()
-                .unwrap_or_else(|| self.root.join(brand).join(SYSTEM)),
+                .unwrap_or_else(|| self.root.join(provider).join(SYSTEM)),
         }
     }
 
@@ -238,11 +240,11 @@ impl Profiles {
     /// the folder separately, and a Claude chat on a named account showed the
     /// star from that account's folder and then started on the computer's
     /// own, so nothing starred there ever reached a new chat.
-    pub fn default_files(&self, brand: &str, profile: Option<&str>) -> super::provider_defaults::ProviderDefaultFiles {
-        super::provider_defaults::ProviderDefaultFiles::in_directory(&self.chat_dir(brand, profile))
+    pub fn default_files(&self, provider: &str, profile: Option<&str>) -> super::provider_defaults::ProviderDefaultFiles {
+        super::provider_defaults::ProviderDefaultFiles::in_directory(&self.chat_dir(provider, profile))
     }
 
-    /// Every account one brand can be read on, as an id and the directory that
+    /// Every account one provider can be read on, as an id and the directory that
     /// holds it.
     ///
     /// The app-wide scans — plan usage, who is holding a chat open outside,
@@ -255,11 +257,11 @@ impl Profiles {
     /// the sign-in path which leaves it `None` on purpose: a scan reads files
     /// and needs a path to read, while `claude auth` must be left to find its
     /// own or it looks for `~/.claude/.claude.json` (see `signin::standing`).
-    pub fn everywhere(&self, brand: &str) -> Vec<(String, PathBuf)> {
-        self.list(brand)
+    pub fn everywhere(&self, provider: &str) -> Vec<(String, PathBuf)> {
+        self.list(provider)
             .into_iter()
             .map(|profile| {
-                let directory = self.chat_dir(brand, Some(&profile.id));
+                let directory = self.chat_dir(provider, Some(&profile.id));
                 (profile.id, directory)
             })
             .collect()
@@ -270,9 +272,9 @@ impl Profiles {
     /// The directory is made here rather than at first sign-in so that the
     /// login command has somewhere to write, and so a profile that has not
     /// been signed into yet is still a real thing the picker can show.
-    pub fn create(&self, brand: &str, name: &str) -> Result<Profile, String> {
-        if variable(brand).is_none() {
-            return Err(format!("{brand} has no account to switch"));
+    pub fn create(&self, provider: &str, name: &str) -> Result<Profile, String> {
+        if variable(provider).is_none() {
+            return Err(format!("{provider} has no account to switch"));
         }
         let name = name.trim();
         if name.is_empty() {
@@ -283,22 +285,22 @@ impl Profiles {
         if index
             .profiles
             .iter()
-            .any(|stored| stored.brand == brand && stored.name.eq_ignore_ascii_case(name))
+            .any(|stored| stored.provider == provider && stored.name.eq_ignore_ascii_case(name))
         {
-            return Err(format!("there is already a {brand} profile called {name}"));
+            return Err(format!("there is already a {provider} profile called {name}"));
         }
-        let id = self.unique_id(&index, brand, name);
-        let directory = self.directory_for(brand, &id);
+        let id = self.unique_id(&index, provider, name);
+        let directory = self.directory_for(provider, &id);
         create_private_dir(&directory)?;
         index.profiles.push(Stored {
             id: id.clone(),
-            brand: brand.to_string(),
+            provider: provider.to_string(),
             name: name.to_string(),
         });
         self.write_index(&index)?;
         Ok(Profile {
             id,
-            brand: brand.to_string(),
+            provider: provider.to_string(),
             name: name.to_string(),
             system: false,
         })
@@ -306,14 +308,14 @@ impl Profiles {
 
     /// A readable directory name, because the whole point of a profile is that
     /// somebody can also point the CLI at it by hand from a terminal.
-    fn unique_id(&self, index: &Index, brand: &str, name: &str) -> String {
+    fn unique_id(&self, index: &Index, provider: &str, name: &str) -> String {
         let base = slug(name);
         let taken = |candidate: &str| {
             index
                 .profiles
                 .iter()
-                .any(|stored| stored.brand == brand && stored.id == candidate)
-                || self.directory_for(brand, candidate).exists()
+                .any(|stored| stored.provider == provider && stored.id == candidate)
+                || self.directory_for(provider, candidate).exists()
         };
         if !taken(&base) {
             return base;
@@ -324,7 +326,7 @@ impl Profiles {
             .expect("an unused suffix always exists")
     }
 
-    pub fn rename(&self, brand: &str, id: &str, name: &str) -> Result<Profile, String> {
+    pub fn rename(&self, provider: &str, id: &str, name: &str) -> Result<Profile, String> {
         let name = name.trim();
         if name.is_empty() {
             return Err("a profile needs a name".to_string());
@@ -335,21 +337,21 @@ impl Profiles {
         let _index = index_lock();
         let mut index = self.read_index();
         if index.profiles.iter().any(|stored| {
-            stored.brand == brand && stored.id != id && stored.name.eq_ignore_ascii_case(name)
+            stored.provider == provider && stored.id != id && stored.name.eq_ignore_ascii_case(name)
         }) {
-            return Err(format!("there is already a {brand} profile called {name}"));
+            return Err(format!("there is already a {provider} profile called {name}"));
         }
         let stored = index
             .profiles
             .iter_mut()
-            .find(|stored| stored.brand == brand && stored.id == id)
-            .ok_or_else(|| format!("no {brand} profile {id}"))?;
+            .find(|stored| stored.provider == provider && stored.id == id)
+            .ok_or_else(|| format!("no {provider} profile {id}"))?;
         // The id and its directory stay put: renaming must not move a signed-in
         // account out from under a chat that is already running on it.
         stored.name = name.to_string();
         let renamed = Profile {
             id: id.to_string(),
-            brand: brand.to_string(),
+            provider: provider.to_string(),
             name: name.to_string(),
             system: false,
         };
@@ -358,7 +360,7 @@ impl Profiles {
     }
 
     /// Forget a profile and remove the credentials it was holding.
-    pub fn delete(&self, brand: &str, id: &str) -> Result<(), String> {
+    pub fn delete(&self, provider: &str, id: &str) -> Result<(), String> {
         if id == SYSTEM {
             return Err("the system profile cannot be deleted".to_string());
         }
@@ -367,15 +369,15 @@ impl Profiles {
         let before = index.profiles.len();
         index
             .profiles
-            .retain(|stored| !(stored.brand == brand && stored.id == id));
+            .retain(|stored| !(stored.provider == provider && stored.id == id));
         if index.profiles.len() == before {
-            return Err(format!("no {brand} profile {id}"));
+            return Err(format!("no {provider} profile {id}"));
         }
         self.write_index(&index)?;
         // Drop the index entry first. A directory left behind is invisible and
         // harmless; an entry pointing at a directory that is already gone would
         // send a chat to an account that cannot sign in.
-        let directory = self.directory_for(brand, id);
+        let directory = self.directory_for(provider, id);
         if directory.exists() {
             fs::remove_dir_all(&directory).map_err(|error| error.to_string())?;
         }
@@ -458,19 +460,19 @@ mod tests {
     }
 
     #[test]
-    fn a_brand_starts_with_only_its_system_profile() {
+    fn a_provider_starts_with_only_its_system_profile() {
         let root = tempfile::tempdir().unwrap();
         let profiles = profiles(root.path());
-        for brand in ["claude", "codex"] {
-            let listed = profiles.list(brand);
-            assert_eq!(listed.len(), 1, "{brand}");
+        for provider in ["claude", "codex"] {
+            let listed = profiles.list(provider);
+            assert_eq!(listed.len(), 1, "{provider}");
             assert_eq!(listed[0].id, SYSTEM);
             assert!(listed[0].system);
         }
     }
 
     #[test]
-    fn a_brand_with_no_hosted_account_has_no_profiles() {
+    fn a_provider_with_no_hosted_account_has_no_profiles() {
         let root = tempfile::tempdir().unwrap();
         assert!(profiles(root.path()).list("local").is_empty());
         assert!(variable("local").is_none());
@@ -481,29 +483,29 @@ mod tests {
     fn creating_makes_a_private_directory_and_lists_it() {
         let root = tempfile::tempdir().unwrap();
         let profiles = profiles(root.path());
-        for brand in ["claude", "codex"] {
-            let made = profiles.create(brand, "Work").unwrap();
+        for provider in ["claude", "codex"] {
+            let made = profiles.create(provider, "Work").unwrap();
             assert_eq!(made.id, "work");
             assert!(!made.system);
 
-            let directory = profiles.directory(brand, &made.id).unwrap();
+            let directory = profiles.directory(provider, &made.id).unwrap();
             assert!(directory.is_dir());
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 let mode = fs::metadata(&directory).unwrap().permissions().mode();
-                assert_eq!(mode & 0o777, 0o700, "{brand}");
+                assert_eq!(mode & 0o777, 0o700, "{provider}");
             }
 
-            let listed = profiles.list(brand);
-            assert_eq!(listed.len(), 2, "{brand}");
+            let listed = profiles.list(provider);
+            assert_eq!(listed.len(), 2, "{provider}");
             assert_eq!(listed[0].id, SYSTEM, "system profile comes first");
             assert_eq!(listed[1], made);
         }
     }
 
     #[test]
-    fn a_profile_is_private_to_its_brand() {
+    fn a_profile_is_private_to_its_provider() {
         let root = tempfile::tempdir().unwrap();
         let profiles = profiles(root.path());
         profiles.create("claude", "Work").unwrap();
@@ -602,16 +604,16 @@ mod tests {
     fn a_chat_with_no_profile_reads_the_directory_the_server_booted_with() {
         let root = tempfile::tempdir().unwrap();
         let profiles = profiles(root.path());
-        for (brand, expected) in [("claude", "system-claude"), ("codex", "system-codex")] {
+        for (provider, expected) in [("claude", "system-claude"), ("codex", "system-codex")] {
             assert_eq!(
-                profiles.chat_dir(brand, None),
+                profiles.chat_dir(provider, None),
                 root.path().join(expected),
-                "{brand}"
+                "{provider}"
             );
             assert_eq!(
-                profiles.chat_dir(brand, Some(SYSTEM)),
+                profiles.chat_dir(provider, Some(SYSTEM)),
                 root.path().join(expected),
-                "{brand} named explicitly"
+                "{provider} named explicitly"
             );
         }
     }
@@ -624,7 +626,7 @@ mod tests {
     /// the system account's own directory as a path — unlike the sign-in path,
     /// which must leave it unnamed (bw-5ihw.8).
     #[test]
-    fn every_account_of_a_brand_is_somewhere_to_look() {
+    fn every_account_of_a_provider_is_somewhere_to_look() {
         let root = tempfile::tempdir().unwrap();
         let made = profiles(root.path()).create("claude", "Work").unwrap();
         let walked = profiles(root.path()).everywhere("claude");
@@ -635,7 +637,7 @@ mod tests {
         assert_eq!(walked[1].0, made.id);
         assert!(walked[1].1.is_dir());
 
-        // A brand with no relocatable account has nowhere of its own to look,
+        // A provider with no relocatable account has nowhere of its own to look,
         // which is what leaves the boot directory standing for it.
         assert!(profiles(root.path()).everywhere("local").is_empty());
     }

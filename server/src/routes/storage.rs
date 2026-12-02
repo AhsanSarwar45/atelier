@@ -342,7 +342,7 @@ mod tests {
     fn session(dir: &std::path::Path, id: &str) -> Session {
         Session {
             id: id.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: "p".into(),
             project_path: dir.join("p").to_string_lossy().into(),

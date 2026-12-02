@@ -82,13 +82,13 @@ function said(reason: unknown): string {
 
 export function AgentFilesBrowser({
   profileId,
-  brand,
+  provider,
   projectPath,
 }: {
   /** Whose files. Nothing means the account the server booted with. */
   profileId?: string | null;
   /** Only this provider's files, when the browser is inside a provider's section. */
-  brand?: 'claude' | 'codex';
+  provider?: 'claude' | 'codex';
   /** This project's files, and only those, when the browser is inside a project's settings. */
   projectPath?: string;
 }) {
@@ -124,7 +124,7 @@ export function AgentFilesBrowser({
         if (!live) return;
         // A project's browser is about the project; the account's files have their own screen.
         const here = (file: { provider: string; scope: string }) =>
-          (!brand || file.provider === brand) && (projectPath ? file.scope !== 'personal' : file.scope === 'personal');
+          (!provider || file.provider === provider) && (projectPath ? file.scope !== 'personal' : file.scope === 'personal');
         const mine = found.filter(here);
         setFiles(mine);
         setCreatable((missing ?? []).filter(here));
@@ -138,12 +138,12 @@ export function AgentFilesBrowser({
       .catch((reason: unknown) => live && setError(said(reason)))
       .finally(() => live && setLoading(false));
     return () => { live = false; };
-  }, [scoped, brand, projectPath, attempt]);
+  }, [scoped, provider, projectPath, attempt]);
 
   useEffect(() => {
     setMenu(null); setDeleting(null); setDeleteError(null);
     keepSelectionEmpty.current = false;
-  }, [scoped, brand]);
+  }, [scoped, provider]);
 
   async function deleteFile() {
     if (!deleting || deleteBusy) return;
@@ -175,6 +175,7 @@ export function AgentFilesBrowser({
       .then((read) => { if (live) { setContent(read.content); setDraft(read.content); setTruncated(read.truncated); } })
       .catch((reason: unknown) => live && setError(said(reason)));
     return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read only when the chosen file changes, not on every new files array
   }, [chosen?.id, chosen?.path, scoped]);
 
   const save = useCallback(async () => {
@@ -238,8 +239,8 @@ export function AgentFilesBrowser({
           <div className="relative"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-t-muted" /><Input aria-label="Search agent files" placeholder="Search files…" value={query} onChange={(event) => setQuery(event.target.value)} className="pl-9" /></div>
         </div>
         {loading ? <p className="p-6 text-sm text-t-muted">Loading…</p> : error && files.length === 0 ? <ReadFailed className="m-4" what="Couldn’t load agent files." why={error} onRetry={() => setAttempt((n) => n + 1)} /> : grouped.length === 0 ? <div className="p-8 text-center"><FileCode2 className="mx-auto mb-3 size-7 text-t-muted" /><p className="text-sm text-t-secondary">No agent files</p></div> : (
-          <div className="p-2">{grouped.map((provider) => <section key={provider.provider} className="mb-4">{!brand && <h2 className="px-2 py-2 text-xs font-semibold uppercase tracking-wider text-t-muted">{provider.provider === 'claude' ? 'Claude' : 'Codex'}</h2>}{provider.categories.map((group) => <div key={group.category} className="mb-2"><div className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-t-tertiary"><span>{CATEGORY[group.category]}</span>{group.category === 'commands' && <Badge variant="secondary" size="xs">Legacy</Badge>}{group.files.every((file) => file.shared) && <Tooltip label="Shared by all accounts"><Badge variant="secondary" size="xs" data-testid={`agent-files-shared-${group.category}`}>Shared</Badge></Tooltip>}<span className="ml-auto tabular-nums text-t-muted">{group.files.length}</span></div>{group.files.map((file) => <Row key={file.id} gap="lg" inset="sm" radius="md" selected={selected === file.id} data-testid={`agent-file-${file.name}`} data-file-path={file.path} onClick={() => setSelected(file.id)}><FileCode2 className="size-4 shrink-0 text-t-muted" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{file.name}</span>{(projectPath || file.relativePath !== file.name) && <span className="block truncate text-xs text-t-muted">{projectPath ? `${scopeName(file.scope)} · ` : ''}{file.relativePath}</span>}</span><ChevronRight className="size-4 shrink-0 text-t-muted" /></Row>)}</div>)}
-            {provider.missing.length > 0 && <div className="mb-2"><div className="px-2 py-1 text-xs font-medium text-t-tertiary">Available to create</div>{provider.missing.map((file) => <Row key={file.path} gap="lg" inset="sm" radius="md" data-testid={`agent-file-create-${file.name}`} onClick={() => void create(file)} className="text-t-secondary"><FilePlus2 className="size-4 shrink-0 text-t-muted" /><span className="min-w-0 flex-1"><span className="block truncate text-sm">{file.name}</span><span className="block truncate text-xs text-t-muted">{projectPath ? `Create · ${scopeName(file.scope)}` : 'Create'}</span></span></Row>)}</div>}
+          <div className="p-2">{grouped.map((entry) => <section key={entry.provider} className="mb-4">{!provider && <h2 className="px-2 py-2 text-xs font-semibold uppercase tracking-wider text-t-muted">{entry.provider === 'claude' ? 'Claude' : 'Codex'}</h2>}{entry.categories.map((group) => <div key={group.category} className="mb-2"><div className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-t-tertiary"><span>{CATEGORY[group.category]}</span>{group.category === 'commands' && <Badge variant="secondary" size="xs">Legacy</Badge>}{group.files.every((file) => file.shared) && <Tooltip label="Shared by all accounts"><Badge variant="secondary" size="xs" data-testid={`agent-files-shared-${group.category}`}>Shared</Badge></Tooltip>}<span className="ml-auto tabular-nums text-t-muted">{group.files.length}</span></div>{group.files.map((file) => <Row key={file.id} gap="lg" inset="sm" radius="md" selected={selected === file.id} data-testid={`agent-file-${file.name}`} data-file-path={file.path} onClick={() => setSelected(file.id)}><FileCode2 className="size-4 shrink-0 text-t-muted" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{file.name}</span>{(projectPath || file.relativePath !== file.name) && <span className="block truncate text-xs text-t-muted">{projectPath ? `${scopeName(file.scope)} · ` : ''}{file.relativePath}</span>}</span><ChevronRight className="size-4 shrink-0 text-t-muted" /></Row>)}</div>)}
+            {entry.missing.length > 0 && <div className="mb-2"><div className="px-2 py-1 text-xs font-medium text-t-tertiary">Available to create</div>{entry.missing.map((file) => <Row key={file.path} gap="lg" inset="sm" radius="md" data-testid={`agent-file-create-${file.name}`} onClick={() => void create(file)} className="text-t-secondary"><FilePlus2 className="size-4 shrink-0 text-t-muted" /><span className="min-w-0 flex-1"><span className="block truncate text-sm">{file.name}</span><span className="block truncate text-xs text-t-muted">{projectPath ? `Create · ${scopeName(file.scope)}` : 'Create'}</span></span></Row>)}</div>}
           </section>)}</div>
         )}
       </aside>

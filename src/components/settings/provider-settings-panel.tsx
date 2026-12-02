@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 
-import { pagesFor, type Brand, type Control, type SettingDef } from '@/components/settings/provider-schema';
+import { pagesFor, type Provider, type Control, type SettingDef } from '@/components/settings/provider-schema';
 import {
   effective,
   getPath,
@@ -30,9 +30,9 @@ import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
-import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import { sendCommand } from '@/workbench/use-session';
 
@@ -321,12 +321,12 @@ function SettingControl({
 }
 
 export function ProviderSettingsPanel({
-  brand,
+  provider,
   scope,
   page,
   layer,
 }: {
-  brand: Brand;
+  provider: Provider;
   scope: Scope;
   /** Which of the schema's pages to draw. */
   page: string;
@@ -343,21 +343,21 @@ export function ProviderSettingsPanel({
   useEffect(() => {
     let live = true;
     setUnread(null);
-    readSettings(brand, scope)
+    readSettings(provider, scope)
       .then((v) => live && setView(v))
       .catch((e: unknown) => live && setUnread(said(e)));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brand, scopeKey, attempt]);
+  }, [provider, scopeKey, attempt]);
 
   const change = useCallback(
     async (key: string, value: unknown) => {
       setBusy(key);
       setRefused(null);
       try {
-        setView(await writeSettings(brand, scope, layer, { [key]: value }));
+        setView(await writeSettings(provider, scope, layer, { [key]: value }));
       } catch (e) {
         setRefused(said(e));
       } finally {
@@ -365,10 +365,10 @@ export function ProviderSettingsPanel({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [brand, scopeKey, layer],
+    [provider, scopeKey, layer],
   );
 
-  const drawn = useMemo(() => pagesFor(brand).find((p) => p.id === page), [brand, page]);
+  const drawn = useMemo(() => pagesFor(provider).find((p) => p.id === page), [provider, page]);
   const target = view?.files.find((f) => f.layer === layer);
 
   if (unread) {
@@ -383,8 +383,8 @@ export function ProviderSettingsPanel({
   }
 
   return (
-    <div data-testid={`provider-settings-${brand}-${page}`}>
-      {brand === 'claude' && page === 'defaults' && <p className="mb-4 text-sm text-t-secondary" data-testid="shared-output-style-link">Output styles are managed in Agent guidance for all providers. Claude’s native output-style setting does not apply to Atelier chats. <Button mode="link" underlined="solid" size="inherit" asChild><a href="/settings?section=library&guidance=output_style" onClick={event => {
+    <div data-testid={`provider-settings-${provider}-${page}`}>
+      {provider === 'claude' && page === 'defaults' && <p className="mb-4 text-sm text-t-secondary" data-testid="shared-output-style-link">Output styles are managed in Agent guidance for all providers. Claude’s native output-style setting does not apply to Atelier chats. <Button mode="link" underlined="solid" size="inherit" asChild><a href="/settings?section=library&guidance=output_style" onClick={event => {
         if (scope.kind !== 'project') return;
         event.preventDefault();
         const destination = new URL(window.location.href); destination.searchParams.set('settings', 'library'); destination.searchParams.set('guidance', 'output_style'); window.location.assign(destination);
@@ -403,7 +403,7 @@ export function ProviderSettingsPanel({
               const own = target ? getPath(target.value, def.key) : undefined;
               const inForce = effective(view, def.key);
               const elsewhere = inForce.layer && inForce.layer !== layer && inForce.value !== undefined;
-              const id = `setting-${brand}-${def.key.replace(/\W+/g, '-')}`;
+              const id = `setting-${provider}-${def.key.replace(/\W+/g, '-')}`;
               const wide = def.control.kind === 'list' || def.control.kind === 'map';
               return (
                 <SettingRow

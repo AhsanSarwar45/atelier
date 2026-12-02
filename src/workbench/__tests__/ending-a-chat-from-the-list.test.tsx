@@ -44,7 +44,7 @@ function row(over: Partial<RestoreRow> = {}): RestoreRow {
   return {
     sessionId: 's1',
     externalId: null,
-    brand: 'claude',
+    provider: 'claude',
     title: 'A chat',
     lastActiveAt: '2026-08-16T10:00:00.000Z',
     // Awake by default: an agent of ours is attached, which is the only kind of

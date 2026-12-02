@@ -126,7 +126,7 @@ test.describe('a cleared tray', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });

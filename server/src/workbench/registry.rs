@@ -42,7 +42,7 @@ pub type LaunchFuture<'a> =
 
 /// A live provider behind the browser's existing command vocabulary.
 pub trait ProviderDriver: Send {
-    fn brand(&self) -> &'static str;
+    fn provider(&self) -> &'static str;
     fn reconciler(&self) -> Option<super::status::Reconciler> {
         None
     }
@@ -54,7 +54,7 @@ pub trait ProviderDriver: Send {
         })
     }
     fn window_now<'a>(&'a mut self) -> DriverFuture<'a> {
-        Box::pin(async { Err("This chat's brand cannot say what is in its window.".into()) })
+        Box::pin(async { Err("This chat's provider cannot say what is in its window.".into()) })
     }
     /// Stop this process without ending the remote conversation it had open.
     fn retire<'a>(&'a mut self) -> DriverFuture<'a> {
@@ -295,7 +295,7 @@ async fn note_released(
  * Send a message the chat was holding, and put it back if the send is refused.
  *
  * The reader wrote this line and chose to wait with it. A provider that will
- * not take it — the steering call a brand does not answer, a driver that died
+ * not take it — the steering call a provider does not answer, a driver that died
  * between the claim and the send — must leave it exactly where it was, still
  * held and still sendable, rather than swallowing it (bw-r54j.3).
  */
@@ -352,7 +352,7 @@ async fn send_held(
  * Send the oldest held message the moment the chat has nothing in flight.
  *
  * Called after every reconciliation of an attached chat, which is what makes
- * this provider-neutral: the queue drains on the settled status every brand
+ * this provider-neutral: the queue drains on the settled status every provider
  * already reports, not on any one adapter's idea of a finished turn. One
  * message per settle, in the order they were held.
  */
@@ -715,15 +715,15 @@ impl WorkbenchRegistry {
         starting
     }
 
-    /// One account's own config directory for a brand: the directory the
+    /// One account's own config directory for a provider: the directory the
     /// server booted with for the system account, the profile's own otherwise.
-    fn account_dir(&self, brand: &str, profile: Option<&str>) -> PathBuf {
+    fn account_dir(&self, provider: &str, profile: Option<&str>) -> PathBuf {
         match profile.filter(|id| *id != super::profiles::SYSTEM) {
-            None => match brand {
+            None => match provider {
                 "codex" => self.paths.codex_home.clone(),
                 _ => self.paths.claude_config.clone(),
             },
-            Some(id) => self.profiles.chat_dir(brand, Some(id)),
+            Some(id) => self.profiles.chat_dir(provider, Some(id)),
         }
     }
 
@@ -731,9 +731,9 @@ impl WorkbenchRegistry {
     /// own directory, but for the system account it is `~/.claude.json` unless
     /// `CLAUDE_CONFIG_DIR` was set when the server started — the same rule the
     /// `claude` program applies, so both read the same file.
-    fn mcp_account(&self, brand: &str, profile: Option<&str>) -> super::mcp_servers::Account {
+    fn mcp_account(&self, provider: &str, profile: Option<&str>) -> super::mcp_servers::Account {
         let system = profile.is_none_or(|id| id == super::profiles::SYSTEM);
-        let dir = self.account_dir(brand, profile);
+        let dir = self.account_dir(provider, profile);
         let claude_json = if system && std::env::var_os("CLAUDE_CONFIG_DIR").is_none() {
             self.paths.home.join(".claude.json")
         } else {
@@ -754,16 +754,16 @@ impl WorkbenchRegistry {
     /// (bw-6ecp.2).
     fn with_elsewhere(
         &self,
-        brand: &str,
+        provider: &str,
         scope: &provider_settings::Scope,
         chosen: Option<&str>,
         mut listing: mcp_servers::Listing,
     ) -> mcp_servers::Listing {
-        listing.elsewhere = self.mcp_elsewhere(brand, scope, chosen, &listing);
+        listing.elsewhere = self.mcp_elsewhere(provider, scope, chosen, &listing);
         listing
     }
 
-    /// The servers this brand's OTHER accounts define, for the panel to name.
+    /// The servers this provider's OTHER accounts define, for the panel to name.
     ///
     /// Only for an account scope: a project's `.mcp.json` belongs to the
     /// project and every account reads the same one, so there is nothing to
@@ -776,7 +776,7 @@ impl WorkbenchRegistry {
     /// nothing here asks: these entries are offered to be copied, not used.
     fn mcp_elsewhere(
         &self,
-        brand: &str,
+        provider: &str,
         scope: &provider_settings::Scope,
         chosen: Option<&str>,
         mine: &mcp_servers::Listing,
@@ -787,12 +787,12 @@ impl WorkbenchRegistry {
         let here = chosen.unwrap_or(super::profiles::SYSTEM);
         let no_cli: mcp_servers::CodexStatus = &|_, _| None;
         let mut out = Vec::new();
-        for profile in self.profiles.list(brand) {
+        for profile in self.profiles.list(provider) {
             if profile.id == here {
                 continue;
             }
-            let account = self.mcp_account(brand, Some(&profile.id));
-            let Ok(listing) = mcp_servers::list_with(brand, scope, &account, no_cli) else {
+            let account = self.mcp_account(provider, Some(&profile.id));
+            let Ok(listing) = mcp_servers::list_with(provider, scope, &account, no_cli) else {
                 continue;
             };
             for server in listing.servers {
@@ -841,13 +841,13 @@ impl WorkbenchRegistry {
     /// Falling back to the directory the server booted with would answer a
     /// question about the work account with the owner's own figures, which is
     /// the one wrong answer this whole epic exists to stop.
-    pub fn profile_directory(&self, brand: &str, profile: &str) -> PathBuf {
-        self.profiles.chat_dir(brand, Some(profile))
+    pub fn profile_directory(&self, provider: &str, profile: &str) -> PathBuf {
+        self.profiles.chat_dir(provider, Some(profile))
     }
 
-    /// Every account this brand can be read on, as an id and its directory.
-    pub fn every_account(&self, brand: &str) -> Vec<(String, PathBuf)> {
-        self.profiles.everywhere(brand)
+    /// Every account this provider can be read on, as an id and its directory.
+    pub fn every_account(&self, provider: &str) -> Vec<(String, PathBuf)> {
+        self.profiles.everywhere(provider)
     }
 
     /// Who is holding each chat, partitioned by process provenance.
@@ -895,12 +895,12 @@ impl WorkbenchRegistry {
         self.provider_ownership(proc_root, now_ms).external
     }
 
-    /// Every directory one brand's accounts live in, the boot directory alone
-    /// for a brand that has no relocatable account.
-    fn account_directories(&self, brand: &str, booted: &Path) -> Vec<PathBuf> {
+    /// Every directory one provider's accounts live in, the boot directory alone
+    /// for a provider that has no relocatable account.
+    fn account_directories(&self, provider: &str, booted: &Path) -> Vec<PathBuf> {
         let known: Vec<PathBuf> = self
             .profiles
-            .everywhere(brand)
+            .everywhere(provider)
             .into_iter()
             .map(|(_, directory)| directory)
             .collect();
@@ -1148,7 +1148,7 @@ impl WorkbenchRegistry {
             return Ok(None);
         };
         let awaiting_its_model = session.state != "dormant"
-            && session.brand == super::local::BRAND
+            && session.provider == super::local::PROVIDER
             && session.model.is_none();
         if !self.has_driver(&session.id).await && !awaiting_its_model {
             return Ok(None);
@@ -1242,7 +1242,7 @@ impl WorkbenchRegistry {
             .filter(|value| !value.is_empty())
     }
 
-    /// The account behind an extensions command: its brand, scope, config
+    /// The account behind an extensions command: its provider, scope, config
     /// directory, and the directory to hand a spawned CLI (`None` for the
     /// system account, which is run with the environment as the server has
     /// it, as `signin` does).
@@ -1250,35 +1250,35 @@ impl WorkbenchRegistry {
         &self,
         command: &Command,
     ) -> Result<(String, provider_settings::Scope, PathBuf, Option<PathBuf>), String> {
-        let brand = Self::field(command, "brand")?;
+        let provider = Self::field(command, "provider")?;
         let scope = Self::settings_scope(command)?;
         let profile = Self::maybe(command, "profileId");
-        let dir = self.account_dir(brand, profile);
+        let dir = self.account_dir(provider, profile);
         let spawn_dir = profile
             .filter(|id| *id != super::profiles::SYSTEM)
             .map(|_| dir.clone());
-        Ok((brand.to_string(), scope, dir, spawn_dir))
+        Ok((provider.to_string(), scope, dir, spawn_dir))
     }
 
     fn extensions_list(
         &self,
-        brand: &str,
+        provider: &str,
         scope: &provider_settings::Scope,
         dir: &Path,
     ) -> Result<Value, String> {
-        Ok(json!({"kinds": extensions::list(brand, scope, dir)?}))
+        Ok(json!({"kinds": extensions::list(provider, scope, dir)?}))
     }
 
     /// The plugins and marketplaces of the account behind a command, for
-    /// either brand: Claude's read off its files, Codex's asked of its CLI.
+    /// either provider: Claude's read off its files, Codex's asked of its CLI.
     async fn extension_kinds(&self, command: &Command) -> Result<Value, String> {
-        let (brand, scope, dir, spawn_dir) = self.extension_account(command)?;
-        match (brand.as_str(), &scope) {
+        let (provider, scope, dir, spawn_dir) = self.extension_account(command)?;
+        match (provider.as_str(), &scope) {
             ("codex", provider_settings::Scope::Account { .. }) => {
                 let program = Self::codex_program()?;
                 Ok(json!({"kinds": codex_plugins::list(&program, spawn_dir.as_deref(), &dir).await?}))
             }
-            _ => self.extensions_list(&brand, &scope, &dir),
+            _ => self.extensions_list(&provider, &scope, &dir),
         }
     }
 
@@ -1289,8 +1289,8 @@ impl WorkbenchRegistry {
     /// The account behind a Codex plugin command. Codex plugins belong to an
     /// account; a project has none of its own to move.
     fn codex_plugin_account(&self, command: &Command) -> Result<Option<(PathBuf, Option<PathBuf>)>, String> {
-        let (brand, scope, dir, spawn_dir) = self.extension_account(command)?;
-        if brand != "codex" {
+        let (provider, scope, dir, spawn_dir) = self.extension_account(command)?;
+        if provider != "codex" {
             return Ok(None);
         }
         if matches!(scope, provider_settings::Scope::Project { .. }) {
@@ -1333,8 +1333,8 @@ impl WorkbenchRegistry {
         words: Vec<String>,
         within: Duration,
     ) -> Result<Value, String> {
-        let (brand, scope, dir, spawn_dir) = self.extension_account(command)?;
-        if brand != "claude" {
+        let (provider, scope, dir, spawn_dir) = self.extension_account(command)?;
+        if provider != "claude" {
             return Err("plugins and marketplaces are a Claude Code feature".into());
         }
         let program = crate::routes::find_tool("claude", &[])
@@ -1361,7 +1361,7 @@ impl WorkbenchRegistry {
         )
         .await?;
         let mut answer = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
-        answer["kinds"] = json!(extensions::list(&brand, &scope, &dir)?);
+        answer["kinds"] = json!(extensions::list(&provider, &scope, &dir)?);
         Ok(answer)
     }
 
@@ -1577,14 +1577,14 @@ impl WorkbenchRegistry {
                 Self::field(command, "projectPath")?.to_string(),
             ),
         };
-        let brand = Self::field(command, "brand")?.to_string();
+        let provider = Self::field(command, "provider")?.to_string();
         let profile = Self::maybe(command, "profileId")
             .filter(|id| *id != super::profiles::SYSTEM)
             .unwrap_or_default()
             .to_string();
         let catalogue = self
             .database
-            .account_catalogue(brand, profile, project_id, project_path)
+            .account_catalogue(provider, profile, project_id, project_path)
             .await?
             .unwrap_or(Value::Null);
         let list = |field: &str| match &catalogue[field] {
@@ -1606,8 +1606,8 @@ impl WorkbenchRegistry {
             value => {
                 let choice: crate::workbench::store::WorkersChoice = serde_json::from_value(value.clone())
                     .map_err(|error| format!("workers must be a provider and account: {error}"))?;
-                if !matches!(choice.brand.as_str(), "claude" | "codex") {
-                    return Err(format!("workers cannot run on {}: no such provider", choice.brand));
+                if !matches!(choice.provider.as_str(), "claude" | "codex") {
+                    return Err(format!("workers cannot run on {}: no such provider", choice.provider));
                 }
                 serde_json::to_value(choice).map_err(|error| error.to_string())?
             }
@@ -1749,7 +1749,7 @@ impl WorkbenchRegistry {
         // row left the working list, and nothing afterwards put it right
         // (bw-xfb4).
         if command.kind == CommandKind::SessionModel
-            && session.brand == super::local::BRAND
+            && session.provider == super::local::PROVIDER
             && session.model.is_some()
             && !matches!(
                 session.state.as_str(),
@@ -1779,7 +1779,7 @@ impl WorkbenchRegistry {
     /// disk. Retiring keeps the conversation, so the next message attaches a
     /// new process that resumes it on the new login. A chat mid-answer is left
     /// alone; it is not the one that failed.
-    pub async fn retire_idle_on_account(&self, brand: &str, profile_id: &str) {
+    pub async fn retire_idle_on_account(&self, provider: &str, profile_id: &str) {
         let chosen = (profile_id != super::profiles::SYSTEM).then(|| profile_id.to_string());
         let mut ids: Vec<String> = self.drivers.read().await.keys().cloned().collect();
         ids.extend(self.database.chats_told_to_sign_in().await.unwrap_or_default());
@@ -1789,7 +1789,7 @@ impl WorkbenchRegistry {
             let Ok(Some(session)) = self.database.get_session(session_id.clone()).await else {
                 continue;
             };
-            if session.brand != brand
+            if session.provider != provider
                 || session.profile != chosen
                 || matches!(
                     session.state.as_str(),
@@ -1833,7 +1833,7 @@ impl WorkbenchRegistry {
         self.database.append(resolved).await?;
         let name = self
             .profiles
-            .list(&session.brand)
+            .list(&session.provider)
             .into_iter()
             .find(|profile| profile.id == profile_id)
             .map(|profile| profile.name)
@@ -1879,23 +1879,23 @@ impl WorkbenchRegistry {
             .get_session(session_id.to_string())
             .await?
             .ok_or_else(|| format!("no session {session_id}"))?;
-        let brand = command
+        let provider = command
             .fields
-            .get("brand")
+            .get("provider")
             .and_then(Value::as_str)
-            .unwrap_or(&session.brand)
+            .unwrap_or(&session.provider)
             .to_string();
-        if super::profiles::variable(&brand).is_none() {
-            return Err(format!("{brand} has no account to switch"));
+        if super::profiles::variable(&provider).is_none() {
+            return Err(format!("{provider} has no account to switch"));
         }
         let profile = self
             .profiles
-            .list(&brand)
+            .list(&provider)
             .into_iter()
             .find(|profile| profile.id == profile_id)
-            .ok_or_else(|| format!("no {brand} profile {profile_id}"))?;
+            .ok_or_else(|| format!("no {provider} profile {profile_id}"))?;
         let chosen = (!profile.system).then(|| profile.id.clone());
-        let moving = brand != session.brand;
+        let moving = provider != session.provider;
         if !moving && session.profile == chosen {
             return Ok(json!({"ok":true,"profile":chosen}));
         }
@@ -1945,7 +1945,7 @@ impl WorkbenchRegistry {
                 &Command {
                     kind: CommandKind::SessionProfile,
                     fields: serde_json::Map::from_iter([
-                        ("brand".into(), json!(brand)),
+                        ("provider".into(), json!(provider)),
                         ("profileId".into(), json!(profile_id)),
                         ("projectId".into(), json!(session.project_id)),
                         ("projectPath".into(), json!(session.project_path)),
@@ -1956,12 +1956,12 @@ impl WorkbenchRegistry {
                 None,
                 &self.profiles,
             )?;
-            session.brand = starting.brand;
+            session.provider = starting.provider;
             session.model = starting.model;
             session.permission_mode = starting.permission_mode;
             session.effort = starting.effort;
             session.collaboration_mode = None;
-            patch.brand = Some(session.brand.clone());
+            patch.provider = Some(session.provider.clone());
             patch.model = Some(session.model.clone());
             patch.permission_mode = Some(session.permission_mode.clone());
             patch.effort = Some(session.effort.clone());
@@ -1982,7 +1982,7 @@ impl WorkbenchRegistry {
         let notice = if moving {
             format!(
                 "Switched to {}. The next message continues this conversation there.",
-                super::references::brand_name(&brand)
+                super::references::provider_name(&provider)
             )
         } else {
             format!("Account changed to {}. The next message continues this conversation there.", profile.name)
@@ -2018,7 +2018,7 @@ impl WorkbenchRegistry {
                 .await
                 .map_err(|_| format!("provider for {session_id} stopped before moving"))??;
         }
-        if let (true, Some(external)) = (session.brand == "claude", session.external_id.as_deref()) {
+        if let (true, Some(external)) = (session.provider == "claude", session.external_id.as_deref()) {
             let config = self.account_dir("claude", session.profile.as_deref());
             let file = format!("{external}.jsonl");
             let from = super::worktrees::claude_folder(&config, Path::new(&session.cwd)).join(&file);
@@ -2224,14 +2224,14 @@ impl WorkbenchRegistry {
                 Ok(json!({"ok":true,"path":path}))
             }
             CommandKind::ProviderSettingsRead => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
-                let dir = self.account_dir(brand, Self::maybe(command, "profileId"));
-                serde_json::to_value(provider_settings::read(brand, &scope, &dir)?)
+                let dir = self.account_dir(provider, Self::maybe(command, "profileId"));
+                serde_json::to_value(provider_settings::read(provider, &scope, &dir)?)
                     .map_err(|e| e.to_string())
             }
             CommandKind::ProviderSettingsWrite => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let layer: provider_settings::Layer = command
                     .fields
@@ -2244,8 +2244,8 @@ impl WorkbenchRegistry {
                     .get("patch")
                     .and_then(Value::as_object)
                     .ok_or("patch must be an object of dotted keys")?;
-                let dir = self.account_dir(brand, Self::maybe(command, "profileId"));
-                serde_json::to_value(provider_settings::write(brand, &scope, &dir, layer, patch)?)
+                let dir = self.account_dir(provider, Self::maybe(command, "profileId"));
+                serde_json::to_value(provider_settings::write(provider, &scope, &dir, layer, patch)?)
                     .map_err(|e| e.to_string())
             }
             CommandKind::ExtensionsList => self.extension_kinds(command).await,
@@ -2276,8 +2276,8 @@ impl WorkbenchRegistry {
                     // The CLI is not there or refused: the switch is one key
                     // in settings.json, so it is set there directly.
                     Ok(_) | Err(_) => {
-                        let (brand, scope, dir, _) = self.extension_account(command)?;
-                        if brand != "claude" {
+                        let (provider, scope, dir, _) = self.extension_account(command)?;
+                        if provider != "claude" {
                             return Err("plugins are a Claude Code feature".into());
                         }
                         let settings = match &scope {
@@ -2287,7 +2287,7 @@ impl WorkbenchRegistry {
                             provider_settings::Scope::Account { .. } => dir.join("settings.json"),
                         };
                         extensions::set_enabled_in_settings(&settings, &id, enabled)?;
-                        let mut answer = self.extensions_list(&brand, &scope, &dir)?;
+                        let mut answer = self.extensions_list(&provider, &scope, &dir)?;
                         answer["ok"] = json!(true);
                         answer["output"] = json!(format!(
                             "{} was set in {}",
@@ -2318,9 +2318,9 @@ impl WorkbenchRegistry {
                     let listing = codex_plugins::browse(&program, spawn_dir.as_deref(), &dir).await?;
                     return serde_json::to_value(listing).map_err(|e| e.to_string());
                 }
-                let (brand, _, dir, _) = self.extension_account(command)?;
-                if brand != "claude" {
-                    return Err("brand must be claude or codex".into());
+                let (provider, _, dir, _) = self.extension_account(command)?;
+                if provider != "claude" {
+                    return Err("provider must be claude or codex".into());
                 }
                 serde_json::to_value(plugin_catalogue::browse(&dir).await).map_err(|e| e.to_string())
             }
@@ -2407,13 +2407,13 @@ impl WorkbenchRegistry {
                     let detail = codex_plugins::detail(&program, spawn_dir.as_deref(), &dir, &id).await;
                     return serde_json::to_value(detail).map_err(|e| e.to_string());
                 }
-                let (brand, scope, dir, _) = self.extension_account(command)?;
-                if brand != "claude" {
-                    return Err("brand must be claude or codex".into());
+                let (provider, scope, dir, _) = self.extension_account(command)?;
+                if provider != "claude" {
+                    return Err("provider must be claude or codex".into());
                 }
                 // The folder the list itself shows, so an installed or synced
                 // plugin's page is read from exactly what a chat loads.
-                let installed_at = extensions::list(&brand, &scope, &dir)?
+                let installed_at = extensions::list(&provider, &scope, &dir)?
                     .into_iter()
                     .filter(|list| list.kind == extensions::Kind::Plugins)
                     .flat_map(|list| list.items)
@@ -2428,7 +2428,7 @@ impl WorkbenchRegistry {
                 serde_json::to_value(listing).map_err(|e| e.to_string())
             }
             CommandKind::McpAddFromCatalogue => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let source = Self::mcp_source(command)?;
                 let entry: mcp_catalogue::Entry =
@@ -2440,11 +2440,11 @@ impl WorkbenchRegistry {
                     .as_object()
                     .cloned()
                     .unwrap_or_default();
-                let config = mcp_catalogue::config(brand, &entry, &supplied);
+                let config = mcp_catalogue::config(provider, &entry, &supplied);
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(brand, chosen);
-                let listing = mcp_servers::add(brand, &scope, &account, source, &id, &config)?;
-                serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
+                let account = self.mcp_account(provider, chosen);
+                let listing = mcp_servers::add(provider, &scope, &account, source, &id, &config)?;
+                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
             }
             CommandKind::SudoStatus
@@ -2457,16 +2457,16 @@ impl WorkbenchRegistry {
             | CommandKind::SudoEnroll => Self::root_helper(command).await,
             CommandKind::SudoSetup => Self::root_setup().await,
             CommandKind::McpList => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(brand, chosen);
-                let listing = mcp_servers::list(brand, &scope, &account)?;
-                serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
+                let account = self.mcp_account(provider, chosen);
+                let listing = mcp_servers::list(provider, &scope, &account)?;
+                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
             }
             CommandKind::McpAdd => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let source = Self::mcp_source(command)?;
                 let id = Self::field(command, "id")?;
@@ -2476,24 +2476,24 @@ impl WorkbenchRegistry {
                     .and_then(Value::as_object)
                     .ok_or("config must be an object")?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(brand, chosen);
-                let listing = mcp_servers::add(brand, &scope, &account, source, id, config)?;
-                serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
+                let account = self.mcp_account(provider, chosen);
+                let listing = mcp_servers::add(provider, &scope, &account, source, id, config)?;
+                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
             }
             CommandKind::McpRemove => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let source = Self::mcp_source(command)?;
                 let id = Self::field(command, "id")?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(brand, chosen);
-                let listing = mcp_servers::remove(brand, &scope, &account, source, id)?;
-                serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
+                let account = self.mcp_account(provider, chosen);
+                let listing = mcp_servers::remove(provider, &scope, &account, source, id)?;
+                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
             }
             CommandKind::McpSetEnabled => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let source = Self::mcp_source(command)?;
                 let id = Self::field(command, "id")?;
@@ -2502,74 +2502,74 @@ impl WorkbenchRegistry {
                     .as_bool()
                     .ok_or("enabled must be true or false")?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(brand, chosen);
+                let account = self.mcp_account(provider, chosen);
                 let listing =
-                    mcp_servers::set_enabled(brand, &scope, &account, source, id, enabled)?;
-                serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
+                    mcp_servers::set_enabled(provider, &scope, &account, source, id, enabled)?;
+                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                 .map_err(|e| e.to_string())
             }
             CommandKind::McpLogin | CommandKind::McpLogout => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let id = Self::field(command, "id")?;
-                let account = self.mcp_account(brand, Self::maybe(command, "profileId"));
+                let account = self.mcp_account(provider, Self::maybe(command, "profileId"));
                 let out = command.kind == CommandKind::McpLogout;
-                serde_json::to_value(mcp_servers::login(brand, &scope, &account, id, out).await?)
+                serde_json::to_value(mcp_servers::login(provider, &scope, &account, id, out).await?)
                     .map_err(|e| e.to_string())
             }
             CommandKind::ProviderDefaultsRead => {
-                let brand = Self::field(command, "brand")?;
-                let files = self.profiles.default_files(brand, Self::maybe(command, "profileId"));
-                serde_json::to_value(files.read(brand)?).map_err(|e| e.to_string())
+                let provider = Self::field(command, "provider")?;
+                let files = self.profiles.default_files(provider, Self::maybe(command, "profileId"));
+                serde_json::to_value(files.read(provider)?).map_err(|e| e.to_string())
             }
             CommandKind::ProviderDefaultsWrite => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let kind = Self::field(command, "kind")?;
                 let value = Self::field(command, "value")?;
-                let files = self.profiles.default_files(brand, Self::maybe(command, "profileId"));
-                serde_json::to_value(files.write(brand, kind, value)?).map_err(|e| e.to_string())
+                let files = self.profiles.default_files(provider, Self::maybe(command, "profileId"));
+                serde_json::to_value(files.write(provider, kind, value)?).map_err(|e| e.to_string())
             }
             CommandKind::ProviderAuthenticate => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let method = Self::field(command, "methodId")?;
-                super::acp::client::authenticate(brand, method).await
+                super::acp::client::authenticate(provider, method).await
             }
             CommandKind::ProviderLogout => {
-                let brand = Self::field(command, "brand")?;
-                super::acp::client::logout(brand).await
+                let provider = Self::field(command, "provider")?;
+                super::acp::client::logout(provider).await
             }
             CommandKind::ProfilesList => {
-                let brand = Self::field(command, "brand")?;
-                Ok(json!({"profiles":self.profiles.list(brand)}))
+                let provider = Self::field(command, "provider")?;
+                Ok(json!({"profiles":self.profiles.list(provider)}))
             }
             CommandKind::ProfileCreate => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let name = Self::field(command, "name")?;
-                let made = self.profiles.create(brand, name)?;
-                Ok(json!({"profile":made,"profiles":self.profiles.list(brand)}))
+                let made = self.profiles.create(provider, name)?;
+                Ok(json!({"profile":made,"profiles":self.profiles.list(provider)}))
             }
             CommandKind::ProfileRename => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
                 let name = Self::field(command, "name")?;
-                let renamed = self.profiles.rename(brand, id, name)?;
-                Ok(json!({"profile":renamed,"profiles":self.profiles.list(brand)}))
+                let renamed = self.profiles.rename(provider, id, name)?;
+                Ok(json!({"profile":renamed,"profiles":self.profiles.list(provider)}))
             }
             CommandKind::ProfileDelete => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
-                self.profiles.delete(brand, id)?;
-                Ok(json!({"profiles":self.profiles.list(brand)}))
+                self.profiles.delete(provider, id)?;
+                Ok(json!({"profiles":self.profiles.list(provider)}))
             }
             CommandKind::ProfilesStanding => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let mut standing = serde_json::Map::new();
-                for profile in self.profiles.list(brand) {
+                for profile in self.profiles.list(provider) {
                     // The system profile is asked with the environment left
                     // alone; see `signin::standing`.
                     let directory =
-                        (!profile.system).then(|| self.profiles.chat_dir(brand, Some(&profile.id)));
-                    let answer = super::signin::standing(brand, directory.as_deref()).await;
+                        (!profile.system).then(|| self.profiles.chat_dir(provider, Some(&profile.id)));
+                    let answer = super::signin::standing(provider, directory.as_deref()).await;
                     standing.insert(
                         profile.id,
                         serde_json::to_value(answer).map_err(|why| why.to_string())?,
@@ -2578,34 +2578,34 @@ impl WorkbenchRegistry {
                 Ok(json!({ "standing": standing }))
             }
             CommandKind::ProfileSignInStart => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
                 // Through the registry rather than from the id as sent, so a
                 // sign-in cannot be aimed at a directory no profile names.
                 // The system profile is signed into the way a terminal would
                 // do it, with nothing named; see `signin::standing`.
-                let named = self.profiles.directory(brand, id)?;
+                let named = self.profiles.directory(provider, id)?;
                 let directory = (id != super::profiles::SYSTEM).then_some(named);
-                let progress = self.signins.start(brand, id, directory.as_deref()).await?;
+                let progress = self.signins.start(provider, id, directory.as_deref()).await?;
                 serde_json::to_value(progress).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInRead => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
-                let progress = self.signins.read(brand, id).await?;
+                let progress = self.signins.read(provider, id).await?;
                 serde_json::to_value(progress).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInPaste => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
                 let code = Self::field(command, "code")?;
-                let progress = self.signins.paste(brand, id, code).await?;
+                let progress = self.signins.paste(provider, id, code).await?;
                 serde_json::to_value(progress).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInCancel => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
-                self.signins.cancel(brand, id)?;
+                self.signins.cancel(provider, id)?;
                 Ok(json!({"ok":true}))
             }
             CommandKind::SessionProfile => self.switch_profile(command).await,
@@ -2682,10 +2682,10 @@ impl WorkbenchRegistry {
                     ("codex", "Codex", "https://developers.openai.com/codex/cli"),
                 ]
                 .into_iter()
-                .map(|(brand, name, install_url)| {
-                    let runtime = super::acp::adapter::availability(brand);
+                .map(|(provider, name, install_url)| {
+                    let runtime = super::acp::adapter::availability(provider);
                     json!({
-                        "brand":brand,
+                        "provider":provider,
                         "name":name,
                         "available":runtime.available,
                         "path":runtime.runtime,
@@ -2717,7 +2717,7 @@ impl WorkbenchRegistry {
                     // Codex's delete only archives the thread; its rows,
                     // rollout and pictures stay unless removed here. The chat
                     // is gone either way, so a failure is only logged.
-                    if session.brand == "codex" {
+                    if session.provider == "codex" {
                         let home = self.account_dir("codex", session.profile.as_deref());
                         let forgotten = tokio::task::spawn_blocking(move || {
                             super::codex_sweep::forget_thread(&home, &external_id)
@@ -2774,7 +2774,7 @@ impl WorkbenchRegistry {
             }
             // Hold a message rather than interrupt the turn with it.
             //
-            // Nothing here is brand-aware, and that is the point: what the
+            // Nothing here is provider-aware, and that is the point: what the
             // reader wrote is kept by the app, and every provider gets it as
             // the ordinary prompt it would have got anyway, once its turn is
             // over (bw-r54j.1).
@@ -2826,7 +2826,7 @@ impl WorkbenchRegistry {
             }
             // Push a waiting message through now, into the running turn.
             //
-            // The same road an unheld message takes: every brand's driver
+            // The same road an unheld message takes: every provider's driver
             // decides for itself whether a turn is open, and steers or prompts
             // accordingly. Nothing here knows which it will be.
             CommandKind::PromptPush => {
@@ -3191,7 +3191,7 @@ mod tests {
         calls: Arc<AtomicUsize>,
     }
     impl ProviderDriver for FakeDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -3215,13 +3215,13 @@ mod tests {
         fn launch<'a>(&'a self, _: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
             let calls = self.calls.clone();
             Box::pin(async move {
-                let brand = command.at("brand").as_str().unwrap_or("claude");
-                if brand == "broken" {
+                let provider = command.at("provider").as_str().unwrap_or("claude");
+                if provider == "broken" {
                     return Err("provider did not initialize".into());
                 }
                 Ok(LaunchedSession {
                     session_id: "session-1".into(),
-                    reply: json!({"id":"session-1","brand":brand}),
+                    reply: json!({"id":"session-1","provider":provider}),
                     driver: Some(Box::new(FakeDriver { calls })),
                 })
             })
@@ -3238,7 +3238,7 @@ mod tests {
     /// A driver that takes nothing, for the turn a provider will not accept.
     struct RefusingDriver;
     impl ProviderDriver for RefusingDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, _: &'a Command) -> DriverFuture<'a> {
@@ -3258,7 +3258,7 @@ mod tests {
             Box::pin(async move {
                 Ok(LaunchedSession {
                     session_id: "session-1".into(),
-                    reply: json!({"id":"session-1","brand":"claude"}),
+                    reply: json!({"id":"session-1","provider":"claude"}),
                     driver,
                 })
             })
@@ -3294,11 +3294,11 @@ mod tests {
         let start = |fields: Value| command(CommandKind::SessionStart, fields);
 
         settings.set_setting("workbench.new-chat.auto-approve", Some("on")).unwrap();
-        let _ = registry.execute(&start(json!({"brand":"claude","profileId":"work"}))).await;
-        let _ = registry.execute(&start(json!({"brand":"codex"}))).await;
-        let _ = registry.execute(&start(json!({"brand":"claude","autoApprove":false}))).await;
+        let _ = registry.execute(&start(json!({"provider":"claude","profileId":"work"}))).await;
+        let _ = registry.execute(&start(json!({"provider":"codex"}))).await;
+        let _ = registry.execute(&start(json!({"provider":"claude","autoApprove":false}))).await;
         settings.set_setting("workbench.new-chat.auto-approve", Some("off")).unwrap();
-        let _ = registry.execute(&start(json!({"brand":"claude"}))).await;
+        let _ = registry.execute(&start(json!({"provider":"claude"}))).await;
 
         let seen: Vec<Value> = commands.lock().unwrap().iter().map(|c| c.at("autoApprove").clone()).collect();
         assert_eq!(seen, vec![json!(true), json!(true), json!(false), json!(false)]);
@@ -3307,7 +3307,7 @@ mod tests {
     fn a_chat(state: &str) -> crate::workbench::store::Session {
         crate::workbench::store::Session {
             id: "session-1".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -3346,7 +3346,7 @@ mod tests {
         sent: Arc<std::sync::Mutex<Vec<String>>>,
     }
     impl ProviderDriver for RecordingDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -3370,7 +3370,7 @@ mod tests {
         closed: Arc<std::sync::atomic::AtomicBool>,
     }
     impl ProviderDriver for StuckDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn reconciler(&self) -> Option<super::super::status::Reconciler> {
@@ -3403,7 +3403,7 @@ mod tests {
         probes: Arc<AtomicUsize>,
     }
     impl ProviderDriver for CountingDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn reconciler(&self) -> Option<super::super::status::Reconciler> {
@@ -3438,7 +3438,7 @@ mod tests {
         );
         database.create_session(a_chat("thinking")).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         tokio::time::sleep(Duration::from_millis(700)).await;
@@ -3483,7 +3483,7 @@ mod tests {
         ));
         database.create_session(a_chat("idle")).await.unwrap();
         registry
-            .launch(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .launch(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         (database, registry, probe, closed)
@@ -3632,7 +3632,7 @@ mod tests {
         );
         database.create_session(a_chat("thinking")).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         say_state(&database, "thinking").await;
@@ -3670,7 +3670,7 @@ mod tests {
             }),
         );
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         say_state(&database, "thinking").await;
@@ -3717,7 +3717,7 @@ mod tests {
         );
         database.create_session(a_chat("thinking")).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         say_state(&database, "thinking").await;
@@ -3752,7 +3752,7 @@ mod tests {
         moves: u64,
     }
     impl ProviderDriver for KindsDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -3804,7 +3804,7 @@ mod tests {
         );
         database.create_session(a_chat(state)).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         say_state(&database, state).await;
@@ -3900,7 +3900,7 @@ mod tests {
     /// A driver that ends turns but will not take a prompt.
     struct NoPromptDriver;
     impl ProviderDriver for NoPromptDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -3933,7 +3933,7 @@ mod tests {
         );
         database.create_session(a_chat("running_tool")).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         say_state(&database, "running_tool").await;
@@ -4116,7 +4116,7 @@ mod tests {
         );
         database.create_session(a_chat("thinking")).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         let held = registry
@@ -4174,7 +4174,7 @@ mod tests {
 
         // The system account reads the directory the server booted with.
         let listed = registry
-            .execute(&command(CommandKind::ExtensionsList, json!({"brand":"claude","scope":"account"})))
+            .execute(&command(CommandKind::ExtensionsList, json!({"provider":"claude","scope":"account"})))
             .await
             .unwrap();
         assert_eq!(listed["kinds"][0]["kind"], json!("plugins"));
@@ -4185,23 +4185,23 @@ mod tests {
         // none to move. (An account's are its CLI's answers, codex_plugins.)
         let project = root.path().join("project");
         let listed = registry
-            .execute(&command(CommandKind::ExtensionsList, json!({"brand":"codex","scope":"project","projectPath":project})))
+            .execute(&command(CommandKind::ExtensionsList, json!({"provider":"codex","scope":"project","projectPath":project})))
             .await
             .unwrap();
         assert_eq!(listed["kinds"], json!([]));
         let refused = registry
-            .execute(&command(CommandKind::PluginInstall, json!({"brand":"codex","scope":"project","projectPath":project,"id":"gmail@openai-curated-remote"})))
+            .execute(&command(CommandKind::PluginInstall, json!({"provider":"codex","scope":"project","projectPath":project,"id":"gmail@openai-curated-remote"})))
             .await;
         assert!(refused.unwrap_err().contains("account"));
 
         // A created account reads its own directory, which starts empty.
         let made = registry
-            .execute(&command(CommandKind::ProfileCreate, json!({"brand":"claude","name":"Work"})))
+            .execute(&command(CommandKind::ProfileCreate, json!({"provider":"claude","name":"Work"})))
             .await
             .unwrap();
         let profile = made["profile"]["id"].as_str().unwrap().to_string();
         let listed = registry
-            .execute(&command(CommandKind::ExtensionsList, json!({"brand":"claude","scope":"account","profileId":profile})))
+            .execute(&command(CommandKind::ExtensionsList, json!({"provider":"claude","scope":"account","profileId":profile})))
             .await
             .unwrap();
         assert_eq!(listed["kinds"][1]["items"], json!([]));
@@ -4211,7 +4211,7 @@ mod tests {
         let answer = registry
             .execute(&command(
                 CommandKind::PluginSetEnabled,
-                json!({"brand":"claude","scope":"account","profileId":profile,"id":"notion@official","enabled":true}),
+                json!({"provider":"claude","scope":"account","profileId":profile,"id":"notion@official","enabled":true}),
             ))
             .await
             .unwrap();
@@ -4226,7 +4226,7 @@ mod tests {
         assert!(!root.path().join("claude/settings.json").exists(), "the system account was left alone");
 
         assert!(registry
-            .execute(&command(CommandKind::ExtensionsList, json!({"brand":"claude","scope":"project","projectPath":"relative"})))
+            .execute(&command(CommandKind::ExtensionsList, json!({"provider":"claude","scope":"project","projectPath":"relative"})))
             .await
             .is_err());
     }
@@ -4248,7 +4248,7 @@ mod tests {
         );
         database.create_session(crate::workbench::store::Session {
             id: "session-1".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: Some("old-thread".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -4279,7 +4279,7 @@ mod tests {
         }
         let made = registry.execute(&command(
             CommandKind::ProfileCreate,
-            json!({"brand":"claude","name":"Work"}),
+            json!({"provider":"claude","name":"Work"}),
         )).await.unwrap();
         let profile = made["profile"]["id"].as_str().unwrap();
 
@@ -4298,7 +4298,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn changing_provider_is_changing_account_to_another_brand() {
+    async fn changing_provider_is_changing_account_to_another_provider() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let registry = WorkbenchRegistry::new(
@@ -4314,7 +4314,7 @@ mod tests {
         );
         database.create_session(crate::workbench::store::Session {
             id: "session-1".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: Some("claude-thread".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -4347,7 +4347,7 @@ mod tests {
 
         let moved = registry.execute(&command(
             CommandKind::SessionProfile,
-            json!({"sessionId":"session-1","brand":"codex","profileId":"system"}),
+            json!({"sessionId":"session-1","provider":"codex","profileId":"system"}),
         )).await.unwrap();
         assert_eq!(moved["moved"], true, "the reply says so, for the new provider to be asked its choices");
         let offered = database.offered_menu("session-1".into()).await.unwrap();
@@ -4355,7 +4355,7 @@ mod tests {
             "a chat moved to Codex is not offered Claude's models: {offered}");
 
         let stored = database.get_session("session-1".into()).await.unwrap().unwrap();
-        assert_eq!(stored.brand, "codex");
+        assert_eq!(stored.provider, "codex");
         assert_eq!(stored.external_id, None, "the Claude conversation is not resumed under Codex");
         assert_ne!(stored.model.as_deref(), Some("opus"), "Claude's model is not carried to Codex");
         assert_ne!(stored.permission_mode, "acceptEdits");
@@ -4378,9 +4378,9 @@ mod tests {
         // back must not make an older Codex mark look stale and re-read.
         registry.execute(&command(
             CommandKind::SessionProfile,
-            json!({"sessionId":"session-1","brand":"claude","profileId":"system"}),
+            json!({"sessionId":"session-1","provider":"claude","profileId":"system"}),
         )).await.unwrap();
-        assert_eq!(database.get_session("session-1".into()).await.unwrap().unwrap().brand, "claude");
+        assert_eq!(database.get_session("session-1".into()).await.unwrap().unwrap().provider, "claude");
         assert_eq!(
             super::super::provider_reconciliation::complete_history_choice(&database, "session-1").await.unwrap(),
             super::super::provider_reconciliation::HistoryChoice::Leave,
@@ -4445,7 +4445,7 @@ mod tests {
         registry
             .execute(&command(
                 CommandKind::ProviderDefaultsWrite,
-                json!({"brand":"claude","kind":"effort","value":"high"}),
+                json!({"provider":"claude","kind":"effort","value":"high"}),
             ))
             .await
             .unwrap();
@@ -4453,7 +4453,7 @@ mod tests {
             registry
                 .execute(&command(
                     CommandKind::ProviderDefaultsRead,
-                    json!({"brand":"claude"}),
+                    json!({"provider":"claude"}),
                 ))
                 .await
                 .unwrap()["effort"],
@@ -4463,11 +4463,11 @@ mod tests {
         let opened = registry
             .execute(&command(
                 CommandKind::SessionStart,
-                json!({"brand":"claude"}),
+                json!({"provider":"claude"}),
             ))
             .await
             .unwrap();
-        assert_eq!(opened, json!({"id":"session-1","brand":"claude"}));
+        assert_eq!(opened, json!({"id":"session-1","provider":"claude"}));
         let sent = registry
             .execute(&command(
                 CommandKind::PromptSend,
@@ -4489,7 +4489,7 @@ mod tests {
         assert!(registry
             .execute(&command(
                 CommandKind::SessionStart,
-                json!({"brand":"broken"}),
+                json!({"provider":"broken"}),
             ))
             .await
             .is_err());
@@ -4531,7 +4531,7 @@ mod tests {
         registry
             .execute(&command(
                 CommandKind::ProviderDefaultsWrite,
-                json!({"brand":"claude","kind":"effort","value":"high","profileId":work.id}),
+                json!({"provider":"claude","kind":"effort","value":"high","profileId":work.id}),
             ))
             .await
             .unwrap();
@@ -4540,7 +4540,7 @@ mod tests {
             registry
                 .execute(&command(
                     CommandKind::ProviderDefaultsRead,
-                    json!({"brand":"claude","profileId":work.id}),
+                    json!({"provider":"claude","profileId":work.id}),
                 ))
                 .await
                 .unwrap()["effort"],
@@ -4550,7 +4550,7 @@ mod tests {
             registry
                 .execute(&command(
                     CommandKind::ProviderDefaultsRead,
-                    json!({"brand":"claude"}),
+                    json!({"provider":"claude"}),
                 ))
                 .await
                 .unwrap()["effort"],
@@ -4574,7 +4574,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "session-1".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: Some("external-1".into()),
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -4614,7 +4614,7 @@ mod tests {
         registry
             .execute(&command(
                 CommandKind::SessionStart,
-                json!({"brand":"claude"}),
+                json!({"provider":"claude"}),
             ))
             .await
             .unwrap();
@@ -4625,7 +4625,7 @@ mod tests {
                 json!({
                     "sessionId":"stale-client-id",
                     "externalId":"external-1",
-                    "brand":"claude"
+                    "provider":"claude"
                 }),
             ))
             .await
@@ -4652,7 +4652,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let mut session = crate::workbench::store::Session {
             id: "saved".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -4705,7 +4705,7 @@ mod tests {
             ));
     }
 
-    /// Reading a brand-new local chat by address does not put it to sleep.
+    /// Reading a new local chat by address does not put it to sleep.
     ///
     /// Starting a chat navigates straight to it, so this read happens within a
     /// breath of the chat being made. A local chat waiting to be told its
@@ -4719,7 +4719,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "waiting".into(),
-                brand: super::super::local::BRAND.into(),
+                provider: super::super::local::PROVIDER.into(),
                 external_id: None,
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -4794,7 +4794,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let chat = |id: &str, state: &str| crate::workbench::store::Session {
             id: id.into(),
-            brand: super::super::local::BRAND.into(),
+            provider: super::super::local::PROVIDER.into(),
             external_id: None,
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -4893,7 +4893,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "saved".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: Some("external".into()),
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -5065,7 +5065,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "session-1".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: Some("owned-thread".into()),
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -5156,7 +5156,7 @@ mod tests {
         let sent = registry
             .execute(&command(
                 CommandKind::PromptSend,
-                json!({"sessionId":"session-1", "brand":"claude", "text":"continue"}),
+                json!({"sessionId":"session-1", "provider":"claude", "text":"continue"}),
             ))
             .await
             .unwrap();
@@ -5184,7 +5184,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "session-1".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: Some("external-thread".into()),
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -5247,7 +5247,7 @@ mod tests {
         let refused = registry
             .execute(&command(
                 CommandKind::PromptSend,
-                json!({"sessionId":"session-1", "brand":"claude", "text":"continue"}),
+                json!({"sessionId":"session-1", "provider":"claude", "text":"continue"}),
             ))
             .await
             .unwrap_err();
@@ -5259,7 +5259,7 @@ mod tests {
             .execute(&command(
                 CommandKind::PromptSend,
                 json!({
-                    "sessionId":"session-1", "brand":"claude",
+                    "sessionId":"session-1", "provider":"claude",
                     "takeover":true, "text":"continue"
                 }),
             ))
@@ -5279,7 +5279,7 @@ mod tests {
     struct RefusesTeardown;
 
     impl ProviderDriver for RefusesTeardown {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, _: &'a Command) -> DriverFuture<'a> {
@@ -5299,7 +5299,7 @@ mod tests {
     }
 
     impl ProviderDriver for DroppedDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "codex"
         }
         fn command<'a>(&'a mut self, _: &'a Command) -> DriverFuture<'a> {

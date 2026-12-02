@@ -1,8 +1,9 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { command, processesOf } from './fixture-held';
 
@@ -77,7 +78,7 @@ test('a chat starving the app is stopped and the app keeps answering', async ({ 
   try {
     const start = async () => {
       const started = await command(request, {
-        type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+        type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
       });
       expect(started.ok, `could not start a chat: ${started.body}`).toBe(true);
       return started.said.id!;

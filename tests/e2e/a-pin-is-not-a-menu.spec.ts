@@ -61,7 +61,7 @@ function seedChat(project: Project): string {
     sessionId,
     seq: 1,
     at,
-    brand: 'claude',
+    provider: 'claude',
     externalId: null,
     model: 'claude-opus-5',
     cwd: project.path,
@@ -71,7 +71,7 @@ function seedChat(project: Project): string {
   };
   const statements = [
     `INSERT INTO session
-      (id, brand, external_id, project_id, project_path, cwd, model, permission_mode, effort, title, state, origin, created_at, last_active_at)
+      (id, provider, external_id, project_id, project_path, cwd, model, permission_mode, effort, title, state, origin, created_at, last_active_at)
       VALUES (${sql(sessionId)}, 'claude', NULL, ${sql(project.id)}, ${sql(project.path)},
         ${sql(project.path)}, 'claude-opus-5', ${sql(MODE)}, ${sql(EFFORT)},
         'A chat whose catalog never came', 'dormant', 'app', ${sql(at)}, ${sql(at)});`,

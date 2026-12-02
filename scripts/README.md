@@ -19,7 +19,7 @@ They need a screen already serving (`atelier`, 127.0.0.1:3008 by default), a
 Holds the rule that a working chat says so: it opens a chat, sends one real
 prompt, and samples the screen every second. It fails when any second of a busy
 turn has nothing at the foot of the transcript, and when a turn that thought said
-nothing about it — neither the thinking itself nor, when the brand withholds the
+nothing about it — neither the thinking itself nor, when the provider withholds the
 words, how much of it there has been (docs/agent-workbench.md §8.2.2).
 
 Wants a screen serving the checkout under test and an instance with its own data:

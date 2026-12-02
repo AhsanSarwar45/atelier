@@ -37,7 +37,7 @@ describe('Agent files browser', () => {
   });
 
   it('asks for one account\'s files when told the account', async () => {
-    render(<AgentFilesBrowser profileId="work" brand="claude" />);
+    render(<AgentFilesBrowser profileId="work" provider="claude" />);
     await screen.findByDisplayValue('# Hello');
     expect(sendCommand).toHaveBeenCalledWith({ type: 'agent-files.list', profileId: 'work' });
   });

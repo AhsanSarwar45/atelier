@@ -66,7 +66,7 @@ import { swallowClickAt } from '@/lib/stray-click';
 import { cn } from '@/lib/utils';
 import { resolvePath } from '@/workbench/paths';
 import { knownReal } from '@/workbench/paths-on-disk';
-import type { Brand, CommandInfo } from '@/workbench/protocol';
+import type { Provider, CommandInfo } from '@/workbench/protocol';
 import { learnChat, learnGrid, learnSkill, learnTask, setReferenceAsker } from '@/workbench/reference-names';
 import { AUDIT, canBeginReference, formatAtelierReference, formatReference, MATRIX, MERGE, NEW_TASK, type AtelierKind } from '@/workbench/references';
 
@@ -370,15 +370,15 @@ function referenceOf(found: MentionOffer): Reference {
   if (kind === 'grid') return gridBadge(found.id, found.label);
   if (kind === 'task') return { kind, id: found.id, title: found.label, status: found.status };
   if (kind === 'chat') {
-    return { kind, id: found.id, name: found.label, brand: found.brand as Brand | undefined, projectId: found.projectId ?? null };
+    return { kind, id: found.id, name: found.label, provider: found.provider as Provider | undefined, projectId: found.projectId ?? null };
   }
   return { kind, id: found.id, name: found.label, description: found.detail };
 }
 
 /** Remember the names the menu has seen, so the badge a pick writes has one. */
 function learn(found: MentionOffer): void {
-  if (found.kind === 'chat' && found.brand) {
-    learnChat(found.id, { name: found.label, brand: found.brand as Brand, projectId: found.projectId ?? null });
+  if (found.kind === 'chat' && found.provider) {
+    learnChat(found.id, { name: found.label, provider: found.provider as Provider, projectId: found.projectId ?? null });
   } else if (found.kind === 'skill') {
     learnSkill(found.id, { name: found.label, description: found.detail || undefined });
   } else if (found.kind === 'task') {

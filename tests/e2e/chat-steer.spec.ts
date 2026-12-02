@@ -88,13 +88,13 @@ async function steerProject(request: APIRequestContext): Promise<Project> {
 }
 
 /** A chat of its own for this case, with nothing said in it. */
-async function freshChat(request: APIRequestContext, page: Page, brand: 'claude' | 'codex' = 'claude'): Promise<{ project: Project; id: string }> {
+async function freshChat(request: APIRequestContext, page: Page, provider: 'claude' | 'codex' = 'claude'): Promise<{ project: Project; id: string }> {
   const api = backend();
   const project = await steerProject(request);
 
   const started = (await (
     await request.post(`${api}/api/workbench/command`, {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider },
     })
   ).json()) as { id: string };
 
@@ -255,12 +255,12 @@ test.describe('steering the chat you are in', () => {
    * `/context` and `/status` are answered by the tool itself, so neither case
    * spends a token on a model.
    */
-  for (const { brand, command, says } of [
-    { brand: 'claude' as const, command: 'context', says: /Context Usage/i },
-    { brand: 'codex' as const, command: 'status', says: /Model:/i },
+  for (const { provider, command, says } of [
+    { provider: 'claude' as const, command: 'context', says: /Context Usage/i },
+    { provider: 'codex' as const, command: 'status', says: /Model:/i },
   ]) {
-    test(`a ${brand} command picked from the menu is run, not read as a sentence`, async ({ page, request }) => {
-      await freshChat(request, page, brand);
+    test(`a ${provider} command picked from the menu is run, not read as a sentence`, async ({ page, request }) => {
+      await freshChat(request, page, provider);
       await page.getByTestId('mode-picker').waitFor({ timeout: HELLO_MS });
 
       await page.getByTestId('composer').fill(`/${command}`);

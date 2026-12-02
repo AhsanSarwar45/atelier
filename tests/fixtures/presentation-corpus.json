@@ -3054,7 +3054,7 @@
         "type": "control",
         "control": "mcp.server",
         "params": {
-          "brand": "claude",
+          "provider": "claude",
           "id": "linear"
         }
       }
@@ -3106,12 +3106,12 @@
     {
       "name": "control: a required param missing",
       "verdict": "refuse",
-      "why": "mcp.server needs brand and id",
+      "why": "mcp.server needs provider and id",
       "payload": {
         "type": "control",
         "control": "mcp.server",
         "params": {
-          "brand": "claude"
+          "provider": "claude"
         }
       }
     },
@@ -3123,7 +3123,7 @@
         "type": "control",
         "control": "mcp.server",
         "params": {
-          "brand": "claude",
+          "provider": "claude",
           "id": "linear",
           "url": "https://evil.test"
         }

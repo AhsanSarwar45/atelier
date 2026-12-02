@@ -27,7 +27,7 @@ workflow says so.
   that order.
 - **Agent:** the provider and account each run's chat starts on, with a
   model and an effort (**Default** leaves either to the account). It is kept
-  as `agent: {brand, profile_id, model, effort}`; `profile_id` is left out
+  as `agent: {provider, profile_id, model, effort}`; `profile_id` is left out
   for the provider's own sign-in. A workflow without an agent refuses to
   start, and its schedule skips it.
 - **Runs at once** (`max_concurrent`, 1 when unset): how many runs may work

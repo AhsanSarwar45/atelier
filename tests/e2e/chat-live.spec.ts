@@ -315,7 +315,7 @@ test.describe('the door into a conversation somebody else is in', () => {
       const opened = await command(request, {
         type: 'session.open',
         externalId: chat.id,
-        brand: 'claude',
+        provider: 'claude',
         projectId: project.id,
         projectPath: project.path,
       });
@@ -332,7 +332,7 @@ test.describe('the door into a conversation somebody else is in', () => {
         type: 'session.resume',
         sessionId,
         externalId: chat.id,
-        brand: 'claude',
+        provider: 'claude',
         projectId: project.id,
         projectPath: project.path,
       });
@@ -354,7 +354,7 @@ test.describe('the door into a conversation somebody else is in', () => {
       type: 'session.resume',
       sessionId,
       externalId: chat.id,
-      brand: 'claude',
+      provider: 'claude',
       projectId: project.id,
       projectPath: project.path,
     });

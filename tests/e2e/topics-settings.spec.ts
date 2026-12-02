@@ -49,8 +49,8 @@ test('topics are listed, renamed, merged, read and deleted in project settings',
   expect(made.status(), await made.text()).toBe(201);
   const project = (await made.json()) as { id: string };
   try {
-    const bvh = (await command(request, { type: 'session.start', brand: 'claude', projectId: project.id, projectPath: ROOT, title: 'BVH work' })).id;
-    const denoise = (await command(request, { type: 'session.start', brand: 'claude', projectId: project.id, projectPath: ROOT, title: 'Denoiser work' })).id;
+    const bvh = (await command(request, { type: 'session.start', provider: 'claude', projectId: project.id, projectPath: ROOT, title: 'BVH work' })).id;
+    const denoise = (await command(request, { type: 'session.start', provider: 'claude', projectId: project.id, projectPath: ROOT, title: 'Denoiser work' })).id;
     for (const [chat, slug, name, approach] of [
       [bvh, 'path-tracer-scale', 'Path tracer scale', 'Flatten the BVH into one array'],
       [denoise, 'denoiser-trial', 'Denoiser trial', 'Run the denoiser at half resolution'],

@@ -11,13 +11,15 @@
  * Both states are photographed from the same edit, so the pair is a before and
  * an after of one change rather than two different files.
  */
-import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
 import { join } from 'node:path';
 
+import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
+
+import { discardFixture, makeFixtureProject } from './fixture-project';
 import { foldAll } from '../../src/workbench/fold';
 import { changeOf } from '../../src/workbench/line-diff';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
-import { discardFixture, makeFixtureProject } from './fixture-project';
 
 /** A file large enough that the wire's four-thousand-character bound bites. */
 const FILE = Array.from({ length: 1500 }, (_, at) => `const line${at + 1} = ${at + 1};`).join('\n') + '\n';
@@ -40,7 +42,7 @@ const asDelivered = (text: string) => `${text.slice(0, 4000)}\n… and ${text.le
 function snapshotOf(chat: string, edited: string, counted: boolean, after = CHANGED) {
   const base = { sessionId: chat, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'codex', externalId: 'fixture', model: 'gpt-5', cwd: join(edited, '..', '..'), permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'codex', externalId: 'fixture', model: 'gpt-5', cwd: join(edited, '..', '..'), permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'tool.started', toolCallId: 'edit', name: 'Write', input: { file_path: edited }, title: `Changed ${edited}`, parentToolCallId: null },
     {
       ...base, seq: 3, type: 'diff', toolCallId: 'edit', path: edited,
@@ -82,8 +84,8 @@ async function openTheChat(page: Page, request: APIRequestContext, chat: string,
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: chat, externalId: 'fixture', brand: 'codex', title: 'Large edit', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: { sessionId: chat, origin: 'terminal', brand: 'codex', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Large edit', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: chat, externalId: 'fixture', provider: 'codex', title: 'Large edit', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: { sessionId: chat, origin: 'terminal', provider: 'codex', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Large edit', cwd: projectPath } }));
 
   const made = await request.post('/api/projects', { data: { name: `Large edit ${chat}`, path: projectPath, isTest: true } });
   expect(made.status(), await made.text()).toBe(201);

@@ -13,7 +13,7 @@ description: Read before reading or changing the app's settings, such as the new
 | Find the control that does something | `atelier app find TEXT` |
 | List every control | `atelier app controls` |
 | Show the person a control in the chat | `atelier app show CONTROL NAME=VALUE ...` |
-| List MCP servers and their sign-in state | `atelier mcp list [--brand claude\|codex]` |
+| List MCP servers and their sign-in state | `atelier mcp list [--provider claude\|codex]` |
 | Show the person an MCP sign-in or sign-out | `atelier mcp login ID` or `atelier mcp logout ID` |
 | List plugins, or turn one on or off | `atelier plugin list`, `atelier plugin enable ID`, `atelier plugin disable ID` |
 

@@ -14,7 +14,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 type Project = { id: string; path: string };
 
@@ -53,7 +53,7 @@ test.describe('a widget is drawn while the turn runs', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });

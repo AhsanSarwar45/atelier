@@ -616,7 +616,7 @@ mod tests {
             sent: Arc<Mutex<Vec<String>>>,
         }
         impl ProviderDriver for Recording {
-            fn brand(&self) -> &'static str {
+            fn provider(&self) -> &'static str {
                 "claude"
             }
             fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -645,7 +645,7 @@ mod tests {
                 Box::pin(async move {
                     Ok(LaunchedSession {
                         session_id: "session-1".into(),
-                        reply: json!({"id":"session-1","brand":"claude"}),
+                        reply: json!({"id":"session-1","provider":"claude"}),
                         driver: Some(Box::new(Recording { sent })),
                     })
                 })
@@ -655,7 +655,7 @@ mod tests {
         fn a_chat() -> crate::workbench::store::Session {
             crate::workbench::store::Session {
                 id: "session-1".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: None,
                 project_id: "project".into(),
                 project_path: "/project".into(),

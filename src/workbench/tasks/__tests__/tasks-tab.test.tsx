@@ -201,9 +201,9 @@ describe('the Tasks tab', () => {
     render(<TasksTab projectId="p1" />);
     await screen.findByText('Current work');
     expect(list).toHaveBeenCalledTimes(1);
-    list.mockResolvedValue([...tasks, makeTask({ number: 8, title: 'Brand new', status: 'todo' })]);
+    list.mockResolvedValue([...tasks, makeTask({ number: 8, title: 'Fresh task', status: 'todo' })]);
     feed.forEach((l) => l.frame(JSON.stringify({ type: 'tasks.changed', projectId: 'p1', number: 8 })));
-    expect(await screen.findByText('Brand new')).toBeVisible();
+    expect(await screen.findByText('Fresh task')).toBeVisible();
     feed.forEach((l) => l.frame(JSON.stringify({ type: 'tasks.changed', projectId: 'other', number: 1 })));
     expect(list).toHaveBeenCalledTimes(2);
   });

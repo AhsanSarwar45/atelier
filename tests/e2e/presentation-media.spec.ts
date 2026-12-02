@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 import { widgetSpecs, type ChatWidget } from '../../src/workbench/chat-widgets';
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 const CHAT = 'managed-presentation-media';
@@ -27,7 +29,7 @@ test('CLI-produced media survives a chat reload', async ({ page, request }) => {
   const visuals: ChatWidget[] = [...compact, image, comparison];
 
   const common = { sessionId: CHAT, at: new Date(0).toISOString() };
-  const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', brand: 'codex', externalId: 'media', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' }];
+  const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', provider: 'codex', externalId: 'media', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' }];
   let seq = 2;
   visuals.forEach((widget, index) => {
     const messageId = `media-${index}`;
@@ -51,8 +53,8 @@ test('CLI-produced media survives a chat reload', async ({ page, request }) => {
     Object.defineProperty(window, 'WebSocket', { value: Socket, configurable: true });
   }, { chat: CHAT, view: snapshot });
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => { if (route.request().method() !== 'GET') return route.continue(); const url = new URL(route.request().url()); url.searchParams.set('include_test', 'true'); await route.continue({ url: url.toString() }); });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'media', brand: 'codex', title: 'Durable visuals', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'codex', externalId: 'media', runningElsewhere: false, held: null, title: 'Durable visuals', cwd: process.cwd() } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'media', provider: 'codex', title: 'Durable visuals', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'codex', externalId: 'media', runningElsewhere: false, held: null, title: 'Durable visuals', cwd: process.cwd() } }));
   let project: { id: string } | null = null;
   try {
     const made = await request.post('/api/projects', { data: { name: 'Durable visual proof', path: process.cwd(), isTest: true } });

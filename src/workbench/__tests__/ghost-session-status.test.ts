@@ -17,7 +17,7 @@ function row(over: Partial<RestoreRow> = {}): RestoreRow {
   return {
     sessionId: 'atelier-1',
     externalId: 'provider-1',
-    brand: 'codex',
+    provider: 'codex',
     title: 'A chat',
     lastActiveAt: '2026-08-26T10:00:00.000Z',
     state: 'idle',

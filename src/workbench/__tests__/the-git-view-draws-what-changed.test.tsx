@@ -61,7 +61,7 @@ const CHANGED: GitStatus = {
   detached: false,
   staged: [{ path: 'already-picked.ts', status: 'added', origPath: null }],
   unstaged: [{ path: 'src/changed.ts', status: 'modified', origPath: null }],
-  untracked: [{ path: 'brand-new.ts' }],
+  untracked: [{ path: 'new-file.ts' }],
   conflicted: [],
 };
 
@@ -136,7 +136,7 @@ describe('the Git view', () => {
     );
     expect(within(screen.getByTestId('git-untracked')).getByTestId('git-file')).toHaveAttribute(
       'data-path',
-      'brand-new.ts',
+      'new-file.ts',
     );
     // And the name is still the part a reader sees whole.
     expect(within(screen.getByTestId('git-unstaged')).getByText('changed.ts')).toBeInTheDocument();

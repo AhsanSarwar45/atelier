@@ -19,13 +19,13 @@ import { Clock, Cpu, Power, Square } from 'lucide-react';
 import { addressWith } from '@/lib/address';
 import { request } from '@/lib/api';
 import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList } from '@/workbench/agent-card';
-import { BrandIcon } from '@/workbench/brand-icon';
 import { canClose } from '@/workbench/chat-sidebar';
 import { chatState, workingAsOne } from '@/workbench/chat-state';
 import { CloseChatDialog } from '@/workbench/close-chat-dialog';
 import { forHowLong } from '@/workbench/elapsed';
 import { useLiveSessions } from '@/workbench/live';
 import type { RestoreRow, SessionState } from '@/workbench/protocol';
+import { ProviderIcon } from '@/workbench/provider-icon';
 import { useNow } from '@/workbench/sent-away';
 import { sendCommand } from '@/workbench/use-session';
 import { modelName } from '@/workbench/what-it-runs';
@@ -164,7 +164,7 @@ function WorkerCard({ row, now, onOpen, onClose }: { row: RestoreRow; now: numbe
       key={id}
       kind="worker"
       kindLabel="worker"
-      icon={<BrandIcon brand={row.brand} className="size-3.5" />}
+      icon={<ProviderIcon provider={row.provider} className="size-3.5" />}
       name={row.name}
       label={row.name}
       openLabel={`Open ${row.name}`}
@@ -248,7 +248,7 @@ export function OrchestratorLink({ orchestrator, onOpen }: { orchestrator: Resto
       onOpen={onOpen}
       className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <BrandIcon brand={orchestrator.brand} />
+      <ProviderIcon provider={orchestrator.provider} />
       <span className="min-w-0 flex-1 truncate">Worker of {orchestrator.name}</span>
     </ChatLink>
   );

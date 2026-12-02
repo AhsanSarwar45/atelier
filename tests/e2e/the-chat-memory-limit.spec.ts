@@ -143,7 +143,7 @@ test.describe('the chat memory limit', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });

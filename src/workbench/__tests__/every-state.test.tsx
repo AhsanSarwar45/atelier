@@ -26,6 +26,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { withLive } from '@/workbench/chat-sidebar';
 import {
   DOING_WORD,
   RECORD_QUIET_MS,
@@ -40,7 +41,6 @@ import {
   type HeldChat,
 } from '@/workbench/chat-state';
 import { ChatStateChip } from '@/workbench/chat-state-chip';
-import { withLive } from '@/workbench/chat-sidebar';
 import { liveState, type LiveSession } from '@/workbench/live';
 import type { RestoreRow, SessionState } from '@/workbench/protocol';
 import { workingLine } from '@/workbench/working-line';
@@ -544,7 +544,7 @@ describe('the row and the bar say the same thing', () => {
   function live(over: Partial<LiveSession> = {}): LiveSession {
     return {
       id: 's1',
-      brand: 'claude',
+      provider: 'claude',
       model: null,
       externalId: null,
       projectId: PROJECT,
@@ -566,7 +566,7 @@ describe('the row and the bar say the same thing', () => {
     return {
       sessionId: 's1',
       externalId: null,
-      brand: 'claude',
+      provider: 'claude',
       title: 'A chat of ours',
       // Every row the server sends is named (protocol.ts, RestoreRow.name).
       name: over.name ?? over.title ?? 'A chat of ours',

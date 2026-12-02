@@ -106,7 +106,7 @@ test('a chat stopped from the app never draws the held-elsewhere line', async ({
 
   try {
     const started = await request.post('/api/workbench/command', {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude', permissionMode: 'bypassPermissions' },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude', permissionMode: 'bypassPermissions' },
     });
     expect(started.ok(), await started.text()).toBe(true);
     const sessionId = ((await started.json()) as { id: string }).id;

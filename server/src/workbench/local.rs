@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-pub const BRAND: &str = "local";
+pub const PROVIDER: &str = "local";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -361,10 +361,10 @@ fn unavailable_reason(models: &[LocalModel], adapter: Option<&std::path::PathBuf
 
 pub async fn providers() -> Vec<Value> {
     let models = catalog().await;
-    let adapter = super::acp::adapter::find(BRAND);
+    let adapter = super::acp::adapter::find(PROVIDER);
     let reason = unavailable_reason(&models, adapter.as_ref());
     let providers = vec![serde_json::json!({
-        "brand":BRAND, "name":"Local models",
+        "provider":PROVIDER, "name":"Local models",
         "available":reason.is_none(),
         "path":Value::Null, "adapterPath":adapter,
         "availabilityReason":reason,
@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn openai_compatible_ownership_is_metadata_not_a_runtime_brand() {
+    fn openai_compatible_ownership_is_metadata_not_a_runtime_provider() {
         let models = openai_catalog(&serde_json::json!({"data":[
             {"id":"private-alias","owned_by":"deepseek"}
         ]}));

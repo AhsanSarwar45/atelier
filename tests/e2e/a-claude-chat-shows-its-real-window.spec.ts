@@ -94,7 +94,7 @@ test.describe('a Claude chat and its context window', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           model: 'opus',
           permissionMode: 'bypassPermissions',
         },

@@ -151,7 +151,7 @@ pub fn resolve(
             "stopped" => json!({"state":"stopped","label":"Stopped"}),
             "errored" => json!({"state":"errored","label":"Failed"}),
             "idle" if runtime.is_none() => json!({"state":"idle","label":"Ready"}),
-            _ if session.brand == super::local::BRAND
+            _ if session.provider == super::local::PROVIDER
                 && session.model.is_none()
                 && session.state != "dormant" =>
             {
@@ -178,7 +178,7 @@ fn reply_is_over(facts: &RuntimeFacts, evidence: &Evidence, now: DateTime<Utc>) 
 
 /// The provider's record of this chat, where it has one the app can read.
 pub fn record_of(session: &Session) -> Option<PathBuf> {
-    if session.brand != "claude" {
+    if session.provider != "claude" {
         return None;
     }
     let external = session.external_id.as_deref()?;
@@ -405,7 +405,7 @@ mod tests {
     use super::*;
     fn saved(state: &str) -> Session {
         serde_json::from_value(json!({
-            "id":"chat", "brand":"claude", "projectId":"project", "projectPath":"/test", "cwd":"/test",
+            "id":"chat", "provider":"claude", "projectId":"project", "projectPath":"/test", "cwd":"/test",
             "permissionMode":"default", "state":state, "origin":"atelier", "createdAt":"2026-09-12T00:00:00Z", "lastActiveAt":"2026-09-12T00:00:00Z"
         })).unwrap()
     }

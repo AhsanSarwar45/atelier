@@ -1,8 +1,9 @@
-import { expect, test } from '@playwright/test';
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { expect, test } from '@playwright/test';
 
 import { backend, command, openChatTab } from './fixture-held';
 
@@ -39,7 +40,7 @@ test('the close chat window with a process tree, desktop and phone', async ({ pa
   const project = (await made.json()) as { id: string; path: string };
 
   try {
-    const started = await command(request, { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' });
+    const started = await command(request, { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' });
     expect(started.ok, started.body).toBe(true);
     const id = started.said.id!;
     await page.route('**/running', (route) => route.fulfill({ json: RUNNING }));

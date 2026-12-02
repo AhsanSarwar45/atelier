@@ -79,7 +79,7 @@ function turn(n: number): WbpEvent[] {
 /** Everything a conversation can hold, with a re-read of its past in the middle. */
 function aWholeChat(turns: number): WbpEvent[] {
   const log: WbpEvent[] = [
-    said({ type: 'session.started', brand: 'codex', externalId: null, model: 'opus', permissionMode: 'default', collaborationMode: 'default', cwd: '/w' }),
+    said({ type: 'session.started', provider: 'codex', externalId: null, model: 'opus', permissionMode: 'default', collaborationMode: 'default', cwd: '/w' }),
     said({ type: 'session.menu', commands: [], skills: ['x'], models: [], permissionModes: ['default'], collaborationModes: [{ value: 'default', displayName: 'Default' }, { value: 'plan', displayName: 'Plan' }], agentControls: ['stop', 'park', 'say'] }),
     ...turn(0),
     said({ type: 'note', noteId: 'n1', rank: 'note', kind: 'compact', text: 'compacted', body: null }),
@@ -411,6 +411,7 @@ describe('a conversation handed over by an older sidecar', () => {
 
   /** The conversation as a sidecar that has never heard of sent-off work sends it. */
   function anOlderChat(): Record<string, unknown> {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the fields are left out on purpose
     const { agents, todos, menu, ...rest } = foldAll(aWholeChat(2));
     return { ...rest, menu: { commands: [], skills: [] } };
   }

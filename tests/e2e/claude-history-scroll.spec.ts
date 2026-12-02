@@ -69,13 +69,13 @@ function copyChat(chat: (typeof CHATS)[number], project: { id: string; path: str
   try {
     target.prepare(
       `INSERT INTO session
-        (id, brand, external_id, project_id, project_path, cwd, model,
+        (id, provider, external_id, project_id, project_path, cwd, model,
          permission_mode, effort, title, state, origin, created_at,
          last_active_at, ended_at, imported_at, imported_recipe,
          last_spoke_at, followed_to, followed_drawn)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
-      session.id, session.brand, session.external_id, project.id, project.path, project.path,
+      session.id, session.provider, session.external_id, project.id, project.path, project.path,
       session.model, session.permission_mode, session.effort, session.title, 'dormant', session.origin,
       session.created_at, session.last_active_at, session.ended_at, null,
       0, session.last_spoke_at, null, null,

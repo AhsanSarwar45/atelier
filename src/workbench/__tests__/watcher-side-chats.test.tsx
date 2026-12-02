@@ -33,7 +33,7 @@ const WATCHER: WatcherRow = {
   warnings: 0,
   paused: false,
   chat: 'side-1',
-  brand: 'claude',
+  provider: 'claude',
   profile: 'work',
   model: 'claude-opus-4-1',
   effort: 'high',
@@ -42,7 +42,7 @@ const WATCHER: WatcherRow = {
 const WORKER = {
   sessionId: 'w1',
   name: 'Bench tiles',
-  brand: 'claude',
+  provider: 'claude',
   state: 'idle',
   parentSessionId: 'o1',
   model: 'claude-opus-4-1',
@@ -51,12 +51,12 @@ const WORKER = {
 
 const ACCOUNTS: Partial<Record<'claude', ProfileChoice[]>> = {
   claude: [
-    { id: 'system', brand: 'claude', name: 'Personal', system: true },
-    { id: 'work', brand: 'claude', name: 'Work', system: false },
+    { id: 'system', provider: 'claude', name: 'Personal', system: true },
+    { id: 'work', provider: 'claude', name: 'Work', system: false },
   ],
 };
 const PROVIDERS = [
-  { brand: 'claude', name: 'Claude', available: true, path: '/bin/claude', installUrl: '', models: [] },
+  { provider: 'claude', name: 'Claude', available: true, path: '/bin/claude', installUrl: '', models: [] },
 ] as ProviderAvailability[];
 
 function list(over: Partial<Parameters<typeof WatchersList>[0]> = {}) {
@@ -132,7 +132,7 @@ it("a watcher's account and model are changed from its card", async () => {
   expect(within(menu).getByTestId('watcher-runs-on-model-picker')).toBeTruthy();
   expect(within(menu).getByTestId('watcher-runs-on-effort-picker')).toBeTruthy();
   fireEvent.click(within(menu).getByRole('menuitemradio', { name: /Personal/ }));
-  expect(props.onConfigure).toHaveBeenCalledWith('redundancy', expect.objectContaining({ brand: 'claude', profileId: 'system' }));
+  expect(props.onConfigure).toHaveBeenCalledWith('redundancy', expect.objectContaining({ provider: 'claude', profileId: 'system' }));
 });
 
 it('the watchers section opens the chat instead of a runs panel', async () => {

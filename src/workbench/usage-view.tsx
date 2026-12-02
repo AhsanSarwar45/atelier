@@ -15,18 +15,20 @@
  */
 'use client';
 
-import { RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { RotateCcw, X } from 'lucide-react';
+
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { Overlay, overlayPanel } from '@/components/ui/overlay';
 import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip } from '@/components/ui/tooltip';
+import { request } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { usePlanUsage } from '@/workbench/live';
-import { CHIP_GAP } from '@/workbench/what-it-runs';
-import { newId, type Brand } from '@/workbench/protocol';
 import {
   clearsReads,
   clockReads,
@@ -45,11 +47,9 @@ import {
   weekChipReads,
   windowReads,
 } from '@/workbench/plan-usage';
+import { newId, type Provider } from '@/workbench/protocol';
+import { CHIP_GAP } from '@/workbench/what-it-runs';
 
-import { request } from '@/lib/api';
-import { cn } from '@/lib/utils';
-
-import { Overlay, overlayPanel } from '@/components/ui/overlay';
 
 /* ------------------------------------------------------------------ *
  * Drawing it.
@@ -366,13 +366,13 @@ const SAID_TONE: Record<ResetOutcome['outcome'], 'success' | 'info' | 'danger'> 
 export function Resets({
   resets,
   windows,
-  brand,
+  provider,
   profile,
   now,
 }: {
   resets: PlanResets;
   windows: PlanWindow[];
-  brand: Brand;
+  provider: Provider;
   profile?: string | null;
   now: Date;
 }) {
@@ -391,7 +391,7 @@ export function Resets({
       const res = await request('/api/workbench/usage/reset', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ brand, profile: profile ?? null, id: reset.id, attempt: attempt.current.id }),
+        body: JSON.stringify({ provider, profile: profile ?? null, id: reset.id, attempt: attempt.current.id }),
         deadlineMs: 45_000,
       });
       const outcome = res.ok
@@ -467,17 +467,17 @@ export function Resets({
   );
 }
 
-export function UsageView({ brand = 'claude', profile, onClose }: { brand?: Brand; profile?: string | null; onClose: () => void }) {
-  const usage = usePlanUsage(brand, profile);
+export function UsageView({ provider = 'claude', profile, onClose }: { provider?: Provider; profile?: string | null; onClose: () => void }) {
+  const usage = usePlanUsage(provider, profile);
   // What is driving the usage costs Claude a read of every transcript of the
   // last seven days, so the chip's beats go without it and only this view asks
   // for it; the answer comes back on the stream (bw-xeeqg.17).
   useEffect(() => {
-    if (brand !== 'claude') return;
-    const params = new URLSearchParams({ brand, breakdown: 'true' });
+    if (provider !== 'claude') return;
+    const params = new URLSearchParams({ provider, breakdown: 'true' });
     if (profile) params.set('profile', profile);
     request(`/api/workbench/usage?${params}`).catch(() => {});
-  }, [brand, profile]);
+  }, [provider, profile]);
   const now = new Date();
   const windows = [usage.session, usage.week, ...usage.perModel].filter((w): w is PlanWindow => w !== null);
 
@@ -539,7 +539,7 @@ export function UsageView({ brand = 'claude', profile, onClose }: { brand?: Bran
         )}
 
         {usage.resets && (
-          <Resets resets={usage.resets} windows={windows} brand={brand} profile={profile} now={now} />
+          <Resets resets={usage.resets} windows={windows} provider={provider} profile={profile} now={now} />
         )}
 
         {usage.driving.map((d) => (

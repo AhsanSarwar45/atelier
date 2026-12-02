@@ -33,7 +33,7 @@ test.describe('plan chip', () => {
       (
         (await (
           await request.post('/api/workbench/command', {
-            data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'codex' },
+            data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'codex' },
           })
         ).json()) as { id: string }
       ).id;

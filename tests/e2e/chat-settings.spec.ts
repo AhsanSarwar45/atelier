@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { BRAND_DEFAULT_MODEL } from '../../src/workbench/protocol';
+import { PROVIDER_DEFAULT_MODEL } from '../../src/workbench/protocol';
 
 /**
  * A chat opens on the settings the owner already keeps, and a picker he touches
@@ -134,7 +134,7 @@ test.describe('a chat the app starts', () => {
     await model.click();
     const chosen = page
       .locator(
-        `[data-testid="model-picker-option"]:not([data-picked="true"]):not([data-value="${BRAND_DEFAULT_MODEL}"])`,
+        `[data-testid="model-picker-option"]:not([data-picked="true"]):not([data-value="${PROVIDER_DEFAULT_MODEL}"])`,
       )
       .first();
     await chosen.waitFor({ timeout: HELLO_MS });
@@ -152,7 +152,7 @@ test.describe('a chat the app starts', () => {
   test('shows all live chat settings in the mobile composer modal', async ({ page, request }) => {
     const project = await fixtureProject(request);
     const response = await request.post('/api/workbench/command', {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
     });
     expect(response.ok(), await response.text()).toBeTruthy();
     const started = (await response.json()) as { id: string };

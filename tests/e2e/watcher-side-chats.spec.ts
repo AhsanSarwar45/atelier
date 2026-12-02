@@ -84,7 +84,7 @@ test("a watcher runs in a chat of its own, opens it, and is deleted with it", as
   test.setTimeout(240_000);
   mkdirSync(SHOTS, { recursive: true });
   const tiles = ((await command(request, {
-    type: 'session.start', projectId: project!.id, projectPath: project!.path, brand: 'claude', title: 'Tiles', model: 'claude-opus-4-1', effort: 'high',
+    type: 'session.start', projectId: project!.id, projectPath: project!.path, provider: 'claude', title: 'Tiles', model: 'claude-opus-4-1', effort: 'high',
   })) as { id: string }).id;
 
   await page.setViewportSize({ width: 1280, height: 900 });

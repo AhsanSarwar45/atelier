@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { SessionState, WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -117,7 +118,7 @@ async function seeTestProjects(page: Page): Promise<void> {
 function aChatIn(state: SessionState, label: string | null, cwd: string): WbpEvent[] {
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   return [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'Started the long one in the background.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -136,7 +137,7 @@ test('a message typed while only a sent-away task is running is sent, not queued
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
         held: null,

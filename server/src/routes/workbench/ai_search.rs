@@ -125,7 +125,7 @@ impl Source for Chats {
                             "id": chat.session_id,
                             "title": chat.title,
                             "project": chat.project_path,
-                            "provider": chat.brand,
+                            "provider": chat.provider,
                             "lastActiveAt": chat.last_active_at,
                             "matches": chat.matches,
                             "snippets": chat.snippets.iter().map(|snippet| json!({
@@ -179,12 +179,12 @@ impl Source for Chats {
                                     project_path: &chat.project_path,
                                     folder: crate::workbench::notice::folder_of(&chat.project_path)
                                         .as_deref(),
-                                    brand: &chat.brand,
+                                    provider: &chat.provider,
                                 },
                             ),
                             "projectId": chat.project_id,
                             "projectPath": chat.project_path,
-                            "brand": chat.brand,
+                            "provider": chat.provider,
                             "lastActiveAt": chat.last_active_at,
                         }))
                     })
@@ -250,8 +250,8 @@ pub(super) async fn ask(
         fixed: asking.filters.clone(),
     });
     let registry = &state.registry;
-    agent::start(source, &asking.question, &asking.filters, settings, |brand| {
-        if brand == "claude" {
+    agent::start(source, &asking.question, &asking.filters, settings, |provider| {
+        if provider == "claude" {
             registry.claude_config_directory().to_path_buf()
         } else {
             registry.codex_home_directory().to_path_buf()

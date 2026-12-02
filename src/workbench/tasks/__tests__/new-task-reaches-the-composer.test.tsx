@@ -64,7 +64,7 @@ beforeEach(() => {
   answering.mockReset();
   answering.mockImplementation(async (cmd: { type: string }) => {
     if (cmd.type === 'providers.list') {
-      return { providers: [{ brand: 'claude', name: 'Claude', available: true, path: '/bin/claude', installUrl: '', models: [] }] };
+      return { providers: [{ provider: 'claude', name: 'Claude', available: true, path: '/bin/claude', installUrl: '', models: [] }] };
     }
     return { model: null, effort: null };
   });

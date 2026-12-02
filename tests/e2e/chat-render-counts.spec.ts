@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -60,7 +61,7 @@ async function seeTestProjects(page: Page): Promise<void> {
 function held(): WbpEvent[] {
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: '', permissionMode: 'on-request' } as WbpEvent,
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: '', permissionMode: 'on-request' } as WbpEvent,
   ];
   let seq = 1;
   const add = (e: Record<string, unknown>) => events.push({ ...base, seq: (seq += 1), ...e } as WbpEvent);
@@ -89,7 +90,7 @@ function held(): WbpEvent[] {
 
 function everySession(projectId: string, projectPath: string) {
   const one = (id: string, title: string, state: string) => ({
-    id, brand: 'claude', externalId: id, projectId, projectPath, cwd: projectPath, model: 'opus', permissionMode: 'on-request',
+    id, provider: 'claude', externalId: id, projectId, projectPath, cwd: projectPath, model: 'opus', permissionMode: 'on-request',
     title, state, createdAt: new Date(0).toISOString(), lastActiveAt: new Date(0).toISOString(),
     activity: state === 'streaming' ? 'Writing' : 'Idle', activityDetail: '', activityCall: null,
   });
@@ -210,7 +211,7 @@ test('what one keystroke, one word and one new row cause React to run', async ({
 
   await seeTestProjects(page);
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) =>
-    route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Counting renders', cwd: fixture } }),
+    route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Counting renders', cwd: fixture } }),
   );
 
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${CHAT}`);

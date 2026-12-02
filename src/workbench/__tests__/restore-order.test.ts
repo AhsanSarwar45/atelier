@@ -13,14 +13,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { groupRows, OPEN_ELSEWHERE } from '@/workbench/chat-sidebar';
-import { clockTime } from '@/workbench/when';
 import { byWhatIsWorking, laterOf, whenHeSpoke, type RestoreRow } from '@/workbench/protocol';
+import { clockTime } from '@/workbench/when';
 
 function row(over: Partial<RestoreRow> = {}): RestoreRow {
   return {
     sessionId: 's1',
     externalId: 'x1',
-    brand: 'claude',
+    provider: 'claude',
     title: 'A chat',
     lastActiveAt: '2026-08-19T10:00:00.000Z',
     state: 'dormant',

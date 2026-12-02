@@ -6,6 +6,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import { openGitView } from './open-git-view';
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -44,7 +45,7 @@ export const anUntouchedLineOfContextHere = 5;
 const AFTER = `export const theFirstRatherLongIdentifierHere = 1;
 export const theSecondRatherLongIdentifierRenamed = 22;
 export const theThirdRatherLongIdentifierHere = 3;
-export const aBrandNewLineAddedRightHere = 44;
+export const aNewLineAddedRightHere = 44;
 export const anUntouchedLineOfContextHere = 5;
 `;
 
@@ -154,7 +155,7 @@ test('the git diff on a phone is read with nothing over it, and one press brings
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'Renamed one constant and added another.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -191,7 +192,7 @@ test('the git diff on a phone is read with nothing over it, and one press brings
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
         held: null,

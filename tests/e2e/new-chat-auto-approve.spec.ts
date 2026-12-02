@@ -59,7 +59,7 @@ test('starring auto-approve on starts the next chat with it on', async ({ page, 
   const project = (await made.json()) as { id: string };
   const started: string[] = [];
   const start = async (title: string) => {
-    const chat = await command(request, { type: 'session.start', brand: 'claude', projectId: project.id, projectPath: FIXTURE, title });
+    const chat = await command(request, { type: 'session.start', provider: 'claude', projectId: project.id, projectPath: FIXTURE, title });
     started.push(chat.id as string);
     return chat.id as string;
   };

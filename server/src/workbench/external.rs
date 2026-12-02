@@ -1564,7 +1564,7 @@ pub fn codex_doing_from_path(path: &Path) -> HeldDoing {
 /// one terminal chat found under two accounts' record directories is still one
 /// chat, and the merge puts its pids together rather than drawing it twice.
 ///
-/// Each brand is given every directory its accounts live in. Reading only the
+/// Each provider is given every directory its accounts live in. Reading only the
 /// one the server booted with meant a chat held open in a terminal on the work
 /// account read as nobody's (bw-5ihw.8).
 pub fn provider_holds(

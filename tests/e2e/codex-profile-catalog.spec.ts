@@ -2,6 +2,7 @@ import { copyFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { test as base, expect, chromium } from '@playwright/test';
+
 const test = base.extend({ browser: [async ({}, use) => {
   const browser = await chromium.connectOverCDP(process.env.CDP_URL!);
   await use(browser);
@@ -54,7 +55,7 @@ test('System catalog excludes a retired configured default', async ({ page, requ
     await page.screenshot({path:'/tmp/bw-ohg2y-after-reload.png'});
     await page.keyboard.press('Escape');
     if (process.env.CODEX_CATALOG_TEST_NAMED_AUTH) {
-      const made = await request.post('/api/workbench/command', {data:{type:'profile.create',brand:'codex',name:'Named account'}});
+      const made = await request.post('/api/workbench/command', {data:{type:'profile.create',provider:'codex',name:'Named account'}});
       expect(made.ok()).toBeTruthy();
       const { profile } = await made.json();
       namedProfile = profile.id;
@@ -89,7 +90,7 @@ test('System catalog excludes a retired configured default', async ({ page, requ
     expect(errors).toEqual([]);
   } finally {
     if (namedProfile) {
-      await request.post('/api/workbench/command', {data:{type:'profile.delete',brand:'codex',profileId:namedProfile}});
+      await request.post('/api/workbench/command', {data:{type:'profile.delete',provider:'codex',profileId:namedProfile}});
       rmSync(join(process.env.ATELIER_DATA_DIR!, 'profiles', 'codex', namedProfile),{recursive:true,force:true});
     }
     await request.delete(`/api/projects/${project.id}`);

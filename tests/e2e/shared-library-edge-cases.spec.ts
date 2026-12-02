@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
@@ -235,8 +236,8 @@ test('new guidance needs no advanced setup and explicitly chosen identifiers sta
   expect((await held(request)).library.items.find((i: any) => i.id === 'chosen-id').name).toBe('Renamed');
 });
 
-for (const brand of ['claude', 'codex']) {
-  test(`${brand}: automatic nested-resource skill, actual style, pinned edits, reconnect, manual skill and isolation`, async ({ page, request }) => {
+for (const provider of ['claude', 'codex']) {
+  test(`${provider}: automatic nested-resource skill, actual style, pinned edits, reconnect, manual skill and isolation`, async ({ page, request }) => {
     test.skip(process.env.BEADS_E2E_LIVE_PROVIDERS !== '1', 'requires isolated provider credential copies');
     test.setTimeout(600_000);
     const globals = {
@@ -252,7 +253,7 @@ for (const brand of ['claude', 'codex']) {
     await save(request, { items: [item('local-marker', 'instruction', 'For release readiness and manual audit the local field is ALPHA.')], overrides: { 'auto-release': { parameters: { workspace: 'ALPHA' } }, 'manual-audit': { parameters: { workspace: 'ALPHA' } } } }, alpha);
     await save(request, { items: [item('local-marker', 'instruction', 'For release readiness and manual audit the local field is BETA.')], overrides: {} }, beta);
     const sessions: string[] = [];
-    const start = async (p: Project) => { const s = await command(request, { type: 'session.start', brand, projectId: p.id, projectPath: p.path, permissionMode: brand === 'claude' ? 'bypassPermissions' : 'never' }); sessions.push(s.id); await page.goto(`/project?id=${p.id}&tab=chat&chat=${s.id}`); await expect(page.getByTestId('composer')).toBeVisible(); return s; };
+    const start = async (p: Project) => { const s = await command(request, { type: 'session.start', provider, projectId: p.id, projectPath: p.path, permissionMode: provider === 'claude' ? 'bypassPermissions' : 'never' }); sessions.push(s.id); await page.goto(`/project?id=${p.id}&tab=chat&chat=${s.id}`); await expect(page.getByTestId('composer')).toBeVisible(); return s; };
     const prompt = 'Inspect release readiness. Read the applicable shared skill and its nested resource now; do not reuse any previous result. Follow the selected output style.';
     try {
       const s = await start(alpha);
@@ -272,7 +273,7 @@ for (const brand of ['claude', 'codex']) {
       const info = await (await request.get(`/api/workbench/session/${s.id}`)).json();
       await command(request, { type: 'session.close', sessionId: s.id });
       await expect.poll(async () => {
-        const resumed = await request.post('/api/workbench/command', { data: { type: 'session.resume', sessionId: s.id, externalId: info.externalId, brand, projectId: alpha.id, projectPath: alpha.path } });
+        const resumed = await request.post('/api/workbench/command', { data: { type: 'session.resume', sessionId: s.id, externalId: info.externalId, provider, projectId: alpha.id, projectPath: alpha.path } });
         if (!resumed.ok()) expect(await resumed.text()).toContain('Another program has this chat open');
         return resumed.ok();
       }, { timeout: 30_000, intervals: [500, 1000] }).toBe(true);
@@ -287,7 +288,7 @@ for (const brand of ['claude', 'codex']) {
       const refused = await request.post('/api/workbench/command', { data: { type: 'prompt.send', sessionId: b.id, text: '/skill:auto-release inspect release readiness' } });
       expect(refused.ok()).toBe(false); expect(await refused.text()).toContain('not_applicable');
       expect(await turn(page, '/skill:manual-audit Perform the manual audit.')).toBe('PIPE|MANUAL-V1|BASE|GLOBAL-V2|BETA|日本語 🧪');
-      await page.screenshot({ path: `tests/results/shared-library/${brand}-edge-proof.png`, animations: 'disabled' });
+      await page.screenshot({ path: `tests/results/shared-library/${provider}-edge-proof.png`, animations: 'disabled' });
     } finally { for (const sessionId of sessions) await request.post('/api/workbench/command', { data: { type: 'session.close', sessionId } }); }
   });
 }

@@ -62,7 +62,7 @@ async function freshChat(request: APIRequestContext, page: Page): Promise<{ proj
   const project = await slashProject(request);
   const started = (await (
     await request.post(`${backend()}/api/workbench/command`, {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
     })
   ).json()) as { id: string };
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${started.id}`);

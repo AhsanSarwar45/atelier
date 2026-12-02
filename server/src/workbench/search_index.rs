@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// The account directories of one brand, `claude` or `codex`, asked again on
+/// The account directories of one provider, `claude` or `codex`, asked again on
 /// every pass so an account added while the app runs is read too.
 pub type AccountDirs = Arc<dyn Fn(&str) -> Vec<PathBuf> + Send + Sync>;
 
@@ -157,7 +157,7 @@ pub struct Refreshed {
 
 struct SessionRow {
     id: String,
-    brand: String,
+    provider: String,
     external_id: Option<String>,
     title: Option<String>,
     project_path: String,
@@ -196,7 +196,7 @@ impl SessionRow {
     fn hashed(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (&self.brand, &self.external_id, &self.title, &self.project_path, &self.cwd, self.named_by_owner)
+        (&self.provider, &self.external_id, &self.title, &self.project_path, &self.cwd, self.named_by_owner)
             .hash(&mut hasher);
         hasher.finish()
     }
@@ -376,7 +376,7 @@ pub struct ChatMatch {
     pub title_segments: Option<Vec<Segment>>,
     pub project_id: String,
     pub project_path: String,
-    pub brand: String,
+    pub provider: String,
     pub origin: String,
     pub last_active_at: String,
     /// Where the chat works, and whether the owner named it by hand: what
@@ -478,7 +478,7 @@ fn chat_conditions(args: &mut Vec<Sql>, query: &Query, project_ids: &[String]) -
         }
         conditions += &format!(" AND ({})", any.join(" OR "));
     }
-    for (column, values) in [("s.brand", &query.providers), ("s.origin", &query.origins)] {
+    for (column, values) in [("s.provider", &query.providers), ("s.origin", &query.origins)] {
         if !values.is_empty() {
             let listed = values
                 .iter()
@@ -564,7 +564,7 @@ impl SearchIndex {
             }
             let conditions = chat_conditions(&mut args, query, project_ids);
             format!(
-                "SELECT s.id, s.title, s.project_id, s.project_path, s.brand, s.origin, s.last_active_at, 0.0, s.cwd, s.named_by_owner \
+                "SELECT s.id, s.title, s.project_id, s.project_path, s.provider, s.origin, s.last_active_at, 0.0, s.cwd, s.named_by_owner \
                  FROM chats.session s WHERE 1=1{dates}{conditions} \
                  ORDER BY s.last_active_at DESC LIMIT {} OFFSET {}",
                 bind(&mut args, (limit + 1) as i64),
@@ -595,7 +595,7 @@ impl SearchIndex {
                 Sort::Newest => "s.last_active_at DESC",
             };
             format!(
-                "WITH {} SELECT s.id, s.title, s.project_id, s.project_path, s.brand, s.origin, s.last_active_at, {score} AS score, s.cwd, s.named_by_owner \
+                "WITH {} SELECT s.id, s.title, s.project_id, s.project_path, s.provider, s.origin, s.last_active_at, {score} AS score, s.cwd, s.named_by_owner \
                  FROM g0{joins} JOIN chats.session s ON s.id = g0.session_id \
                  WHERE 1=1{conditions} ORDER BY {order} LIMIT {} OFFSET {}",
                 groups.join(", "),
@@ -614,7 +614,7 @@ impl SearchIndex {
                             title_segments: None,
                             project_id: row.get(2)?,
                             project_path: row.get(3)?,
-                            brand: row.get(4)?,
+                            provider: row.get(4)?,
                             origin: row.get(5)?,
                             last_active_at: row.get(6)?,
                             cwd: row.get(8)?,
@@ -806,7 +806,7 @@ pub struct ChatWords {
     pub title: Option<String>,
     pub project_id: String,
     pub project_path: String,
-    pub brand: String,
+    pub provider: String,
     pub last_active_at: String,
     pub cwd: String,
     pub named_by_owner: bool,
@@ -845,7 +845,7 @@ impl SearchIndex {
         let chat = connection
             .query_row(
                 "SELECT s.id, COALESCE(s.title, (SELECT d.text FROM doc d WHERE d.session_id = s.id AND d.part = 'title')), \
-                        s.project_id, s.project_path, s.brand, s.last_active_at, s.cwd, s.named_by_owner \
+                        s.project_id, s.project_path, s.provider, s.last_active_at, s.cwd, s.named_by_owner \
                  FROM chats.session s WHERE s.id = ?1",
                 [session_id],
                 |row| {
@@ -854,7 +854,7 @@ impl SearchIndex {
                         title: row.get(1)?,
                         project_id: row.get(2)?,
                         project_path: row.get(3)?,
-                        brand: row.get(4)?,
+                        provider: row.get(4)?,
                         last_active_at: row.get(5)?,
                         cwd: row.get(6)?,
                         named_by_owner: row.get::<_, Option<i64>>(7)?.unwrap_or(0) != 0,
@@ -997,14 +997,14 @@ impl Inner {
     ) -> Result<Refreshed, String> {
         let sessions = chats
             .prepare_cached(
-                "SELECT id, brand, external_id, title, project_path, cwd, named_by_owner FROM session",
+                "SELECT id, provider, external_id, title, project_path, cwd, named_by_owner FROM session",
             )
             .and_then(|mut statement| {
                 statement
                     .query_map([], |row| {
                         Ok(SessionRow {
                             id: row.get(0)?,
-                            brand: row.get(1)?,
+                            provider: row.get(1)?,
                             external_id: row.get(2)?,
                             title: row.get(3)?,
                             project_path: row.get(4)?,
@@ -1193,7 +1193,7 @@ fn index_session(
             .and_then(|mut statement| statement.query_row([&session.id], |row| row.get(0)))
             .map_err(text)?;
         (Some(Kind::Events), seq.to_string(), None)
-    } else if let Some(path) = records.path_for(&session.brand, session.external_id.as_deref()) {
+    } else if let Some(path) = records.path_for(&session.provider, session.external_id.as_deref()) {
         (Some(Kind::Record), stamp(path), Some(path))
     } else {
         (None, String::new(), None)
@@ -1213,7 +1213,7 @@ fn index_session(
     if !words_current
         && same_kind
         && kind == Some(Kind::Record)
-        && session.brand != "codex"
+        && session.provider != "codex"
         && record.is_some_and(|path| still_being_written(path, RECORD_SETTLES))
     {
         words_current = true;
@@ -1327,7 +1327,7 @@ fn index_session(
             }
             Some(Kind::Record) => {
                 let path = record.expect("a record kind has its path");
-                let events = if session.brand == "codex" {
+                let events = if session.provider == "codex" {
                     // A rollout is only ever appended to, so one that grew is
                     // read from where the last pass stopped. One that shrank
                     // was rewritten and is read whole (bw-69sa.3).
@@ -1684,9 +1684,9 @@ impl RecordFiles {
         Self { claude, codex }
     }
 
-    fn path_for(&self, brand: &str, external_id: Option<&str>) -> Option<&Path> {
+    fn path_for(&self, provider: &str, external_id: Option<&str>) -> Option<&Path> {
         let id = external_id?.to_lowercase();
-        match brand {
+        match provider {
             "claude" => self.claude.get(&id),
             "codex" => self.codex.get(&id),
             _ => None,
@@ -1833,10 +1833,10 @@ mod tests {
     const CLAUDE_CHAT: &str = "11111111-1111-4111-8111-111111111111";
     const CODEX_CHAT: &str = "22222222-2222-4222-8222-222222222222";
 
-    fn session(id: &str, brand: &str, external_id: Option<&str>, title: Option<&str>) -> Session {
+    fn session(id: &str, provider: &str, external_id: Option<&str>, title: Option<&str>) -> Session {
         Session {
             id: id.to_string(),
-            brand: brand.to_string(),
+            provider: provider.to_string(),
             external_id: external_id.map(str::to_string),
             project_id: "project".to_string(),
             project_path: "/tmp/project".to_string(),
@@ -1895,7 +1895,7 @@ mod tests {
         SearchIndex::open(
             &place.root.join("search.db"),
             &place.chats,
-            Arc::new(move |brand: &str| vec![root.join(brand)]),
+            Arc::new(move |provider: &str| vec![root.join(provider)]),
         )
         .unwrap()
     }
@@ -2275,8 +2275,8 @@ mod tests {
                 "2026-09-05T10:00:00.000Z",
             ),
         ];
-        for (id, brand, path, origin, title, at) in chats {
-            let mut row = session(id, brand, None, title);
+        for (id, provider, path, origin, title, at) in chats {
+            let mut row = session(id, provider, None, title);
             row.project_path = path.to_string();
             row.project_id = path.rsplit('/').next().unwrap().to_string();
             row.origin = origin.to_string();
@@ -2537,8 +2537,8 @@ mod tests {
         let index = SearchIndex::open(
             &out.join("search.db"),
             &PathBuf::from(data).join("workbench.db"),
-            Arc::new(move |brand: &str| {
-                vec![home.join(if brand == "claude" {
+            Arc::new(move |provider: &str| {
+                vec![home.join(if provider == "claude" {
                     ".claude"
                 } else {
                     ".codex"

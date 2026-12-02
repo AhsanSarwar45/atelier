@@ -28,19 +28,19 @@ const command = async (request: APIRequestContext, data: Record<string, unknown>
   return r.json() as Promise<Record<string, unknown>>;
 };
 
-const account = (brand: string, id: string) => join(process.env.ATELIER_DATA_DIR!, 'profiles', brand, id);
+const account = (provider: string, id: string) => join(process.env.ATELIER_DATA_DIR!, 'profiles', provider, id);
 const text = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
 
 test('a Claude account gives another its defaults and its servers, and leaves the rest alone', async ({ page, request }) => {
   // A name no other case uses: every case runs against one instance, and the
-  // server refuses a second account of the same brand and name (bw-6ecp.18).
-  const { profile } = (await command(request, { type: 'profile.create', brand: 'claude', name: 'Target' })) as { profile: { id: string } };
+  // server refuses a second account of the same provider and name (bw-6ecp.18).
+  const { profile } = (await command(request, { type: 'profile.create', provider: 'claude', name: 'Target' })) as { profile: { id: string } };
   const id = profile.id;
 
   // Something of the target's own, in a section that will NOT be ticked.
   await command(request, {
     type: 'provider-settings.write',
-    brand: 'claude',
+    provider: 'claude',
     scope: 'account',
     profileId: id,
     layer: 'user',
@@ -102,7 +102,7 @@ test('a Claude account gives another its defaults and its servers, and leaves th
 });
 
 test('a Codex account is offered the same sheet, plugins included', async ({ page, request }) => {
-  const { profile } = (await command(request, { type: 'profile.create', brand: 'codex', name: 'Target' })) as { profile: { id: string } };
+  const { profile } = (await command(request, { type: 'profile.create', provider: 'codex', name: 'Target' })) as { profile: { id: string } };
   const id = profile.id;
 
   await page.setViewportSize({ width: 1280, height: 900 });

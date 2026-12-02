@@ -39,7 +39,8 @@ pub struct Workflow {
 /// the provider's own default for that one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Agent {
-    pub brand: String,
+    #[serde(alias = "brand")]
+    pub provider: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

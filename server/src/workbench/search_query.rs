@@ -91,7 +91,7 @@ impl Query {
 pub fn widens(key: &str) -> Option<&'static str> {
     match key {
         "project" | "proj" | "repo" => Some("project"),
-        "provider" | "brand" | "with" => Some("provider"),
+        "provider" | "with" => Some("provider"),
         "from" | "origin" | "started" => Some("from"),
         _ => None,
     }
@@ -108,7 +108,7 @@ pub fn parse(input: &str, now: DateTime<Local>) -> Query {
         }
         match key {
             "project" | "proj" | "repo" => query.projects.push(piece.value.clone()),
-            "provider" | "brand" | "with" => {
+            "provider" | "with" => {
                 query
                     .providers
                     .push(match piece.value.to_ascii_lowercase().as_str() {

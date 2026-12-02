@@ -19,8 +19,9 @@
  */
 'use client';
 
-import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+
+import dynamic from 'next/dynamic';
 
 import { Clock, Coins, Gauge, X } from 'lucide-react';
 
@@ -35,14 +36,14 @@ import { cn } from '@/lib/utils';
 import { commandRun } from '@/workbench/command-run';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import type { SentAway, TranscriptItem } from '@/workbench/fold';
-import type { AgentControl } from '@/workbench/protocol';
-// A finished shell's output is drawn with xterm, fetched when one is shown (bw-fbzd.4).
-const RanTerminal = dynamic(() => import('@/workbench/ran-terminal').then((m) => m.RanTerminal), { ssr: false });
-import { AgentSteering, effortNamed, forHowLong, isOver, KINDS, liveSeconds, spend, STATES, steerable, useNow } from '@/workbench/sent-away';
-import { modelName } from '@/workbench/what-it-runs';
 import { withPresented } from '@/workbench/presented';
+import type { AgentControl } from '@/workbench/protocol';
+import { AgentSteering, effortNamed, forHowLong, isOver, KINDS, liveSeconds, spend, STATES, steerable, useNow } from '@/workbench/sent-away';
 import { InHelperPane, TranscriptRow } from '@/workbench/transcript-rows';
 import { sendCommand } from '@/workbench/use-session';
+import { modelName } from '@/workbench/what-it-runs';
+// A finished shell's output is drawn with xterm, fetched when one is shown (bw-fbzd.4).
+const RanTerminal = dynamic(() => import('@/workbench/ran-terminal').then((m) => m.RanTerminal), { ssr: false });
 
 
 
@@ -70,7 +71,7 @@ export function saidBy(items: TranscriptItem[], row: Pick<SentAway, 'id' | 'tool
  * The third tier of steering, and the honest one (docs/agent-workbench.md
  * §8.2.7).
  *
- * Neither brand gives anyone a private input channel into a helper that is
+ * Neither provider gives anyone a private input channel into a subagent that is
  * already running, so this does not pretend to be one: what is typed goes to
  * the CHAT that sent the agent, naming which agent it is for, and the pane says
  * so both before it is sent and after. A word drawn as delivered would be a lie
@@ -135,7 +136,7 @@ export interface AgentViewProps {
   /** The whole conversation; what belongs to this agent is picked out here. */
   items: TranscriptItem[];
   sessionId: string;
-  /** Which steering controls this chat's brand has. None is a real answer. */
+  /** Which steering controls this chat's provider has. None is a real answer. */
   controls: AgentControl[];
   mentions: Mentions;
   onClose: () => void;

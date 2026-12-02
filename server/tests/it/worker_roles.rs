@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 fn chat(id: &str, folder: &str, extra: Value) -> Session {
     let mut row = json!({
-        "id": id, "brand": "claude", "externalId": null, "projectId": "project-1",
+        "id": id, "provider": "claude", "externalId": null, "projectId": "project-1",
         "projectPath": folder, "cwd": folder, "model": null, "permissionMode": "default",
         "effort": null, "collaborationMode": null, "profile": null, "title": id,
         "state": "idle", "origin": "app",
@@ -20,7 +20,7 @@ fn chat(id: &str, folder: &str, extra: Value) -> Session {
 }
 
 fn choice() -> Value {
-    json!({"workers": {"brand": "codex", "profileId": "work-account", "model": "gpt-test"}})
+    json!({"workers": {"provider": "codex", "profileId": "work-account", "model": "gpt-test"}})
 }
 
 #[test]

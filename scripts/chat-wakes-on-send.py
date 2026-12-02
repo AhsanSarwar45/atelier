@@ -59,7 +59,7 @@ started = post({
     "type": "session.start",
     "projectId": p["id"],
     "projectPath": p["path"],
-    "brand": "claude",
+    "provider": "claude",
 })
 sid = started["id"]
 print("started", sid)
@@ -93,7 +93,7 @@ print("after the restart:", asleep["state"], "last active:", asleep["lastActiveA
 post({
     "type": "session.open",
     "sessionId": sid,
-    "brand": "claude",
+    "provider": "claude",
     "projectId": p["id"],
     "projectPath": p["path"],
 })

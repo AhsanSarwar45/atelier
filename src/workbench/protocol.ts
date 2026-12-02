@@ -1,9 +1,9 @@
 /**
  * WBP — the workbench protocol.
  *
- * The one vocabulary every agent brand is translated into. Drivers emit these
- * events and accept these commands; nothing brand-specific crosses the seam,
- * which is what makes a third brand one new driver file.
+ * The one vocabulary every agent provider is translated into. Drivers emit these
+ * events and accept these commands; nothing provider-specific crosses the seam,
+ * which is what makes a third provider one new driver file.
  *
  * Design and the full intended vocabulary: docs/agent-workbench.md §2.
  * This file carries the part that is built. Events for diffs, todos,
@@ -13,14 +13,14 @@
  * over a relative path, so the two can never drift apart.
  */
 
-/** Brands we can drive. One string per driver. */
+/** Providers we can drive. One string per driver. */
 import type { HeldChat } from './chat-state';
 import type { ChatWidget } from './chat-widgets';
 import type { EditChange } from './line-diff';
 import type { PlanUsage } from './plan-usage';
 import type { ProviderMessageSignal } from './provider-messages';
 
-export type Brand = 'claude' | 'codex' | 'local';
+export type Provider = 'claude' | 'codex' | 'local';
 
 /**
  * What a session is doing. The three `waiting_*` values plus `ended` are
@@ -154,7 +154,7 @@ export interface PlanResponse {
 }
 
 /**
- * Cost exactly as the brand reports it (design decision 12). Claude reports
+ * Cost exactly as the provider reports it (design decision 12). Claude reports
  * dollars, Codex reports tokens; the two are never converted into each other
  * and never summed.
  */
@@ -291,14 +291,14 @@ export interface CommandInfo {
   /** The name a person gave it, when that is not the name typed — an Atelier skill's library name. */
   title?: string;
   description: string;
-  /** What its argument looks like, in the brand's own words. */
+  /** What its argument looks like, in the provider's own words. */
   argumentHint?: string;
   kind: 'command' | 'skill';
   /** How this provider executes the entry selected from the shared menu. */
   execution?: 'native' | 'skill' | 'shared';
 }
 
-/** One model this session could be switched to, as the brand names it. */
+/** One model this session could be switched to, as the provider names it. */
 export interface ModelChoice {
   value: string;
   displayName: string;
@@ -310,7 +310,7 @@ export interface ModelChoice {
   description?: string;
   /**
    * Which band of the menu this row belongs to. `alias` is a name pinned to
-   * whatever the brand released last; `version` is one numbered release, asked
+   * whatever the provider released last; `version` is one numbered release, asked
    * for by name. The picker rules a line where the band changes.
    */
   group?: 'alias' | 'version';
@@ -365,7 +365,7 @@ export interface AgentDefinition {
  * append-only behaviour.
  */
 export interface ProviderEventIdentity {
-  provider: Brand;
+  provider: Provider;
   threadId: string;
   eventId: string;
   delivery: 'live' | 'replay' | 'snapshot';
@@ -435,7 +435,7 @@ export interface TerminalRun {
 
 export type WbpEvent = EventBase &
   (
-    | { type: 'session.started'; brand: Brand; externalId: string | null; model: string | null; cwd: string; permissionMode: string; autoApprove?: boolean; effort?: string | null; collaborationMode?: string | null; profile?: string | null }
+    | { type: 'session.started'; provider: Provider; externalId: string | null; model: string | null; cwd: string; permissionMode: string; autoApprove?: boolean; effort?: string | null; collaborationMode?: string | null; profile?: string | null }
     | {
         type: 'session.state';
         state: SessionState;
@@ -462,8 +462,8 @@ export type WbpEvent = EventBase &
     /**
      * Everything this session can offer: the commands and skills the install
      * has, the models it could switch to, the permission modes it accepts, and
-     * which of the steering controls its brand has for the work it sends away.
-     * Sent when the session announces itself, and again whenever the brand
+     * which of the steering controls its provider has for the work it sends away.
+     * Sent when the session announces itself, and again whenever the provider
      * pushes a new list (docs/agent-workbench.md §7).
      */
     | {
@@ -478,13 +478,13 @@ export type WbpEvent = EventBase &
         agentDefinitions?: AgentDefinition[];
         configOptions?: SessionConfigOption[];
         /**
-         * Which of the three steering controls this session's brand actually
+         * Which of the three steering controls this session's provider actually
          * has (docs/agent-workbench.md §8.2.7). A control that is not named
          * here is not drawn: a button that cannot do the thing written on it
          * is worse than no button (decision 13).
          *
-         * Per session rather than per install, because it is a brand's answer
-         * and a chat is of one brand. A chat nobody is driving names none of
+         * Per session rather than per install, because it is a provider's answer
+         * and a chat is of one provider. A chat nobody is driving names none of
          * them, which is the truth — there is nothing there to steer with.
          */
         agentControls: AgentControl[];
@@ -535,7 +535,7 @@ export type WbpEvent = EventBase &
     | { type: 'thinking.delta'; messageId: string; text: string; parentToolCallId?: string }
     /**
      * How much thinking has been done, when the thinking itself is withheld.
-     * The API sends only pings during redacted thinking, and this is the brand's
+     * The API sends only pings during redacted thinking, and this is the provider's
      * own estimate — approximate, and the only sign of life there is.
      */
     | { type: 'thinking.progress'; tokens: number }
@@ -574,8 +574,8 @@ export type WbpEvent = EventBase &
         presented?: ChatWidget[];
       }
     /**
-     * How long this call has been running, as the brand counts it, and — when the call sent an agent
-     * away — what that agent is doing now, in its own words. The brand asks the
+     * How long this call has been running, as the provider counts it, and — when the call sent an agent
+     * away — what that agent is doing now, in its own words. The provider asks the
      * helper's own conversation for a short present-tense line every half
      * minute; it belongs on the row that sent it, not as another line in the
      * transcript (bw-7ks.22.2).
@@ -663,7 +663,7 @@ export type WbpEvent = EventBase &
     /**
      * A word the owner typed for a running agent, and where it actually went.
      *
-     * Neither brand offers a private channel into a helper that is already
+     * Neither provider offers a private channel into a subagent that is already
      * running, so this event says what happened rather than what one would
      * wish had: the message went to the chat that sent the helper, naming which
      * helper it was for (docs/agent-workbench.md §8.2.7). Kept on the row,
@@ -772,7 +772,7 @@ export type WbpEvent = EventBase &
     /**
      * Anything the machine says about ITSELF — compaction, a retry, a refusal,
      * a hook that failed, a mode that changed — and everything the driver had no
-     * name for. Nothing the brand sends is dropped: a kind with no translation
+     * name for. Nothing the provider sends is dropped: a kind with no translation
      * arrives here rather than nowhere, which is what lost the manager's
      * `/compact` answer (docs/agent-workbench.md §8.2.4).
      *
@@ -865,11 +865,11 @@ export function isOver(state: AgentState): boolean {
  * A way of steering one running piece of sent-off work
  * (docs/agent-workbench.md §8.2.7).
  *
- * `stop` and `park` are the brand's own controls and are exact: one ends that
+ * `stop` and `park` are the provider's own controls and are exact: one ends that
  * agent alone, the other sends it to the background and hands the turn back —
  * drawn as Background, since nobody reading the row calls it parking. `say` is
  * a relay and nothing more — the typed words go to the chat that sent the agent,
- * naming which agent they are for, because that is the only road either brand
+ * naming which agent they are for, because that is the only road either provider
  * offers into one that is already running.
  */
 export type AgentControl = 'stop' | 'park' | 'say';
@@ -908,14 +908,14 @@ export type WbpEventType = WbpEvent['type'];
  * One signed-in provider account.
  *
  * A profile is one directory holding one account's login, so a profile belongs
- * to exactly one brand: two Claude accounts and one Codex account need no
+ * to exactly one provider: two Claude accounts and one Codex account need no
  * pairing between them. The `system` profile is the directory the server
  * itself booted with — the account already signed into from a terminal — and
  * is the reason a fresh install has a working profile without creating one.
  */
 export interface ProfileChoice {
   id: string;
-  brand: Brand;
+  provider: Provider;
   name: string;
   system: boolean;
 }
@@ -994,7 +994,7 @@ export interface McpServer {
 }
 
 /**
- * A server one of this brand's other accounts defines.
+ * A server one of this provider's other accounts defines.
  *
  * Each account keeps its own servers and a chat loads only the ones its own
  * account holds, so a server added on one account is simply absent on the
@@ -1181,10 +1181,10 @@ export type WbpCommand =
   | { type: 'agent-files.read'; path: string; projectPath?: string; profileId?: string }
   | { type: 'agent-files.write'; path: string; content: string; projectPath?: string; profileId?: string }
   | { type: 'agent-files.delete'; path: string; projectPath?: string; profileId?: string }
-  | ({ type: 'provider-settings.read'; brand: Brand } & SettingsScope)
+  | ({ type: 'provider-settings.read'; provider: Provider } & SettingsScope)
   | { type: 'mcp.catalogue'; search?: string }
-  | ({ type: 'mcp.add-from-catalogue'; brand: Brand; source: McpSource; entry: McpCatalogueEntry; id?: string; env?: Record<string, string> } & SettingsScope)
-  | ({ type: 'mcp.list'; brand: Brand } & SettingsScope)
+  | ({ type: 'mcp.add-from-catalogue'; provider: Provider; source: McpSource; entry: McpCatalogueEntry; id?: string; env?: Record<string, string> } & SettingsScope)
+  | ({ type: 'mcp.list'; provider: Provider } & SettingsScope)
   | { type: 'sudo.status'; id: string }
   // With a challenge instead of an assertion, the owner approves with their
   // password, in the password window of the computer Atelier runs on.
@@ -1198,47 +1198,47 @@ export type WbpCommand =
   // With no code, the server gets one through the system's password window.
   | { type: 'sudo.enroll'; code?: string; credentialId: string; publicKey: string }
   | { type: 'sudo.setup' }
-  | ({ type: 'mcp.add'; brand: Brand; source: McpSource; id: string; config: Record<string, unknown> } & SettingsScope)
-  | ({ type: 'mcp.remove'; brand: Brand; source: McpSource; id: string } & SettingsScope)
-  | ({ type: 'mcp.set-enabled'; brand: Brand; source: McpSource; id: string; enabled: boolean } & SettingsScope)
-  | ({ type: 'mcp.login'; brand: Brand; id: string } & SettingsScope)
-  | ({ type: 'mcp.logout'; brand: Brand; id: string } & SettingsScope)
-  | ({ type: 'extensions.list'; brand: Brand } & SettingsScope)
-  | ({ type: 'plugin.set-enabled'; brand: Brand; id: string; enabled: boolean } & SettingsScope)
-  | ({ type: 'plugin.install'; brand: Brand; id: string } & SettingsScope)
-  | ({ type: 'plugin.uninstall'; brand: Brand; id: string } & SettingsScope)
-  | ({ type: 'plugin.catalogue'; brand: Brand } & SettingsScope)
-  | ({ type: 'plugin.detail'; brand: Brand; id: string } & SettingsScope)
+  | ({ type: 'mcp.add'; provider: Provider; source: McpSource; id: string; config: Record<string, unknown> } & SettingsScope)
+  | ({ type: 'mcp.remove'; provider: Provider; source: McpSource; id: string } & SettingsScope)
+  | ({ type: 'mcp.set-enabled'; provider: Provider; source: McpSource; id: string; enabled: boolean } & SettingsScope)
+  | ({ type: 'mcp.login'; provider: Provider; id: string } & SettingsScope)
+  | ({ type: 'mcp.logout'; provider: Provider; id: string } & SettingsScope)
+  | ({ type: 'extensions.list'; provider: Provider } & SettingsScope)
+  | ({ type: 'plugin.set-enabled'; provider: Provider; id: string; enabled: boolean } & SettingsScope)
+  | ({ type: 'plugin.install'; provider: Provider; id: string } & SettingsScope)
+  | ({ type: 'plugin.uninstall'; provider: Provider; id: string } & SettingsScope)
+  | ({ type: 'plugin.catalogue'; provider: Provider } & SettingsScope)
+  | ({ type: 'plugin.detail'; provider: Provider; id: string } & SettingsScope)
   | { type: 'mcp.detail'; repository?: string }
-  | ({ type: 'plugin.install-from-catalogue'; brand: Brand; id: string; origin?: string; known?: boolean } & SettingsScope)
-  | ({ type: 'marketplace.add'; brand: Brand; source: string } & SettingsScope)
-  | ({ type: 'marketplace.remove'; brand: Brand; name: string } & SettingsScope)
-  | ({ type: 'provider-settings.write'; brand: Brand; layer: SettingsLayer; patch: Record<string, unknown> } & SettingsScope)
-  | { type: 'provider-defaults.read'; brand: Brand; profileId?: string }
+  | ({ type: 'plugin.install-from-catalogue'; provider: Provider; id: string; origin?: string; known?: boolean } & SettingsScope)
+  | ({ type: 'marketplace.add'; provider: Provider; source: string } & SettingsScope)
+  | ({ type: 'marketplace.remove'; provider: Provider; name: string } & SettingsScope)
+  | ({ type: 'provider-settings.write'; provider: Provider; layer: SettingsLayer; patch: Record<string, unknown> } & SettingsScope)
+  | { type: 'provider-defaults.read'; provider: Provider; profileId?: string }
   | {
       type: 'provider-defaults.write';
-      brand: Brand;
+      provider: Provider;
       kind: 'model' | 'effort' | 'permission' | 'autoApprove';
       value: string;
       profileId?: string;
     }
   | { type: 'providers.list' }
-  | { type: 'provider.authenticate'; brand: Brand; methodId: string }
-  | { type: 'provider.logout'; brand: Brand }
-  | { type: 'profiles.list'; brand: Brand }
-  | { type: 'profile.create'; brand: Brand; name: string }
-  | { type: 'profile.rename'; brand: Brand; profileId: string; name: string }
-  | { type: 'profile.delete'; brand: Brand; profileId: string }
-  | { type: 'profiles.standing'; brand: Brand }
-  | { type: 'profile.signin.start'; brand: Brand; profileId: string }
-  | { type: 'profile.signin.read'; brand: Brand; profileId: string }
-  | { type: 'profile.signin.paste'; brand: Brand; profileId: string; code: string }
-  | { type: 'profile.signin.cancel'; brand: Brand; profileId: string }
+  | { type: 'provider.authenticate'; provider: Provider; methodId: string }
+  | { type: 'provider.logout'; provider: Provider }
+  | { type: 'profiles.list'; provider: Provider }
+  | { type: 'profile.create'; provider: Provider; name: string }
+  | { type: 'profile.rename'; provider: Provider; profileId: string; name: string }
+  | { type: 'profile.delete'; provider: Provider; profileId: string }
+  | { type: 'profiles.standing'; provider: Provider }
+  | { type: 'profile.signin.start'; provider: Provider; profileId: string }
+  | { type: 'profile.signin.read'; provider: Provider; profileId: string }
+  | { type: 'profile.signin.paste'; provider: Provider; profileId: string; code: string }
+  | { type: 'profile.signin.cancel'; provider: Provider; profileId: string }
   | {
       type: 'session.start';
       projectId: string;
       projectPath: string;
-      brand: Brand;
+      provider: Provider;
       /** Where this chat's workers run: set, the chat is an orchestrator. */
       workers?: WorkersChoice;
       /** The orchestrator chat starting this one as its worker. */
@@ -1309,12 +1309,12 @@ export type WbpCommand =
   | { type: 'session.workers'; sessionId: string; workers: WorkersChoice | null }
   /** What an account offered last, for the models a chat's workers start on.
    *  A workflow, which has no chat, names its project instead. */
-  | { type: 'workers.models'; sessionId: string; brand: Brand; profileId?: string | null }
-  | { type: 'workers.models'; projectId: string; projectPath: string; brand: Brand; profileId?: string | null }
+  | { type: 'workers.models'; sessionId: string; provider: Provider; profileId?: string | null }
+  | { type: 'workers.models'; projectId: string; projectPath: string; provider: Provider; profileId?: string | null }
   | { type: 'session.model'; sessionId: string; model: string }
   | { type: 'session.effort'; sessionId: string; effort: string }
-  /** A `brand` other than the chat's own moves the chat to that provider. */
-  | { type: 'session.profile'; sessionId: string; profileId: string; brand?: Brand }
+  /** A `provider` other than the chat's own moves the chat to that provider. */
+  | { type: 'session.profile'; sessionId: string; profileId: string; provider?: Provider }
   | { type: 'session.collaboration-mode'; sessionId: string; mode: string }
   | { type: 'session.config-option'; sessionId: string; configId: string; value: boolean | string }
   | {
@@ -1324,10 +1324,10 @@ export type WbpCommand =
        * first message sent to it (docs/designs/app-shell.md §1.9).
        */
       type: 'session.open';
-      /** Ours when the app ran it; otherwise the brand's own id. */
+      /** Ours when the app ran it; otherwise the provider's own id. */
       sessionId?: string;
       externalId?: string;
-      brand: Brand;
+      provider: Provider;
       projectId: string;
       projectPath: string;
       title?: string | null;
@@ -1338,24 +1338,24 @@ export type WbpCommand =
     }
   | {
       type: 'session.resume';
-      /** Ours when the app ran it; otherwise the brand's own id. */
+      /** Ours when the app ran it; otherwise the provider's own id. */
       sessionId?: string;
       externalId?: string;
-      brand: Brand;
+      provider: Provider;
       projectId: string;
       projectPath: string;
     };
 
 /**
  * One offer in the restore list. `sessionId` is null for a chat this app never
- * ran — a session begun elsewhere, listed by the brand's own session index.
+ * ran — a session begun elsewhere, listed by the provider's own session index.
  */
 export interface RestoreRow {
   sessionId: string | null;
   externalId: string | null;
-  brand: Brand;
+  provider: Provider;
   model?: string | null;
-  /** What the conversation is called, in the brand's own words. */
+  /** What the conversation is called, in the provider's own words. */
   title: string | null;
   /**
    * What to call it on screen, which is never nothing.
@@ -1458,7 +1458,7 @@ export interface RestoreRow {
 
 /** The owner's choice of where an orchestrator chat's workers run. */
 export interface WorkersChoice {
-  brand: Brand;
+  provider: Provider;
   profileId?: string | null;
   model?: string | null;
   effort?: string | null;
@@ -1475,11 +1475,11 @@ export interface SessionFacts {
   /** Where the conversation was originally created; immutable across resumes. */
   origin: 'app' | 'terminal' | 'watcher';
   /** The immutable coding-agent implementation that owns this conversation. */
-  brand: Brand;
+  provider: Provider;
   /**
-   * The brand's own id for this conversation, which is what says whether the
+   * The provider's own id for this conversation, which is what says whether the
    * chat on the screen is one of the ones a live process is holding — the
-   * running set is named in the brand's ids, not ours (bw-dmxj.6).
+   * running set is named in the provider's ids, not ours (bw-dmxj.6).
    */
   externalId: string | null;
   /**
@@ -1561,7 +1561,7 @@ export type WatchFrame =
    * and says it to every page at the same moment, so a chat sitting silent
    * shows the same number as the one being worked in (plan-usage.ts, bw-dmoe).
    */
-  | { kind: 'usage'; brand?: Brand; profile?: string | null; usage: PlanUsage }
+  | { kind: 'usage'; provider?: Provider; profile?: string | null; usage: PlanUsage }
   | { kind: 'event'; event: WbpEvent };
 
 /** A chat that touched a card, as the card's own side of the join lists it. */
@@ -1570,7 +1570,7 @@ export interface LinkedChat {
   title: string | null;
   /** What to call it, settled by the server (server, `notice::naming`). */
   name: string;
-  brand: Brand | null;
+  provider: Provider | null;
   lastActiveAt: string | null;
   projectId: string | null;
 }
@@ -1592,7 +1592,7 @@ export interface RanCall {
 
 export interface SessionSummary {
   id: string;
-  brand: Brand;
+  provider: Provider;
   externalId: string | null;
   projectId: string;
   projectPath: string;
@@ -1620,12 +1620,12 @@ export interface SessionSummary {
 }
 
 /**
- * The model picker's own top row: not a model, but "whatever the brand would
+ * The model picker's own top row: not a model, but "whatever the provider would
  * have picked". The kit's model list carries it, the header shows it for a chat
  * nobody has pinned a model to, and choosing it takes the model key out of the
  * owner's settings rather than writing this word into them.
  */
-export const BRAND_DEFAULT_MODEL = 'default';
+export const PROVIDER_DEFAULT_MODEL = 'default';
 
 /**
  * A fresh v4 UUID, for anything the browser names itself: a chat about to be
@@ -1657,7 +1657,7 @@ export function newId(): string {
 export function startingChat(
   projectId: string,
   projectPath: string,
-  brand: Brand,
+  provider: Provider,
   workingIn?: string | null,
   /** The account to run on. Left off, and for the system profile, the chat
    *  runs on the directory the server booted with. */
@@ -1672,7 +1672,7 @@ export function startingChat(
     type: 'session.start',
     projectId,
     projectPath,
-    brand,
+    provider,
   };
   if (sessionId) command.sessionId = sessionId;
   const where = workingIn?.replace(/\/+$/, '');

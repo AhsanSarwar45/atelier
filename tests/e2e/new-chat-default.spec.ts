@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 const FIXTURE = join(__dirname, '..', '.workbench-run-new-chat-default');
@@ -60,7 +61,7 @@ test('a starred provider is what the dialog opens on, and never a way past it', 
     await expect(page.getByTestId('new-chat-provider-codex')).toHaveAttribute('data-state', 'on');
 
     // One account and no section: an Account row that only ever says "System"
-    // is a question with one answer. The local brand never has one at all,
+    // is a question with one answer. The local provider never has one at all,
     // which is guarded where it is written (selector-defaults.test.ts).
     await expect(page.getByTestId('new-chat-profiles')).toHaveCount(0);
 

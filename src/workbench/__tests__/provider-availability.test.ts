@@ -10,10 +10,10 @@ import {
 const providers = (
   ...states: Array<['claude' | 'codex' | 'local', boolean]>
 ): ProviderAvailability[] =>
-  states.map(([brand, available]) => ({
-    brand,
+  states.map(([provider, available]) => ({
+    provider,
     available,
-    name: brand,
+    name: provider,
     path: null,
     installUrl: '',
     models: [],

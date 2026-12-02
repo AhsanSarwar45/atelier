@@ -60,7 +60,7 @@ test('a message sent instead of an answer closes the question, reaches the agent
         type: 'session.start',
         projectId: project.id,
         projectPath: project.path,
-        brand: 'claude',
+        provider: 'claude',
         permissionMode: 'bypassPermissions',
       },
     });

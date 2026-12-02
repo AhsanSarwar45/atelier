@@ -11,7 +11,7 @@
  * server's `provider-settings.write` patch names it.
  */
 
-export type Brand = 'claude' | 'codex';
+export type Provider = 'claude' | 'codex';
 
 export interface Choice {
   value: string;
@@ -329,6 +329,6 @@ export const CODEX_PAGES: ProviderPageDef[] = [
   },
 ];
 
-export function pagesFor(brand: Brand): ProviderPageDef[] {
-  return brand === 'claude' ? CLAUDE_PAGES : CODEX_PAGES;
+export function pagesFor(provider: Provider): ProviderPageDef[] {
+  return provider === 'claude' ? CLAUDE_PAGES : CODEX_PAGES;
 }

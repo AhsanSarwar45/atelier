@@ -10,7 +10,7 @@
 //! in the provider-neutral core: `provider_messages.rs` describes the
 //! conditions this app knows how to draw, and it must stay clear of anybody's
 //! phrasing (bw-d516). This is the other side of that line, and everything
-//! here takes a brand so it is never unclear whose words are being read.
+//! here takes a provider so it is never unclear whose words are being read.
 //!
 //! One thing worth saying plainly, because it cuts against the obvious rule.
 //! Structure should beat prose, and here it does not always: the Claude kit
@@ -57,16 +57,16 @@ fn found(haystack: &str, needle: &str) -> Option<usize> {
 ///
 /// A kit nobody has read yet gets both, because neither turns up in ordinary
 /// prose and a missing clause costs the reader more than a stray one.
-fn openings(brand: &str) -> &'static [&'static str] {
-    match brand {
+fn openings(provider: &str) -> &'static [&'static str] {
+    match provider {
         "claude" => &["resets"],
         "codex" => &["try again at", "resets"],
         _ => &["resets", "try again at"],
     }
 }
 
-fn resets_at(brand: &str, flat: &str) -> Option<String> {
-    let at = openings(brand)
+fn resets_at(provider: &str, flat: &str) -> Option<String> {
+    let at = openings(provider)
         .iter()
         .filter_map(|opening| found(flat, opening))
         .min()?;
@@ -83,7 +83,7 @@ fn resets_at(brand: &str, flat: &str) -> Option<String> {
 }
 
 /// The condition a kit's own sentence names, where ACP named nothing.
-pub fn condition(brand: &str, text: &str) -> Option<Value> {
+pub fn condition(provider: &str, text: &str) -> Option<Value> {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let lower = flat.to_lowercase();
     let kind = if has_any(&lower, &["usage limit", "out of credits"])
@@ -161,7 +161,7 @@ pub fn condition(brand: &str, text: &str) -> Option<Value> {
         "severity": if blocking { "blocking" } else { "error" },
         "scope": if blocking { "session" } else { "turn" },
         "detail": flat, "retryAt": Value::Null, "action": Value::Null,
-        "resets": resets_at(brand, &flat),
+        "resets": resets_at(provider, &flat),
     }))
 }
 
@@ -176,7 +176,7 @@ pub fn condition(brand: &str, text: &str) -> Option<Value> {
 /// Narrow on purpose (bw-7pfr): the answer has to open with the kit's own
 /// words and be short, so an answer that only talks about a limit is still an
 /// answer.
-pub fn limit_refusal(brand: &str, said: &str) -> Option<Value> {
+pub fn limit_refusal(provider: &str, said: &str) -> Option<Value> {
     let said = said.trim().replace('\u{2019}', "'");
     let opens = said
         .get(..15)
@@ -184,7 +184,7 @@ pub fn limit_refusal(brand: &str, said: &str) -> Option<Value> {
     if !opens || said.len() > 400 {
         return None;
     }
-    condition(brand, &said).filter(|signal| signal["kind"] == "usage_limit")
+    condition(provider, &said).filter(|signal| signal["kind"] == "usage_limit")
 }
 
 /// A Claude allowance packet, read as the condition it reports.

@@ -151,7 +151,7 @@ test('an answer that mentions a condition is drawn as an answer, and only an err
   writeTheChat(FIXTURE);
 
   const opened = await request.post('/api/workbench/command', {
-    data: { type: 'session.open', externalId: CHAT, brand: 'claude', projectId: project.id, projectPath: FIXTURE },
+    data: { type: 'session.open', externalId: CHAT, provider: 'claude', projectId: project.id, projectPath: FIXTURE },
   });
   expect(opened.status(), await opened.text()).toBe(200);
   const sessionId = ((await opened.json()) as { id: string }).id;

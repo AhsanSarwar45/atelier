@@ -1,11 +1,13 @@
-import { expect, test } from '@playwright/test';
-
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { WbpEvent } from '../../src/workbench/protocol';
+import { expect, test } from '@playwright/test';
+
+
 import { discardFixture, makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * Typing `@` in the composer offers the files of the checkout (bw-gr8y.7).
@@ -47,7 +49,7 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'Tell me which files to look at.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -77,8 +79,8 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'Composer at menu', name: 'Composer at menu', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Composer at menu', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Composer at menu', name: 'Composer at menu', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Composer at menu', cwd: projectPath } }));
 
   let project: { id: string } | null = null;
   try {

@@ -198,13 +198,13 @@ pub const COMMANDS: &[Spec] = &[
     agent(SETTINGS, "settings set", "NAME [--input FILE]", "Replace one group of settings from JSON on stdin", "atelier settings set search < search.json", "write"),
     agent(SETTINGS, "app controls", "[--json]", "List the app's controls: what each changes, where it is and who may change it", "atelier app controls --json", "read"),
     agent(SETTINGS, "app find", "TEXT [--json]", "Find the control that does what the text asks", "atelier app find sign in to an mcp server", "read"),
-    agent(SETTINGS, "app show", "CONTROL [NAME=VALUE ...]", "Show one of the app's controls to the person in the chat", "atelier app show mcp.server brand=claude id=linear", "read"),
-    agent(SETTINGS, "mcp list", "[--brand claude|codex] [--json]", "List an account's MCP servers and whether each is signed in", "atelier mcp list --brand claude", "read"),
-    agent(SETTINGS, "mcp login", "ID [--brand claude|codex]", "Show the person the sign-in for an MCP server", "atelier mcp login linear --brand claude", "read"),
-    agent(SETTINGS, "mcp logout", "ID [--brand claude|codex]", "Show the person the sign-out for an MCP server", "atelier mcp logout linear --brand claude", "read"),
-    agent(SETTINGS, "plugin list", "[--brand claude|codex] [--json]", "List an account's plugins and whether each is on", "atelier plugin list --brand claude", "read"),
-    agent(SETTINGS, "plugin enable", "ID [--brand claude|codex]", "Turn a plugin on", "atelier plugin enable skilltap@market --brand claude", "write"),
-    agent(SETTINGS, "plugin disable", "ID [--brand claude|codex]", "Turn a plugin off", "atelier plugin disable skilltap@market --brand claude", "write"),
+    agent(SETTINGS, "app show", "CONTROL [NAME=VALUE ...]", "Show one of the app's controls to the user in the chat", "atelier app show mcp.server provider=claude id=linear", "read"),
+    agent(SETTINGS, "mcp list", "[--provider claude|codex] [--json]", "List an account's MCP servers and whether each is signed in", "atelier mcp list --provider claude", "read"),
+    agent(SETTINGS, "mcp login", "ID [--provider claude|codex]", "Show the user the sign-in for an MCP server", "atelier mcp login linear --provider claude", "read"),
+    agent(SETTINGS, "mcp logout", "ID [--provider claude|codex]", "Show the user the sign-out for an MCP server", "atelier mcp logout linear --provider claude", "read"),
+    agent(SETTINGS, "plugin list", "[--provider claude|codex] [--json]", "List an account's plugins and whether each is on", "atelier plugin list --provider claude", "read"),
+    agent(SETTINGS, "plugin enable", "ID [--provider claude|codex]", "Turn a plugin on", "atelier plugin enable skilltap@market --provider claude", "write"),
+    agent(SETTINGS, "plugin disable", "ID [--provider claude|codex]", "Turn a plugin off", "atelier plugin disable skilltap@market --provider claude", "write"),
 ];
 
 /// Areas reached as `atelier tool AREA …` as well as `atelier AREA …`.

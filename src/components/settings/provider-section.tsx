@@ -15,14 +15,14 @@ import { AccountPicker, useProfiles } from '@/components/settings/account-picker
 import { CopyToAccounts } from '@/components/settings/copy-to-accounts';
 import { ExtensionsPanel } from '@/components/settings/extensions-panel';
 import { McpServersPanel } from '@/components/settings/mcp-servers-panel';
-import { pagesFor, type Brand } from '@/components/settings/provider-schema';
+import { pagesFor, type Provider } from '@/components/settings/provider-schema';
 import type { Scope } from '@/components/settings/provider-settings-api';
 import { ProviderSettingsPanel } from '@/components/settings/provider-settings-panel';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { brandName } from '@/workbench/brand-icon';
 import { SYSTEM_PROFILE } from '@/workbench/protocol';
+import { providerName } from '@/workbench/provider-icon';
 
 export interface ProviderTabDef {
   id: string;
@@ -33,22 +33,22 @@ export interface ProviderTabDef {
  * The pages every provider has, in reading order. Codex plugins belong to an
  * account, so a project's Codex pages have none.
  */
-export function providerTabs(brand: Brand, where: 'account' | 'project' = 'account'): ProviderTabDef[] {
+export function providerTabs(provider: Provider, where: 'account' | 'project' = 'account'): ProviderTabDef[] {
   return [
-    ...pagesFor(brand).map((p) => ({ id: p.id, label: p.label })),
+    ...pagesFor(provider).map((p) => ({ id: p.id, label: p.label })),
     { id: 'mcp', label: 'MCP servers' },
-    ...(brand === 'claude' || where === 'account' ? [{ id: 'plugins', label: 'Plugins' }] : []),
+    ...(provider === 'claude' || where === 'account' ? [{ id: 'plugins', label: 'Plugins' }] : []),
   ];
 }
 
 export function ProviderTabs({
-  brand,
+  provider,
   tab,
   onOpen,
   children,
-  tabs = providerTabs(brand),
+  tabs = providerTabs(provider),
 }: {
-  brand: Brand;
+  provider: Provider;
   tab: string;
   onOpen: (tab: string) => void;
   children?: ReactNode;
@@ -62,7 +62,7 @@ export function ProviderTabs({
       <div className="flex flex-col gap-1 sm:hidden">
         <span className="text-xs font-medium text-t-tertiary">Page</span>
         <Select value={tab} onValueChange={onOpen}>
-          <SelectTrigger className="w-full" aria-label="Page" data-testid={`provider-page-${brand}`}>
+          <SelectTrigger className="w-full" aria-label="Page" data-testid={`provider-page-${provider}`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -74,7 +74,7 @@ export function ProviderTabs({
           </SelectContent>
         </Select>
       </div>
-      <TabsList className="hidden sm:inline-flex sm:h-9 sm:w-auto" data-testid={`provider-tabs-${brand}`}>
+      <TabsList className="hidden sm:inline-flex sm:h-9 sm:w-auto" data-testid={`provider-tabs-${provider}`}>
         {tabs.map((t) => (
           <TabsTrigger key={t.id} value={t.id} data-testid={`provider-tab-${t.id}`}>
             {t.label}
@@ -94,7 +94,7 @@ export function ProviderTabs({
  * server commands rather than here.
  */
 export function ProviderSection({
-  brand,
+  provider,
   account,
   tab,
   onAccount,
@@ -103,7 +103,7 @@ export function ProviderSection({
   onItem,
   pages,
 }: {
-  brand: Brand;
+  provider: Provider;
   account: string | null;
   tab: string;
   onAccount: (profileId: string) => void;
@@ -114,32 +114,32 @@ export function ProviderSection({
   onItem?: (item: string | null) => void;
   pages?: (scope: Scope, tab: string) => ReactNode;
 }) {
-  const { profiles, unread } = useProfiles(brand);
+  const { profiles, unread } = useProfiles(provider);
   const scope: Scope = { kind: 'account', profileId: account ?? undefined };
-  const known = providerTabs(brand).some((t) => t.id === tab) ? tab : providerTabs(brand)[0].id;
-  const isPage = pagesFor(brand).some((p) => p.id === known);
+  const known = providerTabs(provider).some((t) => t.id === tab) ? tab : providerTabs(provider)[0].id;
+  const isPage = pagesFor(provider).some((p) => p.id === known);
   return (
-    <div className="space-y-4" data-testid={`provider-section-${brand}`}>
+    <div className="space-y-4" data-testid={`provider-section-${provider}`}>
       <div className="flex flex-col gap-1">
         <span className="text-xs font-medium text-t-tertiary">Account</span>
         {unread ? (
-          <ReadFailed what={`Couldn’t load ${brandName(brand)} accounts.`} why={unread} />
+          <ReadFailed what={`Couldn’t load ${providerName(provider)} accounts.`} why={unread} />
         ) : profiles ? (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <AccountPicker brand={brand} profiles={profiles} value={account} onChange={onAccount} />
-            <CopyToAccounts brand={brand} from={account ?? SYSTEM_PROFILE} profiles={profiles} page={known} />
+            <AccountPicker provider={provider} profiles={profiles} value={account} onChange={onAccount} />
+            <CopyToAccounts provider={provider} from={account ?? SYSTEM_PROFILE} profiles={profiles} page={known} />
           </div>
         ) : (
           <span className="text-sm text-t-tertiary">Reading accounts…</span>
         )}
       </div>
-      <ProviderTabs brand={brand} tab={known} onOpen={(t) => onTab(t)}>
+      <ProviderTabs provider={provider} tab={known} onOpen={(t) => onTab(t)}>
         {isPage ? (
-          <ProviderSettingsPanel brand={brand} scope={scope} page={known} layer="user" />
+          <ProviderSettingsPanel provider={provider} scope={scope} page={known} layer="user" />
         ) : known === 'mcp' ? (
-          <McpServersPanel brand={brand} scope={scope} item={item} onItem={onItem} onPlugin={(p) => onTab('plugins', p)} />
+          <McpServersPanel provider={provider} scope={scope} item={item} onItem={onItem} onPlugin={(p) => onTab('plugins', p)} />
         ) : known === 'plugins' ? (
-          <ExtensionsPanel brand={brand} scope={scope} item={item} onItem={onItem} onServer={(s) => onTab('mcp', s)} />
+          <ExtensionsPanel provider={provider} scope={scope} item={item} onItem={onItem} onServer={(s) => onTab('mcp', s)} />
         ) : (
           pages?.(scope, known)
         )}

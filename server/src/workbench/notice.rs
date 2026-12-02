@@ -77,7 +77,7 @@ pub fn folder_of(path: &str) -> Option<String> {
 ///
 /// Every list of chats asks this, wherever its rows were built, so the tray,
 /// the phone and the rail cannot call the same chat different things.
-pub fn naming(title: Option<&str>, folder: Option<&str>, brand: &str) -> String {
+pub fn naming(title: Option<&str>, folder: Option<&str>, provider: &str) -> String {
     let said = |what: Option<&str>| {
         what.map(str::trim)
             .filter(|what| !what.is_empty())
@@ -85,9 +85,9 @@ pub fn naming(title: Option<&str>, folder: Option<&str>, brand: &str) -> String 
     };
     said(title)
         .or_else(|| said(folder))
-        .or_else(|| said(Some(brand)).map(|brand| format!("{} chat", capitalised(&brand))))
+        .or_else(|| said(Some(provider)).map(|provider| format!("{} chat", capitalised(&provider))))
         // Not reachable through any row the app builds: a chat always has a
-        // brand. Still spelled, because "" in the rail would be worse than a
+        // provider. Still spelled, because "" in the rail would be worse than a
         // word that at least says what the row is.
         .unwrap_or_else(|| "Chat".to_string())
 }
@@ -385,7 +385,7 @@ mod tests {
     fn a_chat(id: &str, project_id: &str, state: &str) -> Session {
         Session {
             id: id.into(),
-            brand: "codex".into(),
+            provider: "codex".into(),
             external_id: None,
             project_id: project_id.into(),
             project_path: "/work/project".into(),

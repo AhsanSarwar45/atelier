@@ -81,7 +81,7 @@ enum Command {
     CorrectFolders(Vec<(String, String, String)>, Reply<usize>),
     ListSessions(Option<String>, Reply<Vec<Session>>),
     ActiveSessionIds(Reply<Vec<String>>),
-    LastModelForBrand(String, Reply<Option<String>>),
+    LastModelForProvider(String, Reply<Option<String>>),
     ListRestoreSessions(Option<String>, bool, Vec<std::path::PathBuf>, Reply<Vec<Session>>),
     MarkAllDormant(Reply<usize>),
     SaveAccountHandoff(String, String, Reply<()>),
@@ -395,8 +395,8 @@ impl ChatDb {
             .await
     }
 
-    pub async fn last_model_for_brand(&self, brand: String) -> Result<Option<String>, String> {
-        self.request(|reply| Command::LastModelForBrand(brand, reply))
+    pub async fn last_model_for_provider(&self, provider: String) -> Result<Option<String>, String> {
+        self.request(|reply| Command::LastModelForProvider(provider, reply))
             .await
     }
 
@@ -420,8 +420,8 @@ impl ChatDb {
     pub async fn account_handoff(&self, id: String) -> Result<String, String> {
         self.read(move |store, _| store.account_handoff(&id)).await
     }
-    pub async fn account_catalogue(&self, brand: String, profile: String, project_id: String, project_path: String) -> Result<Option<serde_json::Value>, String> {
-        self.read(move |store, _| store.account_catalogue(&brand, &profile, &project_id, &project_path)).await
+    pub async fn account_catalogue(&self, provider: String, profile: String, project_id: String, project_path: String) -> Result<Option<serde_json::Value>, String> {
+        self.read(move |store, _| store.account_catalogue(&provider, &profile, &project_id, &project_path)).await
     }
     pub async fn chat_text(&self, id: String) -> Result<String, String> {
         self.read(move |store, _| store.chat_text(&id)).await
@@ -1193,7 +1193,7 @@ fn provider_menu(
                 .ok()
                 .flatten()
                 .is_some_and(|session| {
-                    session.brand == target.brand
+                    session.provider == target.provider
                         && session.profile == target.profile
                         && session.project_id == target.project_id
                         && session.project_path == target.project_path
@@ -1453,7 +1453,7 @@ fn run(
             Command::UpdateSession(id, patch, touch_at, reply) => {
                 // A chat moved to another provider is offered that provider's
                 // choices, never the ones the one it left announced.
-                let moved = patch.brand.is_some();
+                let moved = patch.provider.is_some();
                 let result = store.update_session(&id, patch, touch_at.as_deref());
                 if moved && result.is_ok() {
                     live_menus.remove(&id);
@@ -1465,8 +1465,8 @@ fn run(
             Command::MarkBegunBy(id, who, reply) => {
                 respond(reply, store.mark_begun_by(&id, &who))
             }
-            Command::LastModelForBrand(brand, reply) => {
-                respond(reply, store.last_model_for_brand(&brand))
+            Command::LastModelForProvider(provider, reply) => {
+                respond(reply, store.last_model_for_provider(&provider))
             }
             Command::ActiveSessionIds(reply) => respond(reply, store.active_session_ids()),
             Command::ListSessions(project_id, reply) => {
@@ -1870,8 +1870,8 @@ mod tests {
     fn a_saved_chat_reuses_only_its_providers_live_steering_catalogue() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
-        let session = |id: &str, brand: &str| Session {
-            id: id.into(), brand: brand.into(), external_id: Some(format!("thread-{id}")),
+        let session = |id: &str, provider: &str| Session {
+            id: id.into(), provider: provider.into(), external_id: Some(format!("thread-{id}")),
             project_id: "project".into(), project_path: "/project".into(), cwd: "/project".into(),
             model: None, permission_mode: "on-request".into(), effort: None,
             collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
@@ -1927,7 +1927,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let session = |id: &str| Session {
-            id: id.into(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+            id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
             project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
             model: Some("fable".into()), permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: Some("azeem".into()), title: None, state: "dormant".into(),
@@ -1990,7 +1990,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let session = |id: &str, project: &str, profile: Option<&str>| Session {
-            id: id.into(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+            id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
             project_id: project.into(), project_path: format!("/{project}"), cwd: format!("/{project}"),
             model: None, permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: profile.map(str::to_string), title: None, state: "dormant".into(),
@@ -2062,7 +2062,7 @@ mod tests {
         let path = directory.path().join("workbench.db");
         let store = Store::open(&path).unwrap();
         let session = |id: &str, cwd: &str| Session {
-            id: id.into(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+            id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
             project_id: "project".into(), project_path: "/repo".into(), cwd: cwd.into(),
             model: None, permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
@@ -2111,7 +2111,7 @@ mod tests {
         let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         for id in ["old", "stopped", "imported"] {
             database.create_session(Session {
-                id: id.into(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+                id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
                 project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
                 model: None, permission_mode: "default".into(), effort: None,
                 collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
@@ -2153,7 +2153,7 @@ mod tests {
         for state in ["stopped", "errored"] {
             let id = format!("left-{state}");
             database.create_session(Session {
-                id: id.clone(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+                id: id.clone(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
                 project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
                 model: None, permission_mode: "default".into(), effort: None,
                 collaboration_mode: None, profile: None, title: None, state: state.into(),
@@ -2175,7 +2175,7 @@ mod tests {
         // Asking gave up, and nothing was ever kept for this folder: the chat
         // is still shown a menu, with the library, that no longer waits.
         database.create_session(Session {
-            id: "never-answered".into(), brand: "claude".into(), external_id: None,
+            id: "never-answered".into(), provider: "claude".into(), external_id: None,
             project_id: "nowhere".into(), project_path: "/nowhere".into(), cwd: "/nowhere".into(),
             model: None, permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
@@ -2304,7 +2304,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         database.create_session(Session {
-            id: "chat".into(), brand: "claude".into(), external_id: None,
+            id: "chat".into(), provider: "claude".into(), external_id: None,
             project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
             model: None, permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: None, title: None, state: "running".into(),
@@ -2530,7 +2530,7 @@ mod tests {
         database
             .create_session(Session {
                 id: "chat-1".into(),
-                brand: "codex".into(),
+                provider: "codex".into(),
                 external_id: Some("thread-1".into()),
                 project_id: "project-1".into(),
                 project_path: "/project".into(),
@@ -2604,7 +2604,7 @@ mod tests {
         database
             .create_session(Session {
                 id: "chat-1".into(),
-                brand: "codex".into(),
+                provider: "codex".into(),
                 external_id: Some("thread-1".into()),
                 project_id: "project-1".into(),
                 project_path: "/project".into(),
@@ -2653,7 +2653,7 @@ mod tests {
         let path = directory.path().join("workbench.db");
         let database = ChatDb::open(&path).unwrap();
         database.create_session(Session {
-            id: "chat-1".into(), brand: "codex".into(), external_id: Some("thread-1".into()),
+            id: "chat-1".into(), provider: "codex".into(), external_id: Some("thread-1".into()),
             project_id: "project-1".into(), project_path: "/project".into(), cwd: "/project".into(),
             model: Some("gpt-5".into()), permission_mode: "on-request".into(), effort: Some("high".into()),
             collaboration_mode: Some("default".into()), profile: None, title: Some("Generated title".into()),
@@ -2773,7 +2773,7 @@ mod tests {
             let id = format!("chat-{chat}");
             store
                 .create_session(&Session {
-                    id: id.clone(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+                    id: id.clone(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
                     project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
                     model: None, permission_mode: "default".into(), effort: None,
                     collaboration_mode: None, profile: None, title: None, state: "dormant".into(),

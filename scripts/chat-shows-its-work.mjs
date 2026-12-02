@@ -42,7 +42,7 @@ const started = await (
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
     }),
   })
 ).json();
@@ -117,7 +117,7 @@ if (silent.length) {
   console.error(`FAIL: ${silent.length} working seconds showed nothing at the foot of the transcript.`);
   process.exit(1);
 }
-// Either the thinking itself, or — when the brand withholds it — how much of it
+// Either the thinking itself, or — when the provider withholds it — how much of it
 // there has been. One of the two must be on the screen, but only for a turn that
 // actually thought for a while: plenty of turns answer without thinking at all,
 // and demanding a sign of one then would fail an honest screen.

@@ -3,9 +3,10 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { ImagePayload, WbpEvent } from '../../src/workbench/protocol';
 import { makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { ImagePayload, WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * A sent message shows the same strip it was written with (bw-oamr.9).
@@ -55,7 +56,7 @@ test('his message shows every file it carries; the agent’s shows only what can
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'sent', role: 'user', composedHere: true },
     ...carried.map((image, i) => ({ ...base, seq: 3 + i, type: 'image', messageId: 'sent', image })),
     { ...base, seq: 20, type: 'text.delta', messageId: 'sent', text: 'Everything I am sending you' },
@@ -89,8 +90,8 @@ test('his message shows every file it carries; the agent’s shows only what can
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'Every file it carries', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Every file it carries', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Every file it carries', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Every file it carries', cwd: projectPath } }));
 
   const made = await request.post('/api/projects', { data: { name: 'Every file it carries', path: projectPath, isTest: true } });
   expect(made.status(), await made.text()).toBe(201);

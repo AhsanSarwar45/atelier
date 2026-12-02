@@ -1,8 +1,9 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { backend, command, openChatTab } from './fixture-held';
 
@@ -29,7 +30,7 @@ async function aChat(request: APIRequestContext, project: { id: string; path: st
     type: 'session.start',
     projectId: project.id,
     projectPath: project.path,
-    brand: 'claude',
+    provider: 'claude',
   });
   expect(started.ok, started.body).toBe(true);
   const id = started.said.id!;

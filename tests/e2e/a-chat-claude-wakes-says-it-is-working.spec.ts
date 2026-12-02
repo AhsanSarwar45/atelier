@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+import { expect, test } from '@playwright/test';
 
 /**
  * A chat Claude wakes by itself says it is working (bw-hlu1o).
@@ -35,7 +36,7 @@ test('a turn Claude starts by itself reads as working until it ends', async ({ p
     return response.json();
   };
   try {
-    const session = await command({ type: 'session.start', brand: 'claude', projectId: project.id, projectPath, title: 'Woken by its own command' });
+    const session = await command({ type: 'session.start', provider: 'claude', projectId: project.id, projectPath, title: 'Woken by its own command' });
     const row = page.locator(`[data-testid="restore-row"][data-row-key="${session.id}"]`);
     await command({ type: 'prompt.send', sessionId: session.id, text: 'Run a command in the background, then wake by itself when it ends.' });
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${session.id}`);

@@ -82,7 +82,7 @@ test('a row goes cases, review, ready with no owner step', async ({ page, reques
   const session = 'grid-cases-chat';
   const at = '2026-11-17T08:00:00.000Z';
   execFileSync('sqlite3', [DATABASE, `BEGIN IMMEDIATE;
-    INSERT INTO session (id, brand, external_id, project_id, project_path, cwd, model, permission_mode, effort, title, state, origin, created_at, last_active_at)
+    INSERT INTO session (id, provider, external_id, project_id, project_path, cwd, model, permission_mode, effort, title, state, origin, created_at, last_active_at)
       VALUES (${sql(session)}, 'claude', NULL, ${sql(project.id)}, ${sql(path)}, ${sql(path)}, 'claude-opus-5', 'default', NULL, 'Camera grid', 'dormant', 'app', ${sql(at)}, ${sql(at)});
     INSERT INTO message (session_id, message_id, role, text, at) VALUES (${sql(session)}, 'm0', 'user', '@matrix the camera area, secret-chat-words', ${sql(at)});
     COMMIT;`]);

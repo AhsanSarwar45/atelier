@@ -113,10 +113,10 @@ test('workers report prompts, run side by side, are interrupted cleanly, and que
     type: 'session.start',
     projectId: project!.id,
     projectPath: project!.path,
-    brand: 'claude',
+    provider: 'claude',
   })) as { id: string };
   orchestratorId = orchestrator;
-  await command(request, { type: 'session.workers', sessionId: orchestrator, workers: { brand: 'claude' } });
+  await command(request, { type: 'session.workers', sessionId: orchestrator, workers: { provider: 'claude' } });
 
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.goto(`/project?id=${project!.id}&tab=chat&chat=${orchestrator}`);

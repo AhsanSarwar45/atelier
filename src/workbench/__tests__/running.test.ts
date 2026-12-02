@@ -274,7 +274,7 @@ describe('when the writing box is not the reader’s to type in', () => {
     expect(heldElsewhere('streaming', OURS, null, true)).toBe(true);
   });
 
-  it('claims nothing about a chat the brand has no id for', () => {
+  it('claims nothing about a chat the provider has no id for', () => {
     expect(heldElsewhere('dormant', null, new Set([OURS]))).toBe(false);
     expect(heldElsewhere('dormant', undefined, new Set([OURS]))).toBe(false);
   });

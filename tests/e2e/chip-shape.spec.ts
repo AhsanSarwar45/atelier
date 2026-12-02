@@ -1,10 +1,12 @@
-import { expect, test } from '@playwright/test';
-
 import { join } from 'node:path';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { WbpEvent } from '../../src/workbench/protocol';
+import { expect, test } from '@playwright/test';
+
+
 import { discardFixture, makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * The shape of a chip, drawn big enough to argue about.
@@ -53,7 +55,7 @@ test('every chip in the app draws the same box', async ({ page, request }) => {
       ...base,
       seq: 1,
       type: 'session.started',
-      brand: 'claude',
+      provider: 'claude',
       externalId: 'fixture',
       model: 'claude-opus-5[1m]',
       cwd: projectPath,
@@ -104,7 +106,7 @@ test('every chip in the app draws the same box', async ({ page, request }) => {
         {
           sessionId: CHAT,
           externalId: 'fixture',
-          brand: 'claude',
+          provider: 'claude',
           title: 'Chip shapes',
           state: 'idle',
           lastActiveAt: new Date(0).toISOString(),
@@ -120,7 +122,7 @@ test('every chip in the app draws the same box', async ({ page, request }) => {
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
         held: null,
@@ -158,11 +160,11 @@ test('every chip in the app draws the same box', async ({ page, request }) => {
           out.push({ id, text: (label.textContent || '').slice(0, 20), by: +(a.top + a.height / 2 - (b.top + b.height / 2)).toFixed(2) });
         }
       };
-      for (const id of ['session-brand', 'chat-model-chip', 'chat-mode-chip', 'chat-effort-chip', 'chat-folder-chip', 'markdown-file-link']) look(id);
+      for (const id of ['session-provider', 'chat-model-chip', 'chat-mode-chip', 'chat-effort-chip', 'chat-folder-chip', 'markdown-file-link']) look(id);
       return out;
     });
 
-    // 1. The status line: brand, model, mode, effort and folder chips.
+    // 1. The status line: provider, model, mode, effort and folder chips.
     await expect(page.getByTestId('chat-mode-chip')).toBeVisible();
     await page.getByTestId('chat-status-line').screenshot({ path: `${SHOT}/chip-status-line.png` });
 

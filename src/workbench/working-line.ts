@@ -48,11 +48,11 @@ export interface WorkingLineNow {
    * when the step already says everything there is to say (turnWorthSaying).
    */
   turn: number | null;
-  /** The brand's own count for the call being made, in seconds; 0 when none. */
+  /** The provider's own count for the call being made, in seconds; 0 when none. */
   reported: number;
   /** It is waiting on the reader rather than working — a different mark. */
   waiting: boolean;
-  /** Thinking the brand did but withheld, as its own estimate of the size. */
+  /** Thinking the provider did but withheld, as its own estimate of the size. */
   thought: number;
 }
 

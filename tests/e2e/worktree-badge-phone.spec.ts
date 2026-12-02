@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -67,7 +67,7 @@ test('on a phone the folder chip matches its neighbours and its list fits the sc
   try {
     mkdirSync(SHOTS, { recursive: true });
     await command(request, {
-      type: 'session.open', sessionId, externalId: `${sessionId}-provider`, brand: 'codex',
+      type: 'session.open', sessionId, externalId: `${sessionId}-provider`, provider: 'codex',
       projectId: project.id, projectPath: project.path, cwd: main, title: 'Phone chat',
       lastActiveAt: new Date().toISOString(),
     });

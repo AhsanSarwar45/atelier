@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
+
 import { foldAll } from '../../src/workbench/fold';
-import type { WbpEvent } from '../../src/workbench/protocol';
+
 import type { ExplainerWidget } from '../../src/workbench/chat-widgets';
+import type { WbpEvent } from '../../src/workbench/protocol';
 
 const CHAT = 'visual-gallery';
 const base = {
@@ -20,7 +22,7 @@ const visuals: ExplainerWidget[] = [
 test('four animated visual languages share one conversation', async ({ page, request }) => {
   await page.setViewportSize({ width: 1440, height: 2100 });
   const common = { sessionId: CHAT, at: new Date(0).toISOString() };
-  const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', brand: 'codex', externalId: 'gallery', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' }];
+  const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', provider: 'codex', externalId: 'gallery', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' }];
   let seq = 2;
   visuals.forEach((visual, index) => {
     const messageId = `visual-${index}`;
@@ -43,8 +45,8 @@ test('four animated visual languages share one conversation', async ({ page, req
     Object.defineProperty(window, 'WebSocket', { value: Socket, configurable: true });
   }, { chat: CHAT, view: snapshot });
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => { if (route.request().method() !== 'GET') return route.continue(); const url = new URL(route.request().url()); url.searchParams.set('include_test', 'true'); await route.continue({ url: url.toString() }); });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'gallery', brand: 'codex', title: 'Animated gallery', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'codex', externalId: 'gallery', runningElsewhere: false, held: null, title: 'Animated gallery', cwd: process.cwd() } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'gallery', provider: 'codex', title: 'Animated gallery', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'codex', externalId: 'gallery', runningElsewhere: false, held: null, title: 'Animated gallery', cwd: process.cwd() } }));
   let project: { id: string } | null = null;
   try {
     const made = await request.post('/api/projects', { data: { name: 'Animated visual gallery', path: process.cwd(), isTest: true } });

@@ -60,8 +60,8 @@ export function CommitMessageSettings() {
     [held],
   );
 
-  const brand = held?.provider === 'codex' ? 'codex' : 'claude';
-  const { profiles } = useProfiles(brand);
+  const provider = held?.provider === 'codex' ? 'codex' : 'claude';
+  const { profiles } = useProfiles(provider);
 
   if (unread) {
     return (
@@ -99,7 +99,7 @@ export function CommitMessageSettings() {
       {held.provider && profiles && (
         <SettingRow label="Account" description="Provider account used to generate commit messages">
           <AccountPicker
-            brand={brand}
+            provider={provider}
             profiles={profiles}
             value={held.profile}
             onChange={(id) => void save({ profile: id === SYSTEM_PROFILE ? null : id })}

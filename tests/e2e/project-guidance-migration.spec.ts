@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 /** A project skill with a pinned supporting file, written into a fixture project. */
@@ -14,8 +15,8 @@ function writeProjectSkill(root: string): void {
 // Matrix: both providers must receive the migrated baseline without reading it
 // from disk, discover the project skill, and read its pinned supporting file.
 test.describe.configure({ mode: 'serial' });
-for (const brand of ['claude', 'codex']) {
-  test(`${brand} receives this project's migrated Atelier guidance`, async ({ page, request }) => {
+for (const provider of ['claude', 'codex']) {
+  test(`${provider} receives this project's migrated Atelier guidance`, async ({ page, request }) => {
     test.skip(process.env.BEADS_E2E_LIVE_PROVIDERS !== '1', 'Needs isolated provider credentials');
     test.setTimeout(240_000);
     const run = process.env.WORKBENCH_E2E_RUN!;
@@ -28,7 +29,7 @@ for (const brand of ['claude', 'codex']) {
     writeProjectSkill(root);
     expect(existsSync(join(root, 'AGENTS.md'))).toBe(false);
     expect(existsSync(join(root, 'CLAUDE.md'))).toBe(false);
-    const created = await request.post('/api/projects', { data: { name: `Migrated project ${brand}`, path: root } });
+    const created = await request.post('/api/projects', { data: { name: `Migrated project ${provider}`, path: root } });
     expect(created.status()).toBe(201);
     const project = await created.json();
     const settings = await request.get(`/api/projects/${project.id}/settings`);
@@ -41,8 +42,8 @@ for (const brand of ['claude', 'codex']) {
       expect(skill.state).toBe('available');
       expect(skill.folder).toBeTruthy();
       const started = await request.post('/api/workbench/command', { data: {
-        type: 'session.start', brand, projectId: project.id, projectPath: root,
-        permissionMode: brand === 'claude' ? 'bypassPermissions' : 'never',
+        type: 'session.start', provider, projectId: project.id, projectPath: root,
+        permissionMode: provider === 'claude' ? 'bypassPermissions' : 'never',
       } });
       expect(started.ok(), await started.text()).toBeTruthy();
       sessionId = (await started.json()).id;
@@ -57,7 +58,7 @@ for (const brand of ['claude', 'codex']) {
       await expect(reply).toContainText(/screenshot/i);
       await reply.scrollIntoViewIfNeeded();
       mkdirSync('tests/results/project-guidance-migration', { recursive: true });
-      await page.screenshot({ path: `tests/results/project-guidance-migration/${brand}.png`, animations: 'disabled' });
+      await page.screenshot({ path: `tests/results/project-guidance-migration/${provider}.png`, animations: 'disabled' });
     } finally {
       if (sessionId) await request.post('/api/workbench/command', { data: { type: 'session.close', sessionId } });
       await request.delete(`/api/projects/${project.id}`);

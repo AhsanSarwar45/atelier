@@ -330,14 +330,14 @@ describe('the writes', () => {
   it('removes files git has never been told about, by name and only by name', async () => {
     mockFetch.mockResolvedValue(mockResponse({ ok: true }));
 
-    await api.git.remove(REPO, ['brand-new.ts']);
+    await api.git.remove(REPO, ['new-file.ts']);
 
     // No `all` here on purpose: deleting every untracked file at once is what
     // discardAll is for, and it is reached by its own button.
     expect(theCall()).toEqual({
       url: '/api/git/remove',
       method: 'POST',
-      body: { path: REPO, files: ['brand-new.ts'] },
+      body: { path: REPO, files: ['new-file.ts'] },
     });
   });
 

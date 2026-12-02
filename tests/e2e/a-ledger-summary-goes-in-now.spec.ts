@@ -108,7 +108,7 @@ test('a ledger summary interrupts a busy chat and never waits in its queue', asy
   test.setTimeout(180_000);
   mkdirSync(SHOTS, { recursive: true });
   const { id: chat } = (await command(request, {
-    type: 'session.start', projectId: project!.id, projectPath: project!.path, brand: 'claude', permissionMode: 'bypassPermissions',
+    type: 'session.start', projectId: project!.id, projectPath: project!.path, provider: 'claude', permissionMode: 'bypassPermissions',
   })) as { id: string };
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -171,9 +171,9 @@ test('a line an orchestrator queues for its busy worker shows its label in the q
   test.setTimeout(180_000);
   mkdirSync(SHOTS, { recursive: true });
   const { id: orchestrator } = (await command(request, {
-    type: 'session.start', projectId: project!.id, projectPath: project!.path, brand: 'claude',
+    type: 'session.start', projectId: project!.id, projectPath: project!.path, provider: 'claude',
   })) as { id: string };
-  await command(request, { type: 'session.workers', sessionId: orchestrator, workers: { brand: 'claude' } });
+  await command(request, { type: 'session.workers', sessionId: orchestrator, workers: { provider: 'claude' } });
 
   const started = worker(orchestrator, ['start', '--title', 'tests'], LONG);
   const tests = /Started worker (\S+)\./.exec(started)?.[1];

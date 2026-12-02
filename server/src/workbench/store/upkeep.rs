@@ -46,7 +46,8 @@ const KEEP_TAIL: usize = 2 * 1024;
 pub struct ArchivedChat {
     pub id: String,
     pub title: Option<String>,
-    pub brand: String,
+    #[serde(alias = "brand")]
+    pub provider: String,
     pub project_id: String,
     pub project_path: String,
     pub last_at: String,
@@ -98,7 +99,7 @@ pub fn archived_session(dir: &Path, id: &str) -> Result<super::Session, String> 
     let row = session["rows"].get(0).ok_or("the archive holds no chat")?;
     let mut fields = Map::new();
     for (at, name) in session["columns"].as_array().into_iter().flatten().enumerate() {
-        let Some(name) = name.as_str() else { continue };
+        let Some(name) = name.as_str().map(super::legacy_names::current_column) else { continue };
         let camel: String = name
             .split('_')
             .enumerate()
@@ -135,10 +136,10 @@ pub fn drop_archive(dir: &Path, id: &str) -> std::io::Result<u64> {
 fn shelf(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS archived_external (
-           brand TEXT NOT NULL,
+           provider TEXT NOT NULL,
            external_id TEXT NOT NULL,
            session_id TEXT NOT NULL,
-           PRIMARY KEY (brand, external_id)
+           PRIMARY KEY (provider, external_id)
          );",
     )
 }
@@ -292,7 +293,7 @@ impl Store {
         let summary = ArchivedChat {
             id: id.to_string(),
             title: field("title").as_str().map(String::from),
-            brand: field("brand").as_str().unwrap_or_default().to_string(),
+            provider: field("provider").as_str().unwrap_or_default().to_string(),
             project_id: field("project_id").as_str().unwrap_or_default().to_string(),
             project_path: field("project_path").as_str().unwrap_or_default().to_string(),
             last_at: [field("last_active_at"), field("last_spoke_at")]
@@ -313,23 +314,23 @@ impl Store {
         )
         .map_err(io)?;
         // Before the row goes: while the row is here, discovery matches it.
-        if let (Some(brand), Some(external)) = (field("brand").as_str(), field("external_id").as_str()) {
+        if let (Some(provider), Some(external)) = (field("provider").as_str(), field("external_id").as_str()) {
             shelf(&self.connection)?;
             self.connection.execute(
-                "INSERT OR REPLACE INTO archived_external (brand, external_id, session_id) VALUES (?1, ?2, ?3)",
-                params![brand, external, id],
+                "INSERT OR REPLACE INTO archived_external (provider, external_id, session_id) VALUES (?1, ?2, ?3)",
+                params![provider, external, id],
             )?;
         }
         self.delete_session(id)?;
         Ok(summary)
     }
 
-    /// "brand:external id" of every archived provider chat.
+    /// "provider:external id" of every archived provider chat.
     pub fn shelved_chats(&mut self) -> rusqlite::Result<Vec<String>> {
         shelf(&self.connection)?;
         let mut query = self
             .connection
-            .prepare("SELECT brand || ':' || external_id FROM archived_external")?;
+            .prepare("SELECT provider || ':' || external_id FROM archived_external")?;
         let keys = query.query_map([], |row| row.get(0))?.collect();
         keys
     }
@@ -391,7 +392,7 @@ impl Store {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|c| c.as_str().map(String::from))
+                .filter_map(|c| c.as_str().map(|name| super::legacy_names::current_column(name).to_string()))
                 .collect();
             let kept: Vec<usize> = (0..saved.len()).filter(|at| here.contains(&saved[*at])).collect();
             if kept.is_empty() {
@@ -561,7 +562,7 @@ mod tests {
     fn session(id: &str) -> Session {
         Session {
             id: id.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: "p".into(),
             project_path: "/p".into(),

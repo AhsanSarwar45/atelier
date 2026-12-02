@@ -537,11 +537,11 @@ async fn serve(open_browser: bool) {
     .with_settings(database.clone());
     // Every chat's words, the ones only a provider's record holds included,
     // indexed in a file of their own by a thread of their own (bw-21a2.1).
-    let search_accounts: workbench::search_index::AccountDirs = Arc::new(|brand: &str| {
+    let search_accounts: workbench::search_index::AccountDirs = Arc::new(|provider: &str| {
         let mut directories: Vec<std::path::PathBuf> =
-            workbench::profiles::system_dir(brand).into_iter().collect();
+            workbench::profiles::system_dir(provider).into_iter().collect();
         if let Some(profiles) = workbench::profiles::ambient() {
-            directories.extend(profiles.everywhere(brand).into_iter().map(|(_, dir)| dir));
+            directories.extend(profiles.everywhere(provider).into_iter().map(|(_, dir)| dir));
         }
         directories
     });

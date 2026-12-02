@@ -77,7 +77,7 @@ pub struct Offer {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub brand: Option<String>,
+    pub provider: Option<String>,
     #[serde(rename = "projectId", skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
     #[serde(skip)]
@@ -86,7 +86,7 @@ pub struct Offer {
 
 impl Offer {
     fn new(kind: Kind, id: String, label: String, score: i32) -> Offer {
-        Offer { kind, id, label, detail: String::new(), folder: None, status: None, brand: None, project_id: None, score }
+        Offer { kind, id, label, detail: String::new(), folder: None, status: None, provider: None, project_id: None, score }
     }
 }
 
@@ -203,7 +203,7 @@ pub fn chats(sessions: &[(Session, String)], wanted: &str, here: Option<&str>, p
             let score = by_name.into_iter().chain(by_id).max()?;
             let local = project_id == Some(session.project_id.as_str());
             let mut offer = Offer::new(Kind::Chat, session.id.clone(), name.clone(), score * 2 + i32::from(local));
-            offer.brand = Some(session.brand.clone());
+            offer.provider = Some(session.provider.clone());
             offer.project_id = Some(session.project_id.clone());
             // Two chats in one folder often share a name; when each was last
             // used is what tells them apart in the menu.

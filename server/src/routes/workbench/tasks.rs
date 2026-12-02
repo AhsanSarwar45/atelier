@@ -329,7 +329,7 @@ pub(super) struct ActionRequest {
     /// The owner's `create` in a new chat: the provider to start it on;
     /// left off, the project's latest chat's.
     #[serde(default)]
-    brand: Option<String>,
+    provider: Option<String>,
     /// The owner's answer given by a workflow run's Automatic switch: the chat
     /// is told only what happened, and the workflow decides what comes next.
     #[serde(default)]
@@ -591,7 +591,7 @@ pub(super) async fn act(
         return Ok(Json(json!({"proposal": proposal, "task": task, "summary": prompt})));
     }
     if request.action == "create" && request.actor == "owner" {
-        return owner_create(&state, project, request.grid, request.chat, request.brand).await;
+        return owner_create(&state, project, request.grid, request.chat, request.provider).await;
     }
     let mut payload = request.payload;
     let mut missing = HashSet::new();
@@ -725,7 +725,7 @@ async fn owner_create(
     project: String,
     grid: Option<Value>,
     chat: Option<String>,
-    brand: Option<String>,
+    provider: Option<String>,
 ) -> Result<Json<Value>, ApiError> {
     let pick = grid
         .as_ref()
@@ -753,7 +753,7 @@ async fn owner_create(
     // removes it, so a failed create leaves nothing behind.
     let made = (chat == "new").then(|| uuid::Uuid::new_v4().to_string());
     let session = if let Some(id) = &made {
-        if let Err(error) = start_chat(state, &project, id, &title, latest.as_ref(), brand).await {
+        if let Err(error) = start_chat(state, &project, id, &title, latest.as_ref(), provider).await {
             discard_chat(state, id).await;
             return Err(error);
         }
@@ -810,22 +810,22 @@ async fn start_chat(
     id: &str,
     title: &str,
     latest: Option<&crate::workbench::store::Session>,
-    brand: Option<String>,
+    provider: Option<String>,
 ) -> Result<(), ApiError> {
     use crate::workbench::protocol::{Command, CommandKind};
     let path = latest
         .map(|session| session.project_path.clone())
         .or_else(|| project_folder(state, project))
         .ok_or_else(|| format!("the project {project} has no folder to start a chat in"))?;
-    let brand = brand.or_else(|| latest.map(|session| session.brand.clone())).unwrap_or_else(|| "claude".into());
+    let provider = provider.or_else(|| latest.map(|session| session.provider.clone())).unwrap_or_else(|| "claude".into());
     let mut fields = serde_json::Map::from_iter([
         ("sessionId".into(), json!(id)),
         ("projectId".into(), json!(project)),
         ("projectPath".into(), json!(path)),
-        ("brand".into(), json!(brand)),
+        ("provider".into(), json!(provider)),
         ("title".into(), json!(title)),
     ]);
-    if let Some(profile) = latest.and_then(|session| session.profile.clone()).filter(|_| latest.is_some_and(|s| s.brand == brand)) {
+    if let Some(profile) = latest.and_then(|session| session.profile.clone()).filter(|_| latest.is_some_and(|s| s.provider == provider)) {
         fields.insert("profileId".into(), json!(profile));
     }
     let reply = state
@@ -907,7 +907,7 @@ mod tests {
                 let text = |key: &str| command.fields.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
                 let session = Session {
                     id: text("sessionId"),
-                    brand: text("brand"),
+                    provider: text("provider"),
                     external_id: None,
                     project_id: text("projectId"),
                     project_path: text("projectPath"),
@@ -1077,7 +1077,7 @@ mod tests {
         git(&dir, &["commit", "-q", "-m", "start"]);
         let session = Session {
             id: chat.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: project.to_string(),
             project_path: dir.display().to_string(),
@@ -1168,7 +1168,7 @@ mod tests {
             ephemeral: false,
             grid: None,
             chat: None,
-            brand: None,
+            provider: None,
             by_workflow: false,
         };
         act(State(state.clone()), Json(request)).await
@@ -1273,7 +1273,7 @@ mod tests {
         git(&dir, &["commit", "-q", "-m", "start"]);
         let session = Session {
             id: chat.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: project.to_string(),
             project_path: dir.display().to_string(),
@@ -1332,7 +1332,7 @@ mod tests {
             ephemeral: false,
             grid: None,
             chat: None,
-            brand: None,
+            provider: None,
             by_workflow: false,
         };
         act(State(state.clone()), Json(request)).await

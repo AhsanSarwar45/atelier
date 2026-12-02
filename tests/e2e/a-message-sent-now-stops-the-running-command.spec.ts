@@ -70,7 +70,7 @@ async function aChatRunningTheLongCommand(page: Page, request: APIRequestContext
       type: 'session.start',
       projectId: project!.id,
       projectPath: project!.path,
-      brand: 'claude',
+      provider: 'claude',
       permissionMode: 'bypassPermissions',
     },
   });

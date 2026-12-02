@@ -2,6 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
+
 import { test as base, expect, chromium } from '@playwright/test';
 
 const test = base.extend({ browser: [async ({}, use) => {
@@ -24,7 +25,7 @@ test('chat selection does not wait for navigation and a cached chat needs no res
   db.exec('PRAGMA busy_timeout=5000');
   const at = '2026-10-27T09:00:00Z';
   for (const id of ids) {
-    db.prepare(`INSERT INTO session (id, brand, project_id, project_path, cwd, permission_mode, title, state, origin, created_at, last_active_at, last_spoke_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+    db.prepare(`INSERT INTO session (id, provider, project_id, project_path, cwd, permission_mode, title, state, origin, created_at, last_active_at, last_spoke_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(id, 'claude', project.id, fixture, fixture, 'default', id, 'dormant', 'app', at, at, at);
     const put = db.prepare('INSERT INTO event (session_id,seq,at,type,json) VALUES (?,?,?,?,?)');
     db.exec('BEGIN');

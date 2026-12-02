@@ -419,8 +419,8 @@ fn clipped(text: &str, limit: usize) -> String {
     format!("{cut}… (cut short)")
 }
 
-pub(super) fn brand_name(brand: &str) -> &str {
-    match brand {
+pub(super) fn provider_name(provider: &str) -> &str {
+    match provider {
         "claude" => "Claude",
         "codex" => "Codex",
         "local" => "a local model",
@@ -430,9 +430,9 @@ pub(super) fn brand_name(brand: &str) -> &str {
 
 fn chat_entry(id: &str, chat: Option<&(String, String)>) -> String {
     match chat {
-        Some((name, brand)) => format!(
+        Some((name, provider)) => format!(
             "@chat:{id} — Atelier chat \"{name}\" with {}. Its conversation is not included; print the whole of it with `atelier tool chat read {id}` if you need it.",
-            brand_name(brand)
+            provider_name(provider)
         ),
         None => format!("@chat:{id} is not a chat Atelier knows."),
     }

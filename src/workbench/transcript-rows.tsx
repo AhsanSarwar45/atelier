@@ -15,13 +15,12 @@
 
 import { createContext, memo, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 
-import { request } from '@/lib/api';
 
 import { Ban, Bot, Brain, Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Grid3x3, Hand, MessageSquare, RotateCcw, Workflow } from 'lucide-react';
 
+import { FILE_BADGE_CLASS, FILE_KINDS, fileKind } from '@/components/file-kinds';
 import { MarkdownBody, type Mentions } from '@/components/markdown-body';
 import { Badge, BadgeDot } from '@/components/ui/badge';
-import { FILE_BADGE_CLASS, FILE_KINDS, fileKind } from '@/components/file-kinds';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
@@ -30,35 +29,36 @@ import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { RadioGroup, RadioGroupItem, RadioGroupOption } from '@/components/ui/radio-group';
 import { Row } from '@/components/ui/row';
+import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
-import { Spinner } from '@/components/ui/spinner';
+import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { AttachmentGrid, shownFrom } from '@/workbench/attachment-grid';
+import { comparisonSpecs } from '@/workbench/chat-media';
 import type { Doing } from '@/workbench/chat-state';
-import { forHowLong } from '@/workbench/elapsed';
-import { SUMMARY_HELD_AT, summaryFill } from '@/workbench/summarising';
+import { ChatWidgetView } from '@/workbench/chat-widget-view';
+import { widgetSpecs } from '@/workbench/chat-widgets';
 import { languageOf, languagesOf, paint, paintLines } from '@/workbench/colouring';
 import { DiffTable } from '@/workbench/diff-table';
+import { forHowLong } from '@/workbench/elapsed';
 import type { TranscriptTool } from '@/workbench/fold';
+import { ImageComparisonView } from '@/workbench/image-comparison';
 import { diffLines, hunksToRows } from '@/workbench/line-diff';
 import { NEEDS_SIGNING_IN, opensOn, saidBy, type MachineRow } from '@/workbench/machine-lines';
 import { lookOf, markOf } from '@/workbench/machine-look';
-import { ChatSignIn } from '@/workbench/sign-in-dialog';
 import { attachmentMarker, attachmentsIn } from '@/workbench/mentions';
-import { AttachmentGrid, shownFrom } from '@/workbench/attachment-grid';
 import { useMessageActions } from '@/workbench/message-menu';
 import { ownerAnswers } from '@/workbench/owner-answer';
+import { ChipsInAControl, PathChip } from '@/workbench/path-chip';
 import { withoutProposedPlans } from '@/workbench/proposed-plan';
-import { ImageComparisonView } from '@/workbench/image-comparison';
-import { comparisonSpecs } from '@/workbench/chat-media';
-import { ChatWidgetView } from '@/workbench/chat-widget-view';
-import { widgetSpecs } from '@/workbench/chat-widgets';
+import type { AskOption, ImagePayload, OnLook } from '@/workbench/protocol';
+import { ANSWERED_BY_APP, NOBODY_ANSWERED, refuses } from '@/workbench/protocol';
 import { colourOfBand, lookOfRan, markOfRan } from '@/workbench/ran-look';
 import { ranOfAcp, whatItRan, whileItRuns } from '@/workbench/said-what-it-ran';
-import { ANSWERED_BY_APP, NOBODY_ANSWERED, refuses } from '@/workbench/protocol';
-import type { AskOption, ImagePayload, OnLook } from '@/workbench/protocol';
+import { ChatSignIn } from '@/workbench/sign-in-dialog';
 import { Chipped, Line, SplitPaths, withChips } from '@/workbench/split-paths';
-import { ChipsInAControl, PathChip } from '@/workbench/path-chip';
+import { SUMMARY_HELD_AT, summaryFill } from '@/workbench/summarising';
 import { sendCommand, useLatestItem, type TranscriptItem } from '@/workbench/use-session';
 
 /**
@@ -888,7 +888,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ item }: { item: Extra
   // the body begin with a conspicuous empty column (bw-s9e4.1).
   const text = item.text.trim();
   const firstLine = text.split('\n')[0] ?? '';
-  // Reasoning the brand withheld arrives as frames with no words: a heading with
+  // Reasoning the provider withheld arrives as frames with no words: a heading with
   // nothing under it says less than nothing (bw-f1q.14).
   if (!text) return null;
 
@@ -939,7 +939,7 @@ function tookFor(ms: number): string {
 
 /**
  * A running call's count. Its own beat, so only this span redraws each second
- * and not the conversation around it (see WorkingLine). The brand's own count
+ * and not the conversation around it (see WorkingLine). The provider's own count
  * wins when it gives one; otherwise it counts from when the call began.
  */
 function RunningFor({ seconds, since }: { seconds: number; since: number }) {
@@ -1003,10 +1003,10 @@ export function WorkingLine({
    * the step already says everything there is to say.
    */
   turn: number | null;
-  /** The brand's own count for the call it is running, in seconds. */
+  /** The provider's own count for the call it is running, in seconds. */
   reported: number;
   waiting: boolean;
-  /** Thinking the brand did but withheld, as its own estimate of the size. */
+  /** Thinking the provider did but withheld, as its own estimate of the size. */
   thought: number;
 }) {
   const [, beat] = useReducer((n: number) => n + 1, 0);
@@ -1016,7 +1016,7 @@ export function WorkingLine({
   }, []);
 
   const counted = since ? Math.floor((Date.now() - since) / 1000) : 0;
-  // The brand's own count for the call it names, and our own only when it has
+  // The provider's own count for the call it names, and our own only when it has
   // not counted yet. Never the larger of the two: that is how one call's clock
   // ended up beside another call's name.
   const seconds = reported > 0 ? Math.round(reported) : counted;

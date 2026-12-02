@@ -19,7 +19,7 @@ vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams()
 
 afterEach(cleanup);
 
-const WORKER = { sessionId: 'w1', name: 'Bench tiles', brand: 'claude', state: 'idle', parentSessionId: 'o1' } as unknown as RestoreRow;
+const WORKER = { sessionId: 'w1', name: 'Bench tiles', provider: 'claude', state: 'idle', parentSessionId: 'o1' } as unknown as RestoreRow;
 
 const SUBAGENT: SentAway = {
   id: 'a1',

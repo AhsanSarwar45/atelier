@@ -19,6 +19,7 @@ use std::time::Duration;
 mod convert;
 #[cfg(test)]
 pub(crate) use convert::write_old_log;
+pub(crate) mod legacy_names;
 mod upkeep;
 pub use upkeep::{archive_file, archived_chats, archived_session, drop_archive, trim_saves, ArchivedChat, TRIM_OVER};
 
@@ -28,8 +29,8 @@ pub use upkeep::{archive_file, archived_chats, archived_session, drop_archive, t
 pub const IMPORT_RECIPE: i64 = 11;
 pub const CLAUDE_IMPORT_RECIPE: i64 = 13;
 
-pub fn import_recipe(brand: &str) -> i64 {
-    if brand == "claude" {
+pub fn import_recipe(provider: &str) -> i64 {
+    if provider == "claude" {
         CLAUDE_IMPORT_RECIPE
     } else {
         IMPORT_RECIPE
@@ -174,7 +175,7 @@ pub fn native_commands(menu: &Value) -> Vec<Value> {
 const LEGACY_MIGRATIONS: &[&str] = &[
     r#"CREATE TABLE session (
          id TEXT PRIMARY KEY,
-         brand TEXT NOT NULL,
+         provider TEXT NOT NULL,
          external_id TEXT,
          project_id TEXT NOT NULL,
          project_path TEXT NOT NULL,
@@ -216,7 +217,7 @@ const LEGACY_MIGRATIONS: &[&str] = &[
        CREATE TABLE turn (
          session_id TEXT NOT NULL,
          project_id TEXT NOT NULL,
-         brand TEXT NOT NULL,
+         provider TEXT NOT NULL,
          day TEXT NOT NULL,
          at TEXT NOT NULL,
          usd REAL,
@@ -249,10 +250,10 @@ const LEGACY_MIGRATIONS: &[&str] = &[
        )
        WHERE type = 'session.menu';"#,
     r#"CREATE TABLE IF NOT EXISTS session_external_alias (
-         brand TEXT NOT NULL,
+         provider TEXT NOT NULL,
          external_id TEXT NOT NULL,
          session_id TEXT NOT NULL,
-         PRIMARY KEY (brand, external_id)
+         PRIMARY KEY (provider, external_id)
        );
        CREATE INDEX IF NOT EXISTS session_external_alias_by_session
          ON session_external_alias(session_id);"#,
@@ -352,7 +353,8 @@ pub struct Notice {
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     pub id: String,
-    pub brand: String,
+    #[serde(alias = "brand")]
+    pub provider: String,
     pub external_id: Option<String>,
     pub project_id: String,
     pub project_path: String,
@@ -413,7 +415,8 @@ impl Session {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkersChoice {
-    pub brand: String,
+    #[serde(alias = "brand")]
+    pub provider: String,
     #[serde(default)]
     pub profile_id: Option<String>,
     #[serde(default)]
@@ -427,7 +430,7 @@ pub struct WorkersChoice {
 pub struct SessionPatch {
     /// Only ever changed together with `external_id`: a chat moves to another
     /// provider by starting a new conversation there (`switch_profile`).
-    pub brand: Option<String>,
+    pub provider: Option<String>,
     pub external_id: Option<Option<String>>,
     pub title: Option<Option<String>>,
     pub state: Option<String>,
@@ -469,7 +472,7 @@ pub struct SearchHit {
 pub struct Turn {
     pub session_id: String,
     pub project_id: String,
-    pub brand: String,
+    pub provider: String,
     pub at: String,
     pub usd: Option<f64>,
     pub input: Option<i64>,
@@ -482,7 +485,7 @@ pub struct Turn {
 pub struct Spend {
     pub day: String,
     pub project_id: String,
-    pub brand: String,
+    pub provider: String,
     pub usd: f64,
     pub tokens: i64,
 }
@@ -491,7 +494,7 @@ pub struct Spend {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StandingLimit {
     pub session_id: String,
-    pub brand: String,
+    pub provider: String,
     /// The notice's own seq, so one notice is acted on once.
     pub seq: i64,
     /// When the notice was written, which is what a bare "9pm" is the next
@@ -692,14 +695,14 @@ impl Store {
     pub fn create_session(&self, session: &Session) -> rusqlite::Result<()> {
         self.connection.execute(
             r#"INSERT INTO session
-                 (id, brand, external_id, project_id, project_path, cwd, model,
+                 (id, provider, external_id, project_id, project_path, cwd, model,
                   permission_mode, effort, collaboration_mode, profile, title, state,
                   origin, created_at, last_active_at, last_spoke_at, begun_by, auto_approve,
                   parent_session_id, workers)
                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"#,
             params![
                 session.id,
-                session.brand,
+                session.provider,
                 session.external_id,
                 session.project_id,
                 session.project_path,
@@ -841,9 +844,9 @@ impl Store {
         nullable("collaboration_mode", patch.collaboration_mode);
         nullable("profile", patch.profile);
         nullable("workers", patch.workers);
-        if let Some(brand) = patch.brand {
-            sets.push("brand = ?".to_string());
-            values.push(SqlValue::Text(brand));
+        if let Some(provider) = patch.provider {
+            sets.push("provider = ?".to_string());
+            values.push(SqlValue::Text(provider));
         }
         if let Some(state) = patch.state {
             self.note_when_it_appeared(id, &state)?;
@@ -902,14 +905,14 @@ impl Store {
         let was: Option<(String, Option<String>)> = self
             .connection
             .query_row(
-                "SELECT brand, external_id FROM session WHERE id = ?1",
+                "SELECT provider, external_id FROM session WHERE id = ?1",
                 [id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
         match was {
-            Some((brand, Some(left))) if Some(left.as_str()) != next => {
-                self.remember_external_alias(id, &brand, &left)
+            Some((provider, Some(left))) if Some(left.as_str()) != next => {
+                self.remember_external_alias(id, &provider, &left)
             }
             _ => Ok(()),
         }
@@ -975,7 +978,7 @@ impl Store {
     }
 
     /// Put each saved chat back in the folder its provider's record says it
-    /// was begun in, given as `(brand, external id, folder)`.
+    /// was begun in, given as `(provider, external id, folder)`.
     ///
     /// Rows adopted while the record was read by its last `cd` carry that
     /// folder, and the list files a chat by the folder it holds — so a chat
@@ -986,11 +989,11 @@ impl Store {
         let mut moved = 0;
         {
             let mut statement = transaction.prepare(
-                "UPDATE session SET cwd = ?3 WHERE brand = ?1 AND external_id = ?2 AND cwd <> ?3
+                "UPDATE session SET cwd = ?3 WHERE provider = ?1 AND external_id = ?2 AND cwd <> ?3
                    AND id NOT IN (SELECT session_id FROM session_moved)",
             )?;
-            for (brand, external_id, cwd) in found {
-                moved += statement.execute(params![brand, external_id, cwd])?;
+            for (provider, external_id, cwd) in found {
+                moved += statement.execute(params![provider, external_id, cwd])?;
             }
         }
         transaction.commit()?;
@@ -1038,31 +1041,31 @@ impl Store {
     fn remember_external_alias(
         &self,
         session_id: &str,
-        brand: &str,
+        provider: &str,
         external_id: &str,
     ) -> rusqlite::Result<()> {
         self.connection.execute(
-            r#"INSERT INTO session_external_alias (brand, external_id, session_id)
+            r#"INSERT INTO session_external_alias (provider, external_id, session_id)
                VALUES (?1, ?2, ?3)
-               ON CONFLICT (brand, external_id)
+               ON CONFLICT (provider, external_id)
                DO UPDATE SET session_id = excluded.session_id"#,
-            params![brand, external_id, session_id],
+            params![provider, external_id, session_id],
         )?;
         Ok(())
     }
 
-    /// The model this brand was last started on anywhere in this app.
+    /// The model this provider was last started on anywhere in this app.
     ///
     /// Not scoped to a project on purpose: the thing being remembered is which
     /// model the person likes to work with on this machine, and a runtime that
     /// holds one model at a time makes that a property of the machine rather
     /// than of any one repository.
-    pub fn last_model_for_brand(&self, brand: &str) -> rusqlite::Result<Option<String>> {
+    pub fn last_model_for_provider(&self, provider: &str) -> rusqlite::Result<Option<String>> {
         self.connection
             .query_row(
-                "SELECT model FROM session WHERE brand = ?1 AND model IS NOT NULL \
+                "SELECT model FROM session WHERE provider = ?1 AND model IS NOT NULL \
                  ORDER BY COALESCE(last_spoke_at, last_active_at) DESC LIMIT 1",
-                [brand],
+                [provider],
                 |row| row.get::<_, String>(0),
             )
             .optional()
@@ -1319,7 +1322,7 @@ fn held_in_its_project(
     /// limit notices alone; each is then held to the rule `current_notices` draws by.
     pub fn standing_usage_limits(&self) -> rusqlite::Result<Vec<StandingLimit>> {
         let mut statement = self.connection.prepare(
-            r#"SELECT DISTINCT notice.session_id, session.brand FROM chat_notice AS notice
+            r#"SELECT DISTINCT notice.session_id, session.provider FROM chat_notice AS notice
                 JOIN session ON session.id=notice.session_id
                 WHERE notice.signal_kind='usage_limit' AND notice.type='provider.message'
                   AND session.origin='app'"#,
@@ -1328,13 +1331,13 @@ fn held_in_its_project(
             .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut standing = Vec::new();
-        for (session_id, brand) in candidates {
+        for (session_id, provider) in candidates {
             let limit = self
                 .standing_notices(&session_id)?
                 .into_iter()
                 .rfind(|(_, _, signal)| signal["kind"] == "usage_limit");
             if let Some((seq, at, signal)) = limit {
-                standing.push(StandingLimit { session_id, brand, seq, at, signal });
+                standing.push(StandingLimit { session_id, provider, seq, at, signal });
             }
         }
         Ok(standing)
@@ -1843,7 +1846,7 @@ fn held_in_its_project(
     pub fn followed_to(&self, session_id: &str) -> rusqlite::Result<Option<i64>> {
         self.connection
             .query_row(
-                "SELECT CASE WHEN imported_recipe>=CASE brand WHEN 'claude' THEN ?1 ELSE ?2 END THEN followed_to ELSE NULL END FROM session WHERE id=?3",
+                "SELECT CASE WHEN imported_recipe>=CASE provider WHEN 'claude' THEN ?1 ELSE ?2 END THEN followed_to ELSE NULL END FROM session WHERE id=?3",
                 rusqlite::params![CLAUDE_IMPORT_RECIPE, IMPORT_RECIPE, session_id],
                 |row| row.get(0),
             )
@@ -1859,7 +1862,7 @@ fn held_in_its_project(
     }
     pub fn mark_imported(&self, session_id: &str) -> rusqlite::Result<usize> {
         self.connection.execute(
-            "UPDATE session SET imported_at=?1,imported_recipe=CASE brand WHEN 'claude' THEN ?2 ELSE ?3 END,followed_to=NULL,followed_drawn=NULL WHERE id=?4",
+            "UPDATE session SET imported_at=?1,imported_recipe=CASE provider WHEN 'claude' THEN ?2 ELSE ?3 END,followed_to=NULL,followed_drawn=NULL WHERE id=?4",
             rusqlite::params![chrono::Utc::now().to_rfc3339(), CLAUDE_IMPORT_RECIPE, IMPORT_RECIPE, session_id],
         )
     }
@@ -2046,12 +2049,12 @@ fn held_in_its_project(
         }
         let at = menu["at"].as_str().map(str::to_string).unwrap_or_else(|| chrono::Utc::now().to_rfc3339());
         self.connection.execute(
-            "INSERT INTO provider_catalogue (brand, profile, project_id, project_path, at, json)
+            "INSERT INTO provider_catalogue (provider, profile, project_id, project_path, at, json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (brand, profile, project_id, project_path)
+             ON CONFLICT (provider, profile, project_id, project_path)
              DO UPDATE SET at = excluded.at, json = excluded.json",
             params![
-                session.brand,
+                session.provider,
                 session.profile.unwrap_or_default(),
                 session.project_id,
                 session.project_path,
@@ -2083,12 +2086,12 @@ fn held_in_its_project(
     /// The models and efforts a provider account last offered, for a chat
     /// choosing what its workers start on: what it offered in this project
     /// if it has run here, else what it offered most recently anywhere.
-    pub fn account_catalogue(&self, brand: &str, profile: &str, project_id: &str, project_path: &str) -> rusqlite::Result<Option<Value>> {
+    pub fn account_catalogue(&self, provider: &str, profile: &str, project_id: &str, project_path: &str) -> rusqlite::Result<Option<Value>> {
         self.connection
             .query_row(
-                "SELECT json FROM provider_catalogue WHERE brand = ?1 AND profile = ?2
+                "SELECT json FROM provider_catalogue WHERE provider = ?1 AND profile = ?2
                  ORDER BY (project_id = ?3 AND project_path = ?4) DESC, at DESC LIMIT 1",
-                params![brand, profile, project_id, project_path],
+                params![provider, profile, project_id, project_path],
                 |row| row.get::<_, String>(0),
             )
             .optional()?
@@ -2103,9 +2106,9 @@ fn held_in_its_project(
         self.connection
             .query_row(
                 "SELECT json FROM provider_catalogue
-                 WHERE brand = ?1 AND profile = ?2 AND project_id = ?3 AND project_path = ?4",
+                 WHERE provider = ?1 AND profile = ?2 AND project_id = ?3 AND project_path = ?4",
                 params![
-                    session.brand,
+                    session.provider,
                     session.profile.as_deref().unwrap_or_default(),
                     session.project_id,
                     session.project_path,
@@ -2658,12 +2661,12 @@ fn held_in_its_project(
     pub fn remember_turn(&self, turn: &Turn) -> rusqlite::Result<()> {
         self.connection.execute(
             r#"INSERT OR REPLACE INTO turn
-                 (session_id, project_id, brand, day, at, usd, input, output, total)
+                 (session_id, project_id, provider, day, at, usd, input, output, total)
                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"#,
             params![
                 turn.session_id,
                 turn.project_id,
-                turn.brand,
+                turn.provider,
                 turn.at.get(..10).unwrap_or(&turn.at),
                 turn.at,
                 turn.usd,
@@ -2698,10 +2701,10 @@ fn held_in_its_project(
         at: &str,
         cost: &serde_json::Value,
     ) -> rusqlite::Result<()> {
-        let Some((project_id, brand)) = self
+        let Some((project_id, provider)) = self
             .connection
             .query_row(
-                "SELECT project_id, brand FROM session WHERE id = ?1",
+                "SELECT project_id, provider FROM session WHERE id = ?1",
                 params![session_id],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
             )
@@ -2722,7 +2725,7 @@ fn held_in_its_project(
         let turn = Turn {
             session_id: session_id.to_string(),
             project_id,
-            brand,
+            provider,
             // The day is cut from this, so an event that arrived without a
             // clock would file itself under the empty day and never group.
             at: if at.len() >= 10 {
@@ -2745,16 +2748,16 @@ fn held_in_its_project(
 
     pub fn spend(&self) -> rusqlite::Result<Vec<Spend>> {
         let mut statement = self.connection.prepare(
-            r#"SELECT day, project_id, brand,
+            r#"SELECT day, project_id, provider,
                       COALESCE(SUM(usd), 0), COALESCE(SUM(total), 0)
-               FROM turn GROUP BY day, project_id, brand ORDER BY day"#,
+               FROM turn GROUP BY day, project_id, provider ORDER BY day"#,
         )?;
         let found = statement
             .query_map([], |row| {
                 Ok(Spend {
                     day: row.get(0)?,
                     project_id: row.get(1)?,
-                    brand: row.get(2)?,
+                    provider: row.get(2)?,
                     usd: row.get(3)?,
                     tokens: row.get(4)?,
                 })
@@ -3366,7 +3369,7 @@ fn projection_items_matching(
 pub(crate) fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
     Ok(Session {
         id: row.get("id")?,
-        brand: row.get("brand")?,
+        provider: row.get("provider")?,
         external_id: row.get("external_id")?,
         project_id: row.get("project_id")?,
         project_path: row.get("project_path")?,
@@ -3527,6 +3530,8 @@ fn json_error(error: serde_json::Error) -> rusqlite::Error {
 
 fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Before the numbered steps, which use the current column names.
+    legacy_names::rename_provider_columns(&transaction)?;
     transaction
         .execute_batch("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")?;
     let held = transaction
@@ -3564,8 +3569,8 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     // because that list is replayed from whatever version a database is at
     // (bw-xeeqg.7).
     transaction.execute_batch("DROP INDEX IF EXISTS event_by_session;")?;
-    // A chat is found by the provider's own id without knowing its brand,
-    // and both keys that hold that id begin with the brand, so the lookup
+    // A chat is found by the provider's own id without knowing its provider,
+    // and both keys that hold that id begin with the provider, so the lookup
     // read every chat and every alias (bw-xeeqg.11).
     transaction.execute_batch(
         "CREATE INDEX IF NOT EXISTS session_by_external_id ON session(external_id)
@@ -3681,7 +3686,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
             r#"ALTER TABLE session ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0;
                UPDATE session
                SET auto_approve = 1,
-                   permission_mode = CASE brand WHEN 'claude' THEN 'default' ELSE 'on-request' END
+                   permission_mode = CASE provider WHEN 'claude' THEN 'default' ELSE 'on-request' END
                WHERE permission_mode = 'atelierAuto';"#,
         )?;
     }
@@ -3757,13 +3762,13 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     */
     transaction.execute_batch(
         "CREATE TABLE IF NOT EXISTS provider_catalogue (
-           brand TEXT NOT NULL,
+           provider TEXT NOT NULL,
            profile TEXT NOT NULL,
            project_id TEXT NOT NULL,
            project_path TEXT NOT NULL,
            at TEXT NOT NULL,
            json TEXT NOT NULL,
-           PRIMARY KEY (brand, profile, project_id, project_path)
+           PRIMARY KEY (provider, profile, project_id, project_path)
          );",
     )?;
     transaction.execute_batch(
@@ -4083,16 +4088,16 @@ fn one_row_per_external_chat(transaction: &Transaction<'_>) -> rusqlite::Result<
     // much of the chat each one actually read, so the row the reader has been
     // looking at is the one that stays.
     let mut statement = transaction.prepare(
-        r#"SELECT brand, external_id, id,
+        r#"SELECT provider, external_id, id,
                   COALESCE((SELECT event_seq FROM transcript_projection
                              WHERE transcript_projection.session_id = session.id), 0) AS depth
              FROM session
             WHERE external_id IS NOT NULL
               AND EXISTS (SELECT 1 FROM session AS peer
-                           WHERE peer.brand = session.brand
+                           WHERE peer.provider = session.provider
                              AND peer.external_id = session.external_id
                              AND peer.id <> session.id)
-            ORDER BY brand, external_id, depth DESC,
+            ORDER BY provider, external_id, depth DESC,
                      COALESCE(last_spoke_at, last_active_at) DESC, created_at DESC, id"#,
     )?;
     let ranked: Vec<(String, String)> = statement
@@ -4157,7 +4162,7 @@ fn one_row_per_external_chat(transaction: &Transaction<'_>) -> rusqlite::Result<
     }
 
     transaction.execute_batch(
-        "CREATE UNIQUE INDEX session_by_external ON session(brand, external_id)
+        "CREATE UNIQUE INDEX session_by_external ON session(provider, external_id)
            WHERE external_id IS NOT NULL;",
     )
 }
@@ -4555,10 +4560,10 @@ mod tests {
         );
     }
 
-    fn session(id: &str, brand: &str, external_id: Option<&str>, at: &str) -> Session {
+    pub(super) fn session(id: &str, provider: &str, external_id: Option<&str>, at: &str) -> Session {
         Session {
             id: id.to_string(),
-            brand: brand.to_string(),
+            provider: provider.to_string(),
             external_id: external_id.map(str::to_string),
             project_id: "project-1".to_string(),
             project_path: "/project".to_string(),
@@ -4622,9 +4627,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("workbench.db");
         let store = Store::open(&path).unwrap();
-        for (id, brand) in [("claude-auto", "claude"), ("codex-auto", "codex"), ("plain", "claude")] {
+        for (id, provider) in [("claude-auto", "claude"), ("codex-auto", "codex"), ("plain", "claude")] {
             store
-                .create_session(&session(id, brand, None, "2026-09-11T00:00:00Z"))
+                .create_session(&session(id, provider, None, "2026-09-11T00:00:00Z"))
                 .unwrap();
         }
         store
@@ -4731,7 +4736,7 @@ mod tests {
             [Spend {
                 day: "2026-08-20".to_string(),
                 project_id: "project-1".to_string(),
-                brand: "claude".to_string(),
+                provider: "claude".to_string(),
                 usd: 0.0,
                 tokens: 300,
             }]
@@ -5355,10 +5360,10 @@ mod tests {
         store.create_session(&unanswered).unwrap();
 
         assert_eq!(
-            store.last_model_for_brand("local").unwrap().as_deref(),
+            store.last_model_for_provider("local").unwrap().as_deref(),
             Some("ollama::qwen")
         );
-        assert_eq!(store.last_model_for_brand("goose").unwrap(), None);
+        assert_eq!(store.last_model_for_provider("goose").unwrap(), None);
     }
 
     #[test]
@@ -5427,7 +5432,7 @@ mod tests {
             .remember_turn(&Turn {
                 session_id: "chat-1".to_string(),
                 project_id: "project-1".to_string(),
-                brand: "claude".to_string(),
+                provider: "claude".to_string(),
                 at: "2026-08-20T00:01:00.000Z".to_string(),
                 usd: Some(0.25),
                 input: None,
@@ -5439,7 +5444,7 @@ mod tests {
             .remember_turn(&Turn {
                 session_id: "codex-chat".to_string(),
                 project_id: "project-1".to_string(),
-                brand: "codex".to_string(),
+                provider: "codex".to_string(),
                 at: "2026-08-20T00:02:00.000Z".to_string(),
                 usd: None,
                 input: Some(10),
@@ -5453,14 +5458,14 @@ mod tests {
                 Spend {
                     day: "2026-08-20".to_string(),
                     project_id: "project-1".to_string(),
-                    brand: "claude".to_string(),
+                    provider: "claude".to_string(),
                     usd: 0.25,
                     tokens: 0,
                 },
                 Spend {
                     day: "2026-08-20".to_string(),
                     project_id: "project-1".to_string(),
-                    brand: "codex".to_string(),
+                    provider: "codex".to_string(),
                     usd: 0.0,
                     tokens: 30,
                 },
@@ -6185,7 +6190,9 @@ mod tests {
         let source_path = source.path().join("old-workbench.db");
         let fixture = Connection::open(&source_path).unwrap();
         fixture
-            .execute_batch(include_str!("../../tests/fixtures/workbench-legacy.sql"))
+            .execute_batch(&legacy_names::with_old_provider_column(include_str!(
+                "../../tests/fixtures/workbench-legacy.sql"
+            )))
             .unwrap();
         let before = snapshot(&fixture);
         drop(fixture);
@@ -6272,7 +6279,7 @@ mod tests {
         let store = Store::open(&path).unwrap();
         store.connection().execute_batch(
             r#"DROP INDEX session_by_external;
-               INSERT INTO session (id,brand,external_id,project_id,project_path,cwd,
+               INSERT INTO session (id,provider,external_id,project_id,project_path,cwd,
                                     permission_mode,title,state,origin,created_at,last_active_at)
                  VALUES ('thin','claude','term-1','p','/p','/p','default','App performance issues',
                          'dormant','terminal','2026-09-03T11:03:05.801Z','2026-09-03T11:03:05.801Z'),
@@ -6286,7 +6293,7 @@ mod tests {
                  VALUES ('thin',1,0,0,1,1), ('full',2,0,0,2,2), ('alone',1,0,0,1,1);
                INSERT INTO bead_link (session_id,bead_id,via,first_seen_at)
                  VALUES ('thin','bw-1','said','2026-09-03T11:03:06.000Z');
-               INSERT INTO turn (session_id,project_id,brand,day,at,usd,input,output,total)
+               INSERT INTO turn (session_id,project_id,provider,day,at,usd,input,output,total)
                  VALUES ('empty','p','claude','2026-09-03','2026-09-03T11:03:06.000Z',0.5,1,2,3);"#,
         )
         .unwrap();

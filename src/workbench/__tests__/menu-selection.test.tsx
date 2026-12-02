@@ -56,7 +56,7 @@ describe('the Workers menu', () => {
   });
 
   it('lets the worker effort be changed once workers are chosen', () => {
-    render(<WorkersPicker {...props} choice={{ brand: 'claude', profileId: null }} />);
+    render(<WorkersPicker {...props} choice={{ provider: 'claude', profileId: null }} />);
     open('workers-picker');
     expect(screen.getByTestId('workers-effort-picker')).not.toHaveAttribute('data-disabled');
   });

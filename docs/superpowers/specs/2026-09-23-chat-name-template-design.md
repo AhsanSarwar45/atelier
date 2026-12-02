@@ -44,7 +44,7 @@ kind = "title"
 3. A text part is kept only when the value parts on both sides of it have
    values. A separator never dangles.
 4. A blank result falls back to the old rule: title, then folder, then
-   "<Brand> chat". No template means the old rule.
+   "<Provider> chat". No template means the old rule.
 5. Saving is refused when a regex does not compile, a text part is empty, or
    the template has no title part and no extracted-text part. A bad regex put in
    the file by hand is skipped when names are built. It is never fatal.

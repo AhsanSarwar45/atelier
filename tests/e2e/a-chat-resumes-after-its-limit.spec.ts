@@ -65,7 +65,7 @@ test('a chat stopped by a usage limit resumes once the limit resets', async ({ p
     for (const [id, title, retryAt] of chats) {
       db.prepare(
         `INSERT INTO session
-          (id, brand, external_id, project_id, project_path, cwd, model, permission_mode,
+          (id, provider, external_id, project_id, project_path, cwd, model, permission_mode,
            effort, title, state, origin, created_at, last_active_at, ended_at, imported_at,
            imported_recipe, last_spoke_at, followed_to, followed_drawn)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,

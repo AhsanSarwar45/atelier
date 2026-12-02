@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -601,7 +602,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
   // most are the transcript's own disclosure lines, and a transcript of one
   // paragraph would walk past all of them (bw-e3dw.18).
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'thinking.delta', messageId: 'thought', text: 'Reading the file the reader asked about, and then the change beside it.' },
     { ...base, seq: 3, type: 'message.completed', messageId: 'thought' },
     { ...base, seq: 4, type: 'tool.started', toolCallId: 'ran', name: 'Bash', input: { command: `sed -n 7p ${deep}` }, title: `Read a file in ${fixture}`, parentToolCallId: null },
@@ -643,7 +644,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
         {
           sessionId: CHAT,
           externalId: 'fixture',
-          brand: 'claude',
+          provider: 'claude',
           title: 'A chat read on a phone',
           // The rail reads the server's name for a chat, not its title (bw-mv45.1).
           name: 'A chat read on a phone',
@@ -661,7 +662,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
         held: null,

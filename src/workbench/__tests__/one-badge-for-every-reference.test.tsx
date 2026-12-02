@@ -15,7 +15,7 @@ vi.mock('next/navigation', () => ({
 const CHAT = '0b8f6c1e-2d3a-4f5b-9c7d-1e2f3a4b5c6d';
 
 function describeRef(kind: AtelierKind, id: string): Reference {
-  if (kind === 'chat') return { kind, id, name: 'Standup notes', brand: 'claude', projectId: 'p2' };
+  if (kind === 'chat') return { kind, id, name: 'Standup notes', provider: 'claude', projectId: 'p2' };
   if (kind === 'diff') return diffBadge(id);
   if (kind === 'merge' || kind === 'matrix' || kind === 'audit') return { kind, id: '' };
   if (kind === 'grid') return gridBadge(id, 'Renderer camera');

@@ -258,7 +258,7 @@ test('a picture opened from a chat zooms about the pointer and drags too', async
   let sessionId = '';
   try {
     const opened = await request.post('/api/workbench/command', {
-      data: { type: 'session.open', externalId: chat.id, brand: 'claude', projectId: project.id, projectPath: CHAT_FIXTURE },
+      data: { type: 'session.open', externalId: chat.id, provider: 'claude', projectId: project.id, projectPath: CHAT_FIXTURE },
     });
     expect(opened.status(), await opened.text()).toBe(200);
     sessionId = ((await opened.json()) as { id: string }).id;

@@ -1,7 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ProviderMessageSignal } from '@/workbench/provider-messages';
+
 import type { WatchFrame } from '@/workbench/protocol';
+import { type ProviderMessageSignal } from '@/workbench/provider-messages';
+
 import { tagged } from './tagged';
 
 let opened: FakeStream[] = [];
@@ -20,7 +22,7 @@ const frame = (type: string, over: Record<string, unknown> = {}): WatchFrame => 
   kind: 'event', event: { seq: 1, sessionId: 's1', at: '2026-08-30T08:00:00Z', type, ...over },
 } as WatchFrame);
 const snapshot = (): WatchFrame => ({ kind: 'snapshot', sessions: [{
-  id: 's1', brand: 'codex', externalId: 'x1', projectId: 'p1', projectPath: '/p', cwd: '/p', model: null,
+  id: 's1', provider: 'codex', externalId: 'x1', projectId: 'p1', projectPath: '/p', cwd: '/p', model: null,
   permissionMode: 'default', title: 'Chat', state: 'idle', createdAt: '2026-08-30T07:00:00Z',
   lastActiveAt: '2026-08-30T08:00:00Z', lastSpokeAt: null, activity: 'Ready',
 }] } as WatchFrame);

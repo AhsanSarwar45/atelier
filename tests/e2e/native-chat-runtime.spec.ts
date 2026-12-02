@@ -1,7 +1,8 @@
-import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { expect, test } from '@playwright/test';
 
 type Project = { id: string; path: string };
 const FIXTURE = join(__dirname, '..', '.native-chat-runtime');
@@ -44,7 +45,7 @@ test('saved and newly opened chats are visible through native Rust routes', asyn
         type: 'session.open',
         sessionId,
         externalId: `${sessionId}-provider`,
-        brand: 'codex',
+        provider: 'codex',
         projectId: project.id,
         projectPath: project.path,
         cwd: project.path,

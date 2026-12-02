@@ -227,7 +227,7 @@ test.describe('a push that needs the key unlocked', () => {
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
     });
     expect(started.ok, started.body).toBe(true);
     const sessionId = started.said.id!;

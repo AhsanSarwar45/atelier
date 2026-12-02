@@ -20,9 +20,10 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { renderToStaticMarkup } from 'react-dom/server';
+
 
 import { FileDiff, GitMerge, Grid2x2Plus, Grid3x3, ListChecks, ListPlus, MessageSquare, ScanSearch, Sparkles } from 'lucide-react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,9 +31,9 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { addressWith, lineFrom } from '@/lib/address';
 import { classesFor, type Tone } from '@/lib/state-styles';
 import { cn } from '@/lib/utils';
-import { BrandIcon, brandName } from '@/workbench/brand-icon';
 import { parseGridId, type Chosen, type GridRef } from '@/workbench/grids/selection';
-import type { Brand } from '@/workbench/protocol';
+import type { Provider } from '@/workbench/protocol';
+import { ProviderIcon, providerName } from '@/workbench/provider-icon';
 import { parseDiffId, type DiffReference } from '@/workbench/references';
 
 /** What a badge needs to know to draw one reference. */
@@ -42,7 +43,7 @@ export type Reference =
       id: string;
       /** The chat's name, or null while it is not known yet. */
       name: string | null;
-      brand?: Brand;
+      provider?: Provider;
       /** The project the chat is in, when it is known. */
       projectId?: string | null;
     }
@@ -139,7 +140,7 @@ function diffLines(diff: DiffReference): string {
 }
 
 /** Each provider's own colour, the same hues its provider badge mixes. */
-const BRAND_COLOR: Record<Brand, string> = {
+const PROVIDER_COLOR: Record<Provider, string> = {
   claude: 'border-[#d97757]/40 bg-[#d97757]/10 text-[#d97757] hover:bg-[#d97757]/15',
   codex: 'border-[#10a37f]/40 bg-[#10a37f]/10 text-[#10a37f] hover:bg-[#10a37f]/15',
   local: 'border-[#8b5cf6]/40 bg-[#8b5cf6]/10 text-[#8b5cf6] hover:bg-[#8b5cf6]/15',
@@ -167,7 +168,7 @@ export function referenceLabel(ref: Reference): string {
 
 /** What the pointer says over it. */
 export function referenceTitle(ref: Reference): string {
-  if (ref.kind === 'chat') return `Open chat${ref.brand ? ` · ${brandName(ref.brand)}` : ''}`;
+  if (ref.kind === 'chat') return `Open chat${ref.provider ? ` · ${providerName(ref.provider)}` : ''}`;
   if (ref.kind === 'diff') {
     const what = ref.diff?.commit ? `Commit ${ref.diff.commit.slice(0, 7)}` : 'Uncommitted changes';
     return `Open diff · ${what} · ${ref.diff?.path ?? ref.id}`;
@@ -191,7 +192,7 @@ export function referenceTitle(ref: Reference): string {
 const ONE_LINE = 'min-w-0 max-w-full';
 
 function referenceClass(ref: Reference): string {
-  if (ref.kind === 'chat') return cn(ONE_LINE, ref.brand ? BRAND_COLOR[ref.brand] : classesFor(undefined).badge);
+  if (ref.kind === 'chat') return cn(ONE_LINE, ref.provider ? PROVIDER_COLOR[ref.provider] : classesFor(undefined).badge);
   if (ref.kind === 'diff') return cn(ONE_LINE, DIFF_COLOR);
   if (ref.kind === 'task') return cn(ONE_LINE, classesFor(ref.status ? TASK_TONE[ref.status] : undefined).badge);
   if (ref.kind === 'merge' || ref.kind === 'matrix' || ref.kind === 'audit' || ref.kind === 'grid') return cn(ONE_LINE, classesFor(undefined).badge);
@@ -203,7 +204,7 @@ function referenceMarks(ref: Reference): Record<string, string> {
   return {
     'data-reference-kind': ref.kind,
     'data-reference-id': ref.id,
-    ...(ref.kind === 'chat' && ref.brand ? { 'data-brand': ref.brand } : {}),
+    ...(ref.kind === 'chat' && ref.provider ? { 'data-provider': ref.provider } : {}),
     ...(ref.kind === 'task' && ref.status ? { 'data-task-status': ref.status } : {}),
   };
 }
@@ -228,8 +229,8 @@ export function ReferenceFace({ reference }: { reference: Reference }) {
     ) : reference.kind === 'audit' ? (
       <ScanSearch className="mr-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
     ) : reference.kind === 'chat' ? (
-      reference.brand ? (
-        <BrandIcon brand={reference.brand} className="mr-0.5 size-3" />
+      reference.provider ? (
+        <ProviderIcon provider={reference.provider} className="mr-0.5 size-3" />
       ) : (
         <MessageSquare className="mr-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
       )

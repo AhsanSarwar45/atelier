@@ -1,13 +1,14 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+import { quadrantPng } from './fixture-png';
 import { discardFixture, makeFixtureProject } from './fixture-project';
 import { openChatTab } from './open-chat-tab';
 import { restartInstance } from './restart';
-import { quadrantPng } from './fixture-png';
 
 /**
  * Agent workbench end-to-end. Design: docs/agent-workbench.md.
@@ -289,7 +290,7 @@ test.describe('workbench', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: FIXTURE,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });
@@ -480,7 +481,7 @@ test.describe('workbench', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: FIXTURE,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });
@@ -619,7 +620,7 @@ test.describe('workbench', () => {
         // Permission mode 'default' on purpose: the edit in PROMPT then has to
         // ask, which is what the tray is a list of.
         const res = await request.post('/api/workbench/command', {
-          data: { type: 'session.start', projectId: project.id, projectPath: dir, brand: 'claude' },
+          data: { type: 'session.start', projectId: project.id, projectPath: dir, provider: 'claude' },
         });
         const session = (await res.json()) as { id: string };
         started.push({ id: session.id, projectId: project.id });
@@ -713,7 +714,7 @@ test.describe('workbench', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: FIXTURE,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });
@@ -775,7 +776,7 @@ test.describe('workbench', () => {
             type: 'session.start',
             projectId: project.id,
             projectPath: dir,
-            brand: 'claude',
+            provider: 'claude',
             permissionMode: 'bypassPermissions',
           },
         });

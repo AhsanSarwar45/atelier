@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -131,7 +132,7 @@ function held(): WbpEvent[] {
       ...base,
       seq: 1,
       type: 'session.started',
-      brand: 'claude',
+      provider: 'claude',
       externalId: 'fixture',
       model: 'opus',
       cwd: '',
@@ -166,7 +167,7 @@ const OTHERS = 40;
 function everySession(projectId: string, projectPath: string) {
   const one = (id: string, title: string, state: string) => ({
     id,
-    brand: 'claude',
+    provider: 'claude',
     externalId: id,
     projectId,
     projectPath,
@@ -350,7 +351,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
         held: null,

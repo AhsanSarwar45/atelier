@@ -60,7 +60,7 @@ test('a limit hit after the chat has spoken still plans its resume', async ({ pa
         type: 'session.start',
         projectId: project.id,
         projectPath: project.path,
-        brand: 'claude',
+        provider: 'claude',
         permissionMode: 'bypassPermissions',
       },
     });

@@ -18,29 +18,29 @@ import {
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { brandName } from '@/workbench/brand-icon';
-import { SYSTEM_PROFILE, type Brand, type EffortChoice, type ModelChoice, type ProfileChoice } from '@/workbench/protocol';
+import { SYSTEM_PROFILE, type Provider, type EffortChoice, type ModelChoice, type ProfileChoice } from '@/workbench/protocol';
+import { providerName } from '@/workbench/provider-icon';
 import { providerIsAvailable, type ProviderAvailability } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 import { modelName } from '@/workbench/what-it-runs';
 
-/** The brands a chat can run on somebody's account. `local` has none. */
-export const ACCOUNTED_BRANDS: readonly Brand[] = ['claude', 'codex'];
+/** The providers a chat can run on somebody's account. `local` has none. */
+export const ACCOUNTED_PROVIDERS: readonly Provider[] = ['claude', 'codex'];
 
-/** One account an agent can run on, as `brand:profile`. */
-export type AccountOption = { value: string; label: string; brand: Brand; profileId: string };
+/** One account an agent can run on, as `provider:profile`. */
+export type AccountOption = { value: string; label: string; provider: Provider; profileId: string };
 
 /** Every account of every provider that can start, named as the Workers picker names them. */
-export function accountOptions(accounts: Partial<Record<Brand, ProfileChoice[]>>, providers: ProviderAvailability[]): AccountOption[] {
+export function accountOptions(accounts: Partial<Record<Provider, ProfileChoice[]>>, providers: ProviderAvailability[]): AccountOption[] {
   const options: AccountOption[] = [];
-  for (const brand of ACCOUNTED_BRANDS) {
-    if (!providerIsAvailable(providers, brand)) continue;
-    const listed = accounts[brand]?.length ? accounts[brand]! : [{ id: SYSTEM_PROFILE, brand, name: brandName(brand), system: true }];
+  for (const provider of ACCOUNTED_PROVIDERS) {
+    if (!providerIsAvailable(providers, provider)) continue;
+    const listed = accounts[provider]?.length ? accounts[provider]! : [{ id: SYSTEM_PROFILE, provider, name: providerName(provider), system: true }];
     for (const profile of listed) {
       options.push({
-        value: `${brand}:${profile.id}`,
-        label: listed.length > 1 ? `${brandName(brand)} · ${profile.name}` : brandName(brand),
-        brand,
+        value: `${provider}:${profile.id}`,
+        label: listed.length > 1 ? `${providerName(provider)} · ${profile.name}` : providerName(provider),
+        provider,
         profileId: profile.id,
       });
     }
@@ -49,14 +49,14 @@ export function accountOptions(accounts: Partial<Record<Brand, ProfileChoice[]>>
 }
 
 /** The accounts of every provider, read once per mount. */
-export function useAccounts(): Partial<Record<Brand, ProfileChoice[]>> {
-  const [accounts, setAccounts] = useState<Partial<Record<Brand, ProfileChoice[]>>>({});
+export function useAccounts(): Partial<Record<Provider, ProfileChoice[]>> {
+  const [accounts, setAccounts] = useState<Partial<Record<Provider, ProfileChoice[]>>>({});
   useEffect(() => {
     let gone = false;
     void Promise.all(
-      ACCOUNTED_BRANDS.map(async (brand) => {
-        const answer = await sendCommand<{ profiles?: ProfileChoice[] }>({ type: 'profiles.list', brand });
-        return [brand, answer?.profiles ?? []] as const;
+      ACCOUNTED_PROVIDERS.map(async (provider) => {
+        const answer = await sendCommand<{ profiles?: ProfileChoice[] }>({ type: 'profiles.list', provider });
+        return [provider, answer?.profiles ?? []] as const;
       }),
     )
       .then((pairs) => {
@@ -70,18 +70,18 @@ export function useAccounts(): Partial<Record<Brand, ProfileChoice[]>> {
   return accounts;
 }
 
-/** The models and efforts account `profileId` of `brand` offers, asked for chat `sessionId`. */
-export function useOffered(sessionId: string, brand: Brand | undefined, profileId: string | null | undefined) {
+/** The models and efforts account `profileId` of `provider` offers, asked for chat `sessionId`. */
+export function useOffered(sessionId: string, provider: Provider | undefined, profileId: string | null | undefined) {
   const [offered, setOffered] = useState<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ models: [], efforts: [] });
   useEffect(() => {
     let current = true;
-    if (!brand) {
+    if (!provider) {
       setOffered({ models: [], efforts: [] });
       return () => {
         current = false;
       };
     }
-    sendCommand<{ models?: ModelChoice[]; efforts?: EffortChoice[] }>({ type: 'workers.models', sessionId, brand, profileId })
+    sendCommand<{ models?: ModelChoice[]; efforts?: EffortChoice[] }>({ type: 'workers.models', sessionId, provider, profileId })
       .then((answer) => {
         if (current) setOffered({ models: answer?.models ?? [], efforts: answer?.efforts ?? [] });
       })
@@ -91,7 +91,7 @@ export function useOffered(sessionId: string, brand: Brand | undefined, profileI
     return () => {
       current = false;
     };
-  }, [sessionId, brand, profileId]);
+  }, [sessionId, provider, profileId]);
   return offered;
 }
 

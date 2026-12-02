@@ -31,7 +31,7 @@ test.describe('usage resets', () => {
     const project = await fixtureProject(request, process.cwd());
     const started = (await (
       await request.post('/api/workbench/command', {
-        data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+        data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
       })
     ).json()) as { id: string };
 
@@ -92,7 +92,7 @@ test.describe('usage resets', () => {
     await page.getByTestId('usage-reset-confirm').click();
     await expect(page.getByTestId('usage-reset-outcome')).toHaveText('Usage limits reset.');
     expect(sent).toHaveLength(1);
-    expect(JSON.parse(sent[0])).toMatchObject({ brand: 'claude' });
+    expect(JSON.parse(sent[0])).toMatchObject({ provider: 'claude' });
     await page.screenshot({ path: `${SHOTS}/usage-resets-done.png` });
   });
 });

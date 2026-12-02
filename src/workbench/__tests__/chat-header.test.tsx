@@ -167,10 +167,10 @@ describe('what the chat is running, on its own line', () => {
     const opening = picker.slice(0, picker.indexOf('/>'));
 
     expect(opening, 'the list is named by the shared function').toContain('modelName(m.value, m.displayName)');
-    expect(opening, 'and so is a model the list has no row for').toContain('currentLabel={sessionBrand === \'local\' && !view.model ? \'Choose model\' : modelWords(');
+    expect(opening, 'and so is a model the list has no row for').toContain('currentLabel={sessionProvider === \'local\' && !view.model ? \'Choose model\' : modelWords(');
   });
 
-  it('says the brand’s default only where there is a picker to mean it', () => {
+  it('says the provider’s default only where there is a picker to mean it', () => {
     const { unmount } = draw(null, 'default');
     expect(modelChip()?.textContent).toBe('Default model');
     unmount();

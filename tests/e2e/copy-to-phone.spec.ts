@@ -25,8 +25,8 @@ test.beforeAll(() => {
 test('on a phone the button is under the picker and full width; on a desktop it is beside it', async ({ page, request }) => {
   // Copy to… is only offered when there is somewhere to copy to.
   // A name no other case uses: every case runs against one instance, and the
-  // server refuses a second account of the same brand and name (bw-6ecp.18).
-  const made = await request.post('/api/workbench/command', { data: { type: 'profile.create', brand: 'claude', name: 'Phone' } });
+  // server refuses a second account of the same provider and name (bw-6ecp.18).
+  const made = await request.post('/api/workbench/command', { data: { type: 'profile.create', provider: 'claude', name: 'Phone' } });
   expect(made.ok(), await made.text()).toBeTruthy();
 
   await page.setViewportSize(phone);

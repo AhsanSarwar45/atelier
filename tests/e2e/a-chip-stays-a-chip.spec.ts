@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -235,7 +236,7 @@ test('a chip keeps its own height on a phone and still answers a thumb', async (
     'Read src/main.ts and then src/lib/deep.ts.\n\n' +
     `A link to [the deep one](${join(fixture, 'src', 'lib', 'later.ts')}) and one to [the docs](https://example.com/docs).\n`;
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: said },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -272,7 +273,7 @@ test('a chip keeps its own height on a phone and still answers a thumb', async (
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
         held: null,

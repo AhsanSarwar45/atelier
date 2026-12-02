@@ -1,8 +1,9 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { backend, command, openChatTab, processesOf } from './fixture-held';
 
@@ -83,7 +84,7 @@ async function aChatToClose(request: APIRequestContext, page: Page, project: { i
     type: 'session.start',
     projectId: project.id,
     projectPath: project.path,
-    brand: 'claude',
+    provider: 'claude',
   });
   expect(ok, `could not start a chat: ${body}`).toBe(true);
   const id = said.id!;

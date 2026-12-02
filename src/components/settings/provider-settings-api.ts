@@ -6,7 +6,7 @@
  * which one answers for a key (the effective value) and which one a change is
  * written to. A JSON `null` in a patch deletes the key.
  */
-import type { Brand } from '@/components/settings/provider-schema';
+import type { Provider } from '@/components/settings/provider-schema';
 import type { SettingsLayer } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
@@ -40,19 +40,19 @@ function wire(scope: Scope) {
     : { scope: 'project' as const, projectPath: scope.projectPath };
 }
 
-export async function readSettings(brand: Brand, scope: Scope): Promise<SettingsView> {
-  return sendCommand<SettingsView>({ type: 'provider-settings.read', brand, ...wire(scope) });
+export async function readSettings(provider: Provider, scope: Scope): Promise<SettingsView> {
+  return sendCommand<SettingsView>({ type: 'provider-settings.read', provider, ...wire(scope) });
 }
 
 export async function writeSettings(
-  brand: Brand,
+  provider: Provider,
   scope: Scope,
   layer: Layer,
   patch: Record<string, unknown>,
 ): Promise<SettingsView> {
   return sendCommand<SettingsView>({
     type: 'provider-settings.write',
-    brand,
+    provider,
     ...wire(scope),
     layer,
     patch,

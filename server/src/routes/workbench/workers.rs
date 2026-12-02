@@ -103,7 +103,7 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
         ("sessionId".into(), json!(id)),
         ("projectId".into(), json!(orchestrator.project_id)),
         ("projectPath".into(), json!(orchestrator.project_path)),
-        ("brand".into(), json!(choice.brand)),
+        ("provider".into(), json!(choice.provider)),
         ("title".into(), json!(title)),
         ("parentSessionId".into(), json!(orchestrator.id)),
     ]);
@@ -197,7 +197,7 @@ async fn list(state: &WorkbenchState, orchestrator: &Session) -> Result<Json<Val
                 "id": worker.id,
                 "title": crate::workbench::chat_name::name_session(&worker),
                 "state": worker.state,
-                "brand": worker.brand,
+                "provider": worker.provider,
                 "lastActiveAt": worker.last_active_at,
             })
         })
@@ -219,7 +219,7 @@ async fn read(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
         "text": format!(
             "Worker {} — \"{name}\" ({}), {}\n\n{}\n",
             worker.id,
-            worker.brand,
+            worker.provider,
             worker.state,
             if text.is_empty() { "(no messages yet)" } else { &text }
         )

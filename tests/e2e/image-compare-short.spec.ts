@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PNG } from 'pngjs';
 import { expect, test, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
 
 import { widgetSpecs, type ChatWidget } from '../../src/workbench/chat-widgets';
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -87,7 +88,7 @@ function comparisonOf(before: string, after: string, beforeAlt: string, afterAlt
 async function chatShowing(page: Page, request: APIRequestContext, widget: ChatWidget, chat: string, title: string): Promise<{ id: string }> {
   const common = { sessionId: chat, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...common, seq: 1, type: 'session.started', brand: 'codex', externalId: chat, model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' },
+    { ...common, seq: 1, type: 'session.started', provider: 'codex', externalId: chat, model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' },
     { ...common, seq: 2, type: 'message.started', messageId: `${chat}-0`, role: 'assistant' },
     { ...common, seq: 3, type: 'text.delta', messageId: `${chat}-0`, text: `\`\`\`atelier-widget\n${JSON.stringify(widget)}\n\`\`\`` },
     { ...common, seq: 4, type: 'widget', messageId: `${chat}-0`, widget },
@@ -106,8 +107,8 @@ async function chatShowing(page: Page, request: APIRequestContext, widget: ChatW
     Object.defineProperty(window, 'WebSocket', { value: Socket, configurable: true });
   }, { chat, view: snapshot });
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => { if (route.request().method() !== 'GET') return route.continue(); const url = new URL(route.request().url()); url.searchParams.set('include_test', 'true'); await route.continue({ url: url.toString() }); });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: chat, externalId: chat, brand: 'codex', title, name: title, state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: { sessionId: chat, origin: 'terminal', brand: 'codex', externalId: chat, runningElsewhere: false, held: null, title, cwd: process.cwd() } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: chat, externalId: chat, provider: 'codex', title, name: title, state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: { sessionId: chat, origin: 'terminal', provider: 'codex', externalId: chat, runningElsewhere: false, held: null, title, cwd: process.cwd() } }));
 
   const made = await request.post('/api/projects', { data: { name: title, path: process.cwd(), isTest: true } });
   expect(made.status(), await made.text()).toBe(201);

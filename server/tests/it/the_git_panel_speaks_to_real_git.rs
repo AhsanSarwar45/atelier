@@ -755,7 +755,7 @@ async fn discarding_everything_clears_all_three_groups_and_keeps_what_is_ignored
     put(at, "kept.txt", "the words that were saved\n");
     save_all(at, "seed");
 
-    // One of each: changed and not picked, changed and picked, brand new, in a
+    // One of each: changed and not picked, changed and picked, new, in a
     // new folder, and two the project has told git to look away from.
     put(at, "kept.txt", "changed by an agent\n");
     put(at, "picked.txt", "picked up but never saved\n");
@@ -2233,14 +2233,14 @@ async fn a_worktree_can_start_a_new_branch_off_a_base_that_is_not_the_current_on
     save_all(at, "a commit only the base carries");
     run(at, &["checkout", "-q", "main"]);
 
-    let (code, made) = make_tree(&repo, "fresh", "brand-new", true, Some("older")).await;
+    let (code, made) = make_tree(&repo, "fresh", "new-branch", true, Some("older")).await;
     assert_eq!(code, StatusCode::OK, "{made}");
-    assert_eq!(made["branch"], "brand-new");
+    assert_eq!(made["branch"], "new-branch");
 
     let where_it_went = repo.path().join("worktrees").join("fresh");
     assert_eq!(
         run(&where_it_went, &["rev-parse", "--abbrev-ref", "HEAD"]),
-        "brand-new"
+        "new-branch"
     );
     assert!(
         where_it_went.join("only-on-older.txt").exists(),
@@ -2514,7 +2514,7 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
     put(repo.path(), "edited.txt", "one\nTWO\nthree\nfour\n");
     // Added: a new file that has been picked to be saved, which is not the
     // same thing as an untracked one and must not read as one.
-    put(repo.path(), "staged-new.txt", "brand new\n");
+    put(repo.path(), "staged-new.txt", "new file\n");
     run(repo.path(), &["add", "staged-new.txt"]);
     // Untracked: git has never been told about it.
     put(repo.path(), "never-told.txt", "nobody added me\nsecond line\n");
@@ -2590,7 +2590,7 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
     assert_eq!(staged_new["hunks"][0]["newStart"], 1);
     assert_eq!(staged_new["hunks"][0]["newLines"], 1);
     assert_eq!(staged_new["hunks"][0]["lines"][0]["kind"], "added");
-    assert_eq!(staged_new["hunks"][0]["lines"][0]["text"], "brand new");
+    assert_eq!(staged_new["hunks"][0]["lines"][0]["text"], "new file");
 
     // A file git has never been told about is not in `git diff HEAD` at all;
     // it is only here because it was diffed against nothing separately.

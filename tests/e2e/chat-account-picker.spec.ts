@@ -25,11 +25,11 @@ test('an existing chat changes account from its composer', async ({ page, reques
 
   try {
     const profile = await request.post('/api/workbench/command', {
-      data: { type: 'profile.create', brand: 'claude', name: 'Work account' },
+      data: { type: 'profile.create', provider: 'claude', name: 'Work account' },
     });
     expect(profile.ok(), await profile.text()).toBeTruthy();
     const started = await request.post('/api/workbench/command', {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
     });
     expect(started.ok(), await started.text()).toBeTruthy();
     const chat = await started.json() as { id: string };

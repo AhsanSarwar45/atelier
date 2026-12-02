@@ -108,9 +108,9 @@ describe('what a new chat opens on', () => {
     await saveNewChatProfile('codex', 'work');
 
     expect(asked.map((one) => one.body)).toEqual([
-      { set: 'provider', brand: 'claude' },
-      { set: 'provider', brand: null },
-      { set: 'profile', brand: 'codex', profile: 'work' },
+      { set: 'provider', provider: 'claude' },
+      { set: 'provider', provider: null },
+      { set: 'profile', provider: 'codex', profile: 'work' },
     ]);
     expect(asked.every((one) => one.method === 'PUT')).toBe(true);
   });

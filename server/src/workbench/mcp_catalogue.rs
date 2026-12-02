@@ -432,15 +432,15 @@ pub fn identify(command: Option<&str>, args: &[String], url: Option<&str>) -> Op
 ///
 /// Claude names the kind of server in the entry and Codex does not, which is the
 /// one difference between the two files (`mcp_servers.rs` writes both).
-pub fn config(brand: &str, entry: &Entry, supplied: &Map<String, Value>) -> Map<String, Value> {
+pub fn config(provider: &str, entry: &Entry, supplied: &Map<String, Value>) -> Map<String, Value> {
     let mut config = Map::new();
     if entry.transport == "http" {
-        if brand == "claude" {
+        if provider == "claude" {
             config.insert("type".to_string(), json!("http"));
         }
         config.insert("url".to_string(), json!(entry.url.clone().unwrap_or_default()));
     } else {
-        if brand == "claude" {
+        if provider == "claude" {
             config.insert("type".to_string(), json!("stdio"));
         }
         config.insert(
@@ -515,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn native_workbench_catalogue_writes_each_brand_own_config() {
+    fn native_workbench_catalogue_writes_each_provider_own_config() {
         let entry = Entry {
             id: "notion".to_string(),
             transport: "stdio".to_string(),

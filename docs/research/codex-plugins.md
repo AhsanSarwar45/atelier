@@ -60,7 +60,7 @@ From `RawPluginManifest` (`codex:codex-rs/core-plugins/src/manifest.rs#L44-L70`)
 `interface` (`manifest.rs#L78-L114`): `displayName`, `shortDescription`, `longDescription`, `developerName`,
 `category`, `capabilities[]`, `websiteUrl`/`websiteURL`, `privacyPolicyUrl`/`privacyPolicyURL`,
 `termsOfServiceUrl`/`termsOfServiceURL`, `defaultPrompt` (max 3 entries of 128 chars, L13-L14),
-`brandColor`, `composerIcon`, `logo`, `logoDark`, `screenshots[]`. Paths must use `./...` syntax
+`providerColor`, `composerIcon`, `logo`, `logoDark`, `screenshots[]`. Paths must use `./...` syntax
 (comment at L56-L57).
 
 Real example on disk: `~/.codex/plugins/cache/openai-curated-remote/openai-templates/0.1.1/.codex-plugin/plugin.json`
@@ -284,7 +284,7 @@ PluginSummary = { id /* name@marketplace */, remotePluginId, version, localVersi
 PluginSource = {type:"local", path} | {type:"git", url, path, refName, sha}
              | {type:"npm", package, version, registry} | {type:"remote"}
 PluginInterface = { displayName, shortDescription, longDescription, developerName, category, capabilities[],
-                    websiteUrl, privacyPolicyUrl, termsOfServiceUrl, defaultPrompt[], brandColor,
+                    websiteUrl, privacyPolicyUrl, termsOfServiceUrl, defaultPrompt[], providerColor,
                     composerIcon, composerIconUrl, logo, logoDark, logoUrl, logoUrlDark, screenshots[], screenshotUrls[] }
 PluginDetail = { marketplaceName, marketplacePath, summary, shareUrl, description, skills: SkillSummary[],
                  onboardingSkill, hooks[{key,eventName}], apps: AppSummary[], appTemplates[], mcpServers: string[],

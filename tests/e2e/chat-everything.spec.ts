@@ -106,7 +106,7 @@ async function freshChat(request: APIRequestContext, page: Page): Promise<{ proj
 
   const started = (await (
     await request.post(`${api}/api/workbench/command`, {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
     })
   ).json()) as { id: string };
 
@@ -583,7 +583,7 @@ test.describe('the chat draws everything the agent does', () => {
             type: 'session.open',
             sessionId: past.sessionId ?? undefined,
             externalId: past.externalId,
-            brand: 'claude',
+            provider: 'claude',
             projectId: project.id,
             projectPath: project.path,
           },

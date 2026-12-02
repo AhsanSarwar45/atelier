@@ -21,52 +21,52 @@ pub struct Availability {
 /// contract. It does not own the provider runtime: models, authentication and
 /// capabilities belong to the provider installation the user keeps current.
 struct ExternalRuntime {
-    brand: &'static str,
+    provider: &'static str,
     adapter_variable: &'static str,
 }
 
 const EXTERNAL_RUNTIMES: &[ExternalRuntime] = &[
     ExternalRuntime {
-        brand: "claude",
+        provider: "claude",
         adapter_variable: "CLAUDE_CODE_EXECUTABLE",
     },
     ExternalRuntime {
-        brand: "codex",
+        provider: "codex",
         adapter_variable: "CODEX_PATH",
     },
 ];
 
-fn external_runtime(brand: &str) -> Option<&'static ExternalRuntime> {
+fn external_runtime(provider: &str) -> Option<&'static ExternalRuntime> {
     EXTERNAL_RUNTIMES
         .iter()
-        .find(|runtime| runtime.brand == brand)
+        .find(|runtime| runtime.provider == provider)
 }
 
-fn executable_name(brand: &str) -> String {
-    let brand = if brand == super::super::local::BRAND {
+fn executable_name(provider: &str) -> String {
+    let provider = if provider == super::super::local::PROVIDER {
         "goose"
     } else {
-        brand
+        provider
     };
     if cfg!(windows) {
-        format!("{brand}-acp.exe")
+        format!("{provider}-acp.exe")
     } else {
-        format!("{brand}-acp")
+        format!("{provider}-acp")
     }
 }
 
-fn env_name(brand: &str) -> String {
-    let brand = if brand == super::super::local::BRAND {
+fn env_name(provider: &str) -> String {
+    let provider = if provider == super::super::local::PROVIDER {
         "goose"
     } else {
-        brand
+        provider
     };
-    format!("ATELIER_ACP_{}_PATH", brand.to_ascii_uppercase())
+    format!("ATELIER_ACP_{}_PATH", provider.to_ascii_uppercase())
 }
 
-pub fn bundled_beside(program: &Path, brand: &str) -> Option<PathBuf> {
+pub fn bundled_beside(program: &Path, provider: &str) -> Option<PathBuf> {
     let directory = program.parent()?;
-    let name = executable_name(brand);
+    let name = executable_name(provider);
     [
         directory.join("atelier-adapters").join(&name),
         directory
@@ -94,29 +94,29 @@ pub fn bundled_beside(program: &Path, brand: &str) -> Option<PathBuf> {
     .find(|candidate| candidate.is_file())
 }
 
-pub fn find(brand: &str) -> Option<PathBuf> {
-    std::env::var_os(env_name(brand))
+pub fn find(provider: &str) -> Option<PathBuf> {
+    std::env::var_os(env_name(provider))
         .map(PathBuf::from)
         .filter(|path| path.is_file())
         .or_else(|| {
             std::env::current_exe()
                 .ok()
-                .and_then(|program| bundled_beside(&program, brand))
+                .and_then(|program| bundled_beside(&program, provider))
         })
 }
 
 fn launch_config_at(
     executable: PathBuf,
-    brand: &str,
+    provider: &str,
     model: Option<&str>,
-    provider: Option<&Path>,
+    program: Option<&Path>,
     config_dir: Option<&Path>,
 ) -> Option<AcpAgentConfig> {
     let mut config = AcpAgentConfig::new(&executable).env(
         super::super::external::OWNER_ENV,
         super::super::external::owner_token(),
     );
-    if brand == super::super::local::BRAND {
+    if provider == super::super::local::PROVIDER {
         let (runtime, model) = super::super::local::decode_model(model?)?;
         let root = crate::identity::data_dir()?.join("goose");
         // Older versions put board gates in a plugin under this home; they
@@ -145,19 +145,19 @@ fn launch_config_at(
             }
         });
     }
-    let runtime = external_runtime(brand)?;
-    config = config.env(runtime.adapter_variable, provider?.to_string_lossy());
+    let runtime = external_runtime(provider)?;
+    config = config.env(runtime.adapter_variable, program?.to_string_lossy());
     // The whole of switching account. The adapter does not clear the
     // environment before exec'ing the provider, so the CLI reads this as its
     // own config directory and signs in as whoever that directory holds. A
     // chat on the system profile sets nothing and inherits the server's, which
     // is the account the owner signed into from a terminal.
     if let Some(directory) = config_dir {
-        if let Some(variable) = super::super::profiles::variable(brand) {
+        if let Some(variable) = super::super::profiles::variable(provider) {
             config = config.env(variable, directory.to_string_lossy());
         }
     }
-    if brand == "claude" {
+    if provider == "claude" {
         // The checklist panel is drawn from ACP `plan` updates, and the adapter
         // makes one out of every TodoWrite and every TaskCreate/TaskUpdate/
         // TaskList the agent runs. The provider, though, withholds those tools
@@ -173,29 +173,29 @@ fn launch_config_at(
 }
 
 pub fn launch_config(
-    brand: &str,
+    provider: &str,
     model: Option<&str>,
     profile: Option<&str>,
 ) -> Option<AcpAgentConfig> {
-    let adapter = find(brand)?;
-    let provider =
-        external_runtime(brand).and_then(|runtime| crate::routes::find_tool(runtime.brand, &[]));
+    let adapter = find(provider)?;
+    let program =
+        external_runtime(provider).and_then(|runtime| crate::routes::find_tool(runtime.provider, &[]));
     // A profile the registry no longer knows must not silently fall back to
     // the owner's own account: a chat pinned to a work login would quietly
     // start spending the personal one.
     let directory = match profile {
         Some(id) if id != super::super::profiles::SYSTEM => Some(
             super::super::profiles::ambient()?
-                .directory(brand, id)
+                .directory(provider, id)
                 .ok()?,
         ),
         _ => None,
     };
     launch_config_at(
         adapter,
-        brand,
+        provider,
         model,
-        provider.as_deref(),
+        program.as_deref(),
         directory.as_deref(),
     )
 }
@@ -206,16 +206,16 @@ pub fn launch_config(
 /// separately installed legacy CLI happens to be on PATH, and a missing
 /// companion executable must not be reported to the client as the same thing
 /// as an unsupported provider.
-pub fn availability(brand: &str) -> Availability {
-    let Some(adapter) = find(brand) else {
+pub fn availability(provider: &str) -> Availability {
+    let Some(adapter) = find(provider) else {
         return Availability {
             available: false,
             adapter: None,
             runtime: None,
-            reason: Some(format!("the bundled {brand} ACP adapter was not found")),
+            reason: Some(format!("the bundled {provider} ACP adapter was not found")),
         };
     };
-    if brand == super::super::local::BRAND {
+    if provider == super::super::local::PROVIDER {
         return Availability {
             available: true,
             adapter: Some(adapter),
@@ -223,26 +223,26 @@ pub fn availability(brand: &str) -> Availability {
             reason: None,
         };
     }
-    let Some(runtime) = external_runtime(brand) else {
+    let Some(runtime) = external_runtime(provider) else {
         return Availability {
             available: false,
             adapter: Some(adapter),
             runtime: None,
-            reason: Some(format!("{brand} is not a registered external provider")),
+            reason: Some(format!("{provider} is not a registered external provider")),
         };
     };
-    let Some(provider) = crate::routes::find_tool(runtime.brand, &[]) else {
+    let Some(program) = crate::routes::find_tool(runtime.provider, &[]) else {
         return Availability {
             available: false,
             adapter: Some(adapter),
             runtime: None,
-            reason: Some(format!("the user-installed {brand} provider was not found")),
+            reason: Some(format!("the user-installed {provider} provider was not found")),
         };
     };
     Availability {
         available: true,
         adapter: Some(adapter),
-        runtime: Some(provider),
+        runtime: Some(program),
         reason: None,
     }
 }
@@ -308,14 +308,14 @@ mod tests {
     fn claude_adapter_keeps_the_checklist_tools_the_plan_panel_is_drawn_from() {
         let root = tempfile::tempdir().unwrap();
         let adapter = root.path().join(executable_name("claude"));
-        let provider = root.path().join(if cfg!(windows) {
+        let program = root.path().join(if cfg!(windows) {
             "claude-provider.exe"
         } else {
             "claude-provider"
         });
         std::fs::write(&adapter, b"adapter").unwrap();
-        std::fs::write(&provider, b"provider").unwrap();
-        let config = launch_config_at(adapter, "claude", None, Some(&provider), None).unwrap();
+        std::fs::write(&program, b"provider").unwrap();
+        let config = launch_config_at(adapter, "claude", None, Some(&program), None).unwrap();
         assert_eq!(
             config.environment().get("CLAUDE_CODE_ENABLE_TODO_TOOLS"),
             Some(&"1".to_string())
@@ -326,16 +326,16 @@ mod tests {
     fn every_external_adapter_uses_the_user_runtime_not_a_bundled_shadow() {
         let root = tempfile::tempdir().unwrap();
         for runtime in EXTERNAL_RUNTIMES {
-            let adapter = root.path().join(executable_name(runtime.brand));
-            let bundled_shadow = root.path().join(format!("{}-provider", runtime.brand));
-            let installed = root.path().join("user-bin").join(runtime.brand);
+            let adapter = root.path().join(executable_name(runtime.provider));
+            let bundled_shadow = root.path().join(format!("{}-provider", runtime.provider));
+            let installed = root.path().join("user-bin").join(runtime.provider);
             std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
             std::fs::write(&adapter, b"adapter").unwrap();
             std::fs::write(&bundled_shadow, b"old bundled provider").unwrap();
             std::fs::write(&installed, b"current user provider").unwrap();
 
             let config =
-                launch_config_at(adapter, runtime.brand, None, Some(&installed), None).unwrap();
+                launch_config_at(adapter, runtime.provider, None, Some(&installed), None).unwrap();
             let expected = installed.to_string_lossy().to_string();
             assert_eq!(
                 config.environment().get(runtime.adapter_variable),
@@ -351,7 +351,7 @@ mod tests {
                     .get(super::super::super::external::OWNER_ENV),
                 Some(&super::super::super::external::owner_token().to_string()),
                 "{} provider lacks this Atelier instance's ownership token",
-                runtime.brand
+                runtime.provider
             );
         }
     }
@@ -361,11 +361,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let adapter = root
             .path()
-            .join(executable_name(super::super::super::local::BRAND));
+            .join(executable_name(super::super::super::local::PROVIDER));
         std::fs::write(&adapter, b"adapter").unwrap();
         assert!(launch_config_at(
             adapter.clone(),
-            super::super::super::local::BRAND,
+            super::super::super::local::PROVIDER,
             None,
             None,
             None
@@ -373,7 +373,7 @@ mod tests {
         .is_none());
         assert!(launch_config_at(
             adapter,
-            super::super::super::local::BRAND,
+            super::super::super::local::PROVIDER,
             Some("ollama::qwen"),
             None,
             None
@@ -392,40 +392,40 @@ mod tests {
     fn a_named_profile_points_the_cli_at_its_own_account_and_the_system_one_does_not() {
         let root = tempfile::tempdir().unwrap();
         for runtime in EXTERNAL_RUNTIMES {
-            let adapter = root.path().join(executable_name(runtime.brand));
-            let installed = root.path().join(format!("{}-runtime", runtime.brand));
+            let adapter = root.path().join(executable_name(runtime.provider));
+            let installed = root.path().join(format!("{}-runtime", runtime.provider));
             std::fs::write(&adapter, b"adapter").unwrap();
             std::fs::write(&installed, b"provider").unwrap();
             let account = root
                 .path()
                 .join("profiles")
-                .join(runtime.brand)
+                .join(runtime.provider)
                 .join("work");
             std::fs::create_dir_all(&account).unwrap();
 
             let named = launch_config_at(
                 adapter.clone(),
-                runtime.brand,
+                runtime.provider,
                 None,
                 Some(&installed),
                 Some(&account),
             )
             .unwrap();
-            let variable = super::super::super::profiles::variable(runtime.brand).unwrap();
+            let variable = super::super::super::profiles::variable(runtime.provider).unwrap();
             assert_eq!(
                 named.environment().get(variable),
                 Some(&account.to_string_lossy().to_string()),
                 "{} on a named profile",
-                runtime.brand
+                runtime.provider
             );
 
             let system =
-                launch_config_at(adapter, runtime.brand, None, Some(&installed), None).unwrap();
+                launch_config_at(adapter, runtime.provider, None, Some(&installed), None).unwrap();
             assert_eq!(
                 system.environment().get(variable),
                 None,
                 "{} on the system profile",
-                runtime.brand
+                runtime.provider
             );
         }
     }

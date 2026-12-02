@@ -1,8 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
+
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 test.describe.configure({ mode: 'serial' });
@@ -135,11 +138,11 @@ test('project rules are read-only, explain applicability and preserve older sett
   expect((await (await request.get(url)).json()).library).toEqual(before);
 });
 
-for (const brand of ['claude', 'codex'] as const) test(`${brand} chat guidance has readable groups and collapsed diagnostics`, async ({ page }) => {
-  const chat = `guidance-fixture-${brand}`;
+for (const provider of ['claude', 'codex'] as const) test(`${provider} chat guidance has readable groups and collapsed diagnostics`, async ({ page }) => {
+  const chat = `guidance-fixture-${provider}`;
   const base = { sessionId: chat, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand, externalId: 'fixture', model: 'fixture', cwd: project.path, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider, externalId: 'fixture', model: 'fixture', cwd: project.path, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'session.menu', sharedLibrary: { revision: 'diagnostic-revision-only', items: [
       { id: 'workflow', name: 'Team workflow', source: 'built-in', state: 'available', kind: 'instruction' },
       { id: 'atelier', name: 'Atelier', source: 'built-in', state: 'available', kind: 'instruction' },
@@ -157,25 +160,25 @@ for (const brand of ['claude', 'codex'] as const) test(`${brand} chat guidance h
     }
     Object.defineProperty(window, 'WebSocket', { value: FixtureSocket, configurable: true });
   }, { chat, view: foldAll(events) });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, route => route.fulfill({ json: [{ sessionId: chat, externalId: 'fixture', brand, title: 'Guidance preview', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: project.path, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${chat}$`), route => route.fulfill({ json: { sessionId: chat, origin: 'terminal', brand, externalId: 'fixture', title: 'Guidance preview', cwd: project.path, runningElsewhere: false, held: null } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, route => route.fulfill({ json: [{ sessionId: chat, externalId: 'fixture', provider, title: 'Guidance preview', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: project.path, runningElsewhere: false, held: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${chat}$`), route => route.fulfill({ json: { sessionId: chat, origin: 'terminal', provider, externalId: 'fixture', title: 'Guidance preview', cwd: project.path, runningElsewhere: false, held: null } }));
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${chat}`);
   const badge = page.getByTestId('chat-shared-library');
   await expect(badge).toBeVisible();
   if (process.env.GUIDANCE_BEFORE === '1') {
     await badge.locator(':scope > summary').click();
-    await page.screenshot({ path: join(results, `active-guidance-before-${brand}.png`), animations: 'disabled' });
+    await page.screenshot({ path: join(results, `active-guidance-before-${provider}.png`), animations: 'disabled' });
     return;
   }
   await expect(badge).toHaveAttribute('aria-expanded', 'false');
-  await page.screenshot({ path: join(results, `guidance-badge-${brand}.png`), animations: 'disabled' });
+  await page.screenshot({ path: join(results, `guidance-badge-${provider}.png`), animations: 'disabled' });
   await badge.click();
   const guidance = page.getByTestId('guidance-popover');
   await expect(guidance.getByText('Included in this connection · 2')).toBeVisible();
   await expect(guidance.getByText('Available on demand · 2')).toBeVisible();
   await expect(guidance.getByText('Revision diagnostic-revision-only')).not.toBeVisible();
   await expect(guidance.getByText(/Command · Project/)).toBeVisible();
-  await page.screenshot({ path: join(results, `active-guidance-after-${brand}.png`), animations: 'disabled' });
+  await page.screenshot({ path: join(results, `active-guidance-after-${provider}.png`), animations: 'disabled' });
   await guidance.getByText('Diagnostics', { exact: true }).click();
   await expect(guidance.getByText('Revision diagnostic-revision-only')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -184,7 +187,7 @@ for (const brand of ['claude', 'codex'] as const) test(`${brand} chat guidance h
   await page.setViewportSize({ width: 390, height: 844 });
   const scrim = page.getByTestId('chat-right-rail-scrim');
   if (await scrim.isVisible()) await page.getByTestId('chat-right-rail-toggle').click();
-  await page.screenshot({ path: join(results, `guidance-badge-mobile-${brand}.png`), animations: 'disabled' });
+  await page.screenshot({ path: join(results, `guidance-badge-mobile-${provider}.png`), animations: 'disabled' });
   // On a phone the chip steps aside with the other left-side status chips.
   await expect(badge).toBeHidden();
   await expect(page.getByTestId('memory-badge')).toBeHidden();

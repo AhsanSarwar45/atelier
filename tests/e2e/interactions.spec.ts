@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 const CHAT = 'interaction-cards-fixture';
@@ -15,7 +16,7 @@ test('questions and proposed plans share one complete interaction language', asy
   // narrow enough to exercise the coarse, single-column presentation that
   // exposed the custom checkbox growing into a large empty square.
   const bare: Omit<WbpEvent, 'seq' | 'sessionId' | 'at'>[] = [
-    { type: 'session.started', brand: 'codex', externalId: 'fixture-thread', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request', effort: 'high', collaborationMode: 'plan' },
+    { type: 'session.started', provider: 'codex', externalId: 'fixture-thread', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request', effort: 'high', collaborationMode: 'plan' },
     { type: 'question.requested', requestId: 'questions', blocking: true, questions: [
       {
         id: 'database', header: 'Database', prompt: 'Which database should the service use?', selection: 'single',
@@ -67,12 +68,12 @@ test('questions and proposed plans share one complete interaction language', asy
     await route.continue({ url: url.toString() });
   });
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{
-    sessionId: CHAT, externalId: 'fixture-thread', brand: 'codex', projectId: 'fixture', title: 'Interaction cards', name: 'Interaction cards',
+    sessionId: CHAT, externalId: 'fixture-thread', provider: 'codex', projectId: 'fixture', title: 'Interaction cards', name: 'Interaction cards',
     state: 'waiting_permission', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null,
   }] }));
   await page.route(/\/api\/workbench\/command$/, (route) => route.fulfill({ json: {} }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: {
-    sessionId: CHAT, origin: 'terminal', brand: 'codex', externalId: 'fixture-thread', runningElsewhere: false,
+    sessionId: CHAT, origin: 'terminal', provider: 'codex', externalId: 'fixture-thread', runningElsewhere: false,
     held: null, title: 'Interaction cards', name: 'Interaction cards', cwd: process.cwd(), folder: 'bw-bxq7', branch: 'bw-bxq7',
   } }));
 
@@ -110,7 +111,7 @@ test('an answered question and a plan sent back keep the note and the changes th
   test.setTimeout(60_000);
   const chat = 'interaction-cards-sent-fixture';
   const bare: Omit<WbpEvent, 'seq' | 'sessionId' | 'at'>[] = [
-    { type: 'session.started', brand: 'claude', externalId: 'fixture-sent', model: 'opus', cwd: process.cwd(), permissionMode: 'plan', effort: 'high' },
+    { type: 'session.started', provider: 'claude', externalId: 'fixture-sent', model: 'opus', cwd: process.cwd(), permissionMode: 'plan', effort: 'high' },
     { type: 'question.requested', requestId: 'questions', blocking: true, questions: [
       {
         id: 'database', header: 'Database', prompt: 'Which database should the service use?', selection: 'single',
@@ -159,11 +160,11 @@ test('an answered question and a plan sent back keep the note and the changes th
     await route.continue({ url: url.toString() });
   });
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{
-    sessionId: chat, externalId: 'fixture-sent', brand: 'claude', projectId: 'fixture', title: 'Sent answers', name: 'Sent answers',
+    sessionId: chat, externalId: 'fixture-sent', provider: 'claude', projectId: 'fixture', title: 'Sent answers', name: 'Sent answers',
     state: 'running', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null,
   }] }));
   await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: {
-    sessionId: chat, origin: 'terminal', brand: 'claude', externalId: 'fixture-sent', runningElsewhere: false,
+    sessionId: chat, origin: 'terminal', provider: 'claude', externalId: 'fixture-sent', runningElsewhere: false,
     held: null, title: 'Sent answers', name: 'Sent answers', cwd: process.cwd(), folder: 'bw-di436', branch: 'bw-di436',
   } }));
 

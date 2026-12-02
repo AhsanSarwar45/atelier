@@ -21,7 +21,7 @@ import { ChatNameEditor } from '@/components/settings/chat-name-editor';
 import { ExtensionsPanel } from '@/components/settings/extensions-panel';
 import { DetailHeader, StateDot } from '@/components/settings/library-list';
 import { McpServersPanel } from '@/components/settings/mcp-servers-panel';
-import { pagesFor, type Brand } from '@/components/settings/provider-schema';
+import { pagesFor, type Provider } from '@/components/settings/provider-schema';
 import { ProviderTabs, providerTabs } from '@/components/settings/provider-section';
 import type { Layer, Scope } from '@/components/settings/provider-settings-api';
 import { ProviderSettingsPanel } from '@/components/settings/provider-settings-panel';
@@ -51,8 +51,8 @@ import { useToast } from '@/hooks/use-toast';
 import * as api from '@/lib/api';
 import type { ChatNamePart, ManifestStorage, ProjectManifest } from '@/lib/api';
 import { updateProject } from '@/lib/db';
-import { BrandIcon } from '@/workbench/brand-icon';
 import { readNewChatDefaults } from '@/workbench/new-chat-defaults';
+import { ProviderIcon } from '@/workbench/provider-icon';
 
 export const PROJECT_SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: 'project', label: 'Project', hint: 'Name, folder', icon: <Settings2 /> },
@@ -62,8 +62,8 @@ export const PROJECT_SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: 'workflows', label: 'Workflows', hint: 'Triggers, stages', icon: <Workflow /> },
   { id: 'topics', label: 'Topics', hint: 'Ledgers', icon: <BookMarked /> },
   { id: 'watchers', label: 'Watchers', hint: 'Presets', icon: <Eye /> },
-  { id: 'claude', label: 'Claude Code', hint: 'Project settings', icon: <BrandIcon brand="claude" /> },
-  { id: 'codex', label: 'Codex', hint: 'Project settings', icon: <BrandIcon brand="codex" /> },
+  { id: 'claude', label: 'Claude Code', hint: 'Project settings', icon: <ProviderIcon provider="claude" /> },
+  { id: 'codex', label: 'Codex', hint: 'Project settings', icon: <ProviderIcon provider="codex" /> },
   { id: 'files', label: 'Agent files', hint: 'Project settings', icon: <ScrollText /> },
 ];
 
@@ -100,31 +100,31 @@ export interface ProjectSettingsScreenProps {
  * account: the one new chats open on, unless another is picked here.
  */
 function ProjectMcp({
-  brand,
+  provider,
   folder,
   item,
   onItem,
   onPlugin,
 }: {
-  brand: Brand;
+  provider: Provider;
   folder: string;
   item?: string | null;
   onItem?: (item: string | null) => void;
   onPlugin?: (plugin: string) => void;
 }) {
-  const { profiles } = useProfiles(brand);
+  const { profiles } = useProfiles(provider);
   const [chosen, setChosen] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let live = true;
     readNewChatDefaults()
-      .then((d) => live && setChosen((c) => c ?? d.profiles[brand] ?? null))
+      .then((d) => live && setChosen((c) => c ?? d.profiles[provider] ?? null))
       .catch(() => undefined)
       .finally(() => live && setReady(true));
     return () => {
       live = false;
     };
-  }, [brand]);
+  }, [provider]);
   const scope: Scope = useMemo(() => ({ kind: 'project', projectPath: folder, profileId: chosen ?? undefined }), [folder, chosen]);
   if (!ready) return <Spinner />;
   return (
@@ -132,10 +132,10 @@ function ProjectMcp({
       {profiles && profiles.length > 1 && (
         <div className="flex items-center gap-3">
           <span className="text-xs font-medium text-t-tertiary">Account</span>
-          <AccountPicker brand={brand} profiles={profiles} value={chosen} onChange={setChosen} />
+          <AccountPicker provider={provider} profiles={profiles} value={chosen} onChange={setChosen} />
         </div>
       )}
-      <McpServersPanel brand={brand} scope={scope} item={item} onItem={onItem} onPlugin={onPlugin} />
+      <McpServersPanel provider={provider} scope={scope} item={item} onItem={onItem} onPlugin={onPlugin} />
     </div>
   );
 }
@@ -304,14 +304,14 @@ export function ProjectSettingsScreen({
     </Button>
   );
 
-  const provider = (brand: Brand): ReactNode => {
-    const tabs = providerTabs(brand, 'project');
+  const providerSection = (provider: Provider): ReactNode => {
+    const tabs = providerTabs(provider, 'project');
     const known = tabs.some((t) => t.id === tab) ? tab! : tabs[0].id;
-    const isPage = pagesFor(brand).some((p) => p.id === known);
-    const layer: Layer = brand === 'claude' ? claudeLayer : 'project';
+    const isPage = pagesFor(provider).some((p) => p.id === known);
+    const layer: Layer = provider === 'claude' ? claudeLayer : 'project';
     return (
-      <div className="space-y-4" data-testid={`project-provider-${brand}`}>
-        {brand === 'claude' && (
+      <div className="space-y-4" data-testid={`project-provider-${provider}`}>
+        {provider === 'claude' && (
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-t-tertiary">File</span>
             <Select value={claudeLayer} onValueChange={(v) => setClaudeLayer(v as Layer)}>
@@ -325,19 +325,19 @@ export function ProjectSettingsScreen({
             </Select>
           </div>
         )}
-        <ProviderTabs brand={brand} tab={known} onOpen={(t) => onTab(t)} tabs={tabs}>
+        <ProviderTabs provider={provider} tab={known} onOpen={(t) => onTab(t)} tabs={tabs}>
           {isPage ? (
-            <ProviderSettingsPanel brand={brand} scope={projectScope} page={known} layer={layer} />
+            <ProviderSettingsPanel provider={provider} scope={projectScope} page={known} layer={layer} />
           ) : known === 'mcp' ? (
             <ProjectMcp
-              brand={brand}
+              provider={provider}
               folder={folder}
               item={item}
               onItem={onItem}
               onPlugin={tabs.some((t) => t.id === 'plugins') ? (p) => onTab('plugins', p) : undefined}
             />
           ) : known === 'plugins' ? (
-            <ExtensionsPanel brand={brand} scope={projectScope} item={item} onItem={onItem} onServer={(s) => onTab('mcp', s)} />
+            <ExtensionsPanel provider={provider} scope={projectScope} item={item} onItem={onItem} onServer={(s) => onTab('mcp', s)} />
           ) : null}
         </ProviderTabs>
       </div>
@@ -435,9 +435,9 @@ export function ProjectSettingsScreen({
         <p className="text-sm text-t-tertiary">No project settings file.</p>
       )}
 
-      {open === 'claude' && provider('claude')}
+      {open === 'claude' && providerSection('claude')}
       {open === 'library' && (manifest ? <SharedLibrary projectPath={folder} projectInstructions={<section aria-label="Project instructions" className="min-w-0"><DetailHeader title="Project instructions" meta={<><span className="inline-flex items-center gap-1.5"><StateDot tone="good" />Always active</span><span>Shared by all chats in this project</span></>} actions={<Button size="sm" disabled={!dirty || saving} onClick={() => void save()}><Save className="size-3.5" /><span aria-hidden="true" className="max-sm:hidden">Save</span><span className="sr-only">Save project instructions</span></Button>} /><label className="mt-4 block"><span className="sr-only">Project instructions</span><Textarea id="settings-instructions" className="min-h-[max(24rem,calc(100dvh-22rem))] font-mono text-sm leading-relaxed" value={instructions} onChange={e => setInstructions(e.target.value)} /></label></section>} /> : <p className="text-sm">Loading project settings…</p>)}
-      {open === 'codex' && provider('codex')}
+      {open === 'codex' && providerSection('codex')}
       {open === 'task-types' && <><TasksSwitch projectId={projectId} /><TaskTypesSettings projectId={projectId} /></>}
       {open === 'workflows' && <WorkflowsSettings projectId={projectId} projectPath={folder} item={item} onItem={onItem} />}
       {open === 'topics' && <TopicsSettings projectId={projectId} item={item} onItem={onItem} />}

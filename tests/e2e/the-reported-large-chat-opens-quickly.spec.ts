@@ -2,6 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
+
 import { test as base, expect, chromium } from '@playwright/test';
 
 const test = base.extend({ browser: [async ({}, use) => {
@@ -38,7 +39,7 @@ test('the reported chat opens with bounded agent data and no hidden completed ro
       db.prepare("UPDATE event SET json=json_set(json,'$.cwd',?,'$.projectPath',?,'$.projectId',?) WHERE session_id=? AND type='session.started'")
         .run(fixture, fixture, project.id, CHAT);
       const at = new Date().toISOString();
-      db.prepare(`INSERT INTO session (id,brand,project_id,project_path,cwd,permission_mode,title,state,origin,created_at,last_active_at,last_spoke_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      db.prepare(`INSERT INTO session (id,provider,project_id,project_path,cwd,permission_mode,title,state,origin,created_at,last_active_at,last_spoke_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(OTHER,'claude',project.id,fixture,fixture,'default','Switch target','dormant','app',at,at,at);
       const put = db.prepare('INSERT INTO event (session_id,seq,at,type,json) VALUES (?,?,?,?,?)');
       [{type:'message.started',messageId:'other-message',role:'assistant'}, {type:'text.delta',messageId:'other-message',text:'Other conversation.'}, {type:'message.completed',messageId:'other-message'}]

@@ -16,7 +16,7 @@ pub async fn complete_history_choice(
     let required = database
         .get_session(session_id.to_string())
         .await?
-        .map(|session| super::store::import_recipe(&session.brand))
+        .map(|session| super::store::import_recipe(&session.provider))
         .unwrap_or(super::store::IMPORT_RECIPE);
     if let Some(recipe) = database.imported_by(session_id.to_string()).await? {
         if recipe >= required {
@@ -46,7 +46,7 @@ mod tests {
         database
             .create_session(Session {
                 id: id.into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 // Its OWN thread. Two chats cannot both be the same one another
                 // program is holding, and the store now says so -- a shared id
                 // here is a fixture describing something the app forbids
@@ -102,7 +102,7 @@ mod tests {
         );
 
         chat(&database, "local").await;
-        append(&database,"local",json!({"type":"session.started","brand":"claude","externalId":"outside","model":null,"cwd":"/p","permissionMode":"default","readOnly":false})).await;
+        append(&database,"local",json!({"type":"session.started","provider":"claude","externalId":"outside","model":null,"cwd":"/p","permissionMode":"default","readOnly":false})).await;
         append(&database,"local",json!({"type":"tool.started","toolCallId":"t","name":"Read","input":{},"title":"Read","parentToolCallId":null})).await;
         assert_eq!(
             complete_history_choice(&database, "local").await.unwrap(),

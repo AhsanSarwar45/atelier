@@ -33,7 +33,7 @@ pub struct Chat<'a> {
     pub project_path: &'a str,
     /// The folder the old rule falls back to, as the caller already knows it.
     pub folder: Option<&'a str>,
-    pub brand: &'a str,
+    pub provider: &'a str,
 }
 
 impl<'a> Chat<'a> {
@@ -44,7 +44,7 @@ impl<'a> Chat<'a> {
             cwd: Some(&session.cwd),
             project_path: &session.project_path,
             folder,
-            brand: &session.brand,
+            provider: &session.provider,
         }
     }
 }
@@ -329,7 +329,7 @@ pub fn name_of(chat: &Chat<'_>) -> String {
 /// What a given template would call this chat. The preview asks this with a
 /// template that has not been saved yet.
 pub fn name_by(template: Option<&Template>, chat: &Chat<'_>) -> String {
-    let fallback = || crate::workbench::notice::naming(chat.title, chat.folder, chat.brand);
+    let fallback = || crate::workbench::notice::naming(chat.title, chat.folder, chat.provider);
     match template {
         Some(template) if !chat.named_by_owner => {
             render(template, chat.title, &Facts::read(template, chat.cwd)).unwrap_or_else(fallback)
@@ -483,7 +483,7 @@ mod tests {
             title: Some("My own name"),
             named_by_owner: true,
             project_path: "/nowhere/at/all",
-            brand: "claude",
+            provider: "claude",
             ..Default::default()
         };
         assert_eq!(name_of(&chat), "My own name");

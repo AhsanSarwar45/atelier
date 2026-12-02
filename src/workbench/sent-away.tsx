@@ -169,9 +169,9 @@ export function steerable(row: SentAway, controls: AgentControl[]): boolean {
 /**
  * The two exact controls on one running row (docs/agent-workbench.md §8.2.7):
  * stop it, or send it to the background and let it run on. Both are the
- * brand's own.
+ * provider's own.
  *
- * Only what the brand actually has. A control the driver did not name is not
+ * Only what the provider actually has. A control the driver did not name is not
  * drawn — a button that cannot do the thing written on it is worse than no
  * button (decision 13) — and a chat nobody is driving names none of them, which
  * is the truth: there is nothing there to steer with.
@@ -379,7 +379,7 @@ export interface SentAwayPanelProps {
   items: readonly TranscriptItem[];
   /** Whose chat these belong to; the steering acts on it. */
   sessionId: string;
-  /** Which steering controls this chat's brand has. None is a real answer. */
+  /** Which steering controls this chat's provider has. None is a real answer. */
   controls: AgentControl[];
   /** Opening one: its own conversation, which is the row's whole point. */
   onOpen?: (id: string, row?: SentAway) => void;

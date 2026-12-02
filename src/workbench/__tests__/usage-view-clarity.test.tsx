@@ -47,9 +47,9 @@ describe('usage explanations', () => {
   it('asks for what is driving the usage only when the view opens', async () => {
     expect(request).not.toHaveBeenCalled();
     render(<UsageView profile="work" onClose={() => {}} />);
-    await waitFor(() => expect(request).toHaveBeenCalledWith('/api/workbench/usage?brand=claude&breakdown=true&profile=work'));
+    await waitFor(() => expect(request).toHaveBeenCalledWith('/api/workbench/usage?provider=claude&breakdown=true&profile=work'));
     request.mockClear();
-    render(<UsageView brand="codex" onClose={() => {}} />);
+    render(<UsageView provider="codex" onClose={() => {}} />);
     expect(request).not.toHaveBeenCalled();
   });
 

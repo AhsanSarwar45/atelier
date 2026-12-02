@@ -3,11 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PlanResets, PlanWindow } from '@/workbench/plan-usage';
 import { clearsReads, expiryReads } from '@/workbench/plan-usage';
+import { Resets } from '@/workbench/usage-view';
 
 const request = vi.fn();
 vi.mock('@/lib/api', () => ({ request: (...args: unknown[]) => request(...args) }));
-
-import { Resets } from '@/workbench/usage-view';
 
 const windows: PlanWindow[] = [
   { key: 'session', label: 'This session', percent: 2, resetsAt: null, severity: 'normal' },
@@ -42,7 +41,7 @@ describe('usage resets', () => {
     expect(expiryReads('2026-10-22T16:00:00.000Z', 'UTC')).toBe('22 Oct, 16:00');
     expect(expiryReads(null)).toBeNull();
 
-    render(<Resets resets={resets} windows={windows} brand="claude" now={now} />);
+    render(<Resets resets={resets} windows={windows} provider="claude" now={now} />);
     expect(screen.getByText('Launch reset')).toBeInTheDocument();
     expect(screen.getByText('1 available')).toBeInTheDocument();
     expect(screen.getByTestId('usage-reset-expiry').textContent).toMatch(/Expires .* · in 28d/);
@@ -51,7 +50,7 @@ describe('usage resets', () => {
 
   it('uses a reset only after the reader confirms', async () => {
     request.mockResolvedValue({ ok: true, json: async () => ({ outcome: 'reset', message: 'Usage limits reset.' }) });
-    render(<Resets resets={resets} windows={windows} brand="codex" profile="work" now={now} />);
+    render(<Resets resets={resets} windows={windows} provider="codex" profile="work" now={now} />);
 
     fireEvent.click(screen.getByTestId('usage-reset-use'));
     expect(screen.getByTestId('usage-reset-confirmation').textContent).toContain(
@@ -76,13 +75,13 @@ describe('usage resets', () => {
     const [path, options] = request.mock.calls[0] as [string, { body: string }];
     expect(path).toBe('/api/workbench/usage/reset');
     const body = JSON.parse(options.body) as Record<string, unknown>;
-    expect(body).toMatchObject({ brand: 'codex', profile: 'work', id: 'launch' });
+    expect(body).toMatchObject({ provider: 'codex', profile: 'work', id: 'launch' });
     expect(typeof body.attempt).toBe('string');
   });
 
   it('retries an unconfirmed attempt under the same attempt id', async () => {
     request.mockResolvedValue({ ok: true, json: async () => ({ outcome: 'unconfirmed', message: 'Could not confirm.' }) });
-    render(<Resets resets={resets} windows={windows} brand="claude" now={now} />);
+    render(<Resets resets={resets} windows={windows} provider="claude" now={now} />);
     for (let i = 0; i < 2; i += 1) {
       fireEvent.click(screen.getByTestId('usage-reset-use'));
       fireEvent.click(screen.getByTestId('usage-reset-confirm'));
@@ -98,7 +97,7 @@ describe('usage resets', () => {
       <Resets
         resets={{ ...resets, blocked: 'A reset was used recently.', items: [{ ...resets.items[0], usable: false }] }}
         windows={windows}
-        brand="claude"
+        provider="claude"
         now={now}
       />,
     );

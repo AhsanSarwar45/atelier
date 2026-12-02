@@ -372,6 +372,8 @@ impl Database {
                 tracing::info!("Applied migration v{}", version);
             }
         }
+        // The new-chat workers choice was saved with the provider under its old key.
+        crate::workbench::store::legacy_names::rename_provider_setting(conn, crate::routes::new_chat::WORKERS)?;
 
         Ok(())
     }

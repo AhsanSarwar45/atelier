@@ -45,7 +45,7 @@ async function startSession(request: APIRequestContext, project: Project): Promi
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
       permissionMode: 'bypassPermissions',
     },
   });

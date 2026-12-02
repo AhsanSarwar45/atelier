@@ -23,7 +23,7 @@ export const APP_CONTROLS: AppControls = [
     ],
     "params": [
       {
-        "name": "brand",
+        "name": "provider",
         "values": [
           "claude",
           "codex"
@@ -33,9 +33,9 @@ export const APP_CONTROLS: AppControls = [
         "name": "id"
       }
     ],
-    "link": "/settings?section={brand}&tab=mcp&item={id}",
+    "link": "/settings?section={provider}&tab=mcp&item={id}",
     "example": {
-      "brand": "claude",
+      "provider": "claude",
       "id": "linear"
     },
     "actions": [
@@ -43,19 +43,19 @@ export const APP_CONTROLS: AppControls = [
         "id": "list",
         "label": "List",
         "actor": "agent",
-        "command": "atelier mcp list --brand BRAND"
+        "command": "atelier mcp list --provider PROVIDER"
       },
       {
         "id": "login",
         "label": "Sign in",
         "actor": "user",
-        "command": "atelier mcp login ID --brand BRAND"
+        "command": "atelier mcp login ID --provider PROVIDER"
       },
       {
         "id": "logout",
         "label": "Sign out",
         "actor": "confirm",
-        "command": "atelier mcp logout ID --brand BRAND"
+        "command": "atelier mcp logout ID --provider PROVIDER"
       }
     ]
   },
@@ -74,7 +74,7 @@ export const APP_CONTROLS: AppControls = [
     ],
     "params": [
       {
-        "name": "brand",
+        "name": "provider",
         "values": [
           "claude",
           "codex"
@@ -84,9 +84,9 @@ export const APP_CONTROLS: AppControls = [
         "name": "id"
       }
     ],
-    "link": "/settings?section={brand}&tab=plugins&item={id}",
+    "link": "/settings?section={provider}&tab=plugins&item={id}",
     "example": {
-      "brand": "claude",
+      "provider": "claude",
       "id": "skilltap@market"
     },
     "actions": [
@@ -94,19 +94,19 @@ export const APP_CONTROLS: AppControls = [
         "id": "list",
         "label": "List",
         "actor": "agent",
-        "command": "atelier plugin list --brand BRAND"
+        "command": "atelier plugin list --provider PROVIDER"
       },
       {
         "id": "enable",
         "label": "Turn on",
         "actor": "agent",
-        "command": "atelier plugin enable ID --brand BRAND"
+        "command": "atelier plugin enable ID --provider PROVIDER"
       },
       {
         "id": "disable",
         "label": "Turn off",
         "actor": "agent",
-        "command": "atelier plugin disable ID --brand BRAND"
+        "command": "atelier plugin disable ID --provider PROVIDER"
       }
     ]
   },
@@ -126,7 +126,7 @@ export const APP_CONTROLS: AppControls = [
     ],
     "params": [
       {
-        "name": "brand",
+        "name": "provider",
         "values": [
           "claude",
           "codex"
@@ -135,14 +135,14 @@ export const APP_CONTROLS: AppControls = [
     ],
     "link": "/settings?section=accounts",
     "example": {
-      "brand": "claude"
+      "provider": "claude"
     },
     "actions": [
       {
         "id": "signin",
         "label": "Sign in",
         "actor": "user",
-        "command": "atelier app show account brand=BRAND"
+        "command": "atelier app show account provider=PROVIDER"
       }
     ]
   },

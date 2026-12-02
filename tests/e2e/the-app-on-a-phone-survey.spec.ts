@@ -6,6 +6,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import { gitViewExists, openGitView } from './open-git-view';
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -257,7 +258,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
   const said = `Look at ${deep}:7 — and at src/main.ts, which I changed.`;
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: said },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -295,7 +296,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
         {
           sessionId: CHAT,
           externalId: 'fixture',
-          brand: 'claude',
+          provider: 'claude',
           title: 'A chat read on a phone',
           state: 'idle',
           lastActiveAt: new Date(0).toISOString(),
@@ -311,7 +312,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
         held: null,

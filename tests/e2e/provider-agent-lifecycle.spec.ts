@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-type Brand = 'claude' | 'codex';
+type Provider = 'claude' | 'codex';
 type Project = { id: string; path: string };
 type LifecycleEvent = { type: string; agentId: string; state?: string };
 
@@ -13,33 +13,33 @@ const SHOTS = 'tests/results';
 const TURN_MS = 600_000;
 const SETTLE_MS = 30_000;
 
-const cases: { brand: Brand; permissionMode: string; prompt: string; parentAnswer: string; childAnswer: string }[] = [
+const cases: { provider: Provider; permissionMode: string; prompt: string; parentAnswer: string; childAnswer: string }[] = [
   {
-    brand: 'claude', permissionMode: 'bypassPermissions', parentAnswer: 'CLAUDE PARENT DONE', childAnswer: 'CLAUDE CHILD DONE',
+    provider: 'claude', permissionMode: 'bypassPermissions', parentAnswer: 'CLAUDE PARENT DONE', childAnswer: 'CLAUDE CHILD DONE',
     prompt: 'Use the Task tool exactly once with run_in_background=true to launch one general-purpose subagent. ' +
       'Tell it to use no tools and reply exactly CLAUDE CHILD DONE. Wait until that background task finishes. ' +
       'Do not launch any other subagent or workflow, and do not narrate the launch or wait in assistant prose. ' +
       'Then reply exactly CLAUDE PARENT DONE.',
   },
   {
-    brand: 'codex', permissionMode: 'never', parentAnswer: 'CODEX PARENT DONE', childAnswer: 'CODEX CHILD DONE',
+    provider: 'codex', permissionMode: 'never', parentAnswer: 'CODEX PARENT DONE', childAnswer: 'CODEX CHILD DONE',
     prompt: 'Call spawn_agent exactly once. Tell that agent to use no tools and reply exactly CODEX CHILD DONE. ' +
       'Wait for that agent to finish with wait_agent. Do not spawn any other agent, and do not narrate the launch or wait ' +
       'in assistant prose. Then reply exactly CODEX PARENT DONE.',
   },
 ];
 
-async function createProject(request: APIRequestContext, brand: Brand): Promise<Project> {
-  const path = join(ROOT, brand);
+async function createProject(request: APIRequestContext, provider: Provider): Promise<Project> {
+  const path = join(ROOT, provider);
   mkdirSync(path, { recursive: true });
-  const response = await request.post('/api/projects', { data: { name: `provider-lifecycle-${brand}`, path, isTest: true } });
+  const response = await request.post('/api/projects', { data: { name: `provider-lifecycle-${provider}`, path, isTest: true } });
   expect(response.status(), await response.text()).toBe(201);
   return (await response.json()) as Project;
 }
 
-async function startSession(request: APIRequestContext, project: Project, brand: Brand, permissionMode: string): Promise<string> {
+async function startSession(request: APIRequestContext, project: Project, provider: Provider, permissionMode: string): Promise<string> {
   const response = await request.post('/api/workbench/command', {
-    data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand, permissionMode },
+    data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider, permissionMode },
   });
   expect(response.ok(), await response.text()).toBe(true);
   return ((await response.json()) as { id: string }).id;
@@ -88,29 +88,29 @@ test.describe('native provider child-agent lifecycle', () => {
     });
   });
 
-  for (const provider of cases) {
-    test(`${provider.brand} reports one native child start and one terminal finish`, async ({ page, request }) => {
+  for (const testCase of cases) {
+    test(`${testCase.provider} reports one native child start and one terminal finish`, async ({ page, request }) => {
       let project: Project | undefined;
       try {
-        project = await createProject(request, provider.brand);
-        const sessionId = await startSession(request, project, provider.brand, provider.permissionMode);
+        project = await createProject(request, testCase.provider);
+        const sessionId = await startSession(request, project, testCase.provider, testCase.permissionMode);
         await page.goto(`/project?id=${project.id}&tab=chat&chat=${sessionId}`);
         await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
         const promptStarted = performance.now();
         const sent = await request.post('/api/workbench/command', {
-          data: { type: 'prompt.send', sessionId, text: provider.prompt },
+          data: { type: 'prompt.send', sessionId, text: testCase.prompt },
         });
         const promptAckMs = performance.now() - promptStarted;
         expect(sent.ok(), await sent.text()).toBe(true);
-        expect(promptAckMs, `${provider.brand} prompt acknowledgement took ${promptAckMs.toFixed(1)}ms`).toBeLessThan(500);
+        expect(promptAckMs, `${testCase.provider} prompt acknowledgement took ${promptAckMs.toFixed(1)}ms`).toBeLessThan(500);
 
-        await expect(page.getByTestId('assistant-message').last()).toContainText(provider.parentAnswer, { timeout: SETTLE_MS });
+        await expect(page.getByTestId('assistant-message').last()).toContainText(testCase.parentAnswer, { timeout: SETTLE_MS });
         const rows = page.getByTestId('sent-away-row');
         await expect(rows).toHaveCount(1);
         await expect(rows.first()).toHaveAttribute('data-kind', 'helper');
         await expect(rows.first()).toHaveAttribute('data-state', 'done', { timeout: SETTLE_MS });
 
-        if (provider.brand === 'claude') {
+        if (testCase.provider === 'claude') {
           // A finished helper is folded away; open the list to read its row.
           const toggle = page.getByTestId('toggle-stopped-agents');
           if (await toggle.isVisible() && (await toggle.getAttribute('data-showing')) !== 'true') await toggle.click();
@@ -118,19 +118,19 @@ test.describe('native provider child-agent lifecycle', () => {
           // and the row says so too.
           const model = rows.first().getByTestId('sent-away-model');
           await model.waitFor({ timeout: SETTLE_MS }).catch(() => undefined);
-          await page.getByTestId('sent-away-panel').screenshot({ path: `${SHOTS}/provider-agent-model-effort-${provider.brand}.png` });
+          await page.getByTestId('sent-away-panel').screenshot({ path: `${SHOTS}/provider-agent-model-effort-${testCase.provider}.png` });
           await expect(model).toHaveText(/\S/);
           await expect(rows.first().getByTestId('sent-away-effort')).toHaveText(/\S/);
         }
 
         const parentMessages = await page.getByTestId('assistant-message').allInnerTexts();
-        expect(parentMessages.some((text) => text.includes(provider.childAnswer)),
-          `${provider.brand} drew its child's answer as an ordinary parent message`).toBe(false);
-        expect(parentMessages.some((text) => text.includes(provider.parentAnswer))).toBe(true);
+        expect(parentMessages.some((text) => text.includes(testCase.childAnswer)),
+          `${testCase.provider} drew its child's answer as an ordinary parent message`).toBe(false);
+        expect(parentMessages.some((text) => text.includes(testCase.parentAnswer))).toBe(true);
 
         const agentTools = page.locator('[data-testid="tool-row"][data-ran-kind="agent"]');
         await expect(agentTools.first().getByTestId('tool-mark')).toBeVisible();
-        if (provider.brand === 'codex') {
+        if (testCase.provider === 'codex') {
           const spawned = page.locator('[data-testid="tool-row"][data-tool-name="spawn_agent"]');
           const waited = page.locator('[data-testid="tool-row"][data-tool-name="wait_agent"]');
           await expect(spawned).toHaveCount(1);
@@ -141,7 +141,7 @@ test.describe('native provider child-agent lifecycle', () => {
         }
 
         await expect.poll(() => lifecycleShape(sessionId), {
-          timeout: 30_000, message: `${provider.brand} did not persist exactly one start and finish`,
+          timeout: 30_000, message: `${testCase.provider} did not persist exactly one start and finish`,
         }).toEqual({ count: 2, types: ['agent.started', 'agent.finished'], oneAgent: true, state: 'done' });
 
         // Late bookkeeping must not reopen or duplicate the child.
@@ -156,7 +156,7 @@ test.describe('native provider child-agent lifecycle', () => {
         await expect(page.getByTestId('sent-away-row')).toHaveCount(1);
         await expect(page.getByTestId('sent-away-row')).toHaveAttribute('data-state', 'done');
         await expect(page.getByTestId('sent-away-row')).toContainText('Done');
-        if (provider.brand === 'claude') {
+        if (testCase.provider === 'claude') {
           // The stored panel keeps them too.
           const toggle = page.getByTestId('toggle-stopped-agents');
           if (await toggle.isVisible() && (await toggle.getAttribute('data-showing')) !== 'true') await toggle.click();
@@ -169,11 +169,11 @@ test.describe('native provider child-agent lifecycle', () => {
           await expect(sheet.getByTestId('agent-view-model')).toHaveText(/^(Opus|Sonnet|Haiku|Fable) \d/);
           await expect(sheet.getByTestId('agent-view-effort')).toHaveText(/\S/);
           await page.waitForTimeout(500); // let the sheet finish opening before the picture
-          await sheet.locator('header').first().screenshot({ path: `${SHOTS}/provider-agent-view-model-effort-${provider.brand}.png` });
+          await sheet.locator('header').first().screenshot({ path: `${SHOTS}/provider-agent-view-model-effort-${testCase.provider}.png` });
           await page.keyboard.press('Escape');
           await expect(sheet).toHaveCount(0);
         }
-        if (provider.brand === 'claude') {
+        if (testCase.provider === 'claude') {
           await expect(page.locator('[data-testid="tool-row"][data-tool-name="Agent"]'))
             .toContainText('general-purpose finished');
         } else {
@@ -182,7 +182,7 @@ test.describe('native provider child-agent lifecycle', () => {
           await expect(page.locator('[data-testid="tool-row"][data-tool-name="wait_agent"]'))
             .toContainText('Waited for Child');
         }
-        await page.screenshot({ path: `${SHOTS}/provider-agent-lifecycle-${provider.brand}.png`, fullPage: false });
+        await page.screenshot({ path: `${SHOTS}/provider-agent-lifecycle-${testCase.provider}.png`, fullPage: false });
       } finally {
         if (project) await request.delete(`/api/projects/${project.id}`);
       }

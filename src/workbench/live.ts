@@ -17,15 +17,15 @@ import { useMemo, useSyncExternalStore } from 'react';
 
 import { chatState, counting, type ChatState, type HeldChat } from '@/workbench/chat-state';
 import { onWorkbench } from '@/workbench/live-wire';
-import { cacheSessionEvent } from '@/workbench/use-session';
 import { NOTHING_KNOWN, type PlanUsage } from '@/workbench/plan-usage';
 import { SYSTEM_PROFILE } from '@/workbench/protocol';
-import type { Brand, RanCall, SessionState, SessionSummary, WatchFrame } from '@/workbench/protocol';
+import type { Provider, RanCall, SessionState, SessionSummary, WatchFrame } from '@/workbench/protocol';
+import { cacheSessionEvent } from '@/workbench/use-session';
 
 /** What one chat is doing, as every global view needs it. */
 export interface LiveSession {
   id: string;
-  brand: Brand;
+  provider: Provider;
   model: string | null;
   /**
    * The tool's own id for the conversation, which is the name the running set
@@ -226,16 +226,16 @@ const usage = new Map<string, PlanUsage>([
 ]);
 
 /**
- * One account's figure, under the brand it belongs to.
+ * One account's figure, under the provider it belongs to.
  *
- * An allowance belongs to a login, not to a brand: the work account and the
- * personal one have their own hours, and one figure per brand drew whichever
+ * A usage limit belongs to a login, not to a provider: the work account and the
+ * personal one have their own hours, and one figure per provider drew whichever
  * arrived last over both (bw-5ihw.8). `null` is the account the computer
  * itself is signed in with, which is what every chat meant before accounts
  * existed.
  */
-export function usageKey(brand: Brand, profile: string | null | undefined): string {
-  return `${brand}/${profile ?? SYSTEM_PROFILE}`;
+export function usageKey(provider: Provider, profile: string | null | undefined): string {
+  return `${provider}/${profile ?? SYSTEM_PROFILE}`;
 }
 
 /**
@@ -329,7 +329,7 @@ function fromSummary(
 ): LiveSession {
   return {
     id: s.id,
-    brand: s.brand,
+    provider: s.provider,
     model: s.model,
     externalId: s.externalId,
     projectId: s.projectId,
@@ -433,7 +433,7 @@ function absorb(frame: WatchFrame): void {
   if (typeof named.kind === 'string' && named.kind.endsWith('.changed')) return;
   if (typeof named.type === 'string' && named.type.endsWith('.changed')) return;
   if (frame.kind === 'usage') {
-    const key = usageKey(frame.brand ?? 'claude', frame.profile);
+    const key = usageKey(frame.provider ?? 'claude', frame.profile);
     usage.set(key, frame.usage);
     figureSaid(key);
     listeners.forEach((fn) => fn());
@@ -494,8 +494,8 @@ function absorb(frame: WatchFrame): void {
     // profile switch keeps the chat and replaces the conversation under it
     // (registry.rs, `switch_profile`) — so what it is and where it works are
     // taken from here; what it is doing still comes from its own events.
-    const { id, brand, externalId, projectId, projectPath, cwd } = fromSummary(frame.session);
-    if (sessions.some((s) => s.id === id)) patch(id, { brand, externalId, projectId, projectPath, cwd });
+    const { id, provider, externalId, projectId, projectPath, cwd } = fromSummary(frame.session);
+    if (sessions.some((s) => s.id === id)) patch(id, { provider, externalId, projectId, projectPath, cwd });
     else sessions = [...sessions, fromSummary(frame.session)];
     announce();
     return;
@@ -509,7 +509,7 @@ function absorb(frame: WatchFrame): void {
       ...sessions,
       {
         id: e.sessionId,
-        brand: e.brand,
+        provider: e.provider,
         model: null,
         // The event says a chat exists, not what the tool calls it; the
         // snapshot that follows carries that.
@@ -671,7 +671,7 @@ export function useLiveSessions(): LiveSession[] {
 /** What a chat is called and who runs it: all a reference badge draws. */
 export interface ChatNameEntry {
   name: string | null;
-  brand: Brand;
+  provider: Provider;
   projectId: string;
 }
 
@@ -684,10 +684,10 @@ function chatNames(): ReadonlyMap<string, ChatNameEntry> {
   namesFrom = snapshot;
   // Rebuilt only when a name, a provider or a project moved: a chat saying
   // another word of its answer is not news to a badge (bw-4slk).
-  const key = snapshot.map((s) => `${s.id}\u0000${s.name ?? ''}\u0000${s.title ?? ''}\u0000${s.brand}\u0000${s.projectId}`).join('\u0001');
+  const key = snapshot.map((s) => `${s.id}\u0000${s.name ?? ''}\u0000${s.title ?? ''}\u0000${s.provider}\u0000${s.projectId}`).join('\u0001');
   if (key === namesKey) return names;
   namesKey = key;
-  names = new Map(snapshot.map((s) => [s.id, { name: s.name || s.title || null, brand: s.brand, projectId: s.projectId }]));
+  names = new Map(snapshot.map((s) => [s.id, { name: s.name || s.title || null, provider: s.provider, projectId: s.projectId }]));
   return names;
 }
 
@@ -727,8 +727,8 @@ export function useLiveSessionWhere(which: (s: LiveSession) => boolean): LiveSes
  * the same number, and the silent one moves while the other spends. No screen
  * asks for it and no chat's traffic decides how fresh it is (bw-dmoe).
  */
-export function usePlanUsage(brand: Brand = 'claude', profile?: string | null): PlanUsage {
-  const key = usageKey(brand, profile);
+export function usePlanUsage(provider: Provider = 'claude', profile?: string | null): PlanUsage {
+  const key = usageKey(provider, profile);
   return useSyncExternalStore(
     subscribe,
     () => usage.get(key) ?? NOTHING_KNOWN,

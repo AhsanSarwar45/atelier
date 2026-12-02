@@ -273,12 +273,12 @@ fn initialize_request(live: bool) -> Result<UntypedMessage, agent_client_protoco
 /// A caller may fall back to legacy discovery only when this returns an error
 /// (adapter unavailable, capability absent, authentication, or bad peer).
 pub async fn list_sessions(
-    brand: &str,
+    provider: &str,
     cwd: Option<&Path>,
     profile: Option<&str>,
 ) -> Result<Vec<ListedSession>, String> {
-    let config = adapter::launch_config(brand, None, profile)
-        .ok_or_else(|| format!("bundled {brand} ACP adapter is incomplete or unavailable"))?;
+    let config = adapter::launch_config(provider, None, profile)
+        .ok_or_else(|| format!("bundled {provider} ACP adapter is incomplete or unavailable"))?;
     let filter = cwd.map(Path::to_path_buf);
     let client = declining_prompts!(agent_client_protocol::Client.builder());
     client
@@ -334,13 +334,13 @@ pub async fn list_sessions(
 }
 
 async fn one_shot_request(
-    brand: &str,
+    provider: &str,
     model: Option<&str>,
     capability: Option<&str>,
     method: &str,
     params: Value,
 ) -> Result<Value, String> {
-    one_shot_call(brand, model, capability, method, params)
+    one_shot_call(provider, model, capability, method, params)
         .await?
         .map_err(|error| error.to_string())
 }
@@ -349,14 +349,14 @@ async fn one_shot_request(
 /// still whole: its code and data say what it was, which text no longer can.
 /// The outer error is this app's own: no adapter to start.
 async fn one_shot_call(
-    brand: &str,
+    provider: &str,
     model: Option<&str>,
     capability: Option<&str>,
     method: &str,
     params: Value,
 ) -> Result<Result<Value, agent_client_protocol::Error>, String> {
-    let config = adapter::launch_config(brand, model, None)
-        .ok_or_else(|| format!("bundled {brand} ACP adapter is incomplete or unavailable"))?;
+    let config = adapter::launch_config(provider, model, None)
+        .ok_or_else(|| format!("bundled {provider} ACP adapter is incomplete or unavailable"))?;
     let capability = capability.map(str::to_string);
     let method = method.to_string();
     Ok(agent_client_protocol::Client
@@ -387,9 +387,9 @@ async fn one_shot_call(
         .await)
 }
 
-pub async fn authenticate(brand: &str, method_id: &str) -> Result<Value, String> {
+pub async fn authenticate(provider: &str, method_id: &str) -> Result<Value, String> {
     one_shot_request(
-        brand,
+        provider,
         None,
         None,
         "authenticate",
@@ -398,9 +398,9 @@ pub async fn authenticate(brand: &str, method_id: &str) -> Result<Value, String>
     .await
 }
 
-pub async fn logout(brand: &str) -> Result<Value, String> {
+pub async fn logout(provider: &str) -> Result<Value, String> {
     one_shot_request(
-        brand,
+        provider,
         None,
         Some("/agentCapabilities/auth/logout"),
         "logout",
@@ -415,7 +415,7 @@ pub async fn delete_session(session: &Session) -> Result<Value, String> {
         .as_deref()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
     let outcome = one_shot_call(
-        &session.brand,
+        &session.provider,
         session.model.as_deref(),
         Some("/agentCapabilities/sessionCapabilities/delete"),
         "session/delete",
@@ -450,7 +450,7 @@ pub async fn fork_session(session: &Session) -> Result<Value, String> {
         .as_deref()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
     one_shot_request(
-        &session.brand,
+        &session.provider,
         session.model.as_deref(),
         Some("/agentCapabilities/sessionCapabilities/fork"),
         "session/fork",
@@ -495,21 +495,21 @@ pub async fn load_history(
         .ok_or_else(|| "saved session has no provider id".to_string())?;
     let config =
         adapter::launch_config(
-            &session.brand,
+            &session.provider,
             session.model.as_deref(),
             session.profile.as_deref(),
         ).ok_or_else(|| {
             format!(
                 "bundled {} ACP adapter is incomplete or unavailable",
-                session.brand
+                session.provider
             )
         })?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
     let shared_servers = session_servers(&shared_library, Path::new(&session.cwd))?;
-    let meta = session_meta(&session.brand, &policy);
+    let meta = session_meta(&session.provider, &policy);
     let local_id = session.id.clone();
-    let brand = session.brand.clone();
+    let provider = session.provider.clone();
     let cwd = PathBuf::from(&session.cwd);
     let mut history_normalizer = AcpNormalizer::new(cwd.clone());
     history_normalizer.shared_library(&shared_library);
@@ -518,7 +518,7 @@ pub async fn load_history(
     let update_normalizer = normalizer.clone();
     let update_events = collected.clone();
     let update_session = local_id.clone();
-    let update_brand = brand.clone();
+    let update_provider = provider.clone();
     // A replay serves the same `fs/*` and `terminal/*` calls a live chat does.
     // It advertises them either way -- the handshake is the same one -- and
     // until now there was nothing behind that claim here: an agent that took
@@ -538,7 +538,7 @@ pub async fn load_history(
                 let events = update_normalizer
                     .lock()
                     .await
-                    .update(&update_session, &update_brand, &raw)
+                    .update(&update_session, &update_provider, &raw)
                     .into_iter()
                     .map(replay_delivery);
                 update_events.lock().await.extend(events);
@@ -550,7 +550,7 @@ pub async fn load_history(
     let finish_normalizer = normalizer.clone();
     let finish_events = collected.clone();
     let finish_session = local_id.clone();
-    let finish_brand = brand.clone();
+    let finish_provider = provider.clone();
     let (modes, config_options, agent_controls) = client
         .connect_with(
             crate::launch::acp_agent(config),
@@ -577,7 +577,7 @@ pub async fn load_history(
                 let closing = finish_normalizer
                     .lock()
                     .await
-                    .finish_turn(&finish_session, &finish_brand, &end)
+                    .finish_turn(&finish_session, &finish_provider, &end)
                     .into_iter()
                     .map(replay_delivery);
                 finish_events.lock().await.extend(closing);
@@ -608,7 +608,7 @@ pub async fn load_history(
         });
     }
     let menu = menu_fields(
-        &session.brand,
+        &session.provider,
         session.model.as_deref(),
         &modes,
         &config_options,
@@ -682,14 +682,14 @@ pub async fn load_history(
 /// adapter that names no commands in time is an error, so it is asked again
 /// later (bw-zldt.2).
 pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Value>), String> {
-    if adapter_refused_recently(&session.brand).await {
-        return Err(format!("{} refused this app a moment ago", session.brand));
+    if adapter_refused_recently(&session.provider).await {
+        return Err(format!("{} refused this app a moment ago", session.provider));
     }
-    let config = adapter::launch_config(&session.brand, session.model.as_deref(), session.profile.as_deref())
-        .ok_or_else(|| format!("bundled {} ACP adapter is incomplete or unavailable", session.brand))?;
+    let config = adapter::launch_config(&session.provider, session.model.as_deref(), session.profile.as_deref())
+        .ok_or_else(|| format!("bundled {} ACP adapter is incomplete or unavailable", session.provider))?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
-    let meta = session_meta(&session.brand, &policy);
+    let meta = session_meta(&session.provider, &policy);
     let cwd = PathBuf::from(&session.cwd);
     let announced = Arc::new(Mutex::new(Value::Null));
     let heard = Arc::new(tokio::sync::Notify::new());
@@ -741,12 +741,12 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
         })
         .await
         .map_err(|error| error.to_string());
-    note_adapter_answer(&session.brand, answered.is_err()).await;
+    note_adapter_answer(&session.provider, answered.is_err()).await;
     let (modes, config_options, agent_controls) = answered?;
-    let mut menu = menu_fields(&session.brand, session.model.as_deref(), &modes, &config_options, &agent_controls, &json!([]));
+    let mut menu = menu_fields(&session.provider, session.model.as_deref(), &modes, &config_options, &agent_controls, &json!([]));
     let commands = std::mem::take(&mut *announced.lock().await);
     if commands.as_array().is_none_or(|list| list.is_empty()) {
-        return Err(format!("{} named no commands in time", session.brand));
+        return Err(format!("{} named no commands in time", session.provider));
     }
     menu["commands"] = commands;
     Ok((menu, shared_library.commands()))
@@ -1120,10 +1120,10 @@ async fn open_tasks_section(database: &ChatDb, session_id: &str) -> String {
         })
 }
 
-fn session_meta(brand: &str, policy: &str) -> Meta {
+fn session_meta(provider: &str, policy: &str) -> Meta {
     let mut meta = Meta::new();
     meta.insert("atelier".into(), json!({"sessionPolicy": policy}));
-    if brand == "claude" {
+    if provider == "claude" {
         // The pinned Claude ACP adapter forwards these SDK options to its
         // per-process flag-settings layer. Leave native settings files intact.
         meta.insert(
@@ -1150,10 +1150,10 @@ fn session_meta(brand: &str, policy: &str) -> Meta {
 /// is read: a login that expired while the chat was closed is refused while the
 /// chat is set up again, as `Internal error` with the reason in `data`, and it
 /// must reach the reader as the same sign-in a failed turn would raise.
-fn transport_failure(brand: &str, error: &agent_client_protocol::Error) -> (String, Option<Value>) {
+fn transport_failure(provider: &str, error: &agent_client_protocol::Error) -> (String, Option<Value>) {
     let code = i32::from(error.code);
     let wire = json!({"code":code, "message":error.message, "data":error.data});
-    let signal = super::normalize::AcpNormalizer::refusal_signal(brand, &wire);
+    let signal = super::normalize::AcpNormalizer::refusal_signal(provider, &wire);
     // Every refusal that reaches here answered an attempt to take up this
     // chat's own conversation, so the one thing the provider could not find is
     // the conversation. Elsewhere the same code can be about anything a turn
@@ -1741,7 +1741,7 @@ fn attachment_mime(attachment: &Value, fallback: &str) -> String {
 ///
 /// Read once off the initialize answer and passed around as three plain facts,
 /// so nothing downstream has to know which agent it is talking to. This is the
-/// whole of the provider question: there are no brand names below this line.
+/// whole of the provider question: there are no provider names below this line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Carries {
     /// `promptCapabilities.image`.
@@ -1809,7 +1809,7 @@ const EMBED_LIMIT: u64 = 256 * 1024;
 ///
 /// One path for every kind of file and every agent, which is the whole point:
 /// what is sent follows what the file IS and what the agent SAID, never which
-/// brand is on the other end.
+/// provider is on the other end.
 ///
 /// A picture goes as a picture and a recording as a recording, where the agent
 /// takes them, because that is the form a model can actually look at or listen
@@ -2212,8 +2212,8 @@ fn config_option_id(options: &Value, target: &ConfigTarget) -> Option<String> {
     })
 }
 
-pub(super) fn mode_from_acp(brand: &str, mode: &str) -> String {
-    if brand != "codex" {
+pub(super) fn mode_from_acp(provider: &str, mode: &str) -> String {
+    if provider != "codex" {
         return mode.to_string();
     }
     match mode {
@@ -2225,8 +2225,8 @@ pub(super) fn mode_from_acp(brand: &str, mode: &str) -> String {
     .to_string()
 }
 
-fn mode_to_acp(brand: &str, mode: &str) -> String {
-    if brand != "codex" {
+fn mode_to_acp(provider: &str, mode: &str) -> String {
+    if provider != "codex" {
         return mode.to_string();
     }
     match mode {
@@ -2257,8 +2257,8 @@ fn offers_mode(modes: &Value, mode: &str) -> bool {
         .any(|offered| offered["id"] == mode)
 }
 
-fn options_for_menu(brand: &str, seed_model: Option<&str>, options: &Value) -> Value {
-    if brand != super::super::local::BRAND {
+fn options_for_menu(provider: &str, seed_model: Option<&str>, options: &Value) -> Value {
+    if provider != super::super::local::PROVIDER {
         return options.clone();
     }
     let Some((runtime, _)) = seed_model.and_then(super::super::local::decode_model) else {
@@ -2284,25 +2284,25 @@ fn options_for_menu(brand: &str, seed_model: Option<&str>, options: &Value) -> V
 }
 
 pub(super) fn menu_fields(
-    brand: &str,
+    provider: &str,
     seed_model: Option<&str>,
     modes: &Value,
     options: &Value,
     agent_controls: &Value,
     agent_definitions: &Value,
 ) -> Value {
-    let options = options_for_menu(brand, seed_model, options);
+    let options = options_for_menu(provider, seed_model, options);
     let permission_modes = modes["availableModes"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|mode| mode["id"].as_str())
-        .map(|mode| mode_from_acp(brand, mode))
+        .map(|mode| mode_from_acp(provider, mode))
         .collect::<Vec<_>>();
     json!({
         "commands":[], "skills":[], "agentDefinitions":agent_definitions, "agentControls":agent_controls,
         "permissionModes":permission_modes,
-        "currentMode":mode_from_acp(brand, modes["currentModeId"].as_str().unwrap_or_default()),
+        "currentMode":mode_from_acp(provider, modes["currentModeId"].as_str().unwrap_or_default()),
         "models":select_values(&options, &["model"]),
         "currentModel":current_option(&options, &["model"]),
         "efforts":select_values(&options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]),
@@ -2314,7 +2314,7 @@ pub(super) fn menu_fields(
 }
 
 fn menu_fields_with_local_catalog(
-    brand: &str,
+    provider: &str,
     seed_model: Option<&str>,
     modes: &Value,
     options: &Value,
@@ -2324,14 +2324,14 @@ fn menu_fields_with_local_catalog(
     providers: &Value,
 ) -> Value {
     let mut menu = menu_fields(
-        brand,
+        provider,
         seed_model,
         modes,
         options,
         agent_controls,
         agent_definitions,
     );
-    if brand == super::super::local::BRAND
+    if provider == super::super::local::PROVIDER
         && local_models
             .as_array()
             .is_some_and(|models| !models.is_empty())
@@ -2361,7 +2361,7 @@ pub struct AcpDriver {
     // pinned guidance at the first accepted turn of every connection as well.
     // This is transport-neutral and never changes the user's stored message.
     pending_guidance: Option<String>,
-    brand: &'static str,
+    provider: &'static str,
     database: ChatDb,
     session: Session,
     controls: mpsc::UnboundedSender<Control>,
@@ -2548,10 +2548,10 @@ impl AcpDriver {
     }
 
     pub async fn connect(database: ChatDb, session: Session, create: bool) -> Result<Self, String> {
-        let brand: &'static str = match session.brand.as_str() {
+        let provider: &'static str = match session.provider.as_str() {
             "claude" => "claude",
             "codex" => "codex",
-            super::super::local::BRAND => super::super::local::BRAND,
+            super::super::local::PROVIDER => super::super::local::PROVIDER,
             other => return Err(format!("ACP adapter is not configured for {other}")),
         };
         let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
@@ -2574,7 +2574,7 @@ impl AcpDriver {
         // Switching accounts deliberately clears the old provider id: that id
         // belongs to the old account's record directory. The local chat stays
         // the same, but its replacement provider process needs a new remote
-        // session just as a brand-new chat does.
+        // session just as a new chat does.
         let create_remote = create || session.external_id.is_none();
         if create {
             database.create_session(session.clone()).await?;
@@ -2590,7 +2590,7 @@ impl AcpDriver {
             .ok()
             .and_then(|stats| stats.cost);
         let config = match adapter::launch_config(
-            brand,
+            provider,
             session.model.as_deref(),
             session.profile.as_deref(),
         ) {
@@ -2604,7 +2604,7 @@ impl AcpDriver {
                 }
             }
             None => {
-                let message = format!("bundled {brand} ACP adapter is incomplete or unavailable");
+                let message = format!("bundled {provider} ACP adapter is incomplete or unavailable");
                 record_transport_failure(&database, &session, &message).await;
                 return Err(message);
             }
@@ -2619,7 +2619,7 @@ impl AcpDriver {
         let task_carries = carries.clone();
         let task_database = database.clone();
         let task_session = session.clone();
-        let task_agent_definitions = if brand == "codex" {
+        let task_agent_definitions = if provider == "codex" {
             json!(super::super::codex::history::agent_definitions(
                 Path::new(&session.cwd),
                 session.profile.as_deref(),
@@ -2627,14 +2627,14 @@ impl AcpDriver {
         } else {
             json!([])
         };
-        let task_session_meta = session_meta(brand, &task_policy);
+        let task_session_meta = session_meta(provider, &task_policy);
         let task_permissions = permissions.clone();
         let task_elicitations = elicitations.clone();
         let task_closing = closing.clone();
         let task_io = ClientIo::new(PathBuf::from(&task_session.cwd))?;
         let task_saved_menu = saved_menu.clone();
         let task_saved_cost = saved_cost.clone();
-        let task_local_models = if brand == super::super::local::BRAND {
+        let task_local_models = if provider == super::super::local::PROVIDER {
             if saved_menu["models"]
                 .as_array()
                 .is_some_and(|models| !models.is_empty())
@@ -2674,7 +2674,7 @@ impl AcpDriver {
                 if !controls.is_closed() && !activity.turn_is_owned(&requests) && activity.turn_is_open() {
                     permissions.cancel_all().await;
                     elicitations.cancel_all().await;
-                    let (ended, _) = withhold_standing(activity.finish_turn(&session_id, brand, &json!({"stopReason":"end_turn"})));
+                    let (ended, _) = withhold_standing(activity.finish_turn(&session_id, provider, &json!({"stopReason":"end_turn"})));
                     if !ended.is_empty() {
                         database.append_many(ended).await?;
                     }
@@ -2690,7 +2690,7 @@ impl AcpDriver {
             let replaying = Arc::new(AtomicBool::new(false));
             let updates_db = task_database.clone();
             let updates_session = task_session.id.clone();
-            let updates_brand = brand;
+            let updates_provider = provider;
             let updates_normalizer = normalizer.clone();
             let updates_reconcile = task_reconcile.clone();
             let ready_reconcile = task_reconcile.clone();
@@ -2698,7 +2698,7 @@ impl AcpDriver {
             let updates_replaying = replaying.clone();
             // Where this chat's Claude record lives, for the helpers' own
             // records: they say which model and effort each helper runs on.
-            let helper_config = (brand == "claude")
+            let helper_config = (provider == "claude")
                 .then(|| {
                     super::super::profiles::ambient()
                         .map(|profiles| profiles.chat_dir("claude", task_session.profile.as_deref()))
@@ -2744,7 +2744,7 @@ impl AcpDriver {
                         .await;
                         let (events, withheld) = withhold_standing(updates_normalizer.lock().await.update(
                             &updates_session,
-                            updates_brand,
+                            updates_provider,
                             &raw,
                         ));
                         let helpers: Vec<String> = events
@@ -2978,7 +2978,7 @@ impl AcpDriver {
                             }
                         };
                         io.set_session(remote_id.clone()).await;
-                        if brand == super::super::local::BRAND {
+                        if provider == super::super::local::PROVIDER {
                             connection
                                 .send_request(UntypedMessage::new(
                                     "_goose/unstable/session/system-prompt/set",
@@ -3001,7 +3001,7 @@ impl AcpDriver {
                         // the pins and send them to the chips, which is how a
                         // mode and effort set before a message were lost by
                         // sending it (bw-l4fr.1).
-                        let desired_mode = mode_to_acp(brand, &task_session.permission_mode);
+                        let desired_mode = mode_to_acp(provider, &task_session.permission_mode);
                         if !desired_mode.is_empty()
                             && modes["currentModeId"] != desired_mode
                             && offers_mode(&modes, &desired_mode)
@@ -3017,7 +3017,7 @@ impl AcpDriver {
                         // or leaves unlisted moves this chat, and only this
                         // chat, to a model the account does list below; the
                         // saved default is left alone.
-                        let checks_models = brand != super::super::local::BRAND;
+                        let checks_models = provider != super::super::local::PROVIDER;
                         let mut refused_model = None;
                         for (target, desired) in [
                             (ConfigTarget::Model, task_session.model.as_deref()),
@@ -3033,7 +3033,7 @@ impl AcpDriver {
                                 // model is left to the adapter, which takes
                                 // aliases its list does not spell out.
                                 if !matches!(target, ConfigTarget::Model) && !offers_config_value(&config_options, &key, desired) { continue }
-                                let desired = if brand == super::super::local::BRAND && matches!(target, ConfigTarget::Model) {
+                                let desired = if provider == super::super::local::PROVIDER && matches!(target, ConfigTarget::Model) {
                                     super::super::local::decode_model(desired).map(|(_, model)| model).unwrap_or(desired)
                                 } else { desired };
                                 let sent = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key, desired)).block_task().await;
@@ -3082,7 +3082,7 @@ impl AcpDriver {
                             config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
                         }
                         let pinned_mode =
-                            mode_from_acp(brand, modes["currentModeId"].as_str().unwrap_or_default());
+                            mode_from_acp(provider, modes["currentModeId"].as_str().unwrap_or_default());
                         task_permissions.set_auto_approve(task_session.auto_approve);
                         let pinned_model = current_option(&config_options, &["model"]).as_str().map(|model| {
                             local_model.as_deref().and_then(super::super::local::decode_model)
@@ -3109,7 +3109,7 @@ impl AcpDriver {
                             .await
                             .map_err(acp_error)?;
                         let menu = menu_fields_with_local_catalog(
-                            brand,
+                            provider,
                             local_model.as_deref(),
                             &modes,
                             &config_options,
@@ -3145,7 +3145,6 @@ impl AcpDriver {
                                     let prompt_connection = connection.clone();
                                     let database = task_database.clone();
                                     let local_id = task_session.id.clone();
-                                    let provider = brand;
                                     let remote_id = remote_id.clone();
                                     let normalizer = normalizer.clone();
                                     let prompt_reconcile = task_reconcile.clone();
@@ -3165,7 +3164,7 @@ impl AcpDriver {
                                                 // which is the one ending an
                                                 // agent cannot report.
                                                 let cut_off = match (provider, local_model.as_deref()) {
-                                                    (super::super::local::BRAND, Some(model)) => {
+                                                    (super::super::local::PROVIDER, Some(model)) => {
                                                         super::super::local::unreachable_endpoint(model).await
                                                     }
                                                     _ => None,
@@ -3311,12 +3310,12 @@ impl AcpDriver {
                                     let _ = reply.send(result);
                                 }
                                 Control::Config { target, value, reply } => {
-                                    let local_selection = if brand == super::super::local::BRAND && matches!(&target, ConfigTarget::Model) {
+                                    let local_selection = if provider == super::super::local::PROVIDER && matches!(&target, ConfigTarget::Model) {
                                         value.as_str().and_then(super::super::local::decode_model)
                                     } else {
                                         None
                                     };
-                                    if brand == super::super::local::BRAND && matches!(&target, ConfigTarget::Model) && local_selection.is_none() {
+                                    if provider == super::super::local::PROVIDER && matches!(&target, ConfigTarget::Model) && local_selection.is_none() {
                                         let _ = reply.send(Err("a local model must include its discovered runtime".into()));
                                         continue;
                                     }
@@ -3338,7 +3337,7 @@ impl AcpDriver {
                                                     config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
                                                     local_model = Some(super::super::local::encode_model(runtime, model));
                                                     normalizer.lock().await.set_menu(menu_fields_with_local_catalog(
-                                                        brand,
+                                                        provider,
                                                         local_model.as_deref(),
                                                         &modes,
                                                         &config_options,
@@ -3379,7 +3378,7 @@ impl AcpDriver {
                                                 local_model = Some(super::super::local::encode_model(runtime, model));
                                             }
                                             let menu = menu_fields_with_local_catalog(
-                                                brand,
+                                                provider,
                                                 local_model.as_deref(),
                                                 &modes,
                                                 &config_options,
@@ -3410,7 +3409,7 @@ impl AcpDriver {
                                     let _ = reply.send(result);
                                 }
                                 Control::WindowNow { reply } => {
-                                    let result = if brand == "claude" {
+                                    let result = if provider == "claude" {
                                         connection
                                             .send_request(UntypedMessage::new(
                                                 "_atelier/session/window-now",
@@ -3466,7 +3465,7 @@ impl AcpDriver {
             // Persist the ending last, so no late result can overwrite it.
             if let Some(reply) = stop_reply.lock().await.take() {
                 let mut events = stopped_normalizer.lock().await.finish_turn(
-                    &stopped_session.id, brand, &json!({"stopReason":"cancelled"}),
+                    &stopped_session.id, provider, &json!({"stopReason":"cancelled"}),
                 );
                 if let Some(last) = events.last_mut() {
                     last.fields.insert("state".into(), json!("stopped"));
@@ -3480,7 +3479,7 @@ impl AcpDriver {
             // Read before it is stringified: `Display` for an ACP error prints
             // the message and drops the code, and -32000 is the difference
             // between "this is broken" and "sign in" (bw-t26l.20).
-            let failure = result.as_ref().err().map(|error| transport_failure(brand, error));
+            let failure = result.as_ref().err().map(|error| transport_failure(provider, error));
             if let Some(ready) = ready.lock().await.take() {
                 let _ = ready.send(Err(failure.unwrap_or_else(|| {
                     ("ACP adapter stopped during initialization".into(), None)
@@ -3489,7 +3488,7 @@ impl AcpDriver {
                 let (message, signal) = failure
                     .unwrap_or_else(|| ("ACP adapter stopped unexpectedly".into(), None));
                 let mut settled = stopped_normalizer.lock().await.finish_turn(
-                    &stopped_session.id, brand, &json!({"stopReason":"cancelled"}),
+                    &stopped_session.id, provider, &json!({"stopReason":"cancelled"}),
                 );
                 // Cleanup is shared with Stop; the transport failure supplies
                 // the terminal state instead of finish_turn's ordinary Ready.
@@ -3522,7 +3521,7 @@ impl AcpDriver {
             pending_guidance: (!create_remote)
                 .then(|| session_policy::with_open_tasks(shared_library.guidance(), &open_tasks)),
             shared_library,
-            brand,
+            provider,
             database,
             session,
             controls,
@@ -3558,7 +3557,7 @@ impl AcpDriver {
         let mut looked = Looked::default();
         for id in references::wanted(&found, Kind::Chat) {
             let chat = self.database.get_session(id.clone()).await.ok().flatten().map(|session| {
-                (crate::workbench::chat_name::name_session(&session), session.brand.clone())
+                (crate::workbench::chat_name::name_session(&session), session.provider.clone())
             });
             looked.chats.push((id, chat));
         }
@@ -3809,7 +3808,7 @@ impl AcpDriver {
             }
             CommandKind::SessionMode => {
                 let selected = command.at("mode").as_str().unwrap_or_default().to_string();
-                let value = mode_to_acp(self.brand, &selected);
+                let value = mode_to_acp(self.provider, &selected);
                 self.control(|reply| Control::Mode { value, selected, reply })
                     .await
             }
@@ -3943,8 +3942,8 @@ impl ProviderDriver for AcpDriver {
         Some(self.reconcile.clone())
     }
 
-    fn brand(&self) -> &'static str {
-        self.brand
+    fn provider(&self) -> &'static str {
+        self.provider
     }
 
     fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -3982,7 +3981,7 @@ impl ProviderDriver for AcpDriver {
 /// endpoints: the chat list learns it first, on a timer, and the transcript
 /// that opens a moment later would otherwise pay for the same discovery again.
 ///
-/// Brand-wide, and short. A refusal that was really about one chat sends the
+/// Provider-wide, and short. A refusal that was really about one chat sends the
 /// next minute's asks down the compatibility readers, which read the same
 /// records and produce the same transcripts — a slower way to be right
 /// (bw-t26l.20).
@@ -3994,23 +3993,23 @@ fn adapter_refusals() -> &'static Mutex<HashMap<String, std::time::Instant>> {
     REFUSALS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Whether this brand's adapter turned the app away a moment ago, whichever
+/// Whether this provider's adapter turned the app away a moment ago, whichever
 /// endpoint found out.
-pub async fn adapter_refused_recently(brand: &str) -> bool {
+pub async fn adapter_refused_recently(provider: &str) -> bool {
     adapter_refusals()
         .lock()
         .await
-        .get(brand)
+        .get(provider)
         .is_some_and(|refused| refused.elapsed() < ADAPTER_REFUSED_FOR)
 }
 
 /// Write down what an adapter just did, so the next endpoint need not find out.
-pub async fn note_adapter_answer(brand: &str, refused: bool) {
+pub async fn note_adapter_answer(provider: &str, refused: bool) {
     let mut refusals = adapter_refusals().lock().await;
     if refused {
-        refusals.insert(brand.to_string(), std::time::Instant::now());
+        refusals.insert(provider.to_string(), std::time::Instant::now());
     } else {
-        refusals.remove(brand);
+        refusals.remove(provider);
     }
 }
 
@@ -4053,7 +4052,7 @@ mod tests {
 
     /// The condition is the protocol's, so every provider recovers from it.
     ///
-    /// This used to ask the brand first and only Codex could answer yes, which
+    /// This used to ask the provider first and only Codex could answer yes, which
     /// is why a Claude chat that went to sleep before its first message was
     /// sent drew the wire's refusal in red instead of sending (bw-m15v.1).
     #[test]
@@ -4196,18 +4195,18 @@ mod tests {
     /// (bw-t26l.20).
     #[tokio::test]
     async fn an_adapter_that_refused_one_endpoint_is_left_alone_by_the_next() {
-        let brand = "brand-that-refuses";
-        assert!(!adapter_refused_recently(brand).await);
-        note_adapter_answer(brand, true).await;
-        assert!(adapter_refused_recently(brand).await);
-        note_adapter_answer(brand, false).await;
-        assert!(!adapter_refused_recently(brand).await);
+        let provider = "provider-that-refuses";
+        assert!(!adapter_refused_recently(provider).await);
+        note_adapter_answer(provider, true).await;
+        assert!(adapter_refused_recently(provider).await);
+        note_adapter_answer(provider, false).await;
+        assert!(!adapter_refused_recently(provider).await);
     }
 
     fn test_session(state: &str) -> Session {
         Session {
             id: "chat-1".into(),
-            brand: "codex".into(),
+            provider: "codex".into(),
             external_id: Some("thread-1".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -4461,7 +4460,7 @@ mod tests {
     ///
     /// The ladder is one path for every kind and every provider: bytes inline
     /// when the capability was advertised, and a resource link — which every
-    /// agent MUST support — underneath everything else. There are no brand
+    /// agent MUST support — underneath everything else. There are no provider
     /// names in it, which is the point: a new agent is carried by what it says
     /// about itself, not by a branch somebody remembered to add.
     #[test]
@@ -4645,7 +4644,7 @@ mod tests {
 
     #[tokio::test]
     async fn connection_guidance_retries_then_sends_once_for_every_provider_without_changing_user_text() {
-        for brand in ["claude", "codex", "local"] {
+        for provider in ["claude", "codex", "local"] {
             let root = tempfile::tempdir().unwrap();
             let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
             let session = test_session("idle");
@@ -4655,7 +4654,7 @@ mod tests {
             let mut driver = AcpDriver {
                 shared_library: Default::default(),
                 pending_guidance: Some("CURRENT instruction and style 日本語".into()),
-                brand,
+                provider,
                 database: database.clone(), session, controls, ended,
                 permissions: Arc::new(PermissionBroker::default()),
                 elicitations: Arc::new(ElicitationBroker::default()),
@@ -4692,7 +4691,7 @@ mod tests {
                     };
                     let wire = serde_json::to_value(content).unwrap();
                     if attempt < 2 {
-                        assert_eq!(wire.as_array().unwrap().len(), 2, "{brand}");
+                        assert_eq!(wire.as_array().unwrap().len(), 2, "{provider}");
                         assert!(wire[0]["text"].as_str().unwrap().contains("CURRENT instruction and style 日本語"));
                         assert_eq!(wire[1]["text"], "User request");
                     } else {
@@ -4725,7 +4724,7 @@ mod tests {
         let driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "codex",
+            provider: "codex",
             database: database.clone(),
             session,
             controls,
@@ -4784,7 +4783,7 @@ mod tests {
         let mut driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "claude",
+            provider: "claude",
             database,
             session,
             controls,
@@ -4824,7 +4823,7 @@ mod tests {
         let mut driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "claude",
+            provider: "claude",
             database: database.clone(),
             session: session.clone(),
             controls,
@@ -4890,7 +4889,7 @@ mod tests {
         let driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "claude",
+            provider: "claude",
             database: database.clone(),
             session,
             controls,
@@ -4956,7 +4955,7 @@ mod tests {
         let driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "codex",
+            provider: "codex",
             database: database.clone(),
             session,
             controls,
@@ -5326,7 +5325,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let session = Session {
             id: "chat-1".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: Some("thread-1".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -5365,7 +5364,7 @@ mod tests {
         let driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "claude",
+            provider: "claude",
             database: database.clone(),
             session,
             controls,
@@ -5422,7 +5421,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let session = Session {
             id: "chat-1".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: Some("thread-1".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -5450,7 +5449,7 @@ mod tests {
         let mut driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "claude",
+            provider: "claude",
             database: database.clone(),
             session,
             controls,
@@ -5590,7 +5589,7 @@ mod tests {
     #[test]
     fn local_menu_keeps_the_discovered_cross_runtime_catalog() {
         let menu = menu_fields_with_local_catalog(
-            super::super::super::local::BRAND,
+            super::super::super::local::PROVIDER,
             Some("ollama::qwen3"),
             &json!({"currentModeId":"auto","availableModes":[{"id":"auto"}]}),
             &json!([
@@ -5727,8 +5726,8 @@ mod tests {
         let claude = session_meta("claude", "shared policy");
         assert_eq!(claude["claudeCode"]["options"], json!({"settings":{"outputStyle":"default"}}));
         assert_eq!(claude["systemPrompt"]["append"], "shared policy");
-        for brand in ["codex", "local"] {
-            assert!(!session_meta(brand, "shared policy").contains_key("claudeCode"));
+        for provider in ["codex", "local"] {
+            assert!(!session_meta(provider, "shared policy").contains_key("claudeCode"));
         }
     }
 

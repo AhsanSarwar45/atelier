@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -74,7 +75,7 @@ test('a long checklist opens folded and scrolls when it is opened', async ({ pag
       ...base,
       seq: 1,
       type: 'session.started',
-      brand: 'claude',
+      provider: 'claude',
       externalId: 'fixture',
       model: 'claude-opus-5[1m]',
       cwd: projectPath,
@@ -124,7 +125,7 @@ test('a long checklist opens folded and scrolls when it is opened', async ({ pag
   const row = {
     sessionId: CHAT,
     externalId: 'fixture',
-    brand: 'claude',
+    provider: 'claude',
     title: 'Local models',
     state: 'idle',
     lastActiveAt: new Date(0).toISOString(),

@@ -54,7 +54,7 @@ async function theProject(request: APIRequestContext, name: string): Promise<Pro
 
 async function aChat(request: APIRequestContext, project: Project): Promise<string> {
   const started = await request.post(`${backend()}/api/workbench/command`, {
-    data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+    data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
   });
   expect(started.ok(), await started.text()).toBe(true);
   return ((await started.json()) as { id: string }).id;
@@ -144,7 +144,7 @@ test.describe('referencing Atelier things from the composer', () => {
 
     const badges = page.getByTestId('composer-frame').locator('[data-testid="composer-reference"][data-reference-kind]');
     await expect(badges).toHaveCount(2);
-    await expect(badges.nth(0)).toHaveAttribute('data-brand', 'claude');
+    await expect(badges.nth(0)).toHaveAttribute('data-provider', 'claude');
     await expect(badges.nth(0).locator('svg[aria-label="Claude"]')).toHaveCount(1);
     await expect(badges.nth(1)).toHaveText('Reference proof');
     await page.getByTestId('composer-frame').screenshot({ path: 'tests/results/bw-mi3s-composer-badges.png' });
@@ -248,7 +248,7 @@ test.describe('referencing Atelier things from the composer', () => {
     await expect(rows).toContainText(`atelier tool chat read ${other}`);
 
     // The sent message: the person's words, with the same badges the composer drew.
-    await expect(rows.getByTestId('mention-chat').first()).toHaveAttribute('data-brand', 'claude');
+    await expect(rows.getByTestId('mention-chat').first()).toHaveAttribute('data-provider', 'claude');
     await expect(rows.getByTestId('mention-skill').first()).toHaveText('Reference proof');
     await expect(rows).not.toContainText('atelier_references');
     await page.screenshot({ path: 'tests/results/bw-mi3s-sent-badges.png' });

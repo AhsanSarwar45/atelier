@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+import { expect, test } from '@playwright/test';
 
 // bw-1fw6: a reply that is over while the command it sent to the background
 // runs on, with the adapter holding the prompt open and no notice of the
@@ -24,7 +25,7 @@ test('a finished reply reads Background working while its command runs, then Rea
     expect(response.ok(), await response.text()).toBe(true);
     return response.json();
   };
-  const session = await command({ type: 'session.start', brand: 'claude', projectId: project.id, projectPath, title: 'Chat search planning' });
+  const session = await command({ type: 'session.start', provider: 'claude', projectId: project.id, projectPath, title: 'Chat search planning' });
   await command({ type: 'prompt.send', sessionId: session.id, text: 'Run the check in the background and finish your reply.' });
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${session.id}`);
   const row = page.locator(`[data-testid="restore-row"][data-row-key="${session.id}"]`);

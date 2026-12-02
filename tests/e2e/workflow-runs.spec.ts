@@ -31,7 +31,7 @@ function flow(items: string) {
   return {
     id: 'ticket-flow', name: 'Ticket flow', enabled: true,
     trigger: { kind: 'manual', items },
-    agent: { brand: 'claude' },
+    agent: { provider: 'claude' },
     setup: { branch: '{{item.branchName}}', base: 'main' },
     stages: [{ id: 'implement', name: 'Implement', kind: 'agent', prompt: 'say you read this {{item.identifier}}, then report the outcome done', routes: [],
       auto: { plan: false, done: false, questions: false } }],
@@ -163,7 +163,7 @@ test('the editor sets the agent and how many runs work at once', async ({ page, 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
   const saved = await (await request.get(`${api}?path=${encodeURIComponent(project.path)}`)).json();
-  expect(saved.workflows[0].agent.brand).toBe('claude');
+  expect(saved.workflows[0].agent.provider).toBe('claude');
   expect(saved.workflows[0].max_concurrent).toBe(2);
   await page.getByTestId('workflows-settings').screenshot({ path: join(results, 'agent-and-limit.png'), animations: 'disabled' });
 });

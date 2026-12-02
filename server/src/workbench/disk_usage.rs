@@ -96,13 +96,13 @@ pub fn measure(data: &Path, media: Option<&Path>, browser: Option<&Path>) -> (u6
     for entry in std::fs::read_dir(data).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if name == "profiles" {
-            for brand in std::fs::read_dir(entry.path()).into_iter().flatten().flatten() {
-                let part = match brand.file_name().to_string_lossy().as_ref() {
+            for provider in std::fs::read_dir(entry.path()).into_iter().flatten().flatten() {
+                let part = match provider.file_name().to_string_lossy().as_ref() {
                     "claude" => "claude",
                     "codex" => "codex",
                     _ => "other",
                 };
-                *sizes.entry(part).or_default() += size_of(&brand.path());
+                *sizes.entry(part).or_default() += size_of(&provider.path());
             }
             continue;
         }

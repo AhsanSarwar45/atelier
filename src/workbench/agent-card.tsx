@@ -32,7 +32,7 @@ export interface AgentCardProps {
   kind: string;
   /** The kind in one word, drawn small and upper-case beside the mark. */
   kindLabel: string;
-  /** The kind's mark: a lucide icon, or a brand's own. */
+  /** The kind's mark: a lucide icon, or a provider's own. */
   icon: ReactNode;
   kindTestId?: string;
   /** Something said about the kind beside its word, such as an agent type. */

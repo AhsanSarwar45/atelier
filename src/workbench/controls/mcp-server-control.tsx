@@ -7,7 +7,7 @@ import { LogIn, LogOut } from 'lucide-react';
 import { McpAuthBadge, shownName, Subtitle } from '@/components/settings/mcp-servers-panel';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import type { Brand, McpServer } from '@/workbench/protocol';
+import type { Provider, McpServer } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -17,7 +17,7 @@ const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * row has. Read again whenever the window comes back, so a sign-in finished
  * in the browser shows here without drawing the chat again.
  */
-export function McpServerControl({ brand, id }: { brand: Brand; id: string }) {
+export function McpServerControl({ provider, id }: { provider: Provider; id: string }) {
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -25,13 +25,13 @@ export function McpServerControl({ brand, id }: { brand: Brand; id: string }) {
   const [confirming, setConfirming] = useState(false);
 
   const read = useCallback(() => {
-    sendCommand<{ servers: McpServer[] }>({ type: 'mcp.list', brand, scope: 'account' })
+    sendCommand<{ servers: McpServer[] }>({ type: 'mcp.list', provider, scope: 'account' })
       .then((r) => {
         setServers(r.servers);
         setProblem(null);
       })
       .catch((e: unknown) => setProblem(said(e)));
-  }, [brand]);
+  }, [provider]);
 
   useEffect(() => {
     read();
@@ -87,7 +87,7 @@ export function McpServerControl({ brand, id }: { brand: Brand; id: string }) {
             variant="outline"
             size="sm"
             disabled={busy}
-            onClick={() => void act(() => sendCommand({ type: 'mcp.login', brand, scope: 'account', id }), 'Sign-in opened in the browser')}
+            onClick={() => void act(() => sendCommand({ type: 'mcp.login', provider, scope: 'account', id }), 'Sign-in opened in the browser')}
           >
             <LogIn /> Sign in
           </Button>
@@ -99,7 +99,7 @@ export function McpServerControl({ brand, id }: { brand: Brand; id: string }) {
             variant="destructive"
             size="sm"
             disabled={busy}
-            onClick={() => void act(() => sendCommand({ type: 'mcp.logout', brand, scope: 'account', id }), 'Signed out')}
+            onClick={() => void act(() => sendCommand({ type: 'mcp.logout', provider, scope: 'account', id }), 'Signed out')}
           >
             Sign out of {shownName(server)}
           </Button>

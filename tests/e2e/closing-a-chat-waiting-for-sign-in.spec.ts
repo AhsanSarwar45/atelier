@@ -31,7 +31,7 @@ function seed(projectId: string, projectPath: string) {
     db.exec('BEGIN IMMEDIATE');
     db.prepare(
       `INSERT INTO session
-        (id, brand, external_id, project_id, project_path, cwd, model, permission_mode,
+        (id, provider, external_id, project_id, project_path, cwd, model, permission_mode,
          effort, title, state, origin, created_at, last_active_at, ended_at, imported_at,
          imported_recipe, last_spoke_at, followed_to, followed_drawn)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,

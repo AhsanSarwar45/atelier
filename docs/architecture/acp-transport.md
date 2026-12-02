@@ -151,7 +151,7 @@ invented by Atelier.
 
 The New Chat dialog keeps its existing provider-level choice: Claude, Codex or
 Local Models. Ollama and OpenAI-compatible llama.cpp servers are execution
-runtimes, not model brands. A new local chat is created without launching a
+runtimes, not model providers. A new local chat is created without launching a
 model; its ordinary composer model picker is filled from bounded, read-only
 `/api/tags` and `/v1/models` discovery. Choosing a model pins an opaque runtime
 locator, and the bundled Goose process starts on the first prompt. Opening a

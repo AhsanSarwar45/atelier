@@ -26,10 +26,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
-import { Tooltip } from '@/components/ui/tooltip';
 import { Spinner } from '@/components/ui/spinner';
+import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Brand, McpCatalogue as Catalogue, McpCatalogueEntry, McpServer, McpSource, SettingsScope } from '@/workbench/protocol';
+import type { Provider, McpCatalogue as Catalogue, McpCatalogueEntry, McpServer, McpSource, SettingsScope } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 /** The same wiring the panel does; spelled here so the two do not import each other. */
@@ -208,7 +208,7 @@ function locallyMatches(entry: McpCatalogueEntry, want: string): boolean {
   return [entry.id, entry.title, entry.description ?? ''].join(' ').toLowerCase().includes(want);
 }
 
-export function McpCatalogue({ brand, scope, source, onAdded }: { brand: Brand; scope: Scope; source: McpSource; onAdded: (servers: McpServer[]) => void }) {
+export function McpCatalogue({ provider, scope, source, onAdded }: { provider: Provider; scope: Scope; source: McpSource; onAdded: (servers: McpServer[]) => void }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [typed, setTyped] = useState('');
@@ -258,7 +258,7 @@ export function McpCatalogue({ brand, scope, source, onAdded }: { brand: Brand; 
       try {
         const { servers } = await sendCommand<{ servers: McpServer[] }>({
           type: 'mcp.add-from-catalogue',
-          brand,
+          provider,
           ...wireScope(scope),
           source,
           entry,
@@ -275,7 +275,7 @@ export function McpCatalogue({ brand, scope, source, onAdded }: { brand: Brand; 
         setBusy(null);
       }
     },
-    [brand, scope, source, onAdded, toast],
+    [provider, scope, source, onAdded, toast],
   );
 
   // A search is across everything. The shelves are put away while one is typed,

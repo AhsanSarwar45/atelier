@@ -755,7 +755,7 @@ mod tests {
         fn chat(&self, id: &str) {
             self.connection
                 .execute(
-                    "INSERT INTO session (id,brand,project_id,project_path,cwd,permission_mode,state,origin,created_at,last_active_at)
+                    "INSERT INTO session (id,provider,project_id,project_path,cwd,permission_mode,state,origin,created_at,last_active_at)
                      VALUES (?1,'claude','p','/p','/p','default','dormant','app','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
                     [id],
                 )

@@ -666,12 +666,12 @@ impl AcpNormalizer {
         }
     }
 
-    fn failure_signal(brand: &str, failure: &Value) -> Option<Value> {
+    fn failure_signal(provider: &str, failure: &Value) -> Option<Value> {
         let id = failure["id"].as_str()?.to_string();
         let title = failure["title"]
             .as_str()
             .unwrap_or("The provider reported a problem");
-        let inferred = crate::workbench::kit_words::condition(brand, title);
+        let inferred = crate::workbench::kit_words::condition(provider, title);
         // The category the extension states, before the title it wrote. It had
         // these the other way round, so a stated `limit` was overruled by a
         // guess at its own prose — and the guess is the part that can be wrong
@@ -717,10 +717,10 @@ impl AcpNormalizer {
         }))
     }
 
-    fn typed_failure(brand: &str, value: &Value) -> Option<Value> {
+    fn typed_failure(provider: &str, value: &Value) -> Option<Value> {
         value
             .pointer("/_meta/jetbrains/air/sessionFailure")
-            .and_then(|failure| Self::failure_signal(brand, failure))
+            .and_then(|failure| Self::failure_signal(provider, failure))
     }
 
     /// What a turn that did not simply end has to say for itself.
@@ -850,7 +850,7 @@ impl AcpNormalizer {
     /// usage limit, a rate limit or a retry, so a kit with one of those to
     /// report writes it as a sentence — and the sentence arrives here, in the
     /// error, alongside whatever it put in `data`. Reading it is a guess about
-    /// one vendor's habits, which is why it takes a brand and lives behind
+    /// one vendor's habits, which is why it takes a provider and lives behind
     /// `kit_words`.
     ///
     /// The guess is confined to a turn the provider actually refused. It used
@@ -867,9 +867,9 @@ impl AcpNormalizer {
     /// chat from starting: a login that expired while a chat was closed is
     /// refused when the chat is set up again, not in a turn, and it read as a
     /// bare `Internal error` because only a turn was read this way.
-    pub fn refusal_signal(brand: &str, error: &Value) -> Option<Value> {
+    pub fn refusal_signal(provider: &str, error: &Value) -> Option<Value> {
         Self::acp_error_signal(error).or_else(|| {
-            crate::workbench::kit_words::condition(brand, &Self::acp_error_reads(error))
+            crate::workbench::kit_words::condition(provider, &Self::acp_error_reads(error))
         })
     }
 
@@ -2468,7 +2468,7 @@ impl AcpNormalizer {
                 for field in ["efforts","collaborationModes","configOptions"] {
                     self.menu[field] = translated[field].clone();
                 }
-                if provider != super::super::local::BRAND {
+                if provider != super::super::local::PROVIDER {
                     self.menu["models"] = translated["models"].clone();
                 }
                 vec![
@@ -4122,7 +4122,7 @@ mod tests {
         let mut normalizer = AcpNormalizer::default();
         let events = normalizer.update(
             "local",
-            "any-brand",
+            "any-provider",
             &json!({"sessionId":"remote","update":{
                 "sessionUpdate":"session_info_update","updatedAt":"2026-09-02T05:01:00.100Z"
             }}),

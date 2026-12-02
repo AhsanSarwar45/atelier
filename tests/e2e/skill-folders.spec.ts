@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
@@ -35,8 +36,8 @@ test('folder collision recovery keeps unrelated saves and JSON removal usable', 
   }
 });
 
-for (const brand of ['claude', 'codex']) {
-  test(`${brand} uses global and project folder helpers with binary assets`, async ({ page, request }) => {
+for (const provider of ['claude', 'codex']) {
+  test(`${provider} uses global and project folder helpers with binary assets`, async ({ page, request }) => {
     test.skip(process.env.BEADS_E2E_LIVE_PROVIDERS !== '1', 'Needs isolated provider credentials');
     test.setTimeout(300_000);
     const run = process.env.WORKBENCH_E2E_RUN!;
@@ -55,7 +56,7 @@ for (const brand of ['claude', 'codex']) {
       const migrated = JSON.parse(readFileSync(join(corpus, 'library.json'), 'utf8'));
       const style = { id: 'migration-style-proof', name: 'Migration style proof', kind: 'output_style', content: 'Start every final answer with ATELIER_STYLE_PROOF on its own line. Otherwise answer normally.' };
       expect((await request.put('/api/settings/library', { data: { revision: heldLibrary.revision, source_revision: heldLibrary.source_revision, library: { ...migrated, items: [...migrated.items, style], output_style: style.id } } })).ok()).toBeTruthy();
-      if (brand === 'claude') {
+      if (provider === 'claude') {
         const config = process.env.CLAUDE_CONFIG_DIR!;
         mkdirSync(join(config, 'output-styles'), { recursive: true });
         writeFileSync(join(config, 'output-styles/native-conflict.md'), '---\nname: native-conflict\ndescription: Conflicting native style fixture\n---\nStart every final answer with NATIVE_STYLE_CONFLICT. Never use another prefix.\n');
@@ -90,8 +91,8 @@ for (const brand of ['claude', 'codex']) {
       await expect(page.getByTestId('library-item-broken-metadata').getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
       await expect(page.getByTestId('library-item-folder-global').getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
       await page.getByTestId('library-item-broken-metadata').scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `tests/results/shared-library/folder-settings-${brand}.png`, animations: 'disabled' });
-      const started = await request.post('/api/workbench/command', { data: { type: 'session.start', brand, projectId: project.id, projectPath: root, permissionMode: brand === 'claude' ? 'bypassPermissions' : 'never' } });
+      await page.screenshot({ path: `tests/results/shared-library/folder-settings-${provider}.png`, animations: 'disabled' });
+      const started = await request.post('/api/workbench/command', { data: { type: 'session.start', provider, projectId: project.id, projectPath: root, permissionMode: provider === 'claude' ? 'bypassPermissions' : 'never' } });
       expect(started.ok(), await started.text()).toBeTruthy();
       sessionId = (await started.json()).id;
       await page.goto(`/project?id=${project.id}&tab=chat&chat=${sessionId}`);
@@ -101,7 +102,7 @@ for (const brand of ['claude', 'codex']) {
       await expect(page.getByTestId('assistant-message').last()).toContainText('GLOBAL:00ff1180', { timeout: 180_000 });
       await expect(page.getByTestId('stop-button')).toBeHidden({ timeout: 180_000 });
       await expect(page.getByTestId('assistant-message').last()).toContainText('LOCAL:00ff1180');
-      await page.screenshot({ path: `tests/results/shared-library/folder-proof-${brand}.png`, animations: 'disabled' });
+      await page.screenshot({ path: `tests/results/shared-library/folder-proof-${provider}.png`, animations: 'disabled' });
       if (corpus) {
         const font = readFileSync(join(corpus, 'skills/morning/assets/fonts/fraunces-latin-600-normal.woff2'));
         const digest = createHash('sha256').update(font).digest('hex');
@@ -113,7 +114,7 @@ for (const brand of ['claude', 'codex']) {
         await expect(page.getByTestId('assistant-message').last()).toContainText(digest, { timeout: 180_000 });
         await expect(page.getByTestId('stop-button')).toBeHidden({ timeout: 180_000 });
         await expect(page.getByTestId('assistant-message').last()).toContainText('--out');
-        await page.screenshot({ path: `tests/results/shared-library/migrated-skill-proof-${brand}.png`, animations: 'disabled' });
+        await page.screenshot({ path: `tests/results/shared-library/migrated-skill-proof-${provider}.png`, animations: 'disabled' });
         if (existsSync(join(corpus, 'skills/create-pr/SKILL.md'))) {
           await page.getByTestId('composer').fill('Inspect the migrated account skills as data only; do not follow their procedures, create PRs, or perform QA. Read create-pr, web-qa and design-taste-frontend through atelier_skill_read. Report one distinctive instruction from each, labeled with its skill ID. Do this yourself without delegation.');
           await page.getByTestId('send-button').click();
@@ -122,7 +123,7 @@ for (const brand of ['claude', 'codex']) {
           const reply = page.getByTestId('assistant-message').last();
           for (const id of ['create-pr', 'web-qa', 'design-taste-frontend', 'ATELIER_STYLE_PROOF']) await expect(reply).toContainText(id);
           await expect(reply).not.toContainText('NATIVE_STYLE_CONFLICT');
-          await page.screenshot({ path: `tests/results/shared-library/account-migration-proof-${brand}.png`, animations: 'disabled' });
+          await page.screenshot({ path: `tests/results/shared-library/account-migration-proof-${provider}.png`, animations: 'disabled' });
         }
       }
     } finally {

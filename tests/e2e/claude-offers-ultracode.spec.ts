@@ -74,7 +74,7 @@ test.describe('a Claude chat offers Ultracode', () => {
       project = (await made.json()) as Project;
 
       const started = await request.post('/api/workbench/command', {
-        data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude', model: 'opus', permissionMode: 'bypassPermissions' },
+        data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude', model: 'opus', permissionMode: 'bypassPermissions' },
       });
       expect(started.ok(), await started.text()).toBe(true);
       const sessionId = ((await started.json()) as { id: string }).id;

@@ -51,7 +51,7 @@ async function saysItShort(page: import('@playwright/test').Page, testid: string
 
 test('every settings sheet opens with a label, not a paragraph', async ({ page, request }) => {
   // Copy to… is only offered when there is somewhere to copy to.
-  const made = await request.post('/api/workbench/command', { data: { type: 'profile.create', brand: 'claude', name: 'Labels' } });
+  const made = await request.post('/api/workbench/command', { data: { type: 'profile.create', provider: 'claude', name: 'Labels' } });
   expect(made.ok(), await made.text()).toBeTruthy();
 
   await page.setViewportSize({ width: 1280, height: 900 });

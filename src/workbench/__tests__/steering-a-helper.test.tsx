@@ -9,7 +9,7 @@
  * that looked like a chat with the agent would be a lie the reader only finds
  * out about when the answer never comes.
  *
- * And a control a brand cannot do is not drawn at all rather than drawn dead
+ * And a control a provider cannot do is not drawn at all rather than drawn dead
  * (decision 13), which is the first thing checked here: the panel is handed no
  * controls and there is nothing to click.
  */
@@ -89,7 +89,7 @@ function refusing(why: string): void {
 }
 
 describe('the controls on a row', () => {
-  it('draws none at all for a brand that has none', () => {
+  it('draws none at all for a provider that has none', () => {
     // Hidden, not faked: a button that cannot do the thing written on it is
     // worse than no button.
     render(<SentAwayPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={[]} onOpen={() => {}} />);
@@ -112,7 +112,7 @@ describe('the controls on a row', () => {
     expect(screen.queryByTestId('sent-away-steer')).not.toBeInTheDocument();
   });
 
-  it('draws only the ones the brand named', () => {
+  it('draws only the ones the provider named', () => {
     render(<SentAwayPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop']} onOpen={() => {}} />);
 
     expect(screen.getByTestId('sent-away-stop')).toBeInTheDocument();
@@ -226,7 +226,7 @@ describe('typing something for a running agent', () => {
       <AgentView row={agents[0]!} items={[]} sessionId="chat-1" controls={controls} mentions={PLAINLY} onClose={() => {}} />,
     );
 
-  it('is not offered by a brand that cannot relay', () => {
+  it('is not offered by a provider that cannot relay', () => {
     pane(aChatWith(), []);
     expect(screen.queryByTestId('agent-view-relay')).not.toBeInTheDocument();
   });

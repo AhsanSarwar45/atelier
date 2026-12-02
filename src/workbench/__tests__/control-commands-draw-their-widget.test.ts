@@ -37,7 +37,7 @@ describe('a control command draws the control it prints', () => {
   });
 
   it('draws a control shown through atelier tool', () => {
-    const widget: ChatWidget = { type: 'control', control: 'plugin', params: { brand: 'claude', id: 'skilltap@market' } };
-    expect(drawn(withPresented([tool('atelier tool app show plugin brand=claude id=skilltap@market', [widget])]))).toEqual([widget]);
+    const widget: ChatWidget = { type: 'control', control: 'plugin', params: { provider: 'claude', id: 'skilltap@market' } };
+    expect(drawn(withPresented([tool('atelier tool app show plugin provider=claude id=skilltap@market', [widget])]))).toEqual([widget]);
   });
 });

@@ -215,8 +215,8 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         "configure" => {
             let id = watcher()?;
             let wanted = ask.get("runsOn").filter(|v| v.is_object()).ok_or_else(|| ApiError::from("runsOn is required".to_string()))?;
-            let brand = field(wanted, "brand").ok_or_else(|| ApiError::from("runsOn.brand is required".to_string()))?;
-            let mut runs_on = json!({"brand": brand});
+            let provider = field(wanted, "provider").ok_or_else(|| ApiError::from("runsOn.provider is required".to_string()))?;
+            let mut runs_on = json!({"provider": provider});
             for key in ["profileId", "model", "effort"] {
                 runs_on[key] = json!(field(wanted, key));
             }
@@ -270,7 +270,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
 
 /// The account, model and effort of chat `session`, for a watcher of it to run on.
 fn runs_on_of(session: &Session) -> Value {
-    json!({"brand": session.brand, "profileId": session.profile, "model": session.model, "effort": session.effort})
+    json!({"provider": session.provider, "profileId": session.profile, "model": session.model, "effort": session.effort})
 }
 
 /// The side chat watcher `id` of chat `owner` runs in, when it has one.
@@ -375,7 +375,7 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
         json!({
             "id": id, "name": config["name"], "status": status, "lastRun": last.map(|(at, _)| at),
             "warnings": warnings, "paused": paused, "triggers": config["triggers"], "scope": config["scope"],
-            "runs": runs, "entries": entries, "chat": config["chat"], "brand": runs_on["brand"], "provider": runs_on["brand"],
+            "runs": runs, "entries": entries, "chat": config["chat"], "provider": runs_on["provider"],
             "profile": runs_on["profileId"], "model": runs_on["model"], "effort": runs_on["effort"],
             "current": current,
         })
@@ -812,7 +812,7 @@ async fn side_chat(state: &WorkbenchState, watcher: &Watcher) -> Result<String, 
         ("sessionId".into(), json!(id)),
         ("projectId".into(), json!(owner.project_id)),
         ("projectPath".into(), json!(owner.project_path)),
-        ("brand".into(), json!(runs_on["brand"].as_str().unwrap_or(&owner.brand))),
+        ("provider".into(), json!(runs_on["provider"].as_str().unwrap_or(&owner.provider))),
         ("title".into(), json!(watcher.name)),
         ("parentSessionId".into(), json!(owner.id)),
         ("origin".into(), json!("watcher")),

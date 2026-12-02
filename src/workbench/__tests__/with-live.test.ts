@@ -17,7 +17,7 @@ function row(over: Partial<RestoreRow> = {}): RestoreRow {
   return {
     sessionId: 's1',
     externalId: null,
-    brand: 'claude',
+    provider: 'claude',
     title: 'An older chat',
     lastActiveAt: '2026-08-16T10:00:00.000Z',
     state: 'dormant',
@@ -35,7 +35,7 @@ function row(over: Partial<RestoreRow> = {}): RestoreRow {
 function session(over: Partial<LiveSession> = {}): LiveSession {
   return {
     id: 's2',
-    brand: 'claude',
+    provider: 'claude',
     model: null,
     externalId: null,
     projectId: PROJECT,
@@ -75,7 +75,7 @@ describe('which chats are listed is the server\'s answer', () => {
     const listed = row({ externalId: 'x-old' });
     expect(unlisted([listed], [session({ id: 's1', externalId: 'x-old' })], PROJECT)).toEqual([]);
     expect(unlisted([listed], [session({ id: 's1', externalId: null })], PROJECT)).toEqual(['s1:claude:']);
-    expect(unlisted([listed], [session({ id: 's1', brand: 'codex', externalId: 'x-old' })], PROJECT)).toEqual(['s1:codex:x-old']);
+    expect(unlisted([listed], [session({ id: 's1', provider: 'codex', externalId: 'x-old' })], PROJECT)).toEqual(['s1:codex:x-old']);
   });
 
   it('another project\'s chats are not this list\'s question', () => {

@@ -91,7 +91,7 @@ async function chatWith(page: Page, widget: ChatWidget) {
   const common = { sessionId: CHAT, at: new Date(0).toISOString() };
   const command = 'atelier sudo request';
   const events: WbpEvent[] = [
-    { ...common, seq: 1, type: 'session.started', brand: 'claude', externalId: CHAT, model: 'opus', cwd: folder!, permissionMode: 'default' },
+    { ...common, seq: 1, type: 'session.started', provider: 'claude', externalId: CHAT, model: 'opus', cwd: folder!, permissionMode: 'default' },
     { ...common, seq: 2, type: 'tool.started', toolCallId: 'run', name: 'Bash', title: command, input: { command }, parentToolCallId: null },
     { ...common, seq: 3, type: 'tool.completed', toolCallId: 'run', ok: true, output: `\`\`\`atelier-widget\n${JSON.stringify(widget)}\n\`\`\``, presented: [widget] },
     { ...common, seq: 4, type: 'session.state', state: 'idle', label: 'Ready' },
@@ -108,7 +108,7 @@ async function chatWith(page: Page, widget: ChatWidget) {
       setTimeout(() => ws.send(JSON.stringify({ tag: 'chat.snapshot', scope: CHAT, data: JSON.stringify(view) })), 200);
     }
   });
-  const row = { sessionId: CHAT, externalId: CHAT, brand: 'claude', title: 'Root access', name: 'Root access', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, held: null };
+  const row = { sessionId: CHAT, externalId: CHAT, provider: 'claude', title: 'Root access', name: 'Root access', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, held: null };
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const url = new URL(route.request().url());

@@ -43,8 +43,8 @@ const AFTER = 'Now a test to hold it.';
  * compaction_update. The screen may not be able to tell them apart.
  */
 const SHAPES = [
-  { brand: 'claude', asked: 'fold this up the old way', says: 'its own prose' },
-  { brand: 'codex', asked: 'fold this up', says: 'ACP compaction_update' },
+  { provider: 'claude', asked: 'fold this up the old way', says: 'its own prose' },
+  { provider: 'codex', asked: 'fold this up', says: 'ACP compaction_update' },
 ] as const;
 
 for (const shape of SHAPES) {
@@ -54,7 +54,7 @@ for (const shape of SHAPES) {
       !process.env.BEADS_E2E_ACP_ADAPTERS?.includes('tests/fixtures/acp-adapters'),
       'needs the scripted ACP agent; see the comment above',
     );
-    const root = `${ROOT}-${shape.brand}`;
+    const root = `${ROOT}-${shape.provider}`;
     rmSync(root, { recursive: true, force: true });
     mkdirSync(root, { recursive: true });
 
@@ -68,7 +68,7 @@ for (const shape of SHAPES) {
     let project: Project | undefined;
     try {
       const made = await request.post('/api/projects', {
-        data: { name: `fold fixture ${shape.brand}`, path: root, isTest: true },
+        data: { name: `fold fixture ${shape.provider}`, path: root, isTest: true },
       });
       expect(made.status(), await made.text()).toBe(201);
       project = (await made.json()) as Project;
@@ -78,7 +78,7 @@ for (const shape of SHAPES) {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: shape.brand,
+          provider: shape.provider,
           permissionMode: 'bypassPermissions',
         },
       });
@@ -103,7 +103,7 @@ for (const shape of SHAPES) {
       await expect(line).toContainText('Summarising', { timeout: 30_000 });
       await expect(line).toHaveAttribute('data-waiting', 'false');
       await expect(page.getByTestId('summarising-bar')).toBeVisible();
-      await page.screenshot({ path: `${SHOTS}/a-fold-mid-${shape.brand}.png` });
+      await page.screenshot({ path: `${SHOTS}/a-fold-mid-${shape.provider}.png` });
 
       // Not one beat of the adapter's own reached the conversation.
       const said = page.getByTestId('assistant-message');
@@ -116,7 +116,7 @@ for (const shape of SHAPES) {
       await expect(said.filter({ hasText: 'Compacting' })).toHaveCount(0);
       const whole = (await said.first().innerText()).replace(/\s+/g, ' ').trim();
       expect(whole).toBe(`${BEFORE} ${AFTER}`);
-      await page.screenshot({ path: `${SHOTS}/a-fold-done-${shape.brand}.png` });
+      await page.screenshot({ path: `${SHOTS}/a-fold-done-${shape.provider}.png` });
     } finally {
       if (project) await request.delete(`/api/projects/${project.id}`);
       rmSync(root, { recursive: true, force: true });

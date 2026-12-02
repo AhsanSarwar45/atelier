@@ -1,8 +1,9 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { backend, command, openChatTab, processesOf } from './fixture-held';
 
@@ -57,7 +58,7 @@ test.describe('closing a chat whose agent is slow to answer', () => {
         type: 'session.start',
         projectId: project.id,
         projectPath: project.path,
-        brand: 'claude',
+        provider: 'claude',
       });
       expect(started.ok, `could not start a chat: ${started.body}`).toBe(true);
       const id = started.said.id!;

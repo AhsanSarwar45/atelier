@@ -217,14 +217,14 @@ impl ProviderDefaultFiles {
     }
 
     /// The files inside one account's directory. A profile belongs to a single
-    /// brand, so only the matching one of these two is ever read or written;
-    /// the other names a file that brand's CLI does not keep there.
+    /// provider, so only the matching one of these two is ever read or written;
+    /// the other names a file that provider's CLI does not keep there.
     pub fn in_directory(directory: &Path) -> Self {
         Self::new(directory, directory)
     }
 
-    pub fn read(&self, brand: &str) -> Result<ProviderDefaults, String> {
-        match brand {
+    pub fn read(&self, provider: &str) -> Result<ProviderDefaults, String> {
+        match provider {
             "claude" => {
                 let settings = json_settings(&self.claude)?;
                 Ok(ProviderDefaults {
@@ -249,11 +249,11 @@ impl ProviderDefaultFiles {
                     permission_mode: top_level_toml(&text, "approval_policy"),
                 })
             }
-            _ => Err("brand must be claude or codex".into()),
+            _ => Err("provider must be claude or codex".into()),
         }
     }
 
-    pub fn write(&self, brand: &str, kind: &str, value: &str) -> Result<ProviderDefaults, String> {
+    pub fn write(&self, provider: &str, kind: &str, value: &str) -> Result<ProviderDefaults, String> {
         if !matches!(kind, "model" | "effort" | "permission")
             || value.is_empty()
             || value.len() > 200
@@ -263,7 +263,7 @@ impl ProviderDefaultFiles {
         if kind == "permission" && value == super::answering::ATELIER_AUTO {
             return Err("auto-approve is its own setting, not a permission mode".into());
         }
-        match brand {
+        match provider {
             "claude" => {
                 if kind == "effort" && value == "max" {
                     return Err("Claude does not allow Max as a persisted default".into());
@@ -296,9 +296,9 @@ impl ProviderDefaultFiles {
                     set_top_level_toml(&text, key, value).as_bytes(),
                 )?;
             }
-            _ => return Err("brand must be claude or codex".into()),
+            _ => return Err("provider must be claude or codex".into()),
         }
-        self.read(brand)
+        self.read(provider)
     }
 }
 

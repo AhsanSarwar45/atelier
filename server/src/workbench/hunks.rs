@@ -317,7 +317,7 @@ pub fn summarize(before: &str, after: &str, start: usize) -> Map<String, Value> 
     let removed = ops.iter().filter(|o| o.kind == Kind::Removed).count();
 
     // Hunks are kept until the budget runs out, and the one that runs it out
-    // is kept as far as it goes. Taking whole hunks only would mean a brand
+    // is kept as far as it goes. Taking whole hunks only would mean a provider
     // new file arrived as one hunk of every line it has, which is the bound
     // this module was written to respect.
     let mut hunks: Vec<Value> = Vec::new();

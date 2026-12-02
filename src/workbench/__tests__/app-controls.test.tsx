@@ -32,7 +32,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const mcp: ChatWidget = { type: 'control', control: 'mcp.server', params: { brand: 'claude', id: 'linear' } };
+const mcp: ChatWidget = { type: 'control', control: 'mcp.server', params: { provider: 'claude', id: 'linear' } };
 const server = (auth: 'signedIn' | 'notSignedIn' | 'expired') =>
   ({ servers: [{ id: 'linear', source: 'user', transport: 'http', url: 'https://mcp.linear.app/mcp', auth }] });
 
@@ -52,7 +52,7 @@ describe('control widgets', () => {
     render(<ChatWidgetView widget={mcp} />);
     expect(await screen.findByText('Not signed in')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'mcp.login', brand: 'claude', id: 'linear' })));
+    await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'mcp.login', provider: 'claude', id: 'linear' })));
     expect(window.open).toHaveBeenCalledWith('https://auth.example.test/authorize', '_blank', 'noopener');
   });
 
@@ -80,13 +80,13 @@ describe('control widgets', () => {
     answer = (body) => body.type === 'extensions.list'
       ? { kinds: [{ kind: 'plugins', items: [{ id: 'skilltap@market', name: 'skilltap', path: '/p', enabled: false }] }] }
       : {};
-    render(<ChatWidgetView widget={{ type: 'control', control: 'plugin', params: { brand: 'claude', id: 'skilltap@market' } }} />);
+    render(<ChatWidgetView widget={{ type: 'control', control: 'plugin', params: { provider: 'claude', id: 'skilltap@market' } }} />);
     fireEvent.click(await screen.findByRole('switch', { name: 'skilltap' }));
     await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'plugin.set-enabled', id: 'skilltap@market', enabled: true })));
   });
 
   it('draws a settings group with the same form its settings page uses', async () => {
-    answer = () => ({ brand: 'claude', permissionMode: 'default' });
+    answer = () => ({ provider: 'claude', permissionMode: 'default' });
     render(<ChatWidgetView widget={{ type: 'control', control: 'setting', params: { group: 'new-chat' } }} />);
     expect(await screen.findByTestId('settings-group-new-chat')).toBeVisible();
   });
@@ -122,7 +122,7 @@ describe('control widgets', () => {
   it('keeps a long server name inside the widget', async () => {
     const id = 'a-very-long-mcp-server-name-that-goes-on-and-on-and-on-without-a-break';
     answer = () => ({ servers: [{ ...server('notSignedIn').servers[0], id }] });
-    render(<ChatWidgetView widget={{ type: 'control', control: 'mcp.server', params: { brand: 'claude', id } }} />);
+    render(<ChatWidgetView widget={{ type: 'control', control: 'mcp.server', params: { provider: 'claude', id } }} />);
     const name = await screen.findByText(id);
     expect(name.className).toMatch(/\b(truncate|break-all|break-words)\b/);
   });

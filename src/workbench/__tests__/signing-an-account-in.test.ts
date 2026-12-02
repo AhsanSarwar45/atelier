@@ -13,8 +13,8 @@ describe('the accounts screen', () => {
     // The name box used to sit under every list, on a screen where most
     // people have one account and are not naming a second one today.
     expect(screen).toContain('data-testid="account-new-dialog"');
-    expect(screen).toContain('setNaming(brand)');
-    expect(screen).not.toContain('Name this ${brandName(brand)} account');
+    expect(screen).toContain('setNaming(provider)');
+    expect(screen).not.toContain('Name this ${providerName(provider)} account');
   });
 
   it('says nothing it can show instead', () => {
@@ -37,13 +37,13 @@ describe('the accounts screen', () => {
 describe('who an account is signed in as', () => {
   it('asks Claude on a terminal, which is the only way it answers', () => {
     expect(asking).toContain('async fn asked_on_a_terminal');
-    expect(asking).toContain('if brand == "claude" {');
+    expect(asking).toContain('if provider == "claude" {');
   });
 
   it('asks the system profile with the environment left alone', () => {
     // Naming ~/.claude by hand makes Claude look for ~/.claude/.claude.json,
     // which is not where it keeps the owner's own account.
-    expect(asking).toContain('pub async fn standing(brand: &str, directory: Option<&Path>)');
+    expect(asking).toContain('pub async fn standing(provider: &str, directory: Option<&Path>)');
     expect(asking).toContain('if let Some(directory) = directory {');
   });
 

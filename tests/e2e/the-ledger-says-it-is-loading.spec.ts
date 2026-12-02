@@ -65,7 +65,7 @@ test('the ledger and watchers say they are loading, then show what they hold, an
   test.setTimeout(240_000);
   mkdirSync(SHOTS, { recursive: true });
   const started = await request.post('/api/workbench/command', {
-    data: { type: 'session.start', projectId: project!.id, projectPath: project!.path, brand: 'claude', title: 'Tiles' },
+    data: { type: 'session.start', projectId: project!.id, projectPath: project!.path, provider: 'claude', title: 'Tiles' },
   });
   expect(started.ok(), await started.text()).toBe(true);
   const chat = ((await started.json()) as { id: string }).id;

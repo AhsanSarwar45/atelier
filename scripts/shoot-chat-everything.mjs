@@ -28,7 +28,7 @@ const started = await (
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
     }),
   })
 ).json();

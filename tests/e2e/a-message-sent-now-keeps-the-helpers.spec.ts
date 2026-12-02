@@ -77,7 +77,7 @@ test('a message sent now is answered at once, and the helper finishes its work',
       type: 'session.start',
       projectId: project!.id,
       projectPath: project!.path,
-      brand: 'claude',
+      provider: 'claude',
       permissionMode: 'bypassPermissions',
     },
   });

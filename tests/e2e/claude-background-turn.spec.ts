@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+import { expect, test } from '@playwright/test';
 
 const run = process.env.WORKBENCH_E2E_RUN;
 const baseline = process.env.CLAUDE_PHASE_BASELINE === '1';
@@ -24,7 +25,7 @@ test('the real Claude adapter exposes helper work and settles completion and Sto
     expect(response.ok(), await response.text()).toBe(true);
     return response.json();
   };
-  const session = await command({ type: 'session.start', brand: 'claude', projectId: project.id, projectPath, title: 'Parent finished, helper running' });
+  const session = await command({ type: 'session.start', provider: 'claude', projectId: project.id, projectPath, title: 'Parent finished, helper running' });
   writeFileSync(resolve(run!, 'background-url'), `/project?id=${project.id}&tab=chat&chat=${session.id}`);
   const send = (text: string) => command({ type: 'prompt.send', sessionId: session.id, text });
   const row = page.locator(`[data-testid="restore-row"][data-row-key="${session.id}"]`);

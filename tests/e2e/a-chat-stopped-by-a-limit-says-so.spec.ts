@@ -59,7 +59,7 @@ test('a chat the provider refused wears the reason, not a bare failure', async (
 
   try {
     const started = await command(request, {
-      type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+      type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
     });
     expect(started.ok, `could not start a chat: ${started.body}`).toBe(true);
     const id = started.said.id!;

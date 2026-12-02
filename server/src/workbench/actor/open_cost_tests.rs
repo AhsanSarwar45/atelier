@@ -12,7 +12,7 @@ const PROJECT: &str = "/here";
 
 fn a_chat(id: &str) -> Session {
     Session {
-        id: id.into(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+        id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
         project_id: "here".into(), project_path: PROJECT.into(), cwd: PROJECT.into(),
         model: Some("opus".into()), permission_mode: "default".into(), effort: None,
         collaboration_mode: None, profile: None, title: None, state: "idle".into(),

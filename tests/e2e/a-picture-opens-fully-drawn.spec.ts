@@ -86,7 +86,7 @@ test('a picture opened from a chat is fully drawn however soon it is touched', a
   const chat = aChatWithAPicture(FIXTURE);
   try {
     const opened = await request.post('/api/workbench/command', {
-      data: { type: 'session.open', externalId: chat.id, brand: 'claude', projectId: project.id, projectPath: FIXTURE },
+      data: { type: 'session.open', externalId: chat.id, provider: 'claude', projectId: project.id, projectPath: FIXTURE },
     });
     expect(opened.status(), await opened.text()).toBe(200);
     const sessionId = ((await opened.json()) as { id: string }).id;

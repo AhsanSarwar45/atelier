@@ -31,7 +31,7 @@ export const CHAT_GRAMMAR: words.Grammar = {
     tool: 'tool', tools: 'tool', cmd: 'tool', command: 'tool', file: 'tool', path: 'tool',
     in: 'in',
     project: 'project', proj: 'project', repo: 'project',
-    provider: 'provider', brand: 'provider', with: 'provider',
+    provider: 'provider', with: 'provider',
     from: 'from', origin: 'from', started: 'from',
     after: 'after', since: 'after',
     before: 'before', until: 'before',

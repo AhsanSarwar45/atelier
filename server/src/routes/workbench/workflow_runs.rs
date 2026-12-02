@@ -361,7 +361,7 @@ async fn worktree(project_path: &str, branch: &str, base: Option<&str>) -> Resul
 fn agent_for(flow: &Workflow, chosen: Option<&Agent>) -> Result<Agent, String> {
     chosen
         .or(flow.agent.as_ref())
-        .filter(|agent| !agent.brand.trim().is_empty())
+        .filter(|agent| !agent.provider.trim().is_empty())
         .cloned()
         .ok_or_else(|| format!("Choose an agent for {} before running it", flow.name))
 }
@@ -507,7 +507,7 @@ async fn begin(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Result
         ("sessionId".into(), json!(session)),
         ("projectId".into(), json!(run.project_id)),
         ("projectPath".into(), json!(run.project_path)),
-        ("brand".into(), json!(agent.brand)),
+        ("provider".into(), json!(agent.provider)),
         ("title".into(), json!(title)),
         ("cwd".into(), json!(cwd)),
     ]);

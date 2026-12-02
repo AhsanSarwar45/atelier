@@ -191,7 +191,7 @@ async fn relay_native_watch(state: workbench::WorkbenchState, tx: mpsc::Sender<T
                         let name = crate::workbench::chat_name::name_session(&session);
                         let frame = serde_json::json!({"kind":"opened","session":{
                             "name":name,
-                            "id":session.id,"brand":session.brand,"externalId":session.external_id,
+                            "id":session.id,"provider":session.provider,"externalId":session.external_id,
                             "projectId":session.project_id,"projectPath":session.project_path,"cwd":session.cwd,
                             "model":session.model,"permissionMode":session.permission_mode,"autoApprove":session.auto_approve,"effort":session.effort,
                             "collaborationMode":session.collaboration_mode,"title":session.title,"state":session.state,
@@ -301,14 +301,14 @@ pub(crate) async fn follow_native_record(
         .flatten()
         .and_then(|session| {
             let record = session.external_id.as_deref().and_then(|id| {
-                if session.brand == "claude" {
+                if session.provider == "claude" {
                     let config = crate::workbench::profiles::chat_dir(
                         "claude",
                         session.profile.as_deref(),
                         state.claude_config_directory(),
                     );
                     crate::workbench::claude::history::find_record(&config, id)
-                } else if session.brand == "codex" {
+                } else if session.provider == "codex" {
                     state.codex_record(id, session.profile.as_deref())
                 } else {
                     None
@@ -335,7 +335,7 @@ pub(crate) async fn follow_native_record(
             .ok()
             .flatten(),
     };
-    let mut claude_tail = (session.brand == "claude").then(|| {
+    let mut claude_tail = (session.provider == "claude").then(|| {
         let mut tail = crate::workbench::external::LineTail::new(&record);
         if let Some(at) = followed_to {
             tail.seek(at.max(0) as u64)
@@ -347,7 +347,7 @@ pub(crate) async fn follow_native_record(
     let mut claude_lines: VecDeque<String> = VecDeque::new();
     // Starting one reads through the whole record once, which is hundreds of
     // megabytes on a long chat; that is file work, kept off the async workers.
-    let mut claude_helpers = if session.brand == "claude" {
+    let mut claude_helpers = if session.provider == "claude" {
         let record = record.clone();
         tokio::task::spawn_blocking(move || {
             crate::workbench::claude::history::HelperFollower::after_import(&record)
@@ -357,7 +357,7 @@ pub(crate) async fn follow_native_record(
     } else {
         None
     };
-    let mut codex_tail = (session.brand == "codex").then(|| {
+    let mut codex_tail = (session.provider == "codex").then(|| {
         let mut tail = crate::workbench::external::LineTail::new(&record);
         if let Some(at) = followed_to {
             tail.seek(at.max(0) as u64)
@@ -394,19 +394,19 @@ pub(crate) async fn follow_native_record(
             let beside_a_driver = supervised || was_supervised;
             was_supervised = supervised;
             if beside_a_driver {
-                let tail = if session.brand == "claude" { claude_tail.as_mut() } else { codex_tail.as_mut() };
+                let tail = if session.provider == "claude" { claude_tail.as_mut() } else { codex_tail.as_mut() };
                 let Some(tail) = tail else { continue; };
-                if !crate::workbench::handback::keeps_notes(&session.brand) {
+                if !crate::workbench::handback::keeps_notes(&session.provider) {
                     tail.to_end();
                 } else {
                     let Ok(growth) = tail.grown() else { continue; };
                     if growth.rewritten { claude_lines.clear(); codex_lines.clear(); continue; }
                     let rows: Vec<serde_json::Value> = growth.lines.iter()
-                        .filter(|line| crate::workbench::handback::may_hold_a_note(&session.brand, line))
+                        .filter(|line| crate::workbench::handback::may_hold_a_note(&session.provider, line))
                         .filter_map(|line| serde_json::from_str(line).ok())
                         .collect();
-                    for note in crate::workbench::handback::record_notes(&session.brand, &rows) {
-                        if let Some(event) = crate::workbench::handback::record_event(&session.brand, &session.id, session.external_id.as_deref(), note) {
+                    for note in crate::workbench::handback::record_notes(&session.provider, &rows) {
+                        if let Some(event) = crate::workbench::handback::record_event(&session.provider, &session.id, session.external_id.as_deref(), note) {
                             let _ = state.database().append(event).await;
                         }
                     }
@@ -418,7 +418,7 @@ pub(crate) async fn follow_native_record(
                 }
                 continue;
             }
-            let mut fresh = if session.brand=="claude" {
+            let mut fresh = if session.provider=="claude" {
                 let growth=claude_tail.as_mut().and_then(|tail|tail.grown().ok());
                 if growth.as_ref().is_some_and(|growth|growth.rewritten) {
                     if !state.database().was_driven_here(session.id.clone()).await.unwrap_or(true) {
@@ -467,9 +467,9 @@ pub(crate) async fn follow_native_record(
                 }
             }
             for mut value in fresh {
-                let event_id=crate::workbench::protocol::provider_record_event_id(&session.brand,&value);
+                let event_id=crate::workbench::protocol::provider_record_event_id(&session.provider,&value);
                 let Some(object) = value.as_object_mut() else { continue; };
-                object.insert("providerEvent".into(),serde_json::json!({"provider":session.brand,"threadId":session.external_id,"eventId":event_id,"delivery":"live"}));
+                object.insert("providerEvent".into(),serde_json::json!({"provider":session.provider,"threadId":session.external_id,"eventId":event_id,"delivery":"live"}));
                 object.insert("sessionId".into(), serde_json::json!(session.id));
                 object.insert("seq".into(), serde_json::json!(0));
                 object.entry("at").or_insert_with(|| serde_json::json!(chrono::Utc::now().to_rfc3339()));
@@ -477,7 +477,7 @@ pub(crate) async fn follow_native_record(
                     let _ = state.database().append(event).await;
                 }
             }
-            let at=if session.brand=="claude"{claude_tail.as_ref().map(|tail|tail.through_line())}else{codex_tail.as_ref().map(|tail|tail.through_line())};if let Some(at)=at.map(|at|at as i64).filter(|at|Some(*at)!=remembered){let _=state.database().remember_followed(session.id.clone(),at).await;remembered=Some(at);}
+            let at=if session.provider=="claude"{claude_tail.as_ref().map(|tail|tail.through_line())}else{codex_tail.as_ref().map(|tail|tail.through_line())};if let Some(at)=at.map(|at|at as i64).filter(|at|Some(*at)!=remembered){let _=state.database().remember_followed(session.id.clone(),at).await;remembered=Some(at);}
         }}
     }
     state.finish_chat_follow(&session_id, &control).await;
@@ -841,7 +841,7 @@ mod tests {
     fn a_saved_chat() -> Session {
         Session {
             id: "chat-1".into(),
-            brand: "codex".into(),
+            provider: "codex".into(),
             external_id: Some("thread-1".into()),
             project_id: "project-1".into(),
             project_path: "/work/project".into(),
@@ -1042,7 +1042,7 @@ mod tests {
             fs::write(project.join(format!("{id}.jsonl")), row).unwrap();
         }
         let mut chat = a_saved_chat();
-        chat.brand = "claude".into();
+        chat.provider = "claude".into();
         chat.external_id = Some(driven.into());
         state.database().create_session(chat).await.unwrap();
         state.pretend_driver("chat-1").await;
@@ -1102,7 +1102,7 @@ mod tests {
             .database()
             .create_session(Session {
                 id: "chat-1".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: Some(external.into()),
                 project_id: "project-1".into(),
                 project_path: "/work/project".into(),
@@ -1211,10 +1211,10 @@ mod tests {
     async fn driven_chat(
         directory: &tempfile::TempDir,
         state: &workbench::WorkbenchState,
-        brand: &str,
+        provider: &str,
         external: &str,
     ) -> std::path::PathBuf {
-        let record = new_chat(directory, state, brand, external).await;
+        let record = new_chat(directory, state, provider, external).await;
         state.database().mark_imported("chat-1".into()).await.unwrap();
         let size = fs::metadata(&record).unwrap().len() as i64;
         state.database().remember_followed("chat-1".into(), size).await.unwrap();
@@ -1225,10 +1225,10 @@ mod tests {
     async fn new_chat(
         directory: &tempfile::TempDir,
         state: &workbench::WorkbenchState,
-        brand: &str,
+        provider: &str,
         external: &str,
     ) -> std::path::PathBuf {
-        let record = if brand == "claude" {
+        let record = if provider == "claude" {
             let project = directory.path().join("claude/projects/project");
             fs::create_dir_all(&project).unwrap();
             let record = project.join(format!("{external}.jsonl"));
@@ -1250,7 +1250,7 @@ mod tests {
             .database()
             .create_session(Session {
                 id: "chat-1".into(),
-                brand: brand.into(),
+                provider: provider.into(),
                 external_id: Some(external.into()),
                 project_id: "project-1".into(),
                 project_path: "/work/project".into(),
@@ -1600,7 +1600,7 @@ mod tests {
             .database()
             .create_session(Session {
                 id: "chat-1".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: Some(external.into()),
                 project_id: "project-1".into(),
                 project_path: "/work/project".into(),

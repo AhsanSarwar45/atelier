@@ -74,7 +74,7 @@ function row(over: Partial<RestoreRow> = {}): RestoreRow {
   return {
     sessionId: 's1',
     externalId: null,
-    brand: 'claude',
+    provider: 'claude',
     title: 'A chat',
     lastActiveAt: '2026-08-16T10:00:00.000Z',
     state: 'dormant',
@@ -161,13 +161,13 @@ describe('a row on the restore rail', () => {
     expect(held().getAttribute('data-folder')).toBe('project');
   });
 
-  it('keeps the coding-agent brand visible on every session row', async () => {
-    list = [row({ sessionId: 'codex-chat', brand: 'codex', title: 'Codex work' })];
+  it('keeps the coding-agent provider visible on every session row', async () => {
+    list = [row({ sessionId: 'codex-chat', provider: 'codex', title: 'Codex work' })];
     const ChatSidebar = await freshSidebar();
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
     await waitFor(() => expect(rows()).toHaveLength(1));
 
-    expect(rows()[0].getAttribute('data-brand')).toBe('codex');
+    expect(rows()[0].getAttribute('data-provider')).toBe('codex');
     expect(rows()[0].querySelector('[aria-label="Codex"]')).not.toBeNull();
   });
 

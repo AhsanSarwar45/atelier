@@ -124,7 +124,7 @@ pub fn prompt(skill: &str, question: &str, fixed: &str) -> String {
 }
 
 /// Start `source`'s agent on a question. `system` is the account directory a
-/// brand uses when no profile was chosen.
+/// provider uses when no profile was chosen.
 pub fn start(
     source: Arc<dyn Source>,
     question: &str,
@@ -136,23 +136,23 @@ pub fn start(
     if question.is_empty() {
         return Err(refused("Say what you are looking for."));
     }
-    let brand = match settings.provider.as_deref() {
+    let provider = match settings.provider.as_deref() {
         Some("local") => {
             return Err(refused(
                 "AI search runs on Claude or Codex. Choose one in Settings.",
             ))
         }
-        Some(brand) => brand.to_string(),
+        Some(provider) => provider.to_string(),
         None => ["claude", "codex"]
             .into_iter()
-            .find(|brand| crate::routes::find_tool(brand, &[]).is_some())
+            .find(|provider| crate::routes::find_tool(provider, &[]).is_some())
             .ok_or_else(|| refused("Neither Claude nor Codex is installed."))?
             .to_string(),
     };
-    let Some(program) = crate::routes::find_tool(&brand, &[]) else {
-        return Err(refused(format!("{brand} is not installed.")));
+    let Some(program) = crate::routes::find_tool(&provider, &[]) else {
+        return Err(refused(format!("{provider} is not installed.")));
     };
-    let home = crate::workbench::profiles::chat_dir(&brand, settings.profile.as_deref(), &system(&brand));
+    let home = crate::workbench::profiles::chat_dir(&provider, settings.profile.as_deref(), &system(&provider));
 
     let token = uuid::Uuid::new_v4().to_string();
     let port = std::env::var("ATELIER_PORT")
@@ -167,7 +167,7 @@ pub fn start(
     let answer_file = scratch.join("answer.txt");
     let command = agent_command(&Agent {
         program: &program,
-        brand: &brand,
+        provider: &provider,
         name: source.name(),
         settings: &settings,
         home: &home,
@@ -185,8 +185,8 @@ pub fn start(
     let model = settings.model.clone();
     tokio::spawn(async move {
         let _registered = registered;
-        say(&out, json!({"type":"started","provider":brand,"model":model})).await;
-        let outcome = run(command, &brand, &answer_file, limit, &out, &mut steps).await;
+        say(&out, json!({"type":"started","provider":provider,"model":model})).await;
+        let outcome = run(command, &provider, &answer_file, limit, &out, &mut steps).await;
         let _ = std::fs::remove_dir_all(&scratch);
         let said = match outcome {
             Ok(said) => said,
@@ -233,7 +233,7 @@ fn toml_string(text: &str) -> String {
 
 struct Agent<'a> {
     program: &'a Path,
-    brand: &'a str,
+    provider: &'a str,
     /// The tools' server name.
     name: &'a str,
     settings: &'a SearchSettings,
@@ -248,7 +248,7 @@ struct Agent<'a> {
 fn agent_command(agent: &Agent) -> Command {
     let Agent {
         program,
-        brand,
+        provider,
         name,
         settings,
         home,
@@ -266,10 +266,10 @@ fn agent_command(agent: &Agent) -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    if let Some(variable) = crate::workbench::profiles::variable(brand) {
+    if let Some(variable) = crate::workbench::profiles::variable(provider) {
         command.env(variable, home);
     }
-    if brand == "claude" {
+    if provider == "claude" {
         let servers = json!({"mcpServers":{name:{
             "type":"http","url":url,"headers":{"Authorization":format!("Bearer {token}")}
         }}})
@@ -350,7 +350,7 @@ enum Stop {
 /// The agent's last words, once it has finished.
 async fn run(
     mut command: Command,
-    brand: &str,
+    provider: &str,
     answer_file: &Path,
     limit: Duration,
     out: &mpsc::Sender<String>,
@@ -431,7 +431,7 @@ async fn run(
     }
     let (mut said, error) = reading.await.unwrap_or((None, None));
     let complaint = complaining.await.unwrap_or_default();
-    if brand == "codex" {
+    if provider == "codex" {
         said = std::fs::read_to_string(answer_file).ok().or(said);
     }
     if let Some(error) = error {

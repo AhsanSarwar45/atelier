@@ -67,7 +67,7 @@ test('the waiting line goes when the answer is given, not when the agent next sp
         type: 'session.start',
         projectId: project.id,
         projectPath: project.path,
-        brand: 'claude',
+        provider: 'claude',
         permissionMode: 'bypassPermissions',
       },
     });

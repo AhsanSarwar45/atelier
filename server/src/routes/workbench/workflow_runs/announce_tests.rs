@@ -44,7 +44,7 @@ async fn a_run_queued_and_moved_is_announced_to_every_window() {
         ],
     }))
     .unwrap();
-    let agent = Agent { brand: "claude".into(), profile_id: None, model: None, effort: None };
+    let agent = Agent { provider: "claude".into(), profile_id: None, model: None, effort: None };
 
     let id = queue(&state, "project-1", "/project", &flow, json!({"id": "KEY-1"}), &agent).await.unwrap();
     let queued = announced(&mut feed, "/project");

@@ -1,11 +1,11 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const sendCommand = vi.fn();
-vi.mock('@/workbench/use-session', () => ({ sendCommand: (...args: unknown[]) => sendCommand(...args) }));
-
 import { forgetStanding, SignedOutMark, signedOut, useStanding } from '@/workbench/account-standing';
 import type { ProfileStanding } from '@/workbench/protocol';
+
+const sendCommand = vi.fn();
+vi.mock('@/workbench/use-session', () => ({ sendCommand: (...args: unknown[]) => sendCommand(...args) }));
 
 const out: ProfileStanding = { signedIn: false, account: null, plan: null, how: null, unknown: null };
 const inn: ProfileStanding = { ...out, signedIn: true };
@@ -51,7 +51,7 @@ describe('an account picker warns about a signed-out account', () => {
     expect(screen.getByTestId('row-system').querySelector('[data-testid=signed-out-mark]')).toBeNull();
     expect(screen.getByTestId('row-other').querySelector('[data-testid=signed-out-mark]')).toBeNull();
     expect(sendCommand).toHaveBeenCalledTimes(1);
-    expect(sendCommand).toHaveBeenCalledWith({ type: 'profiles.standing', brand: 'claude' });
+    expect(sendCommand).toHaveBeenCalledWith({ type: 'profiles.standing', provider: 'claude' });
   });
 
   it('takes the mark away once a sign-in has finished', async () => {

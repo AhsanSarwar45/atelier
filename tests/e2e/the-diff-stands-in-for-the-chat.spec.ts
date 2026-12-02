@@ -105,7 +105,7 @@ function seedRepository(): void {
   // Modified, and left unstaged.
   writeFileSync(join(REPO, 'edited.txt'), EDITED_BY_THE_APP);
   // Added: picked to be saved, which is not the same thing as untracked.
-  writeFileSync(join(REPO, 'staged-new.txt'), 'brand new, and already picked\n');
+  writeFileSync(join(REPO, 'staged-new.txt'), 'new, and already picked\n');
   git(REPO, 'add', 'staged-new.txt');
   // Untracked: git has never been told about it.
   writeFileSync(join(REPO, 'never-told.txt'), 'nobody added me\nsecond line\n');

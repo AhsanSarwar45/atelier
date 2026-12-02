@@ -79,18 +79,18 @@ pub struct KindList {
     pub items: Vec<Item>,
 }
 
-/// Every kind the brand has in this scope, each with what is there now.
+/// Every kind the provider has in this scope, each with what is there now.
 ///
 /// `account_dir` is the account's own config directory. Codex's list comes
 /// from its CLI (`codex_plugins::list`); here it has none, and a project has
 /// no plugins of its own in Codex.
-pub fn list(brand: &str, scope: &Scope, account_dir: &Path) -> Result<Vec<KindList>, String> {
+pub fn list(provider: &str, scope: &Scope, account_dir: &Path) -> Result<Vec<KindList>, String> {
     if let Scope::Project { path } = scope {
         if !path.is_absolute() {
             return Err("projectPath must be absolute".into());
         }
     }
-    Ok(match (brand, scope) {
+    Ok(match (provider, scope) {
         ("claude", Scope::Account { .. }) => {
             let settings = account_dir.join("settings.json");
             // A synced plugin switched off is also a bare `enabledPlugins`
@@ -128,7 +128,7 @@ pub fn list(brand: &str, scope: &Scope, account_dir: &Path) -> Result<Vec<KindLi
             ]
         }
         ("codex", _) => Vec::new(),
-        _ => return Err("brand must be claude or codex".into()),
+        _ => return Err("provider must be claude or codex".into()),
     })
 }
 

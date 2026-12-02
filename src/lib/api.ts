@@ -395,7 +395,7 @@ export interface MentionOffer {
   detail?: string;
   folder?: boolean;
   status?: string;
-  brand?: string;
+  provider?: string;
   projectId?: string;
 }
 
@@ -1614,7 +1614,7 @@ export interface StorageChat {
 export interface ArchivedChat {
   id: string;
   title: string | null;
-  brand: string;
+  provider: string;
   projectId: string;
   lastAt: string;
   archivedAt: string;

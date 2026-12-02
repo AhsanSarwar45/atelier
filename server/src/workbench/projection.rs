@@ -58,7 +58,7 @@ fn empty_menu() -> Value {
 
 pub(crate) fn empty_view() -> Map<String, Value> {
     let mut view = Map::new();
-    view.insert("brand".into(), Value::Null);
+    view.insert("provider".into(), Value::Null);
     view.insert("items".into(), json!([]));
     view.insert("state".into(), json!("starting"));
     view.insert("stateLabel".into(), json!("Starting"));
@@ -274,7 +274,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
 
         match event.kind {
             EventKind::SessionStarted => {
-                view.insert("brand".into(), value(event, "brand"));
+                view.insert("provider".into(), value(event, "provider"));
                 view.insert(
                     "permissionMode".into(),
                     truthy_string(event, "permissionMode"),
@@ -862,12 +862,12 @@ mod tests {
     #[test]
     fn a_chat_says_which_account_it_was_started_on() {
         let on_an_account = fold_all(&[started(
-            json!({"brand":"claude","model":null,"permissionMode":"default","profile":"work"}),
+            json!({"provider":"claude","model":null,"permissionMode":"default","profile":"work"}),
         )]);
         assert_eq!(on_an_account.view["profile"], json!("work"));
 
         let on_the_computers_own = fold_all(&[started(
-            json!({"brand":"claude","model":null,"permissionMode":"default"}),
+            json!({"provider":"claude","model":null,"permissionMode":"default"}),
         )]);
         assert_eq!(on_the_computers_own.view["profile"], Value::Null);
     }
