@@ -11,6 +11,7 @@
 //! Full access to any command is a separate choice. It says whether the
 //! system can roll back, and takes a snapshot first where it can.
 
+pub mod elevate;
 pub mod grant;
 pub mod helper;
 pub mod passkey;
@@ -35,7 +36,7 @@ pub fn socket() -> PathBuf {
 pub fn call(request: Value) -> Result<Value, String> {
     let at = socket();
     let mut stream = UnixStream::connect(&at).map_err(|e| {
-        format!("root access is not set up here ({}: {e}). The owner sets it up once with `atelier sudo setup`.", at.display())
+        format!("root access is not set up here ({}: {e}). The owner turns it on in Settings > Root access.", at.display())
     })?;
     writeln!(stream, "{request}").map_err(|e| e.to_string())?;
     let mut line = String::new();
@@ -87,7 +88,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
             helper::serve(config)?;
             Ok(0)
         }
-        "setup" => setup::run(args.iter().any(|a| a == "--yes")),
+        "setup" => setup::run(args.iter().any(|a| a == "--yes"), args.iter().any(|a| a == "--json")),
         "request" => {
             let mut request = stdin_json()?;
             request["op"] = json!("request");
@@ -154,8 +155,17 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
         }
         "approve" => {
             let id = id_at(args, 1)?;
-            let assertion = stdin_json()?;
-            call(json!({ "op": "approve", "id": id, "assertion": assertion }))?;
+            // `--challenge C`: approved with the password window, as root, for
+            // the grant exactly as it was shown. Otherwise a passkey assertion
+            // comes on stdin.
+            let request = match args.iter().position(|a| a == "--challenge") {
+                Some(at) => {
+                    let challenge = args.get(at + 1).ok_or("usage: atelier sudo approve ID --challenge CHALLENGE")?;
+                    json!({ "op": "approve", "id": id, "challenge": challenge })
+                }
+                None => json!({ "op": "approve", "id": id, "assertion": stdin_json()? }),
+            };
+            call(request)?;
             println!("Approved grant {id}.");
             Ok(0)
         }
@@ -213,7 +223,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                 println!("{}", json!({ "code": reply["code"], "minutes": reply["minutes"] }));
             } else {
                 println!("Setup code: {}", reply["code"].as_str().unwrap_or(""));
-                println!("Enter it in Atelier under Settings, Root access, within {} minutes.", reply["minutes"]);
+                println!("In Atelier, open Settings > Root access, choose Use setup code and enter it. It expires in {} minutes.", reply["minutes"]);
             }
             Ok(0)
         }

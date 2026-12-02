@@ -437,3 +437,17 @@ fn every_sudo_command_is_listed_with_its_guide() {
         assert!(path(owner).is_some(), "`atelier {owner}` is not listed");
     }
 }
+
+/// Approved with the password window: root names the grant exactly as the
+/// owner saw it, by its challenge. The rig's helper runs as this user, so this
+/// user counts as root here.
+#[test]
+fn a_password_approval_holds_only_for_the_grant_as_it_was_shown() {
+    let rig = Rig::new();
+    let (id, challenge, _) = rig.request(audio_fix());
+    rig.refused(&["sudo", "approve", &id, "--challenge", "not-what-was-shown"], "");
+    rig.refused(&["sudo", "package", "install", &id, "pipewire"], "");
+    rig.ok(&["sudo", "approve", &id, "--challenge", &challenge], "");
+    rig.ok(&["sudo", "package", "install", &id, "pipewire"], "");
+    assert!(rig.calls().contains("pipewire"), "{}", rig.calls());
+}

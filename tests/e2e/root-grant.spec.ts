@@ -12,10 +12,12 @@ import type { ChatWidget } from '../../src/workbench/chat-widgets';
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
- * Root access for a chat, end to end. The owner trusts a passkey in Settings
- * with the code the helper's setup printed; an agent asks for a grant; the
- * owner approves it in the chat with the passkey; the helper then runs what
- * the grant lists and nothing else.
+ * Root access for a chat, end to end, on the computer Atelier runs on. Settings
+ * offers no passkey prompt there; an agent asks for a grant; the owner
+ * approves it in the chat with their password in the system's password window
+ * (here a stand-in that lets it through); the helper then runs what the grant
+ * lists and nothing else. No virtual passkey is set up, so a passkey prompt
+ * would fail these tests.
  *
  * The helper is the real program in test mode, run as this user on a scratch
  * root with stub tools. The passkey is Chrome's virtual authenticator.
@@ -84,14 +86,6 @@ test.afterEach(async ({ request }) => {
   folder = null;
 });
 
-async function passkey(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
-  });
-}
-
 /** The chat as the agent left it: it ran `atelier sudo request`, which printed the card. */
 async function chatWith(page: Page, widget: ChatWidget) {
   const common = { sessionId: CHAT, at: new Date(0).toISOString() };
@@ -128,31 +122,21 @@ async function chatWith(page: Page, widget: ChatWidget) {
 
 const card = (page: Page) => page.locator('[data-testid="chat-widget"][data-widget="root-grant"]');
 
-test('a passkey is trusted in Settings with the setup code', async ({ page }) => {
+test('on the computer, Settings shows root access on with no passkey prompt', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await passkey(page);
   await page.goto(`${origin}/settings?section=root-access`);
-  await page.screenshot({ path: join(results, 'settings-before.png') });
-  await page.getByRole('button', { name: 'Add passkey' }).click();
-  await page.getByRole('textbox', { name: 'Setup code' }).fill(CODE);
-  await page.getByRole('button', { name: 'Add' }).click();
-  await expect(page.getByText('1 passkey')).toBeVisible();
+  await expect(page.getByText('On', { exact: true })).toBeVisible();
+  await expect(page.getByText('0 passkeys')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add passkey' })).toHaveCount(0);
+  await expect(page.getByText(/setup code|atelier sudo|10 minutes/i)).toHaveCount(0);
   await page.screenshot({ path: join(results, 'settings-after.png') });
-  const keys = JSON.parse(readFileSync(join(scratch, 'state/keys.json'), 'utf8')) as unknown[];
-  expect(keys).toHaveLength(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('0 passkeys')).toBeInViewport();
+  await page.screenshot({ path: join(results, 'settings-phone.png') });
 });
 
-test('an agent\'s grant is approved in the chat with the passkey, and only it runs', async ({ page }) => {
-  // The passkey from the test before lives in that page's authenticator, so trust one here with a fresh code.
+test('an agent\'s grant is approved in the chat with the computer password, and only it runs', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await passkey(page);
-  const code = sudo(['enroll-code', '--json']);
-  await page.goto(`${origin}/settings?section=root-access`);
-  await page.getByRole('button', { name: 'Add passkey' }).click();
-  await page.getByRole('textbox', { name: 'Setup code' }).fill(JSON.parse(code).code);
-  await page.getByRole('button', { name: 'Add' }).click();
-  await expect(page.getByText(/\d+ passkeys?/)).toBeVisible();
-
   const grant = JSON.parse(sudo(['request', '--json'], JSON.stringify({
     title: 'Fix audio after the kernel update', why: 'wireplumber crashes on the new kernel', minutes: 60, scope: 'listed',
     packages: { install: ['pipewire'], reinstall: [], remove: [] }, services: [{ name: 'wireplumber', actions: ['restart'] }],

@@ -1174,13 +1174,39 @@ impl WorkbenchRegistry {
         .to_string();
         let mut request = Value::Object(command.fields.clone());
         request["op"] = Value::String(op.clone());
-        let reply = tokio::task::spawn_blocking(move || crate::root_grant::call(request))
+        let no_code = op == "enroll" && request.get("code").and_then(Value::as_str).is_none_or(str::is_empty);
+        let with_password = op == "approve" && request.get("assertion").is_none_or(Value::is_null);
+        let reply = tokio::task::spawn_blocking(move || {
+            // Approved on this computer: the owner types their password into
+            // the password window instead of using a passkey.
+            if with_password {
+                let id = request["id"].as_str().unwrap_or_default().to_string();
+                let challenge = request["challenge"].as_str().ok_or("challenge is required")?.to_string();
+                crate::root_grant::elevate::approve(&id, &challenge)?;
+                return crate::root_grant::call(serde_json::json!({ "op": "status", "id": id }));
+            }
+            // A passkey added in Settings without a code: get one as root,
+            // through the system's password window.
+            if no_code {
+                request["code"] = crate::root_grant::elevate::enroll_code()?.into();
+            }
+            crate::root_grant::call(request)
+        })
             .await
             .map_err(|error| error.to_string())??;
         Ok(match op.as_str() {
             "keys" | "enroll" | "narrow" => reply,
             _ => reply["grant"].clone(),
         })
+    }
+
+    /// Turns root access on from Settings: setup runs as root through the
+    /// system's password window and hands back the code for the first passkey.
+    async fn root_setup() -> Result<Value, String> {
+        let code = tokio::task::spawn_blocking(crate::root_grant::elevate::setup)
+            .await
+            .map_err(|error| error.to_string())??;
+        Ok(serde_json::json!({ "code": code }))
     }
 
     fn field<'a>(command: &'a Command, name: &str) -> Result<&'a str, String> {
@@ -2429,6 +2455,7 @@ impl WorkbenchRegistry {
             | CommandKind::SudoUndo
             | CommandKind::SudoKeys
             | CommandKind::SudoEnroll => Self::root_helper(command).await,
+            CommandKind::SudoSetup => Self::root_setup().await,
             CommandKind::McpList => {
                 let brand = Self::field(command, "brand")?;
                 let scope = Self::settings_scope(command)?;

@@ -18,5 +18,11 @@ export BEADS_WEB_PORT="$web" ATELIER_PORT="$web" BEADS_WORKBENCH_PORT="$workbenc
 export WORKBENCH_E2E_RUN="$ROOT/tests/.e2e-run-root-grant-$$"
 mkdir -p "$WORKBENCH_E2E_RUN"
 export ATELIER_SUDO_SOCKET="$WORKBENCH_E2E_RUN/sudo.sock"
+# The computer's password prompt, stood in for: it lets the command through as
+# this user, and the helper under test runs as this user too.
+printf '#!/bin/sh\nexec "$@"\n' > "$WORKBENCH_E2E_RUN/elevate"
+chmod +x "$WORKBENCH_E2E_RUN/elevate"
+export ATELIER_SUDO_ELEVATE="$WORKBENCH_E2E_RUN/elevate"
+export ATELIER_SUDO_PROGRAM="${ATELIER_BINARY:-$ROOT/server/target/debug/atelier}"
 trap 'rm -rf "$WORKBENCH_E2E_RUN"' EXIT
 "$ROOT/scripts/workbench-e2e.sh" tests/e2e/root-grant.spec.ts "$@"

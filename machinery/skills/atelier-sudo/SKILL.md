@@ -5,9 +5,10 @@ description: Read before any command that needs root (sudo, dnf, apt, systemctl,
 
 # Atelier root access
 
-Never run `sudo` yourself: it waits for a password nobody is there to type.
-Ask the owner for a grant instead. They approve it once in the chat with a
-passkey, and you then work without asking again until it ends.
+Never run `sudo` or `pkexec` yourself: they wait for a password nobody is
+there to type. Ask the owner for a grant instead. They approve it once in the
+chat, with their password or a passkey, and you then work without asking again
+until it ends.
 
 | Do | Run |
 |---|---|

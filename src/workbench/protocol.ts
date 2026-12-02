@@ -1186,13 +1186,18 @@ export type WbpCommand =
   | ({ type: 'mcp.add-from-catalogue'; brand: Brand; source: McpSource; entry: McpCatalogueEntry; id?: string; env?: Record<string, string> } & SettingsScope)
   | ({ type: 'mcp.list'; brand: Brand } & SettingsScope)
   | { type: 'sudo.status'; id: string }
+  // With a challenge instead of an assertion, the owner approves with their
+  // password, in the password window of the computer Atelier runs on.
   | { type: 'sudo.approve'; id: string; assertion: RootGrantAssertion }
+  | { type: 'sudo.approve'; id: string; challenge: string }
   | { type: 'sudo.narrow'; id: string; packages: RootGrantPackages; services: RootGrantService[]; files: string[] }
   | { type: 'sudo.deny'; id: string }
   | { type: 'sudo.revoke'; id: string }
   | { type: 'sudo.undo'; id: string }
   | { type: 'sudo.keys' }
-  | { type: 'sudo.enroll'; code: string; credentialId: string; publicKey: string }
+  // With no code, the server gets one through the system's password window.
+  | { type: 'sudo.enroll'; code?: string; credentialId: string; publicKey: string }
+  | { type: 'sudo.setup' }
   | ({ type: 'mcp.add'; brand: Brand; source: McpSource; id: string; config: Record<string, unknown> } & SettingsScope)
   | ({ type: 'mcp.remove'; brand: Brand; source: McpSource; id: string } & SettingsScope)
   | ({ type: 'mcp.set-enabled'; brand: Brand; source: McpSource; id: string; enabled: boolean } & SettingsScope)

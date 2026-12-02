@@ -7,24 +7,35 @@ work once, in the chat, with a passkey, from your computer or your phone.
 
 ## Setting it up
 
-Run this once in a terminal. It asks for your password:
+Open **Settings → Root access** and press **Turn on**. Your computer's password
+window opens. Enter your password there. Atelier installs a small root helper
+as a system service.
 
-```
-atelier sudo setup
-```
+Your password is only checked by the system. Atelier never sees or stores it.
 
-It installs a small root helper as a system service and prints a setup code.
-Open **Settings → Root access**, press **Add passkey**, enter the code, and let
-the browser make a passkey (fingerprint, face or PIN).
+Run `atelier sudo setup` again after updating Atelier, so the helper runs the
+new version.
 
-A passkey belongs to the address Atelier was opened at. Add one on each device
-you approve from. Setup lists the addresses it trusts: `localhost` and, when
-remote access is on, your Tailscale name. If the second address changes, run
-`atelier sudo setup` again. Run it again after updating Atelier too, so the
-helper runs the new version.
+## Approving
 
-To add a passkey later, get a new code with `sudo atelier sudo enroll-code`.
-A code works for 10 minutes.
+- **On the computer Atelier runs on**, press **Approve** in the chat. Your
+  computer's password window opens. You need no passkey here.
+- **From your phone or another device**, approve with a passkey. Open Atelier
+  on that device, go to **Settings → Root access** and press **Add passkey**.
+  The password window then opens on the computer, so add it while you are
+  there. If you are away from the computer, press **Use setup code** and, on
+  the computer, run:
+
+  ```
+  sudo /usr/local/libexec/atelier/atelier-root-helper sudo enroll-code
+  ```
+
+  The code is only for adding the passkey and expires after 10 minutes.
+
+A passkey belongs to the address Atelier was opened at: your Tailscale name
+when remote access is on. If that name changes, run `atelier sudo setup` again.
+
+How long an agent keeps root access is set on each request.
 
 ## What the agent asks for
 
@@ -37,7 +48,8 @@ The agent first finds the cause without root. Then it asks for a **grant**:
 
 The chat shows the grant as a card. You can:
 
-- **Approve** it with your passkey.
+- **Approve** it with your computer password, or with a passkey from another
+  device.
 - **Edit** it first: untick anything you do not want, then approve the rest.
 - **Deny** it.
 
@@ -67,10 +79,11 @@ This works on any file system. It does not need snapshots.
 
 ## Why it is safe
 
-- Approval is a passkey signature over that grant's exact contents, checked
-  by the root helper. An agent runs as you and can reach the helper, but it
-  cannot make that signature. An approval for one grant does not work for
-  another, or for different items.
+- Approval is either your password, typed into the system's password window,
+  or a passkey signature. Both name that grant's exact contents, which the
+  root helper checks. An agent runs as you and can reach the helper, but it
+  has neither your password nor your passkey. An approval for one grant does
+  not work for another, or for different items.
 - Adding a passkey needs a setup code that only root can make.
 - The helper runs from its own root-owned copy of Atelier, so nothing you can
   write to can change what root runs.
