@@ -1,0 +1,4 @@
+# path (ERE)	line (ERE)	reason
+^server/src/workbench/store/legacy_names\.rs$	held_message|held_piece|held_at|\bheld\b|holders	Old SQLite table and column names, read once to migrate
+^server/tests/it/queued_message_migration\.rs$	held_message|held_piece|held_at	The migration test seeds a database with the old table names
+^server/src/	alias = "brand"	Reads settings files saved before the rename

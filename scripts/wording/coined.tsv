@@ -1,0 +1,51 @@
+\bpictures?\b	image	
+writing box	message input	
+\bhelpers?\b	subagent	\b(root|privileged|askpass|credential|test) helpers?\b|root_helper|\bhelper\.(rs|ts|sh)\b|root_grant/helper
+sent[- ]off|sent[- ]away|\bsends? (it |them )?off\b	spawned / subagent	
+\bfold(s|ed|ing)? (it(self)? |its own history )?up\b	compact	
+\bfold-up\b	compaction	
+\bSummaris(e|ing)\b	Compacting	
+\ballowances?\b	usage limit	
+\bbrands?\b	provider	alias = "brand"
+\bgates?\b	hook	quality gates?
+\bthe kit\b|\bkit_	SDK	
+\blet go\b|\blets go\b|\bletting go\b	release / close	
+\bby hand\b	manually	
+\bthe (owner|reader|person)('s)?\b	the user	
+\b(he|him|his|himself)\b	the user / they	
+\bupkeep\b	maintenance	
+\bleftovers?\b	orphaned processes	
+\bis gone\b|\bwas gone\b|\bare gone\b	not found / deleted	
+\bcut short\b	truncated	
+\bceiling\b	limit	
+\btake (it |them )?back\b|\btook (it |the stash )?back\b	cancel / pop	
+\bthrew away\b|\bthrow away\b	discard	
+\bpick(ed|s)? [a-z ]+ out of\b	extract	
+the (app|server) answered|did not answer|not answering|\bno answer from\b	request failed / timed out	
+could not be (read|kept|made|typed|handed|told|remembered|forgotten|retired|sealed|put back)	Couldn't load / save / create	
+\bReading…|"Reading\.\.\."	Loading…	
+\b(turn|turned|turning|turns) (it |them |this )?(on|off)\b	enable / disable	
+\bNot (done|saved|copied|added|installed|stopped|sent)\b	Couldn't …	
+Tool servers|\badd-ons?\b	MCP servers / plugin	
+\bin line\b|\bwaiting message\b|\bheld[- ]messages?\b|\bheld-at-the-end\b|\bheld at the end\b	queued / auto-scroll	
+\bcame home\b|\bcomes home\b	completed	
+\b(Made|made) (a|an|the) (branch|worktree|folder|file|topic|ledger|passkey|temporary)\b	Created	
+\bmachine[- ]?(words|lines|look|line)\b|\bmachine_words\b	system messages	
+\bsaid-what-it-ran\b|\bwhat-it-runs\b|\bwhere-to-work\b|\bwindow-now\b|\bterminal-habits\b|\btoken-picture\b	standard file name	
+\bAsked (the GitHub API|GitHub|systemd|Docker|the cluster)\b	Ran …	
+\bShrink(ing)? (the )?(chat )?database\b|\bShrink chat database\b	Compact	
+\bRefills\b	Resets	
+\bshortfalls?\b	unmet criteria	
+\bstanding down\b	shutting down	
+\breachable from away\b|\bfrom away\b	remote access	
+\bprogram[- ]looks?\b	binary fingerprint	
+\brecord[- ]passes\b	transcript scan	
+\bpiece of work\b|\bwork in flight\b	task / in progress	
+\bon the go\b	active	
+\bkeep going\b|\bcarry on\b	continue	
+\bEdit freely\b|\bAsk first\b|\bSkip all checks\b	Accept edits / Default / Bypass permissions	
+\bHome network\b|\byour Wi-Fi\b	Local network	
+\bthe Rust side\b|\bthe Go side\b	the Rust / Go project	
+\bPretended to be\b	Emulated	
+\bui-copy\b	standard-wording	
+\bheld\b|\bheld_|\bholders?\b|\bholding\b|\.holders\b	queued / assigned / using	\b(key|keys|button|mouse|lock|mutex|modifier)s? (is |are |was )?(held|holding)\b|held down|holding down|\bplaceholders?\b|\bshareholders?\b|\bcard ?holders?\b
