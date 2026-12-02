@@ -129,7 +129,7 @@ async function fixtureProject(
 
 /**
  * What the browser makes of one piece of the line, live: where it sits, whether
- * it is holding all of its own words, and whether the row it is in is allowed
+ * it shows all of its own text, and whether the row it is in is allowed
  * to squeeze it. `flex-shrink` is read off the rendered page rather than off a
  * class list, because the class list is what was asked for and this is what the
  * browser did with it.

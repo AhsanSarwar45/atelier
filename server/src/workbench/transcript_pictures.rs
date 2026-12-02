@@ -174,7 +174,8 @@ impl Sweeper {
                 continue;
             }
             match strip_at(&path, pace) {
-                // Left for later: held open, or written to while it was read.
+                // Retried later: the file is open in another process, or was
+                // written to while it was read.
                 Ok(None) => {}
                 Ok(Some(freed)) => {
                     if freed > 0 {
@@ -265,10 +266,10 @@ pub fn strip(path: &Path) -> std::io::Result<Option<u64>> {
 /// `strip`, reading no faster than `pace` allows.
 pub fn strip_at(path: &Path, pace: &Pace) -> std::io::Result<Option<u64>> {
     // A provider keeps a record open for as long as the thread is loaded and
-    // appends through that handle, so a record swapped while it is held would
+    // appends through that handle, so a transcript swapped while it is open would
     // send the next lines to the file it replaced. An idle hour does not prove
     // the writer has gone; an open handle proves it has not.
-    if held_open(path) {
+    if open_by_process(path) {
         return Ok(None);
     }
     let before = fs::metadata(path)?;
@@ -312,7 +313,7 @@ pub fn strip_at(path: &Path, pace: &Pace) -> std::io::Result<Option<u64>> {
     let file = writer.into_inner().map_err(|error| error.into_error())?;
     file.sync_all()?;
     let after = fs::metadata(path)?;
-    if after.len() != before.len() || after.modified()? != modified || held_open(path) {
+    if after.len() != before.len() || after.modified()? != modified || open_by_process(path) {
         let _ = fs::remove_file(&temporary);
         return Ok(None);
     }
@@ -326,7 +327,7 @@ pub fn strip_at(path: &Path, pace: &Pace) -> std::io::Result<Option<u64>> {
 /// Whether any process of ours has the record open, read from each one's
 /// descriptors. Another user's processes cannot be read and cannot hold the
 /// owner's records either.
-fn held_open(path: &Path) -> bool {
+fn open_by_process(path: &Path) -> bool {
     let Ok(path) = fs::canonicalize(path) else {
         return false;
     };

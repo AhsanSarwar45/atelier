@@ -70,9 +70,9 @@ impl NativeProviderFactory {
                         }
                         let asked = std::time::Instant::now();
                         let times = claude_call_times(&claude_config, &session);
-                        let held = held_elsewhere(&claude_config, &session);
+                        let external = open_elsewhere(&claude_config, &session);
                         let loaded =
-                            ask_provider_to_load(&database, &session, &times, held).await;
+                            ask_provider_to_load(&database, &session, &times, external).await;
                         let acp_ms = asked.elapsed().as_millis();
                         if let Err(error) = loaded {
                             let fell_back = std::time::Instant::now();
@@ -122,12 +122,12 @@ async fn ask_provider_to_load(
     database: &ChatDb,
     session: &Session,
     times: &super::acp::client::CallTimes,
-    held: bool,
+    external_session: bool,
 ) -> Result<(), String> {
     if super::acp::client::adapter_refused_recently(&session.provider).await {
         return Err(format!("{} refused this app a moment ago", session.provider));
     }
-    let loaded = super::acp::client::load_history(database, session, times, held).await;
+    let loaded = super::acp::client::load_history(database, session, times, external_session).await;
     super::acp::client::note_adapter_answer(&session.provider, loaded.is_err()).await;
     loaded
 }
@@ -147,9 +147,10 @@ fn claude_call_times(config: &Path, session: &Session) -> super::acp::client::Ca
         .unwrap_or_default()
 }
 
-/// Whether a live Claude process outside this app is holding the chat now, so
-/// a call its record has not answered yet is still running rather than over.
-fn held_elsewhere(config: &Path, session: &Session) -> bool {
+/// Whether the chat is an external session (open in a live Claude process
+/// outside this app), so a call with no recorded result yet is still running
+/// rather than over.
+fn open_elsewhere(config: &Path, session: &Session) -> bool {
     let Some(external_id) = session.external_id.as_deref() else {
         return false;
     };
@@ -157,7 +158,8 @@ fn held_elsewhere(config: &Path, session: &Session) -> bool {
         return false;
     }
     let config = super::profiles::chat_dir("claude", session.profile.as_deref(), config);
-    super::external::claude_holds(&config, Path::new("/proc"), Utc::now().timestamp_millis())
+    super::external::claude_external_sessions(&config, Path::new("/proc"), Utc::now().timestamp_millis(),
+    )
         .iter()
         .any(|hold| hold.id.eq_ignore_ascii_case(external_id))
 }
@@ -239,7 +241,7 @@ fn checkouts_of(project: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Every folder a chat of this project can be held in: the project as it was
+/// Every folder a chat of this project can be located in: the project as it was
 /// named, and every checkout git knows it by.
 ///
 /// The name as given is kept beside the real path, because a saved chat and a
@@ -266,7 +268,7 @@ pub(crate) fn folders_of(project: &Path) -> Vec<PathBuf> {
 /// `.atelier`. Only the folders between the chat and the nearest of this
 /// project's own checkouts are asked, so a worktree of this project that
 /// carries `.atelier` is still this project's.
-pub(crate) fn held_in(cwd: &Path, folders: &[PathBuf], others: &[PathBuf]) -> bool {
+pub(crate) fn belongs_to_project(cwd: &Path, folders: &[PathBuf], others: &[PathBuf]) -> bool {
     let Some(nearest) = folders
         .iter()
         .filter(|folder| cwd.starts_with(folder))
@@ -280,7 +282,7 @@ pub(crate) fn held_in(cwd: &Path, folders: &[PathBuf], others: &[PathBuf]) -> bo
 }
 
 /// The roots of the registered projects, each as it was named and as it
-/// really is on disk, for [`held_in`] to leave to themselves.
+/// really is on disk, for [`belongs_to_project`] to leave to themselves.
 pub(crate) fn project_roots<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     for path in paths.into_iter().filter(|path| !path.is_empty()) {
@@ -365,9 +367,9 @@ pub(super) fn new_session(
         project_path: project_path.clone(),
         // A chat the app starts works where the person said, once that place
         // has been shown to be this project's (`a_place_to_work`). A chat
-        // being imported carries the directory the tool's own record already
-        // holds — that is a reading of what happened, not a choice anyone is
-        // making now, and holding it to the same rule would drop chats whose
+        // being imported keeps the directory recorded in the provider's own
+        // transcript. That records what already happened, not a choice being
+        // made now, and applying the same rule to it would drop chats whose
         // worktree has since been removed.
         cwd: match field(command, "cwd") {
             Some(asked) if command.kind == CommandKind::SessionStart => {
@@ -567,7 +569,7 @@ async fn append_import_pinned(
 ///
 /// It offers no models and no efforts. It used to offer one of each, built out
 /// of what the chat was already pinned to and labelled with the wire's own
-/// spelling — so an imported chat's effort picker held a single lowercase
+/// spelling — so an imported chat's effort picker contained a single lowercase
 /// `high` and the chip beside it read `high` too, going around the one place
 /// this app puts a level into words. A chat is not offered a choice by being
 /// on it (bw-l4fr.5).
@@ -928,8 +930,8 @@ impl SessionFactory for NativeProviderFactory {
                 self.finish_import(&session.id).await;
             }
             // A new local chat that names no model is not a chat waiting on a
-            // question we have to ask. We can see what the runtime is holding
-            // and what this person last used, and one of those is nearly always
+            // question we have to ask. We can see what the runtime has loaded
+            // and what the user last used, and one of those is nearly always
             // the answer — so pick it, and keep the menu for the case where the
             // runtime offers nothing at all (bw-u6cl.7).
             let offered = if create
@@ -1265,21 +1267,21 @@ mod tests {
         std::fs::create_dir_all(marked.join(".atelier")).unwrap();
         std::fs::create_dir_all(home.join("notes")).unwrap();
         let others = project_roots([registered.to_str().unwrap()]);
-        let held = |cwd: &Path| held_in(cwd, &[home.clone()], &others);
-        assert!(held(&home));
-        assert!(held(&home.join("notes")));
-        assert!(held(&home.join("dev")));
-        assert!(!held(&registered));
-        assert!(!held(&registered.join("server")));
-        assert!(!held(&marked));
-        assert!(!held(&marked.join("src")));
+        let belongs = |cwd: &Path| belongs_to_project(cwd, &[home.clone()], &others);
+        assert!(belongs(&home));
+        assert!(belongs(&home.join("notes")));
+        assert!(belongs(&home.join("dev")));
+        assert!(!belongs(&registered));
+        assert!(!belongs(&registered.join("server")));
+        assert!(!belongs(&marked));
+        assert!(!belongs(&marked.join("src")));
         // Each nested project lists its own, even though the home folder is
         // registered too and is above it.
         let everyone = project_roots([home.to_str().unwrap(), registered.to_str().unwrap()]);
-        assert!(held_in(&registered.join("server"), &[registered.clone()], &everyone));
-        assert!(held_in(&marked, &[marked.clone()], &everyone));
+        assert!(belongs_to_project(&registered.join("server"), &[registered.clone()], &everyone));
+        assert!(belongs_to_project(&marked, &[marked.clone()], &everyone));
         // A chat begun above a project is never that project's.
-        assert!(!held_in(&home, &[registered.clone()], &everyone));
+        assert!(!belongs_to_project(&home, &[registered.clone()], &everyone));
     }
 
     /// A worktree of the project that carries its own `.atelier` is still one
@@ -1292,8 +1294,8 @@ mod tests {
         std::fs::create_dir_all(project.join(".atelier")).unwrap();
         let folders = folders_of(&project);
         let others = project_roots([project.to_str().unwrap()]);
-        assert!(held_in(&tree.canonicalize().unwrap(), &folders, &others));
-        assert!(held_in(&tree.join("src"), &folders, &others));
+        assert!(belongs_to_project(&tree.canonicalize().unwrap(), &folders, &others));
+        assert!(belongs_to_project(&tree.join("src"), &folders, &others));
     }
 
     #[test]

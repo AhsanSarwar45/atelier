@@ -11,8 +11,8 @@
  * The editor owns its own DOM and builds it outside React, so these ask the
  * document rather than the component, the way the file viewer's cases do.
  */
-import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { enterSubmits } from '@/workbench/chat-tab';
@@ -113,7 +113,7 @@ describe('the composer', () => {
     expect(phone.editor.state.doc.toString()).toBe('hello\n');
   });
 
-  it('is still a form control called `composer`, holding exactly the document', async () => {
+  it('is still a form control called `composer`, whose value is exactly the document', async () => {
     // Every end-to-end case in this repository types into that name and reads a
     // value back off it; the drawn line has neither.
     const { getByTestId, editor } = await aComposer({ value: 'Read @src/a.ts:4' });

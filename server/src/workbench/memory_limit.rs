@@ -21,7 +21,7 @@
 //! it has been stalled for memory for twenty seconds. Long before that the
 //! server itself is stalled with everything else, which is when screens start
 //! saying the app gave no answer. So when the service is stalled for memory
-//! two samples running, the chat holding the most is stopped and told why,
+//! two samples running, the chat using the most memory is stopped and told why,
 //! whether or not a limit is set: one chat starting over is better than all
 //! of them dying with the app (bw-jb5nf).
 
@@ -102,16 +102,16 @@ impl Crowding {
     }
 }
 
-/// The least share of what the service holds, file cache aside, that a chat
-/// must hold to be stopped for it. When the memory is somewhere else — a stray
+/// The minimum share of the service's memory usage, file cache excluded, that
+/// a chat must use to be stopped for it. When the memory is somewhere else — a stray
 /// server left running, or the server itself — stopping chats would not free
 /// it, and the watcher would stop one after another for nothing.
 const SHARE_TO_STOP: u64 = 8;
 
-/// The chat holding the most, which is the one to stop for the service, when
-/// it holds enough that stopping it would help.
+/// The chat using the most memory, which is the one to stop for the service,
+/// when it uses enough that stopping it would help.
 fn heaviest(report: &memory::MemoryReport) -> Option<&memory::ChatMemory> {
-    let held = report
+    let service_used = report
         .service
         .as_ref()
         .map(|service| service.total_bytes.saturating_sub(service.cache_bytes));
@@ -119,12 +119,12 @@ fn heaviest(report: &memory::MemoryReport) -> Option<&memory::ChatMemory> {
         .chats
         .iter()
         .max_by_key(|chat| chat.bytes)
-        .filter(|chat| worth_stopping(chat.bytes, held))
+        .filter(|chat| worth_stopping(chat.bytes, service_used))
 }
 
-/// Whether a chat holding `bytes` holds enough of what the service holds.
-fn worth_stopping(bytes: u64, service_held: Option<u64>) -> bool {
-    bytes > 0 && service_held.is_none_or(|held| bytes.saturating_mul(SHARE_TO_STOP) >= held)
+/// Whether a chat using `bytes` uses a large enough share of the service's memory.
+fn worth_stopping(bytes: u64, service_used: Option<u64>) -> bool {
+    bytes > 0 && service_used.is_none_or(|total| bytes.saturating_mul(SHARE_TO_STOP) >= total)
 }
 
 /// What the watcher remembers between samples: who is over, and who was only
@@ -228,7 +228,7 @@ pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry
                     Some(chat) => {
                         tracing::warn!(
                             service = report.service.as_ref().map(|service| service.total_bytes),
-                            "the app is stalled for memory; stopping the chat holding the most"
+                            "memory pressure: stopping chat with highest usage"
                         );
                         let invoice = invoice(&report, &chat.session_id, None);
                         stop_and_tell(&registry, &chat.session_id, &invoice).await;
@@ -247,18 +247,18 @@ pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry
     });
 }
 
-/// What the chat was holding when it was stopped, and what it was holding it
-/// in. Kept to the largest few processes: a chat over its limit is over it
+/// How much memory the chat was using when it was stopped, and which
+/// processes were using it. Kept to the largest few processes: a chat over its limit is over it
 /// because of one or two of them, and the rest is noise to whoever reads this.
 /// With no limit, the chat was stopped because the app was running out.
 struct Invoice {
-    held: u64,
+    used: u64,
     limit: Option<u64>,
     largest: Vec<String>,
 }
 
 fn invoice(report: &memory::MemoryReport, session_id: &str, limit: Option<u64>) -> Invoice {
-    let held = report
+    let used = report
         .chats
         .iter()
         .find(|chat| chat.session_id == session_id)
@@ -272,7 +272,7 @@ fn invoice(report: &memory::MemoryReport, session_id: &str, limit: Option<u64>) 
         .take(4)
         .map(|process| {
             format!(
-                "{} (PID {}) holding {}",
+                "{} (PID {}) using {}",
                 process.name,
                 process.pid,
                 words(process.bytes)
@@ -280,7 +280,7 @@ fn invoice(report: &memory::MemoryReport, session_id: &str, limit: Option<u64>) 
         })
         .collect();
     Invoice {
-        held,
+        used,
         limit,
         largest,
     }
@@ -291,14 +291,14 @@ impl Invoice {
     fn notice(&self) -> String {
         match self.limit {
             Some(limit) => format!(
-                "Atelier stopped this chat: it was holding {}, over its {} memory limit.",
-                words(self.held),
+                "Atelier stopped this chat: it was using {}, over its {} memory limit.",
+                words(self.used),
                 words(limit)
             ),
             None => format!(
                 "Atelier stopped this chat: the app was running out of memory, and this chat \
-                 was holding the most, {}.",
-                words(self.held)
+                 was using the most, {}.",
+                words(self.used)
             ),
         }
     }
@@ -315,31 +315,31 @@ impl Invoice {
         let Some(limit) = self.limit else {
             return format!(
                 "Your run was stopped because the computer was running out of memory and this \
-                 chat was holding more than any other.\n\n\
-                 At the moment it was stopped this chat was holding {}.{}\n\n\
+                 chat was using more than any other.\n\n\
+                 At the moment it was stopped this chat was using {}.{}\n\n\
                  Everything that run owned has been killed — the provider, every subagent and \
                  every shell it had started — and you are now on a fresh process with none of it \
                  left. Restarting it as it was will fail: do not run it the same way again, \
-                 because whatever was holding that memory will hold it again and this chat will \
+                 because whatever was using that memory will use it again and this chat will \
                  be stopped again.\n\n\
                  Please use less memory and continue what you were working on: smaller batches, \
                  fewer processes at once, and nothing left running in the background.",
-                words(self.held),
+                words(self.used),
                 largest
             );
         };
         format!(
             "Your run was stopped because it went over the memory limit set for this chat.\n\n\
-             At the moment it was stopped this chat was holding {}, against a limit of {}.{}\n\n\
+             At the moment it was stopped this chat was using {}, against a limit of {}.{}\n\n\
              Everything that run owned has been killed — the provider, every subagent and every \
              shell it had started — and you are now on a fresh process with none of it left. \
              Restarting it as it was will fail: do not run it the same way again, because \
-             whatever was holding that memory will hold it again and this chat will be stopped \
+             whatever was using that memory will use it again and this chat will be stopped \
              again.\n\n\
              Please fix your memory consumption to stay under the limit of {} and continue what \
              you were working on: smaller batches, fewer processes at once, and nothing left \
              running in the background.",
-            words(self.held),
+            words(self.used),
             words(limit),
             largest,
             words(limit)
@@ -353,7 +353,7 @@ impl Invoice {
 async fn stop_and_tell(registry: &WorkbenchRegistry, session_id: &str, invoice: &Invoice) {
     tracing::warn!(
         chat = session_id,
-        held = invoice.held,
+        used = invoice.used,
         limit = invoice.limit,
         "stopping a chat for its memory"
     );
@@ -509,14 +509,14 @@ mod tests {
     #[test]
     fn the_message_names_the_bill_the_limit_and_what_was_holding_it() {
         let invoice = Invoice {
-            held: 9 * 1024 * 1024 * 1024,
+            used: 9 * 1024 * 1024 * 1024,
             limit: Some(LIMIT),
-            largest: vec!["node (PID 41) holding 6.0 GB".into()],
+            largest: vec!["node (PID 41) using 6.0 GB".into()],
         };
         let message = invoice.message();
         assert!(message.contains("9.0 GB"), "{message}");
         assert!(message.contains("8.0 GB"), "{message}");
-        assert!(message.contains("node (PID 41) holding 6.0 GB"), "{message}");
+        assert!(message.contains("node (PID 41) using 6.0 GB"), "{message}");
         assert!(invoice.notice().contains("9.0 GB"));
     }
 
@@ -582,18 +582,18 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_stopped_for_the_app_is_told_it_held_the_most() {
+    fn a_chat_stopped_for_the_app_is_told_it_used_the_most() {
         let invoice = Invoice {
-            held: 6 * 1024 * 1024 * 1024,
+            used: 6 * 1024 * 1024 * 1024,
             limit: None,
-            largest: vec!["rustc (PID 7) holding 5.0 GB".into()],
+            largest: vec!["rustc (PID 7) using 5.0 GB".into()],
         };
         let message = invoice.message();
         assert!(message.contains("running out of memory"), "{message}");
         assert!(message.contains("6.0 GB"), "{message}");
-        assert!(message.contains("rustc (PID 7) holding 5.0 GB"), "{message}");
+        assert!(message.contains("rustc (PID 7) using 5.0 GB"), "{message}");
         assert!(!message.contains("limit"), "{message}");
-        assert!(invoice.notice().contains("holding the most, 6.0 GB"));
+        assert!(invoice.notice().contains("using the most, 6.0 GB"));
     }
 
     #[test]
@@ -705,9 +705,9 @@ mod tests {
             database.create_session(a_chat()).await.unwrap();
 
             let invoice = Invoice {
-                held: 9 * 1024 * 1024 * 1024,
+                used: 9 * 1024 * 1024 * 1024,
                 limit: Some(LIMIT),
-                largest: vec!["node (PID 41) holding 6.0 GB".into()],
+                largest: vec!["node (PID 41) using 6.0 GB".into()],
             };
             stop_and_tell(&registry, "session-1", &invoice).await;
 

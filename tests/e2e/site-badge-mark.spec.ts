@@ -132,8 +132,8 @@ test('a site with a mark of its own draws the mark in the globe\'s place', async
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'codex', title: 'Site badge marks', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'codex', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Site badge marks', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'codex', title: 'Site badge marks', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'codex', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Site badge marks', cwd: projectPath } }));
 
   let project: { id: string } | null = null;
   try {

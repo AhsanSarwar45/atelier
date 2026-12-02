@@ -84,8 +84,8 @@ async function openTheChat(page: Page, request: APIRequestContext, chat: string,
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: chat, externalId: 'fixture', provider: 'codex', title: 'Large edit', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: { sessionId: chat, origin: 'terminal', provider: 'codex', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Large edit', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: chat, externalId: 'fixture', provider: 'codex', title: 'Large edit', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: { sessionId: chat, origin: 'terminal', provider: 'codex', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Large edit', cwd: projectPath } }));
 
   const made = await request.post('/api/projects', { data: { name: `Large edit ${chat}`, path: projectPath, isTest: true } });
   expect(made.status(), await made.text()).toBe(201);
@@ -130,7 +130,7 @@ test('a large edit reads in lines and draws the lines that changed', async ({ pa
     await expect(view).toContainText('const line1401 = 1401;');
     // Context either side, so the change is read where it happened…
     await expect(view).toContainText('const line1394 = 1394;');
-    // …and not the top of the file, which is all the cut text ever held.
+    // …and not the top of the file, which is all the truncated text ever contained.
     await expect(view).not.toContainText('const line1 = 1;');
     await view.screenshot({ path: 'tests/results/bw-vl3q-after.png' });
   } finally {

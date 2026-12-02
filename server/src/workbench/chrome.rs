@@ -195,12 +195,12 @@ fn claim(port: u16, dir: &Path) -> bool {
                 return file.write_all(dir.to_string_lossy().as_bytes()).is_ok();
             }
             Err(_) => {
-                let holder = std::fs::read_to_string(&path).unwrap_or_default();
-                let held = !holder.is_empty()
-                    && std::fs::read_to_string(Path::new(&holder).join("port"))
+                let owner = std::fs::read_to_string(&path).unwrap_or_default();
+                let in_use = !owner.is_empty()
+                    && std::fs::read_to_string(Path::new(&owner).join("port"))
                         .is_ok_and(|p| p.trim() == port.to_string());
-                if held || holder == dir.to_string_lossy() {
-                    return holder == dir.to_string_lossy();
+                if in_use || owner == dir.to_string_lossy() {
+                    return owner == dir.to_string_lossy();
                 }
                 let _ = std::fs::remove_file(&path);
             }
@@ -211,7 +211,7 @@ fn claim(port: u16, dir: &Path) -> bool {
 
 fn release(port: u16, dir: &Path) {
     if let Some(path) = claims().map(|c| c.join(port.to_string())) {
-        if std::fs::read_to_string(&path).is_ok_and(|holder| holder == dir.to_string_lossy()) {
+        if std::fs::read_to_string(&path).is_ok_and(|owner| owner == dir.to_string_lossy()) {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -276,7 +276,7 @@ async fn ensure_up(state: &State, headless: bool) -> Result<(i32, u16, bool), St
     }
     if !port_free(port) {
         return Err(format!(
-            "chrome: port {port} is held by a process this worktree did not start; it is left alone. Run `atelier tool chrome down --wipe`, then `up` to take a new port."
+            "chrome: port {port} is in use by a process this worktree did not start; it is left alone. Run `atelier tool chrome down --wipe`, then `up` to take a new port."
         ));
     }
     let executable = super::browser::browser_executable().ok_or("chrome: no Chrome or Chromium found")?;

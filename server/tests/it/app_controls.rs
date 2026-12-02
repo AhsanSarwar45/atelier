@@ -3,7 +3,7 @@
 //! `atelier app find`, does what it may do itself on the command line, and
 //! hands the person the control for anything that needs them: a sign-in, or
 //! a change they must confirm. The chat draws the control as a widget, and
-//! the front end's copy of the list is held to the program's.
+//! the front end's copy of the list is checked against the program's.
 use serde_json::Value;
 use std::{path::Path, process::{Command, Output}};
 

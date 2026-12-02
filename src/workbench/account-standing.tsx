@@ -28,8 +28,8 @@ const asked = new Map<Provider, { at: number; answer: Promise<Standing> }>();
 const listeners = new Set<() => void>();
 
 function ask(provider: Provider): Promise<Standing> {
-  const held = asked.get(provider);
-  if (held && Date.now() - held.at < KEPT_MS) return held.answer;
+  const cached = asked.get(provider);
+  if (cached && Date.now() - cached.at < KEPT_MS) return cached.answer;
   const answer = sendCommand<{ standing: Standing }>({ type: 'profiles.standing', provider }).then(
     (r) => r.standing ?? {},
   );

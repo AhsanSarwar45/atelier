@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# The released program, alone on a computer that has never held this project.
+# The released program, alone on a computer that has never had a copy of this project.
 #
 # What this catches is a path baked in at build time. The binary used to start
 # its chat helper from `/home/<whoever built it>/dev/…`, and the reports from a
@@ -104,7 +104,7 @@ fi
 
 # ------------------------------------------------------- a computer with none
 
-say "A computer that has never held this project"
+say "A computer that has never had a copy of this project"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/atelier-anywhere.XXXXXX")" || exit 1
 HOME_DIR="$WORK/home"

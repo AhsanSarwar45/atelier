@@ -37,7 +37,7 @@ feature at a time they leave gaps. A grid shows the gaps.
   Another grid that depends on it adds a reference row, which shows the
   owner's cells read-only. Rows are never copied.
 - Tasks and cells are one-way. A task may reference cells, and its plan
-  lists them, but no cell depends on a task. A cell is never held: any chat
+  lists them, but no cell depends on a task. A cell is never claimed: any chat
   may prove a ready cell, and many tasks may reference one cell.
 - Cases are reviewed by a fresh agent, not by the owner. Reviewing proved
   cells (audit) is done by a different chat from the one that proved them.
@@ -581,7 +581,7 @@ atelier grid template set NAME   {columns: [{id, name, proof_rule, checks}]}
   presses Create task, choosing an existing chat or a new one. The server
   keeps the selected cells that need work (with **Only gaps**, only
   unchecked and gap cells, not stale proofs), refuses when none is left,
-  creates a todo task held by that chat that references the cells, and
+  creates a todo task assigned to that chat that references the cells, and
   tells the chat: `The owner created task #N from the camera grid (Glare
   row, 5 cells). …`. This is the owner's yes, so no `@task` is needed. A
   new chat is started in the project's folder on the provider of the

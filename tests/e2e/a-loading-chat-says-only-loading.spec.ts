@@ -11,7 +11,7 @@ import { expect, test } from '@playwright/test';
  * it has not heard from reads as the blank one, whose word is "Starting"
  * (bw-721t.1).
  *
- * The live connection is held open and never answered, so the page stays in
+ * The live connection is kept open and never answered, so the page stays in
  * its loading state for as long as the check needs to look at it.
  */
 const CHAT = 'b7210001-0000-4000-8000-000000000001';

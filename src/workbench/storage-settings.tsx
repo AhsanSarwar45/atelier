@@ -1,7 +1,7 @@
 /**
  * Storage: what the app takes on disk, and the rules that clear old chats.
  *
- * The usage and the rules are both held by the server (routes/storage.rs),
+ * The usage and the rules are both stored by the server (routes/storage.rs),
  * which also runs the rules about once a day. Rules are edited here as a draft
  * and saved together, with each card showing what it would delete right now,
  * so a rule's reach is seen before it is saved rather than after it runs.
@@ -12,9 +12,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import Link from 'next/link';
+
 import { AlertTriangle, Archive, ExternalLink, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 
-import Link from 'next/link';
 
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import {
@@ -274,7 +275,7 @@ function ChatAges({ usage }: { usage: StorageUsage }) {
 // ===== Rules =====
 
 function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => void }) {
-  const [held, setHeld] = useState<StorageRules | null>(null);
+  const [serverRules, setServerRules] = useState<StorageRules | null>(null);
   const [draft, setDraft] = useState<StorageRule[]>([]);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -292,7 +293,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
       .rules()
       .then((it) => {
         if (gone) return;
-        setHeld(it);
+        setServerRules(it);
         setDraft(it.rules);
       })
       .catch((e) => !gone && setUnread(message(e)));
@@ -301,14 +302,14 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
     };
   }, [attempt]);
 
-  const dirty = held !== null && (JSON.stringify(held.rules) !== JSON.stringify(draft));
+  const dirty = serverRules !== null && (JSON.stringify(serverRules.rules) !== JSON.stringify(draft));
   const allValid = draft.every(valid);
   const found = useMemo(() => conflicts(draft), [draft]);
 
   // What the draft would delete now, asked again a moment after each change.
   const asked = useRef(0);
   useEffect(() => {
-    if (!held || !allValid) return;
+    if (!serverRules || !allValid) return;
     const ask = ++asked.current;
     setCounting(true);
     const timer = window.setTimeout(() => {
@@ -319,7 +320,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
         .finally(() => ask === asked.current && setCounting(false));
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [draft, held, allValid]);
+  }, [draft, serverRules, allValid]);
 
   const change = (id: string, patch: Partial<StorageRule>) =>
     setDraft((rules) => rules.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)));
@@ -332,7 +333,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
     setSaving(true);
     try {
       const saved = await storage.saveRules(draft);
-      setHeld(saved);
+      setServerRules(saved);
       setDraft(saved.rules);
     } catch (e) {
       setRefused(message(e));
@@ -346,7 +347,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
     setRunning(true);
     try {
       const report = await storage.run();
-      setHeld((h) => (h ? { ...h, lastRun: report } : h));
+      setServerRules((h) => (h ? { ...h, lastRun: report } : h));
       setDraft((d) => [...d]);
       onRan();
     } catch (e) {
@@ -359,7 +360,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
   if (unread) {
     return <ReadFailed data-testid="storage-rules-error" what="Couldn’t load cleanup rules." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
   }
-  if (!held) return null;
+  if (!serverRules) return null;
 
   const enabled = draft.filter((r) => r.enabled);
   const totals = enabled.reduce(
@@ -439,7 +440,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
         />
       ))}
 
-      {held.lastRun && !dirty && <LastRun run={held.lastRun} />}
+      {serverRules.lastRun && !dirty && <LastRun run={serverRules.lastRun} />}
 
       {refused && (
         <p data-testid="storage-refused" className="px-4 py-2 text-sm text-danger" role="alert">
@@ -454,7 +455,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setDraft(held.rules)}
+              onClick={() => setDraft(serverRules.rules)}
               disabled={saving}
             >
               Cancel
@@ -722,7 +723,7 @@ function Confirm({ asking, onClose }: { asking: Asking | null; onClose: () => vo
   );
 }
 
-/** Runs one step at a time, holding which one is busy and why the last one failed. */
+/** Runs one step at a time, tracking which one is busy and why the last one failed. */
 function useStep(onChanged: () => void) {
   const [busy, setBusy] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);

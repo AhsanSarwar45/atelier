@@ -26,12 +26,12 @@ const SHOTS = 'tests/results';
 const HELLO_MS = 120_000;
 
 /**
- * How long the second launch's ANSWER is held back. The server still does the
+ * How long the second launch's RESPONSE is delayed. The server still does the
  * work — it makes the chat, and the row appears — the screen is just told late,
  * which is what a real launch does to it. Against the stub that gap is a few
  * hundred milliseconds, too narrow for a case to stand in.
  */
-const HELD_MS = 4_000;
+const RESPONSE_DELAY_MS = 4_000;
 
 /** How the list says which row is the open chat. */
 const LIT = '.bg-accent';
@@ -88,7 +88,7 @@ test.describe('the row the list lights', () => {
       const body = route.request().postDataJSON() as { type?: string } | null;
       if (body?.type !== 'session.start') return route.continue();
       const answer = await route.fetch();
-      await new Promise((done) => setTimeout(done, HELD_MS));
+      await new Promise((done) => setTimeout(done, RESPONSE_DELAY_MS));
       await route.fulfill({ response: answer });
     });
 
@@ -99,7 +99,7 @@ test.describe('the row the list lights', () => {
     // list, and nothing that follows can be the answer arriving. The picture is
     // taken before anything is asserted, so a tree with the fault in it still
     // leaves the picture that shows the fault.
-    await page.waitForTimeout(HELD_MS / 4);
+    await page.waitForTimeout(RESPONSE_DELAY_MS / 4);
     await expect(page.getByTestId('chat-starting')).toContainText('Starting Claude chat…');
     await expect(page.getByTestId('new-chat-provider-dialog')).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/bw-akk9-starting.png` });

@@ -46,7 +46,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * Chrome's only, because the reader's own browser is very likely on the same
  * app and its connections are not this measurement's.
  */
-function heldByTheBrowser() {
+function browserSockets() {
   const out = execSync(`ss -tn state established '( dport = :${PORT} )' -p`).toString();
   return out
     .trim()
@@ -102,25 +102,25 @@ for (const page of pages) {
   );
 }
 const open = live.flat();
-const held = heldByTheBrowser();
+const sockets = browserSockets();
 
 console.log(`windows open:            ${pages.length}`);
-console.log(`live connections held:   ${open.length}`);
-console.log(`sockets to :${PORT}:        ${held.length}`);
+console.log(`live connections open:   ${open.length}`);
+console.log(`sockets to :${PORT}:        ${sockets.length}`);
 
 if (open.length !== WINDOWS) {
   fail(`${WINDOWS} windows should hold ${WINDOWS} live connections, and they hold ${open.length}`);
 }
 if (live.some((w) => w.length !== 1)) {
-  fail(`a window held more than one live connection: ${JSON.stringify(live)}`);
+  fail(`a window had more than one live connection open: ${JSON.stringify(live)}`);
 }
 if (open.some((url) => !/^wss?:/.test(url) || !url.includes('/api/live'))) {
   fail(`a live connection is not the app's one wire: ${open.join(', ')}`);
 }
 // Eight connections standing at once to one address is itself the proof that
 // they are not on the budget of six: under it, the last two could not exist.
-if (held.length < WINDOWS) {
-  fail(`the browser holds ${held.length} sockets to the app for ${WINDOWS} windows, so some window never connected`);
+if (sockets.length < WINDOWS) {
+  fail(`the browser has ${sockets.length} sockets to the app for ${WINDOWS} windows, so some window never connected`);
 }
 
 // The symptom, measured where the reader met it: an ordinary read, from a
@@ -141,7 +141,7 @@ await browser.close();
 
 if (!process.exitCode) {
   console.log(
-    `\n${WINDOWS} windows open, ${open.length} live connections held, ` +
+    `\n${WINDOWS} windows open, ${open.length} live connections open, ` +
       `0 of them on the browser's HTTP budget of six, ` +
       `and every read answered in under ${AT_ONCE_MS} ms (slowest ${Math.max(...reads)} ms)`,
   );

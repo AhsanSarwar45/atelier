@@ -147,7 +147,7 @@ todo ──start──▶ in_progress ──done──▶ done
 - `amend` applies at once: the plan is replaced and `done` is validated
   against it. The owner can undo the last change (`undo_amend`).
 - The owner's approve, reopen and undo answers are told to the chat
-  holding the task (see Owner answers).
+  assigned the task (see Owner answers).
 - Done with an unmet plan item is allowed only with a reason for that item.
   The task is then `done` with `shortfalls = 1`.
 
@@ -162,7 +162,7 @@ task is `in_progress`, so the card ticks items as they are met instead of all
 at the end. The entry is the one the type's result has for that item (its
 `id` may be left out) and is checked the same way; evidence files are
 uploaded as for `done`. Running it again for the same item replaces the
-entry. Only the chat holding the task may check, only while it is
+entry. Only the chat assigned the task may check, only while it is
 `in_progress` (a blocked task is unblocked first). Each check appends a
 `checked` event `{item, met, entry, reason?}` and prints the card with
 `event: "check"`.
@@ -197,7 +197,7 @@ propose ──▶ pending ──Create task──────▶ created (a todo
   a `task` widget with `event: "propose"`. The agent then stops.
 - The card offers the owner **Create task**, **Just do it**, **Request
   changes** and **Cancel**. Create task makes a `todo` task (actor `owner`,
-  event payload `{proposal: id}`) held by the proposing chat. Request
+  event payload `{proposal: id}`) assigned to the proposing chat. Request
   changes asks for a note and stores it; the agent is told `Owner asked for
   changes to proposal "T": <note>` and to propose again. The others only
   record the answer.
@@ -206,16 +206,16 @@ propose ──▶ pending ──Create task──────▶ created (a todo
   folds to one line, "Replaced by a newer proposal".
 - Whichever is chosen, the chat's agent is told as a prompt, e.g. `Owner
   chose Create task for proposal "T": task #N created. Start it with …`. If
-  the chat is mid-turn the prompt is held and sent when the turn ends; if it
+  the chat is mid-turn the prompt is queued and sent when the turn ends; if it
   is not running it is started.
 - Deleting the chat cancels its pending proposals.
 
 ### Owner answers
 
 When the owner approves or reopens a task in review, or undoes its plan
-change, and the action succeeds, the chat holding the task is told
-as a prompt, queued like a proposal's answer (held while the chat is
-mid-turn, started if it is not running). A task no chat holds tells nobody;
+change, and the action succeeds, the chat assigned the task is told
+as a prompt, queued like a proposal's answer (queued while the chat is
+mid-turn, started if it is not running). A task assigned to no chat tells nobody;
 the owner's other actions (`cancel`, `release`) tell nobody.
 
 - **approve**: `Owner approved task #N "T".` and nothing more (`The
@@ -594,7 +594,7 @@ The base branch is the branch `origin/HEAD` points at, else `main`, else
 
 - **Merged badge.** A done task with commits shows **Merged** or **Not
   merged**: whether every commit is an ancestor of the base branch
-  (`git merge-base --is-ancestor`), asked in the holding (or creating)
+  (`git merge-base --is-ancestor`), asked in the assigned (or creating)
   chat's folder, else the project's folder. Answers are cached by
   repository, base tip and commit, so a moved base is asked again.
 - **`@merge`** in the composer (the `@` menu's "Merge branch" line) is the
@@ -684,7 +684,7 @@ on a `feature` or `bug` result.
 
 The safety net under `feature` and `bug`: `done` is refused when any of its
 commits change a visual file, unless the result has `screens[] {name,
-before?, after}` (screenshots, held to the image rule above; `before` where
+before?, after}` (screenshots, subject to the image rule above; `before` where
 the screen existed). The error names the files, the `screens` field and the
 visual types to use instead. The changed files are read with git
 (`git diff-tree --name-only -r --root <sha>`) in the session's folder.

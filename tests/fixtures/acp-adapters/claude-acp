@@ -160,7 +160,7 @@ function holdTooMuchMemory() {
   writeFileSync(marker, String(process.pid));
   const child = spawn(
     process.execPath,
-    ['-e', `const held = Buffer.alloc(${megabytes} * 1024 * 1024, 7); setInterval(() => held[0]++, 1000);`],
+    ['-e', `const buffer = Buffer.alloc(${megabytes} * 1024 * 1024, 7); setInterval(() => buffer[0]++, 1000);`],
     { stdio: 'ignore', detached: false },
   );
   child.unref();
@@ -389,9 +389,9 @@ const HOLD_MEMORY = 'hold memory';
 const HOLD_MB = Number(process.env.BEADS_E2E_ACP_HOLD_MB ?? 3_000);
 
 function holdMemory(id, params) {
-  const grow = `const held = []; const until = ${HOLD_MB};
-    const step = () => { if (held.length * 32 < until) { held.push(Buffer.alloc(32 << 20, 1)); setTimeout(step, 50); } };
-    step(); setInterval(() => held.length, 60_000);`;
+  const grow = `const buffers = []; const until = ${HOLD_MB};
+    const step = () => { if (buffers.length * 32 < until) { buffers.push(Buffer.alloc(32 << 20, 1)); setTimeout(step, 50); } };
+    step(); setInterval(() => buffers.length, 60_000);`;
   spawn(process.execPath, ['-e', grow], { stdio: 'ignore' });
   say({
     method: 'session/update',
@@ -399,7 +399,7 @@ function holdMemory(id, params) {
       sessionId: params?.sessionId,
       update: {
         sessionUpdate: 'agent_message_chunk', messageId: `hold-${id}`,
-        content: { type: 'text', text: 'Holding memory.' },
+        content: { type: 'text', text: 'Allocating memory.' },
       },
     },
   });
@@ -479,18 +479,18 @@ const steered = new Map();
 async function dropOnceWithOwnedProvider(sessionId) {
   const sentinel = process.env.BEADS_E2E_ACP_DROP_ONCE;
   if (!sentinel || existsSync(sentinel)) return false;
-  const holder = spawn(process.execPath, [join(__dirname, 'owned-provider-holder.cjs'), sessionId], {
+  const provider = spawn(process.execPath, [join(__dirname, 'owned-provider-process.cjs'), sessionId], {
     detached: true,
     env: process.env,
     stdio: 'ignore',
   });
-  holder.unref();
-  const marker = join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${holder.pid}.json`);
+  provider.unref();
+  const marker = join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${provider.pid}.json`);
   const until = Date.now() + 2_000;
   while (!existsSync(marker) && Date.now() < until) {
     await new Promise((settle) => setTimeout(settle, 10));
   }
-  writeFileSync(sentinel, `${holder.pid}\n`);
+  writeFileSync(sentinel, `${provider.pid}\n`);
   // Break the ACP stream without cleaning up the provider, reproducing the
   // production failure where the driver vanished but Claude stayed alive.
   process.exit(86);
@@ -507,7 +507,7 @@ async function dropOnceWithOwnedProvider(sessionId) {
  */
 const FOLD = 'fold this up';
 const OLD_WAY = 'the old way';
-/** How long the scripted fold is held open, so the screen can be read mid-fold. */
+/** How long the scripted fold stays open, so the screen can be read mid-fold. */
 const FOLD_MS = Number(process.env.BEADS_E2E_ACP_FOLD_MS ?? 4_000);
 
 async function fold(id, params, inWords) {

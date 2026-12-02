@@ -351,9 +351,9 @@ export function ReferenceBadge({
  * built second copy turned into).
  */
 export function referenceBadgeElement(reference: Reference): HTMLElement {
-  const holder = document.createElement('span');
-  holder.innerHTML = renderToStaticMarkup(
+  const wrapper = document.createElement('span');
+  wrapper.innerHTML = renderToStaticMarkup(
     <ReferenceBadgeLook reference={reference} className="mx-0.5 cursor-default" testId="composer-reference" />,
   );
-  return (holder.firstElementChild as HTMLElement | null) ?? holder;
+  return (wrapper.firstElementChild as HTMLElement | null) ?? wrapper;
 }

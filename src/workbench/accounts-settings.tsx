@@ -3,7 +3,7 @@
  *
  * A person with a work account and a personal one used to have to sign out of
  * one and into the other, because the whole app ran on whichever account the
- * provider's own directory held. An account here is that directory, named:
+ * provider's own directory contained. An account here is that directory, named:
  * the chat is started with the provider's program pointed at it, so two chats
  * can run on two accounts at the same time (server/src/workbench/profiles.rs).
  *
@@ -47,7 +47,7 @@ import { sendCommand } from '@/workbench/use-session';
 const ACCOUNTED: readonly Provider[] = ['claude', 'codex'];
 
 /** Everything known about one provider's accounts. */
-interface Held {
+interface ProviderAccounts {
   profiles: ProfileChoice[];
   standing: Record<string, ProfileStanding>;
 }
@@ -57,7 +57,7 @@ function said(e: unknown): string {
 }
 
 export function AccountsSettings() {
-  const [held, setHeld] = useState<Record<string, Held> | null>(null);
+  const [accounts, setAccounts] = useState<Record<string, ProviderAccounts> | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   /** The provider an account is being named for, if one is. */
@@ -83,7 +83,7 @@ export function AccountsSettings() {
   }, []);
 
   const read = useCallback(async () => {
-    const next: Record<string, Held> = {};
+    const next: Record<string, ProviderAccounts> = {};
     for (const provider of ACCOUNTED) {
       const { profiles } = await sendCommand<{ profiles: ProfileChoice[] }>({
         type: 'profiles.list',
@@ -102,7 +102,7 @@ export function AccountsSettings() {
     let gone = false;
     setUnread(null);
     read()
-      .then((next) => !gone && setHeld(next))
+      .then((next) => !gone && setAccounts(next))
       .catch((e: unknown) => !gone && setUnread(said(e)));
     return () => {
       gone = true;
@@ -111,7 +111,7 @@ export function AccountsSettings() {
 
   const refresh = useCallback(() => {
     read()
-      .then(setHeld)
+      .then(setAccounts)
       .catch((e: unknown) => setRefused(said(e)));
   }, [read]);
 
@@ -191,14 +191,14 @@ export function AccountsSettings() {
       />
     );
   }
-  if (!held) {
+  if (!accounts) {
     return <p className="text-sm text-t-muted">Loading accounts…</p>;
   }
 
   return (
     <div data-testid="accounts-settings">
       {ACCOUNTED.map((provider) => {
-        const group = held[provider];
+        const group = accounts[provider];
         if (!group) return null;
         return (
           <div key={provider} className="mb-6 last:mb-0" data-testid={`accounts-${provider}`}>

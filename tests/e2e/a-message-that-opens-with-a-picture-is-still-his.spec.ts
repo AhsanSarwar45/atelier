@@ -101,8 +101,8 @@ test('a message whose picture comes first is still drawn as his', async ({ page,
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'A picture first', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'A picture first', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'A picture first', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'A picture first', cwd: projectPath } }));
 
   let project: { id: string } | null = null;
   try {
@@ -119,8 +119,8 @@ test('a message whose picture comes first is still drawn as his', async ({ page,
 
     const transcript = page.locator('[data-testid="transcript"]');
     if (process.env.OPENS_WITH_PICTURE_BEFORE) {
-      // The bug, held still: his words and his picture are both gone, and only
-      // the one whose picture came last survived.
+      // The bug, reproduced: the user's text and image are both gone, and only
+      // the message whose image came last survived.
       await expect(page.getByText(IMAGE_FIRST)).toHaveCount(0);
       await expect(transcript.locator('[data-testid="message-image"]')).toHaveCount(1);
     } else {

@@ -413,10 +413,9 @@ async fn copy_output(mut reader: impl AsyncRead + Unpin, output: Arc<Mutex<Outpu
 /// A `session/update` with every terminal it points at read into it.
 ///
 /// ACP lets a tool call carry `{"type":"terminal","terminalId":…}` in place of
-/// its output: the client is the one holding the terminal, so the client is
-/// the one that can read it. Nothing did, so a call that ran its command in a
-/// terminal drew a row with nothing in it — the command ran, the reader
-/// watched an empty box. Read here, before the update is normalized, because
+/// its output: the client owns the terminal, so only the client can read it.
+/// Previously nothing read it, so a call that ran its command in a terminal
+/// rendered an empty row while the command ran. Read here, before the update is normalized, because
 /// the normalizer is a pure reading of one message and this is a question only
 /// the running client can answer. Each update re-reads it, which is what makes
 /// the output grow on the row while the command is still going (bw-t26l.20).
@@ -444,7 +443,7 @@ pub async fn with_terminal_output(io: &ClientIo, raw: &Value) -> Value {
             Some(run) => filled.push(run.value(row["terminalId"].as_str().unwrap_or_default())),
             // Not this client's terminal, so this side has nothing first-hand
             // to say about it, and the row is passed on exactly as it came.
-            // What it is, is a terminal the AGENT is holding: it sends what
+            // It is a terminal the agent owns: the agent sends what
             // that terminal printed and the code it exited with under `_meta`
             // beside the call, on updates that often carry no content at all,
             // and the normalizer is where those are put back together
@@ -547,9 +546,9 @@ mod tests {
             .is_err());
     }
 
-    /// A tool call that keeps its output in a terminal, drawn as the terminal
-    /// it is. The reader is not holding the terminal; this client is, and
-    /// until it read it the row was empty while the command ran (bw-t26l.20).
+    /// A tool call that keeps its output in a terminal is rendered as a
+    /// terminal. This client owns the terminal, and until it read it the row
+    /// was empty while the command ran (bw-t26l.20).
     ///
     /// Everything the screen needs to draw a shell rather than a paragraph
     /// comes out of here: the command line, the directory it ran in, what it
@@ -596,7 +595,7 @@ mod tests {
         assert_eq!(block["running"], false);
         assert_eq!(block["truncated"], false);
 
-        // A terminal this client never opened is one the AGENT is holding.
+        // A terminal this client never opened is owned by the agent.
         // Nothing first-hand can be said about it here, so the row is passed
         // on exactly as it came and put back together by the normalizer, out
         // of what the agent sent beside the call. Answering it here with a

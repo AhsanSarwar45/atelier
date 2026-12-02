@@ -79,8 +79,8 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Composer at menu', name: 'Composer at menu', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Composer at menu', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Composer at menu', name: 'Composer at menu', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Composer at menu', cwd: projectPath } }));
 
   let project: { id: string } | null = null;
   try {

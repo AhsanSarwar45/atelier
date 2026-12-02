@@ -66,7 +66,7 @@ it('offers the selected text when some of the message is selected', async () => 
 
 it('opens on a long press from a finger', async () => {
   vi.useFakeTimers();
-  draw('held');
+  draw('long press');
   const message = screen.getByTestId('assistant-message');
   fireEvent.pointerDown(message, { pointerType: 'touch', clientX: 20, clientY: 20 });
   act(() => void vi.advanceTimersByTime(600));

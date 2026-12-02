@@ -457,8 +457,8 @@ fn install(exe: &str) -> Result<(), String> {
 }
 
 fn uninstall() -> Result<(), String> {
-    // Stopping comes before the file goes, or the manager is left holding a
-    // running copy it can no longer name.
+    // Stop the service before deleting its unit file, or the service manager
+    // is left with a running process it can no longer identify.
     for step in uninstall_steps() {
         let _ = say(&step);
     }

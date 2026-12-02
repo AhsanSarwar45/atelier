@@ -1,6 +1,6 @@
 //! How much memory one chat may hold before Atelier stops it.
 //!
-//! Held by the server, in the same `settings` table the search and the
+//! Stored by the server, in the same `settings` table the search and the
 //! new-chat defaults use, because the server is what watches the processes and
 //! what stops them. A limit kept in one browser would be no limit at all the
 //! moment that browser was closed.
@@ -195,7 +195,7 @@ mod tests {
 
     /// A round limit is not a tenth of itself. Stripping trailing zeros to
     /// keep `8` from reading `8.0` turned `10` into `1`, and every chat was
-    /// then held to a gigabyte nobody asked for (bw-qg8r.1).
+    /// then limited to a gigabyte nobody asked for (bw-qg8r.1).
     #[tokio::test]
     async fn a_round_limit_keeps_every_digit_it_was_given() {
         let db: AppState = Arc::new(Database::new_in_memory().unwrap());

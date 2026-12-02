@@ -41,7 +41,7 @@ vi.mock('@/workbench/use-session', async (real) => {
 vi.mock('@/workbench/live', () => ({
   useChatNames: () => new Map(),
   useHeardFromOutside: () => 0,
-  useHeldFactsAreOld: () => false,
+  useExternalSessionsStale: () => false,
   useHolds: () => new Map(),
   useLiveSessions: () => [],
   useLiveSessionWhere: () => undefined,
@@ -52,7 +52,7 @@ vi.mock('@/workbench/live', () => ({
 
 vi.mock('@/workbench/chat-sidebar', () => ({ ChatSidebar: () => null }));
 
-/** The three switches, held by the test so a case can set any of them. */
+/** The three switches, owned by the test so a case can set any of them. */
 const switches = vi.hoisted(() => ({ right: true, git: true, diff: true }));
 /** The diff's one switch, flipped. */
 const flipDiff = vi.hoisted(() => vi.fn());

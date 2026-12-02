@@ -45,7 +45,7 @@ vi.mock('@/workbench/colouring', async (real) => {
   };
 });
 
-const HELD = 200;
+const MESSAGE_COUNT = 200;
 
 const MENTIONS: Mentions = { split: (text) => [{ kind: 'text', text }] };
 const LOOK = (_image: LookableImage) => {};
@@ -59,10 +59,10 @@ function fold(view: SessionView, event: Said<WbpEvent>): SessionView {
   return reduce(view, { ...event, seq, sessionId: 's', at: '' } as WbpEvent);
 }
 
-/** A conversation of `HELD` finished messages, folded the way the wire folds it. */
+/** A conversation of `MESSAGE_COUNT` finished messages, folded the way the wire folds it. */
 function conversation(): SessionView {
   let view = EMPTY;
-  for (let i = 0; i < HELD; i += 1) {
+  for (let i = 0; i < MESSAGE_COUNT; i += 1) {
     const messageId = `m${i}`;
     view = fold(view, { type: 'message.started', messageId, role: i % 2 ? 'assistant' : 'user' });
     view = fold(view, { type: 'text.delta', messageId, text: `message ${i}` });
@@ -98,13 +98,13 @@ describe('what one arriving word costs', () => {
   it('draws one message row, not the whole conversation', () => {
     let view = conversation();
     const { rerender } = render(<Chat view={view} busy={false} since={null} />);
-    expect(written).toHaveLength(HELD);
+    expect(written).toHaveLength(MESSAGE_COUNT);
 
     written.length = 0;
-    view = fold(view, { type: 'text.delta', messageId: `m${HELD - 1}`, text: ' more' });
+    view = fold(view, { type: 'text.delta', messageId: `m${MESSAGE_COUNT - 1}`, text: ' more' });
     rerender(<Chat view={view} busy={false} since={null} />);
 
-    expect(written).toEqual([`message ${HELD - 1} more`]);
+    expect(written).toEqual([`message ${MESSAGE_COUNT - 1} more`]);
   });
 
   it('colours only the diff that arrived', () => {

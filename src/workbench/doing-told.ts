@@ -13,11 +13,12 @@
  *
  * **Everything here distrusts the file.** It is written by a hook script on a
  * machine we do not control, at a moment we do not choose, and a half-written
- * or abandoned one must read as "nothing said" rather than as a wrong word held
- * on the screen for ever.
+ * or abandoned one must read as "no status" rather than as a wrong status
+ * stuck on the screen forever.
  */
-import type { Doing } from './chat-state';
 import { DOING_WORD } from './chat-state.ts';
+
+import type { Doing } from './chat-state';
 
 /** What a hook wrote, once it has been believed. */
 export interface ToldDoing {

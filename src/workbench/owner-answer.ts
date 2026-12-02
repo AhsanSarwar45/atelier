@@ -55,7 +55,7 @@ export function ownerAnswer(text: string): OwnerAnswer | null {
 
 /**
  * A message's answers, one per answer it carries, or null when it is not
- * wholly made of them. Answers held while the agent was busy may reach it
+ * wholly made of them. Answers queued while the agent was busy may reach it
  * together, one to a paragraph.
  */
 export function ownerAnswers(text: string): OwnerAnswer[] | null {

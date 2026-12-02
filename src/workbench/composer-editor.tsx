@@ -25,7 +25,7 @@
  * no `value`. Everything outside this component that reads or drives the
  * composer — the browser's own automation, and every end-to-end test in this
  * repository — asks a form control for its value. So a real textarea stays,
- * carrying `data-testid="composer"`, holding exactly the document, and wearing
+ * carrying `data-testid="composer"`, containing exactly the document, and using
  * exactly the same keystroke rules. It is out of sight and out of the tab
  * order, so a reader never meets it and a machine always does, and both
  * surfaces call the same two callbacks, so there is one set of rules and two
@@ -58,19 +58,18 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view';
-
-import { FILE_BADGE_CLASS, FILE_KINDS, fileKind, type FileKind } from '@/components/file-kinds';
 import { ArrowUp } from 'lucide-react';
 
+import { FILE_BADGE_CLASS, FILE_KINDS, fileKind, type FileKind } from '@/components/file-kinds';
+import { referenceBadgeElement, type Reference } from '@/components/reference-badge';
 import { badgeElement } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
+import { opens as opensIt } from '@/workbench/attachment-look';
 import { ExternalChange } from '@/workbench/code-editor';
 import type { DraftPicture } from '@/workbench/composer-attachments';
-import { opens as opensIt } from '@/workbench/attachment-look';
 import { drawnMarks } from '@/workbench/drawn-marks';
-import { referenceBadgeElement, type Reference } from '@/components/reference-badge';
 import type { DescribeReference } from '@/workbench/reference-names';
 import { findAtelierReferences, findReferences, referenceForPaste, referenceLabel, type Reference as FileReference } from '@/workbench/references';
 
@@ -248,7 +247,7 @@ function atelierBadges(state: EditorState, describe: DescribeReference | undefin
 
 /**
  * Every reference in the document, as a badge over exactly its characters. A
- * file's is held back while the `@` menu is open on it, since then it is still
+ * file's is deferred while the `@` menu is open on it, since then it is still
  * being typed: `@z` on its way to a name was drawn as a badge for a file called
  * `z`. One pasted whole opens no menu and is drawn at once. And one that names
  * nothing on disk is never a badge: `@skill` left behind by Backspace is words.

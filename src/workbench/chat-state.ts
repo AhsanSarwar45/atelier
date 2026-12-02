@@ -5,8 +5,8 @@
  * answered all of it. The chat's own line drew one word that was either the
  * driver's label or the word "working"; a row in the list drew a pill that was
  * either "ready" or "working"; a board card drew an activity; and the word
- * "working" — the loudest of them — meant only that a live process was holding
- * the conversation, which a terminal sitting at an empty prompt does all night.
+ * "working" — the loudest of them — meant only that a live process had the
+ * conversation open, which a terminal sitting at an empty prompt does all night.
  * The manager's reading of it, 2026-08-21: "just make sure everything about the
  * state of chat is intuitive. currently its awful."
  *
@@ -19,9 +19,9 @@
  * - **where it stands when it is not working** — Ready, Asleep, Stopped,
  *   Failed. One word, and never at the same time as the mark, because a chat
  *   that is working is not also asleep.
- * - **who holds it** — nobody, or another program. This never stands in place
- *   of the other two: it is a badge beside them, so a held chat that is
- *   working says both (bw-96is).
+ * - **where it is open** — only here, or in another program (an external
+ *   session). This never stands in place of the other two: it is a badge beside
+ *   them, so an external session that is working shows both (bw-96is).
  *
  * Pure, and here rather than in a component, because four screens draw it and
  * the whole point is that they cannot disagree.
@@ -35,18 +35,18 @@ import { whatItRan, whileItRuns } from '@/workbench/said-what-it-ran';
 // the short spelling — it is erased before Node ever sees it.
 import { isOver } from './protocol.ts';
 
-/** Which kind of program is holding a conversation of somebody else's. */
-export type Holder = 'terminal' | 'program';
+/** Which kind of program has an external session open. */
+export type ExternalClient = 'terminal' | 'program';
 
 /**
- * What a held conversation is doing, as far as the machine can tell.
+ * What an external session is doing, as far as the machine can tell.
  *
  * The same vocabulary a chat of ours is drawn from, and not a shorter one:
  * a terminal summarising itself is doing the same thing ours does, and the
  * reader is owed the same word for it. What differs between the two is only
  * how much of it the machine can see, which {@link ChatState.told} carries.
  */
-export type HeldDoing = Doing;
+export type ExternalDoing = Doing;
 
 /**
  * A conversation another program holds, as the sidecar reports it.
@@ -56,17 +56,17 @@ export type HeldDoing = Doing;
  * honest answer is that we do not know, not that it is idle. The badge says
  * somebody is in there; nothing pretends to know what they are up to.
  */
-export interface HeldChat {
+export interface ExternalSession {
   /** The tool's own id for the conversation — the id the running set is keyed by. */
   id: string;
-  holder: Holder;
-  doing: HeldDoing;
+  client: ExternalClient;
+  doing: ExternalDoing;
   /** When it started doing THAT — the current step — or null when unknown. */
   since: number | null;
   /**
    * When the turn it is part of began, ms since the epoch, or null when
-   * unknown. Absent reads as unknown, which is what every holder said before
-   * anything counted two clocks.
+   * unknown. Absent reads as unknown, which is what every client reported
+   * before the turn clock was added.
    */
   turnSince?: number | null;
   /**
@@ -76,9 +76,9 @@ export interface HeldChat {
    */
   detail?: string | null;
   /**
-   * Whether the holder said this itself or we worked it out from its record.
-   * Absent reads as worked out, which is what every reading of a held chat was
-   * before anything told us anything.
+   * Whether the client reported this itself or it was inferred from the
+   * transcript. Absent means inferred, which is how every external session was
+   * read before clients reported their status.
    */
   told?: boolean;
   /**
@@ -91,19 +91,17 @@ export interface HeldChat {
 }
 
 /**
- * The same held chat with what it was doing taken out of it.
+ * The same external session with its activity cleared.
  *
- * For the moment a screen is holding an answer it can no longer stand behind:
- * the stream that keeps this current has dropped, and what it said last is a
- * memory. Who is in there survives that — a terminal does not walk away
- * because a browser lost its connection — and what they were doing does not,
- * because that is the half that was changing second by second. The reading
- * then draws the badge and no mark at all, which is the screen saying it does
- * not know rather than drawing a clock that is still ticking on a dead fact
+ * Used when the live stream that keeps this current has disconnected, so the
+ * last reported activity is stale. The client is kept — a terminal does not
+ * close the chat because the browser lost its connection — but the activity
+ * is dropped, because it changes second by second. The state then shows the
+ * badge and no mark, rather than a timer still counting on stale data
  * (bw-96is.22).
  */
-export function holderOnly(held: HeldChat | null | undefined): HeldChat | null {
-  return held ? { ...held, doing: 'unknown', since: null, turnSince: null, detail: null, told: false } : null;
+export function withoutActivity(session: ExternalSession | null | undefined): ExternalSession | null {
+  return session ? { ...session, doing: 'unknown', since: null, turnSince: null, detail: null, told: false } : null;
 }
 
 /**
@@ -274,7 +272,7 @@ export interface ChatState {
    */
   turnSince: number | null;
   /** Set only when another program holds it. */
-  external: { holder: Holder } | null;
+  external: { client: ExternalClient } | null;
 }
 
 /**
@@ -420,8 +418,8 @@ export interface ChatStateInput {
    * it a step clock and this the only place the whole answer's length lives.
    */
   turnSince?: number | null;
-  /** What the sidecar says about the program holding it, when one does. */
-  held?: HeldChat | null;
+  /** The external session the sidecar reports for this chat, if it is open in another program. */
+  externalSession?: ExternalSession | null;
   /**
    * What this one is doing, in its own words — the command being run, why a
    * retry is waiting. Drawn beside the word, never in place of it.
@@ -488,37 +486,35 @@ function standing(input: ChatStateInput): SessionState {
 /**
  * The one reading. Every screen draws this and nothing else.
  *
- * A held chat is read from what the holder says about itself, not from our own
+ * An external session is read from what its client reports, not from our own
  * last state: our state for such a chat is `dormant` — no agent of ours is
- * attached — and drawing "Asleep" over a terminal in the middle of a turn is
- * the exact lie this replaces. The reverse holds too: a chat of ours that is
- * answering is never held, because the server removes provider processes owned
- * by our driver before publishing the outside-owner set. A read-only follower
- * may itself be awake while it tails a held external transcript.
+ * attached — and showing "Asleep" for a terminal in the middle of a turn would
+ * be wrong. The reverse also applies: a chat of ours that is responding is
+ * never an external session, because the server removes provider processes
+ * owned by our driver before publishing the external session set. A read-only
+ * follower may itself be awake while it tails an external transcript.
  */
 export function chatState(input: ChatStateInput): ChatState {
-  const held = input.held ?? null;
-  if (held) {
-    const doing = held.doing;
+  const session = input.externalSession ?? null;
+  if (session) {
+    const doing = session.doing;
     return {
       working: isWorking(doing),
-      // A held chat can be stopped on a permission prompt too, and it draws the
-      // same warning mark ours does. This used to be flatly `false` on the
-      // grounds that a held chat asks its holder rather than this reader — true
-      // of who answers it, and beside the point on a screen whose whole job is
-      // to show that something has stopped and is waiting on a person
-      // (bw-jaoz.14.3).
+      // An external session can be stopped on a permission prompt too, and it
+      // shows the same warning mark ours does. This used to be `false` because
+      // the prompt is answered in the other program, not here; but the screen
+      // still has to show that the chat is waiting for input (bw-jaoz.14.3).
       waiting: doing === 'waiting',
       doing,
       word: DOING_WORD[doing],
-      detail: held.detail ?? null,
-      told: held.told ?? false,
-      // A held chat that is doing nothing is standing there, which is what
-      // "Idle" says; the badge beside it is who is holding it.
+      detail: session.detail ?? null,
+      told: session.told ?? false,
+      // An external session that is doing nothing is "Idle"; the badge beside
+      // it shows which program has it open.
       mark: DOING_MARK[doing],
-      since: DOING_COUNTS[doing] ? held.since : null,
-      turnSince: DOING_COUNTS[doing] ? turnWorthSaying(held.since, held.turnSince ?? null) : null,
-      external: { holder: held.holder },
+      since: DOING_COUNTS[doing] ? session.since : null,
+      turnSince: DOING_COUNTS[doing] ? turnWorthSaying(session.since, session.turnSince ?? null) : null,
+      external: { client: session.client },
     };
   }
 
@@ -672,9 +668,9 @@ export function whatItIsDoing(now: {
 export const RECORD_QUIET_MS = 10_000;
 
 /**
- * What a held conversation is doing, from the two signals there are.
+ * What an external session is doing, from the two available signals.
  *
- * The holder's own word wins whenever it gives one: it is the tool saying what
+ * The client's own status wins whenever it reports one: it is the tool saying what
  * it is doing rather than us inferring it from a file. Failing that, the record
  * moving is the only evidence on the machine — measured wrong for liveness
  * (a working chat was silent for 488 seconds, §6.3.4) but right for this, which
@@ -683,7 +679,7 @@ export const RECORD_QUIET_MS = 10_000;
  *
  * Two of the vocabulary's words are not answers to "is anything happening" at
  * all, and neither the status bit nor a modified time will ever reach them: a
- * chat held back by a usage limit, and one whose work is being done by helpers.
+ * chat blocked by a usage limit, and one whose work is being done by subagents.
  * Both are read off the record instead — the words on its last line, and the
  * files of the agents it sent off ({@link tailState}) — and both are preferred
  * to the timers, which cannot contradict them because they are answering a
@@ -694,7 +690,7 @@ export const RECORD_QUIET_MS = 10_000;
  * beat's. It comes back as `turnSince`, the quiet number; `since` is the start
  * of the step, which for a record we are only reading is its last write.
  */
-export function heldDoing(args: {
+export function externalDoing(args: {
   status: string | null;
   statusAt: number | null;
   recordMovedAt: number | null;
@@ -718,7 +714,7 @@ export function heldDoing(args: {
   helpersOut?: () => { out: number; since: number | null };
   burstAt: number | null;
   now: number;
-}): { doing: HeldDoing; since: number | null; turnSince: number | null; detail?: string | null } {
+}): { doing: ExternalDoing; since: number | null; turnSince: number | null; detail?: string | null } {
   // The status bit says busy and nothing about steps: one clock, and no second
   // number to draw beside it.
   if (args.status === 'busy') return { doing: 'working', since: args.statusAt, turnSince: null };
@@ -908,7 +904,7 @@ export interface TailState {
 /**
  * What the end of a record names outright, where it names one of those two.
  *
- * A chat held back by a usage limit is doing nothing at all and is not idle: it
+ * A chat blocked by a usage limit is doing nothing at all and is not idle: it
  * is waiting on a clock it will not miss, and the reader wants the time it comes
  * round. A chat blocked on a helper is working, but not at anything of its own,
  * and six minutes of "Working" with no hint that the six minutes belong to
@@ -1039,11 +1035,11 @@ export function helperCount(out: number): string {
 }
 
 /**
- * Who has the chat, in words, one per kind of holder — and the only place they
- * are written.
+ * Where the chat is open, one label per kind of external client — and the only
+ * place they are written.
  *
- * Two screens say this: the badge's tooltip on a row, and the line standing
- * where a held chat's writing box would be. They were typed out separately, so
+ * Two places show this: the badge's tooltip on a row, and the line shown in
+ * place of an external session's message input. They were typed out separately, so
  * a wording change had to be made twice and could drift apart between two
  * things the reader sees within a second of each other (bw-96is.13).
  *
@@ -1054,26 +1050,26 @@ export function helperCount(out: number): string {
  * No full stop: the callers punctuate, because one of them continues the
  * sentence.
  */
-export const HOLDER_WORD: Record<Holder, string> = {
+export const CLIENT_LABEL: Record<ExternalClient, string> = {
   terminal: 'Somebody has this chat open in a terminal',
   program: 'Another program has this chat open',
 };
 
 /**
- * The line drawn where a held chat's writing box would be.
+ * The line shown in place of an external session's message input.
  *
  * Here rather than in the component because it has to agree with the mark
  * beside it, and the mark is read here. It said "Somebody is working in this
- * chat" whatever the holder was doing, so a chat whose terminal had gone quiet
+ * chat" whatever the client was doing, so a chat whose terminal had gone quiet
  * drew Idle and a line claiming somebody was working in it, a foot apart
  * (bw-96is.9). What is always true is that they have it open; the working half
  * is added only when the mark says so.
  *
- * "Let go", not "stop": the box comes back when the holder releases the
- * conversation, and a terminal that has merely stopped working still holds it.
+ * It says the input returns when the other session closes the conversation, not
+ * when it stops working: a terminal that has stopped working still has it open.
  */
-export function heldLine(state: ChatState): string {
-  const open = HOLDER_WORD[state.external?.holder ?? 'program'];
+export function externalSessionLine(state: ChatState): string {
+  const open = CLIENT_LABEL[state.external?.client ?? 'program'];
   const now = state.working ? ', and is working in it now' : '';
   return `${open}${now}. It draws here as it goes; the writing box comes back when they let go of it.`;
 }

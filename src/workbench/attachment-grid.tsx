@@ -1,18 +1,18 @@
 /**
- * The files of one message, laid out the way a chat app lays pictures out.
+ * The attachments of one message, laid out the way a chat app lays out images.
  *
  * Stacked one under another at full bubble width, two screenshots pushed the
  * words of the message off the screen and a message of five was a page of its
  * own — which is what the manager was looking at (bw-uu9x.10). Every messaging
  * app answers this the same way: the files of one message are a block, the
- * block is held to a width, and how many stand side by side follows how many
- * there are.
+ * block has a maximum width, and the number of columns depends on the number
+ * of attachments.
  *
- * It held pictures only, so a message carrying a video, a recording or a zip
- * showed the reader nothing above the words — the writing box had shown all
- * three as tiles a moment earlier, and sending the message made them vanish
- * (bw-oamr.9). Every file is here now, drawn by the same `AttachmentFace` the
- * writing box's tray draws, so a zip looks like a zip in both places.
+ * It rendered images only, so a message with a video, a recording or a zip
+ * showed the user no attachments, although the message input had shown all
+ * three as tiles a moment earlier (bw-oamr.9). Every file is rendered now, by
+ * the same `AttachmentFace` the message input's tray uses, so a zip looks the
+ * same in both places.
  *
  * The block is a thumbnail and nothing more. Clicking anything in it opens that
  * file whole, which is what makes cropping a cell safe — and it is also where
@@ -20,15 +20,15 @@
  * around inside and would have to fight the transcript for the wheel, so the
  * gesture belongs to the viewer that opens, not to the thumbnail.
  */
+import { fileKind } from '@/components/file-kinds';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { AttachmentFace } from '@/workbench/attachment-tile';
 import { lookOf, opens } from '@/workbench/attachment-look';
+import { attachmentSrc } from '@/workbench/attachment-store';
+import { AttachmentFace } from '@/workbench/attachment-tile';
 import { inlineMediaBounds } from '@/workbench/media-bounds';
 import type { ImagePayload, OnLook } from '@/workbench/protocol';
-import { attachmentSrc } from '@/workbench/attachment-store';
-import { fileKind } from '@/components/file-kinds';
 import { StoredImage } from '@/workbench/stored-image';
 
 /**

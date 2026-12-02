@@ -2,7 +2,7 @@
 //!
 //! One thing, for now: the version they asked not to be told about again.
 //!
-//! Held by the server rather than in a browser, for the same reason the search
+//! Stored by the server rather than in a browser, for the same reason the search
 //! settings are. Atelier answers the whole network, so the board opens on a
 //! phone as readily as on the computer running it. A skip kept in one browser
 //! would silence the notice on the desktop and leave it showing on the phone,

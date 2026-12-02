@@ -337,8 +337,8 @@ export default function FileTree({ root, selected, onOpen, onMoved }: FileTreePr
     overscan: OVERSCAN,
   });
 
-  // The selected row scrolled into view once its folder has been opened. Held
-  // by path, so a re-read that shifts every index does not scroll again.
+  // The selected row scrolled into view once its folder has been opened. Keyed
+  // by path, so a refetch that shifts every index does not scroll again.
   const revealed = useRef<string | null>(null);
   useEffect(() => {
     if (!selected || revealed.current === selected) return;

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 
 /**
  * What the Git tab does beyond staging and committing (bw-7s0up): a remote

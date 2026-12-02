@@ -89,8 +89,8 @@ export function quoted(text: string): string {
 }
 
 
-/** How long a finger has to stay put before it counts as a right-click. */
-const HELD_LONG_ENOUGH = 500;
+/** How long a touch must last before it counts as a long press (right-click). */
+const LONG_PRESS_MS = 500;
 
 /** Where the menu was asked for, and the selection it was asked over. */
 interface Asked {
@@ -159,15 +159,15 @@ export interface MessageActions {
 export function useMessageActions(item: Message): MessageActions {
   const replies = useContext(MessageRepliesContext);
   const [asked, setAsked] = useState<Asked | null>(null);
-  const held = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Where the finger went down, so a scroll can be told from a press. */
   const from = useRef<{ x: number; y: number } | null>(null);
 
   const letGo = useCallback(() => {
     from.current = null;
-    if (held.current === null) return;
-    clearTimeout(held.current);
-    held.current = null;
+    if (pressTimer.current === null) return;
+    clearTimeout(pressTimer.current);
+    pressTimer.current = null;
   }, []);
 
   const onContextMenu = useCallback(
@@ -190,10 +190,10 @@ export function useMessageActions(item: Message): MessageActions {
       const box = event.currentTarget;
       const { clientX: x, clientY: y } = event;
       from.current = { x, y };
-      held.current = setTimeout(() => {
-        held.current = null;
+      pressTimer.current = setTimeout(() => {
+        pressTimer.current = null;
         setAsked({ x, y, selected: selectedIn(box) });
-      }, HELD_LONG_ENOUGH);
+      }, LONG_PRESS_MS);
     },
     [letGo],
   );

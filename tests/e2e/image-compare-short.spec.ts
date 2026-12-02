@@ -78,7 +78,7 @@ function comparisonOf(before: string, after: string, beforeAlt: string, afterAlt
 }
 
 /**
- * One chat holding one widget, opened.
+ * One chat containing one widget, opened.
  *
  * A real chat cannot be told to hold a picture on cue, so the record is written
  * in the shape the kit reads back and served over a stubbed socket, under a
@@ -107,8 +107,8 @@ async function chatShowing(page: Page, request: APIRequestContext, widget: ChatW
     Object.defineProperty(window, 'WebSocket', { value: Socket, configurable: true });
   }, { chat, view: snapshot });
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => { if (route.request().method() !== 'GET') return route.continue(); const url = new URL(route.request().url()); url.searchParams.set('include_test', 'true'); await route.continue({ url: url.toString() }); });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: chat, externalId: chat, provider: 'codex', title, name: title, state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: { sessionId: chat, origin: 'terminal', provider: 'codex', externalId: chat, runningElsewhere: false, held: null, title, cwd: process.cwd() } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: chat, externalId: chat, provider: 'codex', title, name: title, state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: { sessionId: chat, origin: 'terminal', provider: 'codex', externalId: chat, runningElsewhere: false, externalSession: null, title, cwd: process.cwd() } }));
 
   const made = await request.post('/api/projects', { data: { name: title, path: process.cwd(), isTest: true } });
   expect(made.status(), await made.text()).toBe(201);

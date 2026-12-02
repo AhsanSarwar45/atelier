@@ -135,7 +135,7 @@ describe('the plan figure on a silent chat', () => {
     expect(second.result.current.session?.percent).toBe(61);
   });
 
-  it('lets the figure go when the stream drops, rather than holding it', async () => {
+  it('clears the figure when the stream drops, rather than keeping it', async () => {
     const { usePlanUsage } = await freshModule();
     const { result } = renderHook(() => usePlanUsage());
 

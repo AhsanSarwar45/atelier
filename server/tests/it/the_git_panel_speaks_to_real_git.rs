@@ -495,7 +495,7 @@ async fn one_project_queues_while_another_carries_on() {
     put(free.path(), "kept.txt", "one\n");
 
     let turn = git::repo_lock(waiting.path());
-    let holding = turn.lock().await;
+    let guard = turn.lock().await;
 
     // The same project, spelled another way, finds the very same lock.
     let same = git::repo_lock(&waiting.path().join("."));
@@ -510,7 +510,7 @@ async fn one_project_queues_while_another_carries_on() {
         .expect("a pick in another project must not wait on this one");
     assert_eq!(elsewhere.0, StatusCode::OK);
 
-    drop(holding);
+    drop(guard);
 }
 
 // ============================================================================
@@ -2284,7 +2284,7 @@ async fn a_name_that_names_nothing_at_all_is_refused() {
     }
 
     let (code, said) = drop_tree(&repo, "../escaped", false).await;
-    assert_eq!(code, StatusCode::BAD_REQUEST, "removing is held to a folder name: {said}");
+    assert_eq!(code, StatusCode::BAD_REQUEST, "removing is limited to a folder name: {said}");
 }
 
 #[tokio::test]

@@ -108,7 +108,7 @@ async function chatWith(page: Page, widget: ChatWidget) {
       setTimeout(() => ws.send(JSON.stringify({ tag: 'chat.snapshot', scope: CHAT, data: JSON.stringify(view) })), 200);
     }
   });
-  const row = { sessionId: CHAT, externalId: CHAT, provider: 'claude', title: 'Root access', name: 'Root access', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, held: null };
+  const row = { sessionId: CHAT, externalId: CHAT, provider: 'claude', title: 'Root access', name: 'Root access', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, externalSession: null };
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const url = new URL(route.request().url());

@@ -190,7 +190,7 @@ descendants_of() {
 }
 
 cleanup() {
-  local code=$? pid p held=0
+  local code=$? pid p busy=0
   local owned=()
   trap - EXIT
   mapfile -t owned < <(descendants_of "$SERVER_PID")
@@ -211,20 +211,20 @@ cleanup() {
   wait "$SERVER_PID" 2>/dev/null || true
   rm -f "$CLAUDE_CONFIG_DIR/.credentials.json" "$CODEX_HOME/auth.json"
   for _ in $(seq 1 20); do
-    held=0
+    busy=0
     for p in "$BEADS_WEB_PORT" "$BEADS_WORKBENCH_PORT"; do
-      ss -lntH "sport = :$p" 2>/dev/null | grep -q . && held=1
+      ss -lntH "sport = :$p" 2>/dev/null | grep -q . && busy=1
     done
-    [ "$held" -eq 0 ] && break
+    [ "$busy" -eq 0 ] && break
     sleep 0.1
   done
   for p in "$BEADS_WEB_PORT" "$BEADS_WORKBENCH_PORT"; do
     if ss -lntH "sport = :$p" 2>/dev/null | grep -q .; then
       echo "isolated E2E port $p is still occupied after owned-process cleanup"
-      held=1
+      busy=1
     fi
   done
-  [ "$held" -eq 0 ] || code=1
+  [ "$busy" -eq 0 ] || code=1
   exit "$code"
 }
 trap cleanup EXIT
@@ -272,7 +272,7 @@ fi
 listed=$(curl -sf "$BEADS_E2E_URL/api/projects?include_test=true" || true)
 # The braces keep grep's "found nothing" — the good answer here — from ending
 # the run under `set -e -o pipefail`.
-left=$(printf '%s' "$listed" | { grep -o '"local_path":"[^"]*\.held-run[^"]*"' || true; } | wc -l)
+left=$(printf '%s' "$listed" | { grep -o '"local_path":"[^"]*\.e2e-run[^"]*"' || true; } | wc -l)
 if [ "${left:-0}" -ne 0 ]; then
   echo "run left $left test project(s) in the list"
   exit 1

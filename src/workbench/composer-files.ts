@@ -956,7 +956,8 @@ const tapPicks = ViewPlugin.fromClass(
 
     private readonly lands = (event: PointerEvent) => {
       this.landed = this.line(event);
-      // Held, so the emulated `mousedown` after the lift does not pick too.
+      // Prevent the default, so the emulated `mousedown` after the pointer is
+      // released does not select the item a second time.
       if (this.landed) event.preventDefault();
     };
 

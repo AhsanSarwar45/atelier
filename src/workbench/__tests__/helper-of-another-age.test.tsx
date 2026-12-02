@@ -4,11 +4,11 @@
  * The complaint, on the running copy 2026-08-21: a chat a terminal was working
  * in showed nothing at all — no moving mark, no badge — under a heading that
  * said it was open elsewhere. The helper feeding the screen had been up since
- * 10:51 and the page had been served at 13:48, and in between, the word that
- * says who is holding a chat changed what it carries: a list of bare ids became
- * a list of chats and what each is doing. The page read the new cargo off the
- * old word, threw inside its own message handler, and never said another thing
- * about a held chat for as long as the tab stayed open. Everything else went on
+ * 10:51 and the page had been served at 13:48, and in between, the frame that
+ * lists external sessions changed its payload: a list of bare ids became a list
+ * of chats and what each is doing. The page parsed the new payload with the old
+ * code, threw inside its own message handler, and never reported an external
+ * session again for as long as the tab stayed open. Everything else went on
  * arriving, so nothing on screen looked wrong.
  *
  * Two rules come out of that and both are measured here. A frame the page
@@ -27,7 +27,7 @@ import { tagged } from './tagged';
 const PROJECT = 'p1';
 const PATH = '/home/me/project';
 /** The tool's own id for the conversation the terminal is in. */
-const HELD = 'held-in-a-terminal';
+const EXTERNAL_ID = 'external-in-a-terminal';
 
 /** Every stream opened during a case, newest last. */
 let opened: FakeStream[] = [];
@@ -59,7 +59,7 @@ class FakeStream {
         'workbench',
         JSON.stringify({
           kind: 'running',
-          holds: holds.map((h) => ({ id: h.id, holder: 'terminal', doing: h.doing, since: null })),
+          sessions: holds.map((h) => ({ id: h.id, client: 'terminal', doing: h.doing, since: null })),
         }),
       ),
     );
@@ -120,7 +120,7 @@ async function freshSidebar() {
 beforeEach(() => {
   opened = [];
   list = [
-    row({ sessionId: 'in-a-terminal', externalId: HELD, origin: 'terminal', title: 'Worked in a terminal' }),
+    row({ sessionId: 'in-a-terminal', externalId: EXTERNAL_ID, origin: 'terminal', title: 'Worked in a terminal' }),
     row({ sessionId: 'asleep', title: 'Nobody is in this one' }),
   ];
   vi.stubGlobal('WebSocket', FakeStream);
@@ -144,8 +144,8 @@ describe('when the helper behind the list is older than the page', () => {
     expect(line(), 'a fresh page accused its helper of being old before it had spoken').toBeNull();
 
     // The word arrives carrying what the old helper carries. Before this, the
-    // page threw here and went quiet about held chats for good.
-    act(() => opened[0].saysTheOldWay([HELD]));
+    // page threw here and stopped reporting external sessions for good.
+    act(() => opened[0].saysTheOldWay([EXTERNAL_ID]));
 
     await waitFor(() =>
       expect(line(), 'the page lost every mark and said nothing about why').not.toBeNull(),
@@ -162,16 +162,17 @@ describe('when the helper behind the list is older than the page', () => {
     const { renderHook } = await import('@testing-library/react');
     const { result } = renderHook(() => useRunningElsewhere());
 
-    act(() => opened[0].saysTheOldWay([HELD]));
+    act(() => opened[0].saysTheOldWay([EXTERNAL_ID]));
 
     // Not an empty set. Nothing is known, and the live store spells that `null`
     // everywhere — the same answer a dropped stream gives, because the writing
     // box reads it to decide whether to lock (bw-dmxj.12).
     //
     // Here to stop the cheap cure rather than the fault above: reading the old
-    // frame as "an empty list of held chats" would clear the line, draw every
-    // held chat as free, and open the writing box on a conversation somebody is
-    // typing in — which is worse than the silence it replaced.
+    // frame as "an empty list of external sessions" would clear the line, show
+    // every external session as free, and enable the message input on a
+    // conversation the user is typing in elsewhere, which is worse than the
+    // silence it replaced.
     expect(result.current, 'the page claimed to know that nobody was working').toBeNull();
   });
 
@@ -180,12 +181,12 @@ describe('when the helper behind the list is older than the page', () => {
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
 
     await waitFor(() => expect(rows()).toHaveLength(2));
-    act(() => opened[0].saysTheOldWay([HELD]));
+    act(() => opened[0].saysTheOldWay([EXTERNAL_ID]));
     await waitFor(() => expect(line()).not.toBeNull());
 
     // The helper is restarted and speaks this page's words. Nothing is
     // reloaded: the same tab is still open on the same list.
-    act(() => opened[0].saysWhoIsWorking([{ id: HELD, doing: 'working' }]));
+    act(() => opened[0].saysWhoIsWorking([{ id: EXTERNAL_ID, doing: 'working' }]));
 
     await waitFor(() => expect(line(), 'the page went on accusing a helper that had been fixed').toBeNull());
     await waitFor(() => expect(mark(), 'the marks never came back').not.toBeNull());
@@ -202,7 +203,7 @@ describe('when the helper behind the list is older than the page', () => {
 
     // The stream is still being listened to, which is the whole of the point:
     // one bad frame used to end the conversation.
-    act(() => opened[0].saysWhoIsWorking([{ id: HELD, doing: 'working' }]));
+    act(() => opened[0].saysWhoIsWorking([{ id: EXTERNAL_ID, doing: 'working' }]));
     await waitFor(() => expect(line()).toBeNull());
     await waitFor(() => expect(mark()).not.toBeNull());
   });
@@ -212,12 +213,12 @@ describe('when the helper behind the list is older than the page', () => {
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
 
     await waitFor(() => expect(rows()).toHaveLength(2));
-    act(() => opened[0].saysWhoIsWorking([{ id: HELD, doing: 'working' }]));
+    act(() => opened[0].saysWhoIsWorking([{ id: EXTERNAL_ID, doing: 'working' }]));
     await waitFor(() => expect(mark()).not.toBeNull());
 
     // An agent proving a grid cell or changing a task type sends these on the
     // same feed. They read as a broken event and lit the line until the next
-    // change in who holds a chat, which on a quiet machine was never.
+    // change in the external session set, which on a quiet machine was never.
     act(() => opened[0].saysSomethingChanged('grids.changed'));
     act(() => opened[0].saysSomethingChanged('taskTypes.changed'));
     act(() => opened[0].saysSomethingChanged('tasks.changed'));

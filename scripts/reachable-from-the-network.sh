@@ -36,10 +36,10 @@ say()  { printf '\n%s\n' "$*"; }
 free_port() {
   python3 - <<'PY'
 import socket
-held = socket.socket()
-held.bind(("127.0.0.1", 0))
-print(held.getsockname()[1])
-held.close()
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+print(sock.getsockname()[1])
+sock.close()
 PY
 }
 

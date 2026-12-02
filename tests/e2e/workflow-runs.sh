@@ -8,11 +8,11 @@ if [ -z "${PKG_CONFIG:-}" ] && [ -x /usr/bin/pkg-config ]; then export PKG_CONFI
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 read -r web helper <<<"$(python3 - <<'PY'
 import socket
-held = [socket.socket() for _ in range(2)]
-for sock in held:
+socks = [socket.socket() for _ in range(2)]
+for sock in socks:
     sock.bind(("127.0.0.1", 0))
-print(*(sock.getsockname()[1] for sock in held))
-for sock in held:
+print(*(sock.getsockname()[1] for sock in socks))
+for sock in socks:
     sock.close()
 PY
 )"

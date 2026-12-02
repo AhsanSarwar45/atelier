@@ -32,7 +32,7 @@ test('the real Claude adapter exposes helper work and settles completion and Sto
   await send('Start a background helper and finish the parent answer.');
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${session.id}`);
   await expect(page.getByTestId('chat-tab')).toContainText('The parent answer is complete.');
-  await expect.poll(() => existsSync(resolve(projectPath, 'held-turns'))).toBe(true);
+  await expect.poll(() => existsSync(resolve(projectPath, 'background-turns'))).toBe(true);
   await expect(row).toHaveAttribute('data-state', baseline ? 'streaming' : 'waiting_for_agents');
   await expect(row).toContainText(baseline ? 'Answering' : 'Background working');
   await expect(page.getByTestId('stop-button')).toBeVisible();

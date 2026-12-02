@@ -9,7 +9,7 @@ import { X } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 /*
- * A sheet held inside a box rather than over the window. The chat's two rails
+ * A sheet contained inside a box rather than over the window. The chat's two rails
  * and the Files tab's drawer slide over the work area on a phone and stop at
  * its edges, so the bar they were opened from stays uncovered and its toggle
  * can still be pressed (bw-e3dw.9). A window-wide modal cannot do that: it
@@ -70,12 +70,12 @@ function Sheet({
     },
     [openProp, onOpenChange]
   )
-  const held = React.useMemo(
+  const context = React.useMemo(
     () => ({ contained, docked: contained && docked, open, close: () => change(false), id }),
     [contained, docked, open, change, id]
   )
   return (
-    <SheetContainedContext.Provider value={held}>
+    <SheetContainedContext.Provider value={context}>
       <SheetPrimitive.Root
         open={open}
         onOpenChange={change}
@@ -160,7 +160,7 @@ interface SheetContentProps
    * Draw no cross in the corner.
    *
    * A panel that already carries a Back control does not want a second way out
-   * at the opposite end of a screen held in one hand (bw-81wt.6). Without this
+   * at the opposite end of a phone screen used one-handed (bw-81wt.6). Without this
    * the only way to leave the cross out was to stop using the sheet, which is
    * how a panel ends up hand-painted.
    */
@@ -215,11 +215,11 @@ const FOCUSABLE =
 
 /** The newest value, for a listener that is added once and reads it later. */
 function useLatest<T>(value: T) {
-  const held = React.useRef(value)
+  const ref = React.useRef(value)
   React.useEffect(() => {
-    held.current = value
+    ref.current = value
   })
-  return held
+  return ref
 }
 
 type OutsideEvent = CustomEvent<{ originalEvent: PointerEvent }>
@@ -316,6 +316,7 @@ const ContainedSheetContent = React.forwardRef<HTMLDivElement, SheetContentProps
       }
       return () => {
         const closing = new Event("sheet.closeAutoFocus", { cancelable: true })
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the latest handler on purpose
         heard.current.onCloseAutoFocus?.(closing)
         if (closing.defaultPrevented) return
         const now = document.activeElement

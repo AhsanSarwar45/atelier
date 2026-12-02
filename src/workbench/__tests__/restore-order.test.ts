@@ -104,35 +104,35 @@ describe('the blocks the list is drawn in', () => {
   const now = new Date(2026, 7, 19, 12, 0, 0);
   const at = (day: number, hour: number) => new Date(2026, 7, day, hour, 0, 0).toISOString();
 
-  it('says only that a held chat is open elsewhere, never that it is working', () => {
+  it('says only that an external session is open elsewhere, never that it is working', () => {
     const quiet = row({
       sessionId: 'quiet',
       lastActiveAt: at(19, 9),
       runningElsewhere: true,
-      // A terminal sitting at a prompt: held, and doing nothing at all.
-      held: { id: 'x1', holder: 'terminal', doing: 'idle', since: null },
+      // A terminal sitting at a prompt: open, and doing nothing at all.
+      externalSession: { id: 'x1', client: 'terminal', doing: 'idle', since: null },
     });
     const [block] = groupRows([quiet], now);
     expect(block!.heading).toBe(OPEN_ELSEWHERE);
-    expect(block!.heading.toLowerCase(), 'the heading claims work the holder is not doing').not.toContain('working');
+    expect(block!.heading.toLowerCase(), 'the heading claims work the external session is not doing').not.toContain('working');
   });
 
-  it('files a held chat that is working and one that is not under the same heading', () => {
-    // Two blocks would read better and behave worse: the list's order is held
-    // still while the reader looks at it, so a chat whose terminal stopped
-    // would cross from one block to the other under his hand. What each is
-    // doing is on the row, which changes in place.
+  it('files an external session that is working and one that is not under the same heading', () => {
+    // Two blocks would make rows jump: the list's order stays fixed while the
+    // user looks at it, so a chat whose terminal stopped would move from one
+    // block to the other under the pointer. What each is doing is shown on the
+    // row, which updates in place.
     const busy = row({
       sessionId: 'busy',
       lastActiveAt: at(19, 11),
       runningElsewhere: true,
-      held: { id: 'x1', holder: 'terminal', doing: 'working', since: 1 },
+      externalSession: { id: 'x1', client: 'terminal', doing: 'working', since: 1 },
     });
     const quiet = row({
       sessionId: 'quiet',
       lastActiveAt: at(19, 9),
       runningElsewhere: true,
-      held: { id: 'x2', holder: 'terminal', doing: 'idle', since: null },
+      externalSession: { id: 'x2', client: 'terminal', doing: 'idle', since: null },
     });
     const groups = groupRows([busy, quiet], now);
     expect(groups.map((g) => g.heading)).toEqual([OPEN_ELSEWHERE]);

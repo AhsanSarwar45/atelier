@@ -647,7 +647,7 @@ export interface GitLogQuery {
   file?: string;
   /** The line of work to walk, instead of the one checked out. */
   ref?: string;
-  /** A reader asked for this themselves, so git is run rather than a held answer given. */
+  /** The user asked for this explicitly, so git is run rather than a cached answer returned. */
   fresh?: boolean;
 }
 

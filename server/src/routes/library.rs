@@ -35,16 +35,16 @@ fn answer(scope: &Scope) -> Result<Value, String> {
     let data = library::data_dir()?;
     let path = root(scope.path.as_deref())?;
     let preview = root(scope.preview.as_deref())?;
-    let held = library::read(&data, path.as_deref())?;
+    let stored = library::read(&data, path.as_deref())?;
     let resolved = library::resolve(&data, path.as_deref().or(preview.as_deref()))?;
     let global = library::resolve(&data, None)?;
-    let orphaned: Vec<_> = held
+    let orphaned: Vec<_> = stored
         .overrides
         .keys()
         .filter(|id| !global.items.iter().chain(resolved.items.iter()).any(|row| &row.item.id == *id))
         .collect();
     Ok(
-        json!({"library":held,"revision":library::revision(&held),"source_revision":library::source_revision(&data)?,"resolved":resolved,"guidance":resolved.guidance(),"orphaned":orphaned,"inherited":global.items.into_iter().filter(|r|r.source == "global").map(|r|r.item).collect::<Vec<_>>()}),
+        json!({"library":stored,"revision":library::revision(&stored),"source_revision":library::source_revision(&data)?,"resolved":resolved,"guidance":resolved.guidance(),"orphaned":orphaned,"inherited":global.items.into_iter().filter(|r|r.source == "global").map(|r|r.item).collect::<Vec<_>>()}),
     )
 }
 async fn read(Query(scope): Query<Scope>) -> Result<Json<Value>, Refusal> {
@@ -194,9 +194,9 @@ fn workflows_root(scope: &Scope) -> Result<PathBuf, String> {
     root(scope.path.as_deref())?.ok_or_else(|| "Choose a project folder".into())
 }
 fn workflows_answer(data: &Path, root: &Path) -> Result<Value, String> {
-    let held = workflows::read(data, root)?;
+    let stored = workflows::read(data, root)?;
     // The library's skills as the `/` menu lists them, for the stage prompts.
-    Ok(json!({"workflows": held.workflows, "revision": workflows::revision(&held), "commands": library::commands_for(root)}))
+    Ok(json!({"workflows": stored.workflows, "revision": workflows::revision(&stored), "commands": library::commands_for(root)}))
 }
 async fn read_workflows(Query(scope): Query<Scope>) -> Result<Json<Value>, Refusal> {
     tokio::task::spawn_blocking(move || {

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 import { quadrantPng } from './fixture-png';
 import { openGitView } from './open-git-view';
 

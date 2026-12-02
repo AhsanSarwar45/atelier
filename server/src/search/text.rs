@@ -1,4 +1,4 @@
-//! Words found in text held in memory, the way every search that is not an
+//! Words found in text stored in memory, the way every search that is not an
 //! index finds them: the board's cards, a file's lines.
 //!
 //! A word matches where a word starts, and ends where a word ends unless it is

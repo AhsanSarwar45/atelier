@@ -3,8 +3,8 @@
 //! Off unless `workbench.limits.auto-resume` is on. While it is off this
 //! watcher reads that one setting every few seconds and does nothing else.
 //!
-//! The chats it looks at are the ones the transcript itself says are still
-//! held by a usage limit: the newest usage-limit notice stands, and the agent
+//! It checks the chats whose transcript shows they are still blocked by a
+//! usage limit: the newest usage-limit notice stands, and the agent
 //! has not replied since (`Store::standing_usage_limits`). When the reset the
 //! notice names has passed by a minute, the chat is sent `continue`, the same
 //! word a person would type. A chat with no driver is started by that message
@@ -125,7 +125,7 @@ enum Step {
 
 /// Which resumes have been announced, by chat and time, and which notices
 /// acted on, by chat and seq. A notice is resumed from once. A time is
-/// announced once, however many notices name it: a chat held by its limit is
+/// announced once, however many notices name it: a chat blocked by its limit is
 /// refused again each time its own background work wakes it, and each refusal
 /// is a new notice naming the same reset (bw-uic5z).
 #[derive(Default)]

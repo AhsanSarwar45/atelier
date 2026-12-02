@@ -110,7 +110,7 @@ test('a message sent now stops the running command, and the same agent reads it'
     const look = () => {
       const count = (id: string) => [...document.querySelectorAll(`[data-testid="${id}"]`)]
         .filter((row) => row.textContent?.includes(text)).length;
-      const now = { sent: count('user-message'), waiting: count('held-message') };
+      const now = { sent: count('user-message'), waiting: count('queued-message') };
       const last = seen[seen.length - 1];
       if (!last || last.sent !== now.sent || last.waiting !== now.waiting) seen.push(now);
     };
@@ -128,7 +128,7 @@ test('a message sent now stops the running command, and the same agent reads it'
     .toHaveCount(1, { timeout: 20_000 });
   expect(Date.now() - pressed).toBeLessThan(20_000);
   await expect(page.getByTestId('user-message').filter({ hasText: NOW })).toHaveCount(1);
-  await expect(page.getByTestId('held-message')).toHaveCount(0);
+  await expect(page.getByTestId('queued-message')).toHaveCount(0);
   const frames = await page.evaluate(() => (window as unknown as { sentNowFrames: unknown }).sentNowFrames);
   expect(frames, 'drawn once as sent from the key press on, and never shown waiting').toEqual([
     { sent: 0, waiting: 0 },
@@ -146,7 +146,7 @@ test('a message still waiting when the chat is stopped stays waiting, and can st
   const composer = page.getByTestId('composer');
   await composer.fill(WAITING);
   await composer.press('Enter');
-  const waiting = page.getByTestId('held-message');
+  const waiting = page.getByTestId('queued-message');
   await expect(waiting).toHaveCount(1);
   await expect(page.getByTestId('user-message').filter({ hasText: WAITING })).toHaveCount(0);
 
@@ -156,14 +156,14 @@ test('a message still waiting when the chat is stopped stays waiting, and can st
   // is still here, still waiting, and not drawn as sent.
   await page.waitForTimeout(2_000);
   await expect(waiting).toHaveCount(1);
-  await expect(waiting.getByTestId('held-message-text')).toHaveText(WAITING);
+  await expect(waiting.getByTestId('queued-message-text')).toHaveText(WAITING);
   // And it does not claim to be going: a stopped chat sends nothing by itself.
-  await expect(waiting).toContainText('Kept while the chat is stopped');
-  await expect(waiting).not.toContainText('Sending now');
+  await expect(waiting).toContainText('Queued (chat stopped)');
+  await expect(waiting).not.toContainText('Sending…');
   await expect(page.getByTestId('user-message').filter({ hasText: WAITING })).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/waiting-after-stop.png` });
 
-  await waiting.getByTestId('held-message-push').click();
+  await waiting.getByTestId('queued-message-push').click();
   // The agent is started again for it, so its prompt opens with the chat's
   // guidance; the reply echoes all of it.
   await expect(page.getByTestId('assistant-message').filter({ hasText: /read: / }).filter({ hasText: WAITING }))

@@ -999,7 +999,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let profile = root.path().join("profile");
         std::fs::create_dir(&profile).unwrap();
-        std::fs::write(profile.join("held"), b"temporary browser state").unwrap();
+        std::fs::write(profile.join("leftover"), b"temporary browser state").unwrap();
         let child = Command::new("sh")
             .args(["-c", "sleep 30"])
             .kill_on_drop(true)

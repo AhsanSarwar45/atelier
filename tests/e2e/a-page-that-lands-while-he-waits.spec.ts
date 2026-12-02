@@ -36,7 +36,7 @@ test('the row he is reading is where it was, before the page and after it', asyn
   const made = await request.post('/api/projects', { data: { name: 'workbench-evidence', path: project } });
   expect(made.status(), await made.text()).toBe(201);
   const { id } = (await made.json()) as { id: string };
-  const chat = writeLongChat({ cwd: project, sessionId: randomUUID(), held: 200, said: raggedChatSaidWithPictures });
+  const chat = writeLongChat({ cwd: project, sessionId: randomUUID(), count: 200, said: raggedChatSaidWithPictures });
   try {
     await page.goto(`/project?id=${id}&tab=chat`);
     await expect(page.getByTestId('chat-sidebar')).toBeVisible({ timeout: HELLO_MS });
@@ -46,8 +46,8 @@ test('the row he is reading is where it was, before the page and after it', asyn
     await page.getByTestId('virtual-transcript').waitFor({ timeout: HELLO_MS });
     await page.waitForTimeout(2500);
 
-    // The older page is held back long enough that the reader's gesture is over
-    // and the pane is standing still before it lands — so the two shots differ
+    // The older page is delayed long enough that the user's scroll has ended
+    // and the pane is still before it arrives — so the two shots differ
     // by the arrival of forty messages and nothing else.
     await page.route('**/api/workbench/history**', async (route) => {
       if (route.request().url().includes('before=')) await new Promise((r) => setTimeout(r, 4000));
@@ -64,15 +64,15 @@ test('the row he is reading is where it was, before the page and after it', asyn
       page.evaluate(() => {
         const box = document.querySelector('[data-testid="transcript"]') as HTMLElement;
         const top = box.getBoundingClientRect().top;
-        const held = (window as unknown as { __row?: string }).__row;
+        const followed = (window as unknown as { __row?: string }).__row;
         const rows = [...box.querySelectorAll<HTMLElement>('[data-transcript-key]')];
         let el: HTMLElement | null = null;
-        if (held) {
+        if (followed) {
           // By the key and nothing else. Falling back to whatever is at the top
           // when the row cannot be found would compare two different rows and
           // call the answer a measurement.
-          el = rows.find((r) => r.dataset.transcriptKey === held) ?? null;
-          if (!el) throw new Error(`the row being followed is no longer drawn: ${held}`);
+          el = rows.find((r) => r.dataset.transcriptKey === followed) ?? null;
+          if (!el) throw new Error(`the row being followed is no longer drawn: ${followed}`);
         } else {
           el = rows.reduce((best, r) =>
             r.getBoundingClientRect().top > top + 8 &&

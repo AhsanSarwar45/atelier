@@ -130,15 +130,15 @@ export function useDrawnRows(
   // One ref per key, kept, so a row that stays on the screen is not detached and
   // attached again on every pass.
   const rowRef = useCallback((key: string) => {
-    let held = refs.current.get(key);
-    if (!held) {
-      held = (node: HTMLDivElement | null) => {
+    let callback = refs.current.get(key);
+    if (!callback) {
+      callback = (node: HTMLDivElement | null) => {
         if (node) drawn.current.set(key, node);
         else drawn.current.delete(key);
       };
-      refs.current.set(key, held);
+      refs.current.set(key, callback);
     }
-    return held;
+    return callback;
   }, []);
 
   // Where each row starts, and how tall the list is. A hundred and fifty

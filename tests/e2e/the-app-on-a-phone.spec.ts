@@ -24,7 +24,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * a chip keeps its painted height (a-chip-stays-a-chip), that the zoom floor is
  * derived (a-picture-of-any-size-fits-the-view). What this one owns is the
  * property that belongs to no single card: that the whole app, screen by
- * screen, fits the hand it is held in.
+ * screen, fits a phone screen.
  *
  * Two lists sit at the top of this file and they mean opposite things. EXEMPT
  * is what the survey found to be the design and not a fault — a fenced code
@@ -93,7 +93,7 @@ const EXEMPT: { what: string; because: string }[] = [
  * so the card that fixes one comes here and deletes its line rather than
  * leaving a note about a fault nobody has.
  *
- * Empty is the healthy state. It held two rows this walk
+ * Empty is the healthy state. It contained two rows this walk
  * found — the name of a chat in the restore list at 32px and the diff's file
  * disclosure at 36px — which were filed as bw-e3dw.18; that card gave every
  * row of that kind a reach band and deleted both lines from here.
@@ -254,10 +254,10 @@ async function wideness(page: Page, exempt: { what: string; because: string }[])
     /**
      * Is this element only wide because something above it clips or scrolls?
      * A pane drawn shut with a transform, or one that pages under a thumb,
-     * holds children far to the right on purpose; what widens the PAGE is the
-     * outermost box that is not held by anything.
+     * contains children far to the right on purpose; what widens the PAGE is the
+     * outermost box that is not clipped by any ancestor.
      */
-    const held = (el: HTMLElement): boolean => {
+    const clipped = (el: HTMLElement): boolean => {
       for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
         const style = getComputedStyle(up);
         if (style.overflowX !== 'visible' || style.overflow !== 'visible') return true;
@@ -309,7 +309,7 @@ async function wideness(page: Page, exempt: { what: string; because: string }[])
       if (box.width < 4 || box.height === 0) continue;
       if (box.right <= window_ + 1) continue;
       if (el.parentElement && el.parentElement.getBoundingClientRect().right > window_ + 1) continue;
-      if (held(el)) continue;
+      if (clipped(el)) continue;
       over.push({ what: name(el), width: Math.round(box.width), right: Math.round(box.right), exempt: excused(el) });
     }
 
@@ -446,21 +446,21 @@ async function outOfReach(page: Page, floor: number, inlineChips: string, rowsDi
           if (how.overflowY === 'auto' || how.overflowY === 'scroll') break;
           pane = pane.parentElement;
         }
-        const held = (way: { stoppedBy: Element | null }): boolean => {
+        const stoppedByNeighbour = (way: { stoppedBy: Element | null }): boolean => {
           const on = way.stoppedBy;
           if (!on || el.contains(on)) return false;
           if (on.closest('[data-reach="row"]')) return true;
           return Boolean(pane && pane !== document.body && !pane.contains(on));
         };
         const short = Object.values(ways).filter((way) => way.far < want / 2);
-        const heldByItsNeighbours =
-          el.matches('[data-reach="row"]') && short.length > 0 && short.every(held) && wide >= 24 && tall >= 24;
+        const boundedByNeighbours =
+          el.matches('[data-reach="row"]') && short.length > 0 && short.every(stoppedByNeighbour) && wide >= 24 && tall >= 24;
 
         seen.push({
           what,
           reach: `${wide}x${tall}`,
           painted: `${Math.round(box.width)}x${Math.round(box.height)}`,
-          exempt: inASentence ? prose : heldByItsNeighbours ? divided : null,
+          exempt: inASentence ? prose : boundedByNeighbours ? divided : null,
         });
       }
       return seen;
@@ -652,7 +652,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
           lastActiveAt: new Date(0).toISOString(),
           cwdHint: fixture,
           runningElsewhere: false,
-          held: null,
+          externalSession: null,
         },
       ],
     }),
@@ -665,7 +665,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
         provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat read on a phone',
         name: 'A chat read on a phone',
         cwd: fixture,
@@ -927,7 +927,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
     note(`   ${stripShape.tabs} kept files: the strip shows ${stripShape.shown}px of ${stripShape.scroll}px (overflow-x: ${stripShape.overflowX})`);
     expect(stripShape.tabs, 'the strip is judged crowded, which is the case it has to be right in').toBeGreaterThan(4);
     expect(stripShape.overflowX, 'the strip of kept files swipes under a thumb').toMatch(/auto|scroll/);
-    expect(stripShape.scroll, 'and it really is holding more than it shows, which is what the exemption is for').toBeGreaterThan(stripShape.shown);
+    expect(stripShape.scroll, 'and it really contains more than it shows, which is what the exemption is for').toBeGreaterThan(stripShape.shown);
     await judge(page, 'the Files tab, the strip of kept files', '20-files-strip');
 
     // ---- And the verdict. ------------------------------------------------

@@ -911,7 +911,7 @@ fn copy_named(name: &str, taken: impl Fn(&str) -> bool) -> String {
 /// Written out rather than shelled to `cp -r`: this has to behave the same on
 /// every machine the app runs on, and a shell-out would be a second way for a
 /// path to leave the checkout, argued about in a string. A symlink is copied AS
-/// a link, so a tree holding one does not silently become a tree holding a
+/// a link, so a tree containing one does not silently become a tree containing a
 /// second copy of whatever it pointed at — which is also what keeps a duplicate
 /// from copying half the disk into the checkout.
 fn copied_wholly(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
@@ -1519,7 +1519,7 @@ const MOST_LISTED: usize = 100_000;
 /// cold disk. The walk carries on behind, and a later keystroke gets its files.
 const FIRST_WALK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// One path under a root, held in the shape the scorer reads it in.
+/// One path under a root, stored in the shape the scorer reads it in.
 struct Candidate {
     /// Relative to the root, `/`-separated.
     path: String,
@@ -1598,12 +1598,12 @@ fn walk_all(root: &std::path::Path, most: usize) -> Vec<Candidate> {
 /// for the walk, but only for [`FIRST_WALK_WAIT`]. Every search that arrives
 /// while that walk runs shares it rather than starting its own.
 async fn listing(root: &std::path::Path) -> std::sync::Arc<Listing> {
-    let held = LISTINGS.lock().unwrap().get(root).cloned();
-    if let Some(held) = held {
-        if held.walked.elapsed() >= LISTING_FRESH {
+    let cached = LISTINGS.lock().unwrap().get(root).cloned();
+    if let Some(cached) = cached {
+        if cached.walked.elapsed() >= LISTING_FRESH {
             refresh(root.to_path_buf());
         }
-        return held;
+        return cached;
     }
     refresh(root.to_path_buf());
     let give_up = std::time::Instant::now() + FIRST_WALK_WAIT;
@@ -1648,15 +1648,15 @@ fn refresh(root: PathBuf) {
 /// what a folder as big as the home folder looks like to a search.
 #[cfg(test)]
 pub fn hold_walk(root: &std::path::Path) -> impl Drop {
-    struct Held(PathBuf);
-    impl Drop for Held {
+    struct WalkGuard(PathBuf);
+    impl Drop for WalkGuard {
         fn drop(&mut self) {
             REFRESHING.lock().unwrap().remove(&self.0);
         }
     }
     LISTINGS.lock().unwrap().remove(root);
     REFRESHING.lock().unwrap().insert(root.to_path_buf());
-    Held(root.to_path_buf())
+    WalkGuard(root.to_path_buf())
 }
 
 /// A whole exact name.
@@ -2243,7 +2243,7 @@ mod tests {
     }
 
     /// The rename is what publishes the new text, so the directory must never
-    /// be left holding the half-written copy it was staged in — not after a
+    /// be left containing the half-written copy it was staged in — not after a
     /// save that worked, and not after one that was refused.
     #[tokio::test]
     async fn an_atomic_save_leaves_no_temp_file_behind() {
@@ -2590,8 +2590,8 @@ mod tests {
         );
     }
 
-    /// When no launcher on the machine can pick a file out, the folder holding
-    /// it is still where the reader was trying to get to.
+    /// When no launcher on the machine can pick a file out, the folder containing
+    /// it is still where the user was trying to get to.
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn revealing_a_file_falls_back_to_opening_its_folder() {
@@ -2833,13 +2833,13 @@ mod tests {
     /// is what this times: the slowest of a run of searches, through the real
     /// route, over a real tree of 50,000 files on disk.
     ///
-    /// ## Which build the 50 ms is held against
+    /// ## Which build the 50 ms budget applies to
     ///
-    /// The card's number is the reader's number, so it is asserted on the build
-    /// the reader runs: optimised, where this measures 4.6 ms — ten times
+    /// The card's number is the user's number, so it is asserted on the build
+    /// the user runs: optimised, where this measures 4.6 ms — ten times
     /// inside the budget. `cargo test` builds UNOPTIMISED, and the same work
     /// there takes about 40 ms on its own and past 60 ms when the other eight
-    /// hundred cases are competing for the same cores. Holding 50 ms against
+    /// hundred cases are competing for the same cores. Asserting 50 ms against
     /// that would not be a stricter test, it would be a test of how busy the
     /// machine is, and the way to make it pass would be to weaken the test.
     ///
@@ -3111,7 +3111,7 @@ mod tests {
             .join("Trash")
     }
 
-    /// Whether the trash is holding what used to be at `path` — and, having
+    /// Whether the trash contains what used to be at `path` — and, having
     /// found it, take it back out again.
     ///
     /// Two jobs in one on purpose. The assertion is the point of the delete
@@ -3134,8 +3134,8 @@ mod tests {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().trim_end_matches(".trashinfo").to_string();
-            let held = trash.join("files").join(name);
-            let _ = if held.is_dir() { std::fs::remove_dir_all(&held) } else { std::fs::remove_file(&held) };
+            let trashed = trash.join("files").join(name);
+            let _ = if trashed.is_dir() { std::fs::remove_dir_all(&trashed) } else { std::fs::remove_file(&trashed) };
             let _ = std::fs::remove_file(entry.path());
             return true;
         }

@@ -100,16 +100,15 @@ export function useRepositoryReads(path: string | null, read: () => Promise<void
   const wholeThing = useCallback(() => read(), [read]);
   const readAgain = useSerialReads<never>(wholeThing);
 
-  // The git directory moving, told to us over the window's one connection.
-  // Held only while the caller is on screen and only for the path it is
-  // pointed at.
+  // Changes to the git directory, reported over the window's one connection.
+  // Subscribed only while the caller is mounted and only for its path.
   useEffect(() => {
     if (!path) return;
     return git.watch(path, () => {
-      // The held status is about a repository that has just moved, so it is
-      // thrown away before the caller reads — every reader of this repository
-      // does this before any of them reads, so they still share the one run
-      // that follows rather than each running git over the news (bw-o5i3.4).
+      // The cached status is for a repository that has just changed, so it is
+      // invalidated before the caller reads. Every reader of this repository
+      // does this before any of them reads, so they still share the one git
+      // run that follows rather than each running git (bw-o5i3.4).
       repositoryMayHaveMoved(path);
       void readAgain();
     });
@@ -122,10 +121,10 @@ export function useRepositoryReads(path: string | null, read: () => Promise<void
       if (document.visibilityState === 'hidden') return;
       void readAgain();
     };
-    // Coming back is the one moment a reader is owed a fresh answer rather
-    // than a shared one: they have been away, possibly in a terminal doing the
-    // very thing they are coming back to look at. So what is held about this
-    // repository goes, and the readers share the run that replaces it.
+    // Regaining focus is the one moment the user needs a fresh result rather
+    // than a shared one: they may have been in a terminal changing this very
+    // repository. So the cached status is invalidated, and the readers share
+    // the git run that replaces it.
     const backAgain = () => {
       repositoryMayHaveMoved(path, { askAnew: true });
       lookAgain();

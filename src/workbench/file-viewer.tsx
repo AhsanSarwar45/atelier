@@ -34,8 +34,8 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { copyAndSay } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { CodeEditor, type CopiedSelection, type EditorMenuAsk } from '@/workbench/code-editor';
-import { MarkdownPane, SourceSwitch } from '@/workbench/file-preview';
 import { DownloadFileItem } from '@/workbench/download-file';
+import { MarkdownPane, SourceSwitch } from '@/workbench/file-preview';
 import { PointerAnchor } from '@/workbench/menu-anchor';
 import { openLocalPath } from '@/workbench/open-local-path';
 import { referenceUnder, relativeToRoot } from '@/workbench/references';
@@ -383,7 +383,7 @@ export function FileViewer({
               // Marked as the preview it is, and by the same names the preview
               // uses elsewhere: what a reader — or a case — asks about "the
               // markdown preview of this file" is this pane, whichever frame
-              // happens to be holding it.
+              // happens to contain it.
               <div data-testid="file-preview" data-kind="markdown" className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <MarkdownPane path={path} text={live} />
               </div>

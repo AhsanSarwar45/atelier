@@ -42,7 +42,7 @@ const WAIT = 60_000;
 const CHAT = 'typing-while-streaming';
 
 /** How many messages are already in the chat before anyone types. */
-const HELD = 120;
+const MESSAGES = 120;
 /** The sentence typed in each run. */
 const TYPED = 'the quick brown fox jumps over the lazy dog';
 /**
@@ -125,7 +125,7 @@ async function seeTestProjects(page: Page): Promise<void> {
 }
 
 /** A conversation of the shape the app actually draws: prose, a list, a fence. */
-function held(): WbpEvent[] {
+function conversation(): WbpEvent[] {
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
     {
@@ -140,7 +140,7 @@ function held(): WbpEvent[] {
     } as WbpEvent,
   ];
   let seq = 1;
-  for (let i = 0; i < HELD; i += 1) {
+  for (let i = 0; i < MESSAGES; i += 1) {
     const messageId = `m${i}`;
     const role = i % 2 ? 'assistant' : 'user';
     const said =
@@ -215,7 +215,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
 
   page.on('pageerror', (e) => console.log(`PAGEERROR ${e.message}`));
 
-  const events = held();
+  const events = conversation();
   const lastSeq = events[events.length - 1].seq;
   // Made before the page exists, because the app-wide picture pushed into the
   // socket names the project every chat in it belongs to.
@@ -316,7 +316,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
       Object.defineProperty(window, 'WebSocket', { value: FixtureSocket, configurable: true });
 
       // The two things a stutter is made of, watched from the moment the page
-      // exists: a frame that took too long, and a task that held the thread.
+      // exists: a frame that took too long, and a task that blocked the main thread.
       const frames: number[] = [];
       const tasks: number[] = [];
       let last = performance.now();
@@ -354,7 +354,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
         provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'Typing while the agent talks',
         cwd: fixture,
       },

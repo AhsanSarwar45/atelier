@@ -396,7 +396,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                 "global": global_dir(&data),
                 "project": root.map(|root| project_dir(&data, root)),
                 "project_root": root,
-                "format": "One Markdown file per memory, <id>.md, starting with a --- header holding description and type. Prefer atelier tool memory over editing files by hand.",
+                "format": "One Markdown file per memory, <id>.md, starting with YAML front matter (between --- lines) containing description and type. Prefer atelier tool memory over editing files by hand.",
             })).map_err(|e| e.to_string())?);
         }
         "list" => {

@@ -156,7 +156,7 @@ test.describe('steering the chat you are in', () => {
     const chip = page.getByTestId('chat-mode-chip');
     await expect.poll(async () => chip.getAttribute('data-mode'), { timeout: 60_000 }).toBe(target);
     // And what it draws is that mode's label. The badge names the same label in
-    // its title, so the two are held against each other without this spec
+    // its title, so the two are compared against each other without this spec
     // keeping its own copy of a table the app owns.
     const title = (await chip.getAttribute('title')) ?? '';
     const label = title.replace(/^Permission mode — /, '');

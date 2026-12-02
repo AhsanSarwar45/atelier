@@ -17,7 +17,7 @@
 //!   of the new version; `@diff:abc1234:src/a.ts:-30` is line 30 of the old
 //!   version in what commit abc1234 did (bw-v79ny.1);
 //! - a task: `@task:12` is task #12 of the chat's project, described by its
-//!   number, type, status, title, why, holder and plan. A bare `@task` is the
+//!   number, type, status, title, why, assignee and plan. A bare `@task` is the
 //!   owner asking for a new task from the message, and its entry says so
 //!   (docs/tasks.md). It is found with an empty id.
 //! - a merge: a bare `@merge` is the owner asking the agent to merge the
@@ -33,7 +33,7 @@
 //!   it to audit that grid. Both carry their own steps and have empty ids.
 //!
 //! The grammar is the composer's (`src/workbench/references.ts`), and both
-//! sides are held to one list of cases (`atelier-references.cases.json`).
+//! sides are tested against one list of cases (`atelier-references.cases.json`).
 //! `@bead:…`, which named a card on the retired board, is no longer a
 //! reference: older messages that hold it read as the plain text they are.
 
@@ -541,15 +541,15 @@ fn task_entry(id: &str, task: Option<&serde_json::Value>) -> String {
         return format!("@task:{id} is not a task in this project.");
     };
     let text = |key: &str| task.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());
-    let holder = match (text("sessionId"), text("sessionTitle")) {
-        (Some(session), Some(title)) => format!("held by chat \"{title}\" ({session})"),
-        (Some(session), None) => format!("held by chat {session}"),
+    let assignee = match (text("sessionId"), text("sessionTitle")) {
+        (Some(session), Some(title)) => format!("assigned to chat \"{title}\" ({session})"),
+        (Some(session), None) => format!("assigned to chat {session}"),
         _ => "unassigned".to_string(),
     };
     let mut lines = vec![
         format!("@task:{id} — task #{id} \"{}\"", text("title").unwrap_or("")),
         format!(
-            "type {}, status {}, {holder}",
+            "type {}, status {}, {assignee}",
             text("type").unwrap_or("unknown"),
             text("status").unwrap_or("unknown")
         ),
@@ -766,7 +766,7 @@ mod tests {
     }
 
     #[test]
-    fn a_task_carries_its_number_type_status_title_why_holder_and_plan() {
+    fn a_task_carries_its_number_type_status_title_why_assignee_and_plan() {
         let found = find("look at @task:12 and @task:12.");
         assert_eq!(wanted(&found, Kind::Task), ["12"]);
         let task = serde_json::json!({
@@ -779,7 +779,7 @@ mod tests {
         assert_eq!(block.matches("@task:12 —").count(), 1, "{block}");
         for want in [
             "task #12 \"Login loops\"",
-            "type bug, status in_progress, held by chat \"Auth chat\" (s-1)",
+            "type bug, status in_progress, assigned to chat \"Auth chat\" (s-1)",
             "Why: Nobody can sign in",
             r#"Plan: {"symptom":"loops","repro_steps":["open /login"]}"#,
             "atelier task show 12",

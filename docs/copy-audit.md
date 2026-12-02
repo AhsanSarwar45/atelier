@@ -232,10 +232,10 @@ The table below covers all 1,571 lines of `/tmp/copyscan/ts-02`. I opened the so
 
 | Location | Audience | Current text | Standard replacement |
 |---|---|---|---|
-| src/workbench/held-messages.tsx:33-35 | UI | "Kept while the chat is stopped" / "Kept, N in line" / "Waiting, N in line" / "Next, when this turn ends" / "Sending now" | "Queued (chat stopped)" / "Queued · #N" / "Up next" / "Sending…" |
-| src/workbench/held-messages.tsx:99 | UI | "Send this now, into the turn that is running" | "Send now" |
-| src/workbench/held-messages.tsx:113 | UI | "Put it back in the writing box" | "Edit message" (move back to composer) |
-| src/workbench/held-messages.tsx:118,127,132 | UI | "Edit waiting message" / "Drop it" / "Drop waiting message" | "Edit queued message" / "Delete" / "Delete queued message" |
+| src/workbench/queued-messages.tsx:33-35 | UI | "Kept while the chat is stopped" / "Kept, N in line" / "Waiting, N in line" / "Next, when this turn ends" / "Sending now" | "Queued (chat stopped)" / "Queued · #N" / "Up next" / "Sending…" |
+| src/workbench/queued-messages.tsx:99 | UI | "Send this now, into the turn that is running" | "Send now" |
+| src/workbench/queued-messages.tsx:113 | UI | "Put it back in the writing box" | "Edit message" (move back to composer) |
+| src/workbench/queued-messages.tsx:118,127,132 | UI | "Edit waiting message" / "Drop it" / "Drop waiting message" | "Edit queued message" / "Delete" / "Delete queued message" |
 | src/workbench/file-preview.tsx:301; picture-viewer.tsx:238,239,251; imported-history.ts:260; message-filter.ts:141; machine-words.ts:1080 | UI | "Fit picture to view", "Picture", "Close the picture", "Picture N", "Pictures you pasted", "You pasted a picture." | "Fit image to view", "Image", "Close image", "Image N", "Pasted images", "You pasted an image." |
 | src/workbench/message-filter.ts:118 | UI | "The machine’s own" (vs "For you") | "System" (vs "Important" / "User-facing") |
 | src/workbench/message-filter.ts:125-128 | UI | "Waiting on a service" / "News" / "Routine" | "Rate limits & retries" / "Background" / "Status" (or "Verbose") |

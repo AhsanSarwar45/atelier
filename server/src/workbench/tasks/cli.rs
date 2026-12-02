@@ -196,7 +196,7 @@ async fn get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
 }
 
 fn line(task: &Value) -> String {
-    let holder = match task["sessionTitle"].as_str().or(task["sessionId"].as_str()) {
+    let assignee = match task["sessionTitle"].as_str().or(task["sessionId"].as_str()) {
         Some(name) => format!(" · {name}"),
         None => " · unassigned".into(),
     };
@@ -206,7 +206,7 @@ fn line(task: &Value) -> String {
         task["status"].as_str().unwrap_or(""),
         task["type"].as_str().unwrap_or(""),
         task["title"].as_str().unwrap_or(""),
-        holder
+        assignee
     )
 }
 

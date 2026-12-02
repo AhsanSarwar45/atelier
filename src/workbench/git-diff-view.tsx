@@ -36,8 +36,8 @@ import { CommitDetails } from '@/workbench/commit-details';
 import { DiffTable } from '@/workbench/diff-table';
 import { gitSaid, notARepository, STATUS_LOOK, under } from '@/workbench/git-view';
 import { hunksToRows } from '@/workbench/line-diff';
-import { usePathActions } from '@/workbench/path-menu';
 import { PathChip } from '@/workbench/path-chip';
+import { usePathActions } from '@/workbench/path-menu';
 import { useRepositoryReads } from '@/workbench/use-repository-reads';
 
 /**
@@ -474,8 +474,8 @@ export function GitDiffView({
       {!many && shown.map((file) => <div key={file.path}>{section(file)}</div>)}
       {many && (
         // `shrink-0`: the column is a flex column, and a flex child is free to
-        // shrink past the height it was given — the spacer holding a quarter of
-        // a million pixels of scroll open was being squashed to the height of
+        // shrink past the height it was given — the spacer reserving a quarter of
+        // a million pixels of scroll height was being squashed to the height of
         // what happened to be drawn, so nothing below the first screenful could
         // be scrolled to at all.
         <div

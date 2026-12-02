@@ -3,7 +3,7 @@
 //!
 //! Three things had to be true at once for a teammate to get a working project
 //! out of one install. The rules had to travel inside the binary, because a
-//! machine that has never held this repository has nowhere to read them from.
+//! machine that has never cloned this repository has nowhere to read them from.
 //! They land as provider-readable skills and worker instructions. Executable
 //! workflow logic lives in this binary.
 //! Provider-facing policy is injected when Atelier starts a session rather than
@@ -545,8 +545,8 @@ mod tests {
 
     #[test]
     fn a_gate_name_that_is_really_a_path_is_refused() {
-        // The name reaches us out of a settings file. One holding `../` would
-        // run whatever it liked.
+        // The name is read from a settings file. One containing `../` could
+        // run any file.
         assert!(hook("../thing.py", &[]).is_err());
         assert!(hook("hooks/board-gate.py", &[]).is_err());
         assert!(hook("", &[]).is_err());

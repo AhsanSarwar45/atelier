@@ -51,7 +51,7 @@ already hold the project id and path.
 An agent handed a suggestion will drop it, so the AI ask is constrained on the
 server instead. The panel sends `body: { project: <id> }`, the way Board sends `{ path }` and
 Files sends `{ root }` — the id rather than the name, so nothing has to guess
-which project is meant. `Asking` gains `project: Option<String>`, held on
+which project is meant. `Asking` gains `project: Option<String>`, stored on
 `Chats`; while it is there, `search_chats` searches it in place of whatever the
 agent's own query named. A project the app cannot name is still searched by id:
 finding nothing is the safe way to be wrong about where you are. The tool description is built at runtime, so it names the project and the

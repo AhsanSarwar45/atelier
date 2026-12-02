@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { aProjectOfItsOwn, claimConversation, openChatTab, recordDir } from './fixture-held';
+import { aProjectOfItsOwn, claimConversation, openChatTab, recordDir } from './fixture-external';
 
 /**
  * A command's clock is the command's, not the page's (bw-iavgo.1).
@@ -20,7 +20,7 @@ import { aProjectOfItsOwn, claimConversation, openChatTab, recordDir } from './f
  * code: written while the chat is open (the follower reads the new lines), and
  * already in the record when the chat is first opened (the import).
  *
- * Needs the shared marker harness; see fixture-held.ts for BEADS_E2E_MARKERS.
+ * Needs the shared marker harness; see fixture-external.ts for BEADS_E2E_MARKERS.
  * Run: scripts/workbench-e2e.sh tests/e2e/a-command-keeps-its-clock-across-a-reload.spec.ts
  */
 

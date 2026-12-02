@@ -241,12 +241,12 @@ pub async fn deliver(db: &Database, http: &reqwest::Client, note: &Note) -> Resu
 /// so the second one drawn replaces the first rather than doubling it. What
 /// the page cannot do is this with no window, which is the whole point.
 ///
-/// What has already been announced is written down (`session_notice`), not
-/// held here. It used to be a `HashMap` seeded at startup from the board as it
+/// Sent notifications are recorded in the database (`session_notice`), not
+/// in memory here. It used to be a `HashMap` seeded at startup from the board as it
 /// stood — which made the record only as durable as the process, and only as
 /// correct as that one read. A restart after the read failed announced every
-/// chat on the board a second time, and the owner had no way to stop it: the
-/// clearing he had already done was kept somewhere else entirely (bw-altj).
+/// chat on the board a second time, and the user had no way to stop it: the
+/// notifications they had already cleared were stored somewhere else (bw-altj).
 pub fn watch(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchState) {
     watch_waiting(db.clone(), workbench.clone());
     tokio::spawn(async move {

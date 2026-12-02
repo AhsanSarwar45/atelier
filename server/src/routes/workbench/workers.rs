@@ -120,7 +120,7 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
         .execute(&Command { kind: CommandKind::SessionStart, fields })
         .await
         .map_err(|error| ApiError::from(format!("the worker could not be started: {error}")))?;
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
     if reply["id"].as_str() != Some(id.as_str()) {
         return Err(format!("the worker came back without its id: {reply}").into());
     }
@@ -153,7 +153,7 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
     // Without `queue` a busy worker is interrupted and reads the message next.
     let when = if ask.queue { When::TurnEnd } else { When::Now };
     let delivery = tell_chat(state, &worker.id, text.to_string(), from_the_orchestrator(), when).await;
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
     Ok(Json(match delivery {
         Delivery::Sent => json!({"ok": true, "workerId": worker.id, "delivery": "sent"}),
         Delivery::Interrupted => json!({
@@ -175,10 +175,10 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
 /// or all of them. The owner's own queued messages are never touched.
 async fn cancel(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let worker = own_worker(state, orchestrator, ask.worker.as_deref()).await?;
-    let ours = |held: &Value| {
-        held["from"] == from_the_orchestrator() && ask.message.as_deref().is_none_or(|wanted| held["id"] == wanted)
+    let ours = |message: &Value| {
+        message["from"] == from_the_orchestrator() && ask.message.as_deref().is_none_or(|wanted| message["id"] == wanted)
     };
-    let queued = state.database().held_messages(worker.id.clone()).await?;
+    let queued = state.database().queued_messages(worker.id.clone()).await?;
     if let Some(wanted) = ask.message.as_deref().filter(|_| !queued.iter().any(ours)) {
         return Err(format!("{wanted} is not a message you queued for this worker, or it was already sent").into());
     }

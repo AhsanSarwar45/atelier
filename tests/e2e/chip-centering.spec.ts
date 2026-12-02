@@ -19,7 +19,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * are visibly low (bw-r8iy).
  *
  * So: shoot the real chips, and let the pixels say where the ink is. Once per
- * device scale, because a 20px pill holding a 15px line box has 2.5px of room
+ * device scale, because a 20px pill containing a 15px line box has 2.5px of room
  * above and below, and 2.5px is not a whole pixel at scale 1 -- which is the
  * only scale anybody looks at.
  */
@@ -85,7 +85,7 @@ async function mount(page: Page, projectPath: string) {
   const session = {
     sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Chip centering',
     state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath,
-    origin: 'terminal', cwd: projectPath, runningElsewhere: false, held: null,
+    origin: 'terminal', cwd: projectPath, runningElsewhere: false, externalSession: null,
   };
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [session] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: session }));

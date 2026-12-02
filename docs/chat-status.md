@@ -45,23 +45,23 @@ same settled record.
 
 Provider notices of a task's end arrive late or never. In bw-1fw6 a command
 finished at 10:08 and its notice was written at 15:03, when its process died.
-Two others were never written. The adapter held the turn open throughout, and
+Two others were never written. The adapter kept the turn open throughout, and
 the chat read Running · Terminal for hours. Reloading asked the same wrong
 question again. The decision no longer waits on those messages.
 
 ## Browser proof
 
-`tests/e2e/fixture-held-background.py` is a deterministic Claude-shaped ACP peer
+`tests/e2e/fixture-background-task.py` is a deterministic Claude-shaped ACP peer
 for the bw-1fw6 shape. It holds the prompt open. It starts a real shell that
 holds its output file open until the test creates `finish-bg-N` for turn N. It writes a Claude
 record ending the reply, and it never sends a notice that the command ended.
 Run `chat-background-settles.spec.ts` through `scripts/workbench-e2e.sh` with
-`CHAT_HELD_BACKGROUND_FIXTURE=1` and `ATELIER_ACP_CLAUDE_PATH` set to the
+`CHAT_BACKGROUND_TASK_FIXTURE=1` and `ATELIER_ACP_CLAUDE_PATH` set to the
 fixture. `CHAT_BACKGROUND_BASELINE=1`, with `ATELIER_BINARY` set to a build from
 before bw-1fw6, expects the old behaviour: still working, with the shell
 Running, fifteen seconds after the command ended. The fixed app reads
 Background working while the command runs, then Ready with the shell done,
-after a reload too. A message sent while the prompt is still held is steered
+after a reload too. A message sent while the prompt's turn is still open is steered
 into that turn, as the real adapter expects, and settles the same way.
 
 Evidence: `tests/results/bw-1fw6-before.png`, `tests/results/bw-1fw6-after.png`
@@ -174,7 +174,7 @@ sweep (`turn_is_owned`), and it is dated, so a record ending written before it
 is about the turn before. It ends on its `idle`. If that is lost, it ends on
 the record ending the reply, or when the process goes away. A message sent
 during it makes the turn the prompt's. Cycles inside our own prompt, including
-the followups of a held turn, change nothing.
+the followups of a turn left open, change nothing.
 
 `claude-background-query.mjs` plays the woken shape for the prompt containing
 "wake by itself", and `a-chat-claude-wakes-says-it-is-working.spec.ts` checks it

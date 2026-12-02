@@ -163,8 +163,8 @@ fn unique_models(
 
 /// Which model a chat should start on when nobody named one.
 ///
-/// The order is the order of what starting costs the person. A model the
-/// runtime is already holding starts instantly; anything else makes a
+/// The order follows how long starting takes for the user. A model the
+/// runtime has already loaded starts instantly; anything else makes a
 /// one-model-at-a-time runtime unload what it has and read a new file off
 /// disk first. So residency wins, and only when nothing is resident does the
 /// question become which model they meant — the last one they used here, and

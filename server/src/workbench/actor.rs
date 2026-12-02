@@ -109,7 +109,7 @@ enum Command {
     SteeringMenu(String, Reply<serde_json::Value>),
     OfferedMenu(String, Reply<serde_json::Value>),
     OfferCatalogue(String, Option<Event>, Vec<serde_json::Value>, Reply<()>),
-    HoldMessage(
+    QueueMessage(
         String,
         String,
         String,
@@ -119,7 +119,7 @@ enum Command {
         String,
         Reply<serde_json::Value>,
     ),
-    HeldMessages(String, Reply<Vec<serde_json::Value>>),
+    QueuedMessages(String, Reply<Vec<serde_json::Value>>),
     TakeHeld(String, Option<String>, Reply<Option<serde_json::Value>>),
     ReleaseHeld(String, Reply<()>),
     PutFirst(String, String, Reply<Option<serde_json::Value>>),
@@ -666,7 +666,7 @@ impl ChatDb {
     }
 
     /// Hold one message the reader wrote but has not sent (bw-r54j.1).
-    pub async fn hold_message(
+    pub async fn queue_message(
         &self,
         session_id: String,
         id: String,
@@ -676,20 +676,20 @@ impl ChatDb {
         from: Option<serde_json::Value>,
         at: String,
     ) -> Result<serde_json::Value, String> {
-        self.request(|reply| Command::HoldMessage(session_id, id, text, images, parts, from, at, reply))
+        self.request(|reply| Command::QueueMessage(session_id, id, text, images, parts, from, at, reply))
             .await
     }
 
-    pub async fn held_messages(
+    pub async fn queued_messages(
         &self,
         session_id: String,
     ) -> Result<Vec<serde_json::Value>, String> {
-        self.request(|reply| Command::HeldMessages(session_id, reply))
+        self.request(|reply| Command::QueuedMessages(session_id, reply))
             .await
     }
 
-    /// Claim a held message for sending; nothing when another sender has it.
-    pub async fn take_held(
+    /// Claim a queued message for sending; nothing when another sender has it.
+    pub async fn take_queued(
         &self,
         session_id: String,
         id: Option<String>,
@@ -698,8 +698,8 @@ impl ChatDb {
             .await
     }
 
-    /// Move a waiting message to the front of the queue; nothing when it is
-    /// no longer waiting.
+    /// Move a queued message to the front of the queue; nothing when it is
+    /// no longer queued.
     pub async fn put_first(
         &self,
         session_id: String,
@@ -709,15 +709,16 @@ impl ChatDb {
             .await
     }
 
-    pub async fn unpush_held(&self, session_id: String) -> Result<Vec<serde_json::Value>, String> {
+    pub async fn unpush_queued(&self, session_id: String,
+    ) -> Result<Vec<serde_json::Value>, String> {
         self.request(|reply| Command::UnpushHeld(session_id, reply)).await
     }
 
-    pub async fn release_held(&self, id: String) -> Result<(), String> {
+    pub async fn release_queued(&self, id: String) -> Result<(), String> {
         self.request(|reply| Command::ReleaseHeld(id, reply)).await
     }
 
-    pub async fn drop_held(
+    pub async fn drop_queued(
         &self,
         session_id: String,
         id: String,
@@ -726,7 +727,7 @@ impl ChatDb {
             .await
     }
 
-    pub async fn forget_held(&self, id: String) -> Result<(), String> {
+    pub async fn forget_queued(&self, id: String) -> Result<(), String> {
         self.request(|reply| Command::ForgetHeld(id, reply)).await
     }
 
@@ -941,9 +942,9 @@ fn with_kept_notices(store: &Store, mut events: Vec<Event>) -> Result<Vec<Event>
 }
 
 /**
- * Say on a turn's end that another turn follows at once, because a message is
- * waiting for the chat: a Send now cuts the turn short for its message, and a
- * held one goes the moment the turn settles (`drain_held`).
+ * Mark a turn's end as followed at once by another turn, because a message is
+ * queued for the chat: a Send now cuts the turn short for its message, and a
+ * queued one is sent as soon as the turn settles (`drain_queue`).
  *
  * Decided here, while the event is stored, because nothing can have sent the
  * message yet: the queue only drains once the chat's row says it settled,
@@ -955,7 +956,7 @@ fn mark_a_turn_that_continues(store: &Store, session_id: &str, event: &mut Event
         event.fields.get("state").and_then(serde_json::Value::as_str),
         Some("idle" | "waiting_for_agents")
     );
-    if settled && store.has_waiting_message(session_id).map_err(|error| error.to_string())? {
+    if settled && store.has_queued_message(session_id).map_err(|error| error.to_string())? {
         event.fields.insert("continues".into(), serde_json::Value::Bool(true));
     }
     Ok(())
@@ -1100,7 +1101,7 @@ fn persist_event(
             }
         }
         // Anything but another piece of text ends the replies this chat was
-        // streaming: what is held of them is stored now.
+        // streaming: the text buffered so far is stored now.
         _ => store.store_grown(Some(session_id))?,
     }
     Ok(Some((seq, event)))
@@ -1394,7 +1395,8 @@ fn run(
         if let Err(error) = store.store_grown_that_waited() {
             tracing::warn!(%error, "could not store a streamed reply's text");
         }
-        // Held for one command at a time; a reader copies it and lets go.
+        // Locked for one command at a time; a reader copies the menus and
+        // releases the lock.
         let mut live_menus = shared_menus.lock().unwrap();
         // Checked here, in the writer, so nothing lands between the check and
         // the append.
@@ -1657,27 +1659,27 @@ fn run(
             Command::SummaryRuns(project, limit, reply) => {
                 respond(reply, store.summary_runs(&project, limit))
             }
-            Command::HoldMessage(session_id, id, text, images, parts, from, at, reply) => respond(
+            Command::QueueMessage(session_id, id, text, images, parts, from, at, reply) => respond(
                 reply,
-                store.hold_message(&session_id, &id, &text, &images, parts.as_ref(), from.as_ref(), &at),
+                store.queue_message(&session_id, &id, &text, &images, parts.as_ref(), from.as_ref(), &at),
             ),
-            Command::HeldMessages(session_id, reply) => {
-                respond(reply, store.held_messages(&session_id))
+            Command::QueuedMessages(session_id, reply) => {
+                respond(reply, store.queued_messages(&session_id))
             }
             Command::TakeHeld(session_id, id, reply) => {
-                respond(reply, store.take_held(&session_id, id.as_deref()))
+                respond(reply, store.take_queued(&session_id, id.as_deref()))
             }
-            Command::ReleaseHeld(id, reply) => respond(reply, store.release_held(&id)),
+            Command::ReleaseHeld(id, reply) => respond(reply, store.release_queued(&id)),
             Command::PutFirst(session_id, id, reply) => {
                 respond(reply, store.put_first(&session_id, &id))
             }
             Command::UnpushHeld(session_id, reply) => {
-                respond(reply, store.unpush_held(&session_id))
+                respond(reply, store.unpush_queued(&session_id))
             }
             Command::DropHeld(session_id, id, reply) => {
-                respond(reply, store.drop_held(&session_id, &id))
+                respond(reply, store.drop_queued(&session_id, &id))
             }
-            Command::ForgetHeld(id, reply) => respond(reply, store.forget_held(&id)),
+            Command::ForgetHeld(id, reply) => respond(reply, store.forget_queued(&id)),
             Command::SteeringMenu(session_id, reply) => {
                 respond(reply, steering_menu(&store, &live_menus, &session_id))
             }
@@ -2297,7 +2299,7 @@ mod tests {
     /// hung, "i cant stop stuff, i can't send messages, i cant stop chats".
     /// Every read and write took turns on one thread, so a send waited for
     /// whatever page was being read. Reads now run beside the writer; here
-    /// each reader is held for two seconds and the writes still come back at
+    /// each reader is blocked for two seconds and the writes still come back at
     /// once (bw-0xeav.3).
     #[tokio::test]
     async fn a_send_and_a_stop_finish_while_every_reader_is_busy() {
@@ -2341,7 +2343,7 @@ mod tests {
         .unwrap();
         assert!(database.append(said).await.unwrap().is_some());
         database
-            .hold_message("chat".into(), "held-1".into(), "and then".into(), json!([]), None, None, "now".into())
+            .queue_message("chat".into(), "queued-1".into(), "and then".into(), json!([]), None, None, "now".into())
             .await
             .unwrap();
         database

@@ -1,12 +1,12 @@
 /**
  * Every machine line is a sentence, and it is filed by what that sentence means.
  *
- * The manager's screenshot of 2026-08-21 held one line: "Allowance: the
- * seven-day window is allowed_warning until 12:00 PM", drawn in his own group.
- * Two faults in one row. The sentence was built by pasting the wire's word into
- * English prose, and the filing was guessed from how loud the line was — and
- * loudness cannot tell a window filling up from a window that has stopped his
- * work, so both landed in front of him.
+ * A screenshot from 2026-08-21 showed one line: "Allowance: the seven-day
+ * window is allowed_warning until 12:00 PM", rendered in the user's group.
+ * Two faults in one row. The sentence was built by pasting the wire value into
+ * English prose, and the category was guessed from the line's severity, which
+ * cannot tell a usage limit that is filling up from one that has blocked the
+ * user's work, so both were shown to the user.
  *
  * So the words and the reader are settled together, once, in a table read off
  * the kit's own types (machine-words.ts), the driver carries the answer on the

@@ -137,7 +137,7 @@ export function looksLikeAPicture(file: { type?: string; name?: string }): boole
  * The largest file the store will keep, in bytes, and the same number the
  * server enforces (`server/src/workbench/media.rs`, ATTACHMENT_LIMIT).
  *
- * Held here as well so a file too big is turned down while it is still on the
+ * Checked here as well so a file too big is rejected while it is still on the
  * disk it came from, rather than after it has been read into a string, turned
  * into base64 and pushed a hundred megabytes up the wire to be refused at the
  * far end.

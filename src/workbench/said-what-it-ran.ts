@@ -226,16 +226,16 @@ function commandSubstitutions(text: string): string[] {
     let depth = 1;
     let innerQuote = '';
     for (let end = start; end < text.length; end += 1) {
-      const held = text[end]!;
+      const ch = text[end]!;
       if (innerQuote) {
-        if (held === '\\' && innerQuote === '"') end += 1;
-        else if (held === innerQuote) innerQuote = '';
+        if (ch === '\\' && innerQuote === '"') end += 1;
+        else if (ch === innerQuote) innerQuote = '';
         continue;
       }
-      if (held === "'" || held === '"') { innerQuote = held; continue; }
-      if (held === '\\') { end += 1; continue; }
-      if (held === '$' && text[end + 1] === '(' && text[end + 2] !== '(') { depth++; end++; continue; }
-      if (held !== ')' || --depth) continue;
+      if (ch === "'" || ch === '"') { innerQuote = ch; continue; }
+      if (ch === '\\') { end += 1; continue; }
+      if (ch === '$' && text[end + 1] === '(' && text[end + 2] !== '(') { depth++; end++; continue; }
+      if (ch !== ')' || --depth) continue;
       found.push(text.slice(start, end));
       at = end;
       break;

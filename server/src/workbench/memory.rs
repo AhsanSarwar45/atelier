@@ -152,14 +152,14 @@ fn parse_field(contents: &str, name: &str) -> Option<u64> {
     })
 }
 
-/// The pages a process holds itself: its anonymous memory and its share of
+/// The memory a process uses itself: its anonymous memory and its share of
 /// shared memory. The program and library files it maps are left out. The
 /// service is charged for those as disk cache, and only when it was the first
 /// to read them. Counted per process, they made the entries add up to more
 /// than the Total (bw-xeeqg.21). A kernel older than 5.14 has no `Pss_Anon`,
 /// and all of `Pss` is the best it can say.
 #[cfg(target_os = "linux")]
-fn held(contents: &str) -> Option<u64> {
+fn used_pss(contents: &str) -> Option<u64> {
     match parse_field(contents, "Pss_Anon:") {
         Some(anon) => Some(anon.saturating_add(parse_field(contents, "Pss_Shmem:").unwrap_or(0))),
         None => parse_field(contents, "Pss:"),
@@ -191,7 +191,7 @@ fn process_leader(_pid: Pid) -> Result<Option<bool>, String> {
     Ok(Some(true))
 }
 
-/// What one process costs the machine: its share of the pages held in RAM, and
+/// What one process costs the machine: its share of the pages resident in RAM, and
 /// its share of the pages the kernel has pushed out to swap. Counting only the
 /// first halved the badge's own number on a machine under memory pressure —
 /// every process had tens of megabytes paged out that nobody was charged for,
@@ -217,7 +217,7 @@ pub(super) fn process_cost(pid: Pid) -> Result<Option<ProcessCost>, String> {
     let path = format!("/proc/{}/smaps_rollup", pid.as_u32());
     match std::fs::read_to_string(&path) {
         Ok(contents) => Ok(Some(ProcessCost {
-            resident: held(&contents).ok_or_else(|| format!("missing Pss in {path}"))?,
+            resident: used_pss(&contents).ok_or_else(|| format!("missing Pss in {path}"))?,
             // A kernel built without swap, or a process with nothing paged out,
             // leaves this line out. Absent means none, not unreadable.
             swapped: parse_field(&contents, "SwapPss:").unwrap_or(0),
@@ -276,15 +276,15 @@ fn group_memory(group: &std::path::Path) -> Option<(u64, u64)> {
 }
 
 /// Whether the group is the app's own to report: a systemd service is, and
-/// so is any group holding nothing but the app's own processes. A terminal or
+/// so is any group containing only the app's own processes. A terminal or
 /// a desktop session scope is neither, and would count unrelated programs.
 fn group_is_ours(path: &str, all_ours: bool) -> bool {
     all_ours || path.rsplit('/').next().is_some_and(|unit| unit.ends_with(".service"))
 }
 
-/// The group's own account, which is what the kernel and `systemd-oomd` hold
-/// the app to. It used to be dropped whenever the group held one process the
-/// app had not started — a server some tool left behind, say — so the badge
+/// The group's own usage, which is what the kernel and `systemd-oomd` enforce
+/// limits on. It used to be dropped whenever the group contained one process
+/// the app had not started — a server some tool left behind, say — so the badge
 /// showed the app's own 2.6 GB while the service was killed at 16 GB with no
 /// sign of it (bw-xeeqg.16).
 #[cfg(target_os = "linux")]
@@ -359,11 +359,11 @@ fn full_total(pressure: &str) -> Option<u64> {
         .ok()
 }
 
-/// The proportional share of the pages a process holds itself, resident and
-/// swapped together. The name says both halves because a reader who saw "pss"
+/// The proportional share of the memory a process uses itself, resident and
+/// swapped together. The name includes both because a developer who saw "pss"
 /// would reasonably expect a number that ignores swap, which is the bug this
-/// replaced (bw-c4i2.2). "Held" leaves out mapped files (bw-xeeqg.21).
-const MEMORY_METRIC: &str = "heldPssWithSwap";
+/// replaced (bw-c4i2.2). "Used" leaves out mapped files (bw-xeeqg.21).
+const MEMORY_METRIC: &str = "usedPssWithSwap";
 
 /// One of this app's own processes, with what the report shows of it.
 struct Found {
@@ -431,7 +431,7 @@ fn role_of(
 /// process through the kernel's list of each thread's children. The badge
 /// asks every three seconds. Asking sysinfo for every process on the machine
 /// meant opening every thread's `stat`, thousands on a busy machine, and
-/// sysinfo kept each of those files open, so the app held thousands of files
+/// sysinfo kept each of those files open, so the app had thousands of files open
 /// and read megabytes a minute to find a dozen of its own processes.
 #[cfg(target_os = "linux")]
 fn scan() -> Vec<Found> {
@@ -700,7 +700,7 @@ pub async fn report(database: &ChatDb) -> Result<MemoryReport, String> {
     let mut grouped: HashMap<String, (u64, usize)> = HashMap::new();
     let mut details = Vec::new();
     // Titles are wanted only for the chats found running, and most reports find
-    // none; reading every chat ever held to name them was the costliest part.
+    // none; reading every stored chat to get their titles was the costliest part.
     let running_chats: HashSet<String> = ours
         .iter()
         .filter_map(|found| effective_chat(found.pid, &process_map, inherited_chat_id.as_ref()))
@@ -1106,7 +1106,7 @@ mod tests {
     #[test]
     fn a_process_costs_what_it_holds_plus_what_it_has_paged_out() {
         let cost = ProcessCost {
-            resident: held(ROLLUP).unwrap(),
+            resident: used_pss(ROLLUP).unwrap(),
             swapped: parse_field(ROLLUP, "SwapPss:").unwrap(),
         };
         assert_eq!(cost.total(), 4_096_000 + 1_263_616);
@@ -1119,9 +1119,10 @@ mod tests {
     #[test]
     fn a_process_holds_its_own_and_shared_memory_but_not_the_files_it_maps() {
         let rollup = "Pss:                9000 kB\nPss_Anon:           4000 kB\nPss_File:           4500 kB\nPss_Shmem:           500 kB\n";
-        assert_eq!(held(rollup), Some(4_500 * 1024));
+        assert_eq!(used_pss(rollup), Some(4_500 * 1024));
         // An older kernel without the split says only Pss.
-        assert_eq!(held("Pss:                9000 kB\n"), Some(9_000 * 1024));
+        assert_eq!(
+            used_pss("Pss:                9000 kB\n"), Some(9_000 * 1024));
     }
 
     /// A rollup with no swap line is a machine that has never paged this
@@ -1228,7 +1229,7 @@ mod tests {
             found = scan();
         }
         let inside = format!("/proc/{}/", pid.as_u32());
-        let held: Vec<_> = std::fs::read_dir("/proc/self/fd")
+        let open_files: Vec<_> = std::fs::read_dir("/proc/self/fd")
             .unwrap()
             .flatten()
             .filter_map(|fd| std::fs::read_link(fd.path()).ok())
@@ -1251,7 +1252,8 @@ mod tests {
             found.iter().all(|row| row.pid.as_u32() == std::process::id() || row.parent.is_some()),
             "only this process and what descends from it"
         );
-        assert!(held.is_empty(), "scans left the child's files open: {held:?}");
+        assert!(
+            open_files.is_empty(), "scans left the child's files open: {open_files:?}");
     }
 
     #[cfg(unix)]

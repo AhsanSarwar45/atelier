@@ -3,7 +3,7 @@
 //! Every response used to come back saying nothing about that, so browsers
 //! applied their own guess and kept pages for as long as they liked. A rebuilt
 //! binary then went on drawing the old screens: a report link opened the board
-//! tab, because the tab did not exist in the code the browser still held, and
+//! tab, because the tab did not exist in the code the browser still had cached, and
 //! only a hard reload — which nobody should have to know about — fixed it
 //! (bw-8um.3.11).
 //!
@@ -65,7 +65,7 @@ pub fn tag_for(hash: &[u8; 32]) -> String {
 ///
 /// A browser may send several tags at once, and may weaken one with `W/`. Both
 /// are answered here rather than at four separate call sites.
-pub fn already_held(offered: Option<&str>, tag: &str) -> bool {
+pub fn etag_matches(offered: Option<&str>, tag: &str) -> bool {
     let Some(offered) = offered else {
         return false;
     };
@@ -103,7 +103,7 @@ pub fn accepts_gzip(offered: Option<&str>) -> bool {
 /// Whether an answer is worth compressing on its way out.
 ///
 /// Only text is, and only when it is whole and big enough to repay the
-/// header. A live event stream would be held back until a buffer filled, a
+/// header. A live event stream would be delayed until a buffer filled, a
 /// connection being upgraded has no body to compress, and a partial or
 /// seekable answer would stop matching the ranges it was asked for.
 pub fn worth_compressing(status: u16, content_type: Option<&str>, length: Option<u64>, ranged: bool) -> bool {
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn a_stream_an_upgrade_a_range_or_a_crumb_is_not() {
-        assert!(!worth_compressing(200, Some("text/event-stream"), None, false), "live events would be held back");
+        assert!(!worth_compressing(200, Some("text/event-stream"), None, false), "live events would be delayed");
         assert!(!worth_compressing(101, None, None, false), "an upgrade has no body");
         assert!(!worth_compressing(206, Some("text/plain"), Some(1 << 20), true), "a range would stop matching");
         assert!(!worth_compressing(200, Some("text/plain"), Some(1 << 20), true), "a seekable file would stop matching");
@@ -253,26 +253,28 @@ mod tests {
     #[test]
     fn the_tag_is_read_back_however_the_browser_offers_it() {
         let tag = tag_for(&[3u8; 32]);
-        assert!(already_held(Some(&tag), &tag), "its own tag was not recognised");
         assert!(
-            already_held(Some(&format!("W/{tag}")), &tag),
+            etag_matches(Some(&tag), &tag), "its own tag was not recognised");
+        assert!(
+            etag_matches(Some(&format!("W/{tag}")), &tag),
             "a weakened tag was not recognised"
         );
         assert!(
-            already_held(Some(&format!("\"deadbeef\", {tag}")), &tag),
+            etag_matches(Some(&format!("\"deadbeef\", {tag}")), &tag),
             "a tag offered alongside another was not recognised"
         );
-        assert!(already_held(Some("*"), &tag), "any-content was not recognised");
+        assert!(
+            etag_matches(Some("*"), &tag), "any-content was not recognised");
     }
 
     #[test]
     fn a_browser_holding_something_else_is_sent_the_file() {
         let tag = tag_for(&[3u8; 32]);
-        assert!(!already_held(None, &tag), "a first visit was answered with nothing");
+        assert!(!etag_matches(None, &tag), "a first visit was answered with nothing");
         assert!(
-            !already_held(Some(&tag_for(&[4u8; 32])), &tag),
-            "a browser holding the previous build was told it was current"
+            !etag_matches(Some(&tag_for(&[4u8; 32])), &tag),
+            "a browser with the previous build cached was told it was current"
         );
-        assert!(!already_held(Some(""), &tag));
+        assert!(!etag_matches(Some(""), &tag));
     }
 }

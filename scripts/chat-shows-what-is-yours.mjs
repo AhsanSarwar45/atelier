@@ -29,8 +29,6 @@
 // The record and the sorting are both experimental-ish to node — SQLite is
 // behind a flag it prints about, and the sorting is TypeScript it strips on the
 // way in. Both warnings are noise in front of a table.
-process.removeAllListeners('warning');
-
 import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -42,6 +40,8 @@ import { fileURLToPath } from 'node:url';
 // they are LINKED, not merely before they run — so the alias is registered here
 // and they are pulled in on the line after, by hand (bw-iiv6).
 import './at-alias.mjs';
+
+process.removeAllListeners('warning');
 
 const { drawnRows, FAMILIES, forWhom, KINDS_WITH_AN_AUDIENCE, KNOWN_KINDS, OFF_BY_DEFAULT } =
   await import('../src/workbench/machine-lines.ts');
@@ -57,7 +57,7 @@ const STORE = process.env.STORE ?? join(DATA, 'atelier', 'workbench.db');
 const hidden = new Set(OFF_BY_DEFAULT);
 
 // `TABLE=1` asks for one thing — the table, on stdout, ready to paste into the
-// doc — so everything the run would otherwise say is held back until then.
+// doc — so everything the run would otherwise say is withheld until then.
 const printing = Boolean(process.env.TABLE);
 const say = console.log;
 if (printing) console.log = () => {};
@@ -110,9 +110,9 @@ function linesInTheRecord() {
             family: e.family,
             audience: e.audience,
           };
-    const held = chats.get(row.session_id) ?? [];
-    held.push(item);
-    chats.set(row.session_id, held);
+    const items = chats.get(row.session_id) ?? [];
+    items.push(item);
+    chats.set(row.session_id, items);
   }
   return chats;
 }
@@ -514,7 +514,7 @@ function shapesTheProducerDeclares(kinds) {
           const got = readSync(fd, window, 0, PRODUCER_WINDOW, from);
           const around = window.toString('latin1', 0, got);
           // A declaration and not a mention: every message of every kind carries
-          // these two, so text holding the kind's word and both of them is the
+          // these two, so text containing the kind's name and both of them is the
           // shape itself rather than a switch arm naming it.
           if (!around.includes('uuid:') || !around.includes('session_id:')) continue;
           shapes.set(kind, around.slice(around.indexOf(needle) >= 0 ? around.indexOf(needle) : 0));
@@ -532,12 +532,12 @@ function shapesTheProducerDeclares(kinds) {
 function fieldsOfSample(sample) {
   const skip = new Set(['type', 'subtype', 'uuid', 'session_id']);
   const found = new Set();
-  const walk = (held, depth) => {
-    if (held === null || typeof held !== 'object' || Array.isArray(held) || depth > 1) return;
-    for (const [name, held2] of Object.entries(held)) {
+  const walk = (value, depth) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value) || depth > 1) return;
+    for (const [name, child] of Object.entries(value)) {
       if (skip.has(name)) continue;
       found.add(name);
-      walk(held2, depth + 1);
+      walk(child, depth + 1);
     }
   };
   walk(sample, 0);
@@ -923,17 +923,17 @@ function theRecord() {
   db.close();
   recorded = new Map();
   for (const row of rows) {
-    const held = recorded.get(row.session_id) ?? [];
-    held.push({
+    const items = recorded.get(row.session_id) ?? [];
+    items.push({
       kind: 'message',
-      id: `${row.session_id}:${held.length}`,
+      id: `${row.session_id}:${items.length}`,
       role: row.role,
       text: row.text ?? '',
       images: [],
       done: true,
       parentId: null,
     });
-    recorded.set(row.session_id, held);
+    recorded.set(row.session_id, items);
   }
   return recorded;
 }

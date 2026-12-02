@@ -11,8 +11,8 @@
  *
  * The chat around the box is stood in for down to the one command it sends.
  */
-import { act, fireEvent, render, screen } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { answering } = vi.hoisted(() => ({ answering: vi.fn() }));
@@ -37,7 +37,7 @@ vi.mock('@/workbench/use-session', async (real) => {
 vi.mock('@/workbench/live', () => ({
   useChatNames: () => new Map(),
   useHeardFromOutside: () => 0,
-  useHeldFactsAreOld: () => false,
+  useExternalSessionsStale: () => false,
   useHolds: () => new Map(),
   useLiveSessions: () => [],
   useLiveSessionWhere: () => undefined,

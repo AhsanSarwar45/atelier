@@ -10,11 +10,11 @@ test('folder collision recovery keeps unrelated saves and JSON removal usable', 
   const run = process.env.WORKBENCH_E2E_RUN!;
   expect(run).toBeTruthy();
   const locations = JSON.parse(execFileSync(process.env.ATELIER_BINARY!, ['tool', 'skills', 'locations', '--project', run], { encoding: 'utf8' }));
-  const held = await (await request.get('/api/settings/library')).json();
+  const original = await (await request.get('/api/settings/library')).json();
   const folder = join(locations.global.skills, 'collision-proof');
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'SKILL.md'), 'Folder replacement');
-  writeFileSync(locations.global.library, JSON.stringify({ ...held.library, items: [...held.library.items, { id: 'collision-proof', name: 'Collision proof', kind: 'skill', content: 'Older JSON copy' }] }));
+  writeFileSync(locations.global.library, JSON.stringify({ ...original.library, items: [...original.library.items, { id: 'collision-proof', name: 'Collision proof', kind: 'skill', content: 'Older JSON copy' }] }));
   try {
     await page.goto('/settings?section=library');
     await page.getByRole('textbox', { name: 'Global instructions', exact: true }).fill('Unrelated guidance can still be saved.');
@@ -32,7 +32,7 @@ test('folder collision recovery keeps unrelated saves and JSON removal usable', 
   } finally {
     rmSync(folder, { recursive: true, force: true });
     const current = await (await request.get('/api/settings/library')).json();
-    expect((await request.put('/api/settings/library', { data: { library: held.library, revision: current.revision } })).ok()).toBeTruthy();
+    expect((await request.put('/api/settings/library', { data: { library: original.library, revision: current.revision } })).ok()).toBeTruthy();
   }
 });
 
@@ -51,11 +51,11 @@ for (const provider of ['claude', 'codex']) {
     const locations = JSON.parse(execFileSync(process.env.ATELIER_BINARY!, ['tool', 'skills', 'locations', '--project', root], { encoding: 'utf8' }));
     const corpus = process.env.ATELIER_SKILL_MIGRATION_FIXTURE;
     if (corpus) cpSync(join(corpus, 'skills'), locations.global.skills, { recursive: true });
-    const heldLibrary = await (await request.get('/api/settings/library')).json();
+    const originalLibrary = await (await request.get('/api/settings/library')).json();
     if (corpus && existsSync(join(corpus, 'library.json'))) {
       const migrated = JSON.parse(readFileSync(join(corpus, 'library.json'), 'utf8'));
       const style = { id: 'migration-style-proof', name: 'Migration style proof', kind: 'output_style', content: 'Start every final answer with ATELIER_STYLE_PROOF on its own line. Otherwise answer normally.' };
-      expect((await request.put('/api/settings/library', { data: { revision: heldLibrary.revision, source_revision: heldLibrary.source_revision, library: { ...migrated, items: [...migrated.items, style], output_style: style.id } } })).ok()).toBeTruthy();
+      expect((await request.put('/api/settings/library', { data: { revision: originalLibrary.revision, source_revision: originalLibrary.source_revision, library: { ...migrated, items: [...migrated.items, style], output_style: style.id } } })).ok()).toBeTruthy();
       if (provider === 'claude') {
         const config = process.env.CLAUDE_CONFIG_DIR!;
         mkdirSync(join(config, 'output-styles'), { recursive: true });
@@ -132,7 +132,7 @@ for (const provider of ['claude', 'codex']) {
       rmSync(global, { recursive: true, force: true });
       rmSync(broken, { recursive: true, force: true });
       const current = await (await request.get('/api/settings/library')).json();
-      expect((await request.put('/api/settings/library', { data: { revision: current.revision, source_revision: current.source_revision, library: heldLibrary.library } })).ok()).toBeTruthy();
+      expect((await request.put('/api/settings/library', { data: { revision: current.revision, source_revision: current.source_revision, library: originalLibrary.library } })).ok()).toBeTruthy();
     }
   });
 }

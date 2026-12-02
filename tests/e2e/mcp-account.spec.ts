@@ -72,7 +72,7 @@ test('a server on one account is named on another, and one click puts it there',
   await expect(page.getByTestId('mcp-elsewhere-claude')).toHaveCount(0);
 
   // On the other account it is not in the list — and it is named, with the
-  // account holding it, under a heading that says why it is not available here.
+  // account it belongs to, under a heading that says why it is not available here.
   await page.goto(`/settings?section=claude&tab=mcp&account=${id}`);
   await expect(page.getByTestId('mcp-servers-claude')).toBeVisible();
   await expect(page.getByTestId('mcp-server-elsewhereProbe')).toHaveCount(0);

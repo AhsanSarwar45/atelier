@@ -98,9 +98,9 @@ pub struct WorkbenchState {
     watch_poll_subscribers: Arc<AtomicUsize>,
     watch_poll_wake: Arc<tokio::sync::Notify>,
     /// The hold set as the browsers last heard it, so a reading taken outside
-    /// the beat — see `publish_holds` — is measured against the same last word
+    /// the beat — see `publish_external_sessions` — is measured against the same last word
     /// the beat measures its own against.
-    published_holds: Arc<tokio::sync::Mutex<Value>>,
+    published_external_sessions: Arc<tokio::sync::Mutex<Value>>,
     /// The watchers engine's mailbox (docs/designs/ledgers-and-watchers.md).
     watchers: watchers::Handle,
     chat_followers: Arc<tokio::sync::Mutex<HashMap<String, Arc<ChatFollowControl>>>>,
@@ -112,11 +112,11 @@ pub struct WorkbenchState {
     /// and it is the first thing a reader sees on every reload and project
     /// switch. The hold beat already takes this reading every two seconds, so
     /// the fast path can have the last one for free (bw-t26l.22).
-    last_holds: Arc<
+    last_external_sessions: Arc<
         tokio::sync::RwLock<
             Option<(
                 std::time::Instant,
-                Vec<crate::workbench::external::ProviderHold>,
+                Vec<crate::workbench::external::ExternalSession>,
             )>,
         >,
     >,
@@ -189,11 +189,11 @@ impl WorkbenchState {
             claude_reader: Arc::new(std::sync::Mutex::new(None)),
             codex_records: Arc::new(std::sync::Mutex::new(HashMap::new())),
             watch_polls,
-            last_holds: Arc::new(tokio::sync::RwLock::new(None)),
+            last_external_sessions: Arc::new(tokio::sync::RwLock::new(None)),
             watch_pollers: Arc::new(tokio::sync::Mutex::new(None)),
             watch_poll_subscribers: Arc::new(AtomicUsize::new(0)),
             watch_poll_wake: Arc::new(tokio::sync::Notify::new()),
-            published_holds: Arc::new(tokio::sync::Mutex::new(Value::Null)),
+            published_external_sessions: Arc::new(tokio::sync::Mutex::new(Value::Null)),
             watchers: watchers::Handle::new(),
             chat_followers: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             search: None,
@@ -353,11 +353,11 @@ impl WorkbenchState {
             })
     }
 
-    fn enrich_unknown_codex_hold(&self, hold: &mut crate::workbench::external::ProviderHold) {
-        if hold.doing != crate::workbench::external::HeldDoing::Unknown {
+    fn enrich_unknown_codex_hold(&self, hold: &mut crate::workbench::external::ExternalSession) {
+        if hold.doing != crate::workbench::external::ExternalDoing::Unknown {
             return;
         }
-        // Under whichever account keeps it. A chat held open in a terminal on
+        // Under whichever account stores it. A chat open in a terminal on
         // the work account has its rollout there and nowhere else, and looking
         // only under the system account left it reading "Unknown" (bw-5ihw.8).
         let found = self
@@ -667,8 +667,8 @@ impl WorkbenchState {
     async fn run_watch_poller(self) {
         // The snapshot every subscriber is sent on joining carries this same
         // reading, so it is the last word without being sent again here.
-        *self.published_holds.lock().await =
-            serde_json::to_value(self.provider_holds().await).unwrap_or_default();
+        *self.published_external_sessions.lock().await =
+            serde_json::to_value(self.external_sessions().await).unwrap_or_default();
         let mut hold_tick = tokio::time::interval_at(
             tokio::time::Instant::now() + Duration::from_secs(2),
             Duration::from_secs(2),
@@ -710,7 +710,7 @@ impl WorkbenchState {
         let mut driven_ids: HashMap<String, String> = HashMap::new();
         let mut outside_sent: Option<tokio::time::Instant> = None;
         // The chats being worked in elsewhere that this task is keeping read.
-        // Held here rather than in the state: the leases must be dropped when
+        // Stored here rather than in the state: the leases must be dropped when
         // this task ends, and its ending is what says nobody has the app open.
         let mut followed: HashMap<String, ChatFollowLease> = HashMap::new();
         loop {
@@ -771,7 +771,7 @@ impl WorkbenchState {
                     }
                 },
                 _ = hold_tick.tick() => {
-                    let holds = self.publish_holds().await;
+                    let holds = self.publish_external_sessions().await;
                     self.keep_following_the_worked_in(&holds, &mut followed).await;
                 },
                 _ = usage_tick.tick() => self.spread_usage(),
@@ -798,7 +798,7 @@ impl WorkbenchState {
      */
     async fn keep_following_the_worked_in(
         &self,
-        holds: &[crate::workbench::external::ProviderHold],
+        holds: &[crate::workbench::external::ExternalSession],
         followed: &mut HashMap<String, ChatFollowLease>,
     ) {
         let mut worked_in = HashSet::new();
@@ -829,24 +829,25 @@ impl WorkbenchState {
         followed.retain(|id, _| worked_in.contains(id));
     }
 
-    pub(crate) async fn provider_holds(&self) -> Vec<crate::workbench::external::ProviderHold> {
+    pub(crate) async fn external_sessions(&self,
+    ) -> Vec<crate::workbench::external::ExternalSession> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as i64;
         let mut holds = self
             .registry
-            .provider_holds(std::path::Path::new("/proc"), now);
+            .external_sessions(std::path::Path::new("/proc"), now);
         // `codex resume` usually has neither the thread id in argv nor its
-        // rollout held open. Its process log supplies ownership, and the
+        // rollout file open. Its process log supplies ownership, and the
         // indexed rollout path supplies the rich activity word. Keep the path
         // after the first lookup so the two-second hold beat stays a bounded
         // tail read rather than a repeated history scan.
         for hold in &mut holds {
             self.enrich_unknown_codex_hold(hold);
         }
-        // Only a hold needs its chat looked up, and on most beats nothing is
-        // held; reading every chat ever kept every two seconds to match none
+        // Only a hold needs its chat looked up, and on most beats no chat is
+        // open in another program; reading every chat ever kept every two seconds to match none
         // was most of what an idle server did (bw-fbzd.5).
         let sessions = if holds.is_empty() {
             Vec::new()
@@ -868,8 +869,8 @@ impl WorkbenchState {
             present.insert(hold.id.to_lowercase());
             let busy = !matches!(
                 hold.doing,
-                crate::workbench::external::HeldDoing::Idle
-                    | crate::workbench::external::HeldDoing::Unknown
+                crate::workbench::external::ExternalDoing::Idle
+                    | crate::workbench::external::ExternalDoing::Unknown
             );
             let key = hold.id.to_lowercase();
             if busy {
@@ -888,10 +889,10 @@ impl WorkbenchState {
             beats.push(crate::workbench::summary::Beat {
                 id: hold.id.clone(),
                 project: project.clone(),
-                summarising: hold.doing == crate::workbench::external::HeldDoing::Summarising,
+                summarising: hold.doing == crate::workbench::external::ExternalDoing::Summarising,
                 since: hold.since,
             });
-            if hold.doing == crate::workbench::external::HeldDoing::Summarising
+            if hold.doing == crate::workbench::external::ExternalDoing::Summarising
                 && !project.is_empty()
             {
                 let runs = self
@@ -921,7 +922,7 @@ impl WorkbenchState {
                     .await;
             }
         }
-        *self.last_holds.write().await = Some((std::time::Instant::now(), holds.clone()));
+        *self.last_external_sessions.write().await = Some((std::time::Instant::now(), holds.clone()));
         holds
     }
 
@@ -932,20 +933,21 @@ impl WorkbenchState {
     /// marker as it starts, and a beat that lands before its driver is
     /// registered and its id is written down publishes it as a chat somebody
     /// ELSE is in. The browser then opens the new chat, learns its id, and
-    /// draws the held-elsewhere line over it until the next beat — a blue
+    /// draws the open-elsewhere line over it until the next beat — a blue
     /// flash where the writing box should be, on every chat started from the
     /// app (bw-cwap). So the command that attaches a driver takes the reading
     /// itself before it replies, and the reading that says the chat is ours
     /// is on the stream before the browser has a chat to draw.
-    pub(crate) async fn publish_holds(&self) -> Vec<crate::workbench::external::ProviderHold> {
-        let holds = self.provider_holds().await;
+    pub(crate) async fn publish_external_sessions(&self,
+    ) -> Vec<crate::workbench::external::ExternalSession> {
+        let holds = self.external_sessions().await;
         let current = serde_json::to_value(&holds).unwrap_or_default();
-        let mut published = self.published_holds.lock().await;
+        let mut published = self.published_external_sessions.lock().await;
         if current != *published {
             *published = current.clone();
             let _ = self
                 .watch_polls
-                .send(json!({"kind":"running","holds":current}));
+                .send(json!({"kind":"running","sessions":current}));
         }
         holds
     }
@@ -956,8 +958,8 @@ impl WorkbenchState {
     /// cache since the poller stopped would draw "somebody is working in it"
     /// over a chat nobody has touched for an hour, and that word has to mean
     /// something. Nothing older than three beats.
-    async fn holds_lately(&self) -> Vec<crate::workbench::external::ProviderHold> {
-        match self.last_holds.read().await.as_ref() {
+    async fn holds_lately(&self) -> Vec<crate::workbench::external::ExternalSession> {
+        match self.last_external_sessions.read().await.as_ref() {
             Some((taken, holds)) if taken.elapsed() < Duration::from_secs(6) => holds.clone(),
             _ => Vec::new(),
         }
@@ -1081,7 +1083,7 @@ impl WorkbenchState {
     ) -> Result<crate::workbench::usage::ResetOutcome, String> {
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
         let key = usage_key(provider, profile);
-        // Held for the whole attempt, so a beat of the poller cannot cache a
+        // Locked for the whole attempt, so a beat of the poller cannot cache a
         // reading taken half-way through it.
         let refresh = self.usage_refresh(&key).await;
         let outcome = {
@@ -1794,7 +1796,7 @@ async fn checkouts_of<'a>(
 
 fn restore_row(
     session: Session,
-    holds: &[crate::workbench::external::ProviderHold],
+    holds: &[crate::workbench::external::ExternalSession],
     checkouts: &HashMap<String, crate::routes::git::Checkout>,
 ) -> Value {
     let checkout = checkouts.get(&session.cwd);
@@ -1802,7 +1804,7 @@ fn restore_row(
         .map(|it| it.folder.clone())
         .or_else(|| folder_of(&session.cwd));
     let branch = checkout.and_then(|it| it.branch.clone());
-    let held = session
+    let external = session
         .external_id
         .as_deref()
         .and_then(|id| holds.iter().find(|hold| hold.id.eq_ignore_ascii_case(id)));
@@ -1813,7 +1815,7 @@ fn restore_row(
         "begunBy": session.begun_by,
         "projectId": session.project_id, "projectPath": session.project_path,
         "namedByOwner": session.named_by_owner, "cwdHint": session.cwd, "folder": folder,
-        "branch": branch, "runningElsewhere": held.is_some(), "held": held,
+        "branch": branch, "runningElsewhere": external.is_some(), "externalSession": external,
         "parentSessionId": session.parent_session_id, "workers": session.workers,
     })
 }
@@ -1830,7 +1832,7 @@ fn restore_clock(row: &Value) -> &str {
 /// provider, waits out its handshake, pages `session/list`, and reads the
 /// provider's own record beside it. The sidebar asks on open, on focus and on
 /// every project switch, so the answers overlapped — each one paying that price
-/// again, and each one holding a connection open while the others did.
+/// again, and each one keeping a connection open while the others did.
 const DISCOVERY_FRESH: Duration = Duration::from_secs(5);
 
 /// Every saved chat a provider knows about, asked once for everyone.
@@ -2023,12 +2025,12 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
     const ANSWER_WITHIN: Duration = Duration::from_secs(8);
     let project_path = project.map(std::path::Path::new);
     // The folder is not what the switch widens. The switch adds the agents'
-    // own chats to the kinds offered; it has never meant chats held somewhere
+    // own chats to the kinds offered; it has never meant chats located somewhere
     // else on the machine, and the record scan beside this one has always kept
     // the folder whichever way the switch was set (bw-t9no.1).
     let filter = project_path;
     // Every checkout of the project, not only its own folder: git may keep a
-    // worktree anywhere, and a chat held in one is this project's (bw-ggbj.1).
+    // worktree anywhere, and a chat located in one is this project's (bw-ggbj.1).
     let folders = match project {
         Some(project) => {
             let named = std::path::PathBuf::from(project);
@@ -2123,7 +2125,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
     // `session/list` is asked for one folder, but the answer is the adapter's
     // to scope and neither provider's honours the ask: measured against the
     // owner's own machine, 455 of the 643 chats filed under one project were
-    // held in other checkouts, in /tmp and in the home folder, and each one
+    // located in other checkouts, in /tmp and in the home folder, and each one
     // was adopted into that project on sight. The folder a chat says it is in
     // is the only thing that decides which project lists it (bw-t9no.1).
     // The record's folder is the one a chat was begun in, and every saved row
@@ -2152,7 +2154,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
     rows
 }
 
-/// Drop every listed chat that is not held in one of this project's checkouts.
+/// Drop every listed chat that is not located in one of this project's checkouts.
 ///
 /// A chat placed nowhere at all is dropped with them: an unplaceable chat
 /// belongs to no project, and the reader asked for one. So is a chat inside a
@@ -2168,7 +2170,8 @@ fn only_in_this_folder(
     };
     rows.retain(|row| {
         row["cwd"].as_str().is_some_and(|cwd| {
-            crate::workbench::provider::held_in(std::path::Path::new(cwd), folders, others)
+            crate::workbench::provider::belongs_to_project(std::path::Path::new(cwd), folders, others,
+            )
         })
     });
 }
@@ -2191,7 +2194,7 @@ fn registered_roots(state: &WorkbenchState) -> Vec<std::path::PathBuf> {
 ///
 /// Neither scan is narrowed to the project's folder here. A worktree outside
 /// that folder is still the project's, and `provider_sessions` drops what is
-/// held in none of its checkouts once, for every source (bw-ggbj.1).
+/// located in none of its checkouts once, for every source (bw-ggbj.1).
 async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value> {
     if provider == "claude" {
         // Every account's record directory. A chat saved on the work account
@@ -2387,7 +2390,7 @@ async fn restore(
         return Ok(Json(rows));
     }
 
-    let holds = state.provider_holds().await;
+    let holds = state.external_sessions().await;
     let checkouts = checkouts_of(sessions.iter().map(|session| session.cwd.as_str())).await;
     let mut rows: Vec<Value> = sessions
         .into_iter()
@@ -2407,7 +2410,7 @@ async fn restore(
             known["provider"].as_str().unwrap_or_default(),
             known["externalId"].as_str().unwrap_or_default()
         );
-        let held = known["externalId"]
+        let external = known["externalId"]
             .as_str()
             .and_then(|id| holds.iter().find(|hold| hold.id.eq_ignore_ascii_case(id)));
         if let Some(row) = rows.iter_mut().find(|row| {
@@ -2492,8 +2495,8 @@ async fn restore(
             if row["branch"].is_null() && row["cwdHint"] == known["cwd"] {
                 row["branch"] = known["branch"].clone();
             }
-            row["runningElsewhere"] = json!(held.is_some());
-            row["held"] = json!(held);
+            row["runningElsewhere"] = json!(external.is_some());
+            row["externalSession"] = json!(external);
             // The record has just said who began this chat. The local answer
             // is drawn from the database alone and cannot read records, so
             // keep it — this is what corrects the rows adopted before there
@@ -2628,7 +2631,7 @@ async fn restore(
             "begunBy":known["begunBy"],
             "state":"dormant","origin":"terminal","projectId":query.project,"cwdHint":known["cwd"],
             "folder":known["cwd"].as_str().and_then(folder_of),"branch":known["branch"],
-            "runningElsewhere":held.is_some(),"held":held}));
+            "runningElsewhere":external.is_some(),"externalSession":external}));
     }
     // Whatever a row's directory came from — our own record or the provider's
     // — the worktree it is in is git's answer, not the folder's own name
@@ -2768,14 +2771,14 @@ async fn session(
     } else {
         None
     };
-    let holds = state.provider_holds().await;
-    let held = found
+    let holds = state.external_sessions().await;
+    let external = found
         .external_id
         .as_deref()
         .and_then(|id| holds.iter().find(|hold| hold.id.eq_ignore_ascii_case(id)));
     Ok(Json(json!({
         "sessionId": found.id, "origin": found.origin, "provider": found.provider,
-        "externalId": found.external_id, "runningElsewhere": held.is_some(), "held": held,
+        "externalId": found.external_id, "runningElsewhere": external.is_some(), "externalSession": external,
         "title": known.as_ref().and_then(|row|row["name"].as_str()).map(str::to_string).or(found.title),
         "cwd": cwd, "folder": folder,
         "branch": checkout.as_ref().and_then(|it| it.branch.clone()).map(Value::from)
@@ -3156,7 +3159,7 @@ async fn events(
     };
     // The compatibility endpoint follows the multiplexed feed's latency
     // contract too: publish the bounded stored page first, then reconcile the
-    // provider record without holding the HTTP response open.
+    // provider record without keeping the HTTP response open.
     if since == 0 {
         let reconcile = state.clone();
         let session_id = query.session.clone();
@@ -3202,10 +3205,10 @@ pub(crate) async fn snapshot(state: &WorkbenchState, session_id: &str) -> Result
     view["lastSeq"] = json!(snapshot.page.newest_seq);
     view["historyCursor"] = json!(snapshot.page.cursor);
     view["hasOlder"] = json!(snapshot.page.has_older);
-    // What the chat is holding is read from where it is kept rather than
-    // folded out of the history, so a chat whose oldest events have scrolled
-    // out of the loaded window still opens on every waiting message.
-    view["held"] = json!(database.held_messages(session_id.to_string()).await?);
+    // Queued messages are read from the queued_message table rather than
+    // folded out of the history, so a chat whose oldest events are outside
+    // the loaded page still shows every queued message.
+    view["queued"] = json!(database.queued_messages(session_id.to_string()).await?);
     // Auto-approve is read from the saved chat. A chat that was in the old
     // `atelierAuto` mode was switched on when the column was added, and no
     // event says so, so its history alone would show the switch off while
@@ -3549,7 +3552,7 @@ async fn command(
     if attaches {
         // Before the reply: the browser opens the chat on the reply, and the
         // hold set it opens it against must already say the chat is ours.
-        state.publish_holds().await;
+        state.publish_external_sessions().await;
     }
     Ok(Json(reply))
 }
@@ -4283,10 +4286,10 @@ mod tests {
             .create_session(saved_session())
             .await
             .unwrap();
-        let working = crate::workbench::external::ProviderHold {
+        let working = crate::workbench::external::ExternalSession {
             id: "thread-1".into(),
-            holder: crate::workbench::external::Holder::Terminal,
-            doing: crate::workbench::external::HeldDoing::Working,
+            client: crate::workbench::external::ExternalClient::Terminal,
+            doing: crate::workbench::external::ExternalDoing::Working,
             detail: None,
             told: false,
             since: None,
@@ -4313,10 +4316,10 @@ mod tests {
 
         // A chat with no row of ours is not followed: there is nowhere to put
         // what it says.
-        let stranger = crate::workbench::external::ProviderHold {
+        let stranger = crate::workbench::external::ExternalSession {
             id: "thread-nobody-knows".into(),
-            holder: crate::workbench::external::Holder::Terminal,
-            doing: crate::workbench::external::HeldDoing::Working,
+            client: crate::workbench::external::ExternalClient::Terminal,
+            doing: crate::workbench::external::ExternalDoing::Working,
             detail: None,
             told: false,
             since: None,
@@ -4386,10 +4389,10 @@ mod tests {
         let two_minutes_ago = std::time::Instant::now() - Duration::from_secs(120);
         let six_minutes_ago = std::time::Instant::now() - Duration::from_secs(360);
         {
-            let mut held = cache.lock().await;
-            held.insert(usage_key("claude", "work"), (two_minutes_ago, json!({"at":"then"})));
-            held.insert(usage_key("claude", "old"), (six_minutes_ago, json!({"at":"then"})));
-            held.insert(usage_key("codex", "work"), (two_minutes_ago, json!({"at":"then"})));
+            let mut cached = cache.lock().await;
+            cached.insert(usage_key("claude", "work"), (two_minutes_ago, json!({"at":"then"})));
+            cached.insert(usage_key("claude", "old"), (six_minutes_ago, json!({"at":"then"})));
+            cached.insert(usage_key("codex", "work"), (two_minutes_ago, json!({"at":"then"})));
         }
         assert!(fresh_usage(&cache, &usage_key("claude", "work")).await.is_some());
         assert!(fresh_usage(&cache, &usage_key("claude", "old")).await.is_none());
@@ -4651,10 +4654,10 @@ mod tests {
             "{\"payload\":{\"type\":\"task_started\"}}\n{\"payload\":{\"type\":\"reasoning\"}}\n",
         )
         .unwrap();
-        let mut hold = crate::workbench::external::ProviderHold {
+        let mut hold = crate::workbench::external::ExternalSession {
             id: id.into(),
-            holder: crate::workbench::external::Holder::Terminal,
-            doing: crate::workbench::external::HeldDoing::Unknown,
+            client: crate::workbench::external::ExternalClient::Terminal,
+            doing: crate::workbench::external::ExternalDoing::Unknown,
             detail: None,
             told: false,
             since: None,
@@ -4665,7 +4668,7 @@ mod tests {
 
         state.enrich_unknown_codex_hold(&mut hold);
 
-        assert_eq!(hold.doing, crate::workbench::external::HeldDoing::Thinking);
+        assert_eq!(hold.doing, crate::workbench::external::ExternalDoing::Thinking);
         assert_eq!(
             state.codex_record(id, None).as_deref(),
             Some(rollout.as_path())
@@ -4683,8 +4686,8 @@ mod tests {
         state.database().append(notice()).await.unwrap();
         let mut catalog = saved_session();
         catalog.id = "catalog-chat".into();
-        // Another chat is another thread. One row per chat another program is
-        // holding is what the store enforces now (bw-t26l.20).
+        // Another chat is another thread. One row per chat open in another program
+        // is what the store enforces now (bw-t26l.20).
         catalog.external_id = Some("thread-2".into());
         catalog.project_id = "another-project".into();
         state.database().create_session(catalog).await.unwrap();
@@ -4842,11 +4845,11 @@ mod tests {
     }
 
     /**
-     * A chat held in another checkout is not this project's to list.
+     * A chat located in another checkout is not this project's to list.
      *
      * `session/list` is asked for one folder, but scoping the answer is the
      * adapter's to do and neither provider's does it: on the owner's own
-     * machine 455 of the 643 chats filed under one project were held in other
+     * machine 455 of the 643 chats filed under one project were located in other
      * checkouts, in /tmp and in the home folder, each adopted on sight. The
      * switch for the agents' own chats widens the kinds listed, never the
      * folder (bw-t9no.1).
@@ -4989,11 +4992,11 @@ mod tests {
     }
 
     /**
-     * Opening a chat is not held up by a listing that has not come back.
+     * Opening a chat is not blocked by a listing that has not come back.
      *
      * Everything a chat is opened with is this app's own record of it, save
      * for the branch, and waiting on two adapters to say what they have saved
-     * put the whole discovery in front of the reader. Held here by taking the
+     * put the whole discovery in front of the user. Enforced here by taking the
      * lock the discovery itself takes: what is in hand is used, and what is
      * still on its way is not waited for (bw-550g.1).
      */

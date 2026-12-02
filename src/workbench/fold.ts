@@ -43,7 +43,7 @@ import type {
   Cost,
   EffortChoice,
   ExecutionContext,
-  HeldMessage,
+  QueuedMessage,
   ImagePayload,
   ImageComparison,
   MachineFamily,
@@ -433,7 +433,7 @@ export interface SessionView {
    * first. Kept by the server, so it is the same list in every window and
    * after a reload (bw-r54j.1).
    */
-  held: HeldMessage[];
+  queued: QueuedMessage[];
   /** What the session is actually pinned to, as the agent reported it. */
   permissionMode: string | null;
   /**
@@ -495,7 +495,7 @@ export const EMPTY: SessionView = {
   context: null,
   todos: [],
   agents: [],
-  held: [],
+  queued: [],
   permissionMode: null,
   autoApprove: false,
   model: null,
@@ -590,7 +590,7 @@ export function asView(sent: Partial<SessionView> | null | undefined): SessionVi
     // arrives already folded: a chat restored asleep with rows still saying
     // "working" would never see another `session.state` to correct them.
     agents: nothingIsDriving(list(raw.agents, EMPTY.agents), raw.state ?? EMPTY.state),
-    held: list(raw.held, EMPTY.held),
+    queued: list(raw.queued, EMPTY.queued),
     menu: menuOf(menu),
   };
 }
@@ -624,24 +624,24 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       next.agents = nothingIsDriving(view.agents, e.state);
       return next;
 
-    case 'prompt.held':
-      // Held twice is once: the same message can arrive from the live tail and
-      // from a snapshot taken after it, and the queue is a list of messages,
-      // not of deliveries. The later word on it wins, in its place: a message
-      // pushed and then stopped comes back as waiting.
-      // A message sent now leads the queue: the turn is being ended for it,
-      // so it is the next thing the chat reads, whatever waited before it.
+    case 'prompt.queued':
+      // The same message can arrive twice, from the live stream and from a
+      // snapshot taken after it; the queue lists each message once. The later
+      // event replaces the earlier one in place, so a message that was sent
+      // now and then stopped shows as queued again.
+      // A message sent now goes to the front of the queue: the turn is being
+      // ended for it, so it is the next message the chat reads.
       if (e.first) {
-        next.held = [e.held, ...view.held.filter((held) => held.id !== e.held.id)];
+        next.queued = [e.message, ...view.queued.filter((queued) => queued.id !== e.message.id)];
         return next;
       }
-      next.held = view.held.some((held) => held.id === e.held.id)
-        ? view.held.map((held) => (held.id === e.held.id ? e.held : held))
-        : [...view.held, e.held];
+      next.queued = view.queued.some((queued) => queued.id === e.message.id)
+        ? view.queued.map((queued) => (queued.id === e.message.id ? e.message : queued))
+        : [...view.queued, e.message];
       return next;
 
     case 'prompt.released':
-      next.held = view.held.filter((held) => held.id !== e.heldId);
+      next.queued = view.queued.filter((queued) => queued.id !== e.queuedId);
       return next;
 
     case 'message.started':

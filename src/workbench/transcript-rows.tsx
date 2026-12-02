@@ -1,11 +1,11 @@
 /**
  * One row of a conversation, and everything a row is made of.
  *
- * Every row remembers itself. A conversation of two hundred messages redrew all
- * two hundred whenever one word arrived — each one's markdown parsed again, each
- * one's code coloured again, each diff worked out again — because the rows were
- * built inline in the chat and shared its every pass. Held apart and remembered
- * against their own item, only the row that changed is built again; the fold in
+ * Every row is memoized. A conversation of two hundred messages re-rendered all
+ * two hundred whenever one token arrived (each one's markdown parsed again, each
+ * one's code highlighted again, each diff recomputed) because the rows were
+ * built inline in the chat and re-rendered with it. As separate components
+ * memoized on their own item, only the row that changed re-renders; the fold in
  * use-session.ts keeps every untouched item's identity, which is what makes that
  * true (bw-uiyz.5).
  *
@@ -58,7 +58,7 @@ import { colourOfBand, lookOfRan, markOfRan } from '@/workbench/ran-look';
 import { ranOfAcp, whatItRan, whileItRuns } from '@/workbench/said-what-it-ran';
 import { ChatSignIn } from '@/workbench/sign-in-dialog';
 import { Chipped, Line, SplitPaths, withChips } from '@/workbench/split-paths';
-import { SUMMARY_HELD_AT, summaryFill } from '@/workbench/summarising';
+import { SUMMARY_FILL_CAP, summaryFill } from '@/workbench/summarising';
 import { sendCommand, useLatestItem, type TranscriptItem } from '@/workbench/use-session';
 
 /**
@@ -1075,27 +1075,27 @@ export function WorkingLine({
 
   if (filling === null) return line;
 
-  // Held at the far end and still going: the estimate was a median, so half of
-  // all runs get here. The bar stops claiming progress it cannot see and says
-  // only that it is still going.
-  const held = filling >= SUMMARY_HELD_AT;
+  // Capped at the end and still running: the estimate was a median, so half of
+  // all runs get here. The bar stops showing progress it cannot measure and
+  // pulses to show that it is still running.
+  const capped = filling >= SUMMARY_FILL_CAP;
   return (
     <div className="flex flex-col gap-1">
       {line}
       <Progress
         data-testid="summarising-bar"
         data-fill={Math.round(filling * 100)}
-        data-held={held}
+        data-capped={capped}
         aria-label="Compaction progress"
         value={Math.round(filling * 100)}
         size="xs"
         // Fed a reading a second: it glides between them.
         pace="steady"
-        // Compact, which is what he asked for: a bar the width of the words
+        // Compact, which is what the user asked for: a bar the width of the words
         // above it reads as a bar. Stretched across the whole transcript it
         // read as a hairline rule under the line, and a rule is not a
         // measurement of anything.
-        className={cn('mx-1 w-40 max-w-full', held && 'animate-pulse')}
+        className={cn('mx-1 w-40 max-w-full', capped && 'animate-pulse')}
       />
     </div>
   );

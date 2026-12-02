@@ -7,8 +7,8 @@
 //! thread, named `upkeep`, and every such job is a `Job` given to it:
 //!
 //! - one job works at a time, a short turn each, so two never add up;
-//! - what the thread reads and writes is counted by the kernel and held to a
-//!   pace (`Pace`), whatever the job does and whether or not it counts;
+//! - what the thread reads and writes is counted by the kernel and rate-limited
+//!   (`Pace`), whatever the job does and whether or not it counts;
 //! - it waits while the disk is busy with anything else;
 //! - nothing starts until the app has been up for a while.
 //!

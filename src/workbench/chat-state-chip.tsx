@@ -84,8 +84,8 @@ let tick = Date.now();
 function subscribe(fn: () => void): () => void {
   listeners.add(fn);
   if (!beat) {
-    // Nobody was counting, so the second held here is as old as the last chip
-    // that was; React reads it again straight after this and redraws.
+    // No timer was running, so the stored `tick` may be stale from the last
+    // subscriber; refresh it before React reads it and re-renders.
     tick = Date.now();
     beat = setInterval(() => {
       tick = Date.now();

@@ -30,14 +30,14 @@ pub(super) enum When {
     /// before it goes on (a warning, the ledger after a compaction, the
     /// orchestrator's message to its worker).
     Now,
-    /// Held for the end of the turn, in the queue the owner's held messages
-    /// wait in. For what can wait (an answer to a task, a report, a stage).
+    /// Queued until the end of the turn, in the same queue as the user's
+    /// queued messages. For what can wait (an answer to a task, a report, a stage).
     TurnEnd,
 }
 
 /// Send a line into a chat as the owner's next message. A chat between turns
 /// gets it now (woken if it sleeps); a chat in a turn gets it as `when` says.
-/// A send the chat refuses is held instead, so the line is never lost. Every
+/// A send the chat refuses is queued instead, so the message is never lost. Every
 /// line Atelier sends into a chat on its own goes through here. Says what
 /// became of it.
 pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: String, from: serde_json::Value, when: When) -> Delivery {
@@ -53,28 +53,28 @@ pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: Strin
     };
     let busy = state.registry.mid_turn(session).await.unwrap_or(false);
     if busy && when == When::Now {
-        // A send into a turn is held and pushed through at once, as the
-        // owner's Send now is.
+        // A send during a turn interrupts it, as the user's Send now does.
         match state.registry.execute(&command(CommandKind::PromptSend)).await {
             Ok(_) => {
-                state.publish_holds().await;
+                state.publish_external_sessions().await;
                 return Delivery::Interrupted;
             }
-            Err(error) => tracing::warn!(chat = session, %error, "a chat's turn could not be interrupted for a line"),
+            Err(error) => tracing::warn!(chat = session, %error, "a chat's turn could not be interrupted for a message"),
         }
     }
-    let held = |reply: &serde_json::Value| Delivery::Queued(reply["held"]["id"].as_str().map(str::to_string));
-    let first = if busy { CommandKind::PromptHold } else { CommandKind::PromptSend };
+    let queued = |reply: &serde_json::Value| Delivery::Queued(reply["queued"]["id"].as_str().map(str::to_string));
+    let first = if busy { CommandKind::PromptQueue
+    } else { CommandKind::PromptSend };
     let error = match state.registry.execute(&command(first)).await {
-        Ok(reply) if busy => return held(&reply),
+        Ok(reply) if busy => return queued(&reply),
         Ok(_) => return Delivery::Sent,
         Err(error) => error,
     };
-    tracing::warn!(chat = session, %error, "a line could not be sent to its chat");
+    tracing::warn!(chat = session, %error, "a message could not be sent");
     if first == CommandKind::PromptSend {
-        match state.registry.execute(&command(CommandKind::PromptHold)).await {
-            Ok(reply) => return held(&reply),
-            Err(error) => tracing::warn!(chat = session, %error, "a line could not be held for its chat either"),
+        match state.registry.execute(&command(CommandKind::PromptQueue)).await {
+            Ok(reply) => return queued(&reply),
+            Err(error) => tracing::warn!(chat = session, %error, "a message could not be queued either"),
         }
     }
     Delivery::Queued(None)
@@ -85,17 +85,17 @@ pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: Strin
 /// offered to it. One already on its way is not taken. Says how many were.
 pub(super) async fn take_back(state: &WorkbenchState, session: &str, which: impl Fn(&serde_json::Value) -> bool) -> usize {
     use crate::workbench::protocol::{Command, CommandKind};
-    let waiting = state.database().held_messages(session.to_string()).await.unwrap_or_default();
+    let waiting = state.database().queued_messages(session.to_string()).await.unwrap_or_default();
     let mut taken = 0;
-    for held in waiting.iter().filter(|held| held.get("from").is_some() && which(held)) {
-        let Some(id) = held["id"].as_str() else { continue };
-        let fields = serde_json::Map::from_iter([("sessionId".into(), json!(session)), ("heldId".into(), json!(id))]);
+    for message in waiting.iter().filter(|message| message.get("from").is_some() && which(message)) {
+        let Some(id) = message["id"].as_str() else { continue };
+        let fields = serde_json::Map::from_iter([("sessionId".into(), json!(session)), ("queuedId".into(), json!(id))]);
         if state.registry.execute(&Command { kind: CommandKind::PromptDrop, fields }).await.is_ok() {
             taken += 1;
         }
     }
     if taken > 0 {
-        state.publish_holds().await;
+        state.publish_external_sessions().await;
     }
     taken
 }
@@ -107,7 +107,7 @@ pub(super) enum Delivery {
     Sent,
     /// Sent into the chat's running turn, which was interrupted for it.
     Interrupted,
-    /// Waiting for the chat's turn to end, under the held message's ID when
-    /// it was held.
+    /// Queued until the chat's turn ends, with the queued message's ID when
+    /// queuing succeeded.
     Queued(Option<String>),
 }

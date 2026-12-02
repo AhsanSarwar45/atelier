@@ -7,7 +7,7 @@
  * between them. Shipping all of that would be a megabyte of static assets and
  * a manifest bigger than the tree that reads it, for icons nobody here will
  * ever see — nothing in this codebase is written in ABAP. So this copies only
- * the SVGs the curated lists below name, and writes a manifest holding only
+ * the SVGs the curated lists below name, and writes a manifest containing only
  * those rules.
  *
  * The SVGs land in `public/file-icons/` as plain static files, never as

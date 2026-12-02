@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { command, openChatTab } from './fixture-held';
+import { command, openChatTab } from './fixture-external';
 
 /**
  * The word a chat wears in the list when the provider refused its turn.
@@ -20,8 +20,8 @@ import { command, openChatTab } from './fixture-held';
  * stack can produce for real: the run's provider config is a scratch directory
  * of its own with nobody signed in, so a prompt comes back a genuine ACP
  * failure over the real transport. That is the same path, the same code and the
- * same fault; only the condition differs, and which word each condition gets is
- * held where the words are (`provider_messages.rs`, and the test that keeps its
+ * same fault; only the condition differs, and the label for each condition is
+ * defined with the other labels (`provider_messages.rs`, and the test that keeps its
  * vocabulary in step with the screen's).
  *
  * Before this fix the chip on that row read `Failed`. It reads the condition

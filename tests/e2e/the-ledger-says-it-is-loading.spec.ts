@@ -3,7 +3,7 @@
  * read is on its way, never "No entries" or "No watchers", and offer Retry
  * when that read fails.
  *
- * The reads are held back here so the wait can be seen; a slow server or a
+ * The reads are delayed here so the wait can be seen; a slow server or a
  * long ledger does the same in real use.
  *
  *     scripts/workbench-e2e.sh tests/e2e/the-ledger-says-it-is-loading.spec.ts
@@ -81,11 +81,11 @@ test('the ledger and watchers say they are loading, then show what they hold, an
 
   // Hold every ledger and watcher read until released, or fail them.
   let mode: 'hold' | 'fail' | 'pass' = 'hold';
-  const held: Route[] = [];
+  const pending: Route[] = [];
   await page.route(/\/api\/workbench\/(ledger|watchers)$/, async (route) => {
     if (mode === 'pass') return route.continue();
     if (mode === 'fail') return route.fulfill({ status: 500, body: 'down' });
-    held.push(route);
+    pending.push(route);
   });
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -107,7 +107,7 @@ test('the ledger and watchers say they are loading, then show what they hold, an
 
   // The reads arrive: the entry shows.
   mode = 'pass';
-  for (const route of held.splice(0)) await route.continue();
+  for (const route of pending.splice(0)) await route.continue();
   await expect(ledger.getByTestId('ledger-entry')).toHaveCount(1, { timeout: 15_000 });
   await expect(ledger.getByRole('status')).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/2-loaded.png` });

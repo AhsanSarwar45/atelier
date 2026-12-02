@@ -109,7 +109,7 @@ pub(super) async fn proposal(
         .ok_or_else(|| ApiError::not_found(format!("there is no proposal {id} in this project")))
 }
 
-/// The folder a task's commits are looked for in: its holding session's.
+/// The folder a task's commits are looked for in: that of the session the task is assigned to.
 fn folder_of(store: &crate::workbench::store::Store, task: &tasks::TaskRow) -> Option<String> {
     let session = task.session_id.as_ref().or(task.created_by.as_ref())?;
     store.get_session(session).ok().flatten().map(|session| session.cwd)
@@ -361,7 +361,7 @@ async fn draft_gate(state: &WorkbenchState, project: &str, folder: Option<&str>,
 
 /// For start, check, done, an amend and its approval, of a task with checks: run
 /// what the writer judges (checks.rs `measure`), in the task's folder (the
-/// agent's chat, or for the owner the holding chat's). `None` for a task
+/// agent's chat, or for the owner the chat the task is assigned to). `None` for a task
 /// made before checks, or another action.
 async fn task_gate(
     state: &WorkbenchState,
@@ -376,7 +376,7 @@ async fn task_gate(
         return None;
     }
     let (asked, number) = (project.to_string(), number?);
-    let (task, holder) = state
+    let (task, claimed_folder) = state
         .database()
         .read_tasks(move |store| {
             Ok(tasks::get(store.connection(), &asked, number)?.map(|task| {
@@ -390,7 +390,7 @@ async fn task_gate(
     if !tasks::gate::gated(&task) {
         return None;
     }
-    let folder = cwd.map(str::to_string).or(holder).or_else(|| project_folder(state, project));
+    let folder = cwd.map(str::to_string).or(claimed_folder).or_else(|| project_folder(state, project));
     let Some(folder) = folder else {
         return Some(checks::Gate { error: Some("the task's chat has no folder".into()), ..Default::default() });
     };
@@ -688,7 +688,7 @@ pub(super) async fn act(
     announce(&state, &task["projectId"], &task["number"]);
     announce_grids(&state, &announced, &grids);
     // The owner's approve, reopen and plan-change answers are told to the
-    // chat holding the task, like a proposal's answer.
+    // chat the task is assigned to, like a proposal's answer.
     if let Some(session) = tasks::told_chat(&actor, &action, &row).map(str::to_string) {
         // An approval says only that, in every chat: never a word about
         // merging, which is the owner's own call (`@merge`) or a workflow
@@ -718,7 +718,7 @@ pub(super) async fn act(
 }
 
 /// The owner's Create task on the Grids screen: a todo task for the picked
-/// cells that need work, claimed at once, held by an existing chat or one
+/// cells that need work, claimed at once, assigned to an existing chat or one
 /// started for it, which is told to start it.
 async fn owner_create(
     state: &WorkbenchState,
@@ -770,7 +770,7 @@ async fn owner_create(
         }
         chat
     };
-    let (asked, held) = (project.clone(), session.clone());
+    let (asked, session_id) = (project.clone(), session.clone());
     let folder = session_folder(state, &session).await.or_else(|| project_folder(state, &project));
     let gate = draft_gate(state, &project, folder.as_deref(), &picked["type"], &picked["plan"]).await;
     let now = chrono::Utc::now().timestamp_millis();
@@ -778,7 +778,7 @@ async fn owner_create(
     let outcome = state
         .database()
         .write_tasks(move |store| {
-            tasks::create_from_pick(store, &asked, &held, &pick, &prints, gate.as_ref(), now, &types)
+            tasks::create_from_pick(store, &asked, &session_id, &pick, &prints, gate.as_ref(), now, &types)
                 .map(|(task, grids, prompt)| (tasks::to_json(store, &task), grids, prompt))
         })
         .await
@@ -833,7 +833,7 @@ async fn start_chat(
         .execute(&Command { kind: CommandKind::SessionStart, fields })
         .await
         .map_err(|error| format!("a new chat could not be started: {error}"))?;
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
     if reply["id"].as_str() != Some(id) {
         return Err(failed("the new chat came back without its id".into()));
     }
@@ -861,7 +861,7 @@ async fn discard_chat(state: &WorkbenchState, id: &str) {
     if deleted.is_err() {
         let _ = state.database().delete_session(id.to_string()).await;
     }
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
 }
 
 fn refused_or<T>(outcome: Result<T, TaskError>) -> Result<T, ApiError> {
@@ -1059,7 +1059,7 @@ mod tests {
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
 
-    /// A chat `worker` in a repository holding an in-progress task under the
+    /// A chat `worker` in a repository, assigned an in-progress task under the
     /// check rules, whose one check leaves `ran` behind each time it runs.
     /// Returns the repository, the task's number and the HEAD commit.
     async fn started_with_a_check(state: &WorkbenchState, project: &str, chat: &str) -> (tempfile::TempDir, i64, String) {

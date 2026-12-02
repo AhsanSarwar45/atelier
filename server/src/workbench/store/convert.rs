@@ -236,7 +236,7 @@ impl Store {
             [session_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        let held: Option<(i64, i64, i64)> = self
+        let stored: Option<(i64, i64, i64)> = self
             .connection
             .query_row(
                 "SELECT projected_seq, reset_seq, fold_version FROM transcript_projection WHERE session_id=?1",
@@ -244,10 +244,10 @@ impl Store {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let current = |(projected, held_reset, fold): (i64, i64, i64)| {
-            fold == TRANSCRIPT_FOLD_VERSION && held_reset == reset_seq && projected >= newest_seq
+        let current = |(projected, stored_reset, fold): (i64, i64, i64)| {
+            fold == TRANSCRIPT_FOLD_VERSION && stored_reset == reset_seq && projected >= newest_seq
         };
-        if held.is_some_and(current) {
+        if stored.is_some_and(current) {
             // Items an older build already folded may predate the column
             // that says how far the chat has gone.
             self.connection.execute(
@@ -259,8 +259,8 @@ impl Store {
         *built = true;
         self.projected_agents.borrow_mut().remove(session_id);
         let transaction = self.connection.unchecked_transaction()?;
-        let from = match held {
-            Some((projected, held_reset, fold)) if fold == TRANSCRIPT_FOLD_VERSION && held_reset == reset_seq => {
+        let from = match stored {
+            Some((projected, stored_reset, fold)) if fold == TRANSCRIPT_FOLD_VERSION && stored_reset == reset_seq => {
                 projected
             }
             _ => {

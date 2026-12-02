@@ -398,6 +398,7 @@ function SiteMark({ favicon }: { favicon: string }) {
     <>
       {mark === 'drawn' ? null : <Globe2 className="mr-0.5 h-3 w-3 shrink-0" aria-hidden="true" />}
       {mark === 'missing' ? null : (
+        // eslint-disable-next-line @next/next/no-img-element -- a favicon from another site, drawn as is
         <img
           src={favicon}
           alt=""
@@ -543,7 +544,7 @@ const CARRIES_ON = /^(\s|[-*+](\s|$)|\d{1,9}[.)](\s|$)|>)/;
  * is still changing; the rest are drawn once and kept. A cut is made only
  * before a line that starts a new block by itself: after a blank line, outside
  * a fence, and not an item, an indented line or a quote that could belong to
- * the block above. Words holding anything that reaches across blank lines — a
+ * the block above. Text containing anything that reaches across blank lines — a
  * reference definition, a comment, raw preformatted HTML — stay whole.
  */
 export function markdownBlocks(text: string): string[] {
@@ -629,10 +630,11 @@ export function MarkdownBody({
     pre: ({ node, ...props }) => (
       <CodeBlock code={writtenCode(node)} {...props} />
     ),
-    img: ({ node, ...props }) => {
+    img: ({ node: _node, ...props }) => {
       const src = String(props.src ?? '');
       const local = localImageSource(src, base);
       return (
+        // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- the alt text comes from the markdown through props
         <img
           {...props}
           src={local ?? src}
@@ -642,7 +644,7 @@ export function MarkdownBody({
       );
     },
     // A link leaves for its own tab and cannot reach back into this one.
-    a: ({ node, ...props }) => {
+    a: ({ node: _node, ...props }) => {
       const href = String(props.href ?? '');
       const local = localTarget(href, base);
       if (local) return (
@@ -656,7 +658,7 @@ export function MarkdownBody({
     },
     // A name the rewriting step marked. Everything else drawn as a span
     // stays a span, so nothing about ordinary text changes.
-    span: ({ node, ...props }) => {
+    span: ({ node: _node, ...props }) => {
       const marks = props as Record<string, string | undefined>;
       const chip = chipFor(marks, props.children, mentions);
       // What it stands for rides on a box that draws nothing (`copyWritten`).

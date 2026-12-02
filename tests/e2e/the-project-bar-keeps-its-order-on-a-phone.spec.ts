@@ -8,7 +8,7 @@ import { expect, test, type Locator } from '@playwright/test';
  *
  * The owner's phone showed a project with a long name and two notifications:
  * the project menu's three dots sat a long way from the name's arrow and ran
- * into the bell. The bell's holder took the free space and shrank to nothing
+ * into the bell. The bell's container took the free space and shrank to nothing
  * when there was none, and its bell then spilled out to the left over the
  * dots. The name is what gives way now, and each control keeps its own box.
  *

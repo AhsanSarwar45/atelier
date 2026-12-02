@@ -148,7 +148,7 @@ export function taking(text: string, at: { start: number; end: number }, suggest
 
 /**
  * The box in two: the keys it sets, and the words left. A question for the AI
- * is asked in the words, and held to the keys (bw-v10zq.1).
+ * is asked in the words, and restricted to the keys (bw-v10zq.1).
  */
 export function split(text: string, grammar: Grammar): { filters: string; words: string } {
   const filters: string[] = [];

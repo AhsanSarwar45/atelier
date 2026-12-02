@@ -49,7 +49,7 @@ export interface Read<T> {
 // The last answer of each read. A long chat unmounts the cards far from the
 // screen, and a card drawn again must start from what it last read: starting
 // empty draws its stored copy, which changes its height when the read returns
-// and makes a chat held at the end scroll it out and back in, over and over.
+// and makes a chat pinned to the bottom scroll it out and back in, over and over.
 const lastRead = new Map<string, unknown>();
 
 function useLiveRead<T>(projectId: string | null, key: string | null, read: (() => Promise<T>) | null, alsoTasks = false): Read<T> {

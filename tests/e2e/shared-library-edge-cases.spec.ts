@@ -12,9 +12,9 @@ let alpha: Project, beta: Project;
 function item(id: string, kind: string, content: string, extra = {}) {
   return { id, name: id, kind, content, description: '', when: { op: 'always' }, automatic: true, requires: [], parameters: {}, resources: {}, bundle: '', ...extra };
 }
-async function held(request: APIRequestContext, project?: Project) { return (await request.get(api + (project ? `?path=${encodeURIComponent(project.path)}` : ''))).json(); }
+async function stored(request: APIRequestContext, project?: Project) { return (await request.get(api + (project ? `?path=${encodeURIComponent(project.path)}` : ''))).json(); }
 async function save(request: APIRequestContext, library: unknown, project?: Project) {
-  const current = await held(request, project);
+  const current = await stored(request, project);
   const r = await request.put(api + (project ? `?path=${encodeURIComponent(project.path)}` : ''), { data: { library, revision: current.revision } });
   expect(r.ok(), await r.text()).toBeTruthy(); return r.json();
 }
@@ -67,7 +67,7 @@ test('resource add/delete/rename and Unicode survive save and reload without col
   await page.getByLabel('Resources name').first().fill('references/deep/check.md');
   await commit(page); await page.reload(); await page.getByRole('radio', { name: 'Skills', exact: true }).click(); await edit(page, 'edit-resources');
   expect(await page.getByLabel('Resources value').evaluateAll(fields => fields.map(field => (field as HTMLTextAreaElement).value))).toContain('KEEP 日本語 🧪');
-  expect((await held(request)).library.items[0].resources['references/deep/check.md']).toBe('KEEP 日本語 🧪');
+  expect((await stored(request)).library.items[0].resources['references/deep/check.md']).toBe('KEEP 日本語 🧪');
 });
 
 test('project customization resets to the actual global source and removes project-only parameters', async ({ page, request }) => {
@@ -79,13 +79,13 @@ test('project customization resets to the actual global source and removes proje
   await page.getByRole('button', { name: 'Remove parameters' }).click();
   await page.getByLabel('Item content').fill(original.content); await page.getByRole('checkbox', { name: 'Use automatically' }).check();
   await commit(page);
-  expect((await held(request, alpha)).library.overrides.inherited).toMatchObject({ parameters: {}, content: null, automatic: null });
+  expect((await stored(request, alpha)).library.overrides.inherited).toMatchObject({ parameters: {}, content: null, automatic: null });
   original.content = 'UPDATED GLOBAL {{runner}}'; original.parameters.runner = 'pnpm test';
   await save(request, { items: [original], overrides: {} });
   await page.reload(); await page.getByRole('radio', { name: 'Skills', exact: true }).click(); await edit(page, 'inherited', true);
   await expect(page.getByLabel('Item content')).toHaveValue(original.content);
   await expect(page.getByLabel('Parameters value')).toHaveValue('pnpm test');
-  expect((await held(request, beta)).library.overrides).toEqual({});
+  expect((await stored(request, beta)).library.overrides).toEqual({});
 });
 
 test('stale browser saves retain the draft, refuse overwrite, and recover on explicit reload', async ({ page, context, request }) => {
@@ -97,7 +97,7 @@ test('stale browser saves retain the draft, refuse overwrite, and recover on exp
     await other.getByLabel('Item content').fill('second editor draft'); await other.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(other.getByRole('alert').filter({ hasText: 'another editor' })).toBeVisible();
     await expect(other.getByLabel('Item content')).toHaveValue('second editor draft');
-    expect((await held(request)).library.items[0].content).toBe('first editor');
+    expect((await stored(request)).library.items[0].content).toBe('first editor');
     await other.getByRole('alert').getByRole('button', { name: 'Reload', exact: true }).click(); await edit(other, 'stale');
     await expect(other.getByLabel('Item content')).toHaveValue('first editor');
   } finally { await other.close(); }
@@ -113,7 +113,7 @@ test('project drafts cannot accidentally pin an outdated global parameter', asyn
   await page.getByTestId('library-editor').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Global library changed' })).toBeVisible();
   await expect(page.getByLabel('Item content')).toHaveValue('My procedure {{runner}}');
-  expect((await held(request, alpha)).library.overrides).toEqual({});
+  expect((await stored(request, alpha)).library.overrides).toEqual({});
   await page.getByRole('alert').getByRole('button', { name: 'Reload', exact: true }).click(); await edit(page, source.id, true);
   await expect(page.getByLabel('Parameters value')).toHaveValue('pnpm test');
 });
@@ -129,12 +129,12 @@ test('conditions and unavailable requirements are explained and differ between p
     ['nested', { op: 'all', conditions: [{ op: 'file_exists', path: 'Cargo.toml' }, { op: 'not', condition: { op: 'file_exists', path: 'missing' } }] }],
   ] as const;
   await save(request, { items: [...cases.map(([id, when]) => item(id, 'skill', 'procedure', { when })), item('missing-tool', 'skill', 'procedure', { requires: ['nonexistent-guidance-test-tool'] })], overrides: {} });
-  const a = await held(request, alpha), b = await held(request, beta);
+  const a = await stored(request, alpha), b = await stored(request, beta);
   for (const [id] of cases) expect(a.resolved.items.find((r: any) => r.item.id === id).state).toBe('available');
   for (const id of ['dependency', 'toml', 'yaml', 'nested']) expect(b.resolved.items.find((r: any) => r.item.id === id).state).toBe('not_applicable');
   expect(a.resolved.items.find((r: any) => r.item.id === 'missing-tool').state).toBe('unavailable');
   writeFileSync(join(alpha.path, 'config.yaml'), 'enabled: [broken');
-  expect((await held(request, alpha)).resolved.items.find((r: any) => r.item.id === 'yaml').state).toBe('unknown');
+  expect((await stored(request, alpha)).resolved.items.find((r: any) => r.item.id === 'yaml').state).toBe('unknown');
   await page.goto(`/project?id=${alpha.id}&settings=library`); await page.getByRole('radio', { name: 'Skills', exact: true }).click();
   await expect(page.getByTestId('library-item-yaml')).toContainText('Unknown');
   await expect(page.getByTestId('library-item-missing-tool')).toContainText('Missing requirements');
@@ -144,7 +144,7 @@ test('removing global sources exposes orphan customizations and ambiguous IDs di
   await save(request, { items: [item('source', 'skill', 'source')], overrides: {} });
   await save(request, { items: [item('collision', 'skill', 'local')], overrides: { source: { content: 'custom' } } }, alpha);
   await save(request, { items: [item('collision', 'skill', 'global'), item('unaffected', 'skill', 'safe')], overrides: {} });
-  const result = await held(request, alpha); expect(result.orphaned).toContain('source');
+  const result = await stored(request, alpha); expect(result.orphaned).toContain('source');
   expect(result.resolved.items.find((r: any) => r.item.id === 'collision').state).toBe('conflict');
   expect(result.resolved.items.find((r: any) => r.item.id === 'unaffected').state).toBe('available');
   await page.goto(`/project?id=${alpha.id}&settings=library`); await expect(page.getByText('Global item deleted:', { exact: false })).toBeVisible();
@@ -197,7 +197,7 @@ test('global and project forms have clear sections and keep nested groups usable
     }
     await page.getByLabel('Parameters value').fill(project ? 'pnpm test' : 'npm run test');
     await commit(page);
-    const saved = await held(request, project);
+    const saved = await stored(request, project);
     const result = saved.resolved.items.find((row: any) => row.item.id === 'layout');
     expect(result.item.when).toMatchObject({ op: 'all', conditions: [{ op: 'file_exists', path: 'package.json' }] });
     expect(result.item.parameters.runner).toBe(project ? 'pnpm test' : 'npm run test');
@@ -215,13 +215,13 @@ test('new guidance needs no advanced setup and explicitly chosen identifiers sta
   await page.getByLabel('Item content').fill('Check release notes');
   await expect(page.getByText('/skill:release-check-2', { exact: true })).toBeVisible();
   await commit(page);
-  expect((await held(request)).library.items.find((i: any) => i.id === 'release-check-2').content).toBe('Check release notes');
+  expect((await stored(request)).library.items.find((i: any) => i.id === 'release-check-2').content).toBe('Check release notes');
   await page.getByRole('button', { name: 'Add skill', exact: true }).click();
   await page.getByLabel('Item name').fill('Atelier review');
   await page.getByLabel('Item content').fill('Review the app');
   await expect(page.getByTestId('editor-advanced')).toHaveAttribute('data-state', 'closed');
   await commit(page);
-  expect((await held(request)).library.items.find((i: any) => i.id === 'my-atelier-review').content).toBe('Review the app');
+  expect((await stored(request)).library.items.find((i: any) => i.id === 'my-atelier-review').content).toBe('Review the app');
   await page.getByRole('button', { name: 'Add skill', exact: true }).click();
   await page.getByTestId('editor-advanced').getByRole('button').first().click();
   await page.getByLabel('Item ID', { exact: true }).fill('chosen-id');
@@ -233,7 +233,7 @@ test('new guidance needs no advanced setup and explicitly chosen identifiers sta
   await page.getByTestId('library-detail').getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByLabel('Item name').fill('Renamed');
   await commit(page);
-  expect((await held(request)).library.items.find((i: any) => i.id === 'chosen-id').name).toBe('Renamed');
+  expect((await stored(request)).library.items.find((i: any) => i.id === 'chosen-id').name).toBe('Renamed');
 });
 
 for (const provider of ['claude', 'codex']) {

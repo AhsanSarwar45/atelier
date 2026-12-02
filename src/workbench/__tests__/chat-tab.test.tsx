@@ -46,8 +46,8 @@ describe.each<Provider>(['claude', 'codex'])('recalling an unanswered %s prompt'
   });
 });
 
-/** What the chip draws for a chat a terminal holds and is working in. */
-const HELD_WORKING: ChatState = {
+/** The chip state for a chat open in a terminal that is working. */
+const EXTERNAL_WORKING: ChatState = {
   word: 'Working',
   working: true,
   waiting: false,
@@ -57,11 +57,11 @@ const HELD_WORKING: ChatState = {
   mark: 'working',
   since: NOW - 109_000,
   turnSince: null,
-  external: { holder: 'terminal' },
+  external: { client: 'terminal' },
 };
 
-/** And for the same chat once its terminal has gone quiet. */
-const HELD_QUIET: ChatState = {
+/** And for the same chat once its terminal is idle. */
+const EXTERNAL_IDLE: ChatState = {
   word: 'Idle',
   working: false,
   waiting: false,
@@ -71,10 +71,10 @@ const HELD_QUIET: ChatState = {
   mark: 'ready',
   since: null,
   turnSince: null,
-  external: { holder: 'terminal' },
+  external: { client: 'terminal' },
 };
 
-/** No driver of ours on it at all, which is every held chat. */
+/** No driver of ours attached, which is true of every external session. */
 const NOTHING_OF_OURS = { busy: false, label: 'Ready', since: null, waiting: false, thought: 0 };
 
 /** The foot of the conversation, drawn from that reading — or nothing. */
@@ -85,28 +85,28 @@ function foot(state: ChatState, running: { title: string; seconds: number } | nu
 }
 
 describe('a chat somebody else is working in', () => {
-  it('draws the working line, from the holder’s own reading', () => {
-    const line = foot(HELD_WORKING);
-    expect(line, 'the body of a held chat is blank again while its terminal works').not.toBeNull();
+  it('draws the working line, from the external session’s own status', () => {
+    const line = foot(EXTERNAL_WORKING);
+    expect(line, 'the body of an external session is blank again while its terminal works').not.toBeNull();
     expect(line?.textContent).toContain('Working');
   });
 
   it('names the command they are running, the way their terminal names it', () => {
-    const line = foot(HELD_WORKING, { title: 'npm test', seconds: 109 });
+    const line = foot(EXTERNAL_WORKING, { title: 'npm test', seconds: 109 });
     expect(line?.textContent).toContain('npm test');
     // Their count, not ours: the row was drawn when we noticed it, and the
     // reader wants the number their terminal is showing.
     expect(line?.getAttribute('data-seconds')).toBe('109');
   });
 
-  it('draws nothing once the holder goes quiet', () => {
-    expect(foot(HELD_QUIET), 'a chat nobody is working in claims a turn in flight').toBeNull();
+  it('draws nothing once the external session is idle', () => {
+    expect(foot(EXTERNAL_IDLE), 'a chat nobody is working in claims a turn in flight').toBeNull();
   });
 
   it('never asks the reader for anything on somebody else’s behalf', () => {
-    // `waiting` is the screen asking THIS reader to answer. A held chat asks
-    // its holder, in their own window.
-    const line = foot(HELD_WORKING);
+    // `waiting` is the screen asking THIS user to answer. An external session
+    // asks in its own window.
+    const line = foot(EXTERNAL_WORKING);
     expect(line?.getAttribute('data-waiting')).toBe('false');
   });
 });
@@ -129,8 +129,8 @@ describe('a chat a driver of ours is working in', () => {
 
   it('and takes the screen’s word when the driver publishes none', () => {
     // A standing published without a word — which is most of them now, so the
-    // screen's own vocabulary decides it and a chat of ours doing what a held
-    // chat is doing reads the same (bw-xfb4). Read straight off the label, this
+    // screen's own vocabulary decides it and a chat of ours doing what an
+    // external session is doing reads the same (bw-xfb4). Read straight off the label, this
     // line drew a spinner, a clock and "· sleep 45" with nothing in front.
     const now = workingLine({
       busy: true,
@@ -173,9 +173,9 @@ describe('a forty-second step inside a turn an hour and a half long', () => {
     const now = Date.now();
     const read = chatState({
       state: 'dormant',
-      held: {
+      externalSession: {
         id: 'ef56704b',
-        holder: 'terminal',
+        client: 'terminal',
         doing: 'working',
         since: now - 40_500,
         turnSince: now - 5_880_500,
@@ -193,7 +193,7 @@ describe('a forty-second step inside a turn an hour and a half long', () => {
     const now = Date.now();
     const read = chatState({
       state: 'dormant',
-      held: { id: 'ef56704b', holder: 'terminal', doing: 'working', since: now - 40_500, turnSince: now - 42_000 },
+      externalSession: { id: 'ef56704b', client: 'terminal', doing: 'working', since: now - 40_500, turnSince: now - 42_000 },
     });
     const line = workingLine({ ...NOTHING_OF_OURS, state: read, running: null });
     render(<div>{line && <WorkingLine {...line} />}</div>);

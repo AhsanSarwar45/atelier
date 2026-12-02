@@ -5,7 +5,7 @@
  * that means a HELPER wrote it, because the rail was applied whenever the call
  * it came from was not exactly null and a row folded from a chat's record
  * carries no such field at all — and the indent the rail adds beat the margin
- * holding his words to the right, so his messages moved to the wrong end of the
+ * keeping the user's messages on the right, so they moved to the wrong end of the
  * page (bw-jkh2.15). The other is that a tint alone did not carry far enough
  * down a page of commands to find a sentence by (bw-jkh2.16).
  */

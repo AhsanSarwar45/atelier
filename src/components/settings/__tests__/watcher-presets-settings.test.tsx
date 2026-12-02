@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-/** The section with its open item held in local state, as a screen holds it in the address. */
+/** The section with its open item stored in local state; a screen stores it in the URL. */
 async function shown(projectId?: string) {
   render(<WatcherPresetsSettings projectId={projectId} />);
   await screen.findByTestId('watcher-preset-row-scribe');

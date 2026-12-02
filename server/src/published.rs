@@ -98,7 +98,7 @@ pub async fn checksums(
 /// it hashes to `published`.
 ///
 /// The bytes are hashed on their way past, so nothing bigger than one chunk of
-/// the download is ever held in memory. If anything goes wrong — a stalled
+/// the download is ever kept in memory. If anything goes wrong — a stalled
 /// download, a failed write, a fingerprint that does not match — the part that
 /// was written is removed before returning, so nothing is left behind for
 /// anything else to pick up and run.

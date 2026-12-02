@@ -37,7 +37,7 @@ const CHAT = 'thumb-at-menu-chat';
 const PHONE = { width: 390, height: 844 };
 /** What a phone keyboard takes off the bottom of a 844px screen. */
 const KEYBOARD = 336;
-/** The floor a control is held to on a screen you touch. */
+/** The minimum tap target size for a control on a touch screen. */
 const TAP = 44;
 
 test.use({ viewport: PHONE, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -239,7 +239,7 @@ test('a thumb reaches every control, and the @ menu stays out from under the key
         provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat read on a phone',
         cwd: fixture,
       },

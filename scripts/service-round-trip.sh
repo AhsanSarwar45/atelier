@@ -116,11 +116,11 @@ UNIT_FILE="$UNIT_DIR/$UNIT"
 
 read -r PORT HELPER_PORT <<<"$(python3 - <<'PY'
 import socket
-held = [socket.socket() for _ in range(2)]
-for sock in held:
+socks = [socket.socket() for _ in range(2)]
+for sock in socks:
     sock.bind(("127.0.0.1", 0))
-print(*(sock.getsockname()[1] for sock in held))
-for sock in held:
+print(*(sock.getsockname()[1] for sock in socks))
+for sock in socks:
     sock.close()
 PY
 )"
@@ -129,8 +129,8 @@ if [ -z "${HELPER_PORT:-}" ]; then
   echo; echo "$failures failure(s)"; exit 1
 fi
 
-# Whatever happens below, this machine must not be left holding a registration
-# nobody meant to make.
+# Whatever happens below, no systemd unit may be left registered
+# that nobody meant to create.
 cleanup() {
   systemctl --user disable --now "$UNIT" >/dev/null 2>&1
   rm -f "$UNIT_FILE"

@@ -120,7 +120,7 @@ mod tests {
     ///
     /// `scripts/fresh-machine.sh` takes `$2` of every line. If that word ever
     /// moved, or a missing tool stopped saying `missing`, the script would
-    /// report nothing missing on a container holding nothing at all and pass
+    /// report nothing missing on an empty container and pass
     /// (bw-dwxw).
     #[test]
     fn a_script_can_read_which_ones_are_missing() {

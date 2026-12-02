@@ -63,7 +63,7 @@ const STATES: {
     label: 'Thinking',
     offers: ['stop-button', 'queue-button', 'send-now-button'],
     withholds: ['send-button'],
-    enter: 'prompt.hold',
+    enter: 'prompt.queue',
   },
   {
     name: 'reply-over-task-still-running',
@@ -140,7 +140,7 @@ test('a message typed while only a sent-away task is running is sent, not queued
         provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat with a task of its own still running',
         cwd: fixture,
       },
@@ -228,7 +228,7 @@ test('a message typed while only a sent-away task is running is sent, not queued
       asked.length = 0;
       await page.keyboard.press('Enter');
       await page.waitForTimeout(1000);
-      const meant = asked.filter((type) => type === 'prompt.send' || type === 'prompt.hold');
+      const meant = asked.filter((type) => type === 'prompt.send' || type === 'prompt.queue');
       read.push(`${at.name} (${at.state}): Enter asked for ${meant.join(', ') || 'nothing'}`);
       if (meant.join(',') !== at.enter) {
         wrong.push(`${at.name}: Enter asked for ${meant.join(', ') || 'nothing'}, not ${at.enter}`);

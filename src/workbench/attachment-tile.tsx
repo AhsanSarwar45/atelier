@@ -23,8 +23,8 @@ import { FILE_KINDS, fileKind } from '@/components/file-kinds';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { attachmentSrc } from '@/workbench/attachment-store';
 import { lookOf, opens } from '@/workbench/attachment-look';
+import { attachmentSrc } from '@/workbench/attachment-store';
 import type { ImagePayload } from '@/workbench/protocol';
 import { StoredImage } from '@/workbench/stored-image';
 
@@ -37,8 +37,8 @@ export interface AttachmentTileProps {
 }
 
 /**
- * The square. Eighty pixels holds a legible icon over a name of a few
- * characters; the forty-eight a picture thumbnail used to get held neither.
+ * The tile. 80 px fits a legible icon above a short file name; the 48 px an
+ * image thumbnail used to get fit neither.
  */
 const SQUARE = 'size-20 shrink-0 overflow-hidden rounded border border-border/60';
 

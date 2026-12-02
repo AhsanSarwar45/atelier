@@ -160,8 +160,8 @@ for (const provider of ['claude', 'codex'] as const) test(`${provider} chat guid
     }
     Object.defineProperty(window, 'WebSocket', { value: FixtureSocket, configurable: true });
   }, { chat, view: foldAll(events) });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, route => route.fulfill({ json: [{ sessionId: chat, externalId: 'fixture', provider, title: 'Guidance preview', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: project.path, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${chat}$`), route => route.fulfill({ json: { sessionId: chat, origin: 'terminal', provider, externalId: 'fixture', title: 'Guidance preview', cwd: project.path, runningElsewhere: false, held: null } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, route => route.fulfill({ json: [{ sessionId: chat, externalId: 'fixture', provider, title: 'Guidance preview', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: project.path, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${chat}$`), route => route.fulfill({ json: { sessionId: chat, origin: 'terminal', provider, externalId: 'fixture', title: 'Guidance preview', cwd: project.path, runningElsewhere: false, externalSession: null } }));
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${chat}`);
   const badge = page.getByTestId('chat-shared-library');
   await expect(badge).toBeVisible();

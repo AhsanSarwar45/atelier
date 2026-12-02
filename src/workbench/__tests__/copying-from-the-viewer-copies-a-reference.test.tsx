@@ -98,7 +98,7 @@ beforeEach(() => {
   ]);
 });
 
-/** The state the viewer would be holding for this file. */
+/** The editor state the viewer would have for this file. */
 const stateOf = (text: string) => EditorState.create({ doc: text });
 
 /** Where line `n` begins and where it ends, as document positions. */

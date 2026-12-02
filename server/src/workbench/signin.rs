@@ -47,8 +47,8 @@ use serde::Serialize;
 const ANSWER_WITHIN: Duration = Duration::from_secs(30);
 
 /// How long a sign-in nobody finished is kept. Codex says its code expires in
-/// fifteen minutes, and a link left open past that is not worth holding a
-/// process for.
+/// fifteen minutes, and a link left open past that is not worth keeping a
+/// process running for.
 const ABANDONED_AFTER: Duration = Duration::from_secs(20 * 60);
 
 /// The last of the output kept for the screen. Enough to show what went wrong
@@ -228,7 +228,7 @@ async fn asked_on_a_terminal(
         .map_err(|why| format!("The answer could not be read: {why}"))?;
 
     let reading = tokio::task::spawn_blocking(move || {
-        // The master is held for as long as the reading, so the last handle on
+        // The master is kept open for as long as the reading, so the last handle on
         // the terminal is the child's own and the read ends when it exits.
         let _terminal = pair.master;
         let mut raw = Vec::new();
@@ -328,7 +328,7 @@ struct Attempt {
     child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
     /// What the provider said when the program ended, read once and kept.
     ended: Mutex<Option<Standing>>,
-    /// Held so the reader and the writer above stay attached to something.
+    /// Kept so the reader and the writer above stay attached to a terminal.
     /// Behind a lock because a terminal is `Send` and not `Sync`, and this
     /// whole registry is shared across tasks.
     _terminal: Mutex<Box<dyn MasterPty + Send>>,
@@ -348,9 +348,9 @@ fn key(provider: &str, profile: &str) -> String {
 
 impl SignIns {
     /// Start signing `profile` in, replacing any attempt already running for
-    /// it. Replacing rather than refusing: a person who closed the dialog and
-    /// opened it again is asking to start over, and the old process is holding
-    /// a code that has already scrolled off their screen.
+    /// it. Replacing rather than refusing: a user who closed the dialog and
+    /// opened it again is asking to start over, and the old process is waiting
+    /// on a code that has already scrolled off their screen.
     pub async fn start(
         &self,
         provider: &str,
@@ -436,14 +436,14 @@ impl SignIns {
 
     /// How far along the sign-in is now.
     pub async fn read(&self, provider: &str, profile: &str) -> Result<Progress, String> {
-        let attempt = self.held(provider, profile)?;
+        let attempt = self.attempt(provider, profile)?;
         Ok(look(&attempt).await)
     }
 
     /// Type the code the browser handed back. Claude's flow asks for one;
     /// Codex's does not, and there is nothing waiting to read it.
     pub async fn paste(&self, provider: &str, profile: &str, code: &str) -> Result<Progress, String> {
-        let attempt = self.held(provider, profile)?;
+        let attempt = self.attempt(provider, profile)?;
         let line = format!("{}\r", code.trim());
         {
             let mut typing = attempt
@@ -470,7 +470,7 @@ impl SignIns {
         Ok(())
     }
 
-    fn held(&self, provider: &str, profile: &str) -> Result<Arc<Attempt>, String> {
+    fn attempt(&self, provider: &str, profile: &str) -> Result<Arc<Attempt>, String> {
         let running = self
             .running
             .lock()
@@ -482,7 +482,7 @@ impl SignIns {
     }
 
     /// Drop the sign-ins that were opened and walked away from. Their codes
-    /// have expired, and each one is a process and a terminal held open.
+    /// have expired, and each one keeps a process and a terminal open.
     fn forget_the_abandoned(&self, running: &mut HashMap<String, Arc<Attempt>>) {
         let stale: Vec<String> = running
             .iter()
@@ -516,16 +516,16 @@ fn drain(mut reader: Box<dyn Read + Send>, said: Arc<Mutex<String>>) {
             match reader.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    let Ok(mut held) = said.lock() else { break };
-                    held.push_str(&plain(&String::from_utf8_lossy(&buffer[..n])));
-                    if held.len() > KEEP_LAST {
+                    let Ok(mut text) = said.lock() else { break };
+                    text.push_str(&plain(&String::from_utf8_lossy(&buffer[..n])));
+                    if text.len() > KEEP_LAST {
                         // Kept from a character boundary, or the next read
                         // appends to a string cut through the middle of one.
-                        let from = held.len() - KEEP_LAST;
-                        let from = (from..held.len())
-                            .find(|at| held.is_char_boundary(*at))
-                            .unwrap_or(held.len());
-                        *held = held[from..].to_string();
+                        let from = text.len() - KEEP_LAST;
+                        let from = (from..text.len())
+                            .find(|at| text.is_char_boundary(*at))
+                            .unwrap_or(text.len());
+                        *text = text[from..].to_string();
                     }
                 }
             }
@@ -612,7 +612,7 @@ async fn look(attempt: &Attempt) -> Progress {
     let said = attempt
         .said
         .lock()
-        .map(|held| held.clone())
+        .map(|text| text.clone())
         .unwrap_or_default();
 
     let over = attempt
@@ -626,13 +626,13 @@ async fn look(attempt: &Attempt) -> Progress {
     // without somebody starting another sign-in, and asking on every poll
     // would start a process a second.
     let ended = if over {
-        let already = attempt.ended.lock().ok().and_then(|held| held.clone());
+        let already = attempt.ended.lock().ok().and_then(|ended| ended.clone());
         match already {
             Some(standing) => Some(standing),
             None => {
                 let standing = standing(&attempt.provider, attempt.directory.as_deref()).await;
-                if let Ok(mut held) = attempt.ended.lock() {
-                    *held = Some(standing.clone());
+                if let Ok(mut ended) = attempt.ended.lock() {
+                    *ended = Some(standing.clone());
                 }
                 Some(standing)
             }

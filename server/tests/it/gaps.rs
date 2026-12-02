@@ -216,7 +216,7 @@ pub fn hold(store: &Db, slug: &str, row: &str, col: &str) -> i64 {
 }
 
 /// Proves a cell with its checks, from chat s1.
-pub fn prove_held(store: &Db, slug: &str, row: &str, col: &str, print: &str) {
+pub fn prove_cell(store: &Db, slug: &str, row: &str, col: &str, print: &str) {
     let mut prove = on(request("prove", "agent", Some("s1"), slug), row, col);
     prove.payload = json!({"summary": "s"});
     prove.checks = vec![grids::proof::CheckResult { name: col.into(), exit: 0, ms: 1, tail: format!("CASE {slug}/{row}/{col}/{col} PASS - -") }];

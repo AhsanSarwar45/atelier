@@ -41,11 +41,11 @@ free_ports() {
   python3 - "$1" <<'PY'
 import socket
 import sys
-held = [socket.socket() for _ in range(int(sys.argv[1]))]
-for sock in held:
+socks = [socket.socket() for _ in range(int(sys.argv[1]))]
+for sock in socks:
     sock.bind(("127.0.0.1", 0))
-print(*(sock.getsockname()[1] for sock in held))
-for sock in held:
+print(*(sock.getsockname()[1] for sock in socks))
+for sock in socks:
     sock.close()
 PY
 }
@@ -118,7 +118,7 @@ fi
 
 # ------------------------------------------------------- a computer with none
 
-say "A computer that has never held this project"
+say "A computer that has never had a copy of this project"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/atelier-one-command.XXXXXX")" || exit 1
 HOME_DIR="$WORK/home"

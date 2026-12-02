@@ -4,7 +4,7 @@ import {
   aChatSomebodyElseIsIn,
   aProjectOfItsOwn,
   openChatTab,
-} from './fixture-held';
+} from './fixture-external';
 
 /**
  * A long chat worked in outside this app opens in a readable time.
@@ -19,7 +19,7 @@ import {
  * said in the chat on screen. Not the first message, which a reader cannot
  * tell from an empty transcript scrolled to the top.
  *
- * Needs the shared marker harness; see fixture-held.ts for BEADS_E2E_MARKERS.
+ * Needs the shared marker harness; see fixture-external.ts for BEADS_E2E_MARKERS.
  */
 const TURNS = 2_000;
 const BUDGET_MS = 6_000;

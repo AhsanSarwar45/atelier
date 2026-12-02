@@ -3,8 +3,8 @@
 //! a root helper does only what the grant lists, for as long as it lasts, and
 //! can undo it.
 //!
-//! The helper here is the real program, run as this user: it works on a
-//! scratch root, stub package and service tools, and a key file holding a test
+//! The privileged helper here is the real program, run as this user: it works on a
+//! scratch root, stub package and service tools, and a key file containing a test
 //! passkey. Nothing here needs root.
 //!
 //! The interface these tests hold:

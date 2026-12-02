@@ -173,7 +173,7 @@ describe('a push that needs a key unlocked', () => {
     fireEvent.click(screen.getByTestId('git-unlock'));
     await waitFor(() => expect(calls.push).toHaveBeenCalledTimes(2));
 
-    // Still asking, and the field is empty rather than holding what failed.
+    // Still asking, and the field is empty rather than containing what failed.
     expect(screen.getByTestId('git-passphrase')).toBeInTheDocument();
     expect(screen.getByLabelText('Passphrase')).toHaveValue('');
     // The one word about it is said inside the prompt, quietly, because the

@@ -36,11 +36,11 @@ const OPEN_MS = 60_000;
 const MB = 1024 ** 2;
 const GB = 1024 ** 3;
 
-/** A chat holding 1 GB in processes and 5 GB in two containers it started. */
+/** A chat using 1 GB in processes and 5 GB in two containers it started. */
 const WITH_CONTAINERS = {
   totalBytes: 1.5 * GB,
   swapBytes: 0,
-  metric: 'heldPssWithSwap',
+  metric: 'usedPssWithSwap',
   processCount: 3,
   chats: [{ sessionId: 'chat-1', title: 'Grade the essays', bytes: 1 * GB, processes: 2, containerBytes: 5 * GB, containers: 2 }],
   processDetails: [

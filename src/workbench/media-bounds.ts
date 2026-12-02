@@ -14,7 +14,7 @@ export const INLINE_MEDIA_BOUNDS = {
 } as const;
 
 /**
- * The same bounds, with the picture's place held open from the first frame.
+ * The same bounds, with the image's space reserved from the first frame.
  *
  * `width: auto` on a picture the browser has not decoded yet is no width at
  * all, so the row is drawn flat, measured flat, and then jumps to its real

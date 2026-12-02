@@ -210,9 +210,9 @@ export function AgentSteering({
   const act = (what: 'stop' | 'park'): void => {
     setBusy(what);
     setRefused(null);
-    // Released as soon as the ask is answered, not held until the row changes
-    // under it: what happened is the kit's word, carried on the row's own
-    // state, and a button waiting for it would never come back from a refusal.
+    // Reset as soon as the request returns, not when the row changes: the
+    // outcome comes from the SDK on the row's own state, and a button waiting
+    // for that would stay busy forever after a refusal.
     void sendCommand({ type: what === 'stop' ? 'agent.stop' : 'agent.park', sessionId, agentId: row.id })
       .catch((e: unknown) =>
         setRefused(

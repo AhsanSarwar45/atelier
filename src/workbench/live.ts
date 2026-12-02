@@ -15,7 +15,7 @@
 
 import { useMemo, useSyncExternalStore } from 'react';
 
-import { chatState, counting, type ChatState, type HeldChat } from '@/workbench/chat-state';
+import { chatState, counting, type ChatState, type ExternalSession } from '@/workbench/chat-state';
 import { onWorkbench } from '@/workbench/live-wire';
 import { NOTHING_KNOWN, type PlanUsage } from '@/workbench/plan-usage';
 import { SYSTEM_PROFILE } from '@/workbench/protocol';
@@ -85,9 +85,9 @@ export interface LiveSession {
 /**
  * The one reading (chat-state.ts) for a chat in this store.
  *
- * No holder is passed: every view over this store lists chats an agent of ours
- * is attached to, and a held chat is by definition one where ours is not
- * (heldElsewhere). The chat's own screen is where the two meet.
+ * No external session is passed: every view over this store lists chats an
+ * agent of ours is attached to, and a chat open elsewhere is by definition one
+ * where ours is not (openElsewhere). The chat's own screen is where the two meet.
  */
 export function liveState(s: LiveSession): ChatState {
   return chatState({
@@ -119,7 +119,7 @@ export function isRunning(s: LiveSession): boolean {
 
 /**
  * Attached and alive — working, or stopped mid-turn waiting for you. What a
- * board card means by "being worked on": a chat holding a permission card is
+ * board card means by "being worked on": a chat showing a permission prompt is
  * the most alive thing on the board, not the least.
  */
 export function isLive(s: LiveSession): boolean {
@@ -133,7 +133,7 @@ let stop: (() => void) | null = null;
 /** Rebuilt on every change so `useSyncExternalStore` sees a new reference. */
 let snapshot: LiveSession[] = sessions;
 /**
- * The conversations a live process is holding, by the tool's own id.
+ * The conversations open in a live external process, by the tool's own id.
  *
  * `null` until the stream has said — which is not the same as "none", and the
  * difference matters: the list arrives from a fetch already marked, and an
@@ -144,27 +144,26 @@ let running: Set<string> | null = null;
  * What each of those conversations is doing, by the same id, `null` until the
  * stream has said for the same reason as above.
  *
- * Held apart from the set because the set is what the writing box turns on —
- * one question, answered the same way it always was — while this is what the
- * screen draws, and a screen that cannot say what a chat is doing must still
- * be able to say that somebody is in there (bw-96is).
+ * Kept separate from the set because the composer depends only on the set,
+ * while this is what the screen renders, and a screen that cannot say what a
+ * chat is doing must still be able to say that it is open elsewhere (bw-96is).
  */
-let holds: Map<string, HeldChat> | null = null;
+let externalSessions: Map<string, ExternalSession> | null = null;
 /**
- * The stream has said who is holding chats at least once since this page was
- * loaded, which is a different question from whether it is speaking now.
+ * The stream has reported external sessions at least once since this page was
+ * loaded, which is a different question from whether it is connected now.
  *
- * The two together are what a screen needs to be honest after a drop. `holds`
+ * The two together are what a screen needs to be accurate after a disconnect. `externalSessions`
  * goes back to null when the connection dies, and null means "nobody has said"
  * — so every screen falls back to the answer it was handed when it was built:
  * the open chat to the facts it fetched when the chat was opened, a row to the
  * list it fetched when the list was drawn. Before the stream has ever spoken
  * those are the freshest thing there is. After it has spoken and gone away
- * they are older than what was just thrown out, and a held chat would start
+ * they are older than what was just discarded, and an external session would start
  * spinning again and count its seconds from a moment long gone (bw-96is.22).
  */
-let saidWhoHolds = false;
-/** When the stream last said who holds what, ms since the epoch, or null. */
+let externalSessionsReported = false;
+/** When the stream last reported external sessions, ms since the epoch, or null. */
 let runningAt: number | null = null;
 /**
  * The helper on the other end of the stream is not saying what this page reads.
@@ -172,10 +171,10 @@ let runningAt: number | null = null;
  * It is one process, started once, and nothing restarts it when its own code
  * changes (bw-kr4m) — so a page served after an update talks to a helper from
  * before it. The morning this was written the helper had been up since 10:51
- * and the page since 13:48, and the word for who is holding a chat had changed
- * cargo in between: the page read a field the old helper does not send, threw
- * inside its own message handler, and from that moment said NOTHING about any
- * held chat — no moving mark, no badge — for as long as the tab stayed open.
+ * and the page since 13:48, and the external session frame had changed shape
+ * in between: the page read a field the old helper does not send, threw
+ * inside its own message handler, and from then on showed NOTHING about any
+ * external session (no spinner, no badge) for as long as the tab stayed open.
  * Every other fact went on arriving, so the screen looked healthy and was
  * simply, permanently wrong about the one thing this job is about (bw-96is.24).
  *
@@ -242,7 +241,7 @@ export function usageKey(provider: Provider, profile: string | null | undefined)
  * How long a figure stands on screen without being said again.
  *
  * The sidecar says it every thirty seconds whether it moved or not, so silence
- * is not a number holding still — it is nobody left to say one. Three beats,
+ * does not mean the number is unchanged; it means nothing is sending it. Three beats,
  * because one missed read is ordinary and the chip should not blink over it.
  *
  * A closed connection is not the only way the figure stops arriving, and it is
@@ -280,8 +279,8 @@ function everyFigureGoes(): boolean {
   figureTimers.forEach((t) => clearTimeout(t));
   figureTimers.clear();
   let letGo = false;
-  usage.forEach((held, key) => {
-    if (held === NOTHING_KNOWN) return;
+  usage.forEach((figure, key) => {
+    if (figure === NOTHING_KNOWN) return;
     usage.set(key, NOTHING_KNOWN);
     letGo = true;
   });
@@ -428,7 +427,7 @@ function absorb(frame: WatchFrame): void {
   // this store has nothing to do with them; their hooks read them off the same
   // feed. Read as an event they threw, and the throw was taken for an old
   // helper: the list said "Chat status is unavailable" after every task or grid
-  // change until the next holds frame cleared it.
+  // change until the next running frame cleared it.
   const named = frame as { kind?: unknown; type?: unknown };
   if (typeof named.kind === 'string' && named.kind.endsWith('.changed')) return;
   if (typeof named.type === 'string' && named.type.endsWith('.changed')) return;
@@ -443,25 +442,25 @@ function absorb(frame: WatchFrame): void {
     // An older helper sends this same word carrying the old cargo — a list of
     // bare ids where this reads a list of chats and what each is doing. Read
     // blind it threw, and a throw here is invisible: the page went on drawing
-    // everything else and never said another word about a held chat.
+    // everything else and never showed another external session.
     //
     // What is known is then nothing, and `null` is how this file spells that
     // everywhere else — the same answer a dropped stream gives, and for the
     // same reason. Keeping a memory would let the writing box open on a chat
     // somebody is in (bw-dmxj.12).
-    if (!Array.isArray(frame.holds)) {
+    if (!Array.isArray(frame.sessions)) {
       running = null;
-      holds = null;
+      externalSessions = null;
       runningAt = null;
       mismatched = true;
       announce();
       return;
     }
     noteMismatch(false);
-    running = new Set(frame.holds.map((h) => h.id));
-    holds = new Map(frame.holds.map((h) => [h.id, h]));
+    running = new Set(frame.sessions.map((h) => h.id));
+    externalSessions = new Map(frame.sessions.map((h) => [h.id, h]));
     runningAt = Date.now();
-    saidWhoHolds = true;
+    externalSessionsReported = true;
     announce();
     return;
   }
@@ -607,16 +606,16 @@ let missedSomething = false;
  */
 function dropped(): void {
   missedSomething = true;
-  // Both, together. What each held chat is DOING is the half that goes stale
+  // Both, together. What each external session is DOING is the half that goes stale
   // visibly: the mark keeps spinning and its seconds keep climbing on the last
   // thing a dead connection said, for up to half a minute of retrying, and
   // nothing on screen tells the two apart from a live one. Whether a chat is
-  // held at all is dropped for the older reason — the writing box reads it, and
+  // open elsewhere at all is dropped for the older reason: the composer reads it, and
   // a chat somebody started working in after this would be missing from it
   // (bw-dmxj.12). Neither is an answer once nobody is speaking (bw-96is.22).
-  if (running !== null || holds !== null) {
+  if (running !== null || externalSessions !== null) {
     running = null;
-    holds = null;
+    externalSessions = null;
     runningAt = null;
     announce();
   }
@@ -722,7 +721,7 @@ export function useLiveSessionWhere(which: (s: LiveSession) => boolean): LiveSes
 /**
  * What the account has spent of its plan, kept fresh by the sidecar.
  *
- * Every page holding this stream is told the same figure at the same moment, so
+ * Every page connected to this stream gets the same figure at the same moment, so
  * two chats side by side — one being worked in, one silent for an hour — read
  * the same number, and the silent one moves while the other spends. No screen
  * asks for it and no chat's traffic decides how fresh it is (bw-dmoe).
@@ -793,16 +792,16 @@ export function useRunningSaidAt(): number | null {
  * drives: it has no session of ours to carry an event and no driver to publish
  * a state (§6.3.4).
  */
-export function useHolds(): Map<string, HeldChat> | null {
+export function useHolds(): Map<string, ExternalSession> | null {
   return useSyncExternalStore(
     subscribe,
-    () => holds,
+    () => externalSessions,
     () => null,
   );
 }
 
 /**
- * What this page still holds about who is in a chat is out of date: the stream
+ * What this page knows about external sessions is out of date: the stream
  * has spoken about it before, and is not speaking now.
  *
  * The screens keep their own older answer for the moment the stream has not
@@ -815,10 +814,10 @@ export function useHolds(): Map<string, HeldChat> | null {
  * moment minutes gone, is indistinguishable on screen from a chat somebody is
  * really working in (bw-96is.22).
  */
-export function useHeldFactsAreOld(): boolean {
+export function useExternalSessionsStale(): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => saidWhoHolds && holds === null,
+    () => externalSessionsReported && externalSessions === null,
     () => false,
   );
 }
@@ -828,7 +827,7 @@ export function useHeldFactsAreOld(): boolean {
  * app — in Zed, in a terminal, by anything that writes the tools' own session
  * folders.
  *
- * The number itself says nothing; a change in it says "the list you are holding
+ * The number itself means nothing; a change in it means "the list you have
  * is out of date, ask for it again". A view watches it exactly as the working
  * mark above is watched, and for the same reason: nobody is going to reload a
  * tab to find out that a chat was started somewhere else (bw-uivp).

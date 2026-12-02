@@ -102,26 +102,26 @@ fn project_skill_switches_cover_both_sources_and_storage_formats() {
                         "automatic": automatic, "parameters": {"value": "original"}
                     })).unwrap());
                 } else {
-                    let held = library::read(data.path(), scope).unwrap();
-                    let mut changed = held.clone();
+                    let stored = library::read(data.path(), scope).unwrap();
+                    let mut changed = stored.clone();
                     changed.items.push(serde_json::from_value(serde_json::json!({
                         "id": "toggle", "name": "Toggle", "kind": "skill", "description": "Distinct trigger",
                         "content": "Original {{value}}", "automatic": automatic,
                         "parameters": {"value": "original"}, "resources": {"references/guide.md": "Supporting resource"}
                     })).unwrap());
-                    library::write(data.path(), scope, &changed, &library::revision(&held)).unwrap();
+                    library::write(data.path(), scope, &changed, &library::revision(&stored)).unwrap();
                 }
                 let global_before = library::resolve(data.path(), None).unwrap();
                 let other_before = library::resolve(data.path(), Some(other.path())).unwrap();
                 let before = library::resolve(data.path(), Some(project.path())).unwrap();
                 assert!(before.read_skill("toggle", None).unwrap().contains("Original original"));
-                let held = library::read(data.path(), Some(project.path())).unwrap();
-                let mut changed = held.clone();
+                let stored = library::read(data.path(), Some(project.path())).unwrap();
+                let mut changed = stored.clone();
                 changed.overrides.insert("toggle".into(), serde_json::from_value(serde_json::json!({
                     "disabled": true, "content": "Custom {{value}}", "automatic": !automatic,
                     "parameters": {"value": "custom"}, "when": {"op": "always"}
                 })).unwrap());
-                library::write(data.path(), Some(project.path()), &changed, &library::revision(&held)).unwrap();
+                library::write(data.path(), Some(project.path()), &changed, &library::revision(&stored)).unwrap();
                 assert!(library::read(data.path(), Some(project.path())).unwrap().overrides["toggle"].disabled);
                 let off = library::resolve(data.path(), Some(project.path())).unwrap();
                 assert_eq!(off.items.iter().find(|row| row.item.id == "toggle").unwrap().state, "disabled");
@@ -135,10 +135,10 @@ fn project_skill_switches_cover_both_sources_and_storage_formats() {
                 assert_eq!(library::resolve(data.path(), Some(other.path())).unwrap().revision, other_before.revision);
                 // A pre-existing connection keeps its immutable snapshot until reconnect.
                 assert!(before.read_skill("toggle", None).is_ok());
-                let held = library::read(data.path(), Some(project.path())).unwrap();
-                let mut changed = held.clone();
+                let stored = library::read(data.path(), Some(project.path())).unwrap();
+                let mut changed = stored.clone();
                 changed.overrides.get_mut("toggle").unwrap().disabled = false;
-                library::write(data.path(), Some(project.path()), &changed, &library::revision(&held)).unwrap();
+                library::write(data.path(), Some(project.path()), &changed, &library::revision(&stored)).unwrap();
                 let on = library::resolve(data.path(), Some(project.path())).unwrap();
                 let row = on.items.iter().find(|row| row.item.id == "toggle").unwrap();
                 assert_eq!(row.state, "available");
@@ -276,10 +276,10 @@ fn project_conditions_manual_invocation_and_overrides_use_the_common_resolver() 
     put(&global, "SKILL.md", "---\nname: Shared\ndescription: Global procedure\n---\nOriginal");
     put(project.path(), ".atelier/skills/manual/SKILL.md", "---\nname: Manual\ndisable-model-invocation: true\n---\nManual procedure");
     put(project.path(), ".atelier/skills/manual/atelier.json", r#"{"when":{"op":"file_exists","path":"package.json"}}"#);
-    let held = library::read(data.path(), Some(project.path())).unwrap();
-    let mut customized = held.clone();
+    let stored = library::read(data.path(), Some(project.path())).unwrap();
+    let mut customized = stored.clone();
     customized.overrides.insert("shared".into(), serde_json::from_str(r#"{"content":"Project replacement"}"#).unwrap());
-    library::write(data.path(), Some(project.path()), &customized, &library::revision(&held)).unwrap();
+    library::write(data.path(), Some(project.path()), &customized, &library::revision(&stored)).unwrap();
     let snapshot = library::resolve(data.path(), Some(project.path())).unwrap();
     let shared = snapshot.items.iter().find(|r|r.item.id == "shared").unwrap();
     assert!(shared.customized);
@@ -367,13 +367,13 @@ fn broken_folders_are_reported_without_disabling_valid_skills_or_library_edits()
         assert!(row.folder.is_none());
         assert!(snapshot.read_skill(&row.item.id, None).is_err());
     }
-    let held = library::read(data.path(), None).unwrap();
+    let stored = library::read(data.path(), None).unwrap();
     let duplicate = snapshot.items.iter().find(|r| r.item.id == "duplicate").unwrap();
     assert_eq!(duplicate.state, "invalid");
     assert!(duplicate.folder_source.is_none(), "Keep JSON editing and removal available");
-    let mut edited = held.clone();
+    let mut edited = stored.clone();
     edited.general_instructions = "Unrelated settings still save".into();
-    library::write(data.path(), None, &edited, &library::revision(&held)).unwrap();
+    library::write(data.path(), None, &edited, &library::revision(&stored)).unwrap();
     let mut repaired = edited.clone();
     repaired.items.clear();
     library::write(data.path(), None, &repaired, &library::revision(&edited)).unwrap();

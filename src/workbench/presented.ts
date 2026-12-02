@@ -8,7 +8,7 @@
  * it (bw-yh4nu). So the call's own output is the widget's source now. The
  * server reads the blocks out of the output before cutting it to size, and
  * keeps them on the call's row as `presented`. Here each presenter call gets
- * a reply row of its own right after it, holding those widgets.
+ * a reply row of its own right after it, containing those widgets.
  *
  * It is a reply rather than part of the command's row so that switching
  * commands off in the chat filter keeps the pictures. A block the agent did

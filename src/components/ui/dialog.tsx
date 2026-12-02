@@ -73,7 +73,7 @@ const dialogVariants = cva(
         // sideways scrolling. `grid-cols-1` compiles to
         // `repeat(1, minmax(0, 1fr))`, giving the column a real 0 minimum.
         box: BOX,
-        // The same box on a wide screen; on a phone a sheet held to the bottom
+        // The same box on a wide screen; on a phone a sheet pinned to the bottom
         // edge, where the thumb is, rather than a box floating mid-screen whose
         // last row the window cut off. Add Project wore these rules as a line
         // copied into its own className; everything the app adds something with

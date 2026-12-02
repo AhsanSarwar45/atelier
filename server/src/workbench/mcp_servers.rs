@@ -598,8 +598,8 @@ pub async fn login(
     // A thread of its own rather than a blocking task: it lasts as long as the
     // sign-in, and the runtime waits for its blocking tasks before it stops.
     std::thread::spawn(move || {
-        // The terminal is held until the command ends, however long the
-        // browser takes: closing it would hang the command up, and its input
+        // The terminal stays open until the command ends, however long the
+        // browser takes: closing it would send the command a hangup, and its input
         // stays open so a prompt for a pasted address waits rather than ends.
         let _terminal = (pair.master, writer);
         let mut pending = Vec::new();
@@ -1356,11 +1356,11 @@ fn list_remove(object: &mut Map<String, Value>, key: &str, id: &str) {
 
 fn claude_has(path: &Path, scope: &Scope, id: &str) -> Result<bool, String> {
     let mut root = load_json(path)?;
-    let holder = match scope {
+    let entry = match scope {
         Scope::Project { .. } => project_entry(&mut root, scope)?,
         Scope::Account { .. } => &mut root,
     };
-    Ok(holder
+    Ok(entry
         .get("mcpServers")
         .and_then(Value::as_object)
         .is_some_and(|servers| servers.contains_key(id)))

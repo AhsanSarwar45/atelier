@@ -148,7 +148,7 @@ interface Fit {
   preview: number;
   /** The furthest right anything inside it is drawn, from the preview's left. */
   reach: number;
-  /** Boxes holding more than they show, other than a fenced block. */
+  /** Elements whose content overflows their box, other than a fenced block. */
   over: string[];
   /** The whole document against the window. */
   document: number;
@@ -271,8 +271,8 @@ test('the previews on a phone: markdown, a picture, a drawing, a film and a pape
     // max-w-full">` that fitted the box and, being fitted, could not be zoomed
     // by any pointer at all. It comes through the same stage as the PNG now
     // (bw-e3dw.15), so it starts at its own pixel size like the PNG and is
-    // held to the same rule: the stage keeps the crop, the page does not carry
-    // it, and the reader zooms.
+    // checked against the same rule: the stage keeps the crop, the page does not
+    // scroll with it, and the user zooms.
     await keptByTheStage('assets/drawing.svg', await look('assets/drawing.svg', 'svg', '03-svg'));
     fits('the video preview', await look('assets/clip.mp4', 'video', '04-video'));
     fits('the PDF preview', await look('assets/paper.pdf', 'pdf', '05-pdf'));

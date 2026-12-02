@@ -89,22 +89,22 @@ function ourProcStart(): string {
 }
 
 /**
- * What the holder is telling the machine about itself, over and above holding
- * the conversation.
+ * What the external session reports about itself, beyond having
+ * the conversation open.
  *
  * `status` is the field a terminal writes into its own marker and a host-driven
  * process does not (§6.3.4): `busy` while it owes an answer, `idle` at a
- * prompt. It is the difference between a chat that is held and a chat that is
+ * prompt. It is the difference between a chat that is open elsewhere and a chat that is
  * working, which is the whole of what these runs are about (bw-96is).
  */
-export interface Holding {
+export interface ClaimOptions {
   status?: 'busy' | 'idle';
   /** `cli` is a terminal; `sdk-ts` is another program driving through the kit. */
   entrypoint?: string;
 }
 
 /**
- * Says a live process is holding this conversation, until it is taken away.
+ * Marks this conversation as open in a live process, until the returned function is called.
  *
  * One file per conversation, not one per process: a case that claims a second
  * chat while its first claim still stands would otherwise write over the first
@@ -113,7 +113,7 @@ export interface Holding {
  * finds by conversation, so two markers naming one process is an ordinary
  * state and not a clash.
  */
-export function claimConversation(conversation: string, how: Holding = {}): () => void {
+export function claimConversation(conversation: string, how: ClaimOptions = {}): () => void {
   const file = join(markerDir(), `${process.pid}-${conversation.slice(0, 8)}.json`);
   writeFileSync(
     file,
@@ -273,7 +273,7 @@ export function aChatSomebodyElseIsIn(
 }
 
 /** Where a run that has to make its own project puts it. */
-const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
+const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
 
 /**
  * A project of this case's own, and how to take it away again.
@@ -292,7 +292,7 @@ export async function aProjectOfItsOwn(
   const dir = join(OWN_PROJECT_DIR, `${what}-${randomUUID().slice(0, 8)}`);
   mkdirSync(dir, { recursive: true });
   const made = await request.post(`${backend()}/api/projects`, {
-    data: { name: `held-${what}`, path: dir, isTest: true },
+    data: { name: `external-${what}`, path: dir, isTest: true },
   });
   expect(made.status(), `could not make a project: ${await made.text()}`).toBe(201);
   const project = (await made.json()) as Project;
@@ -330,7 +330,7 @@ export async function aProject(request: APIRequestContext): Promise<Project> {
   const had = listed.find((p) => p.path === OWN_PROJECT_DIR);
   if (had) return had;
   const made = await request.post(`${backend()}/api/projects`, {
-    data: { name: 'held-run', path: OWN_PROJECT_DIR, isTest: true },
+    data: { name: 'e2e-run', path: OWN_PROJECT_DIR, isTest: true },
   });
   // The cases run side by side and all want the one project, so losing the
   // race to create it is not a failure — the winner's row is the answer.

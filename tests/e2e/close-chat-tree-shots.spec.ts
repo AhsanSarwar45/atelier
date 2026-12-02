@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
-import { backend, command, openChatTab } from './fixture-held';
+import { backend, command, openChatTab } from './fixture-external';
 
 /**
  * Pictures of the close chat window with a deep process tree, on a desktop and
@@ -16,7 +16,7 @@ import { backend, command, openChatTab } from './fixture-held';
  *   scripts/workbench-e2e.sh tests/e2e/close-chat-tree-shots.spec.ts
  */
 const SHOTS = join(__dirname, '..', 'results');
-const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
+const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
 
 const RUNNING = {
   processes: [

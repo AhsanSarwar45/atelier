@@ -149,7 +149,7 @@ pub fn compile(settings: &ChatNameSettings) -> Option<Template> {
         .then_some(Template { pieces })
 }
 
-/// The checkout a directory is in: the nearest folder holding `.git`.
+/// The checkout a directory is in: the nearest folder containing `.git`.
 fn checkout_root(cwd: &str) -> Option<PathBuf> {
     Path::new(cwd)
         .ancestors()
@@ -285,8 +285,8 @@ fn cache() -> &'static Mutex<HashMap<String, Cached>> {
 /// Read every project's template afresh on the next name. Called when a
 /// project's settings are saved.
 pub fn forget() {
-    if let Ok(mut held) = cache().lock() {
-        held.clear();
+    if let Ok(mut cached) = cache().lock() {
+        cached.clear();
     }
 }
 
@@ -301,8 +301,8 @@ pub fn template_for(project_path: &str) -> Option<Arc<Template>> {
     if project_path.is_empty() {
         return None;
     }
-    if let Ok(held) = cache().lock() {
-        if let Some((at, template)) = held.get(project_path) {
+    if let Ok(cached) = cache().lock() {
+        if let Some((at, template)) = cached.get(project_path) {
             if at.elapsed() < FRESH_FOR {
                 return template.clone();
             }
@@ -311,8 +311,8 @@ pub fn template_for(project_path: &str) -> Option<Arc<Template>> {
     let template = settings_of(project_path)
         .and_then(|settings| compile(&settings))
         .map(Arc::new);
-    if let Ok(mut held) = cache().lock() {
-        held.insert(project_path.to_string(), (Instant::now(), template.clone()));
+    if let Ok(mut cached) = cache().lock() {
+        cached.insert(project_path.to_string(), (Instant::now(), template.clone()));
     }
     template
 }

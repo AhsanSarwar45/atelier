@@ -304,7 +304,7 @@ pub struct RepoLock {
 }
 
 impl RepoLock {
-    /// Wait for the turn. What comes back is held for as long as the write
+    /// Wait for the lock. The returned guard is kept for as long as the write
     /// lasts.
     pub async fn lock(&self) -> Writing<'_> {
         Writing { repo: &self.repo, _turn: self.turn.lock().await }
@@ -318,7 +318,7 @@ impl RepoLock {
 
 /// A write to a repository, while it lasts.
 ///
-/// When it ends, whatever was held about the repository is dropped
+/// When it ends, the cached reads of the repository are dropped
 /// (`repository_reads.rs`), so the read that follows a stage or a commit sees
 /// it. Said here rather than in each route, so a write route written later
 /// cannot forget to.
@@ -449,7 +449,7 @@ const ASKPASS_HELPER: &str = r#"#!/bin/sh
 printf '%s\n' "$ATELIER_SSH_PASSPHRASE"
 "#;
 
-/// The askpass helper for a single call, on disk only while it is held.
+/// The askpass helper for a single call, on disk only while this value is alive.
 ///
 /// Dropping it takes the directory and the program inside it away, which is
 /// why the call keeps hold of it until git has finished rather than letting it
@@ -519,7 +519,7 @@ async fn run_git_remote(
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0");
 
-    // Held until git has finished; dropping it takes the helper off disk. It
+    // Kept alive until git has finished; dropping it takes the helper off disk. It
     // travels into the task below for exactly that reason: its life is git's,
     // not the request's.
     let helper = match passphrase {
@@ -954,7 +954,7 @@ pub async fn status(GitQuery(params): GitQuery<StatusParams>) -> Answer {
     super::repository_reads::shared(&repo, STATUS, params.fresh, || read_status(&repo)).await
 }
 
-/// What the status of a repository is held under (`repository_reads.rs`).
+/// The cache key for a repository's status (`repository_reads.rs`).
 pub(super) const STATUS: &str = "status";
 
 /// The status of `repo` as it goes on the wire, read now. For the watcher on
@@ -968,7 +968,7 @@ pub(super) async fn status_now(repo: &Path) -> Result<(axum::body::Bytes, bool),
 }
 
 /// [`status_now`], or the answer somebody was just given.
-pub(super) async fn status_held(repo: &Path) -> Result<(axum::body::Bytes, bool), Refused> {
+pub(super) async fn status_cached(repo: &Path) -> Result<(axum::body::Bytes, bool), Refused> {
     super::repository_reads::shared_bytes(repo, STATUS, false, || read_status(repo)).await
 }
 
@@ -1906,8 +1906,8 @@ pub async fn checkout(GitJson(body): GitJson<CheckoutRequest>) -> Answer {
 ///
 /// Everything past `path` and `limit` is a filter, and every one of them is
 /// answered by git itself rather than by sieving what was already read: a
-/// search that only looks at the fifty commits the panel happens to be
-/// holding is a search that lies about the history behind them (bw-g6zy.1).
+/// search that only looks at the fifty commits the panel happens to have
+/// loaded is a search that lies about the history behind them (bw-g6zy.1).
 #[derive(Deserialize, Default, Debug)]
 pub struct LogParams {
     /// Absolute working directory of the repository.
@@ -2062,7 +2062,7 @@ pub async fn log(GitQuery(params): GitQuery<LogParams>) -> Answer {
     super::repository_reads::shared(&repo, &question, fresh, || read_log(&repo, params)).await
 }
 
-/// The same question, to name what its answer is held under.
+/// A copy of the parameters, used as the cache key for the answer.
 fn clone_of(params: &LogParams) -> LogParams {
     LogParams {
         path: params.path.clone(),
@@ -3827,7 +3827,7 @@ mod porcelain_tests {
     use super::*;
 
     /// The exact framing `git status --porcelain=v2 -z` produces: NUL after
-    /// every record, and a second NUL-separated record after a rename holding
+    /// every record, and a second NUL-separated record after a rename containing
     /// the path the file came from.
     const SAMPLE: &str = concat!(
         "# branch.oid 4e4cffc8ac33e870bf9f869f0b3a7e840091fcb3\0",

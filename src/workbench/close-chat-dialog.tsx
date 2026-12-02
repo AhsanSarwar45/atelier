@@ -5,8 +5,8 @@
  *
  * Closing a chat kills its agent's process group and nothing more. A test
  * server whose shell exited, a pool of workers in a group of their own, a
- * container the chat started: each outlives the close and goes on holding
- * memory with nobody to stop it (bw-fbtyy.1). So the close lists everything
+ * container the chat started: each outlives the close and keeps using
+ * memory with nothing to stop it (bw-fbtyy.1). So the close lists everything
  * that still carries the chat's id, as a tree, everything ticked, and stops
  * what is still ticked when the close is confirmed.
  *

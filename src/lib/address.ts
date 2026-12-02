@@ -2,7 +2,7 @@
  * The project screen's address, in one place.
  *
  * Everything a reader could arrive at is in the address and nothing that a link
- * could carry is held in a component's own state:
+ * could carry is stored in a component's own state:
  *
  *   /project?id=<project>&tab=chat|tasks|files&chat=<sessionId>
  *   …&file=<absolute path>&line=<1-based line>

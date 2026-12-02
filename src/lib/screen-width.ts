@@ -6,7 +6,7 @@
  * agent-files browser's own two columns are all written `md:`. It used to say
  * `sm` (640px) here while the CSS said `md`, so between 640 and 767 a rail
  * decided by this file that it was on a wide screen and defaulted itself OPEN,
- * and the CSS then drew it as a fixed sheet over the reading — the app holding
+ * and the CSS then drew it as a fixed sheet over the reading — the app giving
  * two answers to one question (bw-e3dw.9).
  *
  * `md` is also the only stop that clears the Files tab's arithmetic: a 288px

@@ -298,8 +298,8 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
 
   /** The two fingers, oldest first, or nothing when there are not two. */
   const twoFingers = useCallback((): [Point, Point] | null => {
-    const held = Array.from(down.current.values());
-    return held.length >= 2 ? [held[0], held[1]] : null;
+    const pointers = Array.from(down.current.values());
+    return pointers.length >= 2 ? [pointers[0], pointers[1]] : null;
   }, []);
 
   const stop = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -365,12 +365,12 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
           return;
         }
 
-        const held = drag.current;
-        if (!held || held.pointerId !== event.pointerId) return;
+        const active = drag.current;
+        if (!active || active.pointerId !== event.pointerId) return;
         onChange(clampPan({
           ...transform,
-          x: held.startX + event.clientX - held.x,
-          y: held.startY + event.clientY - held.y,
+          x: active.startX + event.clientX - active.x,
+          y: active.startY + event.clientY - active.y,
         }, limitNow(transform.scale)));
       },
       onPointerUp: stop,

@@ -115,7 +115,7 @@ async function openChat(page: Page): Promise<void> {
         provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat tapped on a phone',
         cwd: fixture,
       },

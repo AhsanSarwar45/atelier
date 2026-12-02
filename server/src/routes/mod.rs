@@ -42,9 +42,9 @@ use tokio::process::Command;
 ///
 /// It used to answer `ok` and nothing else, which is true of any copy of any
 /// build and so cannot settle the one question that actually gets asked: which
-/// copy is this? A reader with two builds installed had no way to tell which
+/// copy is this? A user with two builds installed had no way to tell which
 /// of them was serving, and the program starting up beside it had no way to
-/// name the copy already holding the port (bw-8um.3.10.3).
+/// name the copy already bound to the port (bw-8um.3.10.3).
 #[derive(Serialize)]
 pub struct HealthResponse {
     pub status: &'static str,
@@ -75,8 +75,8 @@ pub async fn health() -> impl IntoResponse {
 
 /// Every answer the search has given, one to a tool name.
 ///
-/// This was a single `OnceLock` holding one answer, so the first "not on this
-/// computer" outlived the install that fixed it: a reader who installed the
+/// This was a single `OnceLock` storing one answer, so the first "not on this
+/// computer" outlived the install that fixed it: a user who installed the
 /// tool while Atelier was up had to restart it (bw-oxrg). An answer kept here
 /// can be dropped.
 static TOOLS: OnceLock<Mutex<HashMap<String, Option<PathBuf>>>> = OnceLock::new();
@@ -123,7 +123,7 @@ pub fn forget_tool(name: &str) {
 
 /// The remembered answer about a tool, or the one a fresh search gives.
 ///
-/// The lock is not held while the search runs: it starts programs and reads
+/// The lock is released while the search runs: it starts programs and reads
 /// the disk, and two callers asking at once should wait on each other for
 /// neither.
 fn remembered(name: &str, look: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
@@ -347,7 +347,7 @@ fn search_in(endings: &[String], dirs: &[PathBuf], spellings: &[&str]) -> Option
     None
 }
 
-/// Every place a tool is held in, given the reader's own list as text: their
+/// Every folder a tool may be installed in, given the user's own list as text: their
 /// places first, the usual install and system folders after them.
 ///
 /// The text is handed in so the whole list can be built with the reader's
@@ -679,7 +679,7 @@ mod tests {
         );
     }
 
-    /// The scripting tool answers to two names, and a computer holding only
+    /// The scripting tool answers to two names, and a computer with only
     /// the shorter one still has python on it.
     #[test]
     fn the_scripting_tool_is_found_under_either_spelling() {
@@ -766,7 +766,7 @@ mod tests {
                 .map(|dir| dir.display().to_string())
                 .collect::<Vec<_>>()
                 .join(", ");
-            panic!("every computer has {shell} on it, and none of {looked} held it")
+            panic!("every computer has {shell} on it, and none of {looked} contained it")
         });
         assert!(
             found.is_absolute() && found.is_file(),

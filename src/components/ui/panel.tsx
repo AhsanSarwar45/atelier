@@ -59,7 +59,7 @@ const panelVariants = cva('', {
     },
     inset: {
       none: '',
-      /** A row of buttons, held close to its edge. */
+      /** A row of buttons, aligned close to its edge. */
       bar: 'p-1',
       /** One line of small print: a strip's notice. */
       xs: 'px-3 py-1',

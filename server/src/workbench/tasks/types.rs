@@ -1226,7 +1226,7 @@ pub fn check_result(kind: &str, plan: &Value, result: &Value) -> Result<Vec<Stri
 }
 
 /// The optional `screens[] {name, before?, after}` of a `feature` or `bug`
-/// result: screenshots of what the commits changed on screen, held to the
+/// result: screenshots of what the commits changed on screen, checked against the
 /// visual types' image rule. Required when the commits change visual files
 /// (`visual_files`).
 fn screenshots(row: &Row, at: &str) -> Result<(), String> {
@@ -1397,7 +1397,7 @@ mod tests {
             assert!(result_error(kind, plan.clone(), result.clone()).contains("before and after are the same image"), "{kind}");
             result[key][0]["after"] = json!(asset('b'));
             assert!(check_result(kind, &plan, &result).unwrap().is_empty(), "{kind}");
-            // `check` is held to the same rule.
+            // `check` is checked against the same rule.
             let mut entry = result[key][0].clone();
             entry["after"] = json!(asset('a'));
             assert!(check_one(kind, &plan, entry["id"].as_str().unwrap(), &entry).unwrap_err().contains("same image"));
@@ -1449,7 +1449,7 @@ mod tests {
         // A screen that existed must show how it was.
         assert_eq!(result_error("ui_feature", plan.clone(), result(json!({"id": "list", "after": asset('b')}), json!({"id": "pinned", "after": asset('c')}))),
             "result.screens[0] (id \"list\"): before is required because the plan says this screen existed (existed: true): give an image of how it looked before");
-        // A before given anyway is held to the image rule.
+        // A before given anyway is checked against the image rule.
         assert!(result_error("ui_feature", plan.clone(), result(list.clone(), json!({"id": "pinned", "before": "shots/x.png", "after": asset('c')})))
             .contains("missing, or not an image"));
         assert!(result_error("ui_feature", plan.clone(), result(list.clone(), json!({"id": "pinned", "before": asset('c'), "after": asset('c')})))

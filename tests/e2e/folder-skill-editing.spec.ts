@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 test('edit a complete skill without losing scripts, assets or native metadata', async ({ page, request }) => {
@@ -37,7 +38,7 @@ test('edit a complete skill without losing scripts, assets or native metadata', 
     expect(readFileSync(join(folder, 'scripts/proof.py'), 'utf8')).toBe(helper);
     expect(readFileSync(join(folder, 'SKILL.md'), 'utf8')).toContain('Original author');
     const api = '/api/settings/library/skill?id=editing-proof';
-    const held = await (await request.get(api)).json();
+    const original = await (await request.get(api)).json();
     await row.getByRole('button').first().click();
     await page.getByTestId('library-detail').getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Item content', { exact: true }).fill('Draft must not overwrite a newer save.');
@@ -45,7 +46,7 @@ test('edit a complete skill without losing scripts, assets or native metadata', 
     await page.getByTestId('library-editor').getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.getByLabel('Item content', { exact: true })).toHaveValue('Draft must not overwrite a newer save.');
-    const stale = await request.put(api, { data: held });
+    const stale = await request.put(api, { data: original });
     expect(stale.status()).toBe(409);
     expect(readFileSync(join(folder, 'SKILL.md'), 'utf8')).toContain('External edit.');
     await page.getByRole('alert').getByRole('button', { name: 'Reload', exact: true }).click();

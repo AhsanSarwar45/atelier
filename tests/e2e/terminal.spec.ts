@@ -20,7 +20,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
  * case 4 proves. The other side of it is that a shell one case leaves behind is
  * a tab the next case finds already open, because the window fills itself from
  * `GET /api/terminal` before it starts anything new. So the cases go in order
- * and each one begins by closing every shell the instance is holding. Run them
+ * and each one begins by closing every shell the instance has open. Run them
  * side by side and they would be handing each other tabs.
  *
  * ## How the grid is read
@@ -113,7 +113,7 @@ async function listShells(request: APIRequestContext): Promise<Listed[]> {
 }
 
 /**
- * Takes away every shell the instance is holding.
+ * Closes every shell the instance has open.
  *
  * The cross on a tab is the only way a person can do this, and it is the only
  * way anything else should either — so this goes through the same DELETE the
@@ -236,14 +236,14 @@ test.describe('the terminal', () => {
     await expect(page.getByTestId('terminal-tab'), 'one press should open one tab').toHaveCount(1);
     await expect(pane).toBeVisible();
 
-    // The grid on the screen is a shell the server is holding, not a drawing of
-    // one: it answers.
+    // The terminal on the screen is a live shell on the server, not a rendering
+    // of one: it responds.
     await typeAt(page, pane, `printf 'HEL''LO[%s]\\n' 7717`);
     const said = await drawsEventually(pane, /HELLO\[7717\]/, 'the shell did not answer the first thing typed at it');
     expect(said, 'the answer was drawn without the line that asked for it').toMatch(/HEL''LO/);
 
     const live = (await listShells(request)).filter((shell) => !shell.exited);
-    expect(live, 'the server is not holding a shell for the tab on the screen').toHaveLength(1);
+    expect(live, 'the server has no shell open for the tab on the screen').toHaveLength(1);
   });
 
   /**
@@ -500,7 +500,7 @@ test.describe('the terminal', () => {
     // by the endpoint the window asks.
     expect(
       (await listShells(request)).filter((shell) => !shell.exited).map((shell) => shell.id),
-      'the server is not holding the shell the restored tab claims',
+      'the server does not have the shell the restored tab claims open',
     ).toEqual([shellId]);
 
     const back = restored.getByTestId('terminal-pane');

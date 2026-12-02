@@ -25,7 +25,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { formatDistanceToNow } from 'date-fns';
 import {
   Archive,
   ArchiveRestore,
@@ -82,6 +81,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { ApiError, git, type GitBranch, type GitChange, type GitCommit, type GitStatus } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { CommitLog } from '@/workbench/commit-log';
 import {
   howManyFiles,
   quietlyOn,
@@ -90,11 +90,10 @@ import {
   type GitDeed,
 } from '@/workbench/git-deeds';
 import { usePathActions } from '@/workbench/path-menu';
-import { FOLDER_FIXED, WorktreeMissing } from '@/workbench/worktree-missing';
-import { CommitLog } from '@/workbench/commit-log';
-import { SplitColumn } from '@/workbench/split-column';
 import { readRepositoryStatus } from '@/workbench/repository-status';
+import { SplitColumn } from '@/workbench/split-column';
 import { useRepositoryReads } from '@/workbench/use-repository-reads';
+import { FOLDER_FIXED, WorktreeMissing } from '@/workbench/worktree-missing';
 
 /**
  * A repository-relative path made absolute. git talks in paths relative to the
@@ -662,9 +661,9 @@ export function GitView({
    * blocks the whole page while it is up. This is the library's confirmation
    * window, and it names the thing it is about to throw away.
    *
-   * `run` is held as a function returning a function, because a plain one
-   * handed to `setAsking` would be taken for an updater and called on the spot
-   * — the very call the reader has not agreed to yet.
+   * `run` is stored as a function returning a function, because a plain one
+   * passed to `setAsking` would be treated as an updater and called at once,
+   * before the user has confirmed it.
    */
   const [asking, setAsking] = useState<{
     said: string;
@@ -697,8 +696,8 @@ export function GitView({
     { told: Telling; run: (passphrase?: string) => Promise<unknown> } | null
   >(null);
   /**
-   * What the reader has typed. Held no longer than the call it is for: every
-   * path out of `act` empties it, so it is gone whether the key opened or not.
+   * The passphrase the user typed. Stored only for the duration of the call:
+   * every path out of `act` clears it, whether the key was unlocked or not.
    */
   const [passphrase, setPassphrase] = useState('');
   /**
@@ -905,7 +904,7 @@ export function GitView({
           setKeyRefused(false);
         }
       } finally {
-        // Never held past the call it was typed for, on either outcome.
+        // Cleared after the call on either outcome.
         setPassphrase('');
         setBusy(false);
       }

@@ -133,8 +133,8 @@ describe('which chats are listed is the server\'s answer', () => {
 
 /**
  * The mark keeps up on its own. Nobody reloads the tab to find out that a
- * terminal has been opened, so the set of conversations live processes are
- * holding arrives on the stream and is applied over the list as it stands.
+ * terminal has been opened, so the set of conversations open in live external
+ * processes arrives on the stream and is applied over the list as it stands.
  */
 describe('the working mark keeps up', () => {
   it('a chat that starts being worked in is marked, without the list being asked again', () => {
@@ -147,11 +147,11 @@ describe('the working mark keeps up', () => {
       [row({ sessionId: 's1', state: 'dormant', externalId: 'x1' })],
       [],
       new Set(['x1']),
-      new Map([['x1', { id: 'x1', holder: 'program' as const, doing: 'running' as const, detail: 'Bash', since: 1_000 }]]),
+      new Map([['x1', { id: 'x1', client: 'program' as const, doing: 'running' as const, detail: 'Bash', since: 1_000 }]]),
     );
 
     expect(marked[0]!.runningElsewhere).toBe(true);
-    expect(marked[0]!.held?.detail).toBe('Bash');
+    expect(marked[0]!.externalSession?.detail).toBe('Bash');
   });
 
   it('keeps following an imported terminal session after it has a local id', () => {
@@ -159,11 +159,11 @@ describe('the working mark keeps up', () => {
       [row({ sessionId: 'imported', origin: 'terminal', state: 'dormant', externalId: 'x1' })],
       [],
       new Set(['x1']),
-      new Map([['x1', { id: 'x1', holder: 'terminal' as const, doing: 'running' as const, detail: 'Bash', since: 1_000 }]]),
+      new Map([['x1', { id: 'x1', client: 'terminal' as const, doing: 'running' as const, detail: 'Bash', since: 1_000 }]]),
     );
 
     expect(marked[0]!.runningElsewhere).toBe(true);
-    expect(marked[0]!.held?.doing).toBe('running');
+    expect(marked[0]!.externalSession?.doing).toBe('running');
   });
 
   it('and it goes when the work stops', () => {
@@ -200,10 +200,10 @@ describe('the working mark keeps up', () => {
       [row({ externalId: 'x1', runningElsewhere: true })],
       [session({ id: 's1', externalId: 'x1', state: 'thinking' })],
       new Set(['x1']),
-      new Map([['x1', { id: 'x1', holder: 'terminal' as const, doing: 'working' as const, since: null }]]),
+      new Map([['x1', { id: 'x1', client: 'terminal' as const, doing: 'working' as const, since: null }]]),
     );
     expect(merged[0]!.runningElsewhere).toBe(true);
-    expect(merged[0]!.held?.holder).toBe('terminal');
+    expect(merged[0]!.externalSession?.client).toBe('terminal');
   });
 
   it('and still says so for a chat nothing of ours is on', () => {
@@ -211,10 +211,10 @@ describe('the working mark keeps up', () => {
       [row({ sessionId: null, externalId: 'x1' })],
       [],
       new Set(['x1']),
-      new Map([['x1', { id: 'x1', holder: 'terminal' as const, doing: 'working' as const, since: null }]]),
+      new Map([['x1', { id: 'x1', client: 'terminal' as const, doing: 'working' as const, since: null }]]),
     );
     expect(merged[0]!.runningElsewhere).toBe(true);
-    expect(merged[0]!.held?.holder).toBe('terminal');
+    expect(merged[0]!.externalSession?.client).toBe('terminal');
   });
 });
 
@@ -267,7 +267,7 @@ describe('what the stream may move a row for', () => {
     expect(merged!.lastActiveAt).toBe('2026-08-16T12:00:00.000Z');
   });
 
-  it('a held row keeps its holder and forgets what they were doing once the stream is gone', () => {
+  it('an external session row keeps its client and clears its status once the stream is gone', () => {
     // The stream said this, then died. The row was fetched before any of it and
     // is not fetched again while nothing is speaking, so its own copy is older
     // than the one just thrown away: drawn as it stands, the mark starts
@@ -277,13 +277,13 @@ describe('what the stream may move a row for', () => {
       externalId: 'x1',
       origin: 'terminal',
       runningElsewhere: true,
-      held: { id: 'x1', holder: 'terminal', doing: 'working', since: 1_000 },
+      externalSession: { id: 'x1', client: 'terminal', doing: 'working', since: 1_000 },
     });
 
     const [drawn] = withLive([working], [], null, null, true);
-    expect(drawn!.held?.holder, 'the badge went with it: a terminal does not leave because a browser did').toBe('terminal');
-    expect(drawn!.held?.doing, 'the row went on saying what a dead connection last saw').toBe('unknown');
-    expect(drawn!.held?.since, 'the seconds went on counting from a fact nobody stands behind').toBeNull();
+    expect(drawn!.externalSession?.client, 'the badge went with it: a terminal does not leave because a browser did').toBe('terminal');
+    expect(drawn!.externalSession?.doing, 'the row went on saying what a dead connection last saw').toBe('unknown');
+    expect(drawn!.externalSession?.since, 'the seconds went on counting from a fact nobody stands behind').toBeNull();
     expect(drawn!.runningElsewhere, 'the door was opened on a chat somebody is in').toBe(true);
   });
 
@@ -295,12 +295,12 @@ describe('what the stream may move a row for', () => {
       externalId: 'x1',
       origin: 'terminal',
       runningElsewhere: true,
-      held: { id: 'x1', holder: 'terminal', doing: 'working', since: 1_000 },
+      externalSession: { id: 'x1', client: 'terminal', doing: 'working', since: 1_000 },
     });
 
     const [drawn] = withLive([working], [], null, null, false);
-    expect(drawn!.held?.doing, 'a list rubbed its own marks out before anybody had spoken').toBe('working');
-    expect(drawn!.held?.since).toBe(1_000);
+    expect(drawn!.externalSession?.doing, 'a list rubbed its own marks out before anybody had spoken').toBe('working');
+    expect(drawn!.externalSession?.since).toBe(1_000);
   });
 
 });

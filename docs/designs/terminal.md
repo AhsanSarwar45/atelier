@@ -44,10 +44,10 @@ with a tab, a reload and a laptop lid; the shell behind it notices none of that.
 not `Sync` — it may be moved between threads, but two may not hold it at once —
 and a register every request handler shares needs exactly what it lacks. There
 is no way past this short of `unsafe` and nothing here wants one: the lock is
-held for the length of a write or a question to the kernel about a child, never
+taken for the length of a write or a question to the kernel about a child, never
 across an await. Where both locks are taken, the register's is the outer one —
 sweeping asks each session whether its shell has ended, which reaches for the
-shell's lock while holding the register's. Nothing goes the other way and
+shell's lock while the register's is taken. Nothing goes the other way and
 nothing should start.
 
 **The pump starts with the shell, not with the first watcher.** A shell nobody
@@ -65,8 +65,8 @@ still listed, and says it has exited.
 register can only grow through the same three calls that sweep it — nothing
 opens a shell without asking this type to, and it answers nothing without first
 dropping the long dead — so a register nobody is touching cannot be a register
-that is filling up. The price is that the last few ended shells of a sitting are
-held until something asks again: one file descriptor and up to a quarter of a
+that is filling up. The price is that the last few ended shells of a session are
+retained until something asks again: one file descriptor and up to a quarter of a
 megabyte of remembered output each. A thread waking every minute to find nothing
 to do would cost more than that and buy a bound that is already there. The grace
 period is a field rather than a constant, so the forgetting is provable in a
@@ -169,7 +169,7 @@ full two seconds after the shell has exited and been waited for, and ends the
 moment the handle is let go. Parking the slave in a field for later would now
 fail loudly.
 
-**The master goes the other way**: held until the child has been waited for. The
+**The master goes the other way**: retained until the child has been waited for. The
 crate's own example warns that some platforms are unhappy if it goes sooner, so
 `Drop` takes the child down first and lets the master go after.
 
@@ -402,7 +402,7 @@ frame from output by the frame's type alone without looking inside it.
 
 `WEDGED_AFTER` is five seconds. §5.3 deliberately drops nothing for a viewer
 that falls behind — it waits — which means a viewer that never reads again would
-hold up the pump, and a held-up pump eventually blocks the shell's own writes. A
+stall the pump, and a stalled pump eventually blocks the shell's own writes. A
 half-open socket, a phone that went into a tunnel, a tab closed with no close
 frame: none of those may cost the other people watching that shell, or the
 shell. So the waiting is bounded here rather than there. A send that has not
@@ -496,7 +496,7 @@ observer does nothing at all until the box has real size.
 
 And a shape is sent whenever measuring *succeeds*, not only when the grid
 changes: a pane reattaching to a shell whose grid happens to match fires no
-change and would leave the shell holding a stale shape forever. A guard keeps a
+change and would leave the shell with a stale shape forever. A guard keeps a
 shape the shell already has from being sent twice.
 
 **Unknown words are tolerated both ways.** A text frame arriving from a server
@@ -535,7 +535,7 @@ shape is also the only record that the window is filled — one piece of state
 rather than two, so the two can never disagree about which is true.
 
 **The clamp keeps the bar, not the window.** All of the bar's height and enough
-of its width to grab is what is held on screen, because shoving a window mostly
+of its width to grab is what is kept on screen, because shoving a window mostly
 out of the way is a thing people do on purpose, while losing the only handle it
 has is not. It is re-clamped whenever the browser changes size, so a window
 parked at the right edge of a wide screen is pulled back into a narrow one.
@@ -712,7 +712,7 @@ pane is done.
 The cases run one at a time. A shell one case leaves behind is a tab the next
 case finds already open, because the window fills itself from the shell list
 before it starts anything new, so each case begins by closing every shell the
-instance is holding. Run side by side they would be handing each other tabs.
+instance has open. Run side by side they would be handing each other tabs.
 
 ## 12. Measured, so it is not guessed at
 
@@ -726,7 +726,7 @@ instance is holding. Run side by side they would be handing each other tabs.
 | One replay piece | 32 KB |
 | Rate a 32 KB piece needs to finish inside 5 s | about 7 KB/s |
 | Rate one 128 KB send would have needed | about 26 KB/s |
-| An exited shell is held | 5 minutes |
+| An exited shell is retained | 5 minutes |
 
 At the last terminal commit the Rust suite was 645 cases, run twenty times in a
 row for twenty clean runs after §6.5 was fixed; the browser suite was 2078
@@ -756,7 +756,7 @@ a loaded machine. They now wait for the state they were always trying to reach.
 - **One wedged viewer holds the others up for the length of the bound**, because
   waiting is what a bounded queue with no drop-on-lag does. That is the accepted
   price of never losing half an escape sequence.
-- **Ended shells are held until something else calls.** One file descriptor and
+- **Ended shells are retained until something else calls.** One file descriptor and
   up to 256 KB each, for as long as nobody touches the register. Accepted in
   exchange for having no timer.
 - **The pane's measuring and the window's geometry are proved in the browser

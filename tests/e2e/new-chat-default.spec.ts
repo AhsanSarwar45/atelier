@@ -13,7 +13,7 @@ const FIXTURE = join(__dirname, '..', '.workbench-run-new-chat-default');
  * New Chat skip the dialog and start a chat on the spot. The dialog asks
  * three things now — which agent, which account, and where to work — so
  * skipping it would answer two of them silently. A default is what the dialog
- * opens holding.
+ * opens with selected.
  */
 test('a starred provider is what the dialog opens on, and never a way past it', async ({
   page,
@@ -54,8 +54,8 @@ test('a starred provider is what the dialog opens on, and never a way past it', 
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
-    // The whole of the change: a starred provider opens the dialog holding
-    // that provider, rather than starting a chat without asking.
+    // The whole of the change: a starred provider opens the dialog with
+    // that provider selected, rather than starting a chat without asking.
     await page.getByTestId('new-chat-tool').click();
     await expect(dialog).toBeVisible();
     await expect(page.getByTestId('new-chat-provider-codex')).toHaveAttribute('data-state', 'on');

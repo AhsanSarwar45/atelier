@@ -8,7 +8,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
  * The suite that was here before this one drove a 1440x900 window and nothing
  * else, so every screen was only ever judged at a width no phone has. This
  * walks the same screens at the three widths people actually hold — a modern
- * phone, a small one, and a tablet held upright — opens every panel and popup
+ * phone, a small one, and a tablet in portrait orientation — opens every panel and popup
  * on the way, and fails on four things a reader would call broken: the page
  * scrolls sideways, something is drawn past the edge of the screen, words are
  * cut off with no sign that they were, or a control is too small to hit with a
@@ -448,7 +448,7 @@ test.describe('chat', () => {
     await page.setViewportSize(PHONE);
     await openProject(page, 'chat');
     // New Chat sat at x=423 on a 390 screen — off the side and unclickable —
-    // because the tool row held 155 pixels of a 289-pixel strip and did not
+    // because the tool row took up 155 pixels of a 289-pixel strip and did not
     // scroll. Search, the chats list and New Chat now live in the chat
     // sidebar; what is left on the bar is the two panel toggles.
     const sidebar = page.getByRole('button', { name: /chats|sessions/i }).first();

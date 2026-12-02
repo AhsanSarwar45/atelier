@@ -30,7 +30,7 @@ const LISTED_MS = 120_000;
 const RUN = join(__dirname, '..', '.workbench-run-holds');
 const PROJECT = join(RUN, 'project');
 
-/** How long the full answer is held back, so the quick one lands first. */
+/** How long the full response is delayed, so the quick one arrives first. */
 const FULL_LAG_MS = 800;
 
 function daysAgo(days: number): Date {
@@ -135,7 +135,7 @@ test.describe('the chat list holds its rows', () => {
         .toBeGreaterThanOrEqual(3);
       await page.waitForTimeout(FULL_LAG_MS * 2);
 
-      await page.screenshot({ path: join(SHOTS, 'chat-list-rows-held.png') });
+      await page.screenshot({ path: join(SHOTS, 'chat-list-rows-stable.png') });
       const missed = await page.evaluate(() => (window as unknown as { missedFrames: number }).missedFrames);
       expect(missed, 'the old chat left the list while another chat worked').toBe(0);
       await expect(page.locator(oldRow)).toBeVisible();

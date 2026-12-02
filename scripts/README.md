@@ -176,7 +176,7 @@ where git, python, node and npm are installed already and on the PATH. So
 "the app finds what it needs" was a claim about code that had never been put to
 a computer missing any of it (bw-dwxw).
 
-It takes a container holding none of the four and adds them back one at a time
+It takes a container with none of the four and adds them back one at a time
 — none, git only, all of them — and asks the program
 itself, with `atelier tools`, what it can see. Each case is asked twice: once
 normally, and once with the environment emptied, because a copy the machine

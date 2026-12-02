@@ -6,8 +6,8 @@
  * at the moment it is pressed, so it draws the same before and after the
  * browser takes it over, a middle-click still opens `href` in its own tab, and
  * a screen with nothing of ours behind it — a pasted address, a fresh tab —
- * still has a way out (bw-zhgh, bw-430t). A held key is the reader asking for a
- * second tab, so that too is left to the link underneath.
+ * still has a way out (bw-zhgh, bw-430t). A click with a modifier key opens a
+ * new tab, so that is also left to the link underneath.
  *
  * One component rather than one idiom per screen: the settings screen used to
  * be a plain anchor to the list, which threw the whole visit away and reloaded

@@ -302,7 +302,7 @@ fn measurement(commit: &str, runs: u32) -> Value {
     })
 }
 
-/// What chat `id` was told: messages sent to it and messages held for it.
+/// What chat `id` was told: messages sent to it and messages queued for it.
 async fn told(fixture: &Fixture, id: &str, wait_ms: u64) -> Vec<String> {
     let mut found = Vec::new();
     for _ in 0..(wait_ms / 50).max(1) {
@@ -310,8 +310,8 @@ async fn told(fixture: &Fixture, id: &str, wait_ms: u64) -> Vec<String> {
             .filter(|(k, fields)| k == "PromptSend" && fields["sessionId"] == id)
             .filter_map(|(_, fields)| fields["text"].as_str().map(str::to_string))
             .collect();
-        for held in fixture.state.database().held_messages(id.to_string()).await.unwrap_or_default() {
-            if let Some(text) = held["text"].as_str() {
+        for queued in fixture.state.database().queued_messages(id.to_string()).await.unwrap_or_default() {
+            if let Some(text) = queued["text"].as_str() {
                 found.push(text.to_string());
             }
         }
@@ -662,9 +662,9 @@ async fn after_compaction_the_ledger_is_told_again() {
 
 /// The ledger summaries waiting for chat `id`, by their `from` label.
 async fn waiting_ledgers(fixture: &Fixture, id: &str) -> Vec<String> {
-    fixture.state.database().held_messages(id.to_string()).await.unwrap_or_default().iter()
-        .filter(|held| held["from"]["kind"] == "ledger")
-        .map(|held| held["from"]["label"].as_str().unwrap_or_default().to_string())
+    fixture.state.database().queued_messages(id.to_string()).await.unwrap_or_default().iter()
+        .filter(|queued| queued["from"]["kind"] == "ledger")
+        .map(|queued| queued["from"]["label"].as_str().unwrap_or_default().to_string())
         .collect()
 }
 
@@ -1014,8 +1014,8 @@ async fn a_concern_that_is_not_urgent_waits_for_the_turn_to_end() {
     says(&fixture, &worker, "m1", "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.").await;
     watchers(&fixture, json!({"action": "run", "session": worker, "watcher": "verification"})).await;
     runs(&fixture, &worker, "verification", 1, 4000).await;
-    let waiting: Vec<String> = fixture.state.database().held_messages(worker.clone()).await.unwrap_or_default().iter()
-        .filter_map(|held| held["from"]["label"].as_str().map(str::to_string))
+    let waiting: Vec<String> = fixture.state.database().queued_messages(worker.clone()).await.unwrap_or_default().iter()
+        .filter_map(|queued| queued["from"]["label"].as_str().map(str::to_string))
         .collect();
     assert!(waiting.iter().any(|label| label == "Verification guard: check this"), "the note is not waiting for the turn to end: {waiting:?}");
     let interrupted = fixture.seen.lock().unwrap().iter().any(|(k, f)| k == "SessionInterrupt" && f["sessionId"] == worker.as_str());

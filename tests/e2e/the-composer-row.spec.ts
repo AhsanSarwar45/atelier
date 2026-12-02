@@ -107,7 +107,7 @@ async function seeTestProjects(page: Page): Promise<void> {
  *
  * A row that has run out of room says so in one number: it holds more than it
  * can show. Nothing is pushed off the end where it could be forgotten — the
- * row is a flex line with `ml-auto` holding the send button against the right
+ * row is a flex line with `ml-auto` pinning the send button against the right
  * edge — so what runs out of room is printed over its neighbour instead, and
  * the picture beside these numbers is where that is read.
  */
@@ -215,7 +215,7 @@ test('the composer row at 390, 700 and 900, with every steering control a chat c
         provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat with every control it can have',
         cwd: fixture,
       },

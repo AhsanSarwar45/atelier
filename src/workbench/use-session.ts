@@ -18,10 +18,10 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { request } from '@/lib/api';
 import { keepFile } from '@/workbench/attachment-store';
 import { looksLikeAPicture } from '@/workbench/composer-attachments';
-import { pictureShape } from '@/workbench/picture-shape';
-import { onChat } from '@/workbench/live-wire';
 import { asView, EMPTY, reduce, type SessionView, type TranscriptItem } from '@/workbench/fold';
+import { onChat } from '@/workbench/live-wire';
 import { kitSpoke } from '@/workbench/machine-words';
+import { pictureShape } from '@/workbench/picture-shape';
 import type { ImagePayload, SessionFacts, SessionState, WbpCommand, WbpEvent } from '@/workbench/protocol';
 
 export {
@@ -69,8 +69,8 @@ export function readImage(file: File): Promise<ImagePayload> {
 export async function readAndKeep(file: File): Promise<ImagePayload> {
   const read = await readImage(file);
   // Measured here, while the bytes are still in hand: once it is in the store
-  // there is no header left to read, and a picture with no shape cannot have
-  // its place held open before it decodes (bw-cdav.3). Only a picture has one.
+  // there is no header left to read, and an image with no dimensions cannot
+  // have its space reserved before it decodes (bw-cdav.3). Only an image has them.
   const shape = pictureShape(read.dataUrl);
   try {
     const kept = await keepFile(file.name || 'the attached file', read.dataUrl);
@@ -85,7 +85,7 @@ export async function readAndKeep(file: File): Promise<ImagePayload> {
  * What to put in front of the reader when the sidecar says no.
  *
  * A refusal is often a rule rather than a fault — the chat belongs to another
- * program for the moment (sessions.ts, HELD_ELSEWHERE) — and those are written
+ * program for the moment (an external session) — and those are written
  * to be read. The status line is kept only for the failures that carry no words
  * of their own.
  */
@@ -185,7 +185,7 @@ export function useSessionFactsRead(sessionId: string | null, again = 0): Sessio
     return () => {
       live = false;
     };
-  }, [sessionId, again]);
+  }, [sessionId, again, factsCache]);
 
   return facts;
 }
@@ -272,7 +272,7 @@ function publishCached(id: string, view: SessionView, ready?: boolean, immediate
 const QUIET_KEYS = new Set<keyof SessionView>(['items', 'lastSeq', 'thinkingTokens']);
 
 /**
- * Whether `next` differs from `held` only in the words of answers and thoughts
+ * Whether `next` differs from `prev` only in the text of answers and thoughts
  * already on the page.
  *
  * A streamed word changes one row's text and nothing else, and that is most of
@@ -283,14 +283,14 @@ const QUIET_KEYS = new Set<keyof SessionView>(['items', 'lastSeq', 'thinkingToke
  * the kit speaking, a user's own message the sent line is matched against —
  * is a change of shape.
  */
-export function onlyWordsGrew(held: SessionView, next: SessionView): boolean {
-  if (held === next) return true;
+export function onlyWordsGrew(prev: SessionView, next: SessionView): boolean {
+  if (prev === next) return true;
   const keys = Object.keys(next) as (keyof SessionView)[];
-  if (keys.length !== Object.keys(held).length) return false;
+  if (keys.length !== Object.keys(prev).length) return false;
   for (const key of keys) {
-    if (!QUIET_KEYS.has(key) && held[key] !== next[key]) return false;
+    if (!QUIET_KEYS.has(key) && prev[key] !== next[key]) return false;
   }
-  const was = held.items;
+  const was = prev.items;
   const now = next.items;
   if (was.length !== now.length) return false;
   for (let i = now.length - 1; i >= 0; i -= 1) {
@@ -392,7 +392,7 @@ export function cacheSessionEvent(event: WbpEvent): void {
  * back the reader had got.
  *
  * Where the two do not meet — a disconnection long enough that the new window
- * starts after everything held — there is nothing to join and the snapshot
+ * starts after everything already loaded — there is nothing to join and the snapshot
  * stands alone.
  */
 export function keepingHistoryAlreadyRead(had: SessionView, fresh: SessionView): SessionView {

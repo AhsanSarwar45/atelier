@@ -432,7 +432,7 @@ impl Source for Files {
                 let _ = steps.send(format!("Searched {}", query.trim()));
                 let number = |name: &str| arguments[name].as_u64().map(|n| n as usize);
                 // Every key a file is narrowed by must all hold, so only `in:` could widen it.
-                let query = words::held(query, &self.fixed, |_| None);
+                let query = words::restrict_to_filters(query, &self.fixed, |_| None);
                 let parsed = parse(query.trim_start());
                 let sort = Sort::from(arguments["sort"].as_str());
                 let (offset, limit) = (number("offset").unwrap_or(0), number("limit").unwrap_or(10).clamp(1, 30));

@@ -55,12 +55,12 @@ impl StorageState {
     /// Drop the last measurement after a change this screen made itself, so
     /// the next ask measures again rather than show what was there before.
     async fn forget(&self) {
-        let mut held = self.measured.lock().await;
+        let mut cached = self.measured.lock().await;
         self.changed.fetch_add(1, Ordering::SeqCst);
-        *held = None;
+        *cached = None;
     }
 
-    /// Measure again without holding up anyone asking, unless already doing so.
+    /// Measure again without blocking requests, unless a refresh is already running.
     fn refresh_in_background(&self) {
         if self.refreshing.swap(true, Ordering::SeqCst) {
             return;
@@ -71,12 +71,12 @@ impl StorageState {
             let started = Instant::now();
             let measured = measure_now(&state).await;
             if let Ok(usage) = measured {
-                let mut held = state.measured.lock().await;
+                let mut cached = state.measured.lock().await;
                 // Kept unless it went out of date while it was measured, or
                 // someone asking meanwhile measured afresh.
-                let newer = held.as_ref().is_some_and(|(at, _)| *at >= started);
+                let newer = cached.as_ref().is_some_and(|(at, _)| *at >= started);
                 if state.changed.load(Ordering::SeqCst) == changed && !newer {
-                    *held = Some((Instant::now(), usage));
+                    *cached = Some((Instant::now(), usage));
                 }
             }
             state.refreshing.store(false, Ordering::SeqCst);
@@ -103,8 +103,8 @@ struct Measure {
 
 /// GET /api/storage
 async fn usage(State(state): State<StorageState>, Query(measure): Query<Measure>) -> Result<Json<Usage>, Refusal> {
-    let mut held = state.measured.lock().await;
-    if let Some((at, usage)) = held.as_ref() {
+    let mut cached = state.measured.lock().await;
+    if let Some((at, usage)) = cached.as_ref() {
         // While the index is still filling, its progress is the news.
         if !measure.fresh && usage.index.ready() {
             if at.elapsed() >= FRESH_FOR {
@@ -114,7 +114,7 @@ async fn usage(State(state): State<StorageState>, Query(measure): Query<Measure>
         }
     }
     let usage = measure_now(&state).await?;
-    *held = Some((Instant::now(), usage.clone()));
+    *cached = Some((Instant::now(), usage.clone()));
     Ok(Json(usage))
 }
 

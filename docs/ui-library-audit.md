@@ -49,7 +49,7 @@ it are moved onto it.
 | Separator used everywhere a divider is drawn | about 20 `h-px` / `border-t` divs | `Separator` (already in the library) |
 | Context menu at the pointer | menu-anchor (used by path-menu, agent-files-browser, file-tree) | `ContextMenu` (`context-menu.tsx`); `PointerAnchor` (`point-anchor.tsx`) for a `DropdownMenu` at a point |
 | Popover at a selection | file-viewer, diff-table "Copy text" boxes | `PopoverAtPoint` (`point-anchor.tsx`) inside a `Popover` |
-| A sheet held inside a box rather than the window | chat-tab, files-tab, chat-right-rail phone drawers, terminal-history | `Sheet contained`, with `docked` (a plain column on wide screens) and `forceMount` (kept drawn, inert, while shut) |
+| A sheet contained inside a box rather than the window | chat-tab, files-tab, chat-right-rail phone drawers, terminal-history | `Sheet contained`, with `docked` (a plain column on wide screens) and `forceMount` (kept drawn, inert, while shut) |
 | Closable editor tabs | open-files-strip, terminal-tabs | `TabsList variant="strip"` with `TabsTrigger onClose` |
 | Table | chat-widget-view | `Table`, `TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell` (`table.tsx`) |
 | Confirmation (`AlertDialog`) | project-settings and dependencies-settings `window.confirm`; shared-library, file-actions, git-view and usage-view faking it with `Dialog role="alertdialog"` | `AlertDialog` (already in the library); `AlertDialogContent shape="sheet"` for the usage reset |
@@ -206,7 +206,7 @@ drawing but use library parts for any ordinary control inside them.
 Buttons resized, recoloured or rounded by `className` now take the library's
 size, variant and radius props.
 
-- Round buttons (the composer's controls, held messages, a chat's menus) are `radius="full"`.
+- Round buttons (the composer's controls, queued messages, a chat's menus) are `radius="full"`.
 - The twenty-pixel pane-toolbar buttons (the file viewer's save, reload and keep; the picture zoom; a commit's sha; the rename pencil; the tree's fold; the terminal's plus and history) are `size="2xs"`, with `mode="icon"` when square. The file viewer's four icon buttons are `ToolButton`s, so their hover words are a `Tooltip` rather than `title=`. The `xs` and `sm` icon sizes had a `[[` typo that left their icons unsized; it is fixed.
 - The settings back arrow is a `ToolButton`; the approve button is the `success` variant; the question note toggle is `dim`.
 - A picture's zoom and close are the new `media` variant, as the toggle group already had.

@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn a_plain_old_version_marker_is_out_of_date_not_a_crash() {
-        // Before this fingerprint existed the marker held `env!("CARGO_PKG_VERSION")`,
+        // Before this fingerprint existed the marker contained `env!("CARGO_PKG_VERSION")`,
         // a string like "0.12.2". An installed copy carrying one of those must
         // simply be treated as stale and rewritten.
         let dir = tempfile::tempdir().expect("a temporary directory");

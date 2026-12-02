@@ -156,7 +156,7 @@ pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str) {
         return;
     }
     let line = ledger_line(&found);
-    take_back(state, id, |held| held["from"]["kind"] == "ledger").await;
+    take_back(state, id, |queued| queued["from"]["kind"] == "ledger").await;
     let text = format!("{line}
 
 {}

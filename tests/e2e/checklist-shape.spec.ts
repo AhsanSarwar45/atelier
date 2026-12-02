@@ -131,7 +131,7 @@ test('a long checklist opens folded and scrolls when it is opened', async ({ pag
     lastActiveAt: new Date(0).toISOString(),
     cwdHint: projectPath,
     runningElsewhere: false,
-    held: null,
+    externalSession: null,
   };
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [row] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) =>

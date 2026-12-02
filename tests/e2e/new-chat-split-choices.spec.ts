@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 const FIXTURE = join(__dirname, '..', '.workbench-run-split-choices');
@@ -66,7 +67,7 @@ test('every provider and account is one split control with its star', async ({ p
     );
     expect(new Set(faces).size).toBe(1);
 
-    // The seam, on the pair the dialog opens holding and on a resting pair:
+    // The seam, on the pair selected when the dialog opens and on a resting pair:
     // the choice is square on the side it shares, the star square on its own,
     // and the two are the same height.
     const claude = page.getByTestId('new-chat-provider-claude');

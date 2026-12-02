@@ -94,7 +94,7 @@ export function CommitSearch({ line, onLine, found, reading }: CommitSearchProps
             </Button>
           </PopoverTrigger>
           {/* Everything here writes a qualifier into the box above rather than
-              holding a value of its own, so closing the popover loses nothing
+              storing a value of its own, so closing the popover loses nothing
               and the line always says what is being asked for. */}
           <PopoverContent align="end" className="w-64 p-3" data-testid="commit-filter-panel">
             <div className="flex flex-col gap-3">

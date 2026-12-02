@@ -26,7 +26,7 @@ use serde_json::{json, Map, Value};
 
 use super::protocol::{Command, CommandKind};
 use super::registry::WorkbenchRegistry;
-use super::storage_index::{Holders, Indexed, Kind, StorageIndex};
+use super::storage_index::{AssetReferences, Indexed, Kind, StorageIndex};
 use super::store::{self as chat_store, ArchivedChat};
 
 pub const RULES: &str = "storage.cleanup.rules";
@@ -455,7 +455,7 @@ impl Cleaner {
     /// the pictures its chats show without anything saying it.
     pub fn may_delete_files(&self) -> bool {
         match (&self.owner, &self.media) {
-            (Some(owner), Some(media)) => Holders::beside(media).published_lately(owner, OWNER_FRESH),
+            (Some(owner), Some(media)) => AssetReferences::beside(media).published_lately(owner, OWNER_FRESH),
             _ => true,
         }
     }
@@ -481,7 +481,7 @@ impl Cleaner {
             let archived = chat_store::archived_chats(&archive);
             indexed.archived = archived.iter().map(|a| (a.id.clone(), a.assets.clone())).collect();
             if let Some(media) = &media {
-                shared_holders(&index, media, &mut indexed, refreshed)?;
+                shared_references(&index, media, &mut indexed, refreshed)?;
             }
             let chats = read_chats(&chats_db)?;
             let mut sizes = HashMap::new();
@@ -530,11 +530,11 @@ impl Cleaner {
         let now = (self.index.changes(), std::fs::metadata(&self.archive).and_then(|m| m.modified()).ok());
         let copy = std::fs::canonicalize(self.index.chats_path()).unwrap_or_else(|_| self.index.chats_path().to_path_buf());
         if published.as_ref() == Some(&now) {
-            return Holders::beside(media).still_stands(&copy);
+            return AssetReferences::beside(media).still_stands(&copy);
         }
         let mut indexed = self.index.read()?;
         indexed.archived = archived_assets(&self.archive);
-        shared_holders(&self.index, media, &mut indexed, true)?;
+        shared_references(&self.index, media, &mut indexed, true)?;
         *published = Some(now);
         Ok(())
     }
@@ -696,7 +696,7 @@ impl Cleaner {
             index.refresh()?;
             let mut now = index.read()?;
             now.archived = archived_assets(&archive);
-            shared_holders(&index, &media, &mut now, true)?;
+            shared_references(&index, &media, &mut now, true)?;
             let (mut images, mut files) = (0, 0);
             for asset in candidates {
                 if now.in_use(&asset, &HashSet::new()) {
@@ -1007,13 +1007,13 @@ fn unused_files(media: &Path, indexed: &Indexed) -> Vec<(String, u64)> {
 
 /// Publish what this copy shows, when its index is complete, and take in what
 /// every other copy sharing the store shows, so neither plans to remove it.
-fn shared_holders(index: &StorageIndex, media: &Path, indexed: &mut Indexed, complete: bool) -> Result<(), String> {
-    let holders = Holders::beside(media);
+fn shared_references(index: &StorageIndex, media: &Path, indexed: &mut Indexed, complete: bool) -> Result<(), String> {
+    let references = AssetReferences::beside(media);
     let copy = std::fs::canonicalize(index.chats_path()).unwrap_or_else(|_| index.chats_path().to_path_buf());
     if complete {
-        holders.publish(&copy, indexed)?;
+        references.publish(&copy, indexed)?;
     }
-    indexed.elsewhere = holders.elsewhere(&copy)?;
+    indexed.elsewhere = references.elsewhere(&copy)?;
     Ok(())
 }
 

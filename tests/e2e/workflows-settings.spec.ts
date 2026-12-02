@@ -24,8 +24,8 @@ async function stored(request: APIRequestContext) {
   return (await answer.json()) as { workflows: Array<Record<string, any>>; revision: string };
 }
 async function seed(request: APIRequestContext, workflows: unknown[]) {
-  const held = await stored(request);
-  const saved = await request.put(`${api}?path=${encodeURIComponent(project.path)}`, { data: { workflows, revision: held.revision } });
+  const current = await stored(request);
+  const saved = await request.put(`${api}?path=${encodeURIComponent(project.path)}`, { data: { workflows, revision: current.revision } });
   expect(saved.ok(), await saved.text()).toBeTruthy();
 }
 const DEMO = {
@@ -36,8 +36,8 @@ const DEMO = {
   ],
 };
 async function demo(request: APIRequestContext) {
-  const held = await stored(request);
-  if (!held.workflows.some((w) => w.id === DEMO.id)) await seed(request, [...held.workflows, DEMO]);
+  const current = await stored(request);
+  if (!current.workflows.some((w) => w.id === DEMO.id)) await seed(request, [...current.workflows, DEMO]);
 }
 async function openWorkflows(page: Page) {
   await page.goto(`/project?id=${project.id}&settings=workflows`, { waitUntil: 'networkidle' });
@@ -78,9 +78,9 @@ test.beforeAll(async ({ request }) => {
   expect((await request.get(`/api/projects/${project.id}/settings`)).ok()).toBeTruthy();
   // A project skill, added the way the Agent guidance page adds one.
   const library = `/api/settings/library?path=${encodeURIComponent(path)}`;
-  const held = await (await request.get(library)).json();
+  const current = await (await request.get(library)).json();
   const skill = { id: SKILL_ID, name: 'Ticket QA', kind: 'skill', description: 'Test a ticket in the browser.', content: 'Test it.' };
-  const added = await request.put(library, { data: { library: { items: [skill], overrides: {} }, revision: held.revision } });
+  const added = await request.put(library, { data: { library: { items: [skill], overrides: {} }, revision: current.revision } });
   expect(added.ok(), await added.text()).toBeTruthy();
 });
 test.afterAll(async ({ request }) => {

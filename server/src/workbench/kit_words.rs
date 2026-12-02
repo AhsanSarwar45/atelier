@@ -167,7 +167,7 @@ pub fn condition(provider: &str, text: &str) -> Option<Value> {
 
 /// A whole answer that is nothing but the kit saying a usage limit is hit.
 ///
-/// While a chat is held by its limit the kit still runs the turns it starts
+/// While a chat is blocked by its usage limit the kit still runs the turns it starts
 /// on its own — a background command finishing wakes it — and each one ends,
 /// cleanly, on that one sentence: `You've hit your session limit · resets
 /// 2:10am (Asia/Karachi)`. Read as an answer, it cleared the limit, the chat

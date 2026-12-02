@@ -1,6 +1,6 @@
 //! Every chat's words, kept where a search can find them.
 //!
-//! The chat database only ever held the words of chats this app had replayed,
+//! The chat database only ever contained the words of chats this app had replayed,
 //! so a search answered for 233 of 1,952 chats: a chat begun in a terminal and
 //! never opened here had its words only in the provider's own record, and a
 //! `LIKE` over the `message` table could not see them (bw-21a2.1).
@@ -1169,7 +1169,7 @@ fn index_session(
                 "SELECT 1 FROM transcript_item WHERE session_id=?1 AND item_key >= 'message:' AND item_key < 'message;'
                    AND json_extract(json,'$.text') <> ''
                  UNION ALL
-                 SELECT 1 FROM held_piece WHERE session_id=?1 AND item_key >= 'message:' AND item_key < 'message;'
+                 SELECT 1 FROM pending_delta WHERE session_id=?1 AND item_key >= 'message:' AND item_key < 'message;'
                  LIMIT 1",
             )
             .and_then(|mut statement| statement.exists([&session.id]))
@@ -1185,10 +1185,10 @@ fn index_session(
     } else if spoken {
         let seq: i64 = chats
             .prepare_cached(
-                // A reply still arriving is held aside until it is folded in
-                // (`held_piece`); its words count as said.
+                // A reply still arriving is buffered until it is folded in
+                // (`pending_delta`); its words count as said.
                 "SELECT MAX(COALESCE((SELECT projected_seq FROM transcript_projection WHERE session_id=?1), 0),
-                            COALESCE((SELECT MAX(seq) FROM held_piece WHERE session_id=?1), 0))",
+                            COALESCE((SELECT MAX(seq) FROM pending_delta WHERE session_id=?1), 0))",
             )
             .and_then(|mut statement| statement.query_row([&session.id], |row| row.get(0)))
             .map_err(text)?;
@@ -1274,23 +1274,23 @@ fn index_session(
                                 AND item.item_key >= 'message:' AND item.item_key < 'message;'
                           WHERE item.session_id=?1 AND item.parent_id IS NULL
                             AND (item.updated_seq>?2 OR item.item_key IN
-                                  (SELECT item_key FROM held_piece WHERE session_id=?1))
+                                  (SELECT item_key FROM pending_delta WHERE session_id=?1))
                             AND item.visible = 1
                             AND ((item.item_key >= 'message:' AND item.item_key < 'message;')
                               OR (item.item_key >= 'tool:' AND item.item_key < 'tool;'))
                           ORDER BY item.position",
                     )
                     .map_err(text)?;
-                let mut held: HashMap<String, String> = HashMap::new();
+                let mut pending: HashMap<String, String> = HashMap::new();
                 {
                     let mut pieces = chats
-                        .prepare_cached("SELECT item_key, text FROM held_piece WHERE session_id=?1 ORDER BY seq")
+                        .prepare_cached("SELECT item_key, text FROM pending_delta WHERE session_id=?1 ORDER BY seq")
                         .map_err(text)?;
                     let mut rows = pieces.query([&session.id]).map_err(text)?;
                     while let Some(row) = rows.next().map_err(text)? {
                         let key: String = row.get(0).map_err(text)?;
                         let piece: String = row.get(1).map_err(text)?;
-                        held.entry(key).or_default().push_str(&piece);
+                        pending.entry(key).or_default().push_str(&piece);
                     }
                 }
                 let mut rows = statement.query(params![session.id, after.unwrap_or(0)]).map_err(text)?;
@@ -1299,7 +1299,7 @@ fn index_session(
                     let at: String = row.get(1).map_err(text)?;
                     let key: String = row.get(2).map_err(text)?;
                     if let Ok(mut item) = serde_json::from_str::<Value>(&json) {
-                        if let Some(piece) = held.get(&key) {
+                        if let Some(piece) = pending.get(&key) {
                             let said = item["text"].as_str().unwrap_or_default().to_string() + piece;
                             item["text"] = json!(said);
                         }
@@ -1411,7 +1411,7 @@ struct Part {
 /// The words of one chat as events add to them, written once at the end.
 ///
 /// A message arrives as many deltas and may have begun in an earlier pass, so
-/// a message not yet held is read back from the index before it is grown.
+/// a message not yet in `parts` is read back from the index before it is grown.
 struct Words<'a> {
     connection: &'a Connection,
     session_id: &'a str,
@@ -1444,7 +1444,7 @@ impl<'a> Words<'a> {
         self.reset = true;
     }
 
-    fn held(&mut self, id: &str, field: &'static str, at: &str) -> Result<&mut Part, String> {
+    fn part(&mut self, id: &str, field: &'static str, at: &str) -> Result<&mut Part, String> {
         if !self.parts.contains_key(id) {
             let stored = if self.reset {
                 None
@@ -1498,7 +1498,7 @@ impl<'a> Words<'a> {
         match item["kind"].as_str() {
             Some("message") => {
                 let field = if item["role"] == "user" { "me" } else { "agent" };
-                let part = self.held(id, field, at)?;
+                let part = self.part(id, field, at)?;
                 part.field = field;
                 if part.at.is_empty() {
                     part.at = at.to_string();
@@ -1508,7 +1508,7 @@ impl<'a> Words<'a> {
             Some("tool") => {
                 let words = tool_words(item);
                 if !words.is_empty() {
-                    self.held(&format!("tool:{id}"), "tool", at)?.text = words;
+                    self.part(&format!("tool:{id}"), "tool", at)?.text = words;
                 }
             }
             _ => {}
@@ -1538,7 +1538,7 @@ impl<'a> Words<'a> {
                 } else {
                     "agent"
                 };
-                let part = self.held(id, field, at)?;
+                let part = self.part(id, field, at)?;
                 part.field = field;
                 if part.at.is_empty() {
                     part.at = at.to_string();
@@ -1552,7 +1552,7 @@ impl<'a> Words<'a> {
                 if from_helper || self.helpers.contains(id) {
                     return Ok(());
                 }
-                self.held(id, "agent", at)?.text.push_str(words);
+                self.part(id, "agent", at)?.text.push_str(words);
             }
             "message.retracted" => {
                 if let Some(id) = event["messageId"].as_str() {
@@ -1569,7 +1569,7 @@ impl<'a> Words<'a> {
                 }
                 let words = tool_words(event);
                 if !words.is_empty() {
-                    let part = self.held(&format!("tool:{call}"), "tool", at)?;
+                    let part = self.part(&format!("tool:{call}"), "tool", at)?;
                     part.text = words;
                 }
             }
@@ -2200,7 +2200,7 @@ mod tests {
     }
 
     /// The chat database's writer is every live chat's writer. A search that
-    /// waited for it would stall while a chat streams; one that held it would
+    /// waited for it would stall while a chat streams; one that locked it would
     /// stall the chat.
     #[test]
     fn a_search_does_not_wait_for_the_chat_database_writer() {

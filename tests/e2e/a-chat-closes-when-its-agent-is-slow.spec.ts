@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { backend, command, openChatTab, processesOf } from './fixture-held';
+import { backend, command, openChatTab, processesOf } from './fixture-external';
 
 /**
  * Closing a chat whose agent is slow to let go (bw-lid06).
@@ -28,7 +28,7 @@ test.skip(
   'needs the scripted ACP agent slow to close; run with BEADS_E2E_ACP_CLOSE_MS=60000',
 );
 
-const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
+const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
 
 /** Stop's own wait and its backstop, and some room for a busy database. */
 const CLOSED_WITHIN_MS = 15_000;
@@ -36,7 +36,7 @@ const CLOSED_WITHIN_MS = 15_000;
 async function aProject(request: APIRequestContext) {
   const dir = join(OWN_PROJECT_DIR, `slow-close-${randomUUID().slice(0, 8)}`);
   mkdirSync(dir, { recursive: true });
-  const made = await request.post(`${backend()}/api/projects`, { data: { name: 'held-slow-close', path: dir } });
+  const made = await request.post(`${backend()}/api/projects`, { data: { name: 'slow-close', path: dir } });
   expect(made.status(), `could not make a project: ${await made.text()}`).toBe(201);
   const project = (await made.json()) as { id: string; path: string };
   return {

@@ -17,14 +17,15 @@
  */
 
 import { useEffect, useState } from 'react';
+
 import { FolderGit2, GitBranch, Plus } from 'lucide-react';
 
-import * as api from '@/lib/api';
-import type { GitBranch as Branch, GitTree } from '@/lib/api';
 import { Input } from '@/components/ui/input';
 import { Picker } from '@/components/ui/picker';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip } from '@/components/ui/tooltip';
+import type { GitBranch as Branch, GitTree } from '@/lib/api';
+import * as api from '@/lib/api';
 import { SectionHeading } from '@/workbench/section-heading';
 
 /** The place a chat is to be started in, as the person has said it so far. */
@@ -76,7 +77,7 @@ export function whatIsMissing(where: Where, trees: GitTree[]): string | null {
     return trees.some((tree) => tree.path === where.path) ? null : 'Select a worktree.';
   }
   // The folder is what one worktree can collide with another over, so it is
-  // the folder that is held to being free, not the text as it was typed.
+  // the folder that must be unused, not the text as it was typed.
   const folder = folderName(where.name);
   if (!folder) return 'Enter a worktree name.';
   if (trees.some((tree) => tree.name === folder)) {

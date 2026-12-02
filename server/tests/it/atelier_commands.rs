@@ -1,6 +1,6 @@
 //! Every `atelier` command is written down once, in the command list the
 //! program prints with `atelier commands --json`. The chat's labels, each
-//! command's `--help` and the agent guidance are all held to that one list,
+//! command's `--help` and the agent guidance are all checked against that one list,
 //! so a command cannot be added without the rest following it.
 use serde_json::Value;
 use std::{collections::BTreeSet, path::Path, process::{Command, Output}};

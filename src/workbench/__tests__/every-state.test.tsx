@@ -4,20 +4,20 @@
  * The manager's ask, 2026-08-21: "make sure that under every permutation, the
  * status is shown correctly everywhere. that the badge and the message in chat
  * for in progress operations show correctly in all circumstance." So the cases
- * below are the cells of that grid rather than a list of functions — who holds
- * the chat, what it is doing, and for each cell the three things the reader
+ * below are the cells of that grid rather than a list of functions — where the
+ * chat is open, what it is doing, and for each cell the three things the user
  * sees at once: the mark on the row, the badge beside it, and the line at the
  * foot of the chat.
  *
  * The grid is:
  *
- * - **held by** — nobody (a chat of ours), a terminal, another program.
- * - **doing** — each of our own driver's ten states; and for a held chat, what
- *   its holder says and what the end of its record says.
+ * - **open in** — only this app (a chat of ours), a terminal, another program.
+ * - **doing** — each of our own driver's ten states; and for an external
+ *   session, what its client reports and what the end of its transcript says.
  * - **drawn on** — the mark (chat-state.ts, drawn by chat-state-chip.tsx on the
  *   list, in the bar and on a board card), the badge beside it, the line under
  *   the last message (working-line.ts), and the line where the writing box
- *   would be (heldLine).
+ *   would be (externalSessionLine).
  *
  * The shapes a record's end can take are ground rather than invention: they
  * were counted over every record on this machine and set against the kit's own
@@ -32,13 +32,13 @@ import {
   RECORD_QUIET_MS,
   answerOwed,
   chatState,
-  heldDoing,
-  heldLine,
-  holderOnly,
+  externalDoing,
+  externalSessionLine,
+  withoutActivity,
   isWorking,
   type ChatState,
   type Doing,
-  type HeldChat,
+  type ExternalSession,
 } from '@/workbench/chat-state';
 import { ChatStateChip } from '@/workbench/chat-state-chip';
 import { liveState, type LiveSession } from '@/workbench/live';
@@ -51,8 +51,8 @@ const NOW = 1_787_138_400_000;
 /** When the turn on screen began, for every cell that counts seconds. */
 const BEGAN = NOW - 42_000;
 
-function held(over: Partial<HeldChat> = {}): HeldChat {
-  return { id: 'ef56704b', holder: 'terminal', doing: 'working', since: BEGAN, ...over };
+function openElsewhere(over: Partial<ExternalSession> = {}): ExternalSession {
+  return { id: 'ef56704b', client: 'terminal', doing: 'working', since: BEGAN, ...over };
 }
 
 /** What the row and the bar draw: the chip, or nothing at all. */
@@ -177,7 +177,7 @@ describe('a chat of ours, nobody else in it', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Somebody else holds it: the two kinds of holder against the three things
+// An external session: the two kinds of client against the three things
 // they can be doing.
 // ---------------------------------------------------------------------------
 
@@ -231,10 +231,10 @@ describe('the mark beside the word', () => {
   });
 });
 
-describe('a chat somebody else holds', () => {
-  for (const holder of ['terminal', 'program'] as const) {
-    it(`${holder}, working: the mark says Working and counts, and the badge stands beside it`, () => {
-      const read = chatState({ state: 'dormant', held: held({ holder, doing: 'working' }) });
+describe('a chat open in another program', () => {
+  for (const client of ['terminal', 'program'] as const) {
+    it(`${client}, working: the mark says Working and counts, and the badge stands beside it`, () => {
+      const read = chatState({ state: 'dormant', externalSession: openElsewhere({ client, doing: 'working' }) });
       expect(read).toEqual({
         working: true,
         waiting: false,
@@ -246,40 +246,40 @@ describe('a chat somebody else holds', () => {
         told: false,
         mark: 'working',
         since: BEGAN,
-        // The holder gave one clock and no turn behind it.
+        // The client reported one clock and no turn start.
         turnSince: null,
-        external: { holder },
+        external: { client },
       });
       expect(mark(read)).toEqual({ word: 'Working', moving: true });
     });
 
-    it(`${holder}, idle: the mark says Idle and counts nothing, and the hold is still read`, () => {
-      const read = chatState({ state: 'dormant', held: held({ holder, doing: 'idle', since: null }) });
+    it(`${client}, idle: the mark says Idle and counts nothing, and the external session is still read`, () => {
+      const read = chatState({ state: 'dormant', externalSession: openElsewhere({ client, doing: 'idle', since: null }) });
       expect(read.word).toBe('Idle');
       expect(read.working).toBe(false);
       expect(read.since).toBeNull();
-      expect(read.external).toEqual({ holder });
+      expect(read.external).toEqual({ client });
       expect(mark(read)).toEqual({ word: 'Idle', moving: false });
     });
 
-    it(`${holder}, nothing known: no mark at all, and only the hold to report`, () => {
-      const read = chatState({ state: 'dormant', held: held({ holder, doing: 'unknown', since: null }) });
+    it(`${client}, nothing known: no mark at all, and only the external session to report`, () => {
+      const read = chatState({ state: 'dormant', externalSession: openElsewhere({ client, doing: 'unknown', since: null }) });
       expect(read.word).toBe('');
       expect(read.working).toBe(false);
-      expect(read.external).toEqual({ holder });
-      // The chip draws nothing rather than an empty pill. Who holds it is
+      expect(read.external).toEqual({ client });
+      // The chip draws nothing rather than an empty pill. Where it is open is
       // still read off the state — the rail draws that beside the name.
       expect(mark(read).word).toBeNull();
     });
   }
 
-  it('held beats our own asleep: a terminal mid-turn is never drawn Asleep', () => {
-    const read = chatState({ state: 'dormant', held: held({ doing: 'working' }) });
+  it('an external session beats our own asleep: a terminal mid-turn is never drawn Asleep', () => {
+    const read = chatState({ state: 'dormant', externalSession: openElsewhere({ doing: 'working' }) });
     expect(read.word).toBe('Working');
   });
 
-  it('held and working: the body draws the holder\'s turn, and never the waiting mark', () => {
-    const read = chatState({ state: 'dormant', held: held({ doing: 'working' }) });
+  it('external and working: the body draws the other session\'s turn, and never the waiting mark', () => {
+    const read = chatState({ state: 'dormant', externalSession: openElsewhere({ doing: 'working' }) });
     const line = body(read);
     expect(line).toEqual({
       label: 'Working',
@@ -294,8 +294,8 @@ describe('a chat somebody else holds', () => {
     });
   });
 
-  it('held and working a command: the body names the command they are running', () => {
-    const read = chatState({ state: 'dormant', held: held({ doing: 'working' }) });
+  it('external and working a command: the body names the command they are running', () => {
+    const read = chatState({ state: 'dormant', externalSession: openElsewhere({ doing: 'working' }) });
     expect(body(read, { running: { title: 'rg --files', seconds: 7 } })).toEqual({
       label: 'rg --files',
       detail: null,
@@ -309,44 +309,44 @@ describe('a chat somebody else holds', () => {
     });
   });
 
-  it('held and idle: the body draws nothing at all', () => {
-    expect(body(chatState({ state: 'dormant', held: held({ doing: 'idle', since: null }) }))).toBeNull();
+  it('external and idle: the body draws nothing at all', () => {
+    expect(body(chatState({ state: 'dormant', externalSession: openElsewhere({ doing: 'idle', since: null }) }))).toBeNull();
   });
 
-  it('held: the line where the box would be says who has it, and adds working only when it is', () => {
-    const busy = chatState({ state: 'dormant', held: held({ holder: 'terminal', doing: 'working' }) });
-    const quiet = chatState({ state: 'dormant', held: held({ holder: 'terminal', doing: 'idle', since: null }) });
-    expect(heldLine(busy)).toContain('terminal, and is working in it now');
-    expect(heldLine(quiet)).toContain('terminal.');
-    expect(heldLine(quiet)).not.toContain('working');
+  it('external: the line in place of the message input says where it is open, and adds working only when it is', () => {
+    const busy = chatState({ state: 'dormant', externalSession: openElsewhere({ client: 'terminal', doing: 'working' }) });
+    const quiet = chatState({ state: 'dormant', externalSession: openElsewhere({ client: 'terminal', doing: 'idle', since: null }) });
+    expect(externalSessionLine(busy)).toContain('terminal, and is working in it now');
+    expect(externalSessionLine(quiet)).toContain('terminal.');
+    expect(externalSessionLine(quiet)).not.toContain('working');
   });
 
   it('the facts went stale: the badge survives, the mark and its clock do not', () => {
-    const read = chatState({ state: 'dormant', held: holderOnly(held({ doing: 'working' })) });
-    expect(read.external).toEqual({ holder: 'terminal' });
+    const read = chatState({ state: 'dormant', externalSession: withoutActivity(openElsewhere({ doing: 'working' })) });
+    expect(read.external).toEqual({ client: 'terminal' });
     expect(read.word).toBe('');
     expect(read.since).toBeNull();
     expect(body(read)).toBeNull();
   });
 
-  it('a holder that died mid-turn: nothing holds it, so it is our own chat again', () => {
-    // The sidecar drops it from the running set, so no `held` reaches here at
+  it('a client that died mid-turn: no external session, so it is our own chat again', () => {
+    // The sidecar drops it from the running set, so no `externalSession` reaches here at
     // all — and the row falls back to what our own side knows, which is asleep.
-    const read = chatState({ state: 'dormant', held: null });
+    const read = chatState({ state: 'dormant', externalSession: null });
     expect(read.word).toBe('Asleep');
     expect(read.external).toBeNull();
   });
 });
 
 // ---------------------------------------------------------------------------
-// What a held chat is doing, from the two signals there are.
+// What an external session is doing, from the two available signals.
 // ---------------------------------------------------------------------------
 
-describe('what the machine says a held chat is doing', () => {
+describe('what the machine says an external session is doing', () => {
   const base = { status: null, statusAt: null, recordMovedAt: NOW, owed: false, burstAt: null, now: NOW };
 
   it('its own process says busy: working, from the moment it said so', () => {
-    expect(heldDoing({ ...base, status: 'busy', statusAt: BEGAN })).toEqual({
+    expect(externalDoing({ ...base, status: 'busy', statusAt: BEGAN })).toEqual({
       doing: 'working',
       since: BEGAN,
       turnSince: null,
@@ -354,27 +354,27 @@ describe('what the machine says a held chat is doing', () => {
   });
 
   it('its own process says idle: idle, whatever the record looks like', () => {
-    expect(heldDoing({ ...base, status: 'idle', owed: true })).toEqual({ doing: 'idle', since: null, turnSince: null });
+    expect(externalDoing({ ...base, status: 'idle', owed: true })).toEqual({ doing: 'idle', since: null, turnSince: null });
   });
 
   it('no word from the process, a turn in flight: working', () => {
-    expect(heldDoing({ ...base, owed: true, recordMovedAt: NOW - 600_000 }).doing).toBe('working');
+    expect(externalDoing({ ...base, owed: true, recordMovedAt: NOW - 600_000 }).doing).toBe('working');
   });
 
   it('no word, nothing owed, the record just moved: working', () => {
-    expect(heldDoing({ ...base, recordMovedAt: NOW - 1_000 }).doing).toBe('working');
+    expect(externalDoing({ ...base, recordMovedAt: NOW - 1_000 }).doing).toBe('working');
   });
 
   it('no word, nothing owed, the record quiet past the window: idle', () => {
-    expect(heldDoing({ ...base, recordMovedAt: NOW - RECORD_QUIET_MS - 1 }).doing).toBe('idle');
+    expect(externalDoing({ ...base, recordMovedAt: NOW - RECORD_QUIET_MS - 1 }).doing).toBe('idle');
   });
 
   it('no word and no record: nothing is claimed', () => {
-    expect(heldDoing({ ...base, recordMovedAt: null })).toEqual({ doing: 'unknown', since: null, turnSince: null });
+    expect(externalDoing({ ...base, recordMovedAt: null })).toEqual({ doing: 'unknown', since: null, turnSince: null });
   });
 
   it('the turn counts from where the burst began, and the step from the last write', () => {
-    const read = heldDoing({ ...base, owed: true, burstAt: BEGAN, recordMovedAt: NOW });
+    const read = externalDoing({ ...base, owed: true, burstAt: BEGAN, recordMovedAt: NOW });
     expect(read.since, 'the step must not carry the whole turn').toBe(NOW);
     expect(read.turnSince, 'the turn must survive the split, only quieter').toBe(BEGAN);
   });
@@ -469,16 +469,16 @@ describe('the last thing written in a record', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The two ends joined: what the reader actually sees for a held chat whose
-// only evidence is the end of its record.
+// The two ends joined: what the user sees for an external session whose
+// only evidence is the end of its transcript.
 // ---------------------------------------------------------------------------
 
-describe('a held chat read from its record alone', () => {
+describe('an external session read from its transcript alone', () => {
   // The burst is a separate argument because it is a separate fact: a step
   // that started a minute ago can sit inside a turn that started an hour ago,
   // and a fixture that ties them together cannot show the two clocks apart.
   function readFrom(last: unknown, movedAt: number, burstAt = BEGAN): ChatState {
-    const doing = heldDoing({
+    const doing = externalDoing({
       status: null,
       statusAt: null,
       recordMovedAt: movedAt,
@@ -488,7 +488,7 @@ describe('a held chat read from its record alone', () => {
     });
     return chatState({
       state: 'dormant',
-      held: { id: 'ef56704b', holder: 'terminal', ...doing },
+      externalSession: { id: 'ef56704b', client: 'terminal', ...doing },
     });
   }
 
@@ -523,7 +523,7 @@ describe('a held chat read from its record alone', () => {
   it('an answer finished an hour ago: Idle, and the badge is all that is left', () => {
     const read = readFrom(agent([{ type: 'text', text: 'Done.' }]), NOW - 3_600_000);
     expect(read.word).toBe('Idle');
-    expect(read.external).toEqual({ holder: 'terminal' });
+    expect(read.external).toEqual({ client: 'terminal' });
   });
 
   it('a command in flight an hour into it: Working, because the tool is still out', () => {
@@ -587,7 +587,7 @@ describe('the row and the bar say the same thing', () => {
       state: row.state,
       label: row.activity,
       since: row.busySince ? Date.parse(row.busySince) : null,
-      held: row.held ?? null,
+      externalSession: row.externalSession ?? null,
     });
   }
 
@@ -622,17 +622,17 @@ describe('the row and the bar say the same thing', () => {
     expect(read.since).toBeNull();
   });
 
-  it('somebody else holds it: the row draws the holder and not our own stale word', () => {
+  it('open in another program: the row draws the client and not our own stale word', () => {
     const row = listed({
       state: 'dormant',
       externalId: 'ef56704b',
       activity: 'Pulling the branch apart',
       busySince: new Date(BEGAN).toISOString(),
-      held: held({ holder: 'terminal', doing: 'idle', since: null }),
+      externalSession: openElsewhere({ client: 'terminal', doing: 'idle', since: null }),
     });
     const read = fromRow(row);
     expect(read.word).toBe('Idle');
-    expect(read.external).toEqual({ holder: 'terminal' });
+    expect(read.external).toEqual({ client: 'terminal' });
     expect(read.since).toBeNull();
   });
 });
@@ -669,14 +669,14 @@ describe('the four screens that say what a chat is doing', () => {
   }
 
   /** The row in the list, built the way the sidebar builds it (chat-sidebar.tsx). */
-  const onTheList = (h: HeldChat): ChatState =>
-    chatState({ state: 'dormant', label: 'Pulling the branch apart', since: BEGAN, held: h });
+  const onTheList = (h: ExternalSession): ChatState =>
+    chatState({ state: 'dormant', label: 'Pulling the branch apart', since: BEGAN, externalSession: h });
 
   /** The chat's own pane: the same reading, with our own side of it asleep. */
-  const inThePane = (h: HeldChat): ChatState => chatState({ state: 'dormant', held: h });
+  const inThePane = (h: ExternalSession): ChatState => chatState({ state: 'dormant', externalSession: h });
 
   it('a chat waiting out a usage limit says when it comes back, on every one of them', () => {
-    const waiting = held({ doing: 'retrying', detail: 'resets 4:40pm' });
+    const waiting = openElsewhere({ doing: 'retrying', detail: 'resets 4:40pm' });
     // The row, the pane and the board card's smaller chip: one word, one time.
     for (const [where, state, size] of [
       ['row', onTheList(waiting), 'chip'],
@@ -694,7 +694,7 @@ describe('the four screens that say what a chat is doing', () => {
   });
 
   it('a chat blocked on its helpers says how many, on every one of them', () => {
-    const helping = held({ doing: 'helping', detail: '3 helpers' });
+    const helping = openElsewhere({ doing: 'helping', detail: '3 helpers' });
     expect(drawn(onTheList(helping), 'four-row-helping')).toEqual({
       word: 'Background working',
       detail: '· 3 helpers',
@@ -708,11 +708,11 @@ describe('the four screens that say what a chat is doing', () => {
     // A helper sent off IS a call in flight, so the foot has both to draw. The
     // call is the more specific of the two and takes the line; the detail only
     // stands where it adds something the label does not already say.
-    const line = body(inThePane(held({ doing: 'helping', detail: 'Locate the placeholder' })), {
+    const line = body(inThePane(openElsewhere({ doing: 'helping', detail: 'Locate the placeholder' })), {
       running: { title: 'Agent(scout)', seconds: 4 },
     });
     expect(line).toMatchObject({ label: 'Agent(scout)', detail: 'Locate the placeholder' });
-    const same = body(inThePane(held({ doing: 'working', detail: 'rg --files' })), {
+    const same = body(inThePane(openElsewhere({ doing: 'working', detail: 'rg --files' })), {
       running: { title: 'rg --files', seconds: 4 },
     });
     expect(same?.label).toBe('rg --files');
@@ -721,7 +721,7 @@ describe('the four screens that say what a chat is doing', () => {
 
   for (const doing of Object.keys(DOING_WORD) as Doing[]) {
     it(`${doing}: all four draw the one word for it, or none of them draws anything`, () => {
-      const h = held({ doing, since: isWorking(doing) ? BEGAN : null });
+      const h = openElsewhere({ doing, since: isWorking(doing) ? BEGAN : null });
       const word = DOING_WORD[doing] || null;
       // The row and the pane read the same chat: the row carries our own stale
       // word and clock as well, and neither may reach the screen while

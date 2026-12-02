@@ -27,8 +27,8 @@ pub const CHAT_LABEL: &str = "atelier.chat";
 /// The label Compose records the folder a project was started from in.
 pub const WORKING_DIR_LABEL: &str = "com.docker.compose.project.working_dir";
 
-/// A create request is a container's settings, a few kilobytes. Anything past
-/// this is not one, and is refused rather than held in memory.
+/// A create request contains a container's settings, a few kilobytes. A larger
+/// body is rejected rather than buffered in memory.
 const CREATE_BODY_LIMIT: usize = 16 * 1024 * 1024;
 
 type Body = BoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>;

@@ -201,7 +201,7 @@ mod tests {
         let watch = new_watch();
         let now = watch.now().await;
         assert_eq!(now.phase, Phase::Idle);
-        assert!(!now.busy(), "an idle watcher is not holding an update");
+        assert!(!now.busy(), "an idle watcher is not blocking an update");
     }
 
     #[tokio::test]

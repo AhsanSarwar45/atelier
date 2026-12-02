@@ -77,7 +77,7 @@ function copyChat(project: { id: string; path: string }): { events: number; anno
   }
 }
 
-test('a chat holding calls announced before their arguments still draws', async ({ page, request }) => {
+test('a chat containing calls announced before their arguments still renders', async ({ page, request }) => {
   test.skip(!SOURCE, 'requires the manager-provided chat database; it is opened read-only');
   test.setTimeout(180_000);
   const fixture = join(process.cwd(), 'tests', '.workbench-run-acp-call-without-arguments');

@@ -132,9 +132,9 @@ fn task_create(store: &Store, session: &str, cells: Value) -> Result<tasks::Outc
 }
 
 fn task(store: &Store, session: Option<&str>, actor: &str, action: &str, number: i64, payload: Value) -> Result<tasks::Outcome, TaskError> {
-    let held = tasks::get(store.connection(), "p", number).ok().flatten();
+    let existing = tasks::get(store.connection(), "p", number).ok().flatten();
     tasks::apply(store, &tasks::Request { types: Default::default(), approval_off: false,
-        gate: tasks::gate::tests::simulated(held.as_ref(), action),
+        gate: tasks::gate::tests::simulated(existing.as_ref(), action),
         action: action.into(),
         actor: actor.into(),
         session: session.map(str::to_string),
@@ -697,7 +697,7 @@ fn the_owner_creates_a_task_from_a_selection() {
     // glare.perf is proved; sunstar.gpu is referenced by another task, which takes nothing.
     prove(&store, "s3", "camera", "glare", "perf", "f1").unwrap();
     owner_says(&store, "s1", "@task sunstar gpu");
-    let held = agent_create(&store, "s1", json!([{"grid": "camera", "row": "sunstar", "col": "gpu"}])).unwrap().task.number;
+    let other = agent_create(&store, "s1", json!([{"grid": "camera", "row": "sunstar", "col": "gpu"}])).unwrap().task.number;
     let pick = Pick::parse(&json!({"slug": "camera", "rows": ["glare"], "cols": "*", "onlyGaps": false})).unwrap();
     let (task, grids, prompt) = tasks::create_from_pick(&store, "p", "s2", &pick, &none, None, 5, &Default::default()).unwrap();
     assert_eq!(grids, ["camera"]);
@@ -710,7 +710,7 @@ fn the_owner_creates_a_task_from_a_selection() {
     let json = tasks::to_json(&store, &task);
     assert_eq!(json["claimShape"], json!({"grid": "camera", "kind": "row", "id": "glare", "name": "GLARE", "count": 1}));
     // The other task's cell is not a whole row or column (sunstar.perf is open).
-    assert!(tasks::to_json(&store, &tasks::get(store.connection(), "p", held).unwrap().unwrap())["claimShape"].is_null());
+    assert!(tasks::to_json(&store, &tasks::get(store.connection(), "p", other).unwrap().unwrap())["claimShape"].is_null());
     // A column pick: only sunstar.perf is free; glare.perf is proved.
     let pick = Pick::parse(&json!({"slug": "camera", "rows": "*", "cols": ["perf"], "onlyGaps": true})).unwrap();
     let (task, _, prompt) = tasks::create_from_pick(&store, "p", "s2", &pick, &none, None, 6, &Default::default()).unwrap();

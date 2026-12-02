@@ -33,7 +33,7 @@ export type Chord = 'copy' | 'paste' | null;
  * Which of the clipboard chords a key press is.
  *
  * Read from `code`, the key's place on the board, and not from `key`: with
- * Shift held `key` is a capital letter, and on a layout other than QWERTY it is
+ * Shift pressed, `key` is a capital letter, and on a layout other than QWERTY it is
  * another letter altogether, while every terminal binds the key where C and V
  * sit.
  */

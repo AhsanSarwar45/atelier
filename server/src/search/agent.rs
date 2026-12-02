@@ -98,8 +98,8 @@ fn refused(message: impl Into<String>) -> Refusal {
 }
 
 /// The skill without its front matter, then the question, then the filters
-/// the person set, if any. The source holds every search to those filters
-/// itself (words::held); the agent is told so it does not spend searches
+/// the user set, if any. The source applies those filters to every search
+/// itself (`words::restrict_to_filters`); the agent is told so it does not spend searches
 /// trying to step outside them.
 pub fn prompt(skill: &str, question: &str, fixed: &str) -> String {
     let body = skill

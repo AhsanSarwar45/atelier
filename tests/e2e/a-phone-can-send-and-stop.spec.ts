@@ -10,7 +10,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 /**
  * The phone faults of bw-ad3r, driven at a phone and photographed.
  *
- * Each of the four cards this case covers was a thing a person holding the app
+ * Each of the four cards this case covers was something a user with the phone
  * in one hand could not do at all, and each is asked here the way they asked
  * it: with a tap, at 390x844, with a picture kept of the answer.
  *
@@ -138,7 +138,7 @@ test('a tap on the paperclip opens a chooser, and both a picture and a file land
   }, { chat: CHAT, view: foldAll(events) });
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({
-    json: { sessionId: CHAT, origin: 'app', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'A phone attaches a file', cwd: FIXTURE },
+    json: { sessionId: CHAT, origin: 'app', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'A phone attaches a file', cwd: FIXTURE },
   }));
 
   try {
@@ -246,16 +246,16 @@ test('a phone can stop a running command from the strip', async ({ page, request
     await expect(key).toBeEnabled();
     const hit = await reach(key, THUMB);
     const around = await key.evaluate((el) => {
-      const holder = el.parentElement!;
+      const parent = el.parentElement!;
       const strip = el.closest('[role="tablist"]') as HTMLElement | null;
       const of = (box: DOMRect) => ({ w: Math.round(box.width), h: Math.round(box.height) });
       return {
-        holder: of(holder.getBoundingClientRect()),
+        parent: of(parent.getBoundingClientRect()),
         strip: strip ? of(strip.getBoundingClientRect()) : null,
       };
     });
     console.log(
-      `the interrupt key answers ${hit.wide}x${hit.tall} (painted ${hit.painted}); its holder is ${around.holder.w}x${around.holder.h} and the strip is ${around.strip?.w}x${around.strip?.h}`,
+      `the interrupt key answers ${hit.wide}x${hit.tall} (painted ${hit.painted}); its parent is ${around.parent.w}x${around.parent.h} and the strip is ${around.strip?.w}x${around.strip?.h}`,
     );
     const thumbable = (hit.wide >= THUMB && hit.tall >= THUMB)
       || (hit.wide >= THUMB && around.strip !== null && around.strip.h >= THUMB);
@@ -265,7 +265,7 @@ test('a phone can stop a running command from the strip', async ({ page, request
     ).toBe(true);
 
     // ---- And it really stops what is running. --------------------------
-    // A shell holding a 45 second sleep answers nothing typed at it, so a
+    // A shell running a 45 second sleep answers nothing typed at it, so a
     // canary printed after the tap is the interrupt having landed and not the
     // terminal merely echoing.
     await pane.tap();
@@ -338,7 +338,7 @@ test('scrolling back through a long chat on a phone announces nothing', async ({
   await page.route('**/api/workbench/history?*', async (route) => {
     if (!new URL(route.request().url()).searchParams.has('before')) return route.continue();
     olderRequests += 1;
-    // A deliberately held window, well inside the 450ms the notice waits, so
+    // A deliberate delay, well inside the 450ms the notice waits, so
     // the screenshot below is taken while the page really is in flight and the
     // absence of a banner is the absence of a banner and not a race.
     const began = Date.now();

@@ -33,8 +33,8 @@ impl Projection {
     }
 }
 
-/// Whether folding an event of this kind can change the chat's helpers.
-/// Every other kind only reads them, so a caller holding a chat's helpers
+/// Whether folding an event of this kind can change the chat's subagents.
+/// Every other kind only reads them, so a caller that has a chat's subagents
 /// need not copy or compare them for it.
 pub fn changes_agents(kind: &EventKind) -> bool {
     matches!(
@@ -823,11 +823,12 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 agent_at.clear();
             }
             EventKind::SessionEnded => {}
-            // A waiting message is not part of the conversation until it is
-            // sent. These say only that the queue moved; the queue itself is
-            // read from where it is kept, so a chat whose history was trimmed
-            // still opens on everything it is holding (bw-r54j.1).
-            EventKind::PromptHeld | EventKind::PromptReleased => {}
+            // A queued message is not part of the conversation until it is
+            // sent. These events only signal that the queue changed; the queue
+            // itself is read from the queued_message table, so a chat whose
+            // history was trimmed still shows all its queued messages
+            // (bw-r54j.1).
+            EventKind::PromptQueued | EventKind::PromptReleased => {}
         }
     }
 
@@ -971,7 +972,8 @@ mod tests {
             .collect()
     }
 
-    /// A record already holding a wrong signal draws its answer again.
+    /// A stored transcript that already contains a wrong signal still shows
+    /// the answer when projected.
     ///
     /// This is the half that made the fault permanent and the half a reload
     /// cannot get around: the browser is served from here. A signal naming a

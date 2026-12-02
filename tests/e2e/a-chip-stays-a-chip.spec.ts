@@ -42,7 +42,7 @@ const WAIT = 60_000;
 const CHAT = 'a-chip-stays-a-chip';
 
 const PHONE = { width: 390, height: 844 };
-/** The floor a control is held to on a screen you touch. */
+/** The minimum touch target size for a control on a touch screen. */
 const TAP = 44;
 
 test.use({ viewport: PHONE, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -276,7 +276,7 @@ test('a chip keeps its own height on a phone and still answers a thumb', async (
         provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat read on a phone',
         cwd: fixture,
       },
@@ -310,8 +310,8 @@ test('a chip keeps its own height on a phone and still answers a thumb', async (
 
     // ---- The question the owner asked. A chip is one height, whatever it is
     // made of. The chips that are not clickable are the app's own answer for
-    // how tall a chip is, so they are the figure the clickable ones are held
-    // to rather than a number written down here.
+    // how tall a chip is, so the clickable ones are compared against them
+    // rather than against a hard-coded number.
     const plain = seen.filter((c) => !c.clickable);
     const clickable = seen.filter((c) => c.clickable);
     expect(plain.length, 'no plain chip on screen to compare against').toBeGreaterThan(0);

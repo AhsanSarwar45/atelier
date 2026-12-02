@@ -285,9 +285,9 @@ export function WhatItRuns({
       // which is `shrink-0` and never gives way (bw-7ks.22.15).
       //
       // The spacing is the LINE's and not this group's, and it has to stay that
-      // way. A group is how these two chips shrink together; it is not a thing
-      // the reader can see, and holding them half a step closer than the line
-      // holds everything else drew the four chips as two pairs — 12px, 6px,
+      // way. The group only makes these two chips shrink together; it is not
+      // visible, and spacing them closer than the line spaces everything else
+      // rendered the four chips as two pairs — 12px, 6px,
       // 12px across the row (bw-ja9l.10). {@link CHIP_GAP} is the one value,
       // read here and by the line itself.
       className={cn('flex min-w-0 shrink items-center truncate whitespace-nowrap', CHIP_GAP, className)}

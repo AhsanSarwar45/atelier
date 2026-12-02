@@ -108,7 +108,7 @@ static ANSWER_STORE: OnceLock<PathBuf> = OnceLock::new();
 /// Keep what every rollout answered in `store`, so a restart does not read
 /// them all again.
 ///
-/// Held only in memory, the first discovery after every start read every
+/// Kept only in memory, the first discovery after every start read every
 /// rollout on the machine from its end back to its last matching row —
 /// measured at 346 MB against 2.3 GB of rollouts, the same as with no
 /// memory at all. A rollout is read again only when its size or clock moved

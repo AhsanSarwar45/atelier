@@ -46,8 +46,8 @@ impl Started {
         // A shell the running copy started carries ATELIER_DATA_DIR and
         // ATELIER_PORT, and each beats what this test hands over: the folder
         // (identity.rs) and the port (main.rs). Inherited, the start below
-        // looks at the owner's own data folder and finds his copy already
-        // holding that port. The whole family goes, not the two that were seen
+        // looks at the user's own data folder and finds their copy already
+        // bound to that port. The whole family goes, not the two that were seen
         // doing it, so this stays isolated as more of them are added.
         for (name, _) in std::env::vars() {
             if name.starts_with("ATELIER_") {
@@ -121,8 +121,8 @@ impl Drop for Started {
 /// is told to take it. Two starts get two ports, so the second never waits on
 /// the first one's socket letting go.
 fn a_free_port() -> u16 {
-    let held = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-    held.local_addr().expect("its number").port()
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    listener.local_addr().expect("its number").port()
 }
 
 /// Everything one start says, from its first line to a second after it has

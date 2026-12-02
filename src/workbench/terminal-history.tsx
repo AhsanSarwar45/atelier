@@ -25,7 +25,7 @@
  * window, and the alternative was typing `history` at somebody's live shell to
  * find out, which this app is not going to do.
  *
- * Fetched each time the panel opens rather than held. A history file is
+ * Fetched each time the panel opens rather than cached. A history file is
  * appended to all day by every shell on the machine, and a list kept here would
  * be an hour stale by lunchtime for the sake of a read the operating system
  * has in its page cache anyway.
@@ -225,7 +225,7 @@ export function HistoryPanel({
   };
 
   return (
-    // A sheet held inside the terminal's own box, over the grid and no further:
+    // A sheet contained in the terminal's own box, over the grid and no further:
     // the library's non-modal sheet, drawn where it is written, so the tab
     // strip above it and the app beside it still take presses.
     <Sheet contained open onOpenChange={(open) => { if (!open) onClose(); }}>

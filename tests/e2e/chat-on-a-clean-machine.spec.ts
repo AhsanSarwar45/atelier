@@ -1,12 +1,13 @@
-import { expect, test } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, openSync, rmSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { expect, test } from '@playwright/test';
+
 /**
- * The Chat tab, on a computer that has never held this project's source.
+ * The Chat tab, on a computer that has never had a copy of this project's source.
  *
  * `scripts/release-runs-anywhere.sh` asks the same question of the API. This
  * one asks it of the screen, because the screen is where the fault showed:
@@ -80,7 +81,7 @@ let base = '';
 let sidecarPort = 0;
 let projectId = '';
 
-test.describe('the chat on a computer that has never held this source', () => {
+test.describe('the chat on a computer that has never had a copy of this source', () => {
   test.describe.configure({ mode: 'serial', timeout: FIRST_RUN_MS + 120_000 });
 
   test.beforeAll(async () => {

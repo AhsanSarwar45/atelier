@@ -4,7 +4,7 @@
 //! corpus from the reader's side. A payload the presenter accepts and the
 //! reader refuses reaches the transcript as a fence that cannot be drawn, and
 //! the agent that produced it is given no way to notice — so the two answers
-//! are held to one recorded verdict here rather than to each other.
+//! are checked against one recorded verdict here rather than to each other.
 
 use serde_json::Value;
 

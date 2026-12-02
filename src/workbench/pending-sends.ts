@@ -1,19 +1,19 @@
 /**
- * Where each line the reader has written is drawn while it is on its way.
+ * Where each message the user has sent is rendered while it is in flight.
  *
- * The transcript is server-authored: a message is drawn from the events the
- * sidecar records, not from the act of pressing Enter. But a whole round trip
- * — the POST, the actor queue, the write, the stream back — made his own line
- * arrive about a second after he sent it (bw-2c0x), so a sent line is drawn
- * straight away and stands until the server's own copy arrives.
+ * The transcript is server-authored: a message is rendered from the events the
+ * sidecar records, not from the act of pressing Enter. But the full round trip
+ * (the POST, the actor queue, the write, the stream back) made the user's
+ * message appear about a second after sending (bw-2c0x), so a sent message is
+ * rendered immediately and stays until the server's copy arrives.
  *
  * A line has one id from the moment it is written: the composer names it, the
- * server keeps that name for the held row and for the recorded message
+ * server keeps that id for the queued row and for the recorded message
  * (registry.rs, `message_id`). So each line is drawn in exactly one place, and
  * the place follows from what the server has said about that id:
  *
  * - recorded in the transcript: drawn there, and nowhere else;
- * - held and waiting: drawn in the queue;
+ * - queued and not yet pushed: drawn in the queue;
  * - otherwise — just sent, or pushed into a turn that is ending for it: drawn
  *   as sent, at the end of the transcript.
  *
@@ -21,8 +21,8 @@
  * transcript to the queue and back.
  */
 
-import type { HeldMessage, ImagePayload } from '@/workbench/protocol';
 import type { TranscriptItem, TranscriptMessage } from '@/workbench/fold';
+import type { QueuedMessage, ImagePayload } from '@/workbench/protocol';
 
 /** One line sent and drawn, waiting for the server to say it too. */
 export interface PendingSend {
@@ -37,7 +37,7 @@ export interface LinesInFlight {
   /** Drawn as sent, after the transcript's own rows, in the order they were sent. */
   sent: TranscriptMessage[];
   /** Drawn in the queue. */
-  waiting: HeldMessage[];
+  waiting: QueuedMessage[];
   /** The pending sends still drawn here; the rest can be let go. */
   outstanding: PendingSend[];
 }
@@ -46,15 +46,15 @@ export interface LinesInFlight {
 export function linesInFlight(
   pending: readonly PendingSend[],
   items: readonly TranscriptItem[],
-  held: readonly HeldMessage[],
+  queued: readonly QueuedMessage[],
 ): LinesInFlight {
   const recorded = new Set(items.filter(worthDrawing).map((item) => item.id));
-  const waiting = held.filter((line) => !line.pushed && !recorded.has(line.id));
+  const waiting = queued.filter((line) => !line.pushed && !recorded.has(line.id));
   const inQueue = new Set(waiting.map((line) => line.id));
   const outstanding = pending.filter((line) => !recorded.has(line.id) && !inQueue.has(line.id));
   const drawn = new Set(outstanding.map((line) => line.id));
   // Pushed from another window, or before a reload: the server's word alone.
-  const pushed = held.filter((line) => line.pushed && !recorded.has(line.id) && !drawn.has(line.id));
+  const pushed = queued.filter((line) => line.pushed && !recorded.has(line.id) && !drawn.has(line.id));
   return { sent: [...outstanding, ...pushed].map(drawnAsSent), waiting, outstanding };
 }
 
@@ -88,7 +88,7 @@ function drawnAsSent(line: Pick<PendingSend, 'id' | 'text' | 'images'>): Transcr
  * this browser did not send into. Until it says something, the line drawn for
  * it stands in its place.
  *
- * Only the reader's own rows are held back. An assistant message legitimately
+ * Only the user's own rows are hidden. An assistant message legitimately
  * begins empty and fills as it is written, and watching it do that is the point.
  * A row carrying pictures says something without words, and one that has
  * finished is as complete as it will ever be.

@@ -22,7 +22,7 @@ import { display } from '../../scripts/product-name.js';
  * The selection is built through the DOM rather than by dragging the mouse: a
  * synthetic drag does not move the caret in this headless Chromium, and
  * dragging is the browser's business anyway. What has to be real here, and is,
- * is the Selection the browser ends up holding and the copy fired at it
+ * is the Selection the browser ends up with and the copy fired at it
  * (learned in bw-gr8y.8).
  *
  * The tree is reached through the app itself. The viewer is mounted on its own,
@@ -52,7 +52,7 @@ const SOURCE = `${Array.from({ length: 10 }, (_, at) => `const line${at + 1} = $
 /** The four lines the reader will select, as they are written in the file. */
 const LINES_4_TO_7 = 'const line4 = 4;\nconst line5 = 5;\nconst line6 = 6;\nconst line7 = 7;';
 
-/** A checkout holding one file, in one folder, with numbered lines in it. */
+/** A checkout containing one file, in one folder, with numbered lines in it. */
 function seedRepository(): void {
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(join(FIXTURE, 'src'), { recursive: true });

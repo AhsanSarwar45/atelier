@@ -4,14 +4,14 @@ import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 // bw-1fw6: a reply that is over while the command it sent to the background
-// runs on, with the adapter holding the prompt open and no notice of the
+// runs on, with the adapter keeping the prompt open and no notice of the
 // command's end ever sent. Run only against the disposable stack with
-// fixture-held-background.py as its Claude adapter. No browser mocks.
+// fixture-background-task.py as its Claude adapter. No browser mocks.
 const run = process.env.WORKBENCH_E2E_RUN;
 const baseline = process.env.CHAT_BACKGROUND_BASELINE === '1';
 const testUrl = process.env.BEADS_E2E_URL ? new URL(process.env.BEADS_E2E_URL) : null;
 test.skip(!testUrl || !['localhost', '127.0.0.1'].includes(testUrl.hostname) || !testUrl.port || testUrl.port === '3008', 'requires an explicitly addressed disposable app, never the owner app');
-test.skip(!run || process.env.CHAT_HELD_BACKGROUND_FIXTURE !== '1', 'requires the isolated held-background fixture');
+test.skip(!run || process.env.CHAT_BACKGROUND_TASK_FIXTURE !== '1', 'requires the isolated background-task fixture');
 
 test('a finished reply reads Background working while its command runs, then Ready with nothing left running', async ({ page, request }) => {
   test.setTimeout(90_000);

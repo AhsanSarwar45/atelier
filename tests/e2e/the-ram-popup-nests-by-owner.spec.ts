@@ -11,7 +11,7 @@ import { writeChatWithHelper } from './fixture-record';
  * The RAM popup is a tree (bw-7as6r.1).
  *
  * It used to be three flat lists — chats, every process, every container —
- * so finding what one chat held meant reading its title off dozens of rows.
+ * so finding what one chat was using meant reading its title off dozens of rows.
  * Each chat is now one entry that opens to its own process tree and its
  * containers, the app's own processes sit under one App entry split by what
  * they do, and containers nobody here started are listed apart.
@@ -35,7 +35,7 @@ const DOCS: [string, string] = ['chat-2', 'Write the docs'];
 const REPORT = {
   totalBytes: 3.2 * GB,
   swapBytes: 0,
-  metric: 'heldPssWithSwap',
+  metric: 'usedPssWithSwap',
   processCount: 11,
   chats: [
     { sessionId: 'chat-1', title: 'Grade the essays', bytes: 1.6 * GB, processes: 5, containerBytes: 5 * GB, containers: 2 },

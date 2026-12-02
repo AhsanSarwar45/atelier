@@ -33,7 +33,7 @@ const PROJECT = '/home/me/project';
 const TREE = '/home/me/project/worktrees/bw-1';
 
 /**
- * The provider has to be the one holding the handlers, or the handlers read the
+ * The provider has to be the one supplying the handlers, or the handlers read the
  * fallback rather than the project. Drawn the way the screens draw it.
  */
 function draw(absolute: string, line: number | null = null) {

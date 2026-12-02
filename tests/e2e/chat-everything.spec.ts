@@ -155,12 +155,12 @@ test.describe('the chat draws everything the agent does', () => {
     await freshChat(request, page);
 
     let releaseResponse = () => {};
-    const held = new Promise<void>((resolve) => { releaseResponse = resolve; });
+    const released = new Promise<void>((resolve) => { releaseResponse = resolve; });
     await page.route('**/api/workbench/command', async (route) => {
       const command = route.request().postDataJSON() as { type?: string } | null;
       if (command?.type !== 'prompt.send') return route.continue();
       const response = await route.fetch();
-      await held;
+      await released;
       await route.fulfill({ response });
     });
 
@@ -186,9 +186,9 @@ test.describe('the chat draws everything the agent does', () => {
   /**
    * The line is on the page before the server has heard of it.
    *
-   * The send is held at the door — the request never reaches the sidecar — so
-   * nothing can have been recorded and no echo can be on its way. Anything
-   * drawn under that hold was drawn by this page. Before bw-2c0x nothing was:
+   * The send request is blocked in the browser and never reaches the sidecar,
+   * so nothing can have been recorded and no echo can be on its way. Anything
+   * rendered while it is blocked was rendered by this page. Before bw-2c0x nothing was:
    * the composer emptied and the transcript stayed as it was for a whole round
    * trip, which is what made sending feel like it had not happened.
    */
@@ -197,11 +197,11 @@ test.describe('the chat draws everything the agent does', () => {
     await freshChat(request, page);
 
     let releaseRequest = () => {};
-    const held = new Promise<void>((resolve) => { releaseRequest = resolve; });
+    const released = new Promise<void>((resolve) => { releaseRequest = resolve; });
     await page.route('**/api/workbench/command', async (route) => {
       const command = route.request().postDataJSON() as { type?: string } | null;
       if (command?.type !== 'prompt.send') return route.continue();
-      await held;
+      await released;
       await route.continue();
     });
 
@@ -221,7 +221,7 @@ test.describe('the chat draws everything the agent does', () => {
     releaseRequest();
     await expect(page.getByTestId('user-message').filter({ hasText: text }))
       .toHaveCount(1, { timeout: 60_000 });
-    // Held for a moment against the echo arriving late and doubling the line.
+    // Wait a moment in case a late echo duplicates the line.
     await page.waitForTimeout(3_000);
     await expect(echo).toHaveCount(1);
     await page.screenshot({ path: 'tests/results/sent-line-once-after-echo.png', fullPage: false });
@@ -308,7 +308,7 @@ test.describe('the chat draws everything the agent does', () => {
     // "prompts for dangerous operations", and measured 2026-08-17 an `echo` is
     // waved straight through — so a case built on one would pass whether the
     // cards worked or not.
-    await say(page, 'Create a file called ask-me-first.txt here holding the word hello. Say nothing else.');
+    await say(page, 'Create a file called ask-me-first.txt here containing the word hello. Say nothing else.');
 
     const card = page.locator('[data-testid="permission-card"][data-ask-state="open"]').first();
     await card.waitFor({ timeout: TURN_MS });
@@ -346,7 +346,7 @@ test.describe('the chat draws everything the agent does', () => {
     // `echo` is waved straight through, so a case built on one would pass
     // whether any of this worked or not (bw-1u1.17).
     await expect(page.getByTestId('mode-picker')).toHaveAttribute('data-current', 'default');
-    await say(page, 'Create a file called ask-me-first.txt here holding the word hello. Say nothing else.');
+    await say(page, 'Create a file called ask-me-first.txt here containing the word hello. Say nothing else.');
     const waiting = page.locator('[data-testid="permission-card"][data-ask-state="open"]').first();
     await waiting.waitFor({ timeout: TURN_MS });
     await waiting.screenshot({ path: 'tests/results/permission-card-waiting.png' });
@@ -388,7 +388,7 @@ test.describe('the chat draws everything the agent does', () => {
     await expect.poll(async () => modes.getAttribute('data-current'), { timeout: 60_000 }).toBe('default');
     await expect(picker).toHaveAttribute('data-current', 'on');
 
-    await say(page, `Create a file called ${written} here holding the word hello. Say nothing else.`);
+    await say(page, `Create a file called ${written} here containing the word hello. Say nothing else.`);
 
     // The card is answered, and marked as answered by the app rather than by
     // him. Waiting on the resolved card first: an open card that is answered a

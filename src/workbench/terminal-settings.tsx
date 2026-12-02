@@ -42,7 +42,7 @@ import { saveTerminalSettings, terminalSettings, type TerminalShell } from '@/li
 const SUGGESTIONS = 'terminal-shells';
 
 export function TerminalSettings() {
-  const [held, setHeld] = useState<TerminalShell | null>(null);
+  const [shell, setShell] = useState<TerminalShell | null>(null);
   const [typed, setTyped] = useState('');
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -55,7 +55,7 @@ export function TerminalSettings() {
     terminalSettings()
       .then((it) => {
         if (gone) return;
-        setHeld(it);
+        setShell(it);
         setTyped(it.shell ?? '');
       })
       .catch((e) => {
@@ -78,7 +78,7 @@ export function TerminalSettings() {
     setRefused(null);
     try {
       const it = await saveTerminalSettings(shell);
-      setHeld(it);
+      setShell(it);
       setTyped(it.shell ?? '');
     } catch (e) {
       setRefused(e instanceof Error ? e.message : String(e));
@@ -98,7 +98,7 @@ export function TerminalSettings() {
     );
   }
 
-  if (!held) {
+  if (!shell) {
     return <p className="text-sm text-t-tertiary">Loading the shell setting…</p>;
   }
 
@@ -124,7 +124,7 @@ export function TerminalSettings() {
           onKeyDown={(e) => {
             if (e.key === 'Enter') void choose(wanted);
           }}
-          placeholder={`System default (${held.default})`}
+          placeholder={`System default (${shell.default})`}
           aria-describedby={refused ? 'terminal-shell-refused' : 'terminal-shell-hint'}
           aria-invalid={refused ? true : undefined}
           autoComplete="off"
@@ -136,7 +136,7 @@ export function TerminalSettings() {
         </Button>
       </div>
       <datalist id={SUGGESTIONS} data-testid="terminal-shells">
-        {held.available.map((path) => (
+        {shell.available.map((path) => (
           <option key={path} value={path} />
         ))}
       </datalist>

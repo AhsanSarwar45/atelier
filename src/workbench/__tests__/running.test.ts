@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { heldElsewhere, parseMarker, procStartFromStat, runningChats, streamStillAnswers } from '@/workbench/running';
+import { openElsewhere, parseMarker, procStartFromStat, runningChats, streamStillAnswers } from '@/workbench/running';
 import type { IsAlive, SessionMarker } from '@/workbench/running';
 
 /** A marker exactly as Claude Code wrote it, extra fields and all. */
@@ -90,7 +90,7 @@ describe('reading one marker file', () => {
     // Measured on this machine, 2026-08-21: of thirteen markers, the seven
     // written by a terminal carried a status and the six a host drove carried
     // none. A chat with no word said about it must read as no word said, never
-    // as idle (chat-state.ts, heldDoing).
+    // as idle (chat-state.ts, externalDoing).
     const silent = { ...whole };
     delete silent.status;
     delete silent.statusUpdatedAt;
@@ -223,7 +223,7 @@ describe('who is at the other end, and why the answer changes nothing', () => {
       const running = runningChats([marker({ entrypoint })], machine({ 1870877: '1558291' }));
       expect(running.has(marker().sessionId), `a ${entrypoint} chat was not counted as running`).toBe(true);
       expect(
-        heldElsewhere('dormant', marker().sessionId, new Set(running.keys())),
+        openElsewhere('dormant', marker().sessionId, new Set(running.keys())),
         `the box stayed typeable over a ${entrypoint} chat`,
       ).toBe(true);
     }
@@ -233,24 +233,24 @@ describe('who is at the other end, and why the answer changes nothing', () => {
 describe('when the writing box is not the reader’s to type in', () => {
   const OURS = 'c1';
 
-  it('says so for a chat asleep here that a live process is holding', () => {
-    expect(heldElsewhere('dormant', OURS, new Set([OURS]))).toBe(true);
+  it('says so for a chat dormant here that a live process has open', () => {
+    expect(openElsewhere('dormant', OURS, new Set([OURS]))).toBe(true);
   });
 
   it('does not let stale transcript state overrule the filtered outside-owner set', () => {
-    expect(heldElsewhere('idle', OURS, new Set([OURS]))).toBe(true);
-    expect(heldElsewhere('streaming', OURS, new Set([OURS]))).toBe(true);
-    expect(heldElsewhere('running_tool', OURS, new Set([OURS]))).toBe(true);
-    expect(heldElsewhere('waiting_permission', OURS, new Set([OURS]))).toBe(true);
+    expect(openElsewhere('idle', OURS, new Set([OURS]))).toBe(true);
+    expect(openElsewhere('streaming', OURS, new Set([OURS]))).toBe(true);
+    expect(openElsewhere('running_tool', OURS, new Set([OURS]))).toBe(true);
+    expect(openElsewhere('waiting_permission', OURS, new Set([OURS]))).toBe(true);
   });
 
   it('leaves a sleeping chat nobody is in alone', () => {
-    expect(heldElsewhere('dormant', OURS, new Set(['someone-else']))).toBe(false);
-    expect(heldElsewhere('dormant', OURS, new Set())).toBe(false);
+    expect(openElsewhere('dormant', OURS, new Set(['someone-else']))).toBe(false);
+    expect(openElsewhere('dormant', OURS, new Set())).toBe(false);
   });
 
   it('claims nothing until the stream has said what is running', () => {
-    expect(heldElsewhere('dormant', OURS, null)).toBe(false);
+    expect(openElsewhere('dormant', OURS, null)).toBe(false);
   });
 
   /**
@@ -260,30 +260,30 @@ describe('when the writing box is not the reader’s to type in', () => {
    * then.
    */
   it('takes the chat’s own word for it while the stream has not spoken', () => {
-    expect(heldElsewhere('dormant', OURS, null, true)).toBe(true);
-    expect(heldElsewhere('dormant', OURS, null, false)).toBe(false);
+    expect(openElsewhere('dormant', OURS, null, true)).toBe(true);
+    expect(openElsewhere('dormant', OURS, null, false)).toBe(false);
   });
 
   it('lets the stream overrule what was true when the chat was opened', () => {
-    expect(heldElsewhere('dormant', OURS, new Set(), true)).toBe(false);
-    expect(heldElsewhere('dormant', OURS, new Set([OURS]), false)).toBe(true);
+    expect(openElsewhere('dormant', OURS, new Set(), true)).toBe(false);
+    expect(openElsewhere('dormant', OURS, new Set([OURS]), false)).toBe(true);
   });
 
   it('takes the chat’s opening ownership fact before the stream has spoken', () => {
-    expect(heldElsewhere('idle', OURS, null, true)).toBe(true);
-    expect(heldElsewhere('streaming', OURS, null, true)).toBe(true);
+    expect(openElsewhere('idle', OURS, null, true)).toBe(true);
+    expect(openElsewhere('streaming', OURS, null, true)).toBe(true);
   });
 
   it('claims nothing about a chat the provider has no id for', () => {
-    expect(heldElsewhere('dormant', null, new Set([OURS]))).toBe(false);
-    expect(heldElsewhere('dormant', undefined, new Set([OURS]))).toBe(false);
+    expect(openElsewhere('dormant', null, new Set([OURS]))).toBe(false);
+    expect(openElsewhere('dormant', undefined, new Set([OURS]))).toBe(false);
   });
 });
 
 /**
  * The flash this closes (bw-cwap): a chat started from the app was in the
  * running set as somebody else's for the beat before the server wrote down
- * that the process was its own, and the box drew the held-elsewhere line
+ * that the process was its own, and the composer showed the open-elsewhere line
  * over the new chat until the next beat. The chat's facts, read after the
  * reply, said nobody else was in it — and were the later reading.
  */
@@ -307,8 +307,8 @@ describe('streamStillAnswers', () => {
 
   it('closes the flash: a stale beat naming the new chat yields to facts read after it', () => {
     const beatBeforeTheReply = new Set([OURS]);
-    expect(heldElsewhere('idle', OURS, streamStillAnswers(1_000, 1_500) ? beatBeforeTheReply : null, false)).toBe(false);
-    // And a real terminal chat, whose facts and stream agree, is still held.
-    expect(heldElsewhere('dormant', OURS, streamStillAnswers(2_000, 1_500) ? beatBeforeTheReply : null, true)).toBe(true);
+    expect(openElsewhere('idle', OURS, streamStillAnswers(1_000, 1_500) ? beatBeforeTheReply : null, false)).toBe(false);
+    // And a real terminal chat, whose facts and stream agree, is still open elsewhere.
+    expect(openElsewhere('dormant', OURS, streamStillAnswers(2_000, 1_500) ? beatBeforeTheReply : null, true)).toBe(true);
   });
 });

@@ -28,7 +28,7 @@ import { tagged } from './tagged';
 const PROJECT = 'p1';
 const PATH = '/home/me/project';
 /** The tool's own id for the conversation a terminal is working in. */
-const HELD = 'held-in-a-terminal';
+const EXTERNAL_ID = 'open-in-a-terminal';
 
 let opened: FakeStream[] = [];
 
@@ -48,9 +48,9 @@ class FakeStream {
   saysWhoIsWorking(holds: { id: string; doing: string; detail?: string; since?: number }[]): void {
     this.onmessage?.(tagged('workbench', JSON.stringify({
         kind: 'running',
-        holds: holds.map((h) => ({
+        sessions: holds.map((h) => ({
           id: h.id,
-          holder: 'terminal',
+          client: 'terminal',
           doing: h.doing,
           since: h.since ?? null,
           detail: h.detail ?? null,
@@ -68,7 +68,7 @@ class FakeFoot {
 let list: RestoreRow[] = [];
 
 const rows = () => screen.queryAllByTestId('restore-row');
-const held = () => rows().find((r) => r.getAttribute('data-external-id') === HELD)!;
+const external = () => rows().find((r) => r.getAttribute('data-external-id') === EXTERNAL_ID)!;
 
 function row(over: Partial<RestoreRow> = {}): RestoreRow {
   return {
@@ -100,7 +100,7 @@ async function railWithAWorkingChat(on: { detail?: string; since?: number } = {}
   await waitFor(() => expect(rows()).toHaveLength(2));
   act(() =>
     opened[0].saysWhoIsWorking([
-      { id: HELD, doing: 'summarising', detail: on.detail ?? 'auto', since: on.since },
+      { id: EXTERNAL_ID, doing: 'summarising', detail: on.detail ?? 'auto', since: on.since },
     ]),
   );
   await waitFor(() => expect(screen.queryByTestId('row-pill')).not.toBeNull());
@@ -109,7 +109,7 @@ async function railWithAWorkingChat(on: { detail?: string; since?: number } = {}
 beforeEach(() => {
   opened = [];
   list = [
-    row({ sessionId: 'in-a-terminal', externalId: HELD, origin: 'terminal', title: 'Worked in a terminal' }),
+    row({ sessionId: 'in-a-terminal', externalId: EXTERNAL_ID, origin: 'terminal', title: 'Worked in a terminal' }),
     row({ sessionId: 'asleep', title: 'Nobody is in this one' }),
   ];
   vi.stubGlobal('WebSocket', FakeStream);
@@ -131,14 +131,14 @@ describe('a row on the restore rail', () => {
     // The busiest row there is: worked in from a terminal, a badge saying so,
     // and a state chip. If any row grows a third line it is this one.
     expect(
-      held().children.length,
+      external().children.length,
       'the row the manager was reading grew back its third line',
     ).toBe(2);
 
     // And the quiet one, which says nothing at all below its name. Its second
     // line is the phone's clock and only that — kept off a desktop, where the
     // clock is up on the name's line and this one would be empty (bw-8kk4.1).
-    const asleep = rows().find((r) => r !== held())!;
+    const asleep = rows().find((r) => r !== external())!;
     expect(asleep.children.length, 'a sleeping chat grew a line beyond its clock').toBe(2);
     const under = asleep.children[1] as HTMLElement;
     expect(under.className, 'the empty line a desktop was spared came back').toContain('md:hidden');
@@ -158,7 +158,7 @@ describe('a row on the restore rail', () => {
 
     // Not lost — carried, the same way the cards this chat worked on are. Which
     // checkout a row belongs to is still readable off the row itself.
-    expect(held().getAttribute('data-folder')).toBe('project');
+    expect(external().getAttribute('data-folder')).toBe('project');
   });
 
   it('keeps the coding-agent provider visible on every session row', async () => {

@@ -297,7 +297,7 @@ mod tests {
         );
         assert!(
             help.contains("Settings > Remote access"),
-            "the screen holding the switch is not named:\n{help}"
+            "the settings screen with the switch is not named:\n{help}"
         );
         assert!(
             !help.contains("ATELIER_HOST"),

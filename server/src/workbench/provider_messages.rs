@@ -35,9 +35,9 @@ pub fn needs_signing_in(detail: &str) -> Value {
 /// foot of the screen — a sentence, an id nobody can use, and a JSON object,
 /// none of it telling the reader what happened or what to do (bw-m15v.3).
 ///
-/// So structure stays out. `data` reaches the reader only when it is itself a
+/// So structure stays out. `data` is shown to the user only when it is itself a
 /// sentence, which is what a provider puts there when it has more to say than
-/// the message held, or a `details` sentence inside an object, which is where
+/// fits in the message, or a `details` sentence inside an object, which is where
 /// a bare `Internal error` can keep its whole account. Any other structure is
 /// for whatever reads structure. And
 /// the one condition the protocol names in a way the reader cares about gets

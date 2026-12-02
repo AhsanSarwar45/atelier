@@ -47,16 +47,16 @@ fn env_flag(name: &str) -> bool {
 /// Serves embedded static files, with fallback to index.html for SPA routing.
 ///
 /// Every answer says how long it may be kept and what it is, so a browser
-/// holding the previous build is told to come and get the new one rather than
-/// drawing what it already has (bw-8um.3.11).
+/// with the previous build cached fetches the new one instead of rendering the
+/// cached copy (bw-8um.3.11).
 async fn serve_static(req: Request<Body>) -> impl IntoResponse {
     let path = req.uri().path().trim_start_matches('/').to_string();
-    let held = req
+    let if_none_match = req
         .headers()
         .get(header::IF_NONE_MATCH)
         .and_then(|offered| offered.to_str().ok())
         .map(str::to_owned);
-    let held = held.as_deref();
+    let if_none_match = if_none_match.as_deref();
     let gzip = serving::accepts_gzip(
         req.headers()
             .get(header::ACCEPT_ENCODING)
@@ -72,7 +72,7 @@ async fn serve_static(req: Request<Body>) -> impl IntoResponse {
     };
     for name in [path.clone(), format!("{path}.html"), index_path, "index.html".into()] {
         if let Some(found) = carried(&name) {
-            return served(&name, found, held, gzip);
+            return served(&name, found, if_none_match, gzip);
         }
     }
 
@@ -106,7 +106,8 @@ async fn said_not_to_keep(req: Request<Body>, next: Next) -> Response<Body> {
 
 /// One embedded file, answered the same way whichever of the four routes above
 /// found it — which is what stops a rule being added to three of them.
-fn served(path: &str, (file, packed): (EmbeddedFile, bool), held: Option<&str>, gzip: bool) -> Response<Body> {
+fn served(path: &str, (file, packed): (EmbeddedFile, bool),
+    if_none_match: Option<&str>, gzip: bool) -> Response<Body> {
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     let mut tag = serving::tag_for(&file.metadata.sha256_hash());
     // The unpacked answer is different bytes, so it answers to its own tag.
@@ -124,7 +125,7 @@ fn served(path: &str, (file, packed): (EmbeddedFile, bool), held: Option<&str>, 
 
     // The browser already has this exact file. Saying so costs a few bytes
     // instead of the whole file, which is what makes asking every time cheap.
-    if serving::already_held(held, &tag) {
+    if serving::etag_matches(if_none_match, &tag) {
         return answer.status(StatusCode::NOT_MODIFIED).body(Body::empty()).unwrap();
     }
 
@@ -794,7 +795,7 @@ async fn serve(open_browser: bool) {
         // What the app takes on disk, and the rules that clear old chats
         // (routes/storage.rs).
         .nest("/api", routes::storage::storage_routes(storage_state))
-        // The shells are held by this process and not by any socket, so a page
+        // The shells are owned by this process and not by any socket, so a page
         // that reloads finds what it left running (terminal/register.rs). The
         // guard that asks whether the caller is really talking to this machine
         // is fixed to these routes inside `terminal::routes::router`, where

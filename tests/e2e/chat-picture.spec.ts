@@ -13,8 +13,8 @@ import { quadrantPng } from './fixture-png';
  * What the manager was looking at on 2026-08-20 was his own message coming back
  * as the bare words `[Image #1]` — the marker the harness writes where a
  * picture was pasted — with nothing behind it and nothing to click. The record
- * held the picture the whole time, in a block of its own beside the words; the
- * reading threw it away (bw-uu9x).
+ * contained the image the whole time, in a separate content block beside the text;
+ * the parser dropped it (bw-uu9x).
  *
  * A real chat cannot be told to hold a picture on cue, so the chat here is
  * written rather than waited for: a record in the shape the tool writes and the

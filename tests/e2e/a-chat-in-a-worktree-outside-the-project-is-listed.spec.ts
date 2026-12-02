@@ -8,8 +8,8 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import { writeChatWithHelper } from './fixture-record';
 
 /**
- * A chat held in a worktree git keeps outside the project's folder is on that
- * project's list (bw-ggbj.1).
+ * A chat in a git worktree outside the project's folder is listed in that
+ * project's chat list (bw-ggbj.1).
  *
  * keystone keeps its worktrees in ~/dev/worktrees/keystone/…, nowhere under
  * ~/dev/keystone, and every chat worked in one was missing: the list kept only

@@ -2,7 +2,7 @@
 
 /**
  * The project's Tasks tab (docs/tasks.md, "Front end"): every task, grouped by
- * status, with a detail panel holding the card, its history and the owner's
+ * status, with a detail panel showing the card, its history and the user's
  * actions.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -571,7 +571,7 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
   }, [shown, onSelect]);
   const [open, setOpen] = useState<Partial<Record<TaskStatus, boolean>>>({});
 
-  const holders = useMemo(() => {
+  const assignees = useMemo(() => {
     const seen = new Map<string, string>();
     for (const task of tasks) if (task.sessionId && !seen.has(task.sessionId)) seen.set(task.sessionId, sessionName(task, sessions));
     return [...seen].sort((a, b) => a[1].localeCompare(b[1]));
@@ -653,7 +653,7 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
               <SelectContent>
                 <SelectItem value="all">All chats</SelectItem>
                 <SelectItem value="unassigned">Unassigned</SelectItem>
-                {holders.map(([id, name]) => <SelectItem key={id} value={`session:${id}`}>{name}</SelectItem>)}
+                {assignees.map(([id, name]) => <SelectItem key={id} value={`session:${id}`}>{name}</SelectItem>)}
               </SelectContent>
             </Select>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground sm:ml-auto">{`${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`}</span>

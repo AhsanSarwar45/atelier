@@ -134,7 +134,7 @@ beforeEach(() => {
   asked = [];
   says = blank();
   // One `git status` is shared by everything drawn from a repository, and the
-  // answer is held for a moment (`repository-status.ts`). A bench that rewrites
+  // result is cached briefly (`repository-status.ts`). A bench that rewrites
   // what git says between cases has to say so, or the next case is shown the
   // last one's checkout.
   forgetRepositoryStatus();

@@ -113,7 +113,7 @@ describe('a wheel notch', () => {
     expect(wheelFactor(-100, 0, false)).toBeGreaterThan(1);
   });
 
-  it('steps harder for a trackpad pinch, which arrives with ctrl held', () => {
+  it('steps harder for a trackpad pinch, which arrives with ctrl pressed', () => {
     expect(wheelFactor(-10, 0, true)).toBeGreaterThan(wheelFactor(-10, 0, false));
   });
 

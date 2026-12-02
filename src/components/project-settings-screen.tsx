@@ -4,7 +4,7 @@
  *
  * Its Claude Code and Codex sections are the provider panels pointed at the
  * project's own files rather than an account's; its Files section is the
- * agent files browser held to this project (bw-2t1c.10).
+ * agent files browser scoped to this project (bw-2t1c.10).
  */
 'use client';
 
@@ -256,7 +256,7 @@ export function ProjectSettingsScreen({
       return parts.length ? { ...rest, chat_name: { parts } } : rest;
     });
 
-  // `workflow` and `review` held the retired board's settings; an old link to
+  // `workflow` and `review` contained the retired board's settings; an old link to
   // either opens the project section, where the summary they shared now lives.
   const shown = section === 'instructions' ? 'library' : section === 'workflow' || section === 'review' ? 'project' : section;
   const open = shown ?? 'project';

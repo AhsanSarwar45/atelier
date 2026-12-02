@@ -36,9 +36,9 @@ import {
 import { copyAndSay } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { paintLines } from '@/workbench/colouring';
+import { DownloadFileItem } from '@/workbench/download-file';
 import { under } from '@/workbench/git-view';
 import type { DiffRow } from '@/workbench/line-diff';
-import { DownloadFileItem } from '@/workbench/download-file';
 import { PointerAnchor } from '@/workbench/menu-anchor';
 import { useOpenPath } from '@/workbench/open-path';
 import { formatDiffReference, formatReference } from '@/workbench/references';
@@ -300,7 +300,7 @@ export function DiffTable({
   // row on its own left the inside of every block comment and every long
   // string read as fresh code (bw-4wcd.16).
   //
-  // Held for the rows it was worked out from. It used to be worked out again
+  // Memoized on the rows it was computed from. It used to be recomputed
   // on every render, and the panel around this one re-reads itself every five
   // seconds (bw-o5i3.3).
   const painted = useMemo(() => {
@@ -336,7 +336,7 @@ export function DiffTable({
   const window_ = virtual.getVirtualItems();
   /** Which rows are drawn: a window of them when there are many, else all. */
   const drawn = many ? window_.map((item) => item.index) : rows.map((_, at) => at);
-  /** The scroll the window is not filling, held open above it and below it. */
+  /** The scroll height outside the rendered window, padded above it and below it. */
   const above = many ? (window_[0]?.start ?? 0) : 0;
   const below = many ? virtual.getTotalSize() - (window_[window_.length - 1]?.end ?? 0) : 0;
   // The marked lines are brought into view once they are drawn, after the
@@ -490,10 +490,10 @@ export function DiffTable({
             <col />
           </colgroup>
           <tbody className="max-md:block">
-            {/* The scroll above the window, as one row of nothing. A table cannot
-                hold its rows anywhere but in order, so the space a windowed
-                table is not drawing is held by a row rather than by the
-                absolute placing a list would use. */}
+            {/* The scroll height above the window, as one empty spacer row. A table
+                must render its rows in order, so the space for rows a windowed
+                table does not render is taken by a spacer row rather than by
+                the absolute positioning a list would use. */}
             {above > 0 && <tr aria-hidden="true" style={{ height: `${above}px` }} />}
             {drawn.map((i) => {
               const r = rows[i]!;

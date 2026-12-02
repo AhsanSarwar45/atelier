@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn, aProjectOfItsOwn, openChatTab } from './fixture-held';
+import { aChatSomebodyElseIsIn, aProjectOfItsOwn, openChatTab } from './fixture-external';
 
 /**
  * The AI search takes the same filters as a search in words, and the agent is
- * held to them (bw-v10zq.1). The project the panel opened on is carried into
+ * restricted to them (bw-v10zq.1). The project the panel opened on is carried into
  * the AI box; changing it with the control sends the search to the other
  * project, although the agent's own query names none.
  *

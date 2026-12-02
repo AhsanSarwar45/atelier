@@ -347,7 +347,7 @@ async fn discard(state: &WorkbenchState, id: &str) {
             tracing::warn!(chat = id, %error, "a watcher's chat could not be removed");
         }
     }
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
 }
 
 fn runs_of(db: &rusqlite::Connection, session: &str, watcher: &str, most: usize) -> Result<Vec<Value>, String> {
@@ -939,7 +939,7 @@ async fn side_chat(state: &WorkbenchState, watcher: &Watcher) -> Result<String, 
             rusqlite::params![key_owner, key_id, chat],
         ).map_err(|e| e.to_string())
     }).await.map_err(|e| e.message)?;
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
     Ok(id)
 }
 
@@ -949,7 +949,7 @@ async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String
     use crate::workbench::actor::SessionUpdate;
     use tokio::sync::broadcast::error::RecvError;
     let key = (watcher.session.clone(), watcher.id.clone());
-    // Held until the reply is read: the chat is made, asked and read by one run at a time.
+    // Locked until the reply is read: one run at a time creates, prompts and reads the chat.
     let turn = state.watchers.turns.lock().unwrap().entry(key.clone()).or_default().clone();
     let _turn = turn.lock().await;
     let side = side_chat(state, watcher).await?;

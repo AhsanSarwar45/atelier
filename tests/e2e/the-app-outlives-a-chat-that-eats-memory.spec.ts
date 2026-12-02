@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { command, processesOf } from './fixture-held';
+import { command, processesOf } from './fixture-external';
 
 /**
  * The app outlives a chat that eats its memory (bw-jb5nf).
@@ -13,8 +13,8 @@ import { command, processesOf } from './fixture-held';
  * Every chat, and every build a chat runs, is charged to the app's own systemd
  * service. When that service runs short, the kernel stalls every process in it,
  * the server too, so screens say the app gave no answer; twenty seconds later
- * `systemd-oomd` kills the service and every chat with it. Now the chat holding
- * the most is stopped first and told why, and the rest carry on.
+ * `systemd-oomd` kills the service and every chat with it. Now the chat using
+ * the most memory is stopped first and told why, and the rest carry on.
  *
  * It needs the stack in a small service of its own, so the squeeze is real and
  * nobody else's memory is touched:
@@ -30,13 +30,13 @@ test.skip(
   'needs the scripted ACP agent and a systemd service of its own; see the header',
 );
 
-const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
+const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
 const SHOTS = join(process.cwd(), 'tests', 'results');
 
 async function aProject(request: APIRequestContext) {
   const dir = join(OWN_PROJECT_DIR, `memory-${randomUUID().slice(0, 8)}`);
   mkdirSync(dir, { recursive: true });
-  const made = await request.post('/api/projects', { data: { name: 'held-memory', path: dir } });
+  const made = await request.post('/api/projects', { data: { name: 'memory-pressure', path: dir } });
   expect(made.status(), `could not make a project: ${await made.text()}`).toBe(201);
   const project = (await made.json()) as { id: string; path: string };
   return {
@@ -53,7 +53,7 @@ function growers(chat: string): number[] {
   return processesOf(chat).filter((pid) => {
     try {
       const args = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
-      return args[1] === '-e' && args[2]?.includes('held.push');
+      return args[1] === '-e' && args[2]?.includes('buffers.push');
     } catch {
       return false;
     }

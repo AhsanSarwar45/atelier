@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Exercise the pinned adapter's real ACP transport and prompt consumer. Only
 // provider session creation and SDK Query are replaced; no model or login runs.
-import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
-import { existsSync, appendFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { existsSync, appendFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
 const source = process.env.CLAUDE_ACP_TEST_SOURCE;
 if (!source) throw new Error('CLAUDE_ACP_TEST_SOURCE must name the compiled pinned adapter');
 const load = (name) => import(pathToFileURL(resolve(source, 'dist', name)));
@@ -58,7 +59,7 @@ async function seed(params) {
       yield text('The parent answer is complete. A background helper is still working.');
       yield result();
       yield state('idle');
-      appendFileSync(resolve(params.cwd, 'held-turns'), `${turn}\n`);
+      appendFileSync(resolve(params.cwd, 'background-turns'), `${turn}\n`);
       let asked = false;
       let questioned = false;
       while (!existsSync(resolve(params.cwd, `finish-helper-${turn}`))) {

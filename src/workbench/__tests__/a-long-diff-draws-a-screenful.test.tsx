@@ -10,7 +10,7 @@
  *
  * The thing most at risk in windowing a table is the copy. A selection used to
  * be read off each row's position in the tbody, which is no longer the row's
- * place in the file once two spacer rows are holding the scroll open, so the
+ * place in the file once two spacer rows pad the scroll height, so the
  * cases below select inside a windowed table and ask what the menu's "Copy
  * reference" names (bw-v79ny.2): once
  * at the top, once after scrolling far enough that the drawn rows are nowhere

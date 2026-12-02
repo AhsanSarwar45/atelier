@@ -1,4 +1,4 @@
-//! Read-only observation of conversations held by another provider process.
+//! Read-only observation of conversations open in another provider process.
 //!
 //! Atelier must not offer to resume a conversation while a terminal or a
 //! different host owns it. Claude publishes exact process markers; Codex does
@@ -154,10 +154,10 @@ pub(crate) fn changed_record_folders(
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderHold {
+pub struct ExternalSession {
     pub id: String,
-    pub holder: Holder,
-    pub doing: HeldDoing,
+    pub client: ExternalClient,
+    pub doing: ExternalDoing,
     pub detail: Option<String>,
     pub told: bool,
     pub since: Option<i64>,
@@ -168,14 +168,14 @@ pub struct ProviderHold {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Holder {
+pub enum ExternalClient {
     Terminal,
     Program,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum HeldDoing {
+pub enum ExternalDoing {
     Unknown,
     Idle,
     Working,
@@ -191,7 +191,7 @@ pub enum HeldDoing {
 /** One provider-neutral reading of activity observed in a native record. */
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderActivity {
-    pub doing: HeldDoing,
+    pub doing: ExternalDoing,
     pub detail: Option<String>,
     pub since: Option<i64>,
     pub turn_since: Option<i64>,
@@ -200,7 +200,7 @@ pub struct ProviderActivity {
 impl ProviderActivity {
     fn idle() -> Self {
         Self {
-            doing: HeldDoing::Idle,
+            doing: ExternalDoing::Idle,
             detail: None,
             since: None,
             turn_since: None,
@@ -470,7 +470,7 @@ fn helpers_working(path: &Path, now_ms: i64) -> (usize, Option<i64>) {
     (count, since)
 }
 
-fn record_doing(path: &Path, now_ms: i64) -> Option<(HeldDoing, Option<i64>, Option<String>)> {
+fn record_doing(path: &Path, now_ms: i64) -> Option<(ExternalDoing, Option<i64>, Option<String>)> {
     let row = last_record_row(path)?;
     let moved = fs::metadata(path)
         .ok()?
@@ -496,11 +496,11 @@ fn record_doing(path: &Path, now_ms: i64) -> Option<(HeldDoing, Option<i64>, Opt
                         .trim()
                         .to_string()
                 });
-                return Some((HeldDoing::Retrying, Some(moved), detail));
+                return Some((ExternalDoing::Retrying, Some(moved), detail));
             }
         }
         if let Some(detail) = helper_tail(&row) {
-            return Some((HeldDoing::Helping, Some(moved), Some(detail)));
+            return Some((ExternalDoing::Helping, Some(moved), Some(detail)));
         }
         let owes = content.is_some_and(|blocks| {
             let tool = blocks.iter().any(|block| block["type"] == "tool_use");
@@ -509,7 +509,7 @@ fn record_doing(path: &Path, now_ms: i64) -> Option<(HeldDoing, Option<i64>, Opt
             tool || thought && !spoke
         });
         if owes {
-            return Some((HeldDoing::Working, Some(moved), None));
+            return Some((ExternalDoing::Working, Some(moved), None));
         }
     } else if row["type"] == "user" && row["isCompactSummary"] != true {
         let text = words(&row["message"]).replace('\n', " ").trim().to_string();
@@ -527,19 +527,19 @@ fn record_doing(path: &Path, now_ms: i64) -> Option<(HeldDoing, Option<i64>, Opt
             .as_array()
             .is_some_and(|blocks| blocks.iter().any(|block| block["type"] == "tool_result"));
         if tool_result || (!text.is_empty() && !kit) {
-            return Some((HeldDoing::Working, Some(moved), None));
+            return Some((ExternalDoing::Working, Some(moved), None));
         }
     }
     if answer_owed(&row) {
-        return Some((HeldDoing::Working, Some(moved), None));
+        return Some((ExternalDoing::Working, Some(moved), None));
     }
     if now_ms - moved < RECORD_QUIET_MS {
-        return Some((HeldDoing::Working, Some(moved), None));
+        return Some((ExternalDoing::Working, Some(moved), None));
     }
     let (helpers, since) = helpers_working(path, now_ms);
     if helpers > 0 {
         return Some((
-            HeldDoing::Helping,
+            ExternalDoing::Helping,
             since,
             Some(if helpers == 1 {
                 "1 helper".into()
@@ -548,7 +548,7 @@ fn record_doing(path: &Path, now_ms: i64) -> Option<(HeldDoing, Option<i64>, Opt
             }),
         ));
     }
-    Some((HeldDoing::Idle, None, None))
+    Some((ExternalDoing::Idle, None, None))
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -595,7 +595,7 @@ fn valid_marker(marker: &ClaudeMarker) -> bool {
 ///
 /// A provider stopped with SIGKILL cannot delete its marker, and for a moment
 /// afterwards its pid is still in the process table, exiting or waiting to be
-/// reaped. That row is not holding the conversation any more, so the same
+/// reaped. That process no longer has the conversation open, so the same
 /// liveness rule the takeover path uses applies here too (`pid_alive`).
 fn marker_alive(marker: &ClaudeMarker, proc_root: &Path) -> bool {
     // Claude's procStart is a Linux clock-tick value, which is what guards
@@ -652,8 +652,8 @@ pub fn process_identity(pid: u32, proc_root: &Path) -> (u32, Option<String>) {
 /// exists.
 ///
 /// The group leader's own pid is never "ours" by this rule — a direct child is
-/// a plain child, and the takeover path counts on a plain child being a holder
-/// (registry.rs, the takeover test). Only the members under a leader we own.
+/// a plain child, and the takeover path counts on a plain child counting as an
+/// external session (registry.rs, the takeover test). Only the members under a leader we own.
 pub fn in_a_group_this_process_started(pid: u32, proc_root: &Path) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -703,9 +703,9 @@ pub fn in_a_group_this_process_started(pid: u32, proc_root: &Path) -> bool {
     }
 }
 
-/// Whether an exact provider-holder PID still exists. This is intentionally
-/// separate from discovery: callers may only use PIDs already attributed to
-/// the requested conversation by `provider_holds`.
+/// Whether the exact PID of a provider process that has the conversation open
+/// still exists. This is intentionally separate from discovery: callers may only use PIDs already attributed to
+/// the requested conversation by `external_sessions`.
 pub fn pid_alive(pid: u32, proc_root: &Path) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -754,7 +754,7 @@ pub fn pid_alive(pid: u32, proc_root: &Path) -> bool {
     }
 }
 
-/// Ask one exact provider-holder process to release its conversation.
+/// Ask the exact provider process with the conversation open to release it.
 pub fn terminate_pid(pid: u32) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -780,7 +780,7 @@ pub fn terminate_pid(pid: u32) -> std::io::Result<()> {
             Ok(())
         } else {
             Err(std::io::Error::other(format!(
-                "taskkill refused provider holder {pid}"
+                "taskkill failed for provider process {pid}"
             )))
         }
     }
@@ -814,7 +814,7 @@ fn told(
     id: &str,
     now_ms: i64,
     spoke_at: Option<i64>,
-) -> Option<(HeldDoing, i64, Option<String>)> {
+) -> Option<(ExternalDoing, i64, Option<String>)> {
     let path = sessions.join(format!("{id}.doing.json"));
     let row: ToldDoing = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
     if spoke_at.is_some_and(|at| at > row.since + TOLD_GRACE_MS) {
@@ -828,7 +828,7 @@ fn told(
     if row.since > now_ms + 60_000 {
         return None;
     }
-    if doing != HeldDoing::Waiting && now_ms - row.since > 900_000 {
+    if doing != ExternalDoing::Waiting && now_ms - row.since > 900_000 {
         return None;
     }
     Some((
@@ -838,17 +838,17 @@ fn told(
     ))
 }
 
-fn marker_doing(status: &str) -> Option<HeldDoing> {
+fn marker_doing(status: &str) -> Option<ExternalDoing> {
     Some(match status {
-        "idle" => HeldDoing::Idle,
-        "busy" | "working" => HeldDoing::Working,
-        "thinking" => HeldDoing::Thinking,
-        "answering" => HeldDoing::Answering,
-        "running" | "running_tool" => HeldDoing::Running,
-        "summarising" | "summarizing" => HeldDoing::Summarising,
-        "waiting" | "waiting_permission" => HeldDoing::Waiting,
-        "retrying" => HeldDoing::Retrying,
-        "helping" => HeldDoing::Helping,
+        "idle" => ExternalDoing::Idle,
+        "busy" | "working" => ExternalDoing::Working,
+        "thinking" => ExternalDoing::Thinking,
+        "answering" => ExternalDoing::Answering,
+        "running" | "running_tool" => ExternalDoing::Running,
+        "summarising" | "summarizing" => ExternalDoing::Summarising,
+        "waiting" | "waiting_permission" => ExternalDoing::Waiting,
+        "retrying" => ExternalDoing::Retrying,
+        "helping" => ExternalDoing::Helping,
         _ => return None,
     })
 }
@@ -857,7 +857,8 @@ fn marker_doing(status: &str) -> Option<HeldDoing> {
 /// every live marker contributing its PID. Keeping the complete PID set is
 /// part of the ownership invariant: an Atelier-owned process must never hide a
 /// second, genuinely external process that names the same chat.
-pub fn claude_holds(config: &Path, proc_root: &Path, now_ms: i64) -> Vec<ProviderHold> {
+pub fn claude_external_sessions(config: &Path, proc_root: &Path, now_ms: i64,
+) -> Vec<ExternalSession> {
     let sessions = config.join("sessions");
     let Ok(entries) = fs::read_dir(&sessions) else {
         return Vec::new();
@@ -917,7 +918,7 @@ pub fn claude_holds(config: &Path, proc_root: &Path, now_ms: i64) -> Vec<Provide
                 // A marker's status is a claim about the moment it was
                 // written; the record goes on being written after it. Where
                 // the record has spoken since, it is the newer of the two and
-                // answers — the same rule the announced status is held to
+                // answers — the same rule the announced status follows
                 // above. Without it a chat whose marker last said "idle"
                 // stayed Idle on the list through a whole working turn, which
                 // is most of a turn: the marker is written when a turn ends
@@ -928,27 +929,27 @@ pub fn claude_holds(config: &Path, proc_root: &Path, now_ms: i64) -> Vec<Provide
                     _ => false,
                 };
                 let (doing, since, detail) = match marked {
-                    Some(HeldDoing::Working) => {
-                        read.unwrap_or((HeldDoing::Working, marker.status_at, None))
+                    Some(ExternalDoing::Working) => {
+                        read.unwrap_or((ExternalDoing::Working, marker.status_at, None))
                     }
-                    Some(HeldDoing::Idle) => match read {
+                    Some(ExternalDoing::Idle) => match read {
                         Some(read) if outrun => read,
-                        _ => (HeldDoing::Idle, None, None),
+                        _ => (ExternalDoing::Idle, None, None),
                     },
                     Some(doing) => match read {
                         Some(read) if outrun => read,
                         _ => (doing, marker.status_at, None),
                     },
-                    None => read.unwrap_or((HeldDoing::Unknown, None, None)),
+                    None => read.unwrap_or((ExternalDoing::Unknown, None, None)),
                 };
                 (doing, since, detail, false)
             };
-            ProviderHold {
+            ExternalSession {
                 id: marker.session_id,
-                holder: if marker.entrypoint == "cli" {
-                    Holder::Terminal
+                client: if marker.entrypoint == "cli" {
+                    ExternalClient::Terminal
                 } else {
-                    Holder::Program
+                    ExternalClient::Program
                 },
                 doing,
                 detail,
@@ -972,7 +973,7 @@ pub fn claude_holds(config: &Path, proc_root: &Path, now_ms: i64) -> Vec<Provide
 /// directory is the moment we know which sessions are still there, so it is the
 /// moment to tidy — and the reader is the one that must not leave litter in
 /// somebody's home (bw-t26l.20).
-fn sweep_told(sessions: &Path, holds: &[ProviderHold]) {
+fn sweep_told(sessions: &Path, holds: &[ExternalSession]) {
     let Ok(entries) = fs::read_dir(sessions) else {
         return;
     };
@@ -1421,7 +1422,7 @@ pub fn codex_activity_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -
             || item_kind.contains("permission")
         {
             return ProviderActivity {
-                doing: HeldDoing::Waiting,
+                doing: ExternalDoing::Waiting,
                 detail: payload["item"]
                     .get("tool")
                     .or_else(|| payload.get("name"))
@@ -1437,7 +1438,7 @@ pub fn codex_activity_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -
             || item_kind.contains("summary")
         {
             return ProviderActivity {
-                doing: HeldDoing::Summarising,
+                doing: ExternalDoing::Summarising,
                 detail: None,
                 since: event_millis(row),
                 turn_since,
@@ -1454,7 +1455,7 @@ pub fn codex_activity_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -
                 codex_tool_detail(payload)
             };
             return ProviderActivity {
-                doing: HeldDoing::Running,
+                doing: ExternalDoing::Running,
                 detail,
                 since: event_millis(row),
                 turn_since,
@@ -1462,7 +1463,7 @@ pub fn codex_activity_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -
         }
         if item_kind.contains("agentmessage") || kind == "message" {
             return ProviderActivity {
-                doing: HeldDoing::Answering,
+                doing: ExternalDoing::Answering,
                 detail: None,
                 since: event_millis(row),
                 turn_since,
@@ -1470,7 +1471,7 @@ pub fn codex_activity_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -
         }
         if kind.contains("reason") || item_kind.contains("reason") {
             return ProviderActivity {
-                doing: HeldDoing::Thinking,
+                doing: ExternalDoing::Thinking,
                 detail: None,
                 since: event_millis(row),
                 turn_since,
@@ -1478,9 +1479,9 @@ pub fn codex_activity_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -
         }
     }
     let doing = if rows.is_empty() {
-        HeldDoing::Idle
+        ExternalDoing::Idle
     } else {
-        HeldDoing::Working
+        ExternalDoing::Working
     };
     ProviderActivity {
         doing,
@@ -1490,7 +1491,7 @@ pub fn codex_activity_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -
     }
 }
 
-pub fn codex_doing_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> HeldDoing {
+pub fn codex_doing_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> ExternalDoing {
     codex_activity_from_lines(lines).doing
 }
 
@@ -1553,7 +1554,7 @@ pub fn codex_activity_from_path(path: &Path) -> ProviderActivity {
     activity
 }
 
-pub fn codex_doing_from_path(path: &Path) -> HeldDoing {
+pub fn codex_doing_from_path(path: &Path) -> ExternalDoing {
     codex_activity_from_path(path).doing
 }
 
@@ -1565,17 +1566,17 @@ pub fn codex_doing_from_path(path: &Path) -> HeldDoing {
 /// chat, and the merge puts its pids together rather than drawing it twice.
 ///
 /// Each provider is given every directory its accounts live in. Reading only the
-/// one the server booted with meant a chat held open in a terminal on the work
+/// one the server booted with meant a chat open in a terminal on the work
 /// account read as nobody's (bw-5ihw.8).
-pub fn provider_holds(
+pub fn external_sessions(
     claude_configs: &[PathBuf],
     proc_root: &Path,
     codex_homes: &[PathBuf],
     now_ms: i64,
-) -> Vec<ProviderHold> {
-    let mut holds: BTreeMap<String, ProviderHold> = BTreeMap::new();
+) -> Vec<ExternalSession> {
+    let mut holds: BTreeMap<String, ExternalSession> = BTreeMap::new();
     for config in claude_configs {
-        for hold in claude_holds(config, proc_root, now_ms) {
+        for hold in claude_external_sessions(config, proc_root, now_ms) {
             holds
                 .entry(hold.id.to_lowercase())
                 .and_modify(|known| known.pids.extend(&hold.pids))
@@ -1596,7 +1597,7 @@ pub fn provider_holds(
             .get(&id)
             .map(|path| codex_activity_from_path(path))
             .unwrap_or(ProviderActivity {
-                doing: HeldDoing::Unknown,
+                doing: ExternalDoing::Unknown,
                 detail: None,
                 since: None,
                 turn_since: None,
@@ -1604,9 +1605,9 @@ pub fn provider_holds(
         holds
             .entry(id.clone())
             .and_modify(|hold| hold.pids.extend(&pids))
-            .or_insert(ProviderHold {
+            .or_insert(ExternalSession {
                 id,
-                holder: Holder::Terminal,
+                client: ExternalClient::Terminal,
                 doing: activity.doing,
                 detail: activity.detail,
                 told: false,
@@ -1774,7 +1775,7 @@ mod tests {
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     }
 
-    /// A chat held open in a terminal on a second account is still somebody's.
+    /// A chat open in a terminal on a second account is still detected.
     ///
     /// Each account keeps its own `sessions/` directory of markers, and the
     /// scan used to be handed one of them — the directory the server booted
@@ -1802,7 +1803,7 @@ mod tests {
         let codex_home = root.path().join("codex");
         fs::create_dir_all(&codex_home).unwrap();
 
-        let one_account = provider_holds(
+        let one_account = external_sessions(
             std::slice::from_ref(&mine),
             &proc_root,
             std::slice::from_ref(&codex_home),
@@ -1810,7 +1811,7 @@ mod tests {
         );
         assert_eq!(one_account.len(), 1, "only the booted account was scanned");
 
-        let held: Vec<String> = provider_holds(
+        let open: Vec<String> = external_sessions(
             &[mine.clone(), work.clone()],
             &proc_root,
             std::slice::from_ref(&codex_home),
@@ -1819,12 +1820,12 @@ mod tests {
         .into_iter()
         .map(|hold| hold.id.to_lowercase())
         .collect();
-        assert!(held.contains(&CHAT.to_lowercase()));
-        assert!(held.contains(&WORK_CHAT.to_string()));
+        assert!(open.contains(&CHAT.to_lowercase()));
+        assert!(open.contains(&WORK_CHAT.to_string()));
 
         // The same account named twice is still one hold, which is what makes
         // walking overlapping lists safe.
-        let twice = provider_holds(
+        let twice = external_sessions(
             &[mine.clone(), mine.clone()],
             &proc_root,
             std::slice::from_ref(&codex_home),
@@ -1854,33 +1855,33 @@ mod tests {
         )
         .unwrap();
 
-        let holds = claude_holds(&config, &proc_root, 1_000);
+        let holds = claude_external_sessions(&config, &proc_root, 1_000);
         assert_eq!(holds.len(), 1);
-        assert_eq!(holds[0].doing, HeldDoing::Summarising);
-        assert_eq!(holds[0].holder, Holder::Terminal);
+        assert_eq!(holds[0].doing, ExternalDoing::Summarising);
+        assert_eq!(holds[0].client, ExternalClient::Terminal);
         assert!(holds[0].told);
 
         for (word, expected) in [
-            ("thinking", HeldDoing::Thinking),
-            ("answering", HeldDoing::Answering),
-            ("running", HeldDoing::Running),
-            ("retrying", HeldDoing::Retrying),
-            ("helping", HeldDoing::Helping),
-            ("waiting", HeldDoing::Waiting),
+            ("thinking", ExternalDoing::Thinking),
+            ("answering", ExternalDoing::Answering),
+            ("running", ExternalDoing::Running),
+            ("retrying", ExternalDoing::Retrying),
+            ("helping", ExternalDoing::Helping),
+            ("waiting", ExternalDoing::Waiting),
         ] {
             fs::write(
                 sessions.join(format!("{CHAT}.doing.json")),
                 serde_json::json!({"doing":word,"since":500,"detail":"specific"}).to_string(),
             )
             .unwrap();
-            let hold = claude_holds(&config, &proc_root, 1_000).remove(0);
+            let hold = claude_external_sessions(&config, &proc_root, 1_000).remove(0);
             assert_eq!(hold.doing, expected, "{word}");
             assert_eq!(hold.detail.as_deref(), Some("specific"), "{word}");
             assert!(hold.told, "{word}");
         }
 
         fs::write(proc_root.join("42/stat"), stat("reused")).unwrap();
-        assert!(claude_holds(&config, &proc_root, 1_000).is_empty());
+        assert!(claude_external_sessions(&config, &proc_root, 1_000).is_empty());
     }
 
     #[test]
@@ -1905,11 +1906,11 @@ mod tests {
             .unwrap();
         }
 
-        let holds = claude_holds(&config, &proc_root, 1_000);
+        let holds = claude_external_sessions(&config, &proc_root, 1_000);
         assert_eq!(holds.len(), 1);
         assert_eq!(
-            holds[0].holder,
-            Holder::Program,
+            holds[0].client,
+            ExternalClient::Program,
             "newest marker supplies metadata"
         );
         assert_eq!(holds[0].pids, BTreeSet::from([42, 43]));
@@ -1953,10 +1954,10 @@ mod tests {
             "message":{"content":[{"type":"tool_use","name":"Bash"}]}
         });
         fs::write(&record, format!("{working}\n")).unwrap();
-        let hold = claude_holds(&config, &proc_root, 1_764_000_060_000).remove(0);
+        let hold = claude_external_sessions(&config, &proc_root, 1_764_000_060_000).remove(0);
         assert_eq!(
             hold.doing,
-            HeldDoing::Working,
+            ExternalDoing::Working,
             "the record has spoken since"
         );
 
@@ -1966,8 +1967,8 @@ mod tests {
             "message":{"content":[{"type":"text","text":"Done."}]}
         });
         fs::write(&record, format!("{answered}\n")).unwrap();
-        let hold = claude_holds(&config, &proc_root, 1_764_000_060_000).remove(0);
-        assert_eq!(hold.doing, HeldDoing::Idle);
+        let hold = claude_external_sessions(&config, &proc_root, 1_764_000_060_000).remove(0);
+        assert_eq!(hold.doing, ExternalDoing::Idle);
     }
 
     #[cfg(unix)]
@@ -2101,7 +2102,7 @@ mod tests {
         .unwrap();
         std::os::unix::fs::symlink(&rollout, fd_root.join("7")).unwrap();
 
-        let hold = provider_holds(
+        let hold = external_sessions(
             std::slice::from_ref(&claude_config),
             &proc_root,
             std::slice::from_ref(&codex_home),
@@ -2110,7 +2111,7 @@ mod tests {
         .into_iter()
         .find(|hold| hold.id == CHAT)
         .unwrap();
-        assert_eq!(hold.doing, HeldDoing::Running);
+        assert_eq!(hold.doing, ExternalDoing::Running);
         assert_eq!(
             hold.detail.as_deref(),
             Some("Reading server/src/routes/workbench.rs")
@@ -2145,21 +2146,21 @@ mod tests {
     fn native_workbench_services_external_codex_activity_is_bounded_and_honest() {
         assert_eq!(
             codex_doing_from_lines([r#"{"payload":{"type":"task_started"}}"#]),
-            HeldDoing::Working
+            ExternalDoing::Working
         );
         assert_eq!(
             codex_doing_from_lines([
                 r#"{"payload":{"type":"task_started"}}"#,
                 r#"{"payload":{"type":"reasoning"}}"#,
             ]),
-            HeldDoing::Thinking
+            ExternalDoing::Thinking
         );
 
         let command = codex_activity_from_lines([
             r#"{"timestamp":"2026-09-02T10:00:00Z","payload":{"type":"task_started"}}"#,
             r#"{"timestamp":"2026-09-02T10:00:03Z","payload":{"type":"item_started","item":{"type":"CommandExecution","command":["/bin/bash","-c","rg -n status server/src"],"commandActions":[{"type":"search","query":"status","path":"server/src"}]}}}"#,
         ]);
-        assert_eq!(command.doing, HeldDoing::Running);
+        assert_eq!(command.doing, ExternalDoing::Running);
         assert_eq!(command.detail.as_deref(), Some("Searching status"));
         assert_eq!(
             command
@@ -2181,21 +2182,21 @@ mod tests {
             r#"{"timestamp":"2026-09-02T10:00:00Z","payload":{"type":"task_started"}}"#,
             r#"{"timestamp":"2026-09-02T10:00:04Z","payload":{"type":"custom_tool_call","name":"exec"}}"#,
         ]);
-        assert_eq!(transport.doing, HeldDoing::Running);
+        assert_eq!(transport.doing, ExternalDoing::Running);
         assert_eq!(transport.detail, None);
         assert_eq!(
             codex_doing_from_lines([
                 r#"{"payload":{"type":"task_started"}}"#,
                 r#"{"payload":{"type":"request_user_input"}}"#,
             ]),
-            HeldDoing::Waiting
+            ExternalDoing::Waiting
         );
         assert_eq!(
             codex_doing_from_lines([
                 r#"{"payload":{"type":"task_started"}}"#,
                 r#"{"payload":{"type":"task_complete"}}"#,
             ]),
-            HeldDoing::Idle
+            ExternalDoing::Idle
         );
         // The start of a long turn may be older than the bounded status tail.
         // Current activity without a later completion is still current.
@@ -2204,14 +2205,14 @@ mod tests {
                 r#"{"payload":{"type":"item_completed","item":{"type":"CommandExecution"}}}"#,
                 r#"{"payload":{"type":"reasoning"}}"#,
             ]),
-            HeldDoing::Thinking
+            ExternalDoing::Thinking
         );
         assert_eq!(
             codex_doing_from_lines([
                 r#"{"payload":{"type":"reasoning"}}"#,
                 r#"{"payload":{"type":"task_complete"}}"#,
             ]),
-            HeldDoing::Idle
+            ExternalDoing::Idle
         );
     }
 
@@ -2224,14 +2225,14 @@ mod tests {
             "message":{"content":[{"type":"text","text":"You've hit your session limit · resets 4:40pm (Asia/Karachi)"}]}
         }).to_string()+"\n").unwrap();
         let (doing, _, detail) = record_doing(&record, i64::MAX).unwrap();
-        assert_eq!(doing, HeldDoing::Retrying);
+        assert_eq!(doing, ExternalDoing::Retrying);
         assert_eq!(detail.as_deref(), Some("resets 4:40pm"));
 
         fs::write(&record, serde_json::json!({
             "type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":{"description":"Check the migration"}}]}
         }).to_string()+"\n").unwrap();
         let (doing, _, detail) = record_doing(&record, i64::MAX).unwrap();
-        assert_eq!(doing, HeldDoing::Helping);
+        assert_eq!(doing, ExternalDoing::Helping);
         assert_eq!(detail.as_deref(), Some("Check the migration"));
 
         fs::write(
@@ -2293,7 +2294,7 @@ mod tests {
         .unwrap();
         let before = record_spoke_at(&quiet);
         let (doing, _, detail) = told(&sessions, chat, now, before).expect("the claim to stand");
-        assert_eq!(doing, HeldDoing::Summarising);
+        assert_eq!(doing, ExternalDoing::Summarising);
         assert_eq!(detail.as_deref(), Some("auto"));
 
         // The boundary line lands: the compaction is over, and nothing had to
@@ -2334,10 +2335,10 @@ mod tests {
 
         sweep_told(
             &sessions,
-            &[ProviderHold {
+            &[ExternalSession {
                 id: "11111111-1111-4111-8111-111111111111".into(),
-                holder: Holder::Terminal,
-                doing: HeldDoing::Working,
+                client: ExternalClient::Terminal,
+                doing: ExternalDoing::Working,
                 detail: None,
                 told: false,
                 since: None,
@@ -2383,7 +2384,7 @@ mod tests {
             .unwrap()
             .as_millis() as i64;
         let (doing, since, detail) = record_doing(&record, moved + RECORD_QUIET_MS + 1).unwrap();
-        assert_eq!(doing, HeldDoing::Helping);
+        assert_eq!(doing, ExternalDoing::Helping);
         assert!(since.is_some());
         assert_eq!(detail.as_deref(), Some("1 helper"));
     }
@@ -2409,7 +2410,7 @@ mod tests {
             .unwrap()
             .as_millis() as i64;
         let (doing, since, detail) = record_doing(&record, moved + HELPER_QUIET_MS + 1).unwrap();
-        assert_eq!((doing, since, detail), (HeldDoing::Idle, None, None));
+        assert_eq!((doing, since, detail), (ExternalDoing::Idle, None, None));
     }
 
     #[test]

@@ -13,7 +13,7 @@ new Store(path).close();
 
 try {
   for (let round = 1; round <= rounds; round++) {
-    const holder = spawn(process.execPath, [
+    const locker = spawn(process.execPath, [
       '--no-warnings', '--experimental-strip-types', '--input-type=module', '-e',
       `import { DatabaseSync } from 'node:sqlite';
        const db = new DatabaseSync(${JSON.stringify(path)});
@@ -22,20 +22,20 @@ try {
        setTimeout(() => { db.exec('COMMIT'); db.close(); }, 75);`,
     ], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
     const exited = new Promise((resolve, reject) => {
-      holder.once('exit', resolve);
-      holder.once('error', reject);
+      locker.once('exit', resolve);
+      locker.once('error', reject);
     });
     await new Promise((resolve, reject) => {
-      holder.once('message', resolve);
-      holder.once('error', reject);
-      holder.once('exit', (code) => reject(new Error(`lock holder exited before locking: ${code}`)));
+      locker.once('message', resolve);
+      locker.once('error', reject);
+      locker.once('exit', (code) => reject(new Error(`locking process exited before locking: ${code}`)));
     });
 
     const replacement = new Store(path);
     replacement.markAllDormant();
     replacement.close();
     const code = await exited;
-    if (code !== 0) throw new Error(`lock holder failed in round ${round}: ${code}`);
+    if (code !== 0) throw new Error(`locking process failed in round ${round}: ${code}`);
   }
   console.log(`${rounds}/${rounds} reload rounds; 0 SQLITE_BUSY or database locked failures`);
 } finally {

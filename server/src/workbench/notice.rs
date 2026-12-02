@@ -70,10 +70,10 @@ pub fn folder_of(path: &str) -> Option<String> {
 /// Six screens each wrote `?? 'Untitled chat'` for that case, and in the tray
 /// that row sat beside a project name saying nothing anybody could act on —
 /// half of what made the notifications read as noise (bw-altj). A chat knows
-/// two true things about itself before anything names it: the folder it is
-/// working in, which in this app is usually the worktree of the job, and the
-/// agent holding it. The folder is the one a reader recognises, and it is the
-/// one that tells two untitled chats apart, so it goes first.
+/// two facts about itself before it has a title: the folder it is working in,
+/// which in this app is usually the worktree of the job, and the provider
+/// running it. The folder is the one the user recognises, and it is the one
+/// that tells two untitled chats apart, so it goes first.
 ///
 /// Every list of chats asks this, wherever its rows were built, so the tray,
 /// the phone and the rail cannot call the same chat different things.
@@ -314,7 +314,7 @@ pub async fn waiting_worth_pushing(chats: &ChatDb, projects: &Database) -> Resul
 /// A chat the owner READ in this state needs no push — he has seen it. A chat
 /// a device was already TOLD about in this state needs no second push — and
 /// that is what makes a restart quiet, because it is written down rather than
-/// held in the watcher's memory.
+/// kept in the watcher's memory.
 pub async fn worth_pushing(
     chats: &ChatDb,
     projects: &Database,
@@ -414,7 +414,7 @@ mod tests {
     /// The vocabulary itself, which the route cases cannot exercise.
     ///
     /// A chat waiting on permission is an ACTIVE state (`status::ACTIVE_STATES`),
-    /// so a fixture holding one is reconciled to `dormant` within five seconds
+    /// so a fixture containing one is reconciled to `dormant` within five seconds
     /// by a registry with no driver attached. That is right for the app and
     /// wrong for a test bed, so what each state means is settled here instead,
     /// where no clock can reach it.
@@ -458,7 +458,7 @@ mod tests {
         // A title of spaces is not a title. This is what a chat renamed to
         // nothing used to leave on the rail.
         assert_eq!(naming(Some("   "), Some("bw-altj"), "claude"), "bw-altj");
-        // Otherwise who is holding it, which is the last true thing left.
+        // Otherwise the provider running it, the only fact left.
         assert_eq!(naming(None, None, "claude"), "Claude chat");
         assert_eq!(naming(None, Some(""), "codex"), "Codex chat");
         // And never nothing at all.
@@ -680,7 +680,7 @@ mod tests {
     }
 
     /// Put one of each thing that waits on the owner into the board's task
-    /// and grid tables, as the task and grid commands leave them, all held by
+    /// and grid tables, as the task and grid commands leave them, all assigned to
     /// `chat-1`: #1 in review, #2 with a plan change, and proposal 1. Grids
     /// never wait on the owner.
     async fn one_of_each_waiting(board: &ChatDb, project: &str) {

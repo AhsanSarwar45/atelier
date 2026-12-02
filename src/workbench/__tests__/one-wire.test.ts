@@ -142,8 +142,8 @@ describe('one wire', () => {
     onChat('abc', { snapshot: () => {}, event: () => {}, since: () => 0 });
     await settled();
 
-    // One held, whatever the count of feeds — which is the whole point: what
-    // the browser rations is connections open at once.
+    // One open connection, however many feeds there are: the browser limits
+    // how many connections can be open at once.
     expect(Stream.open).toHaveLength(1);
     expect(streamsOpen()).toBe(1);
 
@@ -300,12 +300,12 @@ describe('one wire', () => {
   });
 
   it('asks the connection it opens again for every watch that was live on the one that died', async () => {
-    // A connection that comes back without its subscriptions is as dead to the
-    // reader as one that never came back, and harder to notice: the socket is
-    // up, the Files tab looks ordinary, and the folder behind it is watched by
-    // nobody. This much already held when it was written — the wait reads what
-    // is watched afresh when it fires — and it is here so that it goes on
-    // holding, because it is the whole point of the two cases below (bw-d35r.1).
+    // A reconnected socket without its subscriptions is as broken for the user
+    // as one that never reconnected, and harder to notice: the socket is up,
+    // the Files tab looks normal, and nothing watches the folder. This already
+    // worked when the test was written (the retry reads the current watches
+    // when it fires); the test guards it because the two cases below depend on
+    // it (bw-d35r.1).
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     onFolder('/work/atelier', () => {});
     onWorkbench({ frame: () => {}, dropped: () => {} });

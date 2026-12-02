@@ -76,7 +76,7 @@ test('the project tab shows the chat account, approves for real and lists one ro
     expect(read(join(profileDir, '.claude.json')).projects[repo].hasTrustDialogAccepted).toBe(true);
     await page.screenshot({ path: join(results, 'after-approve.png') });
 
-    // Claude itself now loads it for that account instead of holding it for approval.
+    // Claude itself now loads it for that account instead of waiting for approval.
     const listed = execFileSync('claude', ['mcp', 'list'], { cwd: repo, env: { ...process.env, CLAUDE_CONFIG_DIR: profileDir }, encoding: 'utf8', timeout: 90_000 });
     expect(listed).toMatch(/^sentry: /m);
     expect(listed).not.toMatch(/sentry:.*Pending approval/);

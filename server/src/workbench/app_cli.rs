@@ -219,9 +219,9 @@ async fn workflow_save(rest: &[String]) -> Result<String, String> {
     let root = project_root()?;
     let file = workflows_file(&root).await?;
     let mut flows = file["workflows"].as_array().cloned().unwrap_or_default();
-    let replaced = match flows.iter_mut().find(|held| held["id"] == id.as_str()) {
-        Some(held) => {
-            *held = flow;
+    let replaced = match flows.iter_mut().find(|existing| existing["id"] == id.as_str()) {
+        Some(existing) => {
+            *existing = flow;
             true
         }
         None => {
@@ -401,7 +401,7 @@ pub async fn worktree(rest: &[String]) -> Result<i32, String> {
             let tree = worktrees(&root)
                 .await?
                 .into_iter()
-                .find(|tree| tree["path"].as_str().is_some_and(|held| same_folder(held, &target)))
+                .find(|tree| tree["path"].as_str().is_some_and(|tree_path| same_folder(tree_path, &target)))
                 .ok_or_else(|| format!("{path} is not a worktree of this project"))?;
             if tree["isMain"] == true {
                 return Err(format!("{path} is the project's main checkout, not a worktree to delete"));
@@ -474,8 +474,8 @@ pub async fn library(rest: &[String]) -> Result<i32, String> {
         Some(action @ ("save" | "delete")) => {
             let scope = flag(rest, "--scope").ok_or_else(|| format!("atelier library {action} needs --scope global|project"))?;
             let query = scope_query(scope, &root)?;
-            let held = get("/api/settings/library", &query).await?;
-            let mut library = held["library"].clone();
+            let current = get("/api/settings/library", &query).await?;
+            let mut library = current["library"].clone();
             let items = library["items"].as_array_mut().ok_or("The library has no item list")?;
             let said = if action == "save" {
                 let item = input(rest)?;
@@ -485,15 +485,15 @@ pub async fn library(rest: &[String]) -> Result<i32, String> {
                     }
                 }
                 let id = item["id"].as_str().unwrap_or_default().to_string();
-                match items.iter_mut().find(|held| held["id"] == id.as_str()) {
-                    Some(held) => *held = item,
+                match items.iter_mut().find(|existing| existing["id"] == id.as_str()) {
+                    Some(existing) => *existing = item,
                     None => items.push(item),
                 }
                 format!("Saved library item {id}.")
             } else {
                 let id = ids.first().ok_or("usage: atelier library delete ID --scope global|project")?;
                 let before = items.len();
-                items.retain(|held| held["id"] != id.as_str());
+                items.retain(|existing| existing["id"] != id.as_str());
                 if items.len() == before {
                     return Err(format!("No library item {id} in the {scope} library"));
                 }
@@ -503,7 +503,7 @@ pub async fn library(rest: &[String]) -> Result<i32, String> {
                 reqwest::Method::PUT,
                 "/api/settings/library",
                 &query,
-                &json!({"library": library, "revision": held["revision"], "source_revision": held["source_revision"]}),
+                &json!({"library": library, "revision": current["revision"], "source_revision": current["source_revision"]}),
             )
             .await?;
             println!("{said}");
@@ -531,8 +531,8 @@ fn setting(name: &str) -> Result<&'static str, String> {
     }
     SETTINGS
         .iter()
-        .find(|(held, _)| *held == name)
-        .map(|(held, _)| *held)
+        .find(|(known, _)| *known == name)
+        .map(|(known, _)| *known)
         .ok_or_else(|| format!("No settings called {name}. Run `atelier settings list`."))
 }
 

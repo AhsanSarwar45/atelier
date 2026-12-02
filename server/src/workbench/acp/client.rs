@@ -61,16 +61,16 @@ fn remote_session_is_gone(error: &agent_client_protocol::Error, remote_id: &str)
     names_the_session && says_it_is_absent
 }
 
-/// How long a chat must be silent before its turn is read as held rather than
-/// working. Everything a working chat does says so in events well inside this:
-/// a model mid-sentence, a tool's progress beats, a helper's own output.
-const HELD_TURN_GRACE: u64 = 25;
+/// How long a chat must be silent before its open turn is treated as stalled
+/// rather than working. A working chat emits events well within this window:
+/// model output, tool progress, a subagent's output.
+const STALLED_TURN_GRACE: u64 = 25;
 
-/// How often the watch after a stop looks, and how long it keeps looking. The
-/// hold it rescues starts at the stop; a chat still working minutes later got
-/// past it, and a turn that wedges after that is not this turn's story.
-const HELD_TURN_TICK: u64 = 5;
-const HELD_TURN_WATCH: u64 = 300;
+/// How often the watcher started by a stop polls, and for how long. The stall
+/// it clears starts at the stop; a chat still working minutes later is past it,
+/// and a turn that stalls after that has a different cause.
+const STALLED_TURN_TICK: u64 = 5;
+const STALLED_TURN_WATCH: u64 = 300;
 
 /// Provider-neutral metadata returned by ACP `session/list`.
 ///
@@ -477,7 +477,7 @@ pub async fn load_history(
     database: &ChatDb,
     session: &Session,
     times: &CallTimes,
-    held: bool,
+    external_session: bool,
 ) -> Result<(), String> {
     match super::super::provider_reconciliation::complete_history_choice(database, &session.id)
         .await?
@@ -592,11 +592,12 @@ pub async fn load_history(
         .map_err(|error| error.to_string())?;
 
     let mut events = std::mem::take(&mut *collected.lock().await);
-    // A replay closes every call it left open, because a replay is over. A
-    // call the record has not answered, in a chat a live process is holding,
-    // is not over: it is the command that process is running now, and the
-    // follower will settle it when its answer is written (bw-iavgo.2).
-    if held {
+    // A replay closes every call it left open, because a replay is over. In an
+    // external session (a chat open in another live process), a call with no
+    // recorded result is not over: it is the command that process is running
+    // now, and the transcript follower completes it when the result is written
+    // (bw-iavgo.2).
+    if external_session {
         events.retain(|event| {
             event.kind != EventKind::ToolCompleted
                 || event
@@ -641,8 +642,8 @@ pub async fn load_history(
         event
             .fields
             .insert("at".into(), json!(session.last_active_at));
-        // Except a call the record dates: dated by the batch, every call it
-        // held began and ended in the same instant (bw-iavgo.1).
+        // Except a call the transcript dates: dated by the batch, every call in
+        // it would start and end at the same instant (bw-iavgo.1).
         let call = event.fields.get("toolCallId").and_then(Value::as_str);
         let dated = match (&event.kind, call) {
             (EventKind::ToolStarted, Some(id)) => times.get(id).and_then(|time| time.0.clone()),
@@ -1007,8 +1008,8 @@ impl ElicitationBroker {
 /// owner's answer and saying what it was.
 ///
 /// Handed back rather than awaited, because a request handler runs inside the
-/// connection's reading loop. Awaiting the owner there held that loop until they
-/// answered, so a message sent instead of an answer waited on a reply the loop
+/// connection's reading loop. Awaiting the user's answer there blocked that loop
+/// until they answered, so a message sent instead of an answer waited on a reply the loop
 /// could never read, and Stop queued behind that message (bw-1duw.1).
 type Answering<T> = std::pin::Pin<
     Box<dyn std::future::Future<Output = Result<T, agent_client_protocol::Error>> + Send>,
@@ -1858,7 +1859,7 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
         // Text goes as text. A page of notes read as a base64 blob is a page of
         // notes the model has to decode before it can read it, and half the
         // agents will not bother.
-        let held = if mime.starts_with("text/") || mime == "application/json" {
+        let resource = if mime.starts_with("text/") || mime == "application/json" {
             std::fs::read_to_string(&path).ok().map(|words| {
                 EmbeddedResourceResource::TextResourceContents(
                     TextResourceContents::new(words, uri.clone()).mime_type(mime.clone()),
@@ -1871,8 +1872,8 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
                 )
             })
         };
-        if let Some(held) = held {
-            return Ok(ContentBlock::Resource(EmbeddedResource::new(held)));
+        if let Some(resource) = resource {
+            return Ok(ContentBlock::Resource(EmbeddedResource::new(resource)));
         }
     }
 
@@ -2436,20 +2437,20 @@ impl AcpDriver {
     }
 
     /**
-     * The turn a stopped helper leaves open, and the only thing that closes it.
+     * Closes the turn a stopped subagent leaves open.
      *
-     * The kit holds a turn's `session/prompt` open while the helpers that turn
-     * spawned are still live, so their output, their questions and the summary
-     * the model writes afterwards all land inside the turn. A helper the reader
-     * STOPS never wakes the model: no summary is written, no idle follows, and
-     * the adapter's own note calls this an accepted residual — naming the two
-     * things that settle a held turn, a cancel or the next prompt. Left alone
-     * the chat says "Working" with nothing working, until somebody speaks
+     * The SDK keeps a turn's `session/prompt` open while the subagents that
+     * turn spawned are still running, so their output, their questions and the
+     * summary the model writes afterwards all land inside the turn. A subagent
+     * the user stops never wakes the model: no summary is written, no idle
+     * follows, and the adapter documents this as an accepted limitation. Only
+     * a cancel or the next prompt ends such a stalled turn. Without this the
+     * chat shows "Working" with nothing running until the user sends a message
      * (measured 2026-09-03: the last event of such a turn at 10:02:33, and
      * silence for the five minutes after it).
      *
-     * Cancelling is the reader's own instruction carried out, not a guess: they
-     * stopped the only work outstanding. It is only sent when the chat is quiet
+     * Cancelling carries out the user's own action: they stopped the only
+     * outstanding work. It is only sent when the chat is quiet
      * — no event of any kind for a while — still counted as working, and has
      * nothing of its own left running. A chat still doing something says so, in
      * events, and keeps its turn.
@@ -2460,20 +2461,20 @@ impl AcpDriver {
      * a few seconds later finds the chat busy, walks away, and leaves the wedge
      * it was written to clear standing.
      */
-    fn rescue_held_turn(&self) {
+    fn cancel_stalled_turn(&self) {
         let database = self.database.clone();
         let controls = self.controls.clone();
         let session_id = self.session.id.clone();
         let normalizer = self.normalizer.clone();
         tokio::spawn(async move {
-            let tick = std::time::Duration::from_secs(HELD_TURN_TICK);
-            let grace = std::time::Duration::from_secs(HELD_TURN_GRACE);
+            let tick = std::time::Duration::from_secs(STALLED_TURN_TICK);
+            let grace = std::time::Duration::from_secs(STALLED_TURN_GRACE);
             let started = std::time::Instant::now();
             let mut quiet_since = started;
             let Ok(mut seen) = database.event_count(session_id.clone()).await else {
                 return;
             };
-            while started.elapsed() < std::time::Duration::from_secs(HELD_TURN_WATCH) {
+            while started.elapsed() < std::time::Duration::from_secs(STALLED_TURN_WATCH) {
                 tokio::time::sleep(tick).await;
                 let Ok(count) = database.event_count(session_id.clone()).await else {
                     return;
@@ -2492,9 +2493,9 @@ impl AcpDriver {
                 let Ok(agents) = database.projected_agents(session_id.clone()).await else {
                     return;
                 };
-                // A helper still running — or parked, which is running out of
-                // sight — is a turn held for a reason. Wait it out rather than
-                // giving up: the reader may stop that one too.
+                // A subagent still running, or parked (running in the
+                // background), keeps the turn open legitimately. Keep waiting
+                // rather than giving up: the user may stop that one too.
                 if agents.iter().any(|agent| {
                     !matches!(agent["state"].as_str(), Some("done" | "failed" | "stopped"))
                 }) {
@@ -3885,7 +3886,7 @@ impl AcpDriver {
                 }
                 self.record_agent_control(agent_id, state).await?;
                 if matches!(command.kind, CommandKind::AgentStop) {
-                    self.rescue_held_turn();
+                    self.cancel_stalled_turn();
                 }
                 Ok(result)
             }
@@ -4044,7 +4045,7 @@ mod tests {
         assert_eq!(config_choice_name(&options, "model", "gpt-5.6-terra"), "GPT-5.6 Terra");
         assert_eq!(config_choice_name(&options, "model", "gpt-5.5"), "gpt-5.5");
 
-        // A list holding only the default entry falls back to it.
+        // A list containing only the default entry falls back to it.
         let only_default = json!([{"id": "model", "options": [{"value": "default", "name": "Default"}]}]);
         assert_eq!(fallback_model(&only_default, "model").as_deref(), Some("default"));
         assert_eq!(fallback_model(&json!([]), "model"), None);
@@ -4342,7 +4343,7 @@ mod tests {
     /// handed a message with the picture silently missing from it.
     #[test]
     fn a_picture_kept_in_the_store_is_read_back_for_the_agent() {
-        let _turn = THE_STORE.lock().unwrap_or_else(|held| held.into_inner());
+        let _turn = THE_STORE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let root = tempfile::tempdir().unwrap();
         std::env::set_var("ATELIER_PRESENTATION_MEDIA_DIR", root.path());
         let bytes = b"ABC";
@@ -4465,7 +4466,7 @@ mod tests {
     /// about itself, not by a branch somebody remembered to add.
     #[test]
     fn any_file_goes_as_the_richest_block_the_agent_takes() {
-        let _turn = THE_STORE.lock().unwrap_or_else(|held| held.into_inner());
+        let _turn = THE_STORE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let root = tempfile::tempdir().unwrap();
         std::env::set_var("ATELIER_PRESENTATION_MEDIA_DIR", root.path());
         let keep = |bytes: &[u8], name: &str| {
@@ -4512,7 +4513,7 @@ mod tests {
         ]));
         let read = prompt_content(&notes, Carries { embedded: true, ..Carries::default() }).unwrap();
         match &read[1] {
-            ContentBlock::Resource(held) => match &held.resource {
+            ContentBlock::Resource(embedded) => match &embedded.resource {
                 EmbeddedResourceResource::TextResourceContents(words) => {
                     assert_eq!(words.text, "remember the milk");
                     assert_eq!(words.mime_type.as_deref(), Some("text/plain"));

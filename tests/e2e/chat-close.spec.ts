@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { backend, command, openChatTab, processesOf } from './fixture-held';
+import { backend, command, openChatTab, processesOf } from './fixture-external';
 
 /**
  * Closing a chat, on a real stack.
@@ -20,8 +20,8 @@ import { backend, command, openChatTab, processesOf } from './fixture-held';
  *
  * What only a real stack can prove, and the unit suites cannot: that the row
  * survives a reload, which means it came back that way from the server rather
- * than from a screen holding its own opinion; that the sidecar has really let
- * the agent go, which is a live process being torn down; and how wide the name
+ * than from stale client state; that the sidecar has really stopped
+ * the agent, which is a live process being torn down; and how wide the name
  * on a row actually is, which is a measurement and needs a browser that lays
  * things out.
  *
@@ -35,7 +35,7 @@ import { backend, command, openChatTab, processesOf } from './fixture-held';
 const HELLO_MS = 120_000;
 
 /** Where a run that has to make its own project puts it, same as the fixture's. */
-const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
+const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
 
 /**
  * A project of this case's own, and how to take it away again.
@@ -55,7 +55,7 @@ const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
 async function aProjectToWorkIn(request: APIRequestContext, what: string) {
   const dir = join(OWN_PROJECT_DIR, `${what}-${randomUUID().slice(0, 8)}`);
   mkdirSync(dir, { recursive: true });
-  const made = await request.post(`${backend()}/api/projects`, { data: { name: `held-${what}`, path: dir } });
+  const made = await request.post(`${backend()}/api/projects`, { data: { name: `chat-close-${what}`, path: dir } });
   expect(made.status(), `could not make a project: ${await made.text()}`).toBe(201);
   const project = (await made.json()) as { id: string; path: string };
   return {
@@ -148,7 +148,7 @@ test.describe('closing a chat', () => {
 
   test('and the control costs the name none of its line', async ({ page, request }) => {
     // The manager sent the first build back for this, 2026-08-26: the control
-    // stood in the row's own line, so it held a width and a gap whether the
+    // stood in the row's own line, so it took up a width and a gap whether the
     // pointer was there or not, and every name in the list was cut short to
     // reserve room for a button nobody could see.
     //
@@ -205,7 +205,7 @@ test.describe('closing a chat', () => {
       await page.getByTestId('close-chat-confirm').click();
       await expect.poll(async () => row.getAttribute('data-state'), { timeout: 60_000 }).toBe('dormant');
 
-      // And now there is nothing of ours left holding it. This is the whole
+      // And now no process of ours is still running for it. This is the whole
       // difference between the two controls, and it is a real process. Asked
       // of the processes themselves: Stop answers yes to a chat with no agent.
       await expect.poll(() => processesOf(id), { timeout: 30_000 }).toEqual([]);

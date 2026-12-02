@@ -63,8 +63,8 @@ export function useFolderReads(
 ): (moved?: readonly string[]) => Promise<void> {
   const readAgain = useSerialReads(read);
 
-  // The folder moving, told to us over the window's one connection. Held only
-  // while the caller is on screen and only for the folder it is pointed at.
+  // Changes to the folder, reported over the window's one connection. Subscribed
+  // only while the caller is mounted and only for its folder.
   useEffect(() => {
     if (!root) return;
     return fs.watch(root, (paths) => void readAgain(paths));

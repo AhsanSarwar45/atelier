@@ -42,12 +42,12 @@ static POLLED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 static COMMANDS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 fn command_running(run: &str, running: Option<bool>) -> bool {
-    let mut held = COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let held = held.get_or_insert_with(HashSet::new);
+    let mut commands = COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let commands = commands.get_or_insert_with(HashSet::new);
     match running {
-        Some(true) => held.insert(run.to_string()),
-        Some(false) => held.remove(run),
-        None => held.contains(run),
+        Some(true) => commands.insert(run.to_string()),
+        Some(false) => commands.remove(run),
+        None => commands.contains(run),
     }
 }
 
@@ -521,7 +521,7 @@ async fn begin(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Result
         .execute(&Command { kind: CommandKind::SessionStart, fields })
         .await
         .map_err(|error| format!("The chat for {title} could not be started: {error}"))?;
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
     if reply["id"].as_str() != Some(session.as_str()) {
         return Err(format!("The chat for {title} came back without its id: {reply}"));
     }
@@ -1267,7 +1267,7 @@ pub(super) fn follow_turns(state: WorkbenchState) {
             let before = last.insert(update.session_id.clone(), now.to_string());
             let ended = before.as_deref().is_some_and(crate::workbench::status::is_mid_turn)
                 && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now);
-            // A turn cut short for a waiting message, as the owner's Send now
+            // A turn interrupted for a queued message, as the user's Send now
             // does, is not the end of the agent's work: the next turn is.
             if !ended || crate::workbench::status::continues(&update.event) {
                 continue;

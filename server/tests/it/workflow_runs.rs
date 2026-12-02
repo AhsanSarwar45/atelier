@@ -229,8 +229,8 @@ async fn told(fixture: &Fixture, id: &str) -> Vec<String> {
         .filter(|(kind, fields)| kind == "PromptSend" && fields["sessionId"] == id)
         .filter_map(|(_, fields)| fields["text"].as_str().map(str::to_string))
         .collect();
-    for held in fixture.state.database().held_messages(id.to_string()).await.unwrap_or_default() {
-        if let Some(text) = held["text"].as_str() {
+    for queued in fixture.state.database().queued_messages(id.to_string()).await.unwrap_or_default() {
+        if let Some(text) = queued["text"].as_str() {
             found.push(text.to_string());
         }
     }
@@ -426,9 +426,11 @@ async fn an_agent_that_keeps_ending_without_a_report_goes_to_the_owner() {
         heard = told_more(&fixture, &id, heard).await.len();
     }
     replies(&fixture, &id, "Still looking.").await;
-    let held = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner").await;
-    assert_eq!(held["status"], "needs_owner", "an agent reminded twice that still did not report was reminded forever: {held}");
-    assert!(held["note"].as_str().unwrap_or("").contains("without reporting"), "the run does not say why it waits: {held}");
+    let waiting = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner").await;
+    assert_eq!(
+        waiting["status"], "needs_owner", "an agent reminded twice that still did not report was reminded forever: {waiting}");
+    assert!(
+        waiting["note"].as_str().unwrap_or("").contains("without reporting"), "the run does not say why it waits: {waiting}");
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert_eq!(told(&fixture, &id).await.len(), heard, "a third reminder was sent instead of handing the run to the owner");
 }
@@ -446,7 +448,7 @@ async fn a_report_after_a_reminder_moves_the_run_and_resets_the_reminders() {
     told_more(&fixture, &id, heard).await;
     finishes(&fixture, &id, "done").await;
     run_where(&fixture, &run["id"], |run| run["stage"] == "qa").await;
-    // QA starts with no reminders used: one bare turn is reminded, not held.
+    // QA starts with no reminders used: one bare turn is reminded, not set to needs_owner.
     let heard = told_more(&fixture, &id, 0).await.len();
     replies(&fixture, &id, "Testing.").await;
     told_more(&fixture, &id, heard).await;
@@ -499,8 +501,9 @@ async fn max_attempts_hands_a_looping_stage_to_the_owner() {
     let after_one = runs(&fixture).await.into_iter().find(|r| r["id"] == run["id"]).unwrap();
     assert_eq!(after_one["status"], "running", "QA's second attempt did not run: {after_one}");
     finishes(&fixture, &id, "fail").await;
-    let held = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner").await;
-    assert_eq!(held["status"], "needs_owner", "QA ran past its 2 attempts: {held}");
+    let waiting = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner").await;
+    assert_eq!(
+        waiting["status"], "needs_owner", "QA ran past its 2 attempts: {waiting}");
 }
 
 #[tokio::test]
@@ -518,8 +521,9 @@ async fn an_approval_stage_waits_until_the_owner_continues() {
     let run = start(&fixture, "ask", item(8)).await;
     let id = session(&run);
     finishes(&fixture, &id, "done").await;
-    let held = run_where(&fixture, &run["id"], |run| run["stage"] == "check").await;
-    assert_eq!(held["status"], "needs_owner", "an approval stage did not wait for the owner: {held}");
+    let waiting = run_where(&fixture, &run["id"], |run| run["stage"] == "check").await;
+    assert_eq!(
+        waiting["status"], "needs_owner", "an approval stage did not wait for the owner: {waiting}");
     let before = told(&fixture, &id).await.len();
     let (code, body) = act(&fixture, json!({"action": "continue", "run": run["id"]})).await;
     assert_eq!(code, 200, "continue failed: {body}");
@@ -677,8 +681,9 @@ async fn without_approve_plan_a_proposal_waits_for_the_owner() {
     let run = start(&fixture, "ticket", item(15)).await;
     let id = session(&run);
     proposes(&fixture, &id).await;
-    let held = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner").await;
-    assert_eq!(held["status"], "needs_owner", "the run did not wait for the owner's answer: {held}");
+    let waiting = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner").await;
+    assert_eq!(
+        waiting["status"], "needs_owner", "the run did not wait for the owner's answer: {waiting}");
     let made = shown(&fixture, &id, 1).await;
     assert!(made.is_null(), "a task was created without the owner: {made}");
 }
@@ -850,7 +855,7 @@ async fn a_run_waiting_on_a_check_frees_its_slot() {
     assert_eq!(body["runs"][1]["status"], "queued", "the second run did not wait its turn: {body}");
     finishes(&fixture, &session(&body["runs"][0]), "done").await;
     let next = run_where(&fixture, &body["runs"][1]["id"], |run| run["status"] == "running").await;
-    assert_eq!(next["status"], "running", "a run waiting on its check still held the only slot: {next}");
+    assert_eq!(next["status"], "running", "a run waiting on its check still occupied the only slot: {next}");
 }
 
 #[tokio::test]
@@ -949,9 +954,11 @@ async fn workflow_block_holds_the_run_for_the_owner_with_its_reason() {
     let (code, body) = report(&fixture, &id, "block", json!({"needs": "Which staging database should I use?"})).await;
     assert_eq!(code, 200, "workflow block was refused: {body}");
     replies(&fixture, &id, "I need the owner.").await;
-    let held = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner" && run["note"] == "Which staging database should I use?").await;
-    assert_eq!(held["status"], "needs_owner", "workflow block did not hold the run: {held}");
-    assert_eq!(held["note"], "Which staging database should I use?", "the run does not show what the agent needs: {held}");
+    let waiting = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner" && run["note"] == "Which staging database should I use?").await;
+    assert_eq!(
+        waiting["status"], "needs_owner", "workflow block did not hold the run: {waiting}");
+    assert_eq!(
+        waiting["note"], "Which staging database should I use?", "the run does not show what the agent needs: {waiting}");
 }
 
 #[tokio::test]
@@ -1093,8 +1100,10 @@ async fn told_from(fixture: &Fixture, id: &str) -> Vec<(String, Value)> {
         .filter(|(kind, fields)| kind == "PromptSend" && fields["sessionId"] == id)
         .map(|(_, fields)| (fields["text"].as_str().unwrap_or_default().to_string(), fields["from"].clone()))
         .collect();
-    for held in fixture.state.database().held_messages(id.to_string()).await.unwrap_or_default() {
-        found.push((held["text"].as_str().unwrap_or_default().to_string(), held["from"].clone()));
+    for queued in fixture.state.database().queued_messages(id.to_string()).await.unwrap_or_default() {
+        found.push((
+            queued["text"].as_str().unwrap_or_default().to_string(),
+            queued["from"].clone()));
     }
     found
 }
@@ -1190,10 +1199,11 @@ async fn a_run_waiting_for_the_owner_frees_its_slot() {
     let (_, body) = act(&fixture, json!({"action": "start", "workflow": "single", "items": [item(49), item(50)]})).await;
     assert_eq!(body["runs"][1]["status"], "queued", "the second run did not wait its turn: {body}");
     asks_the_owner(&fixture, &session(&body["runs"][0]), "Which login page do you mean?").await;
-    let held = run_where(&fixture, &body["runs"][0]["id"], |run| run["status"] == "needs_owner").await;
-    assert_eq!(held["status"], "needs_owner", "the first run did not wait for the owner: {held}");
+    let waiting = run_where(&fixture, &body["runs"][0]["id"], |run| run["status"] == "needs_owner").await;
+    assert_eq!(
+        waiting["status"], "needs_owner", "the first run did not wait for the owner: {waiting}");
     let next = run_where(&fixture, &body["runs"][1]["id"], |run| run["status"] == "running").await;
-    assert_eq!(next["status"], "running", "a run waiting for the owner still held the only slot: {next}");
+    assert_eq!(next["status"], "running", "a run waiting for the owner still occupied the only slot: {next}");
 }
 
 #[tokio::test]
@@ -1204,7 +1214,7 @@ async fn a_continued_run_waits_for_a_free_slot_ahead_of_new_items() {
     let first = body["runs"][0].clone();
     asks_the_owner(&fixture, &session(&first), "Which login page do you mean?").await;
     let second = run_where(&fixture, &body["runs"][1]["id"], |run| run["status"] == "running").await;
-    assert_eq!(second["status"], "running", "a run waiting for the owner still held the only slot: {second}");
+    assert_eq!(second["status"], "running", "a run waiting for the owner still occupied the only slot: {second}");
     let (code, answer) = act(&fixture, json!({"action": "continue", "run": first["id"]})).await;
     assert_eq!(code, 200, "continue failed: {answer}");
     let waiting = run_where(&fixture, &first["id"], |run| run["status"] == "queued").await;
@@ -1272,8 +1282,9 @@ async fn a_stage_whose_chat_keeps_stopping_goes_to_the_owner() {
     act(&once, json!({"action": "tick"})).await;
     let twice = restart(&once);
     act(&twice, json!({"action": "tick"})).await;
-    let held = run_where(&twice, &run["id"], |run| run["status"] == "needs_owner").await;
-    assert_eq!(held["status"], "needs_owner", "a stage whose chat keeps stopping ran past its attempts: {held}");
+    let waiting = run_where(&twice, &run["id"], |run| run["status"] == "needs_owner").await;
+    assert_eq!(
+        waiting["status"], "needs_owner", "a stage whose chat keeps stopping ran past its attempts: {waiting}");
 }
 
 #[tokio::test]
@@ -1299,9 +1310,11 @@ async fn the_owner_stopping_a_runs_chat_hands_the_run_to_them() {
     told_more(&fixture, &id, 0).await;
     let (code, body) = post(&fixture, "/command", json!({"type": "session.stop", "sessionId": id})).await;
     assert_eq!(code, 200, "stopping the chat failed: {body}");
-    let held = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner").await;
-    assert_eq!(held["status"], "needs_owner", "the owner stopped the chat and the run did not wait for them: {held}");
-    assert_eq!(held["note"], "You stopped the chat", "the run does not say why it waits: {held}");
+    let waiting = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner").await;
+    assert_eq!(
+        waiting["status"], "needs_owner", "the owner stopped the chat and the run did not wait for them: {waiting}");
+    assert_eq!(
+        waiting["note"], "You stopped the chat", "the run does not say why it waits: {waiting}");
     let after = restart(&fixture);
     act(&after, json!({"action": "tick"})).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -1384,7 +1397,7 @@ async fn workflow_wait_frees_the_runs_slot_until_it_is_time() {
     assert_eq!(waiting["status"], "waiting", "a run whose agent waits is not shown as waiting: {waiting}");
     assert!(waiting["note"].as_str().unwrap_or("").contains("CodeRabbit"), "the run does not say what it waits for: {waiting}");
     let next = run_where(&fixture, &body["runs"][1]["id"], |run| run["status"] == "running").await;
-    assert_eq!(next["status"], "running", "a run whose agent waits still held the only slot: {next}");
+    assert_eq!(next["status"], "running", "a run whose agent waits still occupied the only slot: {next}");
 }
 
 #[tokio::test]
@@ -1652,17 +1665,17 @@ async fn a_turn_that_ends_with_a_message_waiting_is_not_reminded() {
     let reminded = |texts: Vec<String>| texts.into_iter().filter(|text| text.contains("atelier workflow block")).collect::<Vec<_>>();
     let before = reminded(told_more(&fixture, &id, 0).await).len();
     event(&fixture, json!({"type": "session.state", "sessionId": id, "state": "thinking"})).await;
-    // The owner's Send now: the message waits first in line and the turn is cut short for it.
+    // The user's Send now: the message is queued first and the turn is interrupted for it.
     fixture
         .state
         .database()
-        .hold_message(id.clone(), "held-1".into(), "Use the other form.".into(), json!([]), None, None, "2026-11-15T00:00:01.000Z".into())
+        .queue_message(id.clone(), "queued-1".into(), "Use the other form.".into(), json!([]), None, None, "2026-11-15T00:00:01.000Z".into())
         .await
         .unwrap();
     event(&fixture, json!({"type": "session.state", "sessionId": id, "state": "idle"})).await;
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     let reminders = reminded(told(&fixture, &id).await);
-    assert_eq!(reminders.len(), before, "a turn cut short for a waiting message was reminded to report: {reminders:?}");
+    assert_eq!(reminders.len(), before, "a turn interrupted for a queued message was reminded to report: {reminders:?}");
     let now = run_now(&fixture, &run["id"]).await;
-    assert_eq!(now["status"], "running", "a turn cut short for a waiting message moved the run: {now}");
+    assert_eq!(now["status"], "running", "a turn interrupted for a queued message moved the run: {now}");
 }

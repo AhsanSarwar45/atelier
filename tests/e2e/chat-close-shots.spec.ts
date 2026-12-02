@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { backend, command, openChatTab } from './fixture-held';
+import { backend, command, openChatTab } from './fixture-external';
 
 /**
  * The two pictures for the manager's page — a chat list with the pointer on a
@@ -23,7 +23,7 @@ import { backend, command, openChatTab } from './fixture-held';
  *   scripts/workbench-e2e.sh tests/e2e/chat-close-shots.spec.ts
  */
 const SHOTS = join(__dirname, '..', 'results');
-const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
+const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
 
 async function aChat(request: APIRequestContext, project: { id: string; path: string }, say: string) {
   const started = await command(request, {

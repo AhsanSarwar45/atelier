@@ -49,7 +49,7 @@ export function FileDropTarget({
   onFiles: (files: File[]) => void;
   /** What the veil says while a file is over the pane. */
   saying?: string;
-  /** A pane that cannot take one — a chat another program is holding. */
+  /** A pane that cannot accept files, e.g. a chat open in another program. */
   disabled?: boolean;
   className?: string;
   children: ReactNode;

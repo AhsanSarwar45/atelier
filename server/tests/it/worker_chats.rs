@@ -319,7 +319,7 @@ async fn the_worker_tool_is_an_atelier_tool() {
     assert_eq!(outcome, Ok(0), "`atelier tool worker help` is not a working tool: {outcome:?}");
 }
 
-/// Every message chat `id` was told, sent or held, waiting up to `wait_ms` for
+/// Every message chat `id` was told, sent or queued, waiting up to `wait_ms` for
 /// one from the background loop.
 async fn told(fixture: &Fixture, id: &str, wait_ms: u64) -> Vec<String> {
     let mut found = Vec::new();
@@ -332,8 +332,8 @@ async fn told(fixture: &Fixture, id: &str, wait_ms: u64) -> Vec<String> {
             .filter(|(k, fields)| k == "PromptSend" && fields["sessionId"] == id)
             .filter_map(|(_, fields)| fields["text"].as_str().map(str::to_string))
             .collect();
-        for held in fixture.state.database().held_messages(id.to_string()).await.unwrap_or_default() {
-            if let Some(text) = held["text"].as_str() {
+        for queued in fixture.state.database().queued_messages(id.to_string()).await.unwrap_or_default() {
+            if let Some(text) = queued["text"].as_str() {
                 found.push(text.to_string());
             }
         }
@@ -608,7 +608,7 @@ async fn the_orchestrator_can_cancel_a_message_it_queued() {
     let message = answer["messageId"].as_str().unwrap_or_default().to_string();
     let (status, answer) = ask(&fixture, json!({"action": "cancel", "session": "orch-a", "worker": worker, "message": message})).await;
     assert_eq!(status, 200, "cancel answered {status}: {answer}");
-    let waiting = fixture.state.database().held_messages(worker.clone()).await.unwrap();
+    let waiting = fixture.state.database().queued_messages(worker.clone()).await.unwrap();
     assert!(waiting.is_empty(), "the cancelled message is still queued for the worker: {waiting:?}");
 }
 
@@ -617,7 +617,7 @@ async fn cancel_leaves_the_owners_queued_messages_alone() {
     let fixture = fixture().await;
     let worker = started(&fixture, "orch-a", "login form").await;
     mid_turn(&fixture, &worker).await;
-    let (status, answer) = command(&fixture, json!({"type": "prompt.hold", "sessionId": worker, "text": "Owner's note", "images": []})).await;
+    let (status, answer) = command(&fixture, json!({"type": "prompt.queue", "sessionId": worker, "text": "Owner's note", "images": []})).await;
     assert_eq!(status, 200, "the owner's message was not queued: {status} {answer}");
     ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Also add a test.", "queue": true})).await;
     let (status, answer) = ask(&fixture, json!({"action": "cancel", "session": "orch-a", "worker": worker})).await;
@@ -625,11 +625,11 @@ async fn cancel_leaves_the_owners_queued_messages_alone() {
     let waiting: Vec<String> = fixture
         .state
         .database()
-        .held_messages(worker.clone())
+        .queued_messages(worker.clone())
         .await
         .unwrap()
         .iter()
-        .filter_map(|held| held["text"].as_str().map(str::to_string))
+        .filter_map(|queued| queued["text"].as_str().map(str::to_string))
         .collect();
     assert_eq!(waiting, ["Owner's note"], "cancel did not remove exactly the orchestrator's queued messages: {waiting:?}");
 }

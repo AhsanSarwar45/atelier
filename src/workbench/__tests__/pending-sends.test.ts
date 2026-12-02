@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { linesInFlight, worthDrawing, type PendingSend } from '@/workbench/pending-sends';
 import type { TranscriptItem } from '@/workbench/fold';
-import type { HeldMessage } from '@/workbench/protocol';
+import { linesInFlight, worthDrawing, type PendingSend } from '@/workbench/pending-sends';
+import type { QueuedMessage } from '@/workbench/protocol';
 
 function said(id: string, role: 'user' | 'assistant', text = id): TranscriptItem {
   return { kind: 'message', id, role, text, images: [], done: true, parentId: null };
 }
 
-function held(id: string, pushed = false): HeldMessage {
-  return { id, sessionId: 'chat', text: id, images: [], parts: null, heldAt: '2026-09-26T00:00:00Z', pushed };
+function queued(id: string, pushed = false): QueuedMessage {
+  return { id, sessionId: 'chat', text: id, images: [], parts: null, queuedAt: '2026-09-26T00:00:00Z', pushed };
 }
 
 const SENT: PendingSend[] = [
@@ -18,7 +18,7 @@ const SENT: PendingSend[] = [
 ];
 
 /** Where each line is on one frame: in the transcript (drawn or recorded) or in the queue. */
-function onScreen(pending: PendingSend[], items: TranscriptItem[], queue: HeldMessage[]) {
+function onScreen(pending: PendingSend[], items: TranscriptItem[], queue: QueuedMessage[]) {
   const lines = linesInFlight(pending, items, queue);
   return {
     transcript: [...items.filter(worthDrawing), ...lines.sent].map((item) => item.id),
@@ -52,19 +52,19 @@ describe('a line drawn before the server has spoken it back', () => {
 });
 
 /**
- * Ctrl+Enter mid-turn, frame by frame in the order the server writes: the line
- * is held already pushed, the turn is interrupted, the turn's end records the
- * message, and only then is the held row released. It used to be drawn, then
+ * Ctrl+Enter mid-turn, frame by frame in the order the server writes: the
+ * message is queued already pushed, the turn is interrupted, the turn's end
+ * records the message, and only then is the queued row released. It used to be drawn, then
  * shown waiting, then drawn again.
  */
 describe('a line sent into a turn', () => {
   const pending = [SENT[0]!];
   it('stays in the transcript, once, on every frame', () => {
-    const frames: Array<[TranscriptItem[], HeldMessage[]]> = [
+    const frames: Array<[TranscriptItem[], QueuedMessage[]]> = [
       [[], []],
-      [[], [held('line-1', true)]],
-      [[{ ...said('line-1', 'user', ''), done: false } as TranscriptItem], [held('line-1', true)]],
-      [[said('line-1', 'user', 'first')], [held('line-1', true)]],
+      [[], [queued('line-1', true)]],
+      [[{ ...said('line-1', 'user', ''), done: false } as TranscriptItem], [queued('line-1', true)]],
+      [[said('line-1', 'user', 'first')], [queued('line-1', true)]],
       [[said('line-1', 'user', 'first')], []],
     ];
     for (const [items, queue] of frames) {
@@ -73,22 +73,22 @@ describe('a line sent into a turn', () => {
   });
 
   it('is drawn as sent in another window, from the pushed row alone', () => {
-    expect(onScreen([], [], [held('line-1', true)])).toEqual({ transcript: ['line-1'], queue: [] });
+    expect(onScreen([], [], [queued('line-1', true)])).toEqual({ transcript: ['line-1'], queue: [] });
   });
 
   /** Stopped before its turn ended: back to waiting, where it can be sent, edited or dropped. */
   it('goes back to the queue when the turn is stopped instead', () => {
-    const lines = linesInFlight(pending, [], [held('line-1', false)]);
+    const lines = linesInFlight(pending, [], [queued('line-1', false)]);
     expect(lines.sent).toEqual([]);
     expect(lines.waiting.map((line) => line.id)).toEqual(['line-1']);
     expect(lines.outstanding).toEqual([]);
   });
 });
 
-describe('a line held to wait', () => {
+describe('a queued message', () => {
   it('is in the queue until it is recorded, and never in both', () => {
-    expect(onScreen([], [], [held('line-3')])).toEqual({ transcript: [], queue: ['line-3'] });
-    expect(onScreen([], [said('line-3', 'user')], [held('line-3')])).toEqual({ transcript: ['line-3'], queue: [] });
+    expect(onScreen([], [], [queued('line-3')])).toEqual({ transcript: [], queue: ['line-3'] });
+    expect(onScreen([], [said('line-3', 'user')], [queued('line-3')])).toEqual({ transcript: ['line-3'], queue: [] });
   });
 });
 

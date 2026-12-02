@@ -41,8 +41,8 @@ static UPDATING: AtomicBool = AtomicBool::new(false);
 
 /// Hold off standing down for a newer build while an update runs, or release
 /// the hold when it did not happen.
-pub fn hold_for_update(held: bool) {
-    UPDATING.store(held, Ordering::SeqCst);
+pub fn hold_for_update(updating: bool) {
+    UPDATING.store(updating, Ordering::SeqCst);
 }
 
 /* ------------------------------------------------------------------ *
@@ -302,7 +302,7 @@ pub fn a_newer_build_is_there(before: Option<Seen>, now: Option<Seen>) -> bool {
 /// Whether the program file that moved is another build than the one this
 /// copy started beside.
 ///
-/// The file did move, or nobody would be asking. If what it held at start
+/// The file did move, or nobody would be asking. If its contents at start
 /// was never read — it moved in this copy's first minutes, before upkeep got
 /// to it — there is nothing to compare with, and a file that can be read now
 /// counts as replaced: a restart nobody needed costs a second, a newer build
@@ -462,7 +462,7 @@ pub fn stand_down_for_a_newer_build(registered: PathBuf) {
  * Finding one already there.
  * ------------------------------------------------------------------ */
 
-/// What a copy already holding the port says about itself.
+/// What a copy already bound to the port reports about itself.
 #[derive(Debug, Default, Deserialize)]
 pub struct Answering {
     pub product: Option<String>,

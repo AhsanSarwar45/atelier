@@ -3,8 +3,8 @@ import { expect, test, type APIRequestContext, type CDPSession, type Locator, ty
 /**
  * The terminal does what a desktop terminal's user expects without thinking.
  *
- * Copy and paste on Ctrl+Shift+C and Ctrl+Shift+V, a link opened with Ctrl
- * held, a finger on a phone scrolling the terminal and not the page, and a
+ * Copy and paste on Ctrl+Shift+C and Ctrl+Shift+V, a link opened with
+ * Ctrl+click, a finger on a phone scrolling the terminal and not the page, and a
  * wheel whose scrollbar agrees with what is on the screen. Each is proved in a
  * real browser against a real shell, because every one of them is the browser
  * and xterm negotiating over an event, and a bench stands in for both.

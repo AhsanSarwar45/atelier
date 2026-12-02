@@ -1,13 +1,13 @@
 /** The restore response must not let an old provider marker speak for our rows. */
 import { describe, expect, it } from 'vitest';
 
-import type { HeldChat } from '@/workbench/chat-state';
+import type { ExternalSession } from '@/workbench/chat-state';
 import type { RestoreRow } from '@/workbench/protocol';
-import { withOutsideHolds } from '@/workbench/restore-status';
+import { withExternalSessions } from '@/workbench/restore-status';
 
-const staleCommand: HeldChat = {
+const staleCommand: ExternalSession = {
   id: 'provider-1',
-  holder: 'program',
+  client: 'program',
   doing: 'running',
   detail: 'Bash',
   since: 1_000,
@@ -34,23 +34,23 @@ function row(over: Partial<RestoreRow> = {}): RestoreRow {
 
 describe('provider status on the restore list', () => {
   it('leaves an active idle app session idle instead of restoring its last command', () => {
-    const [restored] = withOutsideHolds([row()], [staleCommand]);
+    const [restored] = withExternalSessions([row()], [staleCommand]);
 
-    expect(restored).toMatchObject({ state: 'idle', runningElsewhere: false, held: null });
+    expect(restored).toMatchObject({ state: 'idle', runningElsewhere: false, externalSession: null });
   });
 
   it('does not remember status for a closed app session', () => {
-    const [restored] = withOutsideHolds([row({ state: 'dormant' })], [staleCommand]);
+    const [restored] = withExternalSessions([row({ state: 'dormant' })], [staleCommand]);
 
-    expect(restored).toMatchObject({ state: 'dormant', runningElsewhere: false, held: null });
+    expect(restored).toMatchObject({ state: 'dormant', runningElsewhere: false, externalSession: null });
   });
 
   it('still reports a live conversation Atelier has never opened', () => {
-    const [restored] = withOutsideHolds(
+    const [restored] = withExternalSessions(
       [row({ sessionId: null, origin: 'terminal', state: 'dormant' })],
       [staleCommand],
     );
 
-    expect(restored).toMatchObject({ runningElsewhere: true, held: staleCommand });
+    expect(restored).toMatchObject({ runningElsewhere: true, externalSession: staleCommand });
   });
 });

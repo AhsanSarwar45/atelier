@@ -85,7 +85,7 @@ async function chatWith(page: Page, widgets: ChatWidget[], printedBy?: string) {
       setTimeout(() => ws.send(JSON.stringify({ tag: 'chat.snapshot', scope: CHAT, data: JSON.stringify(view) })), 200);
     }
   });
-  const row = { sessionId: CHAT, externalId: CHAT, provider: 'claude', title: 'App controls', name: 'App controls', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, held: null };
+  const row = { sessionId: CHAT, externalId: CHAT, provider: 'claude', title: 'App controls', name: 'App controls', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, externalSession: null };
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const url = new URL(route.request().url());

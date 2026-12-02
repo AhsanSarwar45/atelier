@@ -203,8 +203,8 @@ pub async fn settle_background(
     record: Option<&Path>,
     now: DateTime<Utc>,
 ) -> Result<bool, String> {
-    // Only what is still open: folding every helper the chat ever ran, reports
-    // and all, held the first page of a chat with hundreds of them.
+    // Only open subagents: folding every subagent the chat ever ran, reports
+    // included, slowed the first page of a chat with hundreds of them.
     let agents = database.open_agents(session.id.clone()).await?;
     let open: Vec<&Value> = agents.iter().collect();
     if open.is_empty() {
@@ -227,7 +227,7 @@ pub async fn settle_background(
             .collect()
     };
     let files: Vec<PathBuf> = outputs.values().cloned().collect();
-    let held = liveness::held_open(&files);
+    let open_files = liveness::open_by_process(&files);
     let process_gone = !connected && session.origin != "terminal";
     let mut alive = false;
     let mut endings = Vec::new();
@@ -247,7 +247,7 @@ pub async fn settle_background(
                 .or_else(|| process_gone.then(|| finished(id, "stopped", None)))
         } else {
             match agent["toolCallId"].as_str().and_then(|call| outputs.get(call)) {
-                Some(file) if held.contains(file) => None,
+                Some(file) if open_files.contains(file) => None,
                 Some(_) => Some(finished(id, "done", None)),
                 None => process_gone.then(|| finished(id, "stopped", None)),
             }
@@ -548,35 +548,35 @@ mod tests {
     }
 
     #[test]
-    fn a_held_prompt_is_over_once_the_record_says_the_reply_ended() {
+    fn an_open_prompt_is_over_once_the_transcript_says_the_reply_ended() {
         let now = Utc::now();
         let ago = |seconds| now - chrono::Duration::seconds(seconds);
-        let mut held = idle();
-        held.turn_open = true;
-        held.prompted_at = Some(ago(600));
+        let mut open = idle();
+        open.turn_open = true;
+        open.prompted_at = Some(ago(600));
         let ended = |at| Evidence { reply_ended_at: Some(at), background: false };
         let state = |facts: &RuntimeFacts, evidence: Evidence| {
             resolve(&saved("streaming"), Some(facts), &evidence, now)["state"].clone()
         };
         // The adapter still holds the request; the record says the reply is over.
-        assert_eq!(state(&held, ended(ago(60))), "idle");
+        assert_eq!(state(&open, ended(ago(60))), "idle");
         // An ending that may still be on its way over the wire is not believed yet.
-        assert_eq!(state(&held, ended(now)), "streaming");
+        assert_eq!(state(&open, ended(now)), "streaming");
         // An ending from before the latest message is the reply before.
-        held.prompted_at = Some(ago(30));
-        assert_eq!(state(&held, ended(ago(60))), "streaming");
+        open.prompted_at = Some(ago(30));
+        assert_eq!(state(&open, ended(ago(60))), "streaming");
         // Over, with a task it started still alive.
-        held.prompted_at = Some(ago(600));
+        open.prompted_at = Some(ago(600));
         let both = Evidence { reply_ended_at: Some(ago(60)), background: true };
-        assert_eq!(state(&held, both), "waiting_for_agents");
+        assert_eq!(state(&open, both), "waiting_for_agents");
         let over = resolve(&saved("idle"), Some(&idle()), &Evidence { reply_ended_at: None, background: true }, now);
         assert_eq!(over["state"], "waiting_for_agents");
         assert_eq!(over["label"], Value::Null);
         // While the reply is going, what it is doing is what it shows.
-        assert_eq!(state(&held, Evidence { reply_ended_at: None, background: true }), "streaming");
+        assert_eq!(state(&open, Evidence { reply_ended_at: None, background: true }), "streaming");
         // A question waiting on the person outranks all of it.
-        held.pending_answer = true;
-        assert_eq!(state(&held, both), "waiting_permission");
+        open.pending_answer = true;
+        assert_eq!(state(&open, both), "waiting_permission");
     }
 
     #[cfg(target_os = "linux")]

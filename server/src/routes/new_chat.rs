@@ -54,7 +54,7 @@ type Refusal = (StatusCode, String);
 const PROVIDER: &str = "workbench.new-chat.provider";
 
 /// That the browser's old value has already been carried across, so a second
-/// browser still holding a copy of it cannot undo a choice made since.
+/// browser that still has a copy of it cannot undo a choice made since.
 const MIGRATED: &str = "workbench.new-chat.migrated";
 
 /// The workers choice the dialog opens on, as JSON, or nothing for workers off.
@@ -494,7 +494,7 @@ mod tests {
         assert_eq!(as_json(&said)["migrated"], json!(true), "{said}");
 
         // The choice changes here, and then a second browser turns up still
-        // holding the value it stored before this setting moved.
+        // with the value it stored before this setting moved.
         ask(&app, Method::PUT, WHERE, Some(json!({ "set": "provider", "provider": "codex" }))).await;
         let (status, said) = ask(
             &another_browser(&db),

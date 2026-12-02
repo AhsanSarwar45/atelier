@@ -74,7 +74,7 @@ interface Ground {
   /** Where the project itself is, for a fixture that writes its own record. */
   cwd: string;
   /** Writes one more long conversation into this project. */
-  longChat: (held?: number, said?: (n: number) => string) => LongChat;
+  longChat: (count?: number, said?: (n: number) => string) => LongChat;
   away: () => Promise<void>;
 }
 
@@ -90,8 +90,8 @@ async function makeGround(request: APIRequestContext, name: string): Promise<Gro
   return {
     projectId: listed.id,
     cwd: project,
-    longChat: (held = 120, said?: (n: number) => string) => {
-      const chat = writeLongChat({ cwd: project, sessionId: randomUUID(), held, said });
+    longChat: (count = 120, said?: (n: number) => string) => {
+      const chat = writeLongChat({ cwd: project, sessionId: randomUUID(), count, said });
       written.push(chat);
       return chat;
     },
@@ -116,7 +116,7 @@ async function readChat(page: Page, chat: LongChat): Promise<void> {
   await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
   // The last thing said is what a chat opens on, so its arrival is the whole
   // conversation being there to scroll.
-  await expect(page.getByTestId('transcript').getByText(`Message ${chat.held - 1} of a `).first()).toBeVisible({
+  await expect(page.getByTestId('transcript').getByText(`Message ${chat.count - 1} of a `).first()).toBeVisible({
     timeout: HELLO_MS,
   });
   await settled(page);
@@ -310,9 +310,9 @@ async function watchEveryFrame(page: Page): Promise<void> {
 /** What was seen since the last look, and the counting starts again. */
 async function framesSince(page: Page): Promise<{ top: number; end: number }[]> {
   return page.evaluate(() => {
-    const held = window as unknown as { seen: { top: number; end: number }[] };
-    const was = held.seen;
-    held.seen = [];
+    const win = window as unknown as { seen: { top: number; end: number }[] };
+    const was = win.seen;
+    win.seen = [];
     return was;
   });
 }
@@ -448,12 +448,12 @@ test.describe('how a chat scrolls', () => {
       await openChatList(page, kept.projectId);
       await readChat(page, first);
       neverAwayFromTheEnd(await framesSince(page), 'opening');
-      expect(await inView(page, longChatSaid(first.held - 1)), 'the newest message is not on the screen').toBe(true);
+      expect(await inView(page, longChatSaid(first.count - 1)), 'the newest message is not on the screen').toBe(true);
       await page.screenshot({ path: `${SHOTS}/chat-scroll-opens-at-the-end.png` });
 
       await readChat(page, second);
       neverAwayFromTheEnd(await framesSince(page), 'switching');
-      expect(await inView(page, longChatSaid(second.held - 1)), 'the other chat did not open at its end').toBe(true);
+      expect(await inView(page, longChatSaid(second.count - 1)), 'the other chat did not open at its end').toBe(true);
     } finally {
       await kept.away();
     }
@@ -544,7 +544,7 @@ test.describe('how a chat scrolls', () => {
         'the window resizing made the chat let go of its own end',
       ).toHaveAttribute('data-shown', 'no');
       expect(
-        await inView(page, longChatSaid(chat.held - 1)),
+        await inView(page, longChatSaid(chat.count - 1)),
         'the end was in the right place and the newest message still was not on the screen',
       ).toBe(true);
       await page.screenshot({ path: `${SHOTS}/chat-scroll-growing.png` });

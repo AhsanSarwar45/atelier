@@ -40,8 +40,6 @@
  */
 // The rules are TypeScript that node strips on the way in, and it prints about
 // that. It is noise in front of a table.
-process.removeAllListeners('warning');
-
 import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -50,6 +48,8 @@ import { join } from 'node:path';
 // and the typechecker know. Teaching node the same thing has to happen before
 // they are LINKED, not merely before they run.
 import './at-alias.mjs';
+
+process.removeAllListeners('warning');
 
 const { trimInput } = await import('../src/workbench/imported-history.ts');
 const { rawTitle, whatItRan } = await import('../src/workbench/said-what-it-ran.ts');
@@ -106,7 +106,7 @@ const HANDED_TO_A_SHELL = /\b(?:sh|bash|zsh|dash)\s+(?:-\w+\s+)*-\w*c\w*\s+(['"]
 /**
  * The body of a here-document is not shell, it is the file being written.
  *
- * Two thirds of everything this scan used to flag was a python script holding a
+ * Two thirds of everything this scan used to flag was a python script containing a
  * variable called `rm`, or one of these very rules written into a file. Cutting
  * the body takes all of them out and loses nothing: a delete a script performs
  * when somebody LATER runs it is not a delete this command did.
@@ -226,20 +226,20 @@ function settle() {
   nanos += process.hrtime.bigint() - began;
 
   for (let i = 0; i < waiting.length; i += 1) {
-    const held = waiting[i];
+    const call = waiting[i];
     const ran = said[i];
     calls += 1;
     if (ran.english) callsNamed += 1;
-    if (held.command === null) continue;
+    if (call.command === null) continue;
 
     shell += 1;
     if (ran.english) shellNamed += 1;
     else {
-      const head = (held.command.trim().split(/[\s;|&]/)[0] || '?').split('/').pop();
+      const head = (call.command.trim().split(/[\s;|&]/)[0] || '?').split('/').pop();
       unnamedHead.set(head, (unnamedHead.get(head) ?? 0) + 1);
     }
 
-    if (!held.throwsItAway) continue;
+    if (!call.throwsItAway) continue;
     deletes += 1;
     // Read off what the row SHOWS, which is a sentence for a command a rule
     // knows and the raw text for one it does not — where he sees the `rm` with
@@ -247,7 +247,7 @@ function settle() {
     if (!SAYS_SO.test(ran.shown)) {
       hidden += 1;
       if (hiddenSample.length < 8) {
-        hiddenSample.push(`${JSON.stringify(held.command.slice(0, 120))} → ${JSON.stringify(ran.shown)}`);
+        hiddenSample.push(`${JSON.stringify(call.command.slice(0, 120))} → ${JSON.stringify(ran.shown)}`);
       }
     }
   }
@@ -268,13 +268,13 @@ for (const record of records) {
     // Cheaper than parsing every line of a record to find the few that hold a
     // call: most of them are somebody talking.
     if (!line || line.indexOf('"tool_use"') < 0) continue;
-    let held;
+    let entry;
     try {
-      held = JSON.parse(line);
+      entry = JSON.parse(line);
     } catch {
       continue;
     }
-    const content = held?.message?.content;
+    const content = entry?.message?.content;
     if (!Array.isArray(content)) continue;
     for (const block of content) {
       if (block?.type !== 'tool_use' || typeof block.name !== 'string') continue;

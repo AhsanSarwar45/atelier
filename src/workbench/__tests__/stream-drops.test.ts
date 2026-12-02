@@ -10,8 +10,8 @@
  *
  * Two things had to change and both are here: what the stream said last is
  * dropped rather than kept as an answer, and the connection is made again.
- * The door itself is the server's (workbench/src/sessions.ts, HELD_ELSEWHERE) —
- * this is the screen no longer claiming to know something it does not.
+ * Refusing the send is the server's job; this test covers the UI no longer
+ * claiming to know something it does not.
  */
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,10 +36,10 @@ class FakeStream {
   }
 
 
-  /** The sidecar says which conversations a live process is holding, and what each is doing. */
+  /** The sidecar reports which conversations are open in a live process, and what each is doing. */
   says(conversations: string[]): void {
-    const holds = conversations.map((id) => ({ id, holder: 'terminal', doing: 'unknown', since: null }));
-    this.onmessage?.(tagged('workbench', JSON.stringify({ kind: 'running', holds })));
+    const holds = conversations.map((id) => ({ id, client: 'terminal', doing: 'unknown', since: null }));
+    this.onmessage?.(tagged('workbench', JSON.stringify({ kind: 'running', sessions: holds })));
   }
 
   /** The connection dies the way it died on the manager's machine. */
@@ -70,8 +70,8 @@ describe('when the live stream drops', () => {
     const { result } = renderHook(() => useRunningElsewhere());
 
     expect(opened.length, 'no stream was opened').toBe(1);
-    act(() => opened[0].says(['held-by-somebody-else']));
-    expect(result.current?.has('held-by-somebody-else')).toBe(true);
+    act(() => opened[0].says(['open-in-another-program']));
+    expect(result.current?.has('open-in-another-program')).toBe(true);
 
     // The stream dies. What it said is now a memory, not an answer: a chat that
     // started being worked in after this would be missing from it, and the
@@ -86,8 +86,8 @@ describe('when the live stream drops', () => {
     });
     expect(opened.length, 'the stream was never re-opened').toBe(2);
 
-    act(() => opened[1].says(['held-by-somebody-else']));
-    expect(result.current?.has('held-by-somebody-else')).toBe(true);
+    act(() => opened[1].says(['open-in-another-program']));
+    expect(result.current?.has('open-in-another-program')).toBe(true);
   });
 
   it('waits longer each time while nothing is listening at the other end', async () => {
@@ -113,12 +113,12 @@ describe('when the live stream drops', () => {
     expect(opened.length).toBe(3);
   });
 
-  it('stops saying what each held chat is doing, rather than freezing on the last word', async () => {
+  it('stops reporting what each external session is doing, rather than freezing on the last status', async () => {
     const { useHolds } = await freshModule();
     const { result } = renderHook(() => useHolds());
 
-    act(() => opened[0].says(['held-by-somebody-else']));
-    expect(result.current?.get('held-by-somebody-else')?.holder).toBe('terminal');
+    act(() => opened[0].says(['open-in-another-program']));
+    expect(result.current?.get('open-in-another-program')?.client).toBe('terminal');
 
     // The sibling of the set above, and the half that goes stale where it can
     // be seen: the open chat draws this straight, so a dead connection used to
@@ -132,8 +132,8 @@ describe('when the live stream drops', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_000);
     });
-    act(() => opened[1].says(['held-by-somebody-else']));
-    expect(result.current?.get('held-by-somebody-else')?.holder).toBe('terminal');
+    act(() => opened[1].says(['open-in-another-program']));
+    expect(result.current?.get('open-in-another-program')?.client).toBe('terminal');
   });
 
   it('tells a silence nobody has spoken into from one that follows an answer', async () => {
@@ -144,11 +144,11 @@ describe('when the live stream drops', () => {
     // out — the open chat's facts date from when the pane was opened, a row's
     // from when the list was drawn — so drawing it restarts a mark and counts
     // its seconds from a moment long gone (bw-96is.22).
-    const { useHeldFactsAreOld } = await freshModule();
-    const { result } = renderHook(() => useHeldFactsAreOld());
+    const { useExternalSessionsStale } = await freshModule();
+    const { result } = renderHook(() => useExternalSessionsStale());
     expect(result.current, 'a page accused its own facts before the stream had said a word').toBe(false);
 
-    act(() => opened[0].says(['held-by-somebody-else']));
+    act(() => opened[0].says(['open-in-another-program']));
     expect(result.current, 'the facts were called old while the stream was speaking').toBe(false);
 
     act(() => opened[0].dies());

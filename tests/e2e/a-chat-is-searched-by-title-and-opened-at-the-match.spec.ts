@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn, aProjectOfItsOwn, openChatTab } from './fixture-held';
+import { aChatSomebodyElseIsIn, aProjectOfItsOwn, openChatTab } from './fixture-external';
 
 /**
  * A search can be aimed at titles alone, and a match opens the chat at the
@@ -11,7 +11,7 @@ import { aChatSomebodyElseIsIn, aProjectOfItsOwn, openChatTab } from './fixture-
  * replies before the end, well beyond the page a chat opens with, and the
  * jump must still land on it with it marked.
  *
- * Needs the shared marker harness; see fixture-held.ts for BEADS_E2E_MARKERS.
+ * Needs the shared marker harness; see fixture-external.ts for BEADS_E2E_MARKERS.
  */
 test('a title-only search finds only the titled chat, and a match opens the chat at it', async ({ page, request }) => {
   test.setTimeout(240_000);

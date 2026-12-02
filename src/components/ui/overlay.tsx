@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
  * flush with, and a ceiling on its height so the body scrolls inside it rather
  * than running off the bottom.
  *
- * The dim, the way out on Escape, the held page underneath and the focus that
+ * The dim, closing on Escape, the scroll-locked page underneath and the focus that
  * stays inside the panel are the library dialog's, not this file's: it used to
  * paint `bg-black/50` and listen for Escape itself, which is a second popup
  * mechanism living alongside the one every other window in the app uses

@@ -8,7 +8,7 @@
  * matched (source.ts); this draws the box, the controls, the list and the keys
  * that move through it. A switch beside the box hands the search to an agent
  * asked in plain words instead (ask.tsx). Its box takes the same keys and the
- * same controls, and the agent is held to them; switching carries them across.
+ * same controls, and the agent is restricted to them; switching carries them across.
  * The controls say every key there is a control for, so the empty box offers
  * only what none of them writes.
  */
@@ -22,8 +22,8 @@ import { Button } from '@/components/ui/button';
 import { Overlay, overlayPanel } from '@/components/ui/overlay';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Row } from '@/components/ui/row';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { Ask } from '@/search/ask';
 import { QueryBox } from '@/search/parts';

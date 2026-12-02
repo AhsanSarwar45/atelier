@@ -209,17 +209,17 @@ describe('a chat begun in another tool', () => {
   it('becomes external only while another live process holds it', async () => {
     list = [row({
       origin: 'terminal', externalId: 'outside-1', runningElsewhere: true,
-      held: { id: 'outside-1', holder: 'terminal', doing: 'idle', since: null },
+      externalSession: { id: 'outside-1', client: 'terminal', doing: 'idle', since: null },
     })];
     const ChatSidebar = await freshSidebar();
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
 
     await waitFor(() => expect(rows()).toHaveLength(1));
-    // Said once. The mark beside the name is the whole of it, and it names the
-    // holder in its own tooltip; the badge that used to repeat the word
+    // Shown once. The icon beside the name is all of it, and it names the
+    // external client in its own tooltip; the badge that used to repeat the word
     // "external" under the name is gone (the manager, 2026-09-03).
     expect(screen.queryByTestId('chat-external')).toBeNull();
-    expect(screen.getByTestId('external-origin')).toHaveAttribute('data-holder', 'terminal');
+    expect(screen.getByTestId('external-origin')).toHaveAttribute('data-client', 'terminal');
     expect(await hoverSays(screen.getByTestId('external-origin'))).toBe(
       'Somebody has this chat open in a terminal.',
     );
@@ -231,7 +231,7 @@ describe('a chat begun in another tool', () => {
     // chip draws nothing without a word, so the line would be empty.
     list = [row({
       origin: 'terminal', externalId: 'outside-1', runningElsewhere: true,
-      held: { id: 'outside-1', holder: 'terminal', doing: 'unknown', since: null },
+      externalSession: { id: 'outside-1', client: 'terminal', doing: 'unknown', since: null },
     })];
     const ChatSidebar = await freshSidebar();
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);

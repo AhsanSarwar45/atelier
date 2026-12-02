@@ -18,8 +18,8 @@
 //! enough to be worth the risk of pretending.
 //!
 //! Where two locks are taken at once, the register's is always the outer one.
-//! Sweeping asks each session whether its shell has ended, which reaches for the
-//! shell's lock while the register's is held; nothing anywhere goes the other
+//! Sweeping asks each session whether its shell has ended, which takes the
+//! shell's lock inside the register's lock guard; nothing anywhere goes the other
 //! way, and nothing should start.
 //!
 //! The pump needs no lock of its own — everything it holds is already behind
@@ -41,8 +41,8 @@
 //! calls that sweep it — nothing opens a shell without asking this type to, and
 //! this type answers nothing without first dropping the long dead — so a
 //! register nobody is touching cannot be a register that is filling up. The
-//! price is that the last few ended shells of a sitting are held until something
-//! asks again, which is one file descriptor and up to a quarter of a megabyte of
+//! cost is that the last few ended shells of a session stay in memory until the
+//! next call, which is one file descriptor and up to a quarter of a megabyte of
 //! remembered output each. A thread that woke every minute to find nothing to do
 //! would cost more than that and buy a bound that is already there.
 

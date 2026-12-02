@@ -176,7 +176,7 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
         provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat read on a phone',
         cwd: fixture,
       },

@@ -1,16 +1,16 @@
 /**
- * What he typed and has not sent, kept against the chat he typed it in.
+ * Unsent drafts (text and attachments), stored per chat.
  *
- * The writing box used to hold both of these itself, and lost them twice over.
- * Leaving the chat tab for the board takes the whole chat screen down —
- * deliberately, so a board behind the chat costs nothing (app/project/page.tsx)
- * — and everything the screen was holding went down with it. And which chat is
- * open is not the screen's state but the address (chat-tab.tsx), so switching
- * chats does NOT take it down: one box served every chat, and an unsent line
- * followed him into the next one, where he had never written it (bw-33qh).
+ * The message input used to store both in its own state and lost them in two
+ * ways. Leaving the chat tab for the board unmounts the whole chat screen
+ * (deliberately, so a board behind the chat costs nothing; app/project/page.tsx),
+ * and all of its state went with it. And the open chat is part of the URL, not
+ * the screen's state (chat-tab.tsx), so switching chats does NOT unmount it: one
+ * input served every chat, and an unsent draft followed the user into the next
+ * chat (bw-33qh).
  *
- * So both are held out here, against the chat's own id, where the screen coming
- * and going cannot touch them.
+ * So both are stored here, keyed by the chat's id, outside the component
+ * lifecycle.
  *
  * The line and the pictures are kept in different browser stores on purpose.
  * A line fits in localStorage. Pictures arrive as their own bytes spelled out
@@ -153,14 +153,14 @@ const WATCHERS = new Map<string, Set<() => void>>();
 const OURS = new Map<string, string>();
 
 /**
- * The line this chat is holding.
+ * The draft text stored for this chat.
  *
  * Two windows can be open on the same conversation, and each is a person
  * writing. So what this window typed is what this window gets back, and the
  * other one's line — written to the same key a moment ago — does not appear
  * under the cursor mid-sentence.
  *
- * But only while the browser is still holding something under that key. The
+ * But only while the browser still has something stored under that key. The
  * cap above throws the oldest lines out from under everybody, and a store that
  * has been emptied has been emptied; either way the key is gone, and so is what
  * this window remembers about it. That is the difference between "somebody else
@@ -288,7 +288,7 @@ export function useUnsentPictures(
   return [tray, write];
 }
 
-/** Everything this module is holding, dropped. Only a test wants this. */
+/** Clear everything this module stores. Only used by tests. */
 export function forgetEveryDraft(): void {
   TRAYS.clear();
   OURS.clear();

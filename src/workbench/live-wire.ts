@@ -175,9 +175,9 @@ function furthestSeen(chat: string): number {
 
 function close(): void {
   const going = source;
-  // Emptied first, so this window hanging up is not read as the connection
-  // failing: a socket tells its owner when it closes however it closed, and
-  // the two are told apart by whether it is still the one being held.
+  // Cleared first, so a deliberate close is not treated as a connection
+  // failure: a socket fires onclose however it closed, and the two cases are
+  // distinguished by whether it is still the current `source`.
   source = null;
   asked = '';
   going?.close();
@@ -381,9 +381,9 @@ function open(): void {
       });
     inOrder = next;
   };
-  // A socket that fails reports both of these, one after the other; a socket
-  // this window closed itself is no longer the one being held, so its close
-  // says nothing.
+  // A failing socket fires both of these, one after the other; a socket this
+  // window closed itself is no longer the current `source`, so its close is
+  // ignored.
   const gone = () => {
     if (source === socket) dropped();
   };
@@ -553,7 +553,7 @@ export function onChat(chat: string, listener: ChatListener): () => void {
 }
 
 /**
- * How many connections this window is holding. One, or none — which is the
+ * How many connections this window has open. One, or none — which is the
  * whole point, and what the test of it asserts.
  */
 export function streamsOpen(): number {

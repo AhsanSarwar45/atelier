@@ -282,12 +282,12 @@ export function GridHeatmap({ rows, columns, cells, selection, onSelect, onOpenC
                         drag.current = { from: here, moved: false };
                       }}
                       onPointerEnter={(event) => {
-                        const held = drag.current;
-                        if (!held || !(event.buttons & 1)) return;
-                        if (held.from.row === here.row && held.from.col === here.col && !held.moved) return;
-                        held.moved = true;
-                        anchor.current = held.from;
-                        onSelect(rectangle(held.from, here, rowOrder, colOrder));
+                        const dragging = drag.current;
+                        if (!dragging || !(event.buttons & 1)) return;
+                        if (dragging.from.row === here.row && dragging.from.col === here.col && !dragging.moved) return;
+                        dragging.moved = true;
+                        anchor.current = dragging.from;
+                        onSelect(rectangle(dragging.from, here, rowOrder, colOrder));
                       }}
                       onClick={(event) => {
                         if (event.shiftKey && anchor.current) {

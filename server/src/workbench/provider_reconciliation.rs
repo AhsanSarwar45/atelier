@@ -47,8 +47,9 @@ mod tests {
             .create_session(Session {
                 id: id.into(),
                 provider: "claude".into(),
-                // Its OWN thread. Two chats cannot both be the same one another
-                // program is holding, and the store now says so -- a shared id
+                // Its own thread. Two chats cannot both map to the same external
+                // session (a chat open in another program), and the store
+                // enforces that -- a shared id
                 // here is a fixture describing something the app forbids
                 // (bw-t26l.20).
                 external_id: Some(format!("outside-{id}")),

@@ -199,7 +199,7 @@ fn strip_session_file(where_: &Path, machinery: &Path, word: &str) -> Result<(),
             return Ok(());
         }
     };
-    let mut held: Value = match serde_json::from_str(&text) {
+    let mut settings: Value = match serde_json::from_str(&text) {
         Ok(value) => value,
         Err(why) => {
             eprintln!(
@@ -210,11 +210,11 @@ fn strip_session_file(where_: &Path, machinery: &Path, word: &str) -> Result<(),
         }
     };
 
-    if !strip_in_place(&mut held, where_, machinery, word) {
+    if !strip_in_place(&mut settings, where_, machinery, word) {
         return Ok(());
     }
 
-    let mut out = serde_json::to_string_pretty(&held)
+    let mut out = serde_json::to_string_pretty(&settings)
         .map_err(|e| format!("could not serialise {}: {e}", where_.display()))?;
     out.push('\n');
     let mut tmp = where_.as_os_str().to_owned();
@@ -230,14 +230,14 @@ fn strip_session_file(where_: &Path, machinery: &Path, word: &str) -> Result<(),
 /// away from — not a settings object, no `SessionStart`, its blocks not a list —
 /// is a `false` here, leaving the file exactly as it was found.
 fn strip_in_place(
-    held: &mut serde_json::Value,
+    settings: &mut serde_json::Value,
     where_: &Path,
     machinery: &Path,
     word: &str,
 ) -> bool {
     use serde_json::Value;
 
-    let Some(obj) = held.as_object_mut() else {
+    let Some(obj) = settings.as_object_mut() else {
         eprintln!("kept   {} — it is not a settings object", where_.display());
         return false;
     };
@@ -279,7 +279,7 @@ fn strip_in_place(
             bobj.insert("hooks".to_string(), Value::Array(after));
         }
     }
-    // A block left holding nothing is not a block at all.
+    // Remove blocks left with no hooks.
     blocks.retain(|block| {
         block
             .get("hooks")
@@ -406,8 +406,8 @@ mod tests {
         std::fs::write(at, bytes).unwrap();
     }
 
-    /// A settings tree carrying two SessionStart blocks: one that also holds a
-    /// neighbour's hook (kept, block survives) and one holding only the legacy
+    /// A settings tree with two SessionStart blocks: one that also contains
+    /// another program's hook (kept, block survives) and one containing only the legacy
     /// hook (block emptied and pruned). Provider-neutral: seeded into both the
     /// Claude settings and the Codex hooks so the same strip runs on each.
     const SETTINGS: &str = r#"{

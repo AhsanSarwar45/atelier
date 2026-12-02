@@ -331,7 +331,7 @@ export function resolveReference(ref: Reference, root: string | Rooted): string 
  * id alone can have the shape of a file name, and a reference has to mean one
  * thing to the
  * composer, the transcript and the server alike. The server reads the same
- * shapes (`server/src/workbench/references.rs`), and both sides are held to one
+ * shapes (`server/src/workbench/references.rs`), and both sides are tested against one
  * list of cases (`atelier-references.cases.json`).
  *
  * `/skill:standup` at the very start of a message is the same skill, asked to be
@@ -510,7 +510,7 @@ export function referenceForAddress(pasted: string, origin: string): string | nu
  * app (`referenceForAddress`), and a reference already written as one, such as
  * the `@chat:<id>` the sidebar's Copy ID puts on the clipboard (bw-93pyq). The
  * composer gives either a space after it, so it is drawn as its badge at once
- * rather than held as words still being typed. Anything longer, or anything
+ * rather than treated as text still being typed. Anything longer, or anything
  * else, is left as pasted.
  */
 export function referenceForPaste(pasted: string, origin: string): string | null {

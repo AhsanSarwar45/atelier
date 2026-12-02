@@ -11,8 +11,8 @@ let project: { id: string; path: string };
 const api = '/api/settings/library';
 async function save(request: APIRequestContext, library: unknown, path?: string) {
   const url = path ? `${api}?path=${encodeURIComponent(path)}` : api;
-  const held = await (await request.get(url)).json();
-  const saved = await request.put(url, { data: { library, revision: held.revision } });
+  const current = await (await request.get(url)).json();
+  const saved = await request.put(url, { data: { library, revision: current.revision } });
   expect(saved.ok(), await saved.text()).toBeTruthy(); return saved.json();
 }
 async function add(page: Page, kind: 'instruction' | 'skill' | 'output style', id: string, name: string, content: string) {
@@ -103,10 +103,10 @@ test('global and project editors persist conditional skills, instructions and ex
   await expect(page.getByTestId('library-item-frontend-review')).toContainText('Disabled');
   await page.getByTestId('library-item-frontend-review').getByRole('switch', { name: 'Enable Frontend review for this project', exact: true }).click();
   await expect(page.getByTestId('library-item-frontend-review')).toContainText('Available');
-  const held = await (await request.get(`${api}?path=${encodeURIComponent(project.path)}`)).json();
-  expect(held.library.overrides['frontend-review'].parameters.framework).toBe('PROJECT-NEXT');
-  expect(held.guidance).toContain('GLOBAL-READY'); expect((await (await request.get(`/api/projects/${project.id}/settings`)).json()).instructions).toContain('PROJECT-READY'); expect(held.guidance).toContain('STYLE-READY');
-  expect(held.guidance).not.toContain('RESOURCE-READY');
+  const current = await (await request.get(`${api}?path=${encodeURIComponent(project.path)}`)).json();
+  expect(current.library.overrides['frontend-review'].parameters.framework).toBe('PROJECT-NEXT');
+  expect(current.guidance).toContain('GLOBAL-READY'); expect((await (await request.get(`/api/projects/${project.id}/settings`)).json()).instructions).toContain('PROJECT-READY'); expect(current.guidance).toContain('STYLE-READY');
+  expect(current.guidance).not.toContain('RESOURCE-READY');
   await page.getByRole('radio', { name: 'Output styles', exact: true }).click();
   await choose(page, 'Selected output style', 'None');
   await expect(page.getByTestId('library-item-concise')).toContainText('Not selected');
@@ -131,8 +131,8 @@ test('global and project editors persist conditional skills, instructions and ex
 
 test('resolver rejects stale edits, explains errors and serves immutable MCP resources', async ({ request }) => {
   const url = `${api}?path=${encodeURIComponent(project.path)}`;
-  const held = await (await request.get(url)).json();
-  const stale = await request.put(url, { data: { library: held.library, revision: 'stale' } });
+  const current = await (await request.get(url)).json();
+  const stale = await request.put(url, { data: { library: current.library, revision: 'stale' } });
   expect(stale.status()).toBe(422); expect(await stale.text()).toContain('another editor');
   const binary = process.env.ATELIER_BINARY || resolve('server/target/debug/atelier');
   const snap = JSON.parse(execFileSync(binary, ['tool', 'skills', 'list'], { cwd: project.path, encoding: 'utf8' }));

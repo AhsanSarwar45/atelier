@@ -80,7 +80,7 @@ describe('task grouping and filtering', () => {
     expect(tasksChangedFor(JSON.stringify({ type: 'tasks.changed', projectId: 'p1', number: 2 }), 'p1')).toBe(true);
     expect(tasksChangedFor(JSON.stringify({ kind: 'tasks.changed', projectId: 'p1' }), 'p1')).toBe(true);
     expect(tasksChangedFor(JSON.stringify({ type: 'tasks.changed', projectId: 'p2' }), 'p1')).toBe(false);
-    expect(tasksChangedFor('{"kind":"running","holds":[]}', 'p1')).toBe(false);
+    expect(tasksChangedFor('{"kind":"running","sessions":[]}', 'p1')).toBe(false);
   });
 });
 

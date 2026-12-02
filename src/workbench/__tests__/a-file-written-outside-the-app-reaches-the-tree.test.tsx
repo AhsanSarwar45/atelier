@@ -150,8 +150,8 @@ describe('a tree drawn from a folder follows that folder', () => {
     expect(streamsOpen(), 'the tree did not put a folder watch on the wire').toBe(1);
     expect(decodeURIComponent(Stream.open[0].url)).toContain(`fs=${ROOT}`);
 
-    // The watcher dies with the socket, and the socket with the last thing
-    // watching: nothing on screen, nothing held open on the server.
+    // The watcher closes with the socket, and the socket closes when the last
+    // subscriber unmounts: nothing stays open on the server.
     drawn.unmount();
     await settled();
 

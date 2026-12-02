@@ -1,5 +1,5 @@
 /**
- * What he typed and has not sent (bw-33qh).
+ * The user's unsent draft in the message input (bw-33qh).
  *
  * The manager, on the chat screen: "whenever we create a new chat and write
  * text and go to the board or report tab or any other screen, our message in
@@ -8,9 +8,9 @@
  *
  * Two faults, and they pull in opposite directions, which is why both are
  * pinned here. Leaving the chat tab takes the whole chat screen down, so
- * anything the screen was holding went with it. Switching chats does NOT take
- * it down — which chat is open lives in the address — so one box served every
- * chat and carried his line into the next one.
+ * any state stored in it was lost. Switching chats does NOT unmount it (the
+ * open chat is in the URL), so one input served every chat and carried the
+ * user's draft into the next one.
  *
  * So: it must survive the screen going away, and it must NOT survive the chat
  * changing underneath it. A fix that only does the first is the second fault
@@ -19,8 +19,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { forgetEveryDraft, rememberUnsentLine, useUnsentLine, useUnsentPictures } from '@/workbench/drafts';
 import type { DraftPicture } from '@/workbench/composer-attachments';
+import { forgetEveryDraft, rememberUnsentLine, useUnsentLine, useUnsentPictures } from '@/workbench/drafts';
 
 const ONE = 'chat-one';
 const TWO = 'chat-two';
@@ -101,8 +101,8 @@ describe('a line he typed and did not send', () => {
     act(() => typing.result.current[1]('written last night'));
     typing.unmount();
 
-    // A reload: nothing this module was holding survives, and the browser's own
-    // store is all there is to read it back out of. Which is why the check
+    // A reload: no module state survives, and localStorage is the only
+    // place to read the draft back from. Which is why the check
     // below looks in the store itself before it looks at the box.
     expect(Object.values({ ...localStorage })).toContain('written last night');
 
@@ -172,7 +172,7 @@ describe('what is kept, bounded', () => {
     return renderHook(() => useUnsentLine(sessionId)).result.current[0];
   }
 
-  it('throws the oldest line away once too many are being held', () => {
+  it('evicts the oldest draft once too many are stored', () => {
     left('the-oldest', 'abandoned long ago');
     for (let i = 0; i < 50; i += 1) left(`chat-${i}`, `line ${i}`);
 
@@ -180,7 +180,7 @@ describe('what is kept, bounded', () => {
     expect(reopened('chat-49')).toBe('line 49');
   });
 
-  it('never reaches the line he is typing, however many are held', () => {
+  it('never evicts the draft the user is typing, however many are stored', () => {
     // Writing into a chat moves it to the newest end, so the box in front of
     // him is the last thing the cap could ever take.
     left('the-one-he-is-in', 'still writing this');
@@ -192,13 +192,13 @@ describe('what is kept, bounded', () => {
     expect(reopened('the-one-he-is-in')).toBe('still writing this, with more');
   });
 
-  it('lets go of a chat it is holding nothing for', () => {
+  it('removes a chat whose draft is empty from the index', () => {
     left(ONE, 'typed');
     left(ONE, '');
     for (let i = 0; i < 50; i += 1) left(`chat-${i}`, `line ${i}`);
 
     // The emptied chat must not still be taking one of the fifty places.
-    expect(reopened('chat-0'), 'a sent line went on holding a place in the index').toBe('line 0');
+    expect(reopened('chat-0'), 'an emptied draft still took a place in the index').toBe('line 0');
   });
 
   it('survives an index the browser cannot make sense of', () => {

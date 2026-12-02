@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
 
-import { command } from './fixture-held';
+import { command } from './fixture-external';
 
 /** Wait until a dialog has finished fading in, so a picture of it is honest. */
 async function settled(dialog: Locator): Promise<void> {

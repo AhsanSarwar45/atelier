@@ -29,10 +29,10 @@
 export const SUMMARY_TYPICAL_MS = 124_000;
 
 /** As far as the bar fills before the finish itself lands. */
-export const SUMMARY_HELD_AT = 0.95;
+export const SUMMARY_FILL_CAP = 0.95;
 
 /**
- * How full the bar is, from 0 to {@link SUMMARY_HELD_AT}.
+ * How full the bar is, from 0 to {@link SUMMARY_FILL_CAP}.
  *
  * Reaches its hold exactly at the estimate — so a run of typical length arrives
  * at the far end just as it finishes — and stays there however long the rest
@@ -40,9 +40,9 @@ export const SUMMARY_HELD_AT = 0.95;
  * finish is a different state.
  */
 export function summaryFill(elapsedMs: number, typicalMs: number = SUMMARY_TYPICAL_MS): number {
-  if (!(typicalMs > 0)) return SUMMARY_HELD_AT;
+  if (!(typicalMs > 0)) return SUMMARY_FILL_CAP;
   if (elapsedMs <= 0) return 0;
-  return Math.min(SUMMARY_HELD_AT, (elapsedMs / typicalMs) * SUMMARY_HELD_AT);
+  return Math.min(SUMMARY_FILL_CAP, (elapsedMs / typicalMs) * SUMMARY_FILL_CAP);
 }
 
 /**

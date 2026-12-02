@@ -57,7 +57,7 @@ thread_local! {
 /// changes an app-wide setting the tests beside it would otherwise read.
 #[cfg(test)]
 pub fn use_test_data_dir(dir: &std::path::Path) {
-    TEST_DATA_DIR.with(|held| *held.borrow_mut() = Some(dir.to_path_buf()));
+    TEST_DATA_DIR.with(|cell| *cell.borrow_mut() = Some(dir.to_path_buf()));
 }
 
 /// The rule behind it, kept apart from the environment so it can be tested
@@ -125,7 +125,7 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The file holding this machine's settings and its list of projects.
+/// The file that stores this machine's settings and its list of projects.
 pub fn settings_db() -> Option<PathBuf> {
     data_dir().map(|dir| dir.join("settings.db"))
 }
@@ -134,7 +134,7 @@ pub fn settings_db() -> Option<PathBuf> {
 /// workers and skills a session reads.
 ///
 /// The product carries them and lays them down here, so setting a project up
-/// works on a computer that has never held this repository. `RULES_DIR`
+/// works on a computer that has never had a clone of this repository. `RULES_DIR`
 /// overrides it, for tests.
 pub fn rules_dir() -> Option<PathBuf> {
     resolve_dir(std::env::var("RULES_DIR").ok(), data_dir(), "rules")
@@ -157,7 +157,7 @@ pub fn rules_dir() -> Option<PathBuf> {
 /// picture write the same bytes to the same name, and nothing here is ever
 /// rewritten. A file is removed only by a cleanup rule the owner set, once no
 /// chat of any copy that has written down what it shows still shows it
-/// (`storage_index::Holders`). `ATELIER_PRESENTATION_MEDIA_DIR` overrides it, for a
+/// (`storage_index::AssetReferences`). `ATELIER_PRESENTATION_MEDIA_DIR` overrides it, for a
 /// check that must not write into the reader's store.
 pub fn presentation_media_dir() -> Option<PathBuf> {
     resolve_presentation_media_dir(

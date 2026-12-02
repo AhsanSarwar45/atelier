@@ -41,8 +41,8 @@ import {
   whenItComesBack,
   whoFor,
 } from '@/workbench/machine-words';
-import { currentProviderMessages, providerMessageReads } from '@/workbench/provider-messages';
 import type { Audience, MachineFamily, NoteRank } from '@/workbench/protocol';
+import { currentProviderMessages, providerMessageReads } from '@/workbench/provider-messages';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 export type { Audience, MachineFamily };
@@ -549,8 +549,8 @@ function saidBySignal(items: TranscriptItem[]): Set<string> {
  * a row meant differently would otherwise fold, and the chip would wear the
  * first one's colour — or the first one's reader — over the last one's words.
  *
- * Nothing is dropped here on grounds of loudness. A quiet line used to be held
- * back unless a second control was on, so the filter counted status lines the
+ * Nothing is dropped here on grounds of verbosity. A quiet line used to be
+ * hidden unless a second control was on, so the filter counted status lines the
  * reader could not reach and reported none where there were thirty-three
  * (bw-jkh2.13). What he does not want to see, he switches off by name.
  */

@@ -166,7 +166,7 @@ test('a picture in the Files tab zooms about the pointer, drags, and is put back
     await page.screenshot({ path: join(SHOTS, 'bw-gy6z-files-wheel-zoomed.png'), animations: 'disabled' });
     await unmark(page);
 
-    // 2. A trackpad pinch is a wheel event with ctrl held, and zooms harder.
+    // 2. A trackpad pinch is a wheel event with ctrl pressed, and zooms harder.
     await page.keyboard.down('Control');
     await page.mouse.wheel(0, -20);
     await page.keyboard.up('Control');

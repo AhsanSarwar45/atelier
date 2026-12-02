@@ -10,8 +10,8 @@
  * replay are two paths to one conversation and a difference between them is a
  * panel that changes when you reload it (§4).
  *
- * The clock is held still for the drawing, because a row counts its own seconds
- * between the kit's reports and a test that reads the real clock proves only
+ * The clock is faked during rendering, because a row counts its own seconds
+ * between the SDK's reports and a test that reads the real clock proves only
  * what time it was when it ran.
  */
 import { act, render, screen } from '@testing-library/react';

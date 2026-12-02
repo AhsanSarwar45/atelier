@@ -133,7 +133,7 @@ fn the_owner_can_undo_the_last_plan_change() {
     let stored = undone.task.gate.clone().unwrap();
     assert_eq!(stored["runs"]["images"]["i"]["outputTail"], "start run i FAILED", "the start's red run is back: {stored}");
     assert!(undone.task.pending_amend.is_none());
-    assert_eq!(tasks::told_chat("owner", "undo_amend", &undone.task), Some("s1"), "the holding chat is told");
+    assert_eq!(tasks::told_chat("owner", "undo_amend", &undone.task), Some("s1"), "the chat the task is assigned to is told");
     assert_eq!(
         tasks::owner_prompt("undo_amend", &undone.task, "").as_deref(),
         Some("Owner undid the plan change for task #1 \"T\": continue with the plan as it was before."),

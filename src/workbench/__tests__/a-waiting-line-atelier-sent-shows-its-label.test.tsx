@@ -6,11 +6,11 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { HeldMessages } from '@/workbench/held-messages';
-import type { HeldMessage } from '@/workbench/protocol';
+import type { QueuedMessage } from '@/workbench/protocol';
+import { QueuedMessages } from '@/workbench/queued-messages';
 
-function waiting(text: string, from?: HeldMessage['from']): HeldMessage {
-  return { id: text.slice(0, 8), sessionId: 's', text, images: [], parts: null, heldAt: '2026-12-01T00:00:00.000Z', from };
+function waiting(text: string, from?: QueuedMessage['from']): QueuedMessage {
+  return { id: text.slice(0, 8), sessionId: 's', text, images: [], parts: null, queuedAt: '2026-12-01T00:00:00.000Z', from };
 }
 
 describe('the queue', () => {
@@ -20,8 +20,8 @@ describe('the queue', () => {
       label: 'Ledger summary: tiles, 2 entries',
     });
     const own = waiting('Also check the phone layout');
-    render(<HeldMessages held={[ledger, own]} working onPush={() => {}} onEdit={() => {}} onDrop={() => {}} busyId={null} />);
-    const shown = screen.getAllByTestId('held-message-text').map((p) => p.textContent);
+    render(<QueuedMessages messages={[ledger, own]} working onPush={() => {}} onEdit={() => {}} onDrop={() => {}} busyId={null} />);
+    const shown = screen.getAllByTestId('queued-message-text').map((p) => p.textContent);
     expect(shown).toEqual(['Ledger summary: tiles, 2 entries', 'Also check the phone layout']);
   });
 });

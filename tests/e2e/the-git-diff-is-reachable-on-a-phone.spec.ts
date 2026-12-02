@@ -195,7 +195,7 @@ test('the git diff on a phone is read with nothing over it, and one press brings
         provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A diff reached on a phone',
         cwd: fixture,
       },

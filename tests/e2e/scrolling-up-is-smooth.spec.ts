@@ -22,9 +22,9 @@ import {
  * drawn and measured, everything below it moves by the difference. If nobody
  * puts the pane back, the reader's own line jumps.
  *
- * Every case here holds the same one line: THE ROW THE READER IS HOLDING ON TO
- * MOVES BY WHAT HE ASKED THE WHEEL FOR AND NOT A PIXEL MORE — while he is
- * turning it, and not at all once he has stopped. It is read against the pane
+ * Every case here asserts the same invariant: THE ROW THE USER IS LOOKING AT
+ * MOVES BY THE WHEEL DELTA AND NOT A PIXEL MORE — while the user is scrolling,
+ * and not at all once they have stopped. It is read against the pane
  * rather than the page, because a pane put back by the app moves under a row
  * that does not, and that is the fix working rather than the fault.
  *
@@ -50,8 +50,8 @@ const STILL = 4;
 /** How far the reader wheels in one go, and how far the row must therefore move. */
 const WHEEL = 200;
 
-/** How many messages the chat holds. Several pages of forty. */
-const HELD = 200;
+/** How many messages the chat contains. Several pages of forty. */
+const MESSAGES = 200;
 
 const RUN = join(__dirname, '..', '.workbench-run-smooth');
 
@@ -83,7 +83,7 @@ async function makeGround(
   });
   expect(made.status(), await made.text()).toBe(201);
   const listed = (await made.json()) as { id: string };
-  const chat = writeLongChat({ cwd: project, sessionId: randomUUID(), held: HELD, said });
+  const chat = writeLongChat({ cwd: project, sessionId: randomUUID(), count: MESSAGES, said });
   return {
     projectId: listed.id,
     chat,
@@ -321,7 +321,7 @@ test.describe('scrolling up through a long chat', () => {
     await readChat(page, ground);
     const opened = await place(page);
     expect(opened.loaded, 'the chat did not open on a bounded window of its history').toBeGreaterThan(0);
-    expect(opened.loaded, 'the chat opened on the whole conversation, so there is nothing to load').toBeLessThan(HELD);
+    expect(opened.loaded, 'the chat opened on the whole conversation, so there is nothing to load').toBeLessThan(MESSAGES);
 
     const worst: Step[] = [];
     let loaded = opened.loaded;
@@ -415,9 +415,9 @@ test.describe('scrolling up through a long chat', () => {
    * fold is a guess, and the reader wheels up through a thousand pixels of them.
    * Each is measured for the first time as it is drawn, most of them far from
    * the 112px the chat guessed — a forty-line answer is off by five hundred. If
-   * the pane is not put back by exactly what the row gained, the words the
-   * reader is holding on to slide, and the sum of every one of those slides is
-   * the difference between what he asked the wheel for and what he got.
+   * the pane is not adjusted by exactly what the row gained, the text the user
+   * is looking at shifts, and the sum of every one of those shifts is the
+   * difference between the wheel delta and the actual scroll.
    */
   test('a long wheel through rows never measured gives back exactly what was asked', async ({ page, request }) => {
     const ground = await makeGround(request, 'virgin', raggedChatSaid);

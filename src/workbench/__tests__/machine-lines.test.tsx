@@ -16,7 +16,6 @@ import postcss from 'postcss';
 import tailwind from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
-import { MachineLine } from '@/workbench/transcript-rows';
 import {
   drawnRows,
   familyOf,
@@ -27,6 +26,7 @@ import {
 } from '@/workbench/machine-lines';
 import { lookOf, markOf } from '@/workbench/machine-look';
 import type { NoteRank } from '@/workbench/protocol';
+import { MachineLine } from '@/workbench/transcript-rows';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 import config from '../../../tailwind.config';
@@ -186,7 +186,7 @@ describe('a run collapses', () => {
   });
 
   it('draws a quiet line where it happened, between two halves of a run', () => {
-    // Nothing is held back for being quiet any more, so a ping in the middle of
+    // Quiet lines are no longer hidden, so a ping in the middle of
     // a run is on the page and the run either side of it is two chips. Reading
     // it as one again is what switching that family off is for (bw-jkh2.13).
     const rows = drawnRows(

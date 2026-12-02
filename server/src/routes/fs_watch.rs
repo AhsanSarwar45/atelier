@@ -69,9 +69,9 @@ const DEBOUNCE_MS: u64 = 200;
 /// has more than enough to know its drawing is stale.
 const MOST_PATHS: usize = 200;
 
-/// The most paths held between two frames, so a runaway build cannot grow this
+/// The most paths buffered between two frames, so a runaway build cannot grow this
 /// without bound while nothing is reading.
-const MOST_HELD: usize = 2_000;
+const MOST_BUFFERED: usize = 2_000;
 
 /// The most directories one window's watch ever costs.
 ///
@@ -300,7 +300,7 @@ async fn run(
                             }
                         }
                     }
-                    if moved.len() < MOST_HELD {
+                    if moved.len() < MOST_BUFFERED {
                         moved.insert(path);
                     }
                 }
@@ -351,8 +351,8 @@ mod tests {
     /// stops when the window does.
     #[tokio::test]
     async fn a_file_written_outside_the_app_is_named() {
-        let held = tempfile::tempdir().unwrap();
-        let root = held.path().canonicalize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
         std::fs::create_dir(root.join("src")).unwrap();
 
         let (mut rx, running) = watching_on(&root).await;
@@ -384,8 +384,8 @@ mod tests {
     /// ignored file says nothing at all.
     #[tokio::test]
     async fn the_noisy_folders_are_not_reported() {
-        let held = tempfile::tempdir().unwrap();
-        let root = held.path().canonicalize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
         std::fs::create_dir_all(root.join("node_modules").join("left-pad")).unwrap();
         std::fs::write(root.join(".gitignore"), "coverage/\n*.log\n").unwrap();
         std::fs::create_dir(root.join("coverage")).unwrap();
@@ -416,8 +416,8 @@ mod tests {
     /// The rules themselves, away from a watcher.
     #[test]
     fn what_is_never_watched() {
-        let held = tempfile::tempdir().unwrap();
-        let root = held.path().canonicalize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
         std::fs::write(root.join(".gitignore"), "build-output/\n*.tmp\n").unwrap();
         let rules = Rules::of(&root);
 
@@ -437,8 +437,8 @@ mod tests {
     /// `node_modules` never costs a watch.
     #[test]
     fn the_walk_stops_at_the_noisy_names() {
-        let held = tempfile::tempdir().unwrap();
-        let root = held.path().canonicalize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
         std::fs::create_dir_all(root.join("node_modules").join("left-pad")).unwrap();
         std::fs::create_dir_all(root.join("src").join("workbench")).unwrap();
         std::fs::write(root.join(".gitignore"), "generated/\n").unwrap();
@@ -456,8 +456,8 @@ mod tests {
     /// A folder made after the watch started is watched too.
     #[tokio::test]
     async fn a_folder_made_later_is_watched() {
-        let held = tempfile::tempdir().unwrap();
-        let root = held.path().canonicalize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
 
         let (mut rx, running) = watching_on(&root).await;
 

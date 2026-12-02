@@ -20,7 +20,7 @@ const PROVIDER_TABLES: &[&str] = &[
 ];
 
 /// JSON columns of the chat database that stored the provider under the old
-/// key, as `(table, column, JSON path of the object holding the key)`.
+/// key, as `(table, column, JSON path of the object that contains the key)`.
 /// `view_event` keeps `session.started` events (provider at the top level) and
 /// `session.pinned` events (provider under `workers`). `event` is the event
 /// table of a database that has not been converted to rows yet.
@@ -90,6 +90,136 @@ pub fn rename_provider_setting(connection: &Connection, key: &str) -> rusqlite::
         [key, &old],
     )?;
     Ok(())
+}
+
+/// Tables of the chat database that older builds created under another
+/// name, as `(old table, current table, [(old column, current column)])`.
+/// `held_message` kept the queued messages; `held_piece` kept streamed text
+/// not yet merged into its transcript item.
+const RENAMED_TABLES: &[(&str, &str, &[(&str, &str)])] = &[
+    (
+        "held_message",
+        "queued_message",
+        &[("held_at", "queued_at")],
+    ),
+    ("held_piece", "pending_delta", &[]),
+];
+
+/// Indexes that older builds created on the renamed tables. The current
+/// schema creates them again under their current names.
+const OLD_INDEXES: &[&str] = &["held_message_in_order"];
+
+fn table_exists(connection: &Connection, table: &str) -> rusqlite::Result<bool> {
+    connection
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")?
+        .exists([table])
+}
+
+/// Rename each table in `RENAMED_TABLES` and its renamed columns, keeping
+/// every row. When both the old and the current table exist, the old rows are
+/// copied into the current table (columns they share) and the old table is
+/// dropped. Called on every open before the schema is created; it does
+/// nothing on a database that has already been renamed.
+pub fn rename_queue_tables(connection: &Connection) -> rusqlite::Result<()> {
+    for (old, new, renamed_columns) in RENAMED_TABLES {
+        if !table_exists(connection, old)? {
+            continue;
+        }
+        for (old_column, new_column) in *renamed_columns {
+            if columns(connection, old)?
+                .iter()
+                .any(|name| name == old_column)
+            {
+                connection.execute_batch(&format!(
+                    "ALTER TABLE \"{old}\" RENAME COLUMN \"{old_column}\" TO \"{new_column}\";"
+                ))?;
+            }
+        }
+        if table_exists(connection, new)? {
+            let current = columns(connection, new)?;
+            let shared: Vec<String> = columns(connection, old)?
+                .into_iter()
+                .filter(|name| current.contains(name))
+                .map(|name| format!("\"{name}\""))
+                .collect();
+            let list = shared.join(", ");
+            connection.execute_batch(&format!(
+                "INSERT OR IGNORE INTO \"{new}\" ({list}) SELECT {list} FROM \"{old}\"; DROP TABLE \"{old}\";"
+            ))?;
+        } else {
+            connection.execute_batch(&format!("ALTER TABLE \"{old}\" RENAME TO \"{new}\";"))?;
+        }
+    }
+    for index in OLD_INDEXES {
+        connection.execute_batch(&format!("DROP INDEX IF EXISTS \"{index}\";"))?;
+    }
+    Ok(())
+}
+
+/// The file, beside the shared media store, in which older builds listed the
+/// stored files each copy of the app references, and its table. It is now
+/// `.references.db` with the table `asset_reference`.
+const OLD_REFERENCES_FILE: &str = ".holders.db";
+const OLD_REFERENCES_TABLE: &str = "held";
+
+/// Rename the old references file in `media` to `current`, once, together
+/// with its WAL and shared-memory files. Does nothing when the current file
+/// already exists or the old one does not.
+pub fn rename_asset_reference_file(media: &std::path::Path, current: &str) {
+    let old = media.join(OLD_REFERENCES_FILE);
+    let new = media.join(current);
+    if new.exists() || !old.exists() {
+        return;
+    }
+    for suffix in ["-wal", "-shm", ""] {
+        let from = media.join(format!("{OLD_REFERENCES_FILE}{suffix}"));
+        if from.exists() {
+            let _ = std::fs::rename(&from, media.join(format!("{current}{suffix}")));
+        }
+    }
+}
+
+/// Rename the old references table to `asset_reference` in a references
+/// database moved from the old file.
+pub fn rename_asset_reference_table(connection: &Connection) -> rusqlite::Result<()> {
+    if table_exists(connection, OLD_REFERENCES_TABLE)?
+        && !table_exists(connection, "asset_reference")?
+    {
+        connection.execute_batch(&format!(
+            "DROP INDEX IF EXISTS \"{OLD_REFERENCES_TABLE}_by_asset\";
+             ALTER TABLE \"{OLD_REFERENCES_TABLE}\" RENAME TO asset_reference;"
+        ))?;
+    }
+    Ok(())
+}
+
+/// The stored files that other copies list in the old references file, which
+/// an older build running alongside this one may still write. Empty when the
+/// file does not exist or cannot be read.
+pub fn old_asset_references(
+    media: &std::path::Path,
+    copy: &std::path::Path,
+) -> std::collections::HashSet<String> {
+    let path = media.join(OLD_REFERENCES_FILE);
+    if !path.exists() {
+        return Default::default();
+    }
+    let Ok(connection) =
+        Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+    else {
+        return Default::default();
+    };
+    let _ = connection.busy_timeout(std::time::Duration::from_secs(10));
+    connection
+        .prepare(&format!(
+            "SELECT DISTINCT asset FROM \"{OLD_REFERENCES_TABLE}\" WHERE copy != ?1"
+        ))
+        .and_then(|mut statement| {
+            statement
+                .query_map([copy.to_string_lossy().as_ref()], |row| row.get(0))?
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The current name of a column saved in an archive by an older build.
@@ -219,6 +349,28 @@ mod tests {
         let choice: WorkersChoice = serde_json::from_value(saved).unwrap();
         assert_eq!(choice.provider, "codex");
         assert_eq!(choice.profile_id.as_deref(), Some("work"));
+    }
+
+    #[test]
+    fn the_old_asset_references_file_is_renamed_and_keeps_its_rows() {
+        use crate::workbench::storage_index::AssetReferences;
+        let media = tempfile::tempdir().unwrap();
+        {
+            let old = Connection::open(media.path().join(OLD_REFERENCES_FILE)).unwrap();
+            old.execute_batch(&format!(
+                "CREATE TABLE \"{OLD_REFERENCES_TABLE}\" (copy TEXT NOT NULL, asset TEXT NOT NULL, PRIMARY KEY (copy, asset)) WITHOUT ROWID;
+                 CREATE INDEX \"{OLD_REFERENCES_TABLE}_by_asset\" ON \"{OLD_REFERENCES_TABLE}\"(asset);
+                 INSERT INTO \"{OLD_REFERENCES_TABLE}\" VALUES ('/other/workbench.db', 'a.png');"
+            ))
+            .unwrap();
+        }
+        let references = AssetReferences::beside(media.path());
+        let elsewhere = references
+            .elsewhere(std::path::Path::new("/this/workbench.db"))
+            .unwrap();
+        assert!(elsewhere.contains("a.png"), "{elsewhere:?}");
+        assert!(!media.path().join(OLD_REFERENCES_FILE).exists());
+        assert!(media.path().join(AssetReferences::FILE).exists());
     }
 
     #[test]

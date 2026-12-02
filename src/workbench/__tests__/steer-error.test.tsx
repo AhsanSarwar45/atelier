@@ -3,7 +3,7 @@
  *
  * One tab serves every chat in a project, and it is never remounted when he
  * opens a different one — only told which chat is open now. The two lines that
- * report a refusal were held on that tab rather than on the chat, and nothing
+ * report a refusal were stored on that tab rather than on the chat, and nothing
  * cleared them when the open chat changed. So a pick refused in one chat stayed
  * drawn under the composer of the next, and the next, until some later pick in
  * some other chat happened to clear it.
@@ -43,7 +43,7 @@ vi.mock('@/workbench/use-session', async (real) => {
 vi.mock('@/workbench/live', () => ({
   useChatNames: () => new Map(),
   useHeardFromOutside: () => 0,
-  useHeldFactsAreOld: () => false,
+  useExternalSessionsStale: () => false,
   useHolds: () => new Map(),
   useLiveSessions: () => [],
   useLiveSessionWhere: () => undefined,

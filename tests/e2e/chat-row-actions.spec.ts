@@ -1,15 +1,16 @@
-import { expect, test } from '@playwright/test';
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { aChatSomebodyElseIsIn, backend } from './fixture-held';
+import { expect, test } from '@playwright/test';
+
+import { aChatSomebodyElseIsIn, backend } from './fixture-external';
 
 test.setTimeout(120_000);
 
 test('a sidebar chat can be renamed and its ID copied from the pointer menu', async ({ page, request }) => {
-  const dir = join(__dirname, '..', '.held-run', `row-actions-${randomUUID().slice(0, 8)}`);
+  const dir = join(__dirname, '..', '.e2e-run', `row-actions-${randomUUID().slice(0, 8)}`);
   mkdirSync(dir, { recursive: true });
   const made = await request.post(`${backend()}/api/projects`, { data: { name: 'chat-row-actions', path: dir } });
   expect(made.status()).toBe(201);

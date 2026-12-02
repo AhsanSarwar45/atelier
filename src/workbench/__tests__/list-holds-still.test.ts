@@ -1,11 +1,11 @@
 /**
- * The chat list does not move under the reader's hand.
+ * The chat list order stays stable while the user is looking at it.
  *
- * The order is who spoke last, and the chats at the top are the ones agents are
- * working in right now, so on a busy machine that order changes every few
- * seconds on its own. He aims at the third row and opens the second. Measured
- * on 2026-08-20: the top six rows re-ordered inside six seconds with nothing
- * clicked (bw-khe.5).
+ * The list is sorted by most recent activity, and the chats at the top are the
+ * ones agents are working in right now, so on a busy machine that order changes
+ * every few seconds. A click aimed at the third row could open the second.
+ * Measured on 2026-08-20: the top six rows reordered within six seconds with no
+ * clicks (bw-khe.5).
  *
  * So a row the list has already shown keeps its place, and only what is in it
  * changes. What must NOT be lost is a chat begun somewhere else joining the
@@ -13,8 +13,8 @@
  * place the fresh order gives it.
  *
  * And the place a row keeps is a place under a heading. A row whose heading has
- * changed is not where it was any more, and holding it there drew the day out
- * of order — TODAY under YESTERDAY (bw-hgd2). Those rows are let go.
+ * changed is not where it was any more, and keeping it there rendered the days
+ * out of order: TODAY under YESTERDAY (bw-hgd2). Those rows are repositioned.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -44,25 +44,25 @@ function row(id: string, over: Partial<RestoreRow> = {}): RestoreRow {
 }
 
 const ids = (rows: RestoreRow[]) => rows.map((r) => r.sessionId);
-/** What the list is holding him to: the rows as it last drew them. */
+/** The rows as the list last rendered them. */
 const drawn = (rows: RestoreRow[]) => asSettled(rows, now);
-const held = (fresh: RestoreRow[], settled: RestoreRow[]) => holdStill(fresh, drawn(settled), now);
+const stable = (fresh: RestoreRow[], settled: RestoreRow[]) => holdStill(fresh, drawn(settled), now);
 
-describe('holding the list still', () => {
-  it('takes the fresh order the first time, having nothing to hold to', () => {
+describe('keeping the list order stable', () => {
+  it('takes the fresh order the first time, having no previous order', () => {
     const fresh = [row('a'), row('b'), row('c')];
     expect(ids(holdStill(fresh, [], now))).toEqual(['a', 'b', 'c']);
   });
 
-  it('keeps the order he is looking at when the chats re-sort themselves', () => {
-    // The measured case: two working chats trade places while he is clicking.
+  it('keeps the order the user is looking at when the chats re-sort themselves', () => {
+    // The measured case: two working chats swap places while the user is clicking.
     const fresh = [row('b'), row('a'), row('c')];
-    expect(ids(held(fresh, [row('a'), row('b'), row('c')]))).toEqual(['a', 'b', 'c']);
+    expect(ids(stable(fresh, [row('a'), row('b'), row('c')]))).toEqual(['a', 'b', 'c']);
   });
 
   it('lets a row change everything about itself except where it is', () => {
     const fresh = [row('b', { state: 'thinking' }), row('a', { title: 'renamed', state: 'idle' })];
-    const out = held(fresh, [row('a'), row('b')]);
+    const out = stable(fresh, [row('a'), row('b')]);
     expect(ids(out)).toEqual(['a', 'b']);
     expect(out[0]!.title).toBe('renamed');
     expect(out[0]!.state).toBe('idle');
@@ -71,28 +71,28 @@ describe('holding the list still', () => {
 
   it('still lets a chat begun elsewhere arrive, at the top where it belongs', () => {
     const fresh = [row('new'), row('a'), row('b')];
-    expect(ids(held(fresh, [row('a'), row('b')]))).toEqual(['new', 'a', 'b']);
+    expect(ids(stable(fresh, [row('a'), row('b')]))).toEqual(['new', 'a', 'b']);
   });
 
   it('puts a newcomer behind whichever row it now follows', () => {
     const fresh = [row('a'), row('new'), row('b')];
-    expect(ids(held(fresh, [row('a'), row('b')]))).toEqual(['a', 'new', 'b']);
+    expect(ids(stable(fresh, [row('a'), row('b')]))).toEqual(['a', 'new', 'b']);
   });
 
   it('keeps two newcomers in their own order behind the same row', () => {
     const fresh = [row('a'), row('one'), row('two'), row('b')];
-    expect(ids(held(fresh, [row('a'), row('b')]))).toEqual(['a', 'one', 'two', 'b']);
+    expect(ids(stable(fresh, [row('a'), row('b')]))).toEqual(['a', 'one', 'two', 'b']);
   });
 
   it('drops a row that is no longer in the list', () => {
     const fresh = [row('c'), row('a')];
-    expect(ids(held(fresh, [row('a'), row('b'), row('c')]))).toEqual(['a', 'c']);
+    expect(ids(stable(fresh, [row('a'), row('b'), row('c')]))).toEqual(['a', 'c']);
   });
 
-  it('holds a chat that has no id of its own by the one it is offered under', () => {
+  it('keys a chat that has no id of its own by its external id', () => {
     const waiting = row('unused', { sessionId: null, externalId: 'from-a-terminal' });
     const fresh = [row('a'), waiting];
-    expect(held(fresh, [waiting, row('a')]).map((r) => r.externalId)).toEqual(['from-a-terminal', 'x-a']);
+    expect(stable(fresh, [waiting, row('a')]).map((r) => r.externalId)).toEqual(['from-a-terminal', 'x-a']);
   });
 
   it('is settled again by an empty memory, which is what re-opening the list gives it', () => {
@@ -106,7 +106,7 @@ describe('holding the list still', () => {
  * rows and TODAY over one row below them. The row under TODAY was a chat begun
  * the afternoon before and spoken in again that morning: its clock, its time and
  * its heading had all moved on, and only its PLACE was a day old, because the
- * list was holding it where it had drawn it (bw-hgd2).
+ * list kept it where it had first rendered it (bw-hgd2).
  */
 describe('a row that has left the block it was drawn in', () => {
   /** Yesterday's chats, oldest last, as the list settled overnight. */

@@ -506,14 +506,14 @@ export function hisDoing(items: TranscriptItem[], off: ReadonlySet<KindId>): boo
   return items.some((item) => upward(kindOf(item)).some((id) => off.has(id) && !QUIET.has(id)));
 }
 
-/** What the reader switched off last time, or the quiet start if he never has. */
+/** The filters the user turned off last time, or the defaults if they never have. */
 export function remembered(): Set<KindId> {
   if (typeof localStorage === 'undefined') return new Set(QUIET);
-  const held = localStorage.getItem(CHAT_FILTER);
+  const stored = localStorage.getItem(CHAT_FILTER);
   // Never been here: the machine's own side starts off, everything else on.
-  if (held === null) return new Set(QUIET);
+  if (stored === null) return new Set(QUIET);
   try {
-    const parsed = JSON.parse(held);
+    const parsed = JSON.parse(stored);
     return new Set(Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : []);
   } catch {
     // A choice we cannot read is not worth losing a conversation over.

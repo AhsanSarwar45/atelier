@@ -2,9 +2,9 @@
  * An attachment travels as the name of a kept file, not as its bytes
  * (bw-oamr.5).
  *
- * A picture used to ride base64 inside the message, and the message is what
- * the event log keeps: so every browser was handed the whole picture again on
- * every snapshot, and the chat database held it for good. That is survivable
+ * An image used to be sent as base64 inside the message, and the message is
+ * what the event log stores: so every browser received the whole image again
+ * on every snapshot, and the chat database stored it permanently. That is survivable
  * for a screenshot and ruinous for a video, which is the thing this job is
  * about to start accepting.
  *

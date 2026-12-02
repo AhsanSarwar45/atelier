@@ -8,8 +8,8 @@ import { expect, test } from '@playwright/test';
  *
  * The notice used to offer only "not now", which meant this page and nothing
  * more: the next load asked again, and the only way to stop being asked was to
- * take the update. Skipping names one version, is held by the server so the
- * phone stops asking too, and is taken back in About — where the update is
+ * take the update. Skipping applies to one version, is stored by the server so
+ * the phone stops asking too, and can be undone in About — where the update is
  * still offered, because skipping is about being told, not about being able to
  * (bw-p4le).
  *

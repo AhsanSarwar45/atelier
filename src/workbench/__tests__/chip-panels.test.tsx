@@ -14,7 +14,7 @@ vi.mock('@/lib/api', () => ({ request: (...args: unknown[]) => request(...args) 
 
 beforeEach(() => {
   request.mockResolvedValue({ ok: true, json: async () => ({
-    totalBytes: 200 * 1024 ** 2, swapBytes: 0, metric: 'heldPssWithSwap', processCount: 1, chats: [],
+    totalBytes: 200 * 1024 ** 2, swapBytes: 0, metric: 'usedPssWithSwap', processCount: 1, chats: [],
     processDetails: [
       { pid: 10, parentPid: null, name: 'atelier', bytes: 100, swapBytes: 0, sessionId: null, chatTitle: null, role: 'app', killable: false, startTime: 1 },
     ],

@@ -75,9 +75,9 @@ export interface PathInCheckout {
 /**
  * Told that a path became another path, or became nothing.
  *
- * `to` is null when the path is gone. A folder is reported as itself: whatever
- * is holding open files works out which of them were inside it, because it is
- * the thing that knows what it has open.
+ * `to` is null when the path was deleted. A folder is reported as itself: the
+ * component that has files open works out which of them were inside it,
+ * because it is the one that knows which files are open.
  */
 export type PathMoved = (from: string, to: string | null) => void;
 

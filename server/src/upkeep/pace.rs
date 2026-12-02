@@ -1,4 +1,4 @@
-//! The pace background work is held to.
+//! The pace background work is limited to.
 //!
 //! The budget is in bytes read and written by the upkeep thread, as the
 //! kernel counts them for that thread (`/proc/thread-self/io`). A job does

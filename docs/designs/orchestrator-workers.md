@@ -79,7 +79,7 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
 | Command | What it does |
 |---|---|
 | `worker start --title T [--brief FILE]` | Starts a worker chat in the orchestrator's folder; the brief is read from the file or standard input and sent as the first message. Prints the worker's chat ID. |
-| `worker send ID [--queue] [--message FILE]` | Sends the next instruction. A worker mid-turn is interrupted and the message goes next, the same as the owner's Send now; the reply says Interrupted. With `--queue`, the message is held until the turn ends instead, and the reply says Queued with the message's ID. |
+| `worker send ID [--queue] [--message FILE]` | Sends the next instruction. A worker mid-turn is interrupted and the message goes next, the same as the owner's Send now; the reply says Interrupted. With `--queue`, the message is queued until the turn ends instead, and the reply says Queued with the message's ID. |
 | `worker cancel ID [MESSAGE_ID]` | Takes back a message this orchestrator queued for the worker, or all of them. The owner's own queued messages are left alone. |
 | `worker list` | This orchestrator's workers: title, state, turn count, last activity. |
 | `worker read ID [--all]` | The worker's last reply, or its whole transcript, as text (reuses the `@chat:` text export). |
@@ -108,7 +108,7 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
   (`status.rs:46`) to `idle`, `waiting_for_agents`, `errored` or `stopped`,
   that turn has ended.
 - **A turn cut short for a message is not an end.** When a turn settles with
-  a held message still waiting, the stored `session.state` event says
+  a queued message still waiting, the stored `session.state` event says
   `continues: true` (`actor::mark_a_turn_that_continues`). It is decided as
   the event is stored, because the queue cannot have sent the message yet.
   The report waits for the turn that reads the message. Workflow runs skip
@@ -121,7 +121,7 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
 - **Delivery reuses `tell_chat`** (`routes/workbench/tell.rs:11`), the path
   task answers use. If the orchestrator is idle, the report starts its next
   turn, launching its provider process if needed. If it is mid-turn, the
-  report is held and sent when that turn ends. Nothing is lost.
+  report is queued and sent when that turn ends. Nothing is lost.
 - **The visible part is a short label**, such as `Worker "login form"
   finished` or `Worker "login form" stopped with an error`, following the
   owner's preference for terse app notes. The details go in a block added
@@ -129,8 +129,8 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
   owner's view hides. The block holds the worker's chat ID, end state, turn
   number and final reply (trimmed to a few thousand characters), plus a
   pointer to `worker read` for more.
-- **Several workers finishing together** produce one held message each. They
-  are sent one per settle, as held messages already are.
+- **Several workers finishing together** produce one queued message each. They
+  are sent one per settle, as queued messages already are.
 - **The owner typing into a worker** is fine. Its next turn end is reported
   the same way, and the report notes that the owner sent the last message,
   so the orchestrator knows the brief changed.
@@ -188,7 +188,7 @@ right moment for the owner to see it.
   listing each worker with its state and a link to open it.
 - **Worker's right rail:** a "Worker of …" link back to the orchestrator.
 - **Stopping:** stopping the orchestrator stops only its own turn. Workers
-  keep running and their reports are held. A "Stop workers" action in the
+  keep running and their reports are queued. A "Stop workers" action in the
   Workers section stops them all.
 
 ## Options considered
@@ -203,7 +203,7 @@ right moment for the owner to see it.
 3. **Worker chats started by Atelier, with reports posted into the
    orchestrator chat.** Chosen. It gives provider and account control, makes
    workers visible and steerable, and wakes the orchestrator whatever state
-   its turn is in. It reuses start-chat, `tell_chat`, held messages and
+   its turn is in. It reuses start-chat, `tell_chat`, queued messages and
    `session.state` events, all of which already exist.
 4. **The orchestrator waits on a blocking `worker wait` command run in the
    background.** Rejected as the main way of waking up. It works only while

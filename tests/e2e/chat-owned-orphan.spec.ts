@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
-import { aProjectOfItsOwn, command } from './fixture-held';
+import { aProjectOfItsOwn, command } from './fixture-external';
 
 test('a provider left behind by a dropped driver is recovered as ours', async ({ page, request }) => {
   test.skip(!process.env.BEADS_E2E_ACP_DROP_ONCE, 'needs the ACP drop fixture');

@@ -315,7 +315,7 @@ export function ChatRightRail({
   const gitPath = workingIn ?? projectPath;
   const stopWorkers = useStopWorkers(workers);
   return (
-    // The library's sheet held inside the work area: on a phone a sheet down
+    // The library's sheet, contained in the work area: on a phone a sheet down
     // the right edge with its own dimming beside it, and on a wide screen
     // (`docked`) nothing but the column of the row it has always been. Kept
     // drawn while shut, so a half-written commit message is still there when

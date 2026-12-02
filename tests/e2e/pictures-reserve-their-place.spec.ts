@@ -19,7 +19,7 @@ import { raggedChatSaidWithPictures, writeLongChat, type LongChat } from './fixt
  *
  * This is read at the one moment it cannot be raced: a picture is caught the
  * instant it enters the page, before any decoding can have happened, and what
- * it is holding open then is compared with what it holds open once it is drawn.
+ * height it reserves then is compared with the height it reserves once rendered.
  * A reserved place is the same number twice.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/pictures-reserve-their-place.spec.ts
@@ -27,7 +27,7 @@ import { raggedChatSaidWithPictures, writeLongChat, type LongChat } from './fixt
 
 const HELLO_MS = 120_000;
 
-const HELD = 200;
+const MESSAGES = 200;
 
 const RUN = join(__dirname, '..', '.workbench-run-reserve');
 
@@ -56,7 +56,7 @@ async function makeGround(request: APIRequestContext): Promise<Ground> {
   const chat = writeLongChat({
     cwd: project,
     sessionId: randomUUID(),
-    held: HELD,
+    count: MESSAGES,
     said: raggedChatSaidWithPictures,
   });
   return {
@@ -80,8 +80,8 @@ async function readChat(page: Page, ground: Ground): Promise<void> {
   await page.waitForTimeout(2000);
 }
 
-/** What one picture held open when it arrived, and what it holds open now. */
-interface Held {
+/** The height one image reserved when it arrived, and the height it has now. */
+interface Measured {
   arrived: number;
   drawn: number;
   loaded: boolean;
@@ -96,8 +96,8 @@ interface Held {
 async function watchPictures(page: Page): Promise<void> {
   await page.evaluate(() => {
     const box = document.querySelector('[data-testid="transcript"]') as HTMLElement;
-    const held = new Map<HTMLImageElement, number>();
-    (window as unknown as { __held?: Map<HTMLImageElement, number> }).__held = held;
+    const heights = new Map<HTMLImageElement, number>();
+    (window as unknown as { __heights?: Map<HTMLImageElement, number> }).__heights = heights;
     const take = (node: Node): void => {
       if (!(node instanceof HTMLElement)) return;
       const pictures =
@@ -105,7 +105,7 @@ async function watchPictures(page: Page): Promise<void> {
           ? [node as HTMLImageElement]
           : [...node.querySelectorAll<HTMLImageElement>('[data-testid="message-image"]')];
       for (const picture of pictures) {
-        if (!held.has(picture)) held.set(picture, picture.getBoundingClientRect().height);
+        if (!heights.has(picture)) heights.set(picture, picture.getBoundingClientRect().height);
       }
     };
     const watching = new MutationObserver((records) => {
@@ -116,13 +116,13 @@ async function watchPictures(page: Page): Promise<void> {
   });
 }
 
-async function readPictures(page: Page): Promise<Held[]> {
+async function readPictures(page: Page): Promise<Measured[]> {
   return page.evaluate(() => {
-    const held = (window as unknown as { __held?: Map<HTMLImageElement, number> }).__held;
+    const heights = (window as unknown as { __heights?: Map<HTMLImageElement, number> }).__heights;
     (window as unknown as { __watching?: MutationObserver }).__watching?.disconnect();
-    if (!held) throw new Error('no picture was being watched');
+    if (!heights) throw new Error('no image was being watched');
     const seen: { arrived: number; drawn: number; loaded: boolean }[] = [];
-    held.forEach((arrived, picture) => {
+    heights.forEach((arrived, picture) => {
       if (!picture.isConnected) return;
       seen.push({
         arrived: Math.round(arrived),
@@ -154,7 +154,7 @@ test.describe('a picture in an older message', () => {
       }
       const seen = await readPictures(page);
       // eslint-disable-next-line no-console
-      console.log('pictures held', JSON.stringify(seen));
+      console.log('image heights', JSON.stringify(seen));
       expect(seen.length, 'no picture was ever drawn, so nothing about pictures was proved').toBeGreaterThan(2);
       expect(
         seen.filter((p) => !p.loaded),
@@ -162,7 +162,7 @@ test.describe('a picture in an older message', () => {
       ).toEqual([]);
       expect(
         seen.filter((p) => Math.abs(p.arrived - p.drawn) > 2),
-        `a picture arrived holding a different place than it ended up taking: ${JSON.stringify(seen)}`,
+        `an image arrived with a different height than it ended up with: ${JSON.stringify(seen)}`,
       ).toEqual([]);
       await page.screenshot({ path: join(SHOTS, 'bw-cdav-pictures-reserved.png') });
     } finally {

@@ -73,7 +73,7 @@ Commit the bump to the trunk, then put it online (`git push`).
 > Pushing triggers `ci.yml`. If the Nix dependency hash has drifted, that run
 > **fails and prints the value it should be** — it does not commit anything. Put
 > the printed value in `flake.nix`, push again, then tag. It has to work that way
-> round: a commit made by the run would sit online with no checkout holding it,
+> round: a commit made by the run would exist only on the remote, in no local checkout,
 > and the next push could not go forward without overwriting it.
 
 ### 2. Tag and push
@@ -166,7 +166,7 @@ binaries and checksums — just no formula.
   locally before tagging.
 - **Version duplication.** The version is repeated in `package.json`,
   `package-lock.json`, `server/Cargo.toml`, `server/Cargo.lock`, and `flake.nix`
-  (twice). All but `Cargo.lock` are held together by a check
+  (twice). All but `Cargo.lock` are kept in sync by a check
   (`server/tests/it/one_version_for_the_whole_product.rs`), which goes red if any
   of them drifts. `Cargo.lock` is left out on purpose: cargo rewrites that
   number to match `Cargo.toml` before any test can read the file, so an

@@ -38,7 +38,7 @@ a rule.
 - **`Dialog`** — every window that sits above the page, `shape="box"` or
   `shape="screen"`.
 - **`Overlay`** — the shell a full-page panel wears: where it sits, and the dim
-  behind it. Built on `Dialog`, so the dim, the way out on Escape, the held
+  behind it. Built on `Dialog`, so the dim, closing on Escape, the scroll-locked
   page underneath and the trapped focus are the same machinery as every other
   window. It used to be a workbench file that painted its own `bg-black/50` and
   listened for Escape itself.

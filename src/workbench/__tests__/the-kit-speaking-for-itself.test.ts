@@ -10,12 +10,12 @@
  * answer, so every rule the app has was watching the other door and the one
  * line that means nothing further will happen read like a sentence about code.
  *
- * Four things are held here, and each of them is a way that fails: the stop
- * itself must land in his half of the screen, marked as a stop; the same stop
- * written twice in a row must be one row; a window merely filling up must stay
- * out of his way as the allowance messages already do; and a real answer that
- * happens to open the same way must be left alone, because the price of
- * over-reading is his own words disappearing into a grey chip.
+ * These tests check four failure modes: the stop itself must be shown to the
+ * user, marked as a stop; the same stop written twice in a row must be one row;
+ * a usage limit that is only filling up must not be shown to the user, as with
+ * the other usage-limit messages; and a real answer that happens to start the
+ * same way must be left alone, because misclassifying it would hide the
+ * agent's reply in a grey chip.
  */
 import { describe, expect, it } from 'vitest';
 

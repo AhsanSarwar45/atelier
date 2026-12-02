@@ -149,7 +149,7 @@ pub struct Database {
 /// is already serving should meet the bind failure, not a page of healthy
 /// startup lines followed by one. But the address to bind is now a stored
 /// answer, so something has to read the file before the door is opened —
-/// without running a migration, without holding it open, and without turning
+/// without running a migration, without keeping it open, and without turning
 /// a missing or half-written file into a reason not to start.
 ///
 /// Read-only, and every failure is `None`: no file yet on a first run, no

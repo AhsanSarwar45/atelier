@@ -11,11 +11,11 @@ import type { ImagePayload, WbpEvent } from '../../src/workbench/protocol';
 /**
  * A sent message shows the same strip it was written with (bw-oamr.9).
  *
- * The strip above the words held pictures only. So the writing box showed a
+ * The strip above the text showed images only. So the composer showed a
  * video, a recording and a zip as tiles, and pressing send made all three
- * vanish: the message the owner read back was not the message he wrote.
+ * vanish: the sent message the user saw was not the message they wrote.
  *
- * His own message shows everything it carries. The agent's shows only what
+ * The user's own message shows everything it carries. The agent's shows only what
  * there is something to look at — a picture, a video, a recording — because a
  * row of icons for every file an agent mentioned would be a second, worse copy
  * of what it already said in words.
@@ -90,8 +90,8 @@ test('his message shows every file it carries; the agent’s shows only what can
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Every file it carries', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Every file it carries', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Every file it carries', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Every file it carries', cwd: projectPath } }));
 
   const made = await request.post('/api/projects', { data: { name: 'Every file it carries', path: projectPath, isTest: true } });
   expect(made.status(), await made.text()).toBe(201);

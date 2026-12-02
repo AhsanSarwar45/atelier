@@ -2,8 +2,8 @@
 """Deterministic Claude-shaped ACP peer for a reply that ends while its
 background command runs on, and whose end the provider never reports.
 
-It reproduces bw-1fw6 without a model: the prompt request is held open, as the
-real adapter holds it while it believes work is live; a real shell holds the
+It reproduces bw-1fw6 without a model: the prompt request is left pending, as the
+real adapter leaves it while it believes work is live; a real shell keeps the
 command's output file open until the test creates `finish-bg-N`; the Claude
 record ends the reply; and no notice of the command ending is ever sent."""
 import json
@@ -32,7 +32,7 @@ def now():
 
 
 def record(*rows):
-    folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "-held-background"
+    folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "-background-task"
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / f"{session}.jsonl").open("a") as written:
         for row in rows:
@@ -69,17 +69,17 @@ for line in sys.stdin:
     request_id = request.get("id")
     params = request.get("params", {})
     if method == "initialize":
-        result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}, "authMethods": [], "agentInfo": {"name": "held-background-fixture", "version": "1"}}
+        result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}, "authMethods": [], "agentInfo": {"name": "pending-background-fixture", "version": "1"}}
     elif method in ("session/new", "session/load"):
         session = params.get("sessionId", session)
         cwd = Path(params.get("cwd", "."))
         result = {"sessionId": session}
     elif method == "session/prompt":
         reply(params.get("prompt", []))
-        # Held, like the real adapter waiting on a notice that never comes.
+        # Left pending, like the real adapter waiting on a notification that never comes.
         continue
     elif method == "_session/steering":
-        # The real adapter takes a message sent during a held prompt into the
+        # The real adapter takes a message sent during a pending prompt into the
         # same turn, and the model answers it there.
         send({"id": request_id, "result": {}})
         reply(params.get("prompt", []))

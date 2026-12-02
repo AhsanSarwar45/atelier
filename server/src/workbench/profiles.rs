@@ -34,7 +34,7 @@ const PROVIDERS: &[(&str, &str)] = &[("claude", "CLAUDE_CONFIG_DIR"), ("codex", 
 
 /// The environment variable a provider reads its config directory from, or `None`
 /// for a provider that has no account to switch.
-/// Held across every read-modify-write of the index.
+/// Locked across every read-modify-write of the index.
 ///
 /// Adding, renaming and deleting all read `profiles.json` whole, change one
 /// entry and write it back. Two of those at once and the later write is of a
@@ -247,7 +247,7 @@ impl Profiles {
     /// Every account one provider can be read on, as an id and the directory that
     /// holds it.
     ///
-    /// The app-wide scans — plan usage, who is holding a chat open outside,
+    /// The app-wide scans — plan usage, which chats are open in another program,
     /// the watch on the record directories, the provider's own list of
     /// sessions — each used to look in one directory and so answered for one
     /// account, whichever the server booted with. They walk this instead
@@ -359,7 +359,7 @@ impl Profiles {
         Ok(renamed)
     }
 
-    /// Forget a profile and remove the credentials it was holding.
+    /// Forget a profile and remove the credentials stored for it.
     pub fn delete(&self, provider: &str, id: &str) -> Result<(), String> {
         if id == SYSTEM {
             return Err("the system profile cannot be deleted".to_string());

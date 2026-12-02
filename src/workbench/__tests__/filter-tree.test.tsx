@@ -41,7 +41,7 @@ const items: TranscriptItem[] = [
   { kind: 'message', id: id(), role: 'assistant', text: 'done', images: [], done: true, parentId: null },
 ];
 
-/** The panel, holding the reader's choice the way the chat holds it. */
+/** The panel, storing the user's selection in state the same way the chat does. */
 function Panel({ tree = false }: { tree?: boolean }) {
   const [off, setOff] = useState<ReadonlySet<KindId>>(() => new Set());
   const props = { items, off, onChange: setOff };

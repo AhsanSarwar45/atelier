@@ -33,7 +33,7 @@ const SAID = "You've hit your session limit · resets 9pm (Asia/Karachi)";
  * The wire string the failed turn wrote as well, and printed in red under all
  * of it. Kept in the record because his has it, though it is not what this case
  * reads: a chat clears it as soon as an agent attaches, so it is only on screen
- * while the chat sits untouched. That the driver no longer WRITES it is held by
+ * while the chat sits untouched. That the driver no longer WRITES it is tested in
  * `acp/normalize.rs`, where writing it was the fault.
  */
 const WIRE = `Internal error: ${SAID}: {\n  "errorKind": "rate_limit"\n}`;

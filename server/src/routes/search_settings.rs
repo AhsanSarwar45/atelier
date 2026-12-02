@@ -1,7 +1,7 @@
 //! How the AI search runs: which agent, on which account, with which model,
 //! how hard it thinks, and how long it may take.
 //!
-//! Held by the server, in the same `settings` table the terminal's shell and
+//! Stored by the server, in the same `settings` table the terminal's shell and
 //! the new-chat defaults use, because the server is what starts the agent and
 //! the app is opened from more than one device — a choice kept in one
 //! browser would be a different search on the phone.

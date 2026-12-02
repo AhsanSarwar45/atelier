@@ -6,7 +6,7 @@
 //! reading a large board or chat record once left its memory spread across
 //! dozens of arenas that never shrank: on a sixteen-core machine the process
 //! sat at 573 MiB after one board and one long chat were opened, where two
-//! arenas held the same work in 192 MiB (bw-fbzd.6).
+//! arenas fit the same work in 192 MiB (bw-fbzd.6).
 
 /// Caps the arenas before any other thread exists.
 ///

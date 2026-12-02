@@ -5,7 +5,7 @@ import {
   aProjectOfItsOwn,
   claimConversation,
   openChatTab,
-} from './fixture-held';
+} from './fixture-external';
 
 /**
  * A chat somebody else is working in still says so after the screen is redrawn.
@@ -22,11 +22,11 @@ import {
  * the manager hits: he reads a chat, goes away, the terminal carries on, and
  * the row he comes back to reads Ready.
  *
- * Needs the shared marker harness; see fixture-held.ts for BEADS_E2E_MARKERS.
+ * Needs the shared marker harness; see fixture-external.ts for BEADS_E2E_MARKERS.
  */
 test('a chat another program is working in does not read idle when the list is redrawn', async ({ page, request }) => {
   test.setTimeout(180_000);
-  const project = await aProjectOfItsOwn(request, 'held');
+  const project = await aProjectOfItsOwn(request, 'external');
   const chat = aChatSomebodyElseIsIn(project.path, 'Look at the routing on the chat tab');
   const release = claimConversation(chat.id, { status: 'busy' });
   const row = page.locator(`[data-testid="restore-row"][data-external-id="${chat.id}"]`);
@@ -48,7 +48,7 @@ test('a chat another program is working in does not read idle when the list is r
     // session behind it, and its state in our store is "asleep", because our
     // driver is not the one working in it.
     await row.getByTestId('row-name').click();
-    await expect(page.getByTestId('held-elsewhere')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('open-elsewhere')).toBeVisible({ timeout: 30_000 });
 
     // Now redraw everything. Nothing about the chat has changed: the same
     // program is still in it, and the marker on disk still says so.
@@ -78,7 +78,7 @@ test('a chat another program is working in does not read idle when the list is r
       const q = new URLSearchParams({ project, path: '', local: '1' });
       const rows = await (await fetch(`/api/workbench/restore?${q}`)).json();
       const mine = rows.find((r: { externalId?: string }) => r.externalId === id);
-      return mine ? { runningElsewhere: mine.runningElsewhere, held: mine.held } : null;
+      return mine ? { runningElsewhere: mine.runningElsewhere, externalSession: mine.externalSession } : null;
     }, chat.id);
     expect(fast, 'the fast list did not draw the chat at all').not.toBeNull();
     expect(fast!.runningElsewhere, 'the fast list said nobody is working in a chat somebody is working in').toBe(true);

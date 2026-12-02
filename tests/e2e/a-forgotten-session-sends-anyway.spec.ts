@@ -55,7 +55,7 @@ test.describe('a chat whose provider forgot its session', () => {
     mkdirSync(ROOT, { recursive: true });
   });
 
-  test('sends the message it was holding instead of drawing the wire at the reader', async ({ page, request }) => {
+  test('sends the typed message instead of showing the user the raw provider error', async ({ page, request }) => {
     let project: Project | undefined;
     try {
       const path = join(ROOT, 'forgotten-session');

@@ -69,15 +69,15 @@ impl AgentLifecycle {
 
 fn apply_totals(row: &mut AgentRow, event: &mut Value) -> bool {
     let before = (row.seconds, row.tokens, row.calls);
-    for (field, held) in [
+    for (field, stored) in [
         ("seconds", &mut row.seconds),
         ("tokens", &mut row.tokens),
         ("calls", &mut row.calls),
     ] {
         if let Some(value) = event[field].as_i64().filter(|value| *value >= 0) {
-            *held = (*held).max(value);
+            *stored = (*stored).max(value);
         }
-        event[field] = json!(*held);
+        event[field] = json!(*stored);
     }
     before != (row.seconds, row.tokens, row.calls)
 }

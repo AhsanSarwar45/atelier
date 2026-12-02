@@ -39,7 +39,7 @@ export async function restartInstance(opts: {
   for (const port of [opts.serverPort, opts.sidecarPort]) {
     const pid = pidOnPort(port);
     // A SIGTERM to the server does not run the child's drop guard, so the
-    // sidecar is stopped explicitly rather than left holding its port.
+    // sidecar is stopped explicitly rather than left bound to its port.
     if (pid) {
       try {
         process.kill(pid, 'SIGTERM');

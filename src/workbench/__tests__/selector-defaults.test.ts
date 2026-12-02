@@ -37,7 +37,7 @@ describe('new-chat provider default', () => {
   });
 
   it('opens the dialog even when a provider is starred', () => {
-    // A default is what the dialog opens holding. Skipping the dialog would
+    // A default is what the dialog opens with selected. Skipping the dialog would
     // answer which account and where to work without asking (bw-5ihw.6).
     expect(source).toContain("setShowing('new-chat');\n  }, [availableProvider, newProvider, newChatDefault, providers]);");
     expect(source).not.toContain('void start(newChatDefault)');

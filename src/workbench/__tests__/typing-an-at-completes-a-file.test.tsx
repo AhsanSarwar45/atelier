@@ -43,7 +43,7 @@ function answers(...entries: (FsFoundPath | MentionOffer)[]) {
 /** What the menu asked the server for. */
 const asked = () => search.mock.calls.map(([where, q, limit]) => [where.cwd, q, limit]);
 
-/** A composer with the `@` menu in it, holding `value`, cursor at the end. */
+/** A composer with the `@` menu in it, containing `value`, cursor at the end. */
 async function aComposer(value: string, root = CHECKOUT) {
   const drawn = render(
     <ComposerEditor

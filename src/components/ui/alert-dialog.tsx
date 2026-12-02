@@ -50,7 +50,7 @@ const AlertDialogContent = React.forwardRef<
      * `box` floats mid-screen everywhere; `sheet` is the same box on a wide
      * screen and a sheet on the bottom edge of a phone, as the plain dialog's
      * own `sheet` shape is — for a question asked from a screen that is itself
-     * held in one hand.
+     * used one-handed on a phone.
      */
     shape?: "box" | "sheet"
   }

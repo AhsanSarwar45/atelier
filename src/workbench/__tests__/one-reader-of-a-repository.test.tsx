@@ -106,7 +106,7 @@ describe('one reader of a repository', () => {
     // The clock is taken over before either of them is drawn, so that the two
     // five-second intervals this puts on it are intervals this test can wind
     // on. Vitest's fake clock moves `Date.now` with the timers, which is what
-    // the held answer is dated by.
+    // the cached result is timestamped with.
     vi.useFakeTimers();
     render(
       <>
@@ -163,7 +163,7 @@ describe('one reader of a repository', () => {
     await readRepositoryStatus(REPO);
     ran.length = 0;
 
-    await readRepositoryStatus(REPO); // Quiet, and moments later: held.
+    await readRepositoryStatus(REPO); // Quiet, and moments later: cached.
     expect(ran).toEqual([]);
 
     await readRepositoryStatus(REPO, { fresh: true }); // A refresh, a commit.

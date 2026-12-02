@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 /**
@@ -102,8 +103,8 @@ test('a new chat is offered the project, a worktree of it, or one made here', as
     await dialog.getByTestId('where-base').click();
     await page.getByTestId('where-base-search').fill('feature');
     await expect(page.getByRole('option')).toHaveCount(2);
-    // The popover fades in; a picture taken during that is a picture of
-    // nothing readable, so the animation is held still for it.
+    // The popover fades in; a screenshot taken during that shows nothing
+    // readable, so animations are disabled for it.
     await page.screenshot({ path: 'tests/results/bw-ov7a7-searching-branches.png', animations: 'disabled' });
     await page.getByRole('option', { name: 'feature/logout' }).click();
     await expect(dialog.getByTestId('where-base')).toHaveText('feature/logout');

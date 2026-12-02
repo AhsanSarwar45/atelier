@@ -14,7 +14,7 @@ import { writeChatWithHelper } from './fixture-record';
  * so every page the kernel had pushed to swap was memory the app cost the
  * machine that nobody was charged for. The owner caught it from the outside: a
  * system monitor read 18.9 GiB used while the chip read 4.1 GB, and the app's
- * own tree turned out to be holding 3.23 GiB resident against 3.08 GiB
+ * own tree turned out to be using 3.23 GiB resident against 3.08 GiB
  * swapped — the chip was reporting a little over half of what the app cost.
  *
  * Two questions, because one machine cannot be made to answer both:
@@ -47,7 +47,7 @@ const OPEN_MS = 60_000;
 const UNDER_PRESSURE = {
   totalBytes: 6.32 * 1024 ** 3,
   swapBytes: 3.08 * 1024 ** 3,
-  metric: 'heldPssWithSwap',
+  metric: 'usedPssWithSwap',
   processCount: 99,
   chats: [{ sessionId: 'chat-1', title: 'Fix the RAM badge', bytes: 1.2 * 1024 ** 3, processes: 4 }],
   processDetails: [

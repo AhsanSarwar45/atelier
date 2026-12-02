@@ -49,7 +49,7 @@ describe('the owner answer lines', () => {
     expect(ownerAnswers('Owner approved task #3 "T". It names no commits, so nothing is left to merge.\n\nAnd also fix the header')).toBeNull();
   });
 
-  it('reads answers held together, one to a paragraph', () => {
+  it('reads several answers in one message, one per paragraph', () => {
     const both = ownerAnswers('Owner approved task #3 "T". It names no commits, so nothing is left to merge.\n\nOwner reopened task #4 "U". Continue the work and run done again.');
     expect(both?.map((a) => a.line)).toEqual(['You approved #3', 'You reopened #4']);
   });

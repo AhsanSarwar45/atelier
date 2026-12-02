@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 
 /** Wait until a dialog has finished fading in, so a picture of it is honest. */
 async function settled(dialog: Locator): Promise<void> {
@@ -91,7 +91,7 @@ function put(repo: string, path: string, text: string): void {
   writeFileSync(full, text);
 }
 
-/** A repository holding one of everything the panel can act on. */
+/** A repository containing one of everything the panel can act on. */
 function seedRepository(): void {
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(join(FIXTURE, 'no-hooks'), { recursive: true });

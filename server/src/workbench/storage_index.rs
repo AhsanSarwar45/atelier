@@ -74,7 +74,7 @@ pub struct Indexed {
     /// Through which event a chat's pictures or files were removed.
     pub cleared: HashMap<(String, Kind), i64>,
     /// Files another copy of the app on this computer still shows, from the
-    /// list the copies keep beside the shared store (`Holders`).
+    /// list the copies keep beside the shared store (`AssetReferences`).
     pub elsewhere: HashSet<String>,
     /// Tool output a trim would shorten, by chat: how many events, and about
     /// how many bytes it would save.
@@ -597,33 +597,39 @@ impl StorageIndex {
     }
 }
 
-/// Which files each copy of the app on this computer shows, kept beside the
-/// store they share. Every copy writes its own list before it plans a cleanup
-/// and reads the others', so one copy never removes a file another copy's chat
-/// still shows. A copy is named by its chat database; one whose database is
-/// gone (a deleted worktree) holds nothing any more.
-pub struct Holders {
+/// Which stored files each copy of the app on this computer references, kept
+/// beside the media store the copies share. Every copy writes its own list
+/// before it plans a cleanup and reads the others', so one copy never removes
+/// a file that another copy's chat still shows. A copy is identified by the
+/// path of its chat database; a copy whose database is gone (a deleted
+/// worktree) no longer references anything.
+pub struct AssetReferences {
     path: PathBuf,
+    media: PathBuf,
 }
 
-impl Holders {
-    pub const FILE: &'static str = ".holders.db";
+impl AssetReferences {
+    pub const FILE: &'static str = ".references.db";
 
     pub fn beside(media: &Path) -> Self {
-        Self { path: media.join(Self::FILE) }
+        Self { path: media.join(Self::FILE),
+            media: media.to_path_buf(),
+        }
     }
 
     fn open(&self) -> rusqlite::Result<Connection> {
+        super::store::legacy_names::rename_asset_reference_file(&self.media, Self::FILE);
         let connection = Connection::open(&self.path)?;
         connection.busy_timeout(Duration::from_secs(10))?;
+        super::store::legacy_names::rename_asset_reference_table(&connection)?;
         connection.execute_batch(
             "PRAGMA journal_mode = WAL;
-             CREATE TABLE IF NOT EXISTS held (
+             CREATE TABLE IF NOT EXISTS asset_reference (
                copy TEXT NOT NULL,
                asset TEXT NOT NULL,
                PRIMARY KEY (copy, asset)
              ) WITHOUT ROWID;
-             CREATE INDEX IF NOT EXISTS held_by_asset ON held(asset);
+             CREATE INDEX IF NOT EXISTS asset_reference_by_asset ON asset_reference(asset);
              CREATE TABLE IF NOT EXISTS copies (
                copy TEXT PRIMARY KEY,
                published_at INTEGER NOT NULL
@@ -646,16 +652,16 @@ impl Holders {
             .collect();
         let mut connection = self.open().map_err(text)?;
         let copies: Vec<String> = connection
-            .prepare("SELECT DISTINCT copy FROM held")
+            .prepare("SELECT DISTINCT copy FROM asset_reference")
             .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
             .map_err(text)?;
         let had: HashSet<String> = connection
-            .prepare("SELECT asset FROM held WHERE copy = ?1")
+            .prepare("SELECT asset FROM asset_reference WHERE copy = ?1")
             .and_then(|mut s| s.query_map([&copy_name], |r| r.get(0))?.collect())
             .map_err(text)?;
         let transaction = connection.transaction().map_err(text)?;
         for other in copies.iter().filter(|other| **other != copy_name && !Path::new(other).exists()) {
-            transaction.execute("DELETE FROM held WHERE copy = ?1", [other]).map_err(text)?;
+            transaction.execute("DELETE FROM asset_reference WHERE copy = ?1", [other]).map_err(text)?;
             transaction.execute("DELETE FROM copies WHERE copy = ?1", [other]).map_err(text)?;
         }
         transaction
@@ -667,12 +673,12 @@ impl Holders {
             .map_err(text)?;
         for asset in had.iter().filter(|asset| !shown.contains(asset.as_str())) {
             transaction
-                .execute("DELETE FROM held WHERE copy = ?1 AND asset = ?2", params![copy_name, asset])
+                .execute("DELETE FROM asset_reference WHERE copy = ?1 AND asset = ?2", params![copy_name, asset])
                 .map_err(text)?;
         }
         for asset in shown.iter().filter(|asset| !had.contains(**asset)) {
             transaction
-                .execute("INSERT OR IGNORE INTO held (copy, asset) VALUES (?1, ?2)", params![copy_name, asset])
+                .execute("INSERT OR IGNORE INTO asset_reference (copy, asset) VALUES (?1, ?2)", params![copy_name, asset])
                 .map_err(text)?;
         }
         transaction.commit().map_err(text)
@@ -711,11 +717,16 @@ impl Holders {
     pub fn elsewhere(&self, copy: &Path) -> Result<HashSet<String>, String> {
         let text = |e: rusqlite::Error| e.to_string();
         let connection = self.open().map_err(text)?;
-        let held = connection
-            .prepare("SELECT DISTINCT asset FROM held WHERE copy != ?1")
+        let mut referenced: HashSet<String> = connection
+            .prepare("SELECT DISTINCT asset FROM asset_reference WHERE copy != ?1")
             .and_then(|mut s| s.query_map([copy.to_string_lossy().as_ref()], |r| r.get(0))?.collect())
             .map_err(text)?;
-        Ok(held)
+        // An older build running at the same time still writes the old file.
+        referenced.extend(super::store::legacy_names::old_asset_references(
+            &self.media,
+            copy,
+        ));
+        Ok(referenced)
     }
 }
 
@@ -799,23 +810,28 @@ mod tests {
         };
         let (a_folder, a) = copy("a", &[PNG, PDF]);
         let (b_folder, b) = copy("b", &[PNG]);
-        let holders = Holders::beside(&media);
-        holders.publish(&a_folder.join("workbench.db"), &a.read().unwrap()).unwrap();
-        holders.publish(&b_folder.join("workbench.db"), &b.read().unwrap()).unwrap();
+        let references = AssetReferences::beside(&media);
+        references
+            .publish(&a_folder.join("workbench.db"), &a.read().unwrap()).unwrap();
+        references
+            .publish(&b_folder.join("workbench.db"), &b.read().unwrap()).unwrap();
 
         // Copy A has cleared its own chat's pictures: only B keeps the PNG.
         let mut seen_by_a = a.read().unwrap();
         a.mark_cleared(&[("c".into(), Kind::Images, 9), ("c".into(), Kind::Files, 9)]).unwrap();
         seen_by_a.cleared = a.read().unwrap().cleared;
-        seen_by_a.elsewhere = holders.elsewhere(&a_folder.join("workbench.db")).unwrap();
+        seen_by_a.elsewhere = references
+            .elsewhere(&a_folder.join("workbench.db")).unwrap();
         assert!(seen_by_a.in_use(PNG, &HashSet::new()));
         assert!(!seen_by_a.in_use(PDF, &HashSet::new()));
 
-        // Once B's folder is gone, the next publish forgets what it held.
+        // Once B's folder is gone, the next publish removes B's references.
         drop(b);
         std::fs::remove_dir_all(&b_folder).unwrap();
-        holders.publish(&a_folder.join("workbench.db"), &seen_by_a).unwrap();
-        assert!(holders.elsewhere(&a_folder.join("workbench.db")).unwrap().is_empty());
+        references
+            .publish(&a_folder.join("workbench.db"), &seen_by_a).unwrap();
+        assert!(references
+            .elsewhere(&a_folder.join("workbench.db")).unwrap().is_empty());
     }
 
     #[test]

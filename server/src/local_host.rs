@@ -37,7 +37,7 @@
 //! and open on the manager's phone can aim a request — or a handshake, which
 //! CORS never sees — at `nobara.local:3008`, and the `Host` it carries passes
 //! honestly. A stated `Origin` names the page that asked, a browser fills it in
-//! itself and script cannot forge it, so holding it to the same allowlist turns
+//! itself and script cannot forge it, so checking it against the same allowlist turns
 //! that request away. It is a second layer and never the first: any caller that
 //! is not a browser simply sends no `Origin` at all, so only requests that state
 //! one are judged by it, and curl, a same-origin `GET` and an address-bar
@@ -241,19 +241,19 @@ const TAILNET_IS_FRESH_FOR: Duration = Duration::from_secs(10);
 fn on_the_tailnet() -> crate::remote::OnTheTailnet {
     static KNOWN: OnceLock<Mutex<Option<(Instant, crate::remote::OnTheTailnet)>>> = OnceLock::new();
     let known = KNOWN.get_or_init(|| Mutex::new(None));
-    let mut held = match known.lock() {
-        Ok(held) => held,
+    let mut cached = match known.lock() {
+        Ok(cached) => cached,
         // A panic in another request's read must not take the guard down with
         // it; the safe answer is the one that admits nothing extra.
         Err(_) => return crate::remote::OnTheTailnet::default(),
     };
-    if let Some((read, ref what)) = *held {
+    if let Some((read, ref what)) = *cached {
         if read.elapsed() < TAILNET_IS_FRESH_FOR {
             return what.clone();
         }
     }
     let now = crate::remote::on_the_tailnet();
-    *held = Some((Instant::now(), now.clone()));
+    *cached = Some((Instant::now(), now.clone()));
     now
 }
 
@@ -297,7 +297,7 @@ fn address_is_local(address: IpAddr) -> bool {
 /// A missing `Host` is a refusal too. Every browser sends one and HTTP/1.1
 /// requires it, so its absence means the caller is not the kind of client this
 /// route is for. A missing `Origin` is not: most callers that belong here send
-/// none, and only a stated one is held to the allowlist.
+/// none, and only a stated one is checked against the allowlist.
 pub async fn require_local_host(request: Request<Body>, next: Next) -> Response {
     let claimed = request
         .headers()

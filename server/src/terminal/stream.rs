@@ -49,7 +49,7 @@
 //! `pump.rs` deliberately does not drop anything for a viewer that falls
 //! behind, because a terminal that quietly loses a run of bytes is worse than
 //! one that stops. It waits instead — which means a viewer that never reads
-//! again would hold up the pump, and a held-up pump eventually blocks the
+//! again would block the pump, and a blocked pump eventually blocks the
 //! shell's own writes. A half-open socket, a phone that went into a tunnel, a
 //! tab closed with no close frame: none of those may cost the other people
 //! watching that shell, or the shell.
@@ -102,7 +102,7 @@ use uuid::Uuid;
 /// viewer moving at all gets to the end of it: a replay goes in pieces of
 /// `MOST_IN_ONE_REPLAY_FRAME`, and a live message is whatever `pump.rs`
 /// gathered, which is bounded there. Five seconds of a socket that will not
-/// take a piece that size is already a long time to be holding up a shell.
+/// take a piece that size is already a long time to be blocking a shell.
 const WEDGED_AFTER: Duration = Duration::from_secs(5);
 
 /// How much of a replay one frame carries.
@@ -169,7 +169,7 @@ pub async fn watch(
 /// Everything the shell prints, out; everything the person does, in.
 ///
 /// Both halves are one task on purpose. The socket is dropped when this
-/// returns, and the receiver with it, so there is no way for the thing holding
+/// returns, and the receiver with it, so there is no way for the owner of
 /// a share of the pump to outlive the thing it was feeding.
 async fn carry(socket: WebSocket, session: Arc<Session>) {
     let (mut to_browser, mut from_browser) = socket.split();
@@ -281,7 +281,7 @@ async fn reshape(session: &Arc<Session>, said: &str) {
 /// while a person pastes into it — can hold a write there for as long as it
 /// likes. That is a blocking call and does not belong on a thread that other
 /// tabs are sharing. Waiting for the shell's lock is the same call once
-/// removed, since whoever holds it may be holding it for exactly that reason,
+/// removed, since whoever has locked it may have done so for exactly that reason,
 /// so reshaping goes the same way even though the ioctl itself returns at once.
 ///
 /// `None` when the work could not be done at all, which is only ever a panic
@@ -591,7 +591,7 @@ mod tests {
     }
 
     /// Everything the shell prints from now until it ends, taken off the pump
-    /// itself so that what a socket was sent can be held against it.
+    /// itself so that what a socket was sent can be compared with it.
     fn printed_in_full(session: &Arc<Session>) -> tokio::task::JoinHandle<Vec<u8>> {
         let (missed, mut viewer) = session.pump.attach();
         tokio::spawn(async move {
@@ -663,7 +663,7 @@ mod tests {
         let session = the_shell(&shells);
 
         // A second viewer, straight off the pump. What the socket is handed has
-        // to be held against what the shell printed, and the only way to know
+        // to be compared with what the shell printed, and the only way to know
         // that independently of the socket is to watch the same shell from the
         // other side.
         let (missed, mut watching_too) = session.pump.attach();

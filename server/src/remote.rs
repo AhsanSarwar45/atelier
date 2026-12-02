@@ -129,8 +129,8 @@ pub fn on_the_tailnet_from(said: &str) -> OnTheTailnet {
     let Ok(reported) = serde_json::from_str::<Reported>(said) else {
         return OnTheTailnet::default();
     };
-    // Only a running daemon's names mean anything. A stopped one still reports
-    // the name it last held, and this machine does not answer to it now.
+    // Only a running daemon's names are valid. A stopped one still reports
+    // its last DNS name, and this machine no longer answers to it.
     if reported.backend_state.as_deref() != Some("Running") {
         return OnTheTailnet::default();
     }
@@ -999,8 +999,8 @@ mod tests {
 
     #[test]
     fn a_daemon_that_is_not_running_says_this_machine_is_nowhere() {
-        // It still reports the name it last held, and this machine does not
-        // answer to it now, so admitting it would outlive the tailnet.
+        // It still reports its last DNS name, and this machine no longer
+        // answers to it, so accepting it would outlive the tailnet connection.
         let stopped = r#"{"BackendState":"Stopped","Self":{"DNSName":"nobara.tail1a2b.ts.net.","TailscaleIPs":["100.70.11.94"]}}"#;
         assert_eq!(on_the_tailnet_from(stopped), OnTheTailnet::default());
         assert_eq!(on_the_tailnet_from("tailscale: command not found"), OnTheTailnet::default());

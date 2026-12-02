@@ -62,7 +62,7 @@ async function showTestProjects(page: Page): Promise<void> {
   });
 }
 
-/** A project holding one very large picture, opened in the Files tab. */
+/** A project containing one very large image, opened in the Files tab. */
 async function openTheBigPicture(page: Page, request: APIRequestContext, where: string) {
   await showTestProjects(page);
   rmSync(where, { recursive: true, force: true });

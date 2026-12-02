@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { command } from './fixture-held';
+import { command } from './fixture-external';
 
 /**
  * A branch that is followed by one name and pushed to another (bw-xp12).

@@ -36,7 +36,7 @@ export interface Notification {
   item: string | null;
   /**
    * What to call this chat, settled by the server and never nothing: its
-   * title, else the folder it works in, else the agent holding it (server,
+   * title, else its working folder, else the agent's name (server,
    * `notice::naming`). The tray used to draw a raw title and write
    * "Untitled chat" when there was none, which named nothing anybody could
    * act on (bw-altj.7).

@@ -6,9 +6,9 @@
  * every chat app uses: one keeps its own shape, two and three stand across,
  * four is a square, and past four it is rows of three (bw-uu9x.10).
  *
- * A browser with no layout cannot say where a thumbnail lands on the glass, so
- * what is held still here is the rule — how many stand across, how many rows
- * that makes, and that the block is bounded. Where they actually land is read
+ * jsdom has no layout, so it cannot report where a thumbnail renders. These
+ * tests check the rule instead: how many columns, how many rows that makes,
+ * and that the block is bounded. Where they actually land is read
  * off the running screen instead (tests/e2e/chat-picture.spec.ts, bw-uu9x.11).
  */
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
@@ -144,9 +144,8 @@ const CARRIED: ImagePayload[] = [
 ];
 
 describe('what a message shows above its words', () => {
-  // The whole of bw-oamr.9: the strip held pictures only, so sending a message
-  // with a video or a zip in it made them vanish from the screen the writing
-  // box had just shown them on.
+  // bw-oamr.9: the strip rendered images only, so sending a message with a
+  // video or a zip in it hid the attachments the message input had just shown.
   it('draws a cell for every file his own message carries', () => {
     cleanup();
     render(<AttachmentGrid files={shownFrom('user', CARRIED)} onLook={vi.fn()} />);

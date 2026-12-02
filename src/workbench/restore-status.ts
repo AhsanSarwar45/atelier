@@ -1,4 +1,4 @@
-import type { HeldChat } from '@/workbench/chat-state';
+import type { ExternalSession } from '@/workbench/chat-state';
 import type { RestoreRow } from '@/workbench/protocol';
 
 /**
@@ -10,13 +10,13 @@ import type { RestoreRow } from '@/workbench/protocol';
  * talks over an active chat's honest `idle` state after a restart. App rows
  * already get their state from the session store and live stream.
  */
-export function withOutsideHolds(rows: RestoreRow[], outside: readonly HeldChat[]): RestoreRow[] {
-  const byId = new Map(outside.map((hold) => [hold.id.toLowerCase(), hold]));
+export function withExternalSessions(rows: RestoreRow[], outside: readonly ExternalSession[]): RestoreRow[] {
+  const byId = new Map(outside.map((session) => [session.id.toLowerCase(), session]));
   return rows.map((row) => {
     if (row.sessionId !== null || row.externalId === null) {
-      return { ...row, runningElsewhere: false, held: null };
+      return { ...row, runningElsewhere: false, externalSession: null };
     }
-    const held = byId.get(row.externalId.toLowerCase()) ?? null;
-    return { ...row, runningElsewhere: held !== null, held };
+    const session = byId.get(row.externalId.toLowerCase()) ?? null;
+    return { ...row, runningElsewhere: session !== null, externalSession: session };
   });
 }

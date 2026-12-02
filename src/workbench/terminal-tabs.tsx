@@ -24,8 +24,9 @@
  */
 'use client';
 
-import dynamic from 'next/dynamic';
 import { useCallback, useState, type ReactNode } from 'react';
+
+import dynamic from 'next/dynamic';
 
 import { Plus } from 'lucide-react';
 
@@ -35,12 +36,12 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 import { HistoryButton, HistoryPanel } from './terminal-history';
+import { TerminalShells, useTerminalShells } from './terminal-shells';
+import { TerminalWindow } from './terminal-window';
 // The terminal itself (xterm and its renderer) is fetched when the first shell
 // opens, not with every screen: the tabs mount on every page and almost no
 // visit opens a shell (bw-fbzd.4).
 const TerminalPane = dynamic(() => import('./terminal-pane').then((m) => m.TerminalPane), { ssr: false });
-import { TerminalShells, useTerminalShells } from './terminal-shells';
-import { TerminalWindow } from './terminal-window';
 
 /**
  * What a tab is called: the last part of the folder its shell started in.
@@ -119,10 +120,10 @@ function TabStrip({ searching, onSearch }: { searching: boolean; onSearch: () =>
             *
             * On the strip rather than down by the keyboard because the strip is
             * always in view: a key bar pinned to the bottom would sit under the
-            * on-screen keyboard unless it tracked the inset, and the reader who
+            * on-screen keyboard unless it tracked the inset, and the user who
             * needs this most is the one who cannot get the keyboard up at all.
             * Shown on every screen: a keyboard can send this, but a trackpad in
-            * a full-screen terminal is not always holding one.
+            * a full-screen terminal does not always have one.
             */}
           <ToolButton
             // Its own name, not a picture of one. `^C` is what a terminal prints
@@ -152,7 +153,7 @@ function TabbedTerminal() {
   /**
    * Whether the history panel is over the grid.
    *
-   * Held here rather than inside the panel because the pane below needs to know
+   * Stored here rather than inside the panel because the pane below needs to know
    * too: `focused` going false while the search is open is what keeps the grid
    * from pulling the keyboard back out of the search box, and its going true
    * again on close is what puts the keyboard back in the shell with the line
@@ -178,7 +179,7 @@ function TabbedTerminal() {
       <div className="flex h-full flex-col">
         <TabStrip searching={searching} onSearch={() => setSearching((was) => !was)} />
         <div className="relative min-h-0 flex-1">
-          {/* Every shell held, not only this project's: see the note at the top. */}
+          {/* Every open shell, not only this project's: see the note at the top. */}
           {kept.map((tab) => (
             <div
               key={tab.id}

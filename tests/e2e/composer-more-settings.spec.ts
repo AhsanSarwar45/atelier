@@ -104,7 +104,7 @@ async function openChat(page: Page, request: APIRequestContext, { autoApprove = 
     await route.continue({ url: url.toString() });
   });
   await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({
-    json: { sessionId: chat, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'More settings', cwd: fixture },
+    json: { sessionId: chat, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'More settings', cwd: fixture },
   }));
   const project = await fixtureProject(request, chat, fixture);
   await page.setViewportSize({ width, height: 900 });

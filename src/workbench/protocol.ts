@@ -14,7 +14,7 @@
  */
 
 /** Providers we can drive. One string per driver. */
-import type { HeldChat } from './chat-state';
+import type { ExternalSession } from './chat-state';
 import type { ChatWidget } from './chat-widgets';
 import type { EditChange } from './line-diff';
 import type { PlanUsage } from './plan-usage';
@@ -177,14 +177,14 @@ export interface TodoItem {
  * sent, which is why it is kept and drawn apart from the transcript and why it
  * survives a reload (bw-r54j.1).
  */
-export interface HeldMessage {
+export interface QueuedMessage {
   id: string;
   sessionId: string;
   text: string;
   images: ImagePayload[];
   parts: PromptPart[] | null;
-  /** When it was held, as an ISO timestamp. */
-  heldAt: string;
+  /** When it was queued, as an ISO timestamp. */
+  queuedAt: string;
   /** Sent now by the reader: the turn is ending for it, so it is drawn as sent, not as waiting. */
   pushed?: boolean;
   /** Set when Atelier left it waiting on its own (a ledger summary, a report): who sent it. */
@@ -232,8 +232,8 @@ export interface ImagePayload {
    *
    * Carried rather than worked out on the spot, because once the bytes live in
    * the store there is nothing here to read a header out of — and without a
-   * shape the picture's place cannot be held open before it decodes, which is
-   * the jump bw-cdav.3 fixed.
+   * size the image's space cannot be reserved before it decodes, which caused
+   * the layout shift bw-cdav.3 fixed.
    */
   width?: number;
   height?: number;
@@ -542,8 +542,8 @@ export type WbpEvent = EventBase &
     | { type: 'message.completed'; messageId: string }
     /** The user pulled an unanswered, locally echoed prompt back into the composer. */
     | { type: 'message.retracted'; messageId: string }
-    | { type: 'prompt.held'; held: HeldMessage; first?: boolean }
-    | { type: 'prompt.released'; heldId: string; reason: 'sent' | 'dropped' }
+    | { type: 'prompt.queued'; message: QueuedMessage; first?: boolean }
+    | { type: 'prompt.released'; queuedId: string; reason: 'sent' | 'dropped' }
     | {
         type: 'tool.started';
         toolCallId: string;
@@ -907,7 +907,7 @@ export type WbpEventType = WbpEvent['type'];
 /**
  * One signed-in provider account.
  *
- * A profile is one directory holding one account's login, so a profile belongs
+ * A profile is one directory containing one account's login, so a profile belongs
  * to exactly one provider: two Claude accounts and one Codex account need no
  * pairing between them. The `system` profile is the directory the server
  * itself booted with — the account already signed into from a terminal — and
@@ -1268,11 +1268,11 @@ export type WbpCommand =
       permissionMode?: string;
       effort?: string;
     }
-  /** `messageId` names the line for its whole life: the held row and the recorded message both keep it. */
+  /** `messageId` identifies the message for its whole life: the queued row and the recorded message both keep it. */
   | { type: 'prompt.send'; sessionId: string; messageId?: string; text: string; images?: ImagePayload[]; parts?: PromptPart[]; takeover?: boolean }
-  | { type: 'prompt.hold'; sessionId: string; messageId?: string; text: string; images?: ImagePayload[]; parts?: PromptPart[] }
-  | { type: 'prompt.drop'; sessionId: string; heldId: string }
-  | { type: 'prompt.push'; sessionId: string; heldId?: string; takeover?: boolean }
+  | { type: 'prompt.queue'; sessionId: string; messageId?: string; text: string; images?: ImagePayload[]; parts?: PromptPart[] }
+  | { type: 'prompt.drop'; sessionId: string; queuedId: string }
+  | { type: 'prompt.push'; sessionId: string; queuedId?: string; takeover?: boolean }
   | { type: 'ask.answer'; sessionId: string; askId: string; optionId: string; value?: string }
   | { type: 'question.answer'; sessionId: string; requestId: string; response: QuestionResponse }
   | { type: 'plan.respond'; sessionId: string; proposalId: string; response: PlanResponse }
@@ -1362,7 +1362,7 @@ export interface RestoreRow {
    *
    * The server settles this for every row it sends (server, `notice::naming`):
    * the title if it has one, otherwise the folder it is working in, otherwise
-   * the agent holding it. Every screen that lists chats used to write
+   * the agent running it. Every screen that lists chats used to write
    * `?? 'Untitled chat'` for itself instead, and the tray drew rows that named
    * nothing anybody could act on (bw-altj). Draw this, not `title`.
    */
@@ -1400,8 +1400,8 @@ export interface RestoreRow {
   folder: string | null;
   branch: string | null;
   /**
-   * A live Claude Code process is holding this conversation right now —
-   * somebody is working in it, in a terminal or under another host.
+   * This conversation is open in a live Claude Code process right now, in a
+   * terminal or another host.
    *
    * Separate from `state` on purpose. `state` is what this app's own driver
    * knows and it is what the click on a row acts on (§6.3.3); a chat running
@@ -1422,19 +1422,18 @@ export interface RestoreRow {
    * word that means only "occupied" (bw-96is). Absent for the same reasons
    * `runningElsewhere` is.
    */
-  held?: HeldChat | null;
+  externalSession?: ExternalSession | null;
   /**
    * Our own driver's word for what this chat is doing, and when it started —
    * the two halves of the mark the chat's own bar draws.
    *
-   * On the row for the same reason the holder's are: the list draws the one
-   * reading (chat-state.ts) and it cannot draw it from half the facts. Without
+   * On the row for the same reason the external session's are: the list
+   * derives one state (chat-state.ts) and needs all of its inputs. Without
    * these a chat of ours read "Thinking" with no clock on the list and
    * "Pulling the branch apart 2m 14s" in the bar above it, which is two screens
-   * disagreeing about a chat the reader is looking at in one glance
-   * (bw-96is.31). Absent for the same reasons `runningElsewhere` is — and
-   * absent too on a row nothing of ours is attached to, which is what a held
-   * chat is.
+   * disagreeing about a chat the user sees at the same time (bw-96is.31).
+   * Absent for the same reasons `runningElsewhere` is, and also on a row with
+   * no driver of ours attached, such as a chat in an external session.
    */
   activity?: string | null;
   /**
@@ -1478,13 +1477,13 @@ export interface SessionFacts {
   provider: Provider;
   /**
    * The provider's own id for this conversation, which is what says whether the
-   * chat on the screen is one of the ones a live process is holding — the
+   * chat on the screen is open in a live external process; the
    * running set is named in the provider's ids, not ours (bw-dmxj.6).
    */
   externalId: string | null;
   /**
-   * Whether a live process was holding this conversation when the chat was
-   * opened.
+   * Whether this conversation was open in another live process when the chat
+   * was opened.
    *
    * The same truth arrives on the app-wide stream, but a beat later, and the
    * writing box has to refuse from the first frame it draws: a message sent in
@@ -1494,12 +1493,12 @@ export interface SessionFacts {
    */
   runningElsewhere: boolean;
   /**
-   * What the program holding it says it is doing, when one is — the same
+   * What the external program says it is doing, when there is one — the same
    * reading the app-wide stream carries, said here so a chat opened by its own
    * address draws a moving mark from its first frame instead of a beat later
    * (bw-96is).
    */
-  held: HeldChat | null;
+  externalSession: ExternalSession | null;
   title: string | null;
   cwd: string | null;
   folder: string | null;
@@ -1525,7 +1524,7 @@ export type WatchFrame =
   /** A chat that has just come into existence, before it has said anything. */
   | { kind: 'opened'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null } }
   /**
-   * Every conversation a live process is holding right now, by the tool's own
+   * Every conversation open in a live external process right now, by the tool's own
    * id for it, each with what that process says it is doing — sent once when
    * the stream opens and again whenever the set or what any of them is doing
    * changes. Unlike the other frames this is not about sessions this app
@@ -1535,7 +1534,7 @@ export type WatchFrame =
    * running chat on the machine — and a set is unambiguous where a
    * started/stopped pair after a missed frame is not.
    */
-  | { kind: 'running'; holds: HeldChat[] }
+  | { kind: 'running'; sessions: ExternalSession[] }
   /**
    * The tools' own session folders have changed — a conversation written that
    * this app did not write, or one of them added to. A bare word, said no more

@@ -2,8 +2,8 @@
  * A chat started from the app is ours from the first frame it is drawn
  * (bw-cwap).
  *
- * It was not: the box flashed the blue held-elsewhere line before the writing
- * box appeared, on every chat started from the app. The provider process the
+ * It was not: the chat flashed the blue "open in another program" line before
+ * the composer appeared, on every chat started from the app. The provider process the
  * app spawns writes its own marker as it starts, and the two-second hold beat
  * that landed before the server had written the process down as its own
  * published it as somebody else's; the browser then opened the chat against
@@ -20,14 +20,14 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
-const FIXTURE = join(__dirname, '..', '.workbench-run-new-chat-never-held');
+const FIXTURE = join(__dirname, '..', '.workbench-run-new-chat-never-external');
 const SHOTS = 'tests/results';
 /** A live provider's first answer, generously. */
 const HELLO_MS = 120_000;
 /** Longer than the hold beat by a margin: the flash lasted until the next one. */
 const WATCH_MS = 5_000;
 
-test('a chat started from the app never draws the held-elsewhere line', async ({ page, request }) => {
+test('a chat started from the app never shows the open-elsewhere line', async ({ page, request }) => {
   test.skip(process.env.BEADS_E2E_LIVE_PROVIDERS !== '1', 'needs a live provider: the flash is made of a real process starting');
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(FIXTURE, { recursive: true });
@@ -38,7 +38,7 @@ test('a chat started from the app never draws the held-elsewhere line', async ({
     await route.continue({ url: url.toString() });
   });
   const made = await request.post('/api/projects', {
-    data: { name: 'new-chat-never-held', path: FIXTURE, isTest: true },
+    data: { name: 'new-chat-never-external', path: FIXTURE, isTest: true },
   });
   expect(made.status(), await made.text()).toBe(201);
   const project = (await made.json()) as { id: string };
@@ -51,14 +51,14 @@ test('a chat started from the app never draws the held-elsewhere line', async ({
     await page.getByTestId('new-chat-provider-dialog').getByRole('button', { name: 'Start chat' }).click();
     await page.waitForURL((url) => Boolean(url.searchParams.get('chat')), { timeout: HELLO_MS });
 
-    const held = page.getByTestId('held-elsewhere');
+    const openElsewhere = page.getByTestId('open-elsewhere');
     const composer = page.getByTestId('composer');
     // Every frame from the open until well past the next beat: the line is
     // never drawn, and the box is what stands there.
     const until = Date.now() + WATCH_MS;
     let sawTheBox = false;
     while (Date.now() < until) {
-      expect(await held.count(), 'the held-elsewhere line was drawn over a chat this app started').toBe(0);
+      expect(await openElsewhere.count(), 'the open-elsewhere line was shown over a chat this app started').toBe(0);
       if (await composer.count()) sawTheBox = true;
       await page.waitForTimeout(50);
     }
@@ -68,7 +68,7 @@ test('a chat started from the app never draws the held-elsewhere line', async ({
 
     const frame = (await page.getByTestId('composer-frame').boundingBox())!;
     await page.screenshot({
-      path: `${SHOTS}/a-new-chat-is-never-held-elsewhere.png`,
+      path: `${SHOTS}/a-new-chat-is-never-open-elsewhere.png`,
       clip: { x: frame.x - 8, y: frame.y - 8, width: frame.width + 16, height: frame.height + 16 },
     });
   } finally {
@@ -84,9 +84,9 @@ test('a chat started from the app never draws the held-elsewhere line', async ({
  * a moment its process is still in the table while it exits. What the server
  * reads ownership from — the process's environment and its group leader — goes
  * first, so a hold beat in that moment filed the dying process as another
- * program's, and the chat flashed the external badge and the held line.
+ * program's, and the chat flashed the external badge and the open-elsewhere line.
  */
-test('a chat stopped from the app never draws the held-elsewhere line', async ({ page, request }) => {
+test('a chat stopped from the app never shows the open-elsewhere line', async ({ page, request }) => {
   test.skip(process.env.BEADS_E2E_LIVE_PROVIDERS !== '1', 'needs a live provider: the flash is made of a real process dying');
   test.setTimeout(240_000);
   const fixture = `${FIXTURE}-stop`;
@@ -99,7 +99,7 @@ test('a chat stopped from the app never draws the held-elsewhere line', async ({
     await route.continue({ url: url.toString() });
   });
   const made = await request.post('/api/projects', {
-    data: { name: 'stopped-chat-never-held', path: fixture, isTest: true },
+    data: { name: 'stopped-chat-never-external', path: fixture, isTest: true },
   });
   expect(made.status(), await made.text()).toBe(201);
   const project = (await made.json()) as { id: string; path: string };
@@ -122,13 +122,13 @@ test('a chat stopped from the app never draws the held-elsewhere line', async ({
     await page.getByTestId('stop-button').click();
     const until = Date.now() + WATCH_MS;
     while (Date.now() < until) {
-      expect(await page.getByTestId('held-elsewhere').count(), 'a stopped chat was drawn as held elsewhere').toBe(0);
+      expect(await page.getByTestId('open-elsewhere').count(), 'a stopped chat was shown as open elsewhere').toBe(0);
       expect(await page.getByTestId('external-origin').count(), 'a stopped chat was badged as another program’s').toBe(0);
       await page.waitForTimeout(25);
     }
     await expect(page.getByTestId('stop-button')).toHaveCount(0);
     await expect(composer).toBeEnabled();
-    await page.screenshot({ path: `${SHOTS}/a-stopped-chat-is-never-held-elsewhere.png` });
+    await page.screenshot({ path: `${SHOTS}/a-stopped-chat-is-never-open-elsewhere.png` });
   } finally {
     await request.delete(`/api/projects/${project.id}`);
     rmSync(fixture, { recursive: true, force: true });

@@ -25,7 +25,7 @@ What a caller who reaches it can do, with no credential of any kind:
   any binary on the machine — `/api/environment/:tool`. That one is arbitrary
   code execution wearing a settings screen.
 
-A shell is the one thing held back: `/api/terminal` is guarded by a host
+A shell is the one thing withheld: `/api/terminal` is guarded by a host
 allowlist (`server/src/local_host.rs`), and that guard is laid over the
 terminal routes and nothing else. Everything in the list above is open.
 

@@ -5,10 +5,10 @@
 //! itself, and the tools' endpoint, are shared with every search
 //! (search/agent.rs); this says what the tools are and checks every chat named.
 //!
-//! An ask made from inside a project stays in it (bw-c1ti.2). It is held here
-//! rather than suggested to the agent, because an agent handed a suggestion
-//! drops it: whatever project its own query names, the search is made in the
-//! project the panel was opened on.
+//! A search started from inside a project is scoped to it (bw-c1ti.2). The
+//! scope is enforced here rather than suggested to the agent, because agents
+//! ignore suggestions: whatever project the agent's query names, the search
+//! runs in the project the panel was opened on.
 
 use super::{projects_named, ApiError, WorkbenchState};
 use crate::routes::search_settings::{search_settings, SearchSettings, DEFAULT_TIME_LIMIT};
@@ -36,8 +36,8 @@ struct Chats {
     fixed: String,
 }
 
-/// Where a search is made: the project it is held in, or the ones its own words
-/// named. A held search cannot be talked out of where it is.
+/// Where a search runs: the project it is scoped to, or the projects its query
+/// names. The agent cannot move a scoped search to another project.
 fn searched_in(here: Option<&(String, String)>, named: Vec<String>) -> Vec<String> {
     match here {
         Some((id, _)) => vec![id.clone()],
@@ -101,7 +101,7 @@ impl Source for Chats {
                     return Ok(tool_error("query is required"));
                 };
                 let _ = steps.send(format!("Searched {}", query.trim()));
-                let query = words::held(&query, &self.fixed, search_query::widens);
+                let query = words::restrict_to_filters(&query, &self.fixed, search_query::widens);
                 let sort = match arguments["sort"].as_str() {
                     Some("newest") => Sort::Newest,
                     _ => Sort::Relevance,

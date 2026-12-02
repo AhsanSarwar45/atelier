@@ -5,7 +5,7 @@ use super::agent_files;
 use super::browser::{self, BrowserCapture, BrowserRecipe};
 use super::codex_plugins;
 use super::extensions;
-use super::external::{self, ProviderHold};
+use super::external::{self, ExternalSession};
 use super::mcp_catalogue;
 use super::plugin_catalogue;
 use super::mcp_servers;
@@ -32,8 +32,8 @@ use tokio::sync::{mpsc, oneshot, RwLock};
 /// a conversation.
 #[derive(Default)]
 pub struct ProviderOwnership {
-    pub ours: Vec<ProviderHold>,
-    pub external: Vec<ProviderHold>,
+    pub ours: Vec<ExternalSession>,
+    pub external: Vec<ExternalSession>,
 }
 
 pub type DriverFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>>;
@@ -188,8 +188,8 @@ async fn reconcile_session(
     launching: &std::sync::atomic::AtomicUsize,
     session_id: &str,
 ) -> Result<Value, String> {
-    // The probe is taken out and the table let go before it runs. Held
-    // across the probe's database calls, the read side kept a launch, close or
+    // The probe is taken out and the table lock released before it runs.
+    // Locked across the probe's database calls, the read side kept a launch, close or
     // exit waiting for the write side, and the lock is fair, so every other
     // command's own look at the table queued behind that writer: one busy
     // database stopped Stop in every chat. A retired probe still cannot write
@@ -219,20 +219,20 @@ async fn reconcile_session(
     super::status::reconcile(database, session_id, None).await
 }
 
-/// The command one held message becomes when it is finally sent.
-fn held_as_prompt(session_id: &str, held: &Value) -> Result<Command, String> {
+/// The command one queued message becomes when it is finally sent.
+fn queued_as_prompt(session_id: &str, queued: &Value) -> Result<Command, String> {
     let mut fields = serde_json::Map::new();
     fields.insert("sessionId".into(), json!(session_id));
-    fields.insert("text".into(), held["text"].clone());
-    fields.insert("images".into(), held["images"].clone());
-    // The held row's id becomes the recorded message's, so the line keeps one
-    // name from the composer to the transcript.
-    fields.insert("messageId".into(), held["id"].clone());
-    if held["parts"].is_array() {
-        fields.insert("parts".into(), held["parts"].clone());
+    fields.insert("text".into(), queued["text"].clone());
+    fields.insert("images".into(), queued["images"].clone());
+    // The queued row's id becomes the recorded message's id, so the message
+    // keeps one id from the composer to the transcript.
+    fields.insert("messageId".into(), queued["id"].clone());
+    if queued["parts"].is_array() {
+        fields.insert("parts".into(), queued["parts"].clone());
     }
-    if held["from"].is_object() {
-        fields.insert("from".into(), held["from"].clone());
+    if queued["from"].is_object() {
+        fields.insert("from".into(), queued["from"].clone());
     }
     serde_json::from_value(Value::Object({
         let mut map = fields;
@@ -262,51 +262,51 @@ pub(super) fn message_id(command: &Command) -> String {
 }
 
 /// Note that a message is waiting; `first` when it now leads the queue.
-async fn note_held(
+async fn note_queued(
     database: &ChatDb,
     session_id: &str,
-    held: &Value,
+    queued: &Value,
     first: bool,
 ) -> Result<(), String> {
     let event = serde_json::from_value(json!({
-        "type":"prompt.held", "sessionId":session_id, "seq":0,
-        "at":chrono::Utc::now().to_rfc3339(), "held":held, "first":first
+        "type":"prompt.queued", "sessionId":session_id, "seq":0,
+        "at":chrono::Utc::now().to_rfc3339(), "message":queued, "first":first
     }))
     .map_err(|error| error.to_string())?;
     database.append(event).await.map(|_| ())
 }
 
-/// Note that a held message has left the queue, one way or the other.
+/// Record that a queued message has left the queue, sent or dropped.
 async fn note_released(
     database: &ChatDb,
     session_id: &str,
-    held_id: &str,
+    queued_id: &str,
     reason: &str,
 ) -> Result<(), String> {
     let event = serde_json::from_value(json!({
         "type":"prompt.released", "sessionId":session_id, "seq":0,
-        "at":chrono::Utc::now().to_rfc3339(), "heldId":held_id, "reason":reason
+        "at":chrono::Utc::now().to_rfc3339(), "queuedId":queued_id, "reason":reason
     }))
     .map_err(|error| error.to_string())?;
     database.append(event).await.map(|_| ())
 }
 
 /**
- * Send a message the chat was holding, and put it back if the send is refused.
+ * Send a queued message, and put it back in the queue if the send is refused.
  *
- * The reader wrote this line and chose to wait with it. A provider that will
- * not take it — the steering call a provider does not answer, a driver that died
- * between the claim and the send — must leave it exactly where it was, still
- * held and still sendable, rather than swallowing it (bw-r54j.3).
+ * The user wrote this message and chose to queue it. When the provider does not
+ * accept it (a steering call the provider does not answer, or a driver that died
+ * between the claim and the send), the message must stay where it was, still
+ * queued and still sendable, rather than being lost (bw-r54j.3).
  */
-async fn send_held(
+async fn send_queued(
     database: &ChatDb,
     drivers: &RwLock<HashMap<String, Driver>>,
     session_id: &str,
-    held: &Value,
+    queued: &Value,
 ) -> Result<Value, String> {
-    let held_id = held["id"].as_str().unwrap_or_default().to_string();
-    let prompt = held_as_prompt(session_id, held)?;
+    let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
+    let prompt = queued_as_prompt(session_id, queued)?;
     let result = {
         let live = drivers.read().await;
         let driver = live
@@ -330,18 +330,18 @@ async fn send_held(
     };
     match result {
         Ok(value) => {
-            database.forget_held(held_id.clone()).await?;
-            note_released(database, session_id, &held_id, "sent").await?;
+            database.forget_queued(queued_id.clone()).await?;
+            note_released(database, session_id, &queued_id, "sent").await?;
             Ok(value)
         }
         Err(error) => {
-            database.release_held(held_id).await?;
+            database.release_queued(queued_id).await?;
             // A pushed line was drawn as sent. It is waiting again, and the
             // screen is told so.
-            if held["pushed"] == json!(true) {
-                let mut waiting = held.clone();
+            if queued["pushed"] == json!(true) {
+                let mut waiting = queued.clone();
                 waiting["pushed"] = json!(false);
-                note_held(database, session_id, &waiting, false).await?;
+                note_queued(database, session_id, &waiting, false).await?;
             }
             Err(error)
         }
@@ -349,14 +349,14 @@ async fn send_held(
 }
 
 /**
- * Send the oldest held message the moment the chat has nothing in flight.
+ * Send the oldest queued message as soon as the chat has nothing in flight.
  *
  * Called after every reconciliation of an attached chat, which is what makes
  * this provider-neutral: the queue drains on the settled status every provider
  * already reports, not on any one adapter's idea of a finished turn. One
- * message per settle, in the order they were held.
+ * message per settle, in the order they were queued.
  */
-async fn drain_held(
+async fn drain_queue(
     database: &ChatDb,
     drivers: &RwLock<HashMap<String, Driver>>,
     session_id: &str,
@@ -372,28 +372,27 @@ async fn drain_held(
     let Ok(Some(session)) = database.get_session(session_id.to_string()).await else {
         return;
     };
-    // Finished a turn, and nothing else. A chat that stopped, failed or went
-    // to sleep has not finished one — it lost one — and pushing the reader's
-    // next message into that is the opposite of holding it for them. Those
-    // wait where they are until the reader sends them by hand.
+    // Only a finished turn drains the queue. A chat that stopped, failed or
+    // went to sleep did not finish its turn, and sending the user's next
+    // message into it would defeat the point of queueing. Those messages stay
+    // queued until the user sends them manually.
     //
     // A chat waiting on a task it sent away has finished its turn: that state
-    // is only ever reached once the reply is over (status::resolve). What it
-    // is waiting for is its own background work, which the held message is not
-    // behind and cannot be hurt by, so the queue drains here too. Holding on
-    // past the end of the reply is what left a message waiting on work nobody
-    // asked it to wait for (bw-ekpt.2).
+    // is only ever reached once the reply is over (status::resolve). It is
+    // waiting on its own background work, which the queued message does not
+    // depend on, so the queue drains here too. Keeping the message queued past
+    // the end of the reply left it waiting on unrelated work (bw-ekpt.2).
     if session.state != "idle" && session.state != "waiting_for_agents" {
         return;
     }
-    let Ok(Some(held)) = database.take_held(session_id.to_string(), None).await else {
+    let Ok(Some(queued)) = database.take_queued(session_id.to_string(), None).await else {
         return;
     };
-    if let Err(error) = send_held(database, drivers, session_id, &held).await {
+    if let Err(error) = send_queued(database, drivers, session_id, &queued).await {
         if let Ok(event) = serde_json::from_value(json!({
             "type":"error", "sessionId":session_id, "seq":0,
             "at":chrono::Utc::now().to_rfc3339(), "fatal":false,
-            "message":format!("The waiting message could not be sent, and is still waiting: {error}")
+            "message":format!("The queued message couldn't be sent and is still queued: {error}")
         })) {
             let _ = database.append(event).await;
         }
@@ -652,7 +651,7 @@ impl WorkbenchRegistry {
                             // registered. Attached runtimes alone own event refreshes.
                             if live.read().await.contains_key(&id) {
                                 let _ = reconcile_session(&db, &live, &starts, &id).await;
-                                drain_held(&db, &live, &id).await;
+                                drain_queue(&db, &live, &id).await;
                             }
                         }
                     } else if let Ok(active) = db.active_session_ids().await {
@@ -668,7 +667,7 @@ impl WorkbenchRegistry {
                         }
                         for id in due {
                             let _ = reconcile_session(&db, &live, &starts, &id).await;
-                            drain_held(&db, &live, &id).await;
+                            drain_queue(&db, &live, &id).await;
                         }
                     }
                 }
@@ -771,7 +770,7 @@ impl WorkbenchRegistry {
     /// point is to show what is missing here, not to list the same name twice.
     ///
     /// Each other account is read without the Codex CLI step. That step asks
-    /// `codex mcp list --json` whether a sign-in is held, which costs up to
+    /// `codex mcp list --json` whether a sign-in exists, which costs up to
     /// five seconds per account and answers a question about signing in that
     /// nothing here asks: these entries are offered to be copied, not used.
     fn mcp_elsewhere(
@@ -850,7 +849,7 @@ impl WorkbenchRegistry {
         self.profiles.everywhere(provider)
     }
 
-    /// Who is holding each chat, partitioned by process provenance.
+    /// Which process has each chat open, partitioned by process provenance.
     ///
     /// A hold is found by reading a provider's own record directory, and each
     /// account keeps its own. Scanning only the directory the server booted
@@ -862,7 +861,7 @@ impl WorkbenchRegistry {
         let mut ownership = ProviderOwnership::default();
         let mut owned = self.owned.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut present = std::collections::HashSet::new();
-        for hold in external::provider_holds(&claude, proc_root, &codex, now_ms) {
+        for hold in external::external_sessions(&claude, proc_root, &codex, now_ms) {
             let pids = hold.pids.clone();
             let mut ours = hold.clone();
             let mut outside = hold;
@@ -891,7 +890,7 @@ impl WorkbenchRegistry {
 
     /// Holds outside this Atelier process. This is the only ownership view a
     /// browser or a command refusal may consume.
-    pub fn provider_holds(&self, proc_root: &Path, now_ms: i64) -> Vec<ProviderHold> {
+    pub fn external_sessions(&self, proc_root: &Path, now_ms: i64) -> Vec<ExternalSession> {
         self.provider_ownership(proc_root, now_ms).external
     }
 
@@ -1425,8 +1424,8 @@ impl WorkbenchRegistry {
         }
         tracing::warn!(session_id, "the agent did not answer Stop in time; it was ended");
         // The process this app started for the chat is ended now, not at the
-        // next message: it may still be running tools. One held by another
-        // program is left alone.
+        // next message: it may still be running tools. A process started by
+        // another program is left alone.
         let _ = self.prepare_unattached(command, false).await;
         self.mark_stopped(session_id).await?;
         Ok(json!({"ok":true,"detached":true,"unanswered":true}))
@@ -1531,7 +1530,7 @@ impl WorkbenchRegistry {
                 // that still exists turns that harmless race into a refusal.
                 if super::external::pid_alive(*pid, Path::new("/proc")) {
                     return Err(format!(
-                        "Could not stop the program holding this chat: {error}"
+                        "Could not stop the program that has this chat open: {error}"
                     ));
                 }
             }
@@ -1912,7 +1911,7 @@ impl WorkbenchRegistry {
         // lazy attach path. Retiring closes only the process; unlike Chat Close
         // it does not end the conversation or add an Asleep transition.
         // Taken out in its own statement: bound in the `if let`, the table's
-        // write side stayed held until the provider had retired.
+        // write lock stayed locked until the provider had retired.
         let retiring = self.drivers.write().await.remove(session_id);
         if let Some(driver) = retiring {
             let (reply, receive) = oneshot::channel();
@@ -2138,8 +2137,8 @@ impl WorkbenchRegistry {
         // and the stopped chat will not send it on its own: it goes back to
         // waiting, where it can be sent, edited or dropped.
         if let (CommandKind::SessionStop, Some(id), Ok(_)) = (command.kind, id, &result) {
-            for held in self.database.unpush_held(id.to_string()).await? {
-                note_held(&self.database, id, &held, false).await?;
+            for queued in self.database.unpush_queued(id.to_string()).await? {
+                note_queued(&self.database, id, &queued, false).await?;
             }
         }
         let result_id = id.or_else(|| result.as_ref().ok().and_then(|value| value["id"].as_str()));
@@ -2772,88 +2771,88 @@ impl WorkbenchRegistry {
                 self.prepare_unattached(command, false).await?;
                 self.launch(&self.with_new_chat_defaults(command)).await
             }
-            // Hold a message rather than interrupt the turn with it.
+            // Queue a message rather than interrupt the turn with it.
             //
             // Nothing here is provider-aware, and that is the point: what the
-            // reader wrote is kept by the app, and every provider gets it as
+            // user wrote is kept by the app, and every provider gets it as
             // the ordinary prompt it would have got anyway, once its turn is
             // over (bw-r54j.1).
-            CommandKind::PromptHold => {
-                let held = self.hold(command).await?;
-                note_held(&self.database, Self::field(command, "sessionId")?, &held, false).await?;
-                Ok(json!({"ok":true,"held":held}))
+            CommandKind::PromptQueue => {
+                let queued = self.queue_prompt(command).await?;
+                note_queued(&self.database, Self::field(command, "sessionId")?, &queued, false).await?;
+                Ok(json!({"ok":true,"queued":queued}))
             }
-            // Sent now, into a turn: held, and then sent now like any waiting
-            // message (`send_now`).
+            // Sent now, into a turn: queued, and then sent now like any other
+            // queued message (`send_now`).
             CommandKind::PromptSend
                 if self.mid_turn(Self::field(command, "sessionId")?).await? =>
             {
-                let held = self.hold(command).await?;
+                let queued = self.queue_prompt(command).await?;
                 let session_id = Self::field(command, "sessionId")?;
-                let held_id = held["id"].as_str().unwrap_or_default().to_string();
+                let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
                 // Announced once, by `send_now`, already pushed: never drawn
                 // as waiting on its way to being sent.
-                let held = match self.send_now(session_id, &held_id).await {
-                    Ok(held) => held,
+                let queued = match self.send_now(session_id, &queued_id).await {
+                    Ok(queued) => queued,
                     Err(error) => {
                     // Refused whole, so the box can have its words back: a
                     // line left waiting as well would be the same words twice.
                     if self
                         .database
-                        .drop_held(session_id.to_string(), held_id.clone())
+                        .drop_queued(session_id.to_string(), queued_id.clone())
                         .await?
                         .is_some()
                     {
-                        note_released(&self.database, session_id, &held_id, "dropped").await?;
+                        note_released(&self.database, session_id, &queued_id, "dropped").await?;
                     }
                     return Err(error);
                     }
                 };
-                Ok(json!({"ok":true,"held":held}))
+                Ok(json!({"ok":true,"queued":queued}))
             }
             CommandKind::PromptDrop => {
                 let session_id = Self::field(command, "sessionId")?;
-                let held_id = Self::field(command, "heldId")?;
+                let queued_id = Self::field(command, "queuedId")?;
                 let dropped = self
                     .database
-                    .drop_held(session_id.to_string(), held_id.to_string())
+                    .drop_queued(session_id.to_string(), queued_id.to_string())
                     .await?;
                 if dropped.is_none() {
                     return Err("that message is no longer waiting".into());
                 }
-                note_released(&self.database, session_id, held_id, "dropped").await?;
+                note_released(&self.database, session_id, queued_id, "dropped").await?;
                 Ok(json!({"ok":true}))
             }
-            // Push a waiting message through now, into the running turn.
+            // Push a queued message through now, into the running turn.
             //
-            // The same road an unheld message takes: every provider's driver
+            // The same path an unqueued message takes: every provider's driver
             // decides for itself whether a turn is open, and steers or prompts
             // accordingly. Nothing here knows which it will be.
             CommandKind::PromptPush => {
                 let session_id = Self::field(command, "sessionId")?;
-                let held_id = Self::maybe(command, "heldId").map(str::to_string);
+                let queued_id = Self::maybe(command, "queuedId").map(str::to_string);
                 if self.mid_turn(session_id).await? {
-                    let held_id = match held_id {
+                    let queued_id = match queued_id {
                         Some(id) => id,
                         None => self
                             .database
-                            .held_messages(session_id.to_string())
+                            .queued_messages(session_id.to_string())
                             .await?
                             .first()
-                            .and_then(|held| held["id"].as_str().map(str::to_string))
+                            .and_then(|queued| queued["id"].as_str().map(str::to_string))
                             .ok_or_else(|| "that message is no longer waiting".to_string())?,
                     };
-                    let held = self.send_now(session_id, &held_id).await?;
-                    return Ok(json!({"ok":true,"held":held}));
+                    let queued = self.send_now(session_id, &queued_id).await?;
+                    return Ok(json!({"ok":true,"queued":queued}));
                 }
-                let held = self
+                let queued = self
                     .database
-                    .take_held(session_id.to_string(), held_id)
+                    .take_queued(session_id.to_string(), queued_id)
                     .await?
                     .ok_or_else(|| "that message is no longer waiting".to_string())?;
-                // A chat can be held for one that went to sleep in the
-                // meantime, and pushing is the reader asking for it now: the
-                // first prompt wakes its provider here exactly as an unheld
+                // A chat with a queued message can go to sleep in the
+                // meantime, and pushing is the user asking for it now: the
+                // first prompt wakes its provider here exactly as an unqueued
                 // one does.
                 if !self.has_driver(session_id).await {
                     let attached = async {
@@ -2864,12 +2863,12 @@ impl WorkbenchRegistry {
                     .await;
                     if let Err(error) = attached {
                         self.database
-                            .release_held(held["id"].as_str().unwrap_or_default().to_string())
+                            .release_queued(queued["id"].as_str().unwrap_or_default().to_string())
                             .await?;
                         return Err(error);
                     }
                 }
-                send_held(&self.database, &self.drivers, session_id, &held).await
+                send_queued(&self.database, &self.drivers, session_id, &queued).await
             }
             CommandKind::SessionStop
                 if !self.has_driver(Self::field(command, "sessionId")?).await =>
@@ -2922,9 +2921,9 @@ impl WorkbenchRegistry {
         }
     }
 
-    /// Keep what the reader wrote, at the back of the queue, until the chat
-    /// can take it. Answers the held row; the caller announces it.
-    async fn hold(&self, command: &Command) -> Result<Value, String> {
+    /// Queue what the user wrote, at the back of the queue, until the chat
+    /// can take it. Returns the queued row; the caller announces it.
+    async fn queue_prompt(&self, command: &Command) -> Result<Value, String> {
         let session_id = Self::field(command, "sessionId")?;
         let text = command.at("text").as_str().unwrap_or_default().to_string();
         let images = match command.at("images") {
@@ -2943,7 +2942,7 @@ impl WorkbenchRegistry {
         };
         let from = command.fields.get("from").filter(|from| from.is_object()).cloned();
         self.database
-            .hold_message(
+            .queue_message(
                 session_id.to_string(),
                 message_id(command),
                 text,
@@ -2969,7 +2968,7 @@ impl WorkbenchRegistry {
     }
 
     /**
-     * Send a waiting message now, into a chat in the middle of a turn.
+     * Send a queued message now, into a chat in the middle of a turn.
      *
      * Nothing is handed to an agent that is busy. A provider given a line
      * mid-turn only queues it behind what it is running — Claude reads it
@@ -2977,20 +2976,20 @@ impl WorkbenchRegistry {
      * provider dies with the provider: Stop ends the process, and the line
      * the reader was shown as sent was never read (bw-fhyi).
      *
-     * So the line stays the app's, first in line, and the turn is ended with
-     * the protocol's own cancel, which stops what is running and keeps the
-     * agent. The turn's end sends it as the next ordinary prompt, through
-     * `drain_held`: the road every waiting message takes, on every provider.
+     * So the message stays in the app's queue, first, and the turn is ended
+     * with the protocol's own cancel, which stops what is running and keeps
+     * the agent. The turn's end sends it as the next ordinary prompt, through
+     * `drain_queue`: the path every queued message takes, on every provider.
      */
-    async fn send_now(&self, session_id: &str, held_id: &str) -> Result<Value, String> {
-        let held = self
+    async fn send_now(&self, session_id: &str, queued_id: &str) -> Result<Value, String> {
+        let queued = self
             .database
-            .put_first(session_id.to_string(), held_id.to_string())
+            .put_first(session_id.to_string(), queued_id.to_string())
             .await?
             .ok_or_else(|| "that message is no longer waiting".to_string())?;
-        note_held(&self.database, session_id, &held, true).await?;
-        if self.send_past_helpers(session_id, held_id).await {
-            return Ok(held);
+        note_queued(&self.database, session_id, &queued, true).await?;
+        if self.send_past_helpers(session_id, queued_id).await {
+            return Ok(queued);
         }
         let interrupt = Command {
             kind: CommandKind::SessionInterrupt,
@@ -2998,17 +2997,17 @@ impl WorkbenchRegistry {
         };
         if let Err(error) = self.driver_command(&interrupt).await {
             // The turn goes on, so the line is waiting, not sent.
-            self.database.release_held(held_id.to_string()).await?;
-            let mut waiting = held;
+            self.database.release_queued(queued_id.to_string()).await?;
+            let mut waiting = queued;
             waiting["pushed"] = json!(false);
-            note_held(&self.database, session_id, &waiting, false).await?;
+            note_queued(&self.database, session_id, &waiting, false).await?;
             return Err(error);
         }
-        Ok(held)
+        Ok(queued)
     }
 
     /**
-     * Send a waiting message into a turn without ending the helpers it started.
+     * Send a queued message into a turn without ending the subagents it started.
      *
      * The cancel `send_now` ends a turn with also ends, in Claude, every helper
      * the chat sent away, so a reader who only wanted to redirect the main
@@ -3020,7 +3019,7 @@ impl WorkbenchRegistry {
      * or the provider has no such stop: the caller then ends the turn as
      * before.
      */
-    async fn send_past_helpers(&self, session_id: &str, held_id: &str) -> bool {
+    async fn send_past_helpers(&self, session_id: &str, queued_id: &str) -> bool {
         let helpers = self
             .database
             .open_agents(session_id.to_string())
@@ -3050,24 +3049,24 @@ impl WorkbenchRegistry {
         if session.state == "running_tool" && moved == 0 {
             return false;
         }
-        let Ok(Some(held)) = self
+        let Ok(Some(queued)) = self
             .database
-            .take_held(session_id.to_string(), Some(held_id.to_string()))
+            .take_queued(session_id.to_string(), Some(queued_id.to_string()))
             .await
         else {
             return false;
         };
-        if send_held(&self.database, &self.drivers, session_id, &held).await.is_ok() {
+        if send_queued(&self.database, &self.drivers, session_id, &queued).await.is_ok() {
             return true;
         }
         // A refused send puts the message back as waiting. It is still the one
         // being sent now, by the cancel the caller falls back to.
         if let Ok(Some(again)) = self
             .database
-            .put_first(session_id.to_string(), held_id.to_string())
+            .put_first(session_id.to_string(), queued_id.to_string())
             .await
         {
-            let _ = note_held(&self.database, session_id, &again, true).await;
+            let _ = note_queued(&self.database, session_id, &again, true).await;
         }
         false
     }
@@ -3153,7 +3152,7 @@ mod tests {
         for kind in [
             EventKind::SessionState,
             EventKind::MessageCompleted,
-            EventKind::PromptHeld,
+            EventKind::PromptQueued,
             EventKind::AskPermission,
             EventKind::SessionEnded,
         ] {
@@ -3606,7 +3605,7 @@ mod tests {
     async fn until_nothing_waits(database: &ChatDb) {
         for _ in 0..100 {
             if database
-                .held_messages("session-1".into())
+                .queued_messages("session-1".into())
                 .await
                 .unwrap()
                 .is_empty()
@@ -3639,12 +3638,12 @@ mod tests {
 
         for text in ["first thing", "second thing"] {
             registry
-                .execute(&command(CommandKind::PromptHold, json!({"sessionId":"session-1","text":text})))
+                .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":text})))
                 .await
                 .unwrap();
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting.len(), 2, "a working chat is not interrupted: {waiting:?}");
         assert_eq!(waiting[0]["text"], json!("first thing"));
 
@@ -3656,7 +3655,7 @@ mod tests {
         drop(database);
         let database = ChatDb::open(&file).unwrap();
         assert_eq!(
-            database.held_messages("session-1".into()).await.unwrap().len(),
+            database.queued_messages("session-1".into()).await.unwrap().len(),
             2,
             "a restarted server still holds what was written"
         );
@@ -3722,7 +3721,7 @@ mod tests {
             .unwrap();
         say_state(&database, "thinking").await;
         registry
-            .execute(&command(CommandKind::PromptHold, json!({"sessionId":"session-1","text":"one more thing"})))
+            .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":"one more thing"})))
             .await
             .unwrap();
 
@@ -3812,20 +3811,21 @@ mod tests {
         (registry, database, seen)
     }
 
-    fn waiting_texts(held: &[Value]) -> Vec<&str> {
-        held.iter().map(|held| held["text"].as_str().unwrap()).collect()
+    fn waiting_texts(queued: &[Value]) -> Vec<&str> {
+        queued
+            .iter().map(|queued| queued["text"].as_str().unwrap()).collect()
     }
 
     /// bw-fhyi: a message sent into a turn is never handed to the busy agent,
     /// where it would wait behind the running command and die with the
-    /// process. The app keeps it first in line, ends the turn, and the turn's
+    /// process. The app keeps it first in the queue, ends the turn, and the turn's
     /// end sends it before anything that waited longer.
     #[tokio::test]
     async fn a_message_sent_into_a_turn_waits_first_and_ends_the_turn() {
         let root = tempfile::tempdir().unwrap();
         let (registry, database, seen) = kinds_registry(root.path(), "running_tool").await;
         registry
-            .execute(&command(CommandKind::PromptHold, json!({"sessionId":"session-1","text":"when you are done"})))
+            .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":"when you are done"})))
             .await
             .unwrap();
 
@@ -3833,13 +3833,13 @@ mod tests {
             .execute(&command(CommandKind::PromptSend, json!({"sessionId":"session-1","text":"stop and read this"})))
             .await
             .unwrap();
-        assert_eq!(answer["held"]["text"], json!("stop and read this"), "the answer says it is waiting");
+        assert_eq!(answer["queued"]["text"], json!("stop and read this"), "the answer says it is waiting");
         assert_eq!(
             *seen.lock().unwrap(),
             vec!["session.interrupt".to_string()],
             "the turn is ended, and nothing is handed to the agent while it runs"
         );
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting_texts(&waiting), vec!["stop and read this", "when you are done"]);
 
         // The interrupted turn settles as Ready, and its end sends the message.
@@ -3867,14 +3867,17 @@ mod tests {
             ))
             .await
             .unwrap();
-        assert_eq!(answer["held"]["id"], json!("line-0001"));
-        assert_eq!(answer["held"]["pushed"], json!(true));
+        assert_eq!(answer["queued"]["id"], json!("line-0001"));
+        assert_eq!(answer["queued"]["pushed"], json!(true));
         let announced = |events: Vec<Event>| {
             events
                 .into_iter()
                 .map(|event| serde_json::to_value(event).unwrap())
-                .filter(|event| event["type"] == "prompt.held")
-                .map(|event| (event["held"]["id"].clone(), event["held"]["pushed"].clone()))
+                .filter(|event| event["type"] == "prompt.queued")
+                .map(|event| {
+                    (event["message"]["id"].clone(), event["message"]["pushed"].clone(),
+                    )
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(
@@ -3886,14 +3889,14 @@ mod tests {
             .execute(&command(CommandKind::SessionStop, json!({"sessionId":"session-1"})))
             .await
             .unwrap();
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting[0]["pushed"], json!(false));
         assert_eq!(
             announced(database.events_since("session-1".into(), 0).await.unwrap()).last(),
             Some(&(json!("line-0001"), json!(false))),
         );
         // Sent later, it is recorded under the same name.
-        let prompt = held_as_prompt("session-1", &waiting[0]).unwrap();
+        let prompt = queued_as_prompt("session-1", &waiting[0]).unwrap();
         assert_eq!(prompt.at("messageId"), &json!("line-0001"));
     }
 
@@ -3954,17 +3957,17 @@ mod tests {
                 .unwrap()
                 .into_iter()
                 .map(|event| serde_json::to_value(event).unwrap())
-                .filter(|event| event["type"] == "prompt.held")
+                .filter(|event| event["type"] == "prompt.queued")
                 .last()
                 .unwrap_or(Value::Null);
-            if last["held"]["pushed"] == json!(false) {
+            if last["message"]["pushed"] == json!(false) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        assert_eq!(last["held"]["id"], json!("line-0002"));
-        assert_eq!(last["held"]["pushed"], json!(false), "the screen is told it is waiting again");
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        assert_eq!(last["message"]["id"], json!("line-0002"));
+        assert_eq!(last["message"]["pushed"], json!(false), "the screen is told it is waiting again");
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting[0]["pushed"], json!(false));
     }
 
@@ -3981,27 +3984,27 @@ mod tests {
         }
     }
 
-    /// bw-fhyi: pushing a waiting message into a turn is the same road — it
+    /// bw-fhyi: pushing a queued message into a turn is the same path — it
     /// goes to the front and the turn is ended for it.
     #[tokio::test]
-    async fn a_waiting_message_pushed_into_a_turn_goes_first_and_ends_the_turn() {
+    async fn a_queued_message_pushed_into_a_turn_goes_first_and_ends_the_turn() {
         let root = tempfile::tempdir().unwrap();
         let (registry, database, seen) = kinds_registry(root.path(), "thinking").await;
         for text in ["first written", "pushed now"] {
             registry
-                .execute(&command(CommandKind::PromptHold, json!({"sessionId":"session-1","text":text})))
+                .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":text})))
                 .await
                 .unwrap();
         }
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         let pushed = waiting[1]["id"].clone();
 
         registry
-            .execute(&command(CommandKind::PromptPush, json!({"sessionId":"session-1","heldId":pushed})))
+            .execute(&command(CommandKind::PromptPush, json!({"sessionId":"session-1","queuedId":pushed})))
             .await
             .unwrap();
         assert_eq!(*seen.lock().unwrap(), vec!["session.interrupt".to_string()]);
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting_texts(&waiting), vec!["pushed now", "first written"]);
     }
 
@@ -4037,11 +4040,11 @@ mod tests {
             *seen.lock().unwrap(),
             vec!["session.stop-main".to_string(), "prompt.send stop and read this".to_string()],
         );
-        assert!(database.held_messages("session-1".into()).await.unwrap().is_empty(), "the agent has it");
+        assert!(database.queued_messages("session-1".into()).await.unwrap().is_empty(), "the agent has it");
     }
 
     /// bw-pnhyd.1: a provider without the main-agent stop gets the cancel, as
-    /// before, and the message waits first in line for the turn's end.
+    /// before, and the message waits first in the queue for the turn's end.
     #[tokio::test]
     async fn without_the_main_stop_a_message_sent_now_ends_the_turn() {
         let root = tempfile::tempdir().unwrap();
@@ -4058,7 +4061,7 @@ mod tests {
             *seen.lock().unwrap(),
             vec!["session.stop-main".to_string(), "session.interrupt".to_string()],
         );
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting_texts(&waiting), vec!["stop and read this"]);
         assert_eq!(waiting[0]["pushed"], json!(true), "drawn as sent, not as waiting");
     }
@@ -4082,7 +4085,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(*seen.lock().unwrap(), expected, "in {state}");
-            let waiting = database.held_messages("session-1".into()).await.unwrap();
+            let waiting = database.queued_messages("session-1".into()).await.unwrap();
             assert_eq!(waiting_texts(&waiting), vec!["stop and read this"], "in {state}");
         }
     }
@@ -4098,7 +4101,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(*seen.lock().unwrap(), vec!["prompt.send and another thing".to_string()]);
-        assert!(database.held_messages("session-1".into()).await.unwrap().is_empty());
+        assert!(database.queued_messages("session-1".into()).await.unwrap().is_empty());
     }
 
     /// bw-r54j.3: a provider that refuses the message leaves it waiting, not
@@ -4119,17 +4122,17 @@ mod tests {
             .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
-        let held = registry
-            .execute(&command(CommandKind::PromptHold, json!({"sessionId":"session-1","text":"say this now"})))
+        let queued = registry
+            .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":"say this now"})))
             .await
             .unwrap();
-        let held_id = held["held"]["id"].as_str().unwrap().to_string();
+        let queued_id = queued["queued"]["id"].as_str().unwrap().to_string();
 
         let refused = registry
-            .execute(&command(CommandKind::PromptPush, json!({"sessionId":"session-1","heldId":held_id})))
+            .execute(&command(CommandKind::PromptPush, json!({"sessionId":"session-1","queuedId":queued_id})))
             .await;
         assert!(refused.is_err(), "the refusal is the reader's to see: {refused:?}");
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting.len(), 1, "it is still waiting, and still sendable");
         assert_eq!(waiting[0]["text"], json!("say this now"));
         // Waiting, not drawn as sent: the screen's last word on it says so.
@@ -4140,17 +4143,17 @@ mod tests {
             .unwrap()
             .into_iter()
             .map(|event| serde_json::to_value(event).unwrap())
-            .filter(|event| event["type"] == "prompt.held")
+            .filter(|event| event["type"] == "prompt.queued")
             .last()
             .unwrap();
-        assert_eq!(last["held"]["pushed"], json!(false));
+        assert_eq!(last["message"]["pushed"], json!(false));
 
         // And it can still be dropped, which a claimed message could not be.
         registry
-            .execute(&command(CommandKind::PromptDrop, json!({"sessionId":"session-1","heldId":held_id})))
+            .execute(&command(CommandKind::PromptDrop, json!({"sessionId":"session-1","queuedId":queued_id})))
             .await
             .unwrap();
-        assert!(database.held_messages("session-1".into()).await.unwrap().is_empty());
+        assert!(database.queued_messages("session-1".into()).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -5021,7 +5024,7 @@ mod tests {
         );
         let external_pids = |registry: &WorkbenchRegistry| {
             registry
-                .provider_holds(&proc_root, 1_000)
+                .external_sessions(&proc_root, 1_000)
                 .into_iter()
                 .flat_map(|hold| hold.pids)
                 .collect::<Vec<_>>()
@@ -5033,7 +5036,7 @@ mod tests {
         std::fs::write(process.join("environ"), "").unwrap();
         std::fs::write(process.join("stat"), stat("R", "777")).unwrap();
         assert!(external_pids(&registry).is_empty());
-        // Waiting to be reaped is not holding anything.
+        // A zombie process waiting to be reaped has nothing open.
         std::fs::write(process.join("stat"), stat("Z", "777")).unwrap();
         assert!(registry.provider_ownership(&proc_root, 1_000).ours.is_empty());
         assert!(external_pids(&registry).is_empty());
@@ -5209,13 +5212,13 @@ mod tests {
             .await
             .unwrap();
 
-        let mut holder = OwnedChild(
+        let mut child = OwnedChild(
             std::process::Command::new("sleep")
                 .arg("60")
                 .spawn()
                 .unwrap(),
         );
-        let pid = holder.0.id();
+        let pid = child.0.id();
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
         let close = stat.rfind(')').unwrap();
         let proc_start = stat[close + 1..].split_whitespace().nth(19).unwrap();
@@ -5267,7 +5270,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(holder.0.try_wait().unwrap().is_some());
+        assert!(child.0.try_wait().unwrap().is_some());
         registry.shutdown().await;
     }
 

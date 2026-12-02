@@ -387,7 +387,7 @@ pub fn notes(connection: &Connection, project: &str, number: i64) -> rusqlite::R
     Ok(rows)
 }
 
-/// The HTTP shape of a task (camelCase), with the holding session's name.
+/// The HTTP shape of a task (camelCase), with the name of the session it is assigned to.
 pub fn to_json(store: &Store, task: &TaskRow) -> Value {
     let session_title = task.session_id.as_ref().and_then(|id| {
         store
@@ -480,11 +480,11 @@ fn payload_text<'a>(payload: &'a Value, key: &str, what: &str) -> Result<&'a str
     }
 }
 
-fn held_by(task: &TaskRow, session: &str) -> Result<(), TaskError> {
+fn assigned_to(task: &TaskRow, session: &str) -> Result<(), TaskError> {
     match task.session_id.as_deref() {
-        Some(holder) if holder == session => Ok(()),
-        Some(holder) => refuse(format!(
-            "#{} is held by session {holder}, not this one; run `atelier task take {}` to move it here",
+        Some(assignee) if assignee == session => Ok(()),
+        Some(assignee) => refuse(format!(
+            "#{} is assigned to session {assignee}, not this one; run `atelier task take {}` to move it here",
             task.number, task.number
         )),
         None => refuse(format!(
@@ -1174,7 +1174,7 @@ pub fn answer_prompt(proposal: &ProposalRow) -> String {
     }
 }
 
-/// The owner's Create task on the Grids screen: a todo task, held by
+/// The owner's Create task on the Grids screen: a todo task, assigned to
 /// `session`, for the cells of `pick` that need work, which it references. The
 /// task, the grids touched, and what the chat is told.
 pub fn create_from_pick(
@@ -1213,10 +1213,10 @@ pub fn create_from_pick(
     Ok((task, grids, prompt))
 }
 
-/// The owner actions the holding chat's agent is told of (`owner_prompt`).
+/// The owner actions the assigned chat's agent is told of (`owner_prompt`).
 pub const TOLD_ACTIONS: &[&str] = &["approve", "reopen", "undo_amend"];
 
-/// The chat to tell of an action that succeeded: the holding chat, when the
+/// The chat to tell of an action that succeeded: the assigned chat, when the
 /// owner approved or reopened the task or answered its plan change.
 pub fn told_chat<'a>(actor: &str, action: &str, task: &'a TaskRow) -> Option<&'a str> {
     (actor == "owner" && TOLD_ACTIONS.contains(&action)).then_some(())?;
@@ -1229,14 +1229,14 @@ fn sentence(note: &str) -> String {
     if note.ends_with(['.', '!', '?']) { note.to_string() } else { format!("{note}.") }
 }
 
-/// What the holding chat is told when the workflow approves its task. Like
+/// What the assigned chat is told when the workflow approves its task. Like
 /// the owner's approval, it says nothing about merging or branches: merging
 /// is the owner's own call (`@merge`) or a workflow stage's.
 pub fn workflow_approval(task: &TaskRow) -> String {
     format!("The workflow approved task #{} \"{}\".", task.number, task.title)
 }
 
-/// What the holding chat's agent is told when the owner approves or reopens
+/// What the assigned chat's agent is told when the owner approves or reopens
 /// its task, or answers its plan change. `task` is the task after the action;
 /// `note` is the owner's, if any. An approval says only that: nothing about
 /// merging, branches or a base branch, which git can only guess. None for any
@@ -1303,7 +1303,7 @@ pub fn precheck_done(store: &Store, request: &Request) -> Result<(), TaskError> 
     let task = get(connection, &request.project, number)?
         .ok_or_else(|| TaskError::Refused(format!("there is no task #{number} in this project")))?;
     let caller = request.session.as_deref().ok_or_else(|| TaskError::Refused("session is required for done".into()))?;
-    held_by(&task, caller)?;
+    assigned_to(&task, caller)?;
     status_is(&task, &["in_progress"], "done")?;
     check_done(&task, request)?;
     let cells = super::grids::parse_cells(request.payload.get("cells"), true)?;
@@ -1404,7 +1404,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
     let (kind, payload, summary): (&str, Value, String) = match (owner, action) {
         (false, "start") => {
             let session = caller.unwrap();
-            held_by(&task, session)?;
+            assigned_to(&task, session)?;
             if task.status == "in_progress" {
                 return refuse(format!("#{number} is already in progress"));
             }
@@ -1451,7 +1451,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             ("started", payload, said)
         }
         (false, "check") => {
-            held_by(&task, caller.unwrap())?;
+            assigned_to(&task, caller.unwrap())?;
             if task.status == "blocked" {
                 return refuse(format!(
                     "#{number} is blocked; run `atelier task unblock {number}` once the cause is resolved, then check items as you meet them"
@@ -1517,7 +1517,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             }
         }
         (false, "block") => {
-            held_by(&task, caller.unwrap())?;
+            assigned_to(&task, caller.unwrap())?;
             status_is(&task, &["in_progress"], "block")?;
             let cause = payload_text(&request.payload, "cause", "what outside your control stops the work (--cause)")?;
             let needed = payload_text(&request.payload, "needed_to_resume", "what has to happen before work can resume (--needs)")?;
@@ -1528,7 +1528,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         }
         (false, "unblock") => {
             let session = caller.unwrap();
-            held_by(&task, session)?;
+            assigned_to(&task, session)?;
             status_is(&task, &["blocked"], "unblock")?;
             one_in_progress(connection, session, &task)?;
             task.status = "in_progress".into();
@@ -1536,7 +1536,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             ("unblocked", json!({}), format!("#{number} is unblocked and in progress."))
         }
         (false, "amend") => {
-            held_by(&task, caller.unwrap())?;
+            assigned_to(&task, caller.unwrap())?;
             status_is(&task, &["todo", "in_progress", "blocked"], "amend")?;
             let plan = request.payload.get("plan").filter(|v| !v.is_null()).ok_or_else(|| {
                 TaskError::Refused("plan is required: amend takes {plan} with the whole new plan".into())
@@ -1576,7 +1576,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             ("amended", payload, summary)
         }
         (false, "done") => {
-            held_by(&task, caller.unwrap())?;
+            assigned_to(&task, caller.unwrap())?;
             status_is(&task, &["in_progress"], "done")?;
             let (mut result, unmet) = check_done(&task, request)?;
             let edited = if gate::gated(&task) { gate::done(&mut task, request.gate.as_ref())? } else { Vec::new() };
@@ -1610,9 +1610,9 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         }
         (_, "cancel") => {
             if !owner {
-                if let Some(holder) = task.session_id.as_deref() {
-                    if Some(holder) != caller {
-                        held_by(&task, caller.unwrap())?;
+                if let Some(assignee) = task.session_id.as_deref() {
+                    if Some(assignee) != caller {
+                        assigned_to(&task, caller.unwrap())?;
                     }
                 }
             }
@@ -1627,7 +1627,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         (false, "take") => {
             let session = caller.unwrap();
             if task.session_id.as_deref() == Some(session) {
-                return refuse(format!("#{number} is already held by this session"));
+                return refuse(format!("#{number} is already assigned to this session"));
             }
             status_is(&task, &["todo", "in_progress", "blocked", "review"], "take")?;
             let was = task.status.clone();
@@ -1637,7 +1637,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             task.session_id = Some(session.to_string());
             let from = before_session.clone();
             let note = if was == "in_progress" { " It was in progress elsewhere and is now todo." } else { "" };
-            ("taken", json!({"from": from}), format!("#{number} is now held by this session ({}).{note}", task.status))
+            ("taken", json!({"from": from}), format!("#{number} is now assigned to this session ({}).{note}", task.status))
         }
         (true, "approve") => {
             status_is(&task, &["review"], "approve")?;
@@ -1895,7 +1895,7 @@ mod tests {
         agent(&store, "s1", "start", Some(one), json!({})).unwrap();
         assert_eq!(refused(agent(&store, "s1", "block", Some(one), json!({"cause": "c"}))),
             "needed_to_resume is required: what has to happen before work can resume (--needs)");
-        assert!(refused(agent(&store, "s2", "start", Some(one), json!({}))).contains("is held by session s1"));
+        assert!(refused(agent(&store, "s2", "start", Some(one), json!({}))).contains("is assigned to session s1"));
         assert!(refused(owner(&store, "approve", one, json!({}))).contains("approve needs a task that is review"));
         assert!(refused(agent(&store, "s1", "approve", Some(one), json!({}))).contains("not an agent action"));
         assert!(refused(owner(&store, "start", one, json!({}))).contains("not an owner action"));
@@ -1950,7 +1950,7 @@ mod tests {
             assert!(error.contains("the commits change visual files (src/card.tsx, shaders/sky.wgsl)"), "{error}");
             assert!(error.contains("\"screens\""), "{error}");
             assert!(error.contains("ui_change, ui_feature, ui_bug, render_change, render_feature, render_bug"), "{error}");
-            // Screenshots are held to the image rule.
+            // Screenshots are checked against the image rule.
             request.payload["result"]["screens"] = json!([{"name": "Card", "before": shot('a'), "after": shot('a')}]);
             assert!(refused(apply(&store, &request)).contains("same image"), "{kind}");
             request.payload["result"]["screens"] = json!([{"name": "Card", "after": shot('b')}]);
@@ -2073,7 +2073,7 @@ mod tests {
         let outcome = agent(&store, "s2", "take", Some(one), json!({})).unwrap();
         assert_eq!(outcome.task.status, "todo");
         assert_eq!(outcome.task.session_id.as_deref(), Some("s2"));
-        assert!(refused(agent(&store, "s1", "done", Some(one), done_payload("chore"))).contains("held by session s2"));
+        assert!(refused(agent(&store, "s1", "done", Some(one), done_payload("chore"))).contains("assigned to session s2"));
         let outcome = owner(&store, "release", one, json!({})).unwrap();
         assert_eq!(outcome.task.session_id, None);
         assert!(refused(agent(&store, "s1", "start", Some(one), json!({}))).contains("is unassigned"));
@@ -2399,7 +2399,7 @@ mod tests {
         let entry = json!({"done": true, "output": "ok"});
         assert_eq!(refused(check(&store, "s1", one, "deps", entry.clone())), "#1 is todo; check needs a task that is in_progress");
         agent(&store, "s1", "start", Some(one), json!({})).unwrap();
-        assert!(refused(check(&store, "s2", one, "deps", entry.clone())).contains("is held by session s1"));
+        assert!(refused(check(&store, "s2", one, "deps", entry.clone())).contains("is assigned to session s1"));
         assert!(refused(ask(&store, "owner", None, "check", Some(one), json!({"item": "deps", "entry": entry}))).contains("not an owner action"));
         agent(&store, "s1", "block", Some(one), json!({"cause": "c", "needed_to_resume": "n"})).unwrap();
         assert!(refused(check(&store, "s1", one, "deps", entry.clone())).contains("is blocked; run `atelier task unblock 1`"));
@@ -2549,7 +2549,7 @@ mod tests {
             assert!(refused(check(&store, &session, one, &id, entry.clone())).contains("missing, or not an image"), "{kind}");
             entry["before"] = shot('b');
             assert!(refused(check(&store, &session, one, &id, entry.clone())).contains("same image"), "{kind}");
-            // done is held to the same rule.
+            // done is checked against the same rule.
             let mut done = done_payload(kind);
             done["result"][key][0]["before"] = shot('a');
             done["result"][key][0]["after"] = shot('a');

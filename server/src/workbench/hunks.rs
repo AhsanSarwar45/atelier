@@ -51,7 +51,7 @@ impl Kind {
 
 /// One line of the change, carrying where it sits on both sides.
 ///
-/// Both numbers are held whatever the kind, because a hunk that opens on a
+/// Both numbers are stored whatever the kind, because a hunk that opens on a
 /// removed line still has to say which new line it starts at.
 struct Op<'a> {
     kind: Kind,
@@ -162,7 +162,7 @@ fn replaced<'a>(a: &[&'a str], b: &[&'a str], old_from: usize, new_from: usize, 
 /// rewritten.
 fn exactly<'a>(a: &[&'a str], b: &[&'a str], old_from: usize, new_from: usize, ops: &mut Vec<Op<'a>>) {
     // table[i][j] is the length of the longest common subsequence of a[i..]
-    // and b[j..], held as one flat row-major buffer.
+    // and b[j..], stored as one flat row-major buffer.
     let width = b.len() + 1;
     let mut table = vec![0u32; (a.len() + 1) * width];
     for i in (0..a.len()).rev() {

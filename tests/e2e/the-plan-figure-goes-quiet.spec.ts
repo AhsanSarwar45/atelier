@@ -27,7 +27,7 @@ import { writeChatWithHelper } from './fixture-record';
  * being claimed is about a connection: a mock WebSocket cannot be found still
  * open, and "still open" is the whole of the first case. So the page's own
  * connection is let through to the running sidecar and only the frames carrying
- * the figure are held back on the way past — the same connection goes on
+ * the figure are dropped on the way past — the same connection goes on
  * carrying everything else, and the proxy counts the readings it refused, which
  * is what says the sidecar was still speaking while the page went quiet.
  *
@@ -118,8 +118,8 @@ interface Tap {
   opened: number;
   /** Readings the sidecar sent that this proxy refused to pass on. */
   withheld: number;
-  /** Whether the figure is being kept from the page. */
-  holding: boolean;
+  /** Whether the figure is being blocked from the page. */
+  blocking: boolean;
   /** Take the connection away, and leave every later one hearing nothing. */
   cut: () => Promise<void>;
 }
@@ -128,15 +128,15 @@ interface Tap {
  * Sits between the page and the running sidecar on the page's own connection.
  *
  * Everything is forwarded both ways until a case asks for the figure to be
- * held; then the readings are counted and dropped and the rest goes through, so
- * the socket the page is holding is a live one throughout. Installed before the
+ * blocked; then the readings are counted and dropped and the rest goes through, so
+ * the page's socket stays live throughout. Installed before the
  * page is opened, because the connection is opened with the first screen.
  */
 async function tapTheStream(page: Page): Promise<Tap> {
-  const tap: Tap = { opened: 0, withheld: 0, holding: false, cut: async () => {} };
-  // Held in a box rather than a bare variable: the route runs later than the
-  // line that would read it, and only the box survives that.
-  const held: { socket: WebSocketRoute | null } = { socket: null };
+  const tap: Tap = { opened: 0, withheld: 0, blocking: false, cut: async () => {} };
+  // Stored in an object rather than a bare variable: the route callback runs
+  // later than the code that reads it, and the object reference survives that.
+  const current: { socket: WebSocketRoute | null } = { socket: null };
   let severed = false;
 
   await page.routeWebSocket(/\/api\/live/, (ws) => {
@@ -145,10 +145,10 @@ async function tapTheStream(page: Page): Promise<Tap> {
     // onto a live sidecar would be told the figure again, and the case would be
     // proving the reconnection rather than the drop.
     if (severed) return;
-    held.socket = ws;
+    current.socket = ws;
     const sidecar = ws.connectToServer();
     sidecar.onMessage((message) => {
-      if (tap.holding && saysTheFigure(message)) {
+      if (tap.blocking && saysTheFigure(message)) {
         tap.withheld += 1;
         return;
       }
@@ -158,7 +158,7 @@ async function tapTheStream(page: Page): Promise<Tap> {
 
   tap.cut = async () => {
     severed = true;
-    await held.socket?.close();
+    await current.socket?.close();
   };
   return tap;
 }
@@ -231,7 +231,7 @@ test.describe('the plan figure goes quiet', () => {
       const openedByNow = tap.opened;
 
       // From here the page hears everything except the figure.
-      tap.holding = true;
+      tap.blocking = true;
 
       // The sidecar goes on speaking down this same socket, and this proxy goes
       // on catching readings on it. That is the whole of the fault: nothing has
@@ -239,7 +239,7 @@ test.describe('the plan figure goes quiet', () => {
       await expect
         .poll(() => tap.withheld, {
           timeout: A_BEAT_MS,
-          message: 'the sidecar said nothing more, so nothing here was held back from the page',
+          message: 'the sidecar sent nothing more, so nothing here was blocked from the page',
         })
         .toBeGreaterThan(0);
       expect(
@@ -262,7 +262,7 @@ test.describe('the plan figure goes quiet', () => {
 
       // And the connection really was live the whole way through: let the
       // readings past again and the next one lands on the same socket.
-      tap.holding = false;
+      tap.blocking = false;
       await expect(page.getByTestId('plan-chip')).toHaveCount(1, { timeout: A_BEAT_MS });
       expect(tap.opened, 'the figure came back down a socket the page had to re-open').toBe(openedByNow);
     } finally {

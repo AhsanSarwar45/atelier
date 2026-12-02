@@ -184,7 +184,7 @@ answer to that name already; nothing extra is installed and nothing is
 published. A phone whose browser cannot find the name — some Android ones
 cannot — types the number instead.
 
-If nothing answers at all, your computer's firewall is holding the port shut —
+If nothing answers at all, your computer's firewall is blocking the port —
 open 3008, or whichever port you set.
 
 To keep it to this computer alone, set **Answer on** to `127.0.0.1` under

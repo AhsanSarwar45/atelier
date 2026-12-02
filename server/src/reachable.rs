@@ -595,7 +595,7 @@ mod tests {
         // computer can work out its own number.
         let said = named("0.0.0.0", None, "nobara.local");
         assert!(said.contains("http://nobara.local:3008"), "{said}");
-        assert!(!said.contains("no route out"), "it apologised while holding the answer:\n{said}");
+        assert!(!said.contains("no route out"), "it reported no route despite having the address:\n{said}");
     }
 
     #[test]
@@ -677,7 +677,7 @@ mod tests {
     fn a_computer_with_no_route_out_behind_something_in_front_has_an_address_after_all() {
         let said = fronted("0.0.0.0", None, None, "https://nobara.tail1a2b.ts.net");
         assert!(said.contains("https://nobara.tail1a2b.ts.net"), "{said}");
-        assert!(!said.contains("unavailable"), "it reported nothing while holding an address: {said}");
+        assert!(!said.contains("unavailable"), "it reported nothing despite having an address: {said}");
     }
 
     #[test]
@@ -763,8 +763,8 @@ mod tests {
 
     #[test]
     fn the_stored_answer_is_read_before_anything_is_started() {
-        // Read straight off the file, with no migration run and nothing held
-        // open, because this happens before the door is taken.
+        // Read directly from the file, with no migration run and nothing left
+        // open, because this happens before the port is bound.
         let dir = std::env::temp_dir().join(format!("atelier-bw-hdor-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a folder to write a database into");
         let file = dir.join("settings.db");

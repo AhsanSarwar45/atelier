@@ -3,9 +3,9 @@
  * click, and says nothing else.
  *
  * What this replaces: the diff was drawn under the card and outside it, so a
- * screen of changed lines could not be put away at all, and the card itself
- * held only the arguments the edit was handed and the sentence it printed —
- * the same change said twice, in worse words (bw-cso1.1).
+ * screen of changed lines could not be collapsed, and the card itself
+ * contained only the edit's arguments and its output line, which duplicated
+ * the diff (bw-cso1.1).
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

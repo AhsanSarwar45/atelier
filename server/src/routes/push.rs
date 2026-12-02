@@ -1,6 +1,6 @@
 //! Signing a device up to be pushed to, and telling it which key to use.
 //!
-//! Held by the server rather than the browser for the same reason the search
+//! Stored by the server rather than the browser for the same reason the search
 //! settings are: the thing that sends the notification is the server, and it
 //! has to still know where to send when no browser is running (bw-ndlu.3).
 

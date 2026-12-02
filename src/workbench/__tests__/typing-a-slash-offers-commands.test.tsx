@@ -5,10 +5,11 @@
  * A real CodeMirror view with the real extension in it, driven through both
  * doors the box has: the drawn line and the form control a machine types into.
  */
+import { useState } from 'react';
+
 import { currentCompletions } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import { ComposerEditor } from '@/workbench/composer-editor';
@@ -103,7 +104,7 @@ describe('the / menu', () => {
     expect(offered(editor)).toEqual([]);
   });
 
-  it('opens for a box that starts out holding a slash', async () => {
+  it('opens for an input that starts out containing a slash', async () => {
     const { editor } = await aBox('/sta');
     await waitFor(() => expect(offered(editor)).toEqual(['/status', '/skill:standup']));
   });

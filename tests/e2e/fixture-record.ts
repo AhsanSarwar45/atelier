@@ -447,7 +447,7 @@ export function writeChatWithHelper(opts: {
       mine = uuid;
     };
 
-    // Its file exists from the moment it is sent, holding the brief it was
+    // Its file exists from the moment it is sent, containing the brief it was
     // given — which is how anything watching knows it went off at all.
     writeFileSync(file, '');
     append(file, {
@@ -642,7 +642,7 @@ export interface LongChat {
   /** The chat's own file. */
   path: string;
   /** How many messages it opens with. */
-  held: number;
+  count: number;
   /** Somebody else says one more into it. Hands back what was said, to find it by. */
   says(text?: string): Spoken;
   /** Everything written, so a run can take it away again. */
@@ -702,13 +702,13 @@ export function raggedChatSaidWithPictures(n: number): Spoken {
 export function writeLongChat(opts: {
   cwd: string;
   sessionId: string;
-  held?: number;
+  count?: number;
   branch?: string;
   /** What the nth message says. One numbered line each, unless a case says otherwise. */
   said?: (n: number) => Spoken;
 }): LongChat {
   const { cwd, sessionId } = opts;
-  const held = opts.held ?? 120;
+  const count = opts.count ?? 120;
   const said = opts.said ?? longChatSaid;
   const branch = opts.branch ?? 'main';
   const began = new Date(Date.now() - 60 * 60 * 1000);
@@ -752,14 +752,14 @@ export function writeLongChat(opts: {
   };
 
   const rows: Record<string, unknown>[] = [];
-  for (let n = 0; n < held; n += 1) rows.push(line(n, said(n), new Date(began.getTime() + n * 1000)));
+  for (let n = 0; n < count; n += 1) rows.push(line(n, said(n), new Date(began.getTime() + n * 1000)));
   writeFileSync(path, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
 
-  let more = held;
+  let more = count;
   return {
     sessionId,
     path,
-    held,
+    count,
     says: (text?: string): string => {
       const n = more++;
       const spoken = text ?? said(n);

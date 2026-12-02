@@ -16,6 +16,7 @@
  * shape to keep in step (bw-uu9x.1, bw-uu9x.8).
  */
 import { changeOf, type EditChange } from './line-diff';
+
 import type { ImagePayload } from './protocol';
 
 /** How much of a chat's past is drawn when it is opened. */
@@ -31,7 +32,7 @@ export const IMPORTED_MESSAGES = 200;
  * the conversation stands, which a chat begun in a terminal has no driver here
  * to say (bw-4wcd.4). 5 takes the window off what the kit states in the record
  * rather than off a marker in the model's name that the kit never writes
- * (bw-4wcd.15). 6 carries the pictures a message held, which every reading
+ * (bw-4wcd.15). 6 carries the images a message contained, which every reading
  * before it dropped on the floor — leaving the bare marker the harness writes
  * in their place and nothing to click (bw-uu9x.1). 7 reads the agents the chat
  * sent off, whose turns the kit files beside the record rather than in it, so a
@@ -239,7 +240,7 @@ export function saidWithPictures(message: unknown): { text: string; images: Imag
   if (!Array.isArray(content)) return { text: said, images: [] };
 
   const images: ImagePayload[] = [];
-  /** A line for each picture that could not be carried, in the order held. */
+  /** A line for each image that could not be carried, in the original order. */
   const undrawn: string[] = [];
   let nth = 0;
 
@@ -518,7 +519,7 @@ export function pastTranscript(messages: RecordedMessage[]): PastEntry[] {
  * draws it finished and empty — a row nothing revisits, because the log is the
  * transcript and what is written there stays written (§4).
  *
- * The tail is therefore held back until something follows it. A command that
+ * The tail is therefore deferred until something follows it. A command that
  * genuinely printed nothing waits for the chat's next word, which is a delay
  * nobody sees rather than a wrong row that stays wrong (bw-dmxj.6).
  *

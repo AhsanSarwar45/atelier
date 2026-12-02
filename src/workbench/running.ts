@@ -1,5 +1,5 @@
 /**
- * Which conversations a live Claude Code process is holding right now.
+ * Which conversations are open in a live Claude Code process right now.
  *
  * The restore list (docs/agent-workbench.md §6.3) has until now drawn every
  * chat it did not itself start as asleep, so a chat being typed at in a
@@ -46,20 +46,20 @@ export type SessionOwnership =
  * One provider-neutral ownership state machine.
  *
  * A terminal-created chat is not permanently external. While no driver is
- * attached it is unheld and may be resumed by the first send; while another
- * live process holds it, it is external and read-only. An Atelier provider
+ * attached it is unowned (kind 'unheld') and may be resumed by the first send;
+ * while another live process has it open, it is external and read-only. An Atelier provider
  * driver makes it ours; a read-only Atelier follower does not take ownership.
  */
 export function sessionOwnership(
   state: SessionState,
   externalId: string | null | undefined,
-  heldByAnother: boolean,
+  inUseElsewhere: boolean,
 ): SessionOwnership {
   // The server removes provider processes driven by this Atelier registry
-  // before publishing the hold set. A remaining hold is therefore explicit
+  // before publishing the external session set. A remaining entry is explicit
   // outside ownership and outranks a stale state or a read-only follower
   // session that happens to be awake while it tails the external transcript.
-  if (externalId && heldByAnother) return { kind: 'elsewhere', externalId };
+  if (externalId && inUseElsewhere) return { kind: 'elsewhere', externalId };
   if (!asleepHere(state)) return { kind: 'atelier' };
   return { kind: 'unheld', externalId: externalId ?? null };
 }
@@ -115,7 +115,7 @@ export interface SessionMarker {
   statusAt: number | null;
 }
 
-/** A conversation a live process is holding, as the rest of the app needs it. */
+/** A conversation open in a live process, as the rest of the app needs it. */
 export interface RunningChat {
   sessionId: string;
   pid: number;
@@ -148,7 +148,7 @@ function isText(v: unknown): v is string {
  *
  * The seven that describe the process are required; the `status` pair is not,
  * because only some processes write it (see {@link SessionMarker.status}), and
- * a marker without it still says who is holding what.
+ * a marker without it still says which process has which conversation open.
  *
  * Every other named field is required. A marker missing one is a shape we have not
  * measured, and the house rule on other people's formats holds here as it does
@@ -268,20 +268,20 @@ export function runningChats(markers: SessionMarker[], alive: IsAlive): Map<stri
  * it has, the stream is the answer, because the other program may have
  * stopped since (bw-dmxj.8).
  */
-export function heldElsewhere(
+export function openElsewhere(
   state: SessionState,
   externalId: string | null | undefined,
   running: ReadonlySet<string> | null,
   saidAtOpen = false,
 ): boolean {
-  const held = !!externalId && (running === null ? saidAtOpen : running.has(externalId));
-  return sessionOwnership(state, externalId, held).kind === 'elsewhere';
+  const external = !!externalId && (running === null ? saidAtOpen : running.has(externalId));
+  return sessionOwnership(state, externalId, external).kind === 'elsewhere';
 }
 
 /**
  * Whether the stream's running set is still the newer of the two answers.
  *
- * `heldElsewhere` lets the stream overrule what the chat said of itself when
+ * `openElsewhere` lets the stream overrule what the chat said of itself when
  * it was opened, because the other program may have stopped since. That is
  * the right order only while the stream spoke LAST. The running set is read
  * on a two-second beat, and starting a chat takes longer than a beat: the
@@ -289,7 +289,7 @@ export function heldElsewhere(
  * beat that lands before the server has written down that the process is ours
  * publishes it as somebody else's. The chat is then opened, its facts read
  * (and they say nobody else is in it, because by then the server knows), and
- * the box drew the held-elsewhere line over it anyway until the next beat —
+ * the message input showed the "open in another program" line over it anyway until the next beat —
  * a blue flash on every chat started from the app (bw-cwap).
  *
  * So the two are dated, and the later reading answers. The server takes a

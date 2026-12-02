@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 import { openGitView } from './open-git-view';
 
 /**
@@ -50,7 +50,7 @@ function twentyLines(): string {
 }
 
 /**
- * A repository holding two files of twenty lines: one with its thirteenth line
+ * A repository containing two files of twenty lines: one with its thirteenth line
  * rewritten, one with its twelfth and thirteenth taken out. The first is a
  * change with a new side to count by, the second has nothing but old numbers —
  * the two answers the card asks for, in one screen.
@@ -169,7 +169,7 @@ test.describe('copying out of the git diff', () => {
        * The selection is made through the DOM rather than by dragging the
        * mouse: a synthetic drag does not move the caret in headless Chromium,
        * and dragging is the browser's business anyway. What has to be real
-       * here, and is, is the Selection the browser ends up holding and the
+       * here, and is, is the Selection the browser ends up with and the
        * copy that the keyboard then fires at it.
        */
       const select = async (which: ReturnType<typeof section>, column: 'left' | 'right', from: number, to: number) => {

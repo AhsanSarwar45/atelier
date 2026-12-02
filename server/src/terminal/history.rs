@@ -378,10 +378,10 @@ mod tests {
     /// set would otherwise send these two cases off to the developer's own
     /// history instead of to the temporary home they built.
     fn temporarily_without_histfile<T>(run: impl FnOnce() -> T) -> T {
-        // The lock outlives the whole swap, and a case that panicked holding it
+        // The lock outlives the whole swap, and a case that panicked while locked
         // must not make every case after it panic too — the environment it left
         // behind is the one this function is about to overwrite anyway.
-        let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|held| held.into_inner());
+        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let was = std::env::var_os("HISTFILE");
         std::env::remove_var("HISTFILE");
         let out = run();

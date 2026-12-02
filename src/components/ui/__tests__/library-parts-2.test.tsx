@@ -1,6 +1,6 @@
 /**
  * The second set of parts screens were building by hand (bw-weih.3): the
- * popover at a point, the sheet held in a box, the editor's tabs and the table.
+ * popover at a point, the sheet contained in a box, the editor's tabs and the table.
  */
 
 import * as React from 'react';
@@ -52,7 +52,7 @@ describe('a popover or a menu at a point', () => {
   });
 });
 
-describe('a sheet held inside a box', () => {
+describe('a sheet contained inside a box', () => {
   function Drawer({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
     return (
       <div data-testid="work-area" style={{ position: 'relative' }}>

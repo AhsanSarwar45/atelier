@@ -1,7 +1,7 @@
 //! Whether a chat stopped by a usage limit resumes on its own once the limit
 //! resets.
 //!
-//! Held by the server, beside the memory limit, because the server is what
+//! Stored by the server, beside the memory limit, because the server is what
 //! watches for the reset and sends the chat on its way; a choice kept in one
 //! browser would stop working the moment that browser closed.
 //!

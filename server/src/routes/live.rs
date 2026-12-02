@@ -153,10 +153,10 @@ async fn send_native_watch_snapshot(
     let sessions = workbench::session_summaries(state.database(), None)
         .await
         .ok()?;
-    let holds = serde_json::to_value(state.provider_holds().await).ok()?;
+    let holds = serde_json::to_value(state.external_sessions().await).ok()?;
     for frame in [
         serde_json::json!({"kind":"snapshot","sessions":sessions}),
-        serde_json::json!({"kind":"running","holds":holds}),
+        serde_json::json!({"kind":"running","sessions":holds}),
     ] {
         tx.send(Tagged::new(Some("workbench"), frame.to_string()))
             .await

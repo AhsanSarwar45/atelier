@@ -178,7 +178,7 @@ const SYNCED: &str = "synced";
 
 /// One row per skill rather than one per file inside it.
 ///
-/// A skill is a directory holding a `SKILL.md`; its references, scripts,
+/// A skill is a directory containing a `SKILL.md`; its references, scripts,
 /// licence and manifest belong to that skill and are not separate things to
 /// edit. Walking every file instead turned one machine's skills into two
 /// hundred rows, most of them named `SKILL.md` or `__init__.py` (bw-xnvs.1).

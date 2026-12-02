@@ -64,7 +64,7 @@ full body:
 
 There is real waste inside those numbers (§8), but at this scale it is
 single-digit milliseconds. No endpoint recurses, nothing shells out to `git`
-per file, and the only lock in the fs routes is never held across an `await`.
+per file, and the only lock in the fs routes is always released before an `await`.
 
 ## What the browser costs
 
@@ -143,7 +143,7 @@ older reads are aborted rather than allowed to suppress it. Keep
 
 - The only thing resembling a cache is in-flight de-duplication
   (`api.ts:202-215`), explicitly documented as keeping nothing after it lands.
-- File text is never held. The open-files strip remembers *which* paths are
+- File text is never cached. The open-files strip remembers *which* paths are
   open (`open-files.ts:89-113`) and never their contents.
 
 So clicking back to a file you read four seconds ago re-reads it from disk,

@@ -134,9 +134,8 @@ fn note(heard: &str, sessions: &Path) {
     let Ok(Value::Object(data)) = serde_json::from_str::<Value>(heard) else {
         return;
     };
-    // The file is named after the conversation, because that is what the screen
-    // is drawing. Without one there is nothing to name, and a name holding a
-    // separator is a path to somewhere else.
+    // The file is named after the session ID. Without one there is nothing to
+    // name, and an ID containing a path separator would write outside the folder.
     let Some(id) = data.get("session_id").and_then(Value::as_str) else {
         return;
     };
@@ -270,7 +269,7 @@ fn unwire(settings: &Path) -> Result<usize, String> {
         Err(e) => return Err(format!("{}: {e}", settings.display())),
     };
     let mut root: Value = match serde_json::from_str(&text) {
-        Ok(Value::Object(held)) => Value::Object(held),
+        Ok(Value::Object(object)) => Value::Object(object),
         _ => {
             return Err(format!(
                 "{} is not something this can read, so it was left alone",
@@ -287,20 +286,20 @@ fn unwire(settings: &Path) -> Result<usize, String> {
             continue;
         };
         for block in blocks.iter_mut() {
-            if let Some(held) = block.get_mut("hooks").and_then(Value::as_array_mut) {
-                let before = held.len();
-                held.retain(|hook| {
+            if let Some(entries) = block.get_mut("hooks").and_then(Value::as_array_mut) {
+                let before = entries.len();
+                entries.retain(|hook| {
                     !hook.get("command").and_then(Value::as_str).is_some_and(ours)
                 });
-                taken += before - held.len();
+                taken += before - entries.len();
             }
         }
-        // A block left with nothing in it is this program's litter, not the
-        // reader's: it only ever held this gate.
+        // A block left empty contained only this program's hook, not one of the
+        // user's, so remove it.
         blocks.retain(|block| {
             block["hooks"]
                 .as_array()
-                .is_none_or(|held| !held.is_empty())
+                .is_none_or(|entries| !entries.is_empty())
         });
     }
     if taken == 0 {
@@ -363,7 +362,7 @@ mod tests {
             .cloned()
             .unwrap_or_default()
             .iter()
-            .flat_map(|held| held["hooks"].as_array().cloned().unwrap_or_default())
+            .flat_map(|block| block["hooks"].as_array().cloned().unwrap_or_default())
             .filter_map(|hook| hook["command"].as_str().map(str::to_string))
             .collect()
     }
@@ -403,16 +402,17 @@ mod tests {
 
         assert_eq!(unwire(&settings).expect("the removal"), 2);
 
-        let held = read(&settings);
-        assert_eq!(held["model"], json!("opus"), "a setting of theirs was dropped");
+        let after = read(&settings);
         assert_eq!(
-            commands(&held, "Stop"),
+            after["model"], json!("opus"), "a setting of theirs was dropped");
+        assert_eq!(
+            commands(&after, "Stop"),
             vec!["their-own-gate.py".to_string()],
             "their own gate went with ours"
         );
         assert!(
-            held["hooks"].get("PreCompact").is_none(),
-            "an event holding nothing but ours was left behind: {held}"
+            after["hooks"].get("PreCompact").is_none(),
+            "an event containing only our hook was left behind: {after}"
         );
 
         // Nothing of ours left, so a second run has nothing to do and does not
@@ -568,7 +568,7 @@ mod tests {
         assert_eq!(line(&sessions), None);
         assert!(
             !home.path().join("elsewhere.doing.json").exists(),
-            "a name holding a path wrote outside the folder"
+            "a session ID containing a path wrote outside the folder"
         );
     }
 

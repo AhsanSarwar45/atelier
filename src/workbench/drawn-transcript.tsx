@@ -13,7 +13,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 
 import type { Mentions } from '@/components/markdown-body';
-import { NEAR, type HeldAtTheEnd } from '@/hooks/held-at-the-end';
+import { NEAR, type StickToBottom } from '@/hooks/use-stick-to-bottom';
 import type { DrawnRow } from '@/workbench/machine-lines';
 import type { OnLook } from '@/workbench/protocol';
 import { MachineLine, TranscriptRow } from '@/workbench/transcript-rows';
@@ -37,8 +37,8 @@ interface DrawnTranscriptProps {
   /** Told once the chat has gone to `target`, or found it is not there. */
   onArrived?: () => void;
   /** What moves the pane: to the end, or onto a row. */
-  toTheEnd: HeldAtTheEnd['toTheEnd'];
-  stand: HeldAtTheEnd['stand'];
+  toTheEnd: StickToBottom['toTheEnd'];
+  stand: StickToBottom['stand'];
 }
 
 const rowKey = (row: DrawnRow): string => row.row === 'machine'
@@ -67,8 +67,8 @@ const places = new Map<string, Place>();
 const heights = new Map<string, VirtualItem[]>();
 
 /**
- * The topmost row that begins at or below the top of the pane: the first one
- * the reader can read a whole line of, and so the one he is holding on to.
+ * The topmost row that begins at or below the top of the pane: the first row
+ * the user can see a whole line of, and so the one to keep in place.
  * Chosen by where it is and not by where it comes in the document — the
  * virtualiser reuses its rows, so the order they are written in is not the
  * order they are read in.
@@ -114,7 +114,7 @@ function keysFor(target: string): string[] {
  *
  * Every prop it is given is already stable across a keystroke: `rows` and
  * `mentions` are memoised by the parent, `pane` is a ref, `onLook` and
- * `onOlder` are held callbacks, and the rest are numbers and strings.
+ * `onOlder` are stable callbacks, and the rest are numbers and strings.
  */
 export const DrawnTranscript = memo(function DrawnTranscript({
   rows,
@@ -148,20 +148,20 @@ export const DrawnTranscript = memo(function DrawnTranscript({
    */
   const standing = useRef<{ height: number; top: number } | null>(null);
   /**
-   * The row the reader's eyes are on, and how far down the pane it was, read in
-   * the same render as `standing` and for the same reason.
+   * The row the user is reading, and its offset from the top of the pane, read
+   * in the same render as `standing` and for the same reason.
    *
    * Putting the pane back by how much taller the conversation got is only right
    * while the rows above are the height they will end up. They are not: a row
    * arrives as a 112px guess and is measured a frame or two later at whatever
    * it really is. The virtualiser makes that good for every row that ends up
    * ABOVE the top of the pane, and deliberately does not for the row that
-   * straddles it — but the reader is not reading the top of the pane, he is
-   * reading a line some way down it, and everything the straddling row gains
-   * pushes that line down. So the row itself is held, not the offset (bw-cdav.5).
+   * straddles it. The user is reading a line some way down the pane, not its
+   * top, and any height the straddling row gains pushes that line down. So the
+   * scroll position is anchored to the row, not to the offset (bw-cdav.5).
    */
-  const held = useRef<Place | null>(null);
-  /** How to stop holding the pane on a row, when this chat is closed. */
+  const anchorRow = useRef<Place | null>(null);
+  /** Stops anchoring the scroll position to a row, when this chat is closed. */
   const stopStanding = useRef<() => void>(() => {});
   /** The timer that decides a page is slow enough to be worth announcing. */
   const announcing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -189,7 +189,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     historyRequest.current += 1;
     awaiting.current = false;
     standing.current = null;
-    held.current = null;
+    anchorRow.current = null;
     lastTop.current = 0;
     loading.current = false;
     setLoadingOlder(false);
@@ -204,7 +204,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   if (awaiting.current && loadedItems !== previous.current.many && pane.current) {
     const box = pane.current;
     standing.current = { height: box.scrollHeight, top: box.scrollTop };
-    held.current = readingRow(box);
+    anchorRow.current = readingRow(box);
   }
 
   /**
@@ -254,20 +254,20 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     if (!changed) return;
     awaiting.current = false;
     standing.current = null;
-    const anchor = held.current;
-    held.current = null;
+    const anchor = anchorRow.current;
+    anchorRow.current = null;
     if (!box || !stood) return;
     // Before paint, so no frame is ever drawn with the conversation shifted.
     box.scrollTop = stood.top + (box.scrollHeight - stood.height);
     lastTop.current = box.scrollTop;
     if (!anchor) return;
 
-    // And then again until the measuring is over. The rows just put above him
-    // arrive as guesses — a message is guessed at 112px and a forty-line answer
-    // is five hundred — and each is measured only once it has been drawn. So
-    // the row he is reading is held, by the virtualiser's own arithmetic rather
-    // than by finding it on the page: at the moment the page lands he is not
-    // drawn at all, and a row that is not there cannot be put back.
+    // And again until measuring is done. The rows just inserted above the user
+    // arrive as estimates (a message is estimated at 112px, while a forty-line
+    // answer is about 500px) and each is measured only once rendered. So the
+    // row the user is reading is anchored using the virtualiser's measurements
+    // rather than by finding it in the DOM: when the page arrives that row may
+    // not be rendered at all.
     standOn(anchor);
     // `standOn` reads the newest rows and measurements, not this render's.
     // eslint-disable-next-line react-hooks/exhaustive-deps

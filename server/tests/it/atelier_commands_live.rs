@@ -171,9 +171,9 @@ async fn an_agent_lists_shows_saves_and_deletes_workflows() {
     assert!(listed.contains("Review a PR") && !listed.contains("Review pull request"), "{listed}");
 
     // Editing: the JSON `show --json` prints is what `save` takes back.
-    let held: serde_json::Value = serde_json::from_str(&app.ok(&["workflow", "show", "review", "--json"], None)).unwrap();
-    assert_eq!(held["name"], "Review a PR");
-    let mut edited = held.clone();
+    let shown: serde_json::Value = serde_json::from_str(&app.ok(&["workflow", "show", "review", "--json"], None)).unwrap();
+    assert_eq!(shown["name"], "Review a PR");
+    let mut edited = shown.clone();
     edited["name"] = "Review and ship".into();
     app.ok(&["workflow", "save"], Some(&edited.to_string()));
     assert!(app.ok(&["workflow", "show", "review"], None).contains("Review and ship"));

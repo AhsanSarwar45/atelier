@@ -41,9 +41,9 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Spinner } from '@/components/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip } from '@/components/ui/tooltip';
-import { useHeldAtTheEnd } from '@/hooks/held-at-the-end';
 import { useShutOnNavigation } from '@/hooks/use-shut-on-navigation';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
+import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import { useTasksOn } from '@/hooks/use-tasks-on';
 import { addressWith } from '@/lib/address';
 import * as api from '@/lib/api';
@@ -59,7 +59,7 @@ import { AttachmentTile } from '@/workbench/attachment-tile';
 import { AttachmentViewer } from '@/workbench/attachment-viewer';
 import { ChatRightRail, useGitDiff, useGitPanel, useLeftRail, useRightRail, type RailView } from '@/workbench/chat-right-rail';
 import { ChatSidebar } from '@/workbench/chat-sidebar';
-import { chatState, heldLine, holderOnly } from '@/workbench/chat-state';
+import { chatState, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
 import { imageIds, imageMarker, pictureId, promptFromDraft, promptParts, whyNot } from '@/workbench/composer-attachments';
 import type { DraftPicture } from '@/workbench/composer-attachments';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
@@ -78,8 +78,7 @@ import { FileDropTarget } from '@/workbench/file-drop';
 import { KindFilter, NothingShowing } from '@/workbench/filter-tree';
 import type { SentAway } from '@/workbench/fold';
 import { GitDiffView, type DiffFocus } from '@/workbench/git-diff-view';
-import { HeldMessages } from '@/workbench/held-messages';
-import { useHeldFactsAreOld, useHolds, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt } from '@/workbench/live';
+import { useExternalSessionsStale, useHolds, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt } from '@/workbench/live';
 import { drawnRows } from '@/workbench/machine-lines';
 import { inWords, PERMISSION_MODE } from '@/workbench/machine-words';
 import { MemoryBadge } from '@/workbench/memory-badge';
@@ -94,15 +93,16 @@ import { pathsIn, type Rooted } from '@/workbench/paths';
 import { usePathsOnDisk, type Disk } from '@/workbench/paths-on-disk';
 import { linesInFlight, worthDrawing, type PendingSend } from '@/workbench/pending-sends';
 import { withPresented } from '@/workbench/presented';
-import type { Provider, HeldMessage, ImagePayload, LookableImage, OnLook, ProfileChoice, SessionConfigOption, WorkersChoice } from '@/workbench/protocol';
+import type { Provider, QueuedMessage, ImagePayload, LookableImage, OnLook, ProfileChoice, SessionConfigOption, WorkersChoice } from '@/workbench/protocol';
 import { PROVIDER_DEFAULT_MODEL, SYSTEM_PROFILE, newId, startingChat } from '@/workbench/protocol';
 import { ProviderIcon, ProfileBadge, providerName } from '@/workbench/provider-icon';
 import { currentProviderMessages } from '@/workbench/provider-messages';
 import { firstAvailableProvider, providerIsAvailable, useProviders, whyUnavailable, type ProviderAvailability } from '@/workbench/providers';
+import { QueuedMessages } from '@/workbench/queued-messages';
 import { useDescribeReference, type DescribeReference } from '@/workbench/reference-names';
 import { findReferences, parseDiffId, resolveReference, type AtelierKind, type Reference as FileReference } from '@/workbench/references';
 import { DEFAULT_PANEL_WIDTH, ResizeDivider, rememberedPanelWidth } from '@/workbench/resize-divider';
-import { conversationOf, heldElsewhere, sessionOwnership, streamStillAnswers } from '@/workbench/running';
+import { conversationOf, openElsewhere, sessionOwnership, streamStillAnswers } from '@/workbench/running';
 import { whatItRan, whileItRuns } from '@/workbench/said-what-it-ran';
 import { SearchPanel } from '@/workbench/search-panel';
 import { SectionHeading } from '@/workbench/section-heading';
@@ -710,12 +710,11 @@ export function configOptionChoices(option: SessionConfigOption): Array<{ value:
 }
 
 /**
- * A picture at full size, over the chat. Escape or a click away closes it.
+ * A full-size image over the chat. Escape or a click outside closes it.
  *
- * The window is the library's, wearing its full-screen shape: the dim behind
- * the picture, the way out on Escape and the page held still underneath are the
- * same ones every other popup in the app gets, rather than a backdrop and a key
- * listener this screen kept for itself (bw-dks8.10).
+ * Uses the library's dialog in its full-screen variant, so the backdrop, the
+ * Escape handling and the scroll lock are the same as every other dialog in
+ * the app, rather than a custom backdrop and key listener (bw-dks8.10).
  */
 /**
  * The one click back to the newest words.
@@ -998,8 +997,8 @@ const ComposerBody = memo(function ComposerBody({
   /**
    * Every file this message carries, attached or typed, in writing order.
    *
-   * Derived rather than held: the draft is the record of what the message
-   * names, and a second list kept alongside it is a second thing to go stale.
+   * Derived rather than stored: the draft is the source of truth for what the
+   * message references, and a second list stored alongside it could go stale.
    */
   const tray = useMemo(() => draftFiles(draft, attached, where, disk.real), [draft, attached, where, disk]);
   // A typed `@name` is a file only when disk says it is one, so disk is asked
@@ -1092,10 +1091,10 @@ const ComposerBody = memo(function ComposerBody({
         extra={completeFiles}
         describe={describe}
         isReal={isReal}
-        // No held case here: a held chat draws no box at all, so a disabled
-        // one with a sentence in it is unreachable — and the sentence it
-        // still carried claimed the holder was working, which is the whole
-        // thing this job took out of the screens (bw-96is.13).
+        // No external-session case here: a chat open in another program
+        // renders no composer at all, so a disabled one with a message in it
+        // is unreachable. The message it used to show also claimed the other
+        // program was working, which is what bw-96is.13 removed.
         placeholder="Ask the agent to do something…"
         // The frame is the box; the writing area inside it carries no second
         // edge, no shadow and no colour of its own.
@@ -1170,7 +1169,7 @@ const SendButtons = memo(function SendButtons({
           </Button>
         </Tooltip>
       )}
-      {/* Nothing about who holds the chat here: a held one draws no box at
+      {/* Nothing about external sessions here: such a chat renders no composer at
           all a few lines up, so a second half to this test could never come
           out true. What stops a send while someone else is in there is the
           composer not being drawn at all, which is what the browser checks
@@ -1321,7 +1320,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   /**
    * The chat a click is making, while the server is still making it: the agent
    * it is for, because the screen it stands on says which agent is starting and
-   * the sidebar's menu starts one that is not the one the picker is holding
+   * the sidebar's menu starts one that is not the one selected in the picker
    * (bw-l9cu.1), and the id it will have, because that is what is sent.
    */
   const [starting, setStarting] = useState<{ provider: Provider; id: string } | null>(null);
@@ -1343,7 +1342,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * round trips that would otherwise happen on every chat that loads.
    */
   const [accounts, setAccounts] = useState<Partial<Record<Provider, ProfileChoice[]>>>({});
-  /** The account the dialog is holding, per provider, until it is closed. */
+  /** The account selected in the dialog, per provider, until it is closed. */
   const [newProfile, setNewProfile] = useState<Partial<Record<Provider, string>>>({});
   const [modelDefaults, setModelDefaults] = useState<Partial<Record<Provider, string>>>({});
   const [effortDefaults, setEffortDefaults] = useState<Partial<Record<Provider, string>>>({});
@@ -1398,8 +1397,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   }, []);
   /** Why the last thing he wrote did not go, if it did not go. */
   const [sendError, setSendError] = useState<string | null>(null);
-  /** The waiting message a click is in flight for, so it is clicked once. */
-  const [heldWorking, setHeldWorking] = useState<string | null>(null);
+  /** The queued message with a request in flight, so it is not clicked twice. */
+  const [queuedBusyId, setQueuedBusyId] = useState<string | null>(null);
   /** Lines sent and drawn, standing until the server sends its own copy back. */
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   /** The New chat dialog was opened by the Tasks tab's New task button. */
@@ -1574,9 +1573,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       reference,
     };
   }, [projectId, where, disk, describe]);
-  // Both are held against THIS chat's id, out where the tab bar cannot reach
-  // them: leaving the chat for another tab takes this whole screen down, and
-  // switching chats does not take it down at all (src/workbench/drafts.ts).
+  // Both are stored under THIS chat's id, outside this component: leaving the
+  // chat for another tab unmounts this whole screen, and switching chats does
+  // not unmount it at all (src/workbench/drafts.ts).
   const chatId = sessionId ?? '';
   /**
    * The line is followed by the box and the Send button, each on its own, and
@@ -1598,8 +1597,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   /**
    * That agent as it stands now, or nothing.
    *
-   * Looked up rather than held: a chat whose transcript is read again loses
-   * every row it had, and a pane still holding one of them would be showing a
+   * Looked up rather than stored: a chat whose transcript is reloaded loses
+   * every row it had, and a pane still storing one of them would be showing a
    * conversation this chat no longer has.
    */
   const agentOpen = useMemo(
@@ -1807,7 +1806,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * A starred provider used to skip the dialog altogether and start a chat on
    * the spot. It cannot now: the dialog asks three things — which agent, which
    * account, and where to work — and skipping it would answer two of them
-   * silently. A default is what the dialog opens holding, not a way past it
+   * silently. A default is what the dialog opens with selected, not a way to skip it
    * (bw-5ihw.6).
    */
   const newChat = useCallback((provider?: Provider) => {
@@ -1853,8 +1852,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   }, [newAccount, newProvider, switching]);
   const moving = showing === 'switch-provider' ? switching : null;
   /**
-   * The chat list's own handlers, held so the list is left alone while this
-   * screen redraws for every word an agent writes (bw-4slk).
+   * The chat list's handlers, memoized so the list does not re-render while
+   * this screen re-renders for every token an agent streams (bw-4slk).
    */
   const openFromList = useCallback((id: string) => {
     setRailOpen(false);
@@ -1902,13 +1901,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
 
   /**
    * Where each line on its way is drawn — the transcript's end or the queue —
-   * and the pruning that lets a line go once the server shows it. Held apart
-   * from the drawing below so the swap costs no render of its own: the row
+   * and the pruning that drops one once the server shows it. Kept separate
+   * from the rendering below so the swap costs no render of its own: the row
    * that goes and the row that replaces it both come out of this same view.
    */
   const lines = useMemo(
-    () => linesInFlight(pendingSends, view.items, view.held),
-    [pendingSends, view.items, view.held],
+    () => linesInFlight(pendingSends, view.items, view.queued),
+    [pendingSends, view.items, view.queued],
   );
   useEffect(() => {
     if (lines.outstanding.length !== pendingSends.length) setPendingSends(lines.outstanding);
@@ -1946,7 +1945,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   });
   const picker = useRef<HTMLInputElement>(null);
   /** The POST being accepted; Escape waits for it before sending Stop. */
-  const sending = useRef<Promise<{ messageId?: string; held?: HeldMessage }> | null>(null);
+  const sending = useRef<Promise<{ messageId?: string; queued?: QueuedMessage }> | null>(null);
   /** Names for drawn-but-unsent rows, which only have to be unique on this page. */
   const [recallable, setRecallable] = useState<RecallablePrompt | null>(null);
   /** The same prompt for a key pressed before React has committed the next render. */
@@ -1959,7 +1958,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * transcript, which is once per word while an answer arrives, so reading
    * history meant being dragged back down over and over (bw-n6yh).
    */
-  const { held: atTheEnd, toTheEnd, stand, paneRef, contentRef } = useHeldAtTheEnd(pane);
+  const { atBottom: atTheEnd, toTheEnd, stand, paneRef, contentRef } = useStickToBottom(pane);
 
   // A search's jump is made once and then dropped from the address, so the
   // history holds the chat and not the match: Back returns to where the chat
@@ -2036,8 +2035,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   /**
    * Whether the reply itself is still being written. The writing box reads
    * this and not `busy`: a task the agent sent away keeps `busy` true after
-   * the reply is over, and holding the reader's next message for work nobody
-   * is waiting on is what made a finished chat feel occupied (bw-ekpt.1).
+   * the reply is over, and queueing the user's next message behind work nobody
+   * is waiting on made a finished chat look busy (bw-ekpt.1).
    */
   const midTurn = isMidTurn(view.state);
   /** No agent attached: it is drawn, and the first message is what wakes it. */
@@ -2193,13 +2192,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // before this chat was opened can name it as somebody else's when the chat
   // was started from here — the process was ours before the server had it
   // written down — and the facts, read after, know that (bw-cwap).
-  const held = heldElsewhere(
+  const isOpenElsewhere = openElsewhere(
     view.state,
     externalId,
     streamStillAnswers(elsewhereAt, factsRead?.at ?? null) ? elsewhere : null,
     facts?.runningElsewhere,
   );
-  const ownership = sessionOwnership(view.state, externalId, held);
+  const ownership = sessionOwnership(view.state, externalId, isOpenElsewhere);
   // What that program is doing, from the stream while it is connected and from
   // the chat's own facts until it has spoken (bw-96is).
   const holds = useHolds();
@@ -2208,9 +2207,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // other. Once it has spoken and gone away they are the oldest thing on the
   // screen, and drawing them would restart the mark and count its seconds from
   // whenever the pane happened to be opened (bw-96is.22).
-  const heldFactsAreOld = useHeldFactsAreOld();
-  const said = holds?.get(externalId ?? '') ?? (holds ? null : facts?.held) ?? null;
-  const holder = !held || !externalId ? null : heldFactsAreOld ? holderOnly(said) : said;
+  const externalSessionsStale = useExternalSessionsStale();
+  const said = holds?.get(externalId ?? '') ?? (holds ? null : facts?.externalSession) ?? null;
+  const external = !isOpenElsewhere || !externalId ? null : externalSessionsStale ? withoutActivity(said) : said;
 
   /**
    * When the agent started owing an answer. The counting itself is the working
@@ -2238,8 +2237,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   }, [busy]);
   /**
    * The shared activity reading used by the transcript footer and composer.
-   * A held chat is read from what the holder says about itself; ours from our
-   * own driver's word.
+   * A chat open in an external session uses that session's own status; ours
+   * uses our own driver's status.
    */
   const state = chatState({
     state: view.state,
@@ -2248,10 +2247,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     call: view.stateCall,
     since: busySince,
     turnSince,
-    held: held
-      ? (holder ?? {
+    externalSession: isOpenElsewhere
+      ? (external ?? {
           id: externalId ?? '',
-          holder: facts?.origin === 'terminal' ? 'terminal' : 'program',
+          client: facts?.origin === 'terminal' ? 'terminal' : 'program',
           doing: 'working',
           since: null,
         })
@@ -2264,7 +2263,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   });
 
   // The call in flight, whoever is making it: our own driver's, or — since the
-  // record's tail is drawn as it is written (bw-jaoz.5) — the holder's.
+  // record's tail is rendered as it is written (bw-jaoz.5), the external session's.
   const inFlight = view.items.find((it) => it.kind === 'tool' && it.status === 'running');
   // Said in the present, because this line is what a reader watches while the
   // command runs, and said off the same arguments the row above it reads — so
@@ -2291,7 +2290,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     running,
     // Measured in this project, by the sidecar watching runs begin and end. Only
     // the bar reads it, and only while summarising (bw-jaoz.14.9).
-    typicalMs: holder?.typicalMs ?? null,
+    typicalMs: external?.typicalMs ?? null,
   });
 
   /**
@@ -2328,7 +2327,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
 
   /**
    * Send what is in the box — or, for a message sent again from its menu,
-   * what that message held (bw-drvtr.2). A message sent again goes the same
+   * what that message contained (bw-drvtr.2). A message sent again goes the same
    * way as one typed, but leaves whatever is in the box alone.
    */
   async function submit(given?: Written) {
@@ -2357,7 +2356,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     }
     setSendError(null);
     try {
-      const sent = sendCommand<{ messageId?: string; held?: HeldMessage }>({
+      const sent = sendCommand<{ messageId?: string; queued?: QueuedMessage }>({
         type: 'prompt.send',
         sessionId,
         messageId,
@@ -2368,7 +2367,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       });
       sending.current = sent;
       const answer = await sent;
-      if (answer?.held) {
+      if (answer?.queued) {
         // Sent into a turn, so the server keeps it, pushed, until that turn
         // has ended for it (registry.rs, `send_now`). It stays drawn as sent;
         // what goes is the offer to recall it, which the turn's end answers.
@@ -2401,7 +2400,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * The message goes to the server rather than into a list on this page: a
    * queue kept here would be gone on the next reload and invisible in the
    * other window the same chat is open in. What comes back is the
-   * `prompt.held` event, which is what draws it (bw-r54j.1).
+   * `prompt.queued` event, which is what draws it (bw-r54j.1).
    */
   async function hold(given?: Written) {
     const draft = given ? given.draft : draftNow();
@@ -2416,7 +2415,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     setSendError(null);
     try {
       await sendCommand({
-        type: 'prompt.hold',
+        type: 'prompt.queue',
         sessionId,
         messageId: newId(),
         text,
@@ -2447,7 +2446,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       box.current?.focus();
     };
     return {
-      // Sent the way Enter sends: held when a reply is still being written.
+      // Sent the way Enter sends: queued when a reply is still being written.
       resend: (draft, pictures) => {
         const now = replying.current;
         void (now.midTurn ? now.hold({ draft, pictures }) : now.submit({ draft, pictures }));
@@ -2464,59 +2463,59 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     };
   }, []);
 
-  /** Send a waiting message now, into whatever the chat is in the middle of. */
-  async function pushHeld(message: HeldMessage) {
+  /** Send a queued message now, interrupting whatever the chat is doing. */
+  async function pushQueued(message: QueuedMessage) {
     if (!sessionId) return;
-    setHeldWorking(message.id);
+    setQueuedBusyId(message.id);
     setSendError(null);
     try {
       await sendCommand({
         type: 'prompt.push',
         sessionId,
-        heldId: message.id,
+        queuedId: message.id,
         takeover: ownership.kind === 'elsewhere',
       });
     } catch (e) {
       setSendError(`That message is still waiting. ${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      setHeldWorking(null);
+      setQueuedBusyId(null);
     }
   }
 
-  /** Drop a waiting message. */
-  async function dropHeld(message: HeldMessage) {
+  /** Delete a queued message. */
+  async function dropQueued(message: QueuedMessage) {
     if (!sessionId) return;
-    setHeldWorking(message.id);
+    setQueuedBusyId(message.id);
     setSendError(null);
     try {
-      await sendCommand({ type: 'prompt.drop', sessionId, heldId: message.id });
+      await sendCommand({ type: 'prompt.drop', sessionId, queuedId: message.id });
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e));
     } finally {
-      setHeldWorking(null);
+      setQueuedBusyId(null);
     }
   }
 
   /**
-   * Take a waiting message back into the writing box.
+   * Move a queued message back into the message input.
    *
    * Editing is dropping and rewriting, so there is no second way for a message
    * to be changed: whatever is in the box is what will be sent, and a message
    * being edited is no longer in the queue to go out from under the cursor.
    * Anything already written is kept in front of it rather than overwritten.
    */
-  async function editHeld(message: HeldMessage) {
+  async function editQueued(message: QueuedMessage) {
     if (!sessionId) return;
-    setHeldWorking(message.id);
+    setQueuedBusyId(message.id);
     setSendError(null);
     try {
-      await sendCommand({ type: 'prompt.drop', sessionId, heldId: message.id });
+      await sendCommand({ type: 'prompt.drop', sessionId, queuedId: message.id });
       setDraft((written) => (written.trim() ? `${written.replace(/\s+$/, '')}\n${message.text}` : message.text));
       typing.current?.focus();
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e));
     } finally {
-      setHeldWorking(null);
+      setQueuedBusyId(null);
     }
   }
 
@@ -2597,12 +2596,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
 
   // The rail reads the rows only to follow the subagents it lists.
   const railItems = view.agents.length > 0 ? view.items : NO_ITEMS;
-  const pushHeldSteady = useSteadyCallback((message: HeldMessage) => void pushHeld(message));
-  const editHeldSteady = useSteadyCallback((message: HeldMessage) => void editHeld(message));
-  const dropHeldSteady = useSteadyCallback((message: HeldMessage) => void dropHeld(message));
+  const pushQueuedSteady = useSteadyCallback((message: QueuedMessage) => void pushQueued(message));
+  const editQueuedSteady = useSteadyCallback((message: QueuedMessage) => void editQueued(message));
+  const dropQueuedSteady = useSteadyCallback((message: QueuedMessage) => void dropQueued(message));
 
-  // The parts of the screen that do not draw the conversation, each held
-  // still until something it shows changes. They are all written inside this
+  // The parts of the screen that do not render the conversation, each memoized
+  // until something it shows changes. They are all written inside this
   // one component, so without this every new row of the transcript ran every
   // toolbar, rail, picker and dialog on the screen again (bw-j29w).
   const barLead = useMemo(() => (
@@ -2728,7 +2727,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             onValueChange={(provider) => setNewProvider(provider as Provider)}
           >
             {/* The star means what it means in the model and effort menus:
-                this is the one the dialog opens holding. It replaced a
+                this is the one the dialog opens with selected. It replaced a
                 checkbox in the footer that could only ever speak for
                 whichever provider happened to be selected. */}
             {providers.map((option) => (
@@ -2960,9 +2959,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     <>
       <ChipRow
         // One distance between every two chips on this line, read from the one
-        // place it is written. The model/mode group inside it held its own pair
-        // half a step closer, so the four chips drew as two pairs instead of a
-        // row (bw-ja9l.10), and the limit chips at the far end held theirs
+        // place it is defined. The model/mode group inside it set its own pair
+        // half a step closer, so the four chips rendered as two pairs instead of
+        // a row (bw-ja9l.10), and the limit chips at the far end set theirs
         // closer still. There is now one distance and it goes both ways: a
         // wrapped row used to be told to sit closer than the row it came off,
         // and at four pixels there is nothing closer left to ask for
@@ -3068,19 +3067,19 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // eslint-disable-next-line react-hooks/exhaustive-deps -- kept as it was
   ), [checklist, facts, plan, projectPath, sessionProvider, sessionId, sessionProfileName, view.context, view.menu.sharedLibrary, workflowStage]);
 
-  const heldList = useMemo(() => (
+  const queuedList = useMemo(() => (
     <>
-        <HeldMessages
-          held={lines.waiting}
+        <QueuedMessages
+          messages={lines.waiting}
           working={midTurn}
           stopped={view.state === 'stopped' || view.state === 'errored' || view.state === 'dormant'}
-          busyId={heldWorking}
-          onPush={pushHeldSteady}
-          onEdit={editHeldSteady}
-          onDrop={dropHeldSteady}
+          busyId={queuedBusyId}
+          onPush={pushQueuedSteady}
+          onEdit={editQueuedSteady}
+          onDrop={dropQueuedSteady}
         />
     </>
-  ), [dropHeldSteady, editHeldSteady, heldWorking, midTurn, pushHeldSteady, lines.waiting, view.state]);
+  ), [dropQueuedSteady, editQueuedSteady, queuedBusyId, midTurn, pushQueuedSteady, lines.waiting, view.state]);
 
   const settingsRow = useMemo(() => (
     <>
@@ -3567,7 +3566,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
 
       {panels}
 
-      {/* The library's sheet held inside the work area on a phone, with its own
+      {/* The library's sheet, contained in the work area on a phone, with its own
           dimming beside it; on a wide screen (`docked`) a column of the row.
           Kept drawn while shut, so it slides rather than snaps. */}
       {chatList}
@@ -3796,14 +3795,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             everything else here, because the agent is stopped until he gives
             it (waiting-bar.tsx). */}
         <WaitingBar items={waitingHere} tasks={liveTasks} />
-        {heldList}
+        {queuedList}
         {/* Nothing can run in a folder that is gone: the way to bring it back
             stands where the box was, as it does in the Git tab. */}
         {facts?.folderMissing && sessionId ? (
           <WorktreeMissing sessionId={sessionId} cwd={facts.cwd} className="mx-auto w-full max-w-[110ch]" />
         ) : ownership.kind === 'elsewhere' ? (
-          <p data-testid="held-elsewhere" className="mx-auto w-full max-w-[110ch] px-4 py-3 text-xs text-info">
-            {heldLine(state)}
+          <p data-testid="open-elsewhere" className="mx-auto w-full max-w-[110ch] px-4 py-3 text-xs text-info">
+            {externalSessionLine(state)}
           </p>
         ) : (
         <ComposerFrame testId="composer-frame">

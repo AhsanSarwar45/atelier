@@ -1,7 +1,7 @@
 //! Every `atelier` command, written down once.
 //!
 //! The chat's labels (`src/workbench/atelier-commands.generated.ts`), each
-//! command's `--help` and the agent guidance are all held to this list, so a
+//! command's `--help` and the agent guidance are all checked against this list, so a
 //! command cannot be added in one place and forgotten in the others. Dispatch
 //! goes through `gate` first: a path that is not here is refused, so a
 //! command handled somewhere further down but missing from the list cannot be

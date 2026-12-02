@@ -962,8 +962,9 @@ impl AcpNormalizer {
         let cycle = update.pointer("/_meta/atelier/cycle").and_then(Value::as_str);
         match cycle {
             // A cycle with no prompt of ours behind it is a turn the agent
-            // began itself. One inside our prompt, the followups of a held
-            // turn included, is that prompt's and changes nothing.
+            // began itself. One inside our prompt, including the followups of
+            // a turn waiting for its subagents, belongs to that prompt and
+            // changes nothing.
             Some("running") if !self.suppress_local_user && !self.unprompted => {
                 self.unprompted = true;
                 self.turn_finished = false;
@@ -971,7 +972,8 @@ impl AcpNormalizer {
                 self.prompted_at = Some(Utc::now());
             }
             // The CLI's turn-over signal. Only the agent's own turn ends on
-            // it: a held prompt sees one per followup and is still going.
+            // it: a prompt waiting for its subagents sees one per followup
+            // and is still running.
             Some("idle") if self.unprompted => {
                 let mut end = raw.clone();
                 end["stopReason"] = json!("end_turn");
@@ -1418,7 +1420,7 @@ impl AcpNormalizer {
             Value::Object(fields) => Value::Object(
                 fields
                     .iter()
-                    .map(|(key, held)| (key.clone(), Self::cut_short(held)))
+                    .map(|(key, field)| (key.clone(), Self::cut_short(field)))
                     .collect(),
             ),
             _ => value.clone(),
@@ -3017,9 +3019,9 @@ mod tests {
         assert!(n.running_calls.is_empty());
     }
 
-    /// Our prompt's own cycles, the followups of a held turn among them, are
-    /// that prompt's: their idles do not end it and their running does not
-    /// make it the agent's.
+    /// Our prompt's own cycles, including the followups of a turn waiting for
+    /// its subagents, belong to that prompt: their idles do not end it and
+    /// their running does not make it the agent's.
     #[test]
     fn a_cycle_inside_our_prompt_is_the_prompts() {
         let mut n = AcpNormalizer::default();
@@ -3047,7 +3049,7 @@ mod tests {
         assert!(n.runtime_facts(true, false, &requests).turn_open);
     }
 
-    /// A chat held by its limit is still woken by its own background work, and
+    /// A chat blocked by its usage limit is still woken by its own background work, and
     /// the kit answers each wake with the limit sentence alone. That is the
     /// limit standing, not the turn going through (bw-uic5z).
     #[test]
@@ -3099,13 +3101,13 @@ mod tests {
     }
 
     #[test]
-    fn held_parent_answer_keeps_helper_activity_until_followup_or_completion() {
+    fn a_parent_answer_waiting_for_agents_keeps_subagent_activity_until_followup_or_completion() {
         let mut n = AcpNormalizer::default();
         n.begin_local_prompt();
         let parent = json!({"sessionId":"remote","update":{
             "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Finished."}
         }});
-        let held = json!({"sessionId":"remote","update":{
+        let waits = json!({"sessionId":"remote","update":{
             "sessionUpdate":"session_info_update","_meta":{"atelier":{"turnPhase":"waiting_for_agents"}}
         }});
         let states = |events: &[Event]| {
@@ -3116,7 +3118,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         n.update("local", "claude", &parent);
-        let waiting = n.update("local", "claude", &held);
+        let waiting = n.update("local", "claude", &waits);
         assert!(kinds(&waiting).contains(&json!("message.completed")));
         assert_eq!(states(&waiting), vec![json!("waiting_for_agents")]);
         assert!(n.root_assistant_messages.is_empty());
@@ -3128,12 +3130,12 @@ mod tests {
             states(&n.update("local", "claude", &parent)),
             vec![json!("streaming")]
         );
-        n.update("local", "claude", &held);
+        n.update("local", "claude", &waits);
         assert_eq!(
             states(&n.finish_turn("local", "claude", &json!({"stopReason":"end_turn"}))),
             vec![json!("idle")]
         );
-        assert!(states(&n.update("local", "claude", &held)).is_empty());
+        assert!(states(&n.update("local", "claude", &waits)).is_empty());
         n.begin_local_prompt();
         assert_eq!(
             states(&n.update("local", "claude", &parent)),
@@ -5601,7 +5603,7 @@ mod tests {
         assert_eq!(menu["permissionModes"], json!(["on-request"]));
     }
 
-    /// The other direction of the same rule, and the one nothing held.
+    /// The other direction of the same rule, which nothing enforced before.
     ///
     /// The adapters announce their commands a beat after `session/new`
     /// answers, so the catalogue lands while the session is still being set

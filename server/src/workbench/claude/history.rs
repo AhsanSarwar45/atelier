@@ -758,7 +758,7 @@ static SUMMARY_STORE: OnceLock<PathBuf> = OnceLock::new();
 /// Keep what every record said in `store`, so a restart does not read them all.
 ///
 /// Reading a record's summary means its first and last few hundred kilobytes
-/// and, for some, several megabytes more to find the first prompt. Held only in
+/// and, for some, several megabytes more to find the first prompt. Kept only in
 /// memory, that was paid for every record on the machine at every start: the
 /// first chat list after a restart read gigabytes to learn what the last run
 /// already knew. A record is read again only when its size or clock moved
@@ -2009,8 +2009,8 @@ pub struct HelperFollower {
     unnamed: HashSet<String>,
     /// Each helper's latest summary, so settling one never reopens its file.
     finishes: HashMap<String, Value>,
-    /// Helpers known only by their size when following began. The rows they
-    /// held then were imported already; they are read, to be told apart from
+    /// Subagents known only by their file size when following began. The rows
+    /// their files contained then were imported already; they are read, to be told apart from
     /// new ones, only if the file ever grows. An old chat's helpers never do.
     unread: HashMap<String, u64>,
     #[cfg_attr(not(test), allow(dead_code))]
@@ -2088,11 +2088,11 @@ impl HelperFollower {
         follower
     }
 
-    /// The events a helper held when following began, marked seen so that a
+    /// The events a subagent's file contained when following began, marked seen so that a
     /// file growing later gives only what is new. The file's rows up to that
     /// size are the ones the import already stored.
     ///
-    /// Those rows are then held as the helper's tail, so its growth is read
+    /// Those rows are then stored as the subagent's tail, so its growth is read
     /// from where they end rather than the file being read again.
     fn seen_up_to(&mut self, path: &Path, agent: &str, size: u64) {
         let Some((rows, through)) = helper_rows_up_to(path, size) else {
@@ -2153,10 +2153,10 @@ impl HelperFollower {
     }
 
     /// One helper's facts after its file grew: its new lines on top of the
-    /// rows already held, or the whole file the first time or after a rewrite.
+    /// rows already stored, or the whole file the first time or after a rewrite.
     fn grown(&mut self, path: &Path, agent: &str) -> Option<HelperFacts> {
-        let mut held = self.tails.remove(agent);
-        if let Some(helper) = held.as_mut() {
+        let mut stored = self.tails.remove(agent);
+        if let Some(helper) = stored.as_mut() {
             match helper.tail.grown() {
                 Ok(growth) if !growth.rewritten => {
                     self.bytes_read += growth.bytes_read;
@@ -2167,10 +2167,10 @@ impl HelperFollower {
                             .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok()),
                     );
                 }
-                _ => held = None,
+                _ => stored = None,
             }
         }
-        let mut helper = match held {
+        let mut helper = match stored {
             Some(helper) => helper,
             None => {
                 let (rows, through) = helper_rows(path)?;

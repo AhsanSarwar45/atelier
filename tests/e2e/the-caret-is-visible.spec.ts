@@ -296,7 +296,7 @@ test('the caret and the selection band in the chat and in the Files tab, in four
         provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat whose caret is looked at',
         cwd: fixture,
       },
@@ -454,10 +454,10 @@ test('the caret and the selection band in the chat and in the Files tab, in four
       await viewer.locator('.cm-line').first().click();
       await page.keyboard.press('Control+a');
       await page.waitForTimeout(200);
-      const held = await look(page, FILE);
-      note(bandNote(`files · ${skin.id} · a line selected`, held));
+      const selected = await look(page, FILE);
+      note(bandNote(`files · ${skin.id} · a line selected`, selected));
       await viewer.screenshot({ path: `${BANDS}/files-${skin.id}-a-line-selected.png`, animations: 'disabled' });
-      wrong.push(...judgeBand(`the Files tab in ${skin.id}, a line selected`, held));
+      wrong.push(...judgeBand(`the Files tab in ${skin.id}, a line selected`, selected));
 
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await page.waitForTimeout(200);

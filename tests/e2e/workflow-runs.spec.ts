@@ -39,8 +39,8 @@ function flow(items: string) {
 }
 async function seed(request: APIRequestContext, workflows: unknown[]) {
   const url = `${api}?path=${encodeURIComponent(project.path)}`;
-  const held = await (await request.get(url)).json();
-  const saved = await request.put(url, { data: { workflows, revision: held.revision } });
+  const current = await (await request.get(url)).json();
+  const saved = await request.put(url, { data: { workflows, revision: current.revision } });
   expect(saved.ok(), await saved.text()).toBeTruthy();
 }
 async function openFlow(page: Page) {

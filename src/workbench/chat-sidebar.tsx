@@ -45,12 +45,12 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { git, request } from '@/lib/api';
 import { copyAndSay } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
-import { chatState, holderOnly, HOLDER_WORD, type HeldChat } from '@/workbench/chat-state';
+import { chatState, withoutActivity, CLIENT_LABEL, type ExternalSession } from '@/workbench/chat-state';
 import { ChatStateChip } from '@/workbench/chat-state-chip';
 import { CloseChatDialog } from '@/workbench/close-chat-dialog';
 import {
   useHeardFromOutside,
-  useHeldFactsAreOld,
+  useExternalSessionsStale,
   useHelperMismatch,
   useHolds,
   useLiveSessions,
@@ -63,7 +63,7 @@ import { byWhatIsWorking, laterOf, laterSpoke, whenHeSpoke, type Provider, type 
 import { ProviderIcon, providerName } from '@/workbench/provider-icon';
 import { useProviders, whyUnavailable } from '@/workbench/providers';
 import { formatAtelierReference } from '@/workbench/references';
-import { heldElsewhere, sessionOwnership } from '@/workbench/running';
+import { openElsewhere, sessionOwnership } from '@/workbench/running';
 import { sendCommand } from '@/workbench/use-session';
 import { badgeWord, useWaiting, waitingInChat } from '@/workbench/waiting';
 import { clockTime, dayHeading } from '@/workbench/when';
@@ -77,13 +77,13 @@ import { WorkflowStageChip, useWorkflowStage } from '@/workbench/workflow-stage-
 const SCREENFUL = 40;
 
 /**
- * What stands over the chats another program is holding, in place of a date.
+ * The heading shown above chats open in another program, in place of a date.
  *
- * It said "Working now", which is the swap this whole job removed: the block
- * is filled by who holds a chat, not by what they are doing, so a terminal
- * left at a prompt overnight was filed under a heading that said it was
- * working. What each of those chats is actually doing is on the row itself,
- * and the heading says only why they are up here (bw-96is.15).
+ * It used to say "Working now", but the group is defined by an external
+ * session having the chat open, not by its activity, so a terminal left at a
+ * prompt overnight was listed under a heading that said it was working. Each
+ * row shows its own activity; the heading only explains why the rows are at
+ * the top (bw-96is.15).
  */
 export const OPEN_ELSEWHERE = 'Open elsewhere';
 
@@ -111,16 +111,16 @@ export function headingOf(row: RestoreRow, now = new Date()): string {
  * drawn a second time over the idle chats below it (bw-dmxj.11). Those rows get
  * a heading that says why they are first, and the days start under them.
  *
- * One block, not two — held-and-working over held-and-idle. The list's order is
- * held still while the reader is looking at it (holdStill), and a heading here
- * is never opened twice, so a chat whose terminal stopped working would have to
- * cross from one block to the other while his hand was moving, or else sit
- * under a heading the block above already used. What each held chat is doing
- * this second is on the row itself, where it changes without moving anything.
+ * One group, not separate working and idle groups. The list order is frozen
+ * while the user is looking at it (holdStill), and a heading is never repeated,
+ * so a chat whose terminal stopped working would have to move between groups
+ * under the user's pointer, or sit under a heading already used above. The
+ * current activity of each external session is shown on the row, where it can
+ * change without reordering anything.
  *
- * A heading is never opened twice: a row joins the block already carrying its
- * heading. With the list in its own order that is the block above it anyway,
- * and it is a promise the reader can rely on rather than one the caller keeps.
+ * A heading is never repeated: a row joins the group that already has its
+ * heading. With the list in its own order that is the group above it anyway;
+ * this function guarantees it rather than relying on the caller.
  */
 export function groupRows(rows: RestoreRow[], now = new Date()): { heading: string; rows: RestoreRow[] }[] {
   const groups: { heading: string; rows: RestoreRow[] }[] = [];
@@ -170,35 +170,29 @@ export function asSettled(rows: RestoreRow[], now = new Date()): SettledRow[] {
 }
 
 /**
- * The order the reader is looking at, held still while he is looking at it.
+ * Keeps the list order stable while the user is looking at it.
  *
- * The top of this list is the chats somebody is working in right now, and
- * inside that block the order is who spoke last — which on this machine moves
- * every few seconds, because that is what a working agent does. So he goes to
- * click the third row and opens the second: the two traded places while his
- * hand was moving. Measured on 2026-08-20 with six agents running: the top six
- * rows re-ordered within six seconds, and nothing had been clicked (bw-khe.5).
+ * The list is sorted by most recent activity, which changes every few seconds
+ * while agents are working, so a click aimed at the third row could open the
+ * second because they swapped. Measured on 2026-08-20 with six agents running:
+ * the top six rows reordered within six seconds with no clicks (bw-khe.5).
  *
- * A row already in the list therefore stays where it is. Only what is IN it —
- * what it is doing, when it last spoke, whether somebody is in it — changes
- * under him. A chat the list has never shown joins at the place the fresh order
- * gives it, just below whichever row it now follows, so a chat begun elsewhere
- * still arrives on its own. The order settles again the next time the list is
- * opened, which is the one moment he is not pointing at it.
+ * So a row already in the list keeps its position; only its contents (status,
+ * last activity, external session) update. A chat not shown before is
+ * inserted where the fresh order puts it, just below the row it now follows,
+ * so new chats still appear. The order is recomputed the next time the list is
+ * opened.
  *
- * A row is held still under the heading it was drawn under, and no further. A
- * chat he last spoke in yesterday and speaks in again this morning has left
- * that block: its day is today, and holding its place kept it among yesterday's
- * rows while the heading over it read today, so the rail drew TODAY below
- * YESTERDAY (bw-hgd2). Such a row is not where it was any more, so it takes the
- * place the fresh order gives it, exactly as a row the list has never shown
- * does — and the same for a chat somebody has taken up in a terminal, which
- * belongs in the block at the top and cannot open a second one halfway down.
+ * A row keeps its position only while its heading is unchanged. A chat last
+ * used yesterday and used again today now belongs under today; keeping its old
+ * position left it among yesterday's rows under the wrong heading, so the list
+ * showed TODAY below YESTERDAY (bw-hgd2). Such a row takes the position the
+ * fresh order gives it, like a new row. The same applies to a chat that was
+ * opened in a terminal, which belongs in the group at the top.
  *
- * This costs the freeze nothing it was bought for. The rows that moved under
- * his hand were rows an AGENT was writing in, and those keep one heading all
- * day; the move let out here is the one he made himself, in the chat he is
- * looking at, one row at a time.
+ * This does not undo the fix: the rows that moved were rows an agent was
+ * writing in, and those keep the same heading all day; a heading change comes
+ * from the user's own action in the chat they are looking at.
  */
 export function holdStill(fresh: RestoreRow[], settled: readonly SettledRow[], now = new Date()): RestoreRow[] {
   if (settled.length === 0) return fresh;
@@ -207,13 +201,13 @@ export function holdStill(fresh: RestoreRow[], settled: readonly SettledRow[], n
 
   // Each newcomer remembers which known row it arrived behind, so its place is
   // the fresh order's answer expressed in rows rather than in positions.
-  const held: RestoreRow[] = [];
+  const stable: RestoreRow[] = [];
   const joining = new Map<string | null, RestoreRow[]>();
   let behind: string | null = null;
   for (const row of fresh) {
     const key = rowKey(row);
     if (rank.has(key) && drawnUnder.get(key) === headingOf(row, now)) {
-      held.push(row);
+      stable.push(row);
       behind = key;
       continue;
     }
@@ -222,12 +216,12 @@ export function holdStill(fresh: RestoreRow[], settled: readonly SettledRow[], n
     joining.set(behind, block);
   }
 
-  held.sort((a, b) => rank.get(rowKey(a))! - rank.get(rowKey(b))!);
+  stable.sort((a, b) => rank.get(rowKey(a))! - rank.get(rowKey(b))!);
   for (const [after, block] of Array.from(joining)) {
-    const at = after === null ? 0 : held.findIndex((r) => rowKey(r) === after) + 1;
-    held.splice(at, 0, ...block);
+    const at = after === null ? 0 : stable.findIndex((r) => rowKey(r) === after) + 1;
+    stable.splice(at, 0, ...block);
   }
-  return held;
+  return stable;
 }
 
 /**
@@ -246,11 +240,11 @@ export function holdStill(fresh: RestoreRow[], settled: readonly SettledRow[], n
  */
 export function unlisted(rows: readonly RestoreRow[], live: readonly LiveSession[], projectId: string): string[] {
   const what = (id: string, provider: string, externalId: string | null) => `${id}:${provider}:${externalId ?? ''}`;
-  const held = new Set(rows.filter((r) => r.sessionId).map((r) => what(r.sessionId!, r.provider, r.externalId)));
+  const listed = new Set(rows.filter((r) => r.sessionId).map((r) => what(r.sessionId!, r.provider, r.externalId)));
   return live
     .filter((session) => session.projectId === projectId)
     .map((session) => what(session.id, session.provider, session.externalId))
-    .filter((key) => !held.has(key));
+    .filter((key) => !listed.has(key));
 }
 
 /**
@@ -276,7 +270,7 @@ export function withLive(
   rows: RestoreRow[],
   live: LiveSession[],
   /**
-   * The conversations a live process is holding, as the stream last said, or
+   * The conversations open in a live external process, as the stream last said, or
    * `null` while it has not said anything. Null leaves each row's own answer
    * alone: the list arrives from the sidecar already marked, and an empty set
    * would rub those marks out before the stream had spoken.
@@ -288,15 +282,15 @@ export function withLive(
    * set is what the writing box turns on, and this is what the row draws
    * (bw-96is).
    */
-  holds: ReadonlyMap<string, HeldChat> | null = null,
+  holds: ReadonlyMap<string, ExternalSession> | null = null,
   /**
    * The stream has spoken about all this before and has stopped, so each row's
    * own answer — fetched when the list was drawn and not since — is older than
    * the one just thrown away. Who is in a chat is kept and what they were doing
    * is dropped, so a mark cannot go on turning on a dead connection's last word
-   * (live.ts, `useHeldFactsAreOld`, bw-96is.22).
+   * (live.ts, `useExternalSessionsStale`, bw-96is.22).
    */
-  heldFactsAreOld = false,
+  externalSessionsStale = false,
 ): RestoreRow[] {
   const byId = new Map(live.map((session) => [session.id, session]));
   const merged = rows.map((known) => {
@@ -342,18 +336,18 @@ export function withLive(
         // Origin is history, not ownership. A chat created here can later be
         // resumed in a terminal after our driver has gone dormant, while an
         // app-owned live session can leave the same provider trace as an
-        // outside process. `heldElsewhere` combines the current session state
+        // outside process. `openElsewhere` combines the current session state
         // with the current provider hold, so it is the one ownership question
         // every row asks regardless of where the chat began.
-        const theirs = heldElsewhere(r.state, r.externalId, running);
+        const theirs = openElsewhere(r.state, r.externalId, running);
         return {
           ...r,
           runningElsewhere: theirs,
-          held: theirs ? (holds ? (holds.get(r.externalId) ?? null) : r.held) : null,
+          externalSession: theirs ? (holds ? (holds.get(r.externalId) ?? null) : r.externalSession) : null,
         };
       })
-    : heldFactsAreOld
-      ? merged.map((r) => (r.externalId ? { ...r, held: holderOnly(r.held) } : r))
+    : externalSessionsStale
+      ? merged.map((r) => (r.externalId ? { ...r, externalSession: withoutActivity(r.externalSession) } : r))
       : merged;
 
   return marked.sort(byWhatIsWorking);
@@ -405,9 +399,9 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
     detail: row.activityDetail || null,
     call: row.activityCall ?? null,
     since: row.busySince ? Date.parse(row.busySince) : null,
-    held: row.held ?? (ownership.kind === 'elsewhere' ? {
+    externalSession: row.externalSession ?? (ownership.kind === 'elsewhere' ? {
       id: row.externalId ?? '',
-      holder: row.origin === 'terminal' ? 'terminal' : 'program',
+      client: row.origin === 'terminal' ? 'terminal' : 'program',
       doing: 'working',
       since: null,
     } : null),
@@ -424,9 +418,9 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
   // "Ready" elsewhere; on this row the manager asked for the
   // literal current activity: Idle (bw-zpyl.10).
   const rowState = closable && row.state === 'idle' ? { ...state, word: 'Idle' } : state;
-  // Whether the second line has a status to draw. Only where the
-  // holder has said something we can draw: the chip draws nothing
-  // at all for a hold that claims neither a state nor a verb, and
+  // Whether the second line has a status to show. Only where the
+  // external session reported something we can show: the chip renders
+  // nothing for a session that reports neither a state nor a verb, and
   // that clause would otherwise open a line under the name saying
   // nothing anybody can read.
   const says =
@@ -508,16 +502,16 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
             "external" beside the chip — two marks for one fact on a
             two-line row, and the mark beside the name is the one
             the reader meets first (the manager, 2026-09-03). What
-            the badge alone carried, the holder, moved into this
+            the badge alone carried, the external client, moved into this
             tooltip rather than being dropped: a terminal somebody
-            types in and a program driving the kit are not the same
-            thing to whoever is deciding whether to take the chat. */}
+            types in and a program driving the SDK are not the same
+            thing to a user deciding whether to take over the chat. */}
         {state.external && (
-          <Tooltip label={`${HOLDER_WORD[state.external.holder]}.`}>
+          <Tooltip label={`${CLIENT_LABEL[state.external.client]}.`}>
             <span
               data-testid="external-origin"
-              data-holder={state.external.holder}
-              aria-label={`${HOLDER_WORD[state.external.holder]}.`}
+              data-client={state.external.client}
+              aria-label={`${CLIENT_LABEL[state.external.client]}.`}
               className="flex size-3.5 shrink-0 items-center text-muted-foreground"
             >
               <ExternalLink aria-hidden="true" className="size-3.5" />
@@ -526,7 +520,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
         )}
         {/*
           The control is drawn OVER the clock, not beside it. Beside
-          it, a button nobody could see still held its own width and
+          it, an invisible button still took up its own width and
           its gap on all forty rows, so every name in the list was
           cut short to keep room for it (the manager, 2026-08-26).
           Over it, the name has the whole line, and nothing moves
@@ -792,7 +786,7 @@ export const ChatSidebar = memo(function ChatSidebar({
   const live = useLiveSessions();
   const running = useRunningElsewhere();
   const holds = useHolds();
-  const heldFactsAreOld = useHeldFactsAreOld();
+  const externalSessionsStale = useExternalSessionsStale();
   const outOfStep = useHelperMismatch();
   const waiting = useWaiting();
   // The order as it was last drawn. Read while rendering and written after, so
@@ -800,8 +794,8 @@ export const ChatSidebar = memo(function ChatSidebar({
   const settled = useRef<SettledRow[]>([]);
   const [checkouts, setCheckouts] = useState<readonly string[]>([]);
   const rows = useMemo(
-    () => holdStill(withLive(fetched, live, running, holds, heldFactsAreOld), settled.current),
-    [fetched, live, running, holds, heldFactsAreOld],
+    () => holdStill(withLive(fetched, live, running, holds, externalSessionsStale), settled.current),
+    [fetched, live, running, holds, externalSessionsStale],
   );
   useEffect(() => {
     settled.current = asSettled(rows);
@@ -1080,7 +1074,7 @@ export const ChatSidebar = memo(function ChatSidebar({
     return () => watch.disconnect();
   }, [shown, rows.length]);
 
-  // What does not change with the list, held still while the list does:
+  // What does not change with the list, memoized while the list does:
   // a chat starting or finishing its turn changes one row, not these (bw-j29w).
   const header = useMemo(() => (
     <>

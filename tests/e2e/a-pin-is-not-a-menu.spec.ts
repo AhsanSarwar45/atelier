@@ -115,7 +115,7 @@ test.describe('a pin is not a menu', () => {
     await expect(chip).toHaveText('High');
 
     // A picker with no options is absent by design. What must never appear is
-    // one holding only the value the chat is already on.
+    // one containing only the value the chat already uses.
     const picker = page.getByTestId('effort-picker');
     if (await picker.isVisible().catch(() => false)) {
       await picker.click();

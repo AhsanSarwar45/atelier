@@ -169,10 +169,10 @@ test('workers report prompts, run side by side, are interrupted cleanly, and que
   expect(messageId, queued).toBeTruthy();
   await page.goto(`/project?id=${project!.id}&tab=chat&chat=${tests}`);
   await page.getByTestId('chat-tab').waitFor({ timeout: 60_000 });
-  await expect(page.getByTestId('held-message')).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByTestId('queued-message')).toHaveCount(1, { timeout: 15_000 });
   await page.screenshot({ path: `${SHOTS}/3-queued-on-the-worker.png`, fullPage: true });
   expect(worker(orchestrator, ['cancel', tests!, messageId!])).toContain('Cancelled 1 queued message(s).');
-  await expect(page.getByTestId('held-message')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByTestId('queued-message')).toHaveCount(0, { timeout: 15_000 });
   expect(await state(orchestrator, tests!)).toBe('running_tool');
   await page.screenshot({ path: `${SHOTS}/4-queued-message-taken-back.png`, fullPage: true });
   worker(orchestrator, ['stop', tests!]);

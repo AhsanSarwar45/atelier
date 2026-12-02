@@ -1,11 +1,11 @@
 /**
  * How long a chat takes to become readable, and whether talking longer costs.
  *
- * A chat drew every message it had ever held. Two thousand of them is forty
- * thousand pieces of screen and 2.9 seconds before the first word is readable —
- * paid on every open, for a reader who is looking at the last screenful of it.
- * The conversation now draws the newest screenful and reaches back for older
- * ones as he scrolls up (bw-2lzj.2).
+ * A chat used to render every message in its history. Two thousand messages
+ * meant forty thousand DOM elements and 2.9 seconds before the first word was
+ * readable, on every open, although the user only sees the last screenful.
+ * The transcript now renders the newest screenful and loads older messages as
+ * the user scrolls up (bw-2lzj.2).
  *
  *   node scripts/chat-opens-fast.mjs [url] [messages...]
  *
@@ -30,11 +30,11 @@ const SPREAD = 2;
 /** How many pieces of screen a drawn conversation may hold at rest. */
 const PIECES = 2_000;
 
-function transcript(held) {
+function transcript(count) {
   const body = [];
   let seq = 0;
   const line = (e) => body.push(`data: ${JSON.stringify({ ...e, seq: (seq += 1), sessionId: 'probe', at: '' })}\n\n`);
-  for (let i = 0; i < held; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     const messageId = `m${i}`;
     line({ type: 'message.started', messageId, role: i % 2 ? 'assistant' : 'user' });
     line({
@@ -55,9 +55,9 @@ if (!project) throw new Error('no project on this server to open a chat in');
 const browser = await chromium.launch();
 const runs = [];
 
-for (const held of SIZES) {
+for (const count of SIZES) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
-  const body = transcript(held);
+  const body = transcript(count);
   // The whole conversation on the first ask, and nothing on any later one: a
   // fulfilled answer is a CLOSED stream, so the page opens it again a moment
   // later, and answering that with the conversation a second time folds it onto
@@ -87,18 +87,18 @@ for (const held of SIZES) {
       const last = said[said.length - 1];
       return Boolean(last?.textContent?.includes(`Message ${want}`));
     },
-    held - 1,
+    count - 1,
     { timeout: 180000 },
   );
   const drawnMs = Date.now() - at;
 
-  const held_on = await page.evaluate(() => ({
+  const onPage = await page.evaluate(() => ({
     rows: document.querySelectorAll('[data-testid="transcript"] > *').length,
     pieces: document.querySelectorAll('[data-testid="transcript"] *').length,
   }));
   await page.close();
 
-  runs.push({ messages: held, drawnMs, rowsOnThePage: held_on.rows, piecesOfScreen: held_on.pieces });
+  runs.push({ messages: count, drawnMs, rowsOnThePage: onPage.rows, piecesOfScreen: onPage.pieces });
 }
 
 await browser.close();

@@ -67,7 +67,7 @@ nothing rather than to an error (bw-ccm).
 
 Constraint: a tab that is not showing is not mounted, and a list that can outrun
 a screenful draws a screenful and grows as it is pulled. Day headings survive
-that because a group is cut from rows already drawn. Held by
+that because a group is cut from rows already drawn. Tested by
 `tests/e2e/chat-shell.spec.ts`; the numbers behind it are in §3.
 
 ### 1.7 The address is the state (bw-m8o)
@@ -80,7 +80,7 @@ move he makes by hand is pushed onto the history. One shape, on one route:
 ```
 
 `tab` is which part is mounted, `chat` is the conversation drawn in it, and `card` is
-the card panel over the top of either. Nothing that a link could carry is held in
+the card panel over the top of either. Nothing that a link could carry is stored in
 a component's own state: a screen that keeps its own copy answers the address on
 the first paint and then quietly disagrees with it, which is what made Back do
 nothing and made an open chat unlinkable.
@@ -90,7 +90,7 @@ straight out of the app. A tab switch, an opened chat and an opened card are all
 pushes; only spending a one-shot parameter is a replace.
 
 External reality: this app ships as a static export embedded in the binary
-(`next.config.js` `output: 'export'`), so a path segment holding an id that only
+(`next.config.js` `output: 'export'`), so a path segment containing an id that only
 exists at runtime — `/project/<id>/chat/<sid>` — cannot be pre-rendered, and a
 cold open of such a link is a 404 until the Rust server learns to serve the shell
 for unknown paths. Search parameters need no such fallback and carry the same
@@ -179,7 +179,7 @@ lets him see the cost of turning something off before he turns it off, and what
 tells him a group is empty here without opening it. So the count is taken over
 the rows as the page DRAWS them: a folded run of eight retries is one chip with
 an 8 on it and counts once, because one row is what turning it off would remove.
-There was once a second control holding the quiet lines back, and the count was
+There was once a second control hiding the quiet lines, and the count was
 taken over what it let through — so a chat carrying thirty-three status lines
 reported none and the panel said there was nothing there (bw-qdim.10,
 bw-jkh2.13). Switching everything off leaves
@@ -194,8 +194,8 @@ fainter edge is a shade off the panel behind it, which on a dark theme is no box
 at all, and a switch nobody can see is a switch nobody knows they can turn back
 on (bw-qdim.11).
 
-Held by `tests/e2e/chat-filter.spec.ts` against a real past conversation on the
-reader's own instance, and by `src/workbench/__tests__/`.
+Tested by `tests/e2e/chat-filter.spec.ts` against a real past conversation on the
+user's own instance, and by `src/workbench/__tests__/`.
 
 ## 2. Deliberate drops
 
@@ -203,7 +203,7 @@ reader's own instance, and by `src/workbench/__tests__/`.
   into the project bar, "Search chats" and "What it cost" into the chat tab's
   tools — the manager's own description of the two bars, 2026-08-16.
 - The chat tab used to subtract a hardcoded bar height from the window height.
-  A measurement of the chrome, held in a place that could not see the chrome,
+  A measurement of the chrome, stored in a place that could not see the chrome,
   is wrong the moment a bar changes; the shell hands the tab its height instead.
 
 ## 3. Measured, so it is not guessed at

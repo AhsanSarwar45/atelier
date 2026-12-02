@@ -1,4 +1,4 @@
-// Preserve upstream's held prompt and permission handling, but expose why the
+// Preserve upstream's queued prompt and permission handling, but expose why the
 // prompt is still open after the parent's result (upstream issues 864/866).
 //
 // Also pass on the CLI's own processing state. Claude starts a turn by itself

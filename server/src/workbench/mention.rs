@@ -3,7 +3,7 @@
 //!
 //! One question, one answer. The menu asks `GET /api/workbench/mention` once per
 //! keystroke and draws what comes back, grouped by kind, in the order it comes.
-//! Everything asked about is already held in memory: the task list, the chat list, the library's skills, and the file listing `/api/fs/find`
+//! Everything searched is already in memory: the task list, the chat list, the library's skills, and the file listing `/api/fs/find`
 //! keeps. So a keystroke costs a scan of a few thousand short strings, not a
 //! disk or a process.
 //!
@@ -308,25 +308,27 @@ pub fn scoped(typed: &str) -> (Option<Kind>, &str) {
 /// change: the chat list and a folder's skills. Typing `@stand` asks five
 /// times in a second, and five reads of the same list are one read kept.
 pub struct Kept<T> {
-    held: std::sync::Mutex<std::collections::BTreeMap<String, (std::time::Instant, std::sync::Arc<T>)>>,
+    entries: std::sync::Mutex<std::collections::BTreeMap<String, (std::time::Instant, std::sync::Arc<T>)>>,
     fresh_for: std::time::Duration,
 }
 
 impl<T> Kept<T> {
     pub const fn new(fresh_for: std::time::Duration) -> Kept<T> {
-        Kept { held: std::sync::Mutex::new(std::collections::BTreeMap::new()), fresh_for }
+        Kept {
+            entries: std::sync::Mutex::new(std::collections::BTreeMap::new()), fresh_for }
     }
 
     pub fn get(&self, key: &str) -> Option<std::sync::Arc<T>> {
-        let held = self.held.lock().unwrap_or_else(|e| e.into_inner());
-        held.get(key).filter(|(at, _)| at.elapsed() < self.fresh_for).map(|(_, value)| value.clone())
+        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        entries
+            .get(key).filter(|(at, _)| at.elapsed() < self.fresh_for).map(|(_, value)| value.clone())
     }
 
     pub fn put(&self, key: &str, value: T) -> std::sync::Arc<T> {
         let value = std::sync::Arc::new(value);
-        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
-        held.retain(|_, (at, _)| at.elapsed() < self.fresh_for);
-        held.insert(key.to_string(), (std::time::Instant::now(), value.clone()));
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        entries.retain(|_, (at, _)| at.elapsed() < self.fresh_for);
+        entries.insert(key.to_string(), (std::time::Instant::now(), value.clone()));
         value
     }
 }

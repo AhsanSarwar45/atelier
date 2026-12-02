@@ -119,13 +119,13 @@ test('a live external Codex chat has rich sidebar activity and no transcript-hea
 
     await row.getByTestId('row-name').click();
     await expect(page.getByTestId('user-message').filter({ hasText: PROMPT })).toHaveCount(1);
-    await expect(page.getByTestId('held-elsewhere')).toBeVisible();
+    await expect(page.getByTestId('open-elsewhere')).toBeVisible();
     await expect(page.getByTestId('session-state'), 'status regressed into the transcript header').toHaveCount(0);
 
     await stop(child);
     await expect(row).toHaveAttribute('data-running', 'no', { timeout: 30_000 });
     await expect(row.getByTestId('external-origin')).toHaveCount(0);
-    await expect(page.getByTestId('held-elsewhere')).toHaveCount(0);
+    await expect(page.getByTestId('open-elsewhere')).toHaveCount(0);
     await expect(page.getByTestId('composer')).toBeEnabled();
   } finally {
     await stop(child);

@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { chatState } from '@/workbench/chat-state';
 import type { Doing } from '@/workbench/chat-state';
 import {
-  SUMMARY_HELD_AT,
+  SUMMARY_FILL_CAP,
   SUMMARY_RUNS_ENOUGH,
   SUMMARY_TYPICAL_MS,
   ownSummaryMedian,
@@ -35,17 +35,17 @@ describe('how full the bar is', () => {
   });
 
   it('fills against the middle of the runs measured on this machine', () => {
-    expect(summaryFill(SUMMARY_TYPICAL_MS / 2)).toBeCloseTo(SUMMARY_HELD_AT / 2, 5);
+    expect(summaryFill(SUMMARY_TYPICAL_MS / 2)).toBeCloseTo(SUMMARY_FILL_CAP / 2, 5);
   });
 
   it('arrives at its hold exactly when a typical run would finish', () => {
-    expect(summaryFill(SUMMARY_TYPICAL_MS)).toBe(SUMMARY_HELD_AT);
+    expect(summaryFill(SUMMARY_TYPICAL_MS)).toBe(SUMMARY_FILL_CAP);
   });
 
   it('never claims the last of it, however long the run goes on', () => {
     // Half of all runs are longer than the median. A bar that reached the end
     // and sat there would say finished while the work went on.
-    expect(summaryFill(SUMMARY_TYPICAL_MS * 10)).toBe(SUMMARY_HELD_AT);
+    expect(summaryFill(SUMMARY_TYPICAL_MS * 10)).toBe(SUMMARY_FILL_CAP);
     expect(summaryFill(SUMMARY_TYPICAL_MS * 10)).toBeLessThan(1);
     expect(summaryOverrun(SUMMARY_TYPICAL_MS - 1)).toBe(false);
     expect(summaryOverrun(SUMMARY_TYPICAL_MS)).toBe(true);
@@ -53,9 +53,9 @@ describe('how full the bar is', () => {
 
   it('takes a measured length from a caller that has one', () => {
     // A slower machine, or a longer conversation: same shape, different scale.
-    expect(summaryFill(30_000, 60_000)).toBeCloseTo(SUMMARY_HELD_AT / 2, 5);
+    expect(summaryFill(30_000, 60_000)).toBeCloseTo(SUMMARY_FILL_CAP / 2, 5);
     // And an estimate of nothing holds rather than dividing by zero.
-    expect(summaryFill(1_000, 0)).toBe(SUMMARY_HELD_AT);
+    expect(summaryFill(1_000, 0)).toBe(SUMMARY_FILL_CAP);
   });
 });
 
@@ -69,7 +69,7 @@ function foot(doing: Doing, sinceMs: number, typicalMs: number | null = null) {
   const now = Date.now();
   const read = chatState({
     state: 'dormant',
-    held: { id: 'ef56704b', holder: 'terminal', doing, since: now - sinceMs, turnSince: null, typicalMs },
+    externalSession: { id: 'ef56704b', client: 'terminal', doing, since: now - sinceMs, turnSince: null, typicalMs },
   });
   const line = workingLine({
     busy: false,
@@ -90,7 +90,7 @@ describe('the bar on the screen', () => {
     const bar = foot('summarising', 2_000);
     expect(bar, 'the one state with nothing else to look at').not.toBeNull();
     expect(Number(bar?.getAttribute('data-fill'))).toBeLessThan(5);
-    expect(bar?.getAttribute('data-held')).toBe('false');
+    expect(bar?.getAttribute('data-capped')).toBe('false');
   });
 
   it('is most of the way across in the middle of one', () => {
@@ -98,10 +98,10 @@ describe('the bar on the screen', () => {
     expect(Number(bar?.getAttribute('data-fill'))).toBe(48);
   });
 
-  it('holds at ninety-five past the estimate, and says it is holding', () => {
+  it('caps at ninety-five past the estimate, and marks itself capped', () => {
     const bar = foot('summarising', SUMMARY_TYPICAL_MS * 3);
     expect(bar?.getAttribute('data-fill')).toBe('95');
-    expect(bar?.getAttribute('data-held'), 'the last of it belongs to the finish').toBe('true');
+    expect(bar?.getAttribute('data-capped'), 'the last of it belongs to the finish').toBe('true');
   });
 
   it('is gone the moment the run finishes, because the state it belongs to has', () => {
@@ -154,11 +154,11 @@ describe("the estimate is this project's own once it has one", () => {
 
   it('fills the bar on the screen against that median rather than the machine-wide one', () => {
     // A project whose own runs take forty seconds, forty seconds in: over its
-    // own estimate and holding, while against the machine-wide 124s the same
+    // own estimate and capped, while against the machine-wide 124s the same
     // run would be a third of the way across.
     const its = foot('summarising', 40_000, 40_000);
     expect(its?.getAttribute('data-fill')).toBe('95');
-    expect(its?.getAttribute('data-held'), 'past its own estimate, waiting on the finish').toBe('true');
+    expect(its?.getAttribute('data-capped'), 'past its own estimate, waiting on the finish').toBe('true');
   });
 
   it('draws the same run as barely begun for a project whose runs are long', () => {

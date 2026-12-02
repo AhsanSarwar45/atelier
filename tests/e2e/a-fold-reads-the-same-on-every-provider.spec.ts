@@ -12,7 +12,7 @@
  *
  * One event had three readings: prose on Claude, an "unrecognized update" note
  * on Codex, whose adapter sends ACP's real `compaction_update`, and the actual
- * word, mark and measured bar only for a chat somebody ELSE held.
+ * label, icon and progress bar only for a chat open in another program.
  *
  * Both adapter shapes are scripted, and this case holds them to the same
  * screen: the word Summarising, the bar that only this state gets, and an

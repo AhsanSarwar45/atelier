@@ -53,7 +53,7 @@ function chatKeys(page: Page, among = '[data-testid="restore-row"]'): Promise<st
  * Opens one chat and waits for THAT chat to be the one drawn.
  *
  * Waiting for the pane itself proves nothing after the first chat: it is
- * already there, still holding the last conversation, while this one is being
+ * already there, still showing the last conversation, while this one is being
  * read off disk. Every walk in this file used to read the chat it had just
  * left, several times over (bw-khe.5).
  */
@@ -166,7 +166,7 @@ test.describe('the open chat', () => {
       expect(first, `${key} was never drawn`).toBeDefined();
       expect(
         first!.messages,
-        `the pane already held ${first!.messages} messages the moment it became ${key}`,
+        `the pane already contained ${first!.messages} messages the moment it became ${key}`,
       ).toBe(0);
     }
   });

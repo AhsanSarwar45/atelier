@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn, aProjectOfItsOwn, openChatTab } from './fixture-held';
+import { aChatSomebodyElseIsIn, aProjectOfItsOwn, openChatTab } from './fixture-external';
 
 /**
  * The shared search, drawn for chats and files, on a desktop and on a

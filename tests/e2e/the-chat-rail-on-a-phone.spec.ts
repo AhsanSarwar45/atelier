@@ -10,8 +10,8 @@ import { expect, test } from '@playwright/test';
  * The manager's own report. "remove the 'shut off chat' button that appears
  * inline on mobile, because on mobile that action is already done via the three
  * dots menu" -- the control is drawn over the clock and only under a pointer
- * that hovers, which a thumb has not got, so on a phone it was a place held for
- * a button nobody could summon. "move the time to the second row. make sure the
+ * that hovers, which touch screens lack, so on a phone it reserved space for
+ * a button nobody could show. "move the time to the second row. make sure the
  * status badge is adjusted accordingly and time doesnt get pushed off the
  * screen by long status messages" (bw-8kk4.1).
  *

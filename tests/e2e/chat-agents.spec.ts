@@ -269,7 +269,7 @@ test.describe('the agents a chat sends off', () => {
     const sentBy = await running.first().getAttribute('data-tool-id');
     expect(sentBy, 'the running call has no id').toBeTruthy();
 
-    // Held by ITS OWN ID from here on. Read as "whichever row is running", the
+    // Located by ITS OWN ID from here on. Read as "whichever row is running", the
     // row stops being that row the moment the call ends — so every later
     // question about it quietly becomes a question about nothing, which is not
     // the same as an answer (bw-7ks.22.32).
@@ -534,7 +534,7 @@ test.describe('the agents a chat sends off', () => {
    * moment is what the kit opens a task of its own for: the count below is only
    * a claim about whose work is announced if the helper's work is announceable
    * in the first place. What the four other kinds of line say — retrying,
-   * failed, given up on — is held next door in the sidecar's own suite, where
+   * failed, given up on — is tested in the sidecar's own suite, where
    * a failure and a busy service can be produced on demand and here they cannot.
    */
   test('keeps the lines about work it sent away where the reader asks for them, not on the page', async ({
@@ -891,9 +891,9 @@ test.describe('the agents a chat sends off', () => {
    * costs cannot be checked against a live run: the figures come back different
    * every time, so a case could only ever assert that some number is bigger than
    * some other number. Here every turn's spend is written down, so the chat's
-   * own line can be held to the exact sum — the chat's four turns of its own
-   * plus the whole of all three helpers — and a reading that quietly dropped
-   * the helpers would be off by a number this case names (bw-7ks.22.8).
+   * own line can be checked against the exact sum — the chat's four turns of
+   * its own plus the whole of all three subagents — and a reading that quietly
+   * dropped the subagents would be off by a number this case names (bw-7ks.22.8).
    *
    * What the kit reports to a LIVE chat already counts what it delegated:
    * measured 2026-08-20, a turn that sent one agent off reported $0.2399167,
@@ -907,7 +907,7 @@ test.describe('the agents a chat sends off', () => {
    * the drawing: three identical rows are exactly what a screen drawing the
    * first row three times would look like, and so is a static picture repeated.
    * So each one here was asked something else, ran on another model, took its
-   * own time and cost its own money — and every row is held to its own line,
+   * own time and cost its own money — and every row is checked against its own line,
    * with one of them opened into its own conversation to prove the row leads
    * where it says it does (bw-7ks.22.29).
    */

@@ -32,8 +32,9 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 
-import { PanelLeft, PanelRight, PanelRightClose, Search } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
+
+import { PanelLeft, PanelRight, PanelRightClose, Search } from 'lucide-react';
 
 import { TabLead, TabTrail, ToolButton } from '@/components/shell';
 import { Picker } from '@/components/ui/picker';
@@ -304,7 +305,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
 
   /**
    * A path that moved on disk — renamed, or gone — carried through everything
-   * this tab is holding (bw-5gax.2).
+   * this tab has open (bw-5gax.2).
    *
    * A folder is reported as itself, so what was open INSIDE it has to be worked
    * out here, which is right: this is the part that knows what is open. The
@@ -418,8 +419,8 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
   const [read, setRead] = useState<{ file: ViewedFile | null; error: string | null }>({ file: null, error: null });
 
   // Which file the answer being waited on is for. A read started for one file
-  // can still land after the reader has clicked on to the next, and without
-  // this the second file would be drawn holding the first one's text.
+  // can still resolve after the user has clicked the next one, and without
+  // this the second file would be shown with the first one's text.
   const wanted = useRef(file);
   wanted.current = file;
 
@@ -498,7 +499,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
           onClick={flipRight}
         />
       </TabTrail>
-      {/* The library's sheet held inside this box: on a phone a sheet from the
+      {/* The library's sheet, contained in this box: on a phone a sheet from the
           left edge with its own dimming beside it, over the work area only,
           like the chat's two (bw-e3dw.9); on a wide screen (`docked`) the
           column it has always been. Kept drawn while shut, so the folders

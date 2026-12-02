@@ -224,8 +224,8 @@ describe('what the chat is running, on its own line', () => {
 
   it('spaces its two chips the way the line spaces everything else', () => {
     // The group is a shrinking device and not a grouping anybody is meant to
-    // see. Holding its pair half a step closer than the line held the rest drew
-    // the four chips on that row as two pairs — 12px, 6px, 12px (bw-ja9l.10).
+    // see. Spacing its pair half a step closer than the line spaced the rest
+    // rendered the four chips on that row as two pairs — 12px, 6px, 12px (bw-ja9l.10).
     draw('opus', 'bypassPermissions');
     const group = screen.getByTestId('session-meta');
 

@@ -96,9 +96,9 @@ whenever the chat is not actually running. The supervisor also invents a word pe
 sidecar, passes it down as `ATELIER_WORKBENCH_TOKEN`, and sends it on every
 proxied request as `x-atelier-workbench`; the sidecar answers 403 without it.
 
-It used to be a fixed 3009, forwarded to on trust: whatever program held that
-port received the reader's conversation and answered the health check in the
-app's name, so a binary whose sidecar never started once still reported the chat
+It used to be a fixed 3009, forwarded to on trust: whatever program had bound that
+port received the user's conversation and answered the health check in the
+app's name, so a binary whose sidecar never started still reported the chat
 healthy (bw-8um.3.5). Loopback is not a boundary — every program on the machine
 can reach it — which is what the shared word is for.
 
@@ -109,7 +109,7 @@ Three environment escapes:
   mode: run `npm run workbench` in your own terminal and get hot reload.
 - `BEADS_WORKBENCH_PORT` — the port the spawned sidecar tries to bind, instead of
   asking the machine for a free one. It changes nothing about the trust: the
-  proxy still waits for the child's own announcement, so a port already held by
+  proxy still waits for the child's own announcement, so a port already in use by
   something else means no announcement and a 503, never a stranger's answer.
 - `BEADS_WORKBENCH_ENTRY` — the file to run. Default is the source above; a
   missing file is a warning and an offline Chat tab, not a crash.
@@ -242,11 +242,11 @@ waiting_choice · waiting_plan · stopped · errored · ended · dormant`
 The three `waiting_*` states plus `ended` are "blocked on the human". The tray
 is a filter over this and nothing more.
 
-Being worked in by another program is deliberately not one of these. It is not a
-state of a session of ours — the conversation may have no row here at all, and
-one this app drives can be held by a process of its own besides — so it rides
-beside the state rather than inside it, and `state` stays the authority on
-whether a driver of ours is attached (§6.3.4).
+Being open in another program (an external session) is deliberately not one of
+these states. It is not a state of one of our sessions — the conversation may
+have no row here at all, and one this app drives can also be open in another
+process — so it is reported alongside the state rather than inside it, and
+`state` remains the authority on whether one of our drivers is attached (§6.3.4).
 
 ### 2.4 The Driver interface
 
@@ -541,7 +541,7 @@ when a project has forty of them:
 |---|---|
 | first | the conversation's own **name** — the provider's title for it, not ours |
 | second | a **chip per card** it worked on, which opens that card, and a **chip naming the folder** it ran in |
-| beside them | the **state chip** — what it is doing this second — and, when another program holds the conversation, the **external mark** beside the name, whose tooltip names the holder (§6.3.4). Said once: a badge under the name repeating the word "external" was removed (bw-68kf.1) |
+| beside them | the **state chip** — what it is doing this second — and, when another program has the conversation open, the **external mark** beside the name, whose tooltip names that program (§6.3.4). Said once: a badge under the name repeating the word "external" was removed (bw-68kf.1) |
 
 The folder is the whole point of the second chip: a worktree's directory is
 named after the worktree, so two chats on the same project in different trees
@@ -638,12 +638,12 @@ which a browser already drawing the old one folds to exactly what a browser
 connecting fresh would (§4, bw-1u1.27). Only a chat this app has never driven is
 rewritten that way — one with live turns in it is the only copy of those.
 
-**A partial read is not a read.** The tail of a record is held back while its
-last calls have no result yet — what they will say is still being written, and
-drawing an unfinished command as if it had finished is a lie the reader cannot
-see. That held-back tail is then drawn by the live follower (§6.3.4) and by
-nothing else, so the moment the reader looks away it is nobody's: the follower
-goes with him, and a chat already marked as read is never read again. Whatever
+**A partial read is not a read.** The tail of a record is withheld while its
+last tool calls have no result yet — their output is still being written, and
+showing an unfinished command as finished would mislead the user with no way to
+tell. That withheld tail is then rendered by the live follower (§6.3.4) and by
+nothing else, so once the user navigates away nothing renders it: the follower
+stops with the view, and a chat already marked as read is never read again. Whatever
 the other program was in the middle of would be dropped for good, along with
 everything said after it. So the mark is set only when the whole record was
 taken; a chat left mid-command is read afresh the next time it is opened, which
@@ -686,7 +686,7 @@ ordinary writing box. A lock only as good as a stream is not a lock
 (bw-dmxj.12).
 
 So the screen tells the truth about what it knows. Whether the conversation is
-held arrives with the chat's own facts when it opens, rather than only from the
+open in another program arrives with the chat's own facts when it opens, rather than only from the
 stream, which closed the beat after opening in which a message would have woken
 a second agent (bw-dmxj.8). A dropped stream leaves the screen knowing nothing
 until it is back, which it arranges itself, waiting twice as long each time from
@@ -737,10 +737,10 @@ a rule that counted only terminals would have drawn it asleep and offered to
 wake a second agent on it — the whole of what this signal exists to prevent
 (bw-dmxj.13).
 
-**Held is not working, and the marker says which.** Occupancy and activity are
-two facts, and until 2026-08-21 the screens drew the first and called it the
-second: a terminal left at an empty prompt overnight held its conversation, and
-every screen said "working" over it. The tool answers this itself where it can —
+**Open elsewhere is not the same as working, and the marker says which.**
+Occupancy and activity are two facts, and until 2026-08-21 the screens showed
+the first and labelled it as the second: a terminal left at an empty prompt
+overnight kept its conversation open, and every screen said "working" over it. The tool answers this itself where it can —
 a marker written by a terminal carries `status` (`busy` or `idle`) and
 `statusUpdatedAt`, which is the process saying what it is doing rather than us
 inferring it from a file. Measured on this machine, 2026-08-21: of thirteen
@@ -770,18 +770,18 @@ follow the chat being opened is decided at the click and never revisited, and a
 two-second-old answer would leave a chat that started a moment ago drawn as a
 dead record for as long as it stays open.
 
-**What the list does with it.** A held chat sorts above every chat nobody is in
-and stands under a heading in place of a date — they sort above the days, so
-writing a day over them printed today twice on one list and explained nothing
-about why they were first (bw-dmxj.11). That heading is "Open elsewhere", which
-is the one thing every row under it has in common; it said "Working now" and
-filed a terminal sitting at a prompt as working, the same swap of occupancy for
-activity corrected everywhere else (bw-96is.15). Held-and-working and
-held-and-idle share the block rather than splitting into two: the list's order
-is held still while the reader is looking at it, so a second block would make a
-chat cross the rail under his hand the moment its terminal fell quiet, while
-what each one is doing is on the row itself and changes without moving. Date alone was the
-wrong order for the question the reader is asking, which is where the work is,
+**What the list does with it.** A chat open in another program sorts above
+every chat that is not, under a heading in place of a date — these chats sort
+above the days, so writing a day over them printed today twice in one list and
+did not explain why they were first (bw-dmxj.11). That heading is "Open
+elsewhere", which is the one thing every row under it has in common; it used to
+say "Working now" and filed a terminal sitting at a prompt as working, the same
+confusion of occupancy with activity corrected everywhere else (bw-96is.15).
+Working and idle external sessions share the block rather than splitting into
+two: the list's order is frozen while the user is looking at it, so a second
+block would move a chat under the user's pointer the moment its terminal went
+quiet, while what each one is doing is shown on the row itself and changes
+without moving. Date alone was the wrong order for the question the user is asking, which is where the work is,
 not what happened most recently: a chat running for an hour writes no more often
 than one read a minute ago, and the list draws a screenful, so the running one
 was not merely lower down, it was not drawn at all. The date on a row is the
@@ -790,35 +790,35 @@ app drives the chat and the chat worked on elsewhere is the one that matters
 most here (bw-dmxj.4). Both halves sort — the sidecar when it builds the list,
 the screen again after the stream has added to it.
 
-**And the order is held still while he is looking at it.** The rows at the top
+**And the order is frozen while the user is looking at it.** The rows at the top
 are the chats agents are working in, and on this machine that order moves every
 few seconds on its own: measured on 2026-08-20, the top six rows re-ordered
-inside six seconds with nothing clicked, so he aimed at the third row and opened
-the second (bw-khe.5). A row the list has already drawn therefore keeps its
+inside six seconds with nothing clicked, so the user aimed at the third row and
+opened the second (bw-khe.5). A row the list has already drawn therefore keeps its
 place while the tab stays open; only what is IN it changes, and a chat the list
 has never shown joins where the fresh order puts it. **The freeze stops at the
-heading over the row.** A row whose block has changed — his own message carried
-it out of yesterday into today, or another program took the chat up — is not
-where it was any more, and holding it there drew TODAY under YESTERDAY on the
-manager's own rail (bw-hgd2); such a row takes the place the fresh order gives
+heading over the row.** A row whose block has changed — the user's own message
+moved it out of yesterday into today, or another program opened the chat — is
+not where it was any more, and pinning it there showed TODAY under YESTERDAY in
+the user's own list (bw-hgd2); such a row takes the place the fresh order gives
 it, exactly as a row nobody has seen does. This costs the freeze nothing it was
-bought for: the rows that moved under his hand were rows an AGENT was writing
+bought for: the rows that moved under the user's pointer were rows an AGENT was writing
 in, and those keep one heading all day.
 
-**It keeps up without a reload.** The set of held conversations is its own frame
+**It updates without a reload.** The set of external sessions is its own frame
 on the watch stream, sent when the stream opens and again whenever it changes,
 the whole set each time: it is one entry per running chat on the machine, and a
 set is unambiguous where a started/stopped pair after a missed frame is not.
-Each entry carries what that holder is doing and which kind of holder it is, so
-a screen needs nothing else to draw the chat; the frame is sent again when a
-chat starts or stops being held, or when one of them changes between working and
-idle, and **not** on the passing of the seconds, or a long answer would send a
+Each entry carries what that session is doing and which kind of client it is
+(terminal or program), so a screen needs nothing else to render the chat; the
+frame is sent again when a chat is opened or closed in another program, or when
+one of them changes between working and idle, and **not** on the passing of the seconds, or a long answer would send a
 frame a beat for as long as it ran. It
 cannot ride a session's own events, because a chat being typed at in a terminal
 has no row here to carry one (bw-dmxj.5).
 
-**Inside such a chat, the messages arrive.** The line says what the holder is
-doing rather than asleep, and clears itself when that program stops
+**Inside such a chat, the messages arrive.** The status line says what the other
+program is doing, and clears itself when that program stops
 (bw-dmxj.10, §8.2.9), and opening one
 is no longer a photograph of the record at the moment of the click (bw-dmxj.6).
 There is no event to subscribe to — the other program answers to its own
@@ -826,7 +826,7 @@ terminal, not to us — so the record is watched: a beat every second and a half
 is one stat, the record is re-read only when that stat has moved, and only
 entries past the mark are said, so a chat nothing is happening in costs a stat
 and nothing else. Every chat being read that this app is not driving is watched,
-whether or not a terminal held it at the moment it was opened, because the owner
+whether or not a terminal had it open at the moment it was opened, because the owner
 opens a conversation and types into it in a terminal afterwards (bw-4wcd.20).
 
 #### 6.3.5 What a record line can be, and how its end is read
@@ -855,8 +855,8 @@ that are the kit talking to itself: a helper's finish notice has the same shape
 and *is* something an agent is expected to answer, and calling it settled would
 put a chat to sleep in the middle of the turn it started.
 
-**What it is for.** A held chat has no stream to ask. Its holder's marker
-answers when it writes one — a terminal does, a host-driven process does not —
+**What it is for.** An external session has no stream to ask. Its client's
+marker answers when it writes one — a terminal does, a host-driven process does not —
 and where it does not, the end of the record is the only evidence on the
 machine. `answerOwed` (`src/workbench/chat-state.ts`) reads it; `lastSaidSync`
 (`workbench/src/record-tail.ts`) finds the line, scanning backwards in doubling
@@ -891,13 +891,13 @@ sent off and 872 on the kit's own note of the last prompt.
 
 **Measured, before and after.** A record nothing has written to for an hour is
 over; if the reading still calls it a turn in flight, that chat draws Working
-for ever wherever its holder writes no status of its own. Run over every record
+for ever wherever its client writes no status of its own. Run over every record
 on this machine with the app's own functions rather than a copy of them:
 **182 such records before, 30 after.** The 30 that remain are all genuine — 8
 processes killed mid-tool-call, 11 helper notices a dead agent never answered,
 11 prompts nobody came back to — and none of them draws anything, because a dead
-holder is not in the running set and a chat nothing holds is read from our own
-side instead.
+client is not in the running set and a chat with no external session is read
+from our own side instead.
 
 ---
 
@@ -1132,8 +1132,8 @@ ranking is used rather than one of ours.
 
 **Two ways of sorting, and only one of them decides what is drawn
 (bw-6jq5).** Loudness says how hard a line pushes; it never said who the line
-was *for*, and the screen used it for both. So the reader opened a chat already
-holding every loud line the machine wrote about its own housekeeping. **This is the one place the measurement is written down**, because a count
+was *for*, and the screen used it for both. So the user opened a chat already
+containing every loud line the machine wrote about its own housekeeping. **This is the one place the measurement is written down**, because a count
 copied into a second file drifts from the first and did (bw-6jq5.7); the source
 comments point here. Measured 2026-08-20 by
 `scripts/chat-shows-what-is-yours.mjs` over the manager's own record: 118 chats,
@@ -1209,7 +1209,7 @@ real change.
   way to the screen, for the three that mattered.
 - **The check needs a real record and is run by hand.** It opens the workbench
   store read-only and dies if there is none, so it is not in `npm test`, which
-  has to pass on a machine that has never held a chat. `STORE=` points it at
+  has to pass on a machine that has never stored a chat. `STORE=` points it at
   another record.
 
 **Six families, and every kind lands in exactly one (bw-jkh2).** The rank above
@@ -1312,7 +1312,7 @@ hundred characters; the row's own toggle is disabled when there is no body, so a
 long notification or a subagent's description ended in an ellipsis with the rest
 of it reachable nowhere — against this section's own promise that the body of
 anything sits behind a click. Every quiet line whose text was cut now carries
-one, held where the line is built rather than in each branch so the next branch
+one, set where the line is built rather than in each branch so the next branch
 cannot forget it (bw-1u1.39). The converse holds too: a line that says
 everything it has keeps no body, and its toggle stays shut — a hook starting
 names the rule and the moment, and its line already says both, which is what
@@ -2087,7 +2087,7 @@ manager's reading of it, 2026-08-21: "just make sure everything about the state
 of chat is intuitive. currently its awful."
 
 **One reading, four drawings.** `src/workbench/chat-state.ts` is a pure function
-from what the driver last published and what the sidecar says about the holder,
+from what the driver last published and what the sidecar says about external sessions,
 to the three facts. Every screen draws that and nothing else, so they cannot
 disagree; it is a function rather than a component because the sidebar row, the
 chat's own line and the tray all need the answer and none of them are in
@@ -2167,18 +2167,18 @@ is what a chat a terminal holds draws too, because to a reader those are the
 same fact. A chat waiting on the reader wears a different mark, a hand, since it
 is not working and saying so is the point.
 
-**Who holds it never stands in place of the doing, and is said once.** Another
-program holding the conversation is a third fact, drawn as a small external mark
-beside the conversation's name, with the kind of holder in its tooltip — a
-terminal, or a program driving through the kit. It is drawn only on chats
-somebody else holds, so it means something by being there; the word it replaced
+**Which program has it open never replaces what it is doing, and is said once.**
+Another program having the conversation open is a third fact, shown as a small
+external mark beside the conversation's name, with the kind of client in its
+tooltip — a terminal, or a program driving through the kit. It is shown only on
+chats open in another program, so it means something by being there; the word it replaced
 meant "occupied" and was read as "working", which is the whole of what went
 wrong.
 
 It used to be said twice: the mark beside the name, and an `external` badge on
 the line below carrying the same word again. On a two-line row that is one fact
-occupying both lines, and the mark is the one the reader meets first, so the
-badge was removed and its tooltip's sentence — the holder — moved onto the mark
+occupying both lines, and the mark is the one the user sees first, so the
+badge was removed and its tooltip's sentence — the client — moved onto the mark
 (bw-68kf.1). The badge's own history is why the sentence was kept rather than
 dropped: it first shipped as `secondary`/`outline`, a pair `Badge` has no
 compound rule for, so it fell back to the same flat grey as an idle mark and
@@ -2186,35 +2186,35 @@ disappeared into the background of the selected row (bw-96is.10, bw-96is.19) —
 twice fixed for being unreadable, and a mark nobody can read is worth what the
 tooltip says and no more.
 
-**A hold that claims nothing opens no line.** The chip draws nothing at all for
-a hold whose holder reports neither a state nor a verb, and the badge used to be
-the only thing on that second line for such a chat. Without it the rail asks for
-a word before it opens the line, or a held row would carry an empty strip under
-its name (`chat-sidebar.tsx`).
+**An external session that reports nothing opens no line.** The chip renders
+nothing at all for an external session whose client reports neither a state nor
+a verb, and the badge used to be the only thing on that second line for such a
+chat. Without it the sidebar requires a word before it opens the line, or such a
+row would carry an empty strip under its name (`chat-sidebar.tsx`).
 
-**A held chat has no writing box, and the line in its place agrees with the
+**An external session has no composer, and the line in its place agrees with the
 mark.** The box used to be drawn in full and refuse every keystroke — a locked
 door where there is no door — because a message typed into it would wake a
 second agent on the same record (§6.3.3). What stands there instead is one
-sentence, and its words come from the same reading the mark does (`heldLine`),
+sentence, and its words come from the same reading the mark does (`externalSessionLine`),
 so the two cannot contradict: they *have this chat open*, and only when the mark
-says working does the sentence add that they are working in it now. It promises
-the box back when they **let go**, not when they stop — a terminal that has gone
-quiet still holds the conversation, and the box does not return until it exits
-(bw-96is.9). What refuses a send is that there is no box to send from, and not
-a flag on the button: the send carried a leftover `|| held` that could never
-come out true, since the branch it lives in only exists while nothing else holds
-the chat, and it is gone (bw-96is.23).
+says working does the sentence add that they are working in it now. It says the
+box returns when they **close it**, not when they go idle — a terminal that has
+gone quiet still has the conversation open, and the box does not return until
+it exits (bw-96is.9). A send is refused because there is no box to send from,
+not because of a flag on the button: the send carried a leftover check for an
+external session that could never be true, since the branch it lives in only
+runs while no other program has the chat open, and it is gone (bw-96is.23).
 
 **Three screens say who has the chat, and the sentence is written once.** The
 badge's tooltip, the line where the writing box would be, and the sidecar's
-refusal when a message is sent into a held conversation anyway all read
-`HOLDER_WORD` (`chat-state.ts`), which the sidecar imports across the process
+refusal when a message is sent into an external session anyway all read
+`CLIENT_LABEL` (`chat-state.ts`), which the sidecar imports across the process
 boundary like everything else it shares with the screen. Typed out separately
-they had already drifted — two of them said the holder *has this chat open* and
-the third said it was *working in* it, which is the swap this whole change
-removed, surviving in the one sentence a reader sees only when he has already
-been refused (bw-96is.13). The constant carries no full stop: the tooltip ends
+they had already drifted — two of them said the client *has this chat open* and
+the third said it was *working in* it, which is the confusion this whole change
+removed, surviving in the one sentence the user sees only after a send has
+already been refused (bw-96is.13). The constant carries no full stop: the tooltip ends
 the sentence, the line continues it.
 
 **Both marks carry an edge, so their shape does not depend on what they stand
@@ -2260,7 +2260,7 @@ hiding is the label inside it, and that is what the check measures.
 
 **A chat that is asleep says nothing at all.** Most of a list is asleep, and a
 pill on every row is a pill on none. The mark appears only when there is
-something to say — working, waiting, reachable, or held.
+something to say — working, waiting, reachable, or open elsewhere.
 
 **One clock for the page.** The seconds come off a single interval shared by
 every chip, so a list of forty rows costs one beat a second rather than forty,
@@ -2276,15 +2276,15 @@ has dropped, that same fetch is *older than what was just thrown away*: drawing
 it restarts a mark that had stopped and counts its seconds from whenever the
 pane happened to be opened, through up to the thirty-second retry ceiling, and
 nothing on the screen tells it from a chat somebody is really in. So the store
-remembers whether it has ever been told, and `useHeldFactsAreOld` is the one
-word both screens read — spoken before, silent now. On it each keeps the holder
-and forgets the doing (`holderOnly`): the badge stays, because a terminal does
+remembers whether it has ever been told, and `useExternalSessionsStale` is the one
+word both screens read — spoken before, silent now. On it each keeps the external session
+and drops its activity (`withoutActivity`): the badge stays, because a terminal does
 not walk away because a browser lost its connection, and the mark and its clock
 go, because that is the half that was changing second by second. Whether a chat
-is held at all is never degraded this way — it still falls back to what the
+is open elsewhere at all is never degraded this way — it still falls back to what the
 fetch said, which is what keeps the writing box shut on somebody else's
 conversation (bw-dmxj.12, bw-96is.22). A drop clears both halves of what the
-stream said; the map of what each holder is doing carried a comment claiming it
+stream said; the map of what each external session is doing carried a comment claiming it
 already did, and did not.
 
 #### Worktrees
@@ -2349,7 +2349,7 @@ Opened from inside a project, it starts in that project, the way the files
 search always did (bw-c1ti). The box opens already reading
 `project:<name>`, which the Project menu reads back and which can be deleted to
 search every project again — the scope is a word in the query, never a hidden
-setting. The AI ask has no box to read, so it is held to the project on the
+setting. The AI ask has no box to read, so it is restricted to the project on the
 server instead: it carries the project id, and every search its agent makes is
 made there whatever its own query names.
 
@@ -2386,16 +2386,16 @@ new page reading the old frame threw inside `EventSource.onmessage`, and the
 throw was invisible: every other frame went on arriving, the list went on
 drawing rows with their titles and times, and the screen was simply, silently,
 permanently wrong about the one fact the whole job was about — no moving mark
-and no badge on any held chat, until the tab was closed. Measured on the running
+and no badge on any external session, until the tab was closed. Measured on the running
 copy 2026-08-21: sidecar up since 10:51, page served 13:48, the wire still
 carrying `conversations` at 14:00.
 
 So `absorb` checks the shape of the one frame that carries structure, the
 message handler catches anything else, and both answer the same way:
 `useHelperMismatch()` goes true, the list draws one line saying the helper is out
-of date, and the rest of the stream keeps working. What is known about who is
-holding a chat goes to `null` — never to an empty set, which would draw every
-held chat as free and open the writing box on a conversation somebody is typing
+of date, and the rest of the stream keeps working. What is known about which
+chats are open elsewhere goes to `null` — never to an empty set, which would show
+every external session as free and open the composer on a conversation somebody is typing
 in, the exact door `bw-dmxj.12` closed. It clears itself on the first frame that
 does read, so a restarted sidecar heals the open tab without a reload
 (bw-96is.24; `helper-of-another-age.test.tsx`).
@@ -2462,7 +2462,7 @@ chat's own record file, whole. Two traps, both measured on record `bde56edd`:
    blocks are divided between them rather than repeated, and deduplicating both
    lost two calls in five.
 2. `getSessionMessages()` hands back only the turns since the last compaction —
-   37 turns of a record holding 2,313. `allLines()` in
+   37 turns of a record containing 2,313. `allLines()` in
    `workbench/src/record-tail.ts` reads the file whole instead (124ms on 30MB),
    which is the only source that spans every forgetting.
 
@@ -2568,7 +2568,7 @@ search, spend, plan usage, the token picture, report viewer), `tests/e2e/workben
 - A picture is inlined as a data URL in the event that carries it, so the
   transcript stays self-contained. A habit of pasting large images would grow
   the event log fast; the fix, when it is needed, is a blob beside the database
-  with the event holding a reference.
+  with the event storing a reference.
 - The side-by-side change view diffs the fragment the tool was handed
   (`old_string` against `new_string`), not the whole file before and after.
 - The body of anything is cut to `KEPT`, four thousand characters. A file
@@ -2581,7 +2581,7 @@ search, spend, plan usage, the token picture, report viewer), `tests/e2e/workben
   12,474 of the 17,104 quiet bytes measured. Cutting every body to `KEPT` and
   dropping the two lines that need none is what keeps that bounded. An install
   without hooks pays nothing.
-- That the tool changes the permission mode by itself is held at driver level
+- That the tool changes the permission mode by itself is tested at driver level
   rather than in the browser, because whether the agent calls `ExitPlanMode` is
   the model's decision and a standing browser check resting on it goes red for
   no reason. It was watched happening once by hand instead, 2026-08-19
@@ -2614,7 +2614,7 @@ search, spend, plan usage, the token picture, report viewer), `tests/e2e/workben
   Windows a marker a crash left behind whose number the system has since given
   to something else reads as a working chat until that program exits.
 - The lock only sees this machine. Two copies of the app on one machine share
-  the markers and so agree; a conversation held on another machine is invisible
+  the markers and so agree; a conversation open on another machine is invisible
   to both, which is a remote-machines question (§10, `bw-4rw`).
 - Following another program's chat is a poll, not a subscription: a stat every
   second and a half per chat being read. It is bounded by what is on screen —
@@ -2636,7 +2636,7 @@ search, spend, plan usage, the token picture, report viewer), `tests/e2e/workben
   actually running in it, which the isolated stack a check run builds cannot
   provide. What it covers is covered there by `chat-state.spec.ts` against a
   planted marker; the wording itself is unwatched.
-- No browser check kills the stream mid-session, so a held chat's mark stopping
+- No browser check kills the stream mid-session, so an external session's mark stopping
   when the connection drops (§8.2.9) is proved at both ends in unit cases — the
   store's word, the reading, the row builder — and by reverting each half, never
   on a drawn screen.

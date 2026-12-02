@@ -14,7 +14,7 @@
 //! instant the child exists, and `open` is written so there is no path where it
 //! is not.
 //!
-//! The master goes the other way: it is held until the child has been waited
+//! The master goes the other way: it is kept open until the child has been waited
 //! for. The crate's own example warns that some platforms are unhappy if it goes
 //! sooner, so `Drop` here takes the child down first and lets the master go
 //! after.
@@ -28,7 +28,7 @@
 //! `std::process::exit`, which is how it leaves on every path out of `main.rs`
 //! and when a newer build is installed over it (`handover.rs`): that call runs
 //! no `Drop`. What ends the shells there is the operating system closing the
-//! master along with every other handle the process held: the kernel hangs the
+//! master along with every other handle the process had open: the kernel hangs the
 //! terminal up on the way out, and the shell goes. Whether its jobs go with it
 //! is then down to the shell's manners — fish's are good, bash's depend on
 //! whether it was idle when the hangup came (see `sweep`, which is what makes
@@ -240,7 +240,7 @@ pub fn listed() -> Vec<PathBuf> {
 
 /// A live shell and everything it needs let go of in the right order.
 pub struct Shell {
-    /// Held until the child has been waited for, never dropped before it.
+    /// Kept open until the child has been waited for, never dropped before it.
     master: Box<dyn MasterPty + Send>,
     /// Taken at open even when nobody types, because this is what can end the
     /// shell's input at all.
@@ -592,7 +592,7 @@ mod tests {
     /// `Shell` never stores the slave, so the deadlock cannot happen there and a
     /// test against `Shell` can only ever show the end of the output arriving.
     /// This one keeps a slave handle deliberately and shows the output does not
-    /// end while it is held — which is the reason the type is shaped the way it
+    /// end while it is open — which is the reason the type is shaped the way it
     /// is, and the thing that would silently stop being true if someone parked
     /// the slave in a field for later.
     #[test]
@@ -633,7 +633,7 @@ mod tests {
         // was given.
         assert!(
             heard.recv_timeout(Duration::from_secs(2)).is_err(),
-            "the output ended while a slave handle was still held, so the hazard \
+            "the output ended while a slave handle was still open, so the hazard \
              this module is shaped around is not real and the shaping is cargo cult"
         );
 

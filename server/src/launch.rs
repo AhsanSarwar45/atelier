@@ -21,7 +21,7 @@
 //!   refills. Nothing the app is meant to do in one folder comes near the
 //!   budget, so a refusal means a fault, and the fault costs the computer a
 //!   bounded amount instead of everything it has. Work in other folders is
-//!   not held up by it.
+//!   not blocked by it.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;

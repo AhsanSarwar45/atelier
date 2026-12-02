@@ -308,7 +308,7 @@ pub struct Store {
     /// the count of them they were folded from (`projected_agents`).
     agents_folded: std::cell::RefCell<HashMap<String, ((i64, i64), Vec<Value>)>>,
     /// The writer's stored helpers of each chat it has written to, with the
-    /// seq the chat's items held them at (`project_appended`).
+    /// seq the chat's items had them at (`project_appended`).
     projected_agents: std::cell::RefCell<HashMap<String, (i64, Vec<Value>)>>,
     /// Each chat's helpers and their states as last read (`agent_states`).
     agent_states_seen: std::cell::RefCell<HashMap<String, ((i64, i64), Vec<(i64, Value)>)>>,
@@ -547,7 +547,7 @@ const UNFINISHED_TOOLS_SQL: &str = r#"SELECT substr(item_key,6) FROM transcript_
 /// What every connection, the writer and each reader, reads the file with.
 ///
 /// SQLite's own default is a 2 MB page cache, too small to hold even the
-/// index pages one busy chat's reads walk. 16 MB held one chat's, but the
+/// index pages one busy chat's reads walk. 16 MB fit one chat's, but the
 /// database is 19 GB and the chat list's and a big chat's index pages were
 /// still read again each time. Each connection keeps 64 MB of its own (four
 /// connections, so 256 MB at most, and only as it fills), and maps the first
@@ -566,11 +566,11 @@ struct Growing {
 /// much of it. Storing rewrites the whole message, so a reply stored with
 /// every piece wrote its own length thousands of times.
 const GROWN_WAITS: std::time::Duration = std::time::Duration::from_secs(2);
-const GROWN_HELD: usize = 16 * 1024;
+const GROWN_MAX_BYTES: usize = 16 * 1024;
 
 /// How much streamed text a chat holds back from its items before folding it
 /// (`project_appended`).
-const PIECES_HELD: usize = 64 * 1024;
+const PENDING_DELTA_BYTES: usize = 64 * 1024;
 
 /// The item a streamed piece adds its text to, for a piece.
 fn piece_key(event: &Event) -> Option<String> {
@@ -745,7 +745,7 @@ impl Store {
         // Everything else kept by chat. `turn` stays: it is what was spent,
         // and the spend totals still count it.
         for table in [
-            "message", "held_message", "transcript_item", "transcript_projection", "transcript_agent", "held_piece",
+            "message", "queued_message", "transcript_item", "transcript_projection", "transcript_agent", "pending_delta",
             "removed_item",
         ] {
             transaction.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
@@ -1071,12 +1071,12 @@ impl Store {
             .optional()
     }
 
-/// Whether a saved chat is really held in the project it is filed under.
+/// Whether a saved chat's folder is really in the project it is filed under.
 ///
 /// Provider discovery used to adopt every chat an adapter listed into
 /// whichever project was open at the time, and those rows are still on disk:
-/// 455 of the 643 filed under one project on the owner's own machine are held
-/// in other checkouts, in /tmp and in the home folder. The folder is the
+/// 455 of the 643 filed under one project on the owner's own machine are
+    /// located in other checkouts, in /tmp and in the home folder. The folder is the
 /// answer, so the rows correct themselves as they are read rather than needing
 /// the store rewritten under a running app (bw-t9no.2).
 ///
@@ -1085,7 +1085,7 @@ impl Store {
 /// keeps it; `folders` holds each project's once per listing (bw-ggbj.1).
 /// A chat inside a project nested in it — one of `others`, or a folder with
 /// its own `.atelier` — is that project's, not this one's (bw-6twt.1).
-fn held_in_its_project(
+fn belongs_to_its_project(
     session: &Session,
     folders: &mut std::collections::HashMap<String, Vec<std::path::PathBuf>>,
     others: &[std::path::PathBuf],
@@ -1098,7 +1098,8 @@ fn held_in_its_project(
         .or_insert_with(|| {
             crate::workbench::provider::folders_of(std::path::Path::new(&session.project_path))
         });
-    crate::workbench::provider::held_in(std::path::Path::new(&session.cwd), folders, others)
+    crate::workbench::provider::belongs_to_project(std::path::Path::new(&session.cwd), folders, others,
+        )
 }
 
     /// What the sweep asks for: the chats in the middle of a turn.
@@ -1195,7 +1196,7 @@ fn held_in_its_project(
         found
     }
 
-    /// Restore-list rows: every saved chat held in the project, wherever it was
+    /// Restore-list rows: every saved chat located in the project, wherever it was
     /// started, except the ones an agent started.
     ///
     /// This is the quick answer the list draws before provider discovery
@@ -1217,7 +1218,7 @@ fn held_in_its_project(
         if everything {
             let mut found = self.list_sessions(project_id)?;
             let mut folders = std::collections::HashMap::new();
-            found.retain(|session| Self::held_in_its_project(session, &mut folders, others));
+            found.retain(|session| Self::belongs_to_its_project(session, &mut folders, others));
             return Ok(found);
         }
         let visible = "COALESCE(begun_by, '') <> 'agent'";
@@ -1239,7 +1240,7 @@ fn held_in_its_project(
                 .collect::<rusqlite::Result<_>>()?,
         };
         let mut folders = std::collections::HashMap::new();
-        found.retain(|session| Self::held_in_its_project(session, &mut folders, others));
+        found.retain(|session| Self::belongs_to_its_project(session, &mut folders, others));
         Ok(found)
     }
 
@@ -1319,7 +1320,7 @@ fn held_in_its_project(
     /// limit looks at (`limit_resume.rs`).
     ///
     /// Candidates come off `chat_notice_by_kind`, so the read touches
-    /// limit notices alone; each is then held to the rule `current_notices` draws by.
+    /// limit notices alone; each is then checked against the rule `current_notices` uses.
     pub fn standing_usage_limits(&self) -> rusqlite::Result<Vec<StandingLimit>> {
         let mut statement = self.connection.prepare(
             r#"SELECT DISTINCT notice.session_id, session.provider FROM chat_notice AS notice
@@ -2149,9 +2150,9 @@ fn held_in_its_project(
         self.connection
             .prepare_cached("INSERT OR IGNORE INTO message (session_id, message_id, role, text, at) VALUES (?1,?2,?3,'',?4)")?
             .execute(params![session_id, message_id, role, at])?;
-        // An agent's reply arrives in thousands of pieces and is held
-        // (`grow_message`). What a person wrote is stored at once: it is one
-        // piece, and it is read back the moment it is sent.
+        // An agent's reply arrives as thousands of deltas and is buffered in
+        // memory (`grow_message`). A user message is stored at once: it is a
+        // single piece, and it is read back as soon as it is sent.
         if role == "assistant" && !self.reader {
             self.growing.borrow_mut().insert(
                 (session_id.to_string(), message_id.to_string()),
@@ -2163,8 +2164,8 @@ fn held_in_its_project(
 
     /// Add a piece to a message.
     ///
-    /// A piece of a reply opened by this process is held, and the stored
-    /// message is rewritten at most every `GROWN_WAITS` or `GROWN_HELD` bytes,
+    /// A delta of a reply opened by this process is buffered, and the stored
+    /// message is rewritten at most every `GROWN_WAITS` or `GROWN_MAX_BYTES` bytes,
     /// when anything else happens in the chat (`store_grown`) and before the
     /// messages are read here.
     pub fn grow_message(
@@ -2175,15 +2176,15 @@ fn held_in_its_project(
     ) -> rusqlite::Result<()> {
         let key = (session_id.to_string(), message_id.to_string());
         let mut growing = self.growing.borrow_mut();
-        let Some(held) = growing.get_mut(&key) else {
+        let Some(buffered) = growing.get_mut(&key) else {
             return self.add_to_message(session_id, message_id, text);
         };
-        held.text.push_str(text);
-        if held.text.len() < GROWN_HELD && held.stored_at.elapsed() < GROWN_WAITS {
+        buffered.text.push_str(text);
+        if buffered.text.len() < GROWN_MAX_BYTES && buffered.stored_at.elapsed() < GROWN_WAITS {
             return Ok(());
         }
-        let text = std::mem::take(&mut held.text);
-        held.stored_at = std::time::Instant::now();
+        let text = std::mem::take(&mut buffered.text);
+        buffered.stored_at = std::time::Instant::now();
         drop(growing);
         self.add_to_message(session_id, message_id, &text)
     }
@@ -2198,7 +2199,7 @@ fn held_in_its_project(
         Ok(())
     }
 
-    /// Store what is held of a chat's streamed replies and stop holding them:
+    /// Store the buffered text of a chat's streamed replies and stop buffering them:
     /// something other than a piece of text happened in the chat, so its
     /// replies so far are complete. `None` is every chat.
     pub fn store_grown(&self, session_id: Option<&str>) -> rusqlite::Result<()> {
@@ -2212,38 +2213,38 @@ fn held_in_its_project(
                 .filter(|(session, _)| session_id.is_none_or(|id| id == session))
                 .cloned()
                 .collect();
-            keys.into_iter().filter_map(|key| growing.remove(&key).map(|held| (key, held))).collect()
+            keys.into_iter().filter_map(|key| growing.remove(&key).map(|buffered| (key, buffered))).collect()
         };
-        for ((session, message), held) in ended {
-            self.add_to_message(&session, &message, &held.text)?;
+        for ((session, message), buffered) in ended {
+            self.add_to_message(&session, &message, &buffered.text)?;
         }
         Ok(())
     }
 
-    /// Store everything held and keep holding: the messages are about to be
+    /// Store all buffered text and keep buffering: the messages are about to be
     /// read on this connection.
     fn store_grown_now(&self) -> rusqlite::Result<()> {
         if self.growing.borrow().is_empty() {
             return Ok(());
         }
-        let held: Vec<_> = self
+        let buffered: Vec<_> = self
             .growing
             .borrow_mut()
             .iter_mut()
-            .filter(|(_, held)| !held.text.is_empty())
-            .map(|(key, held)| {
-                held.stored_at = std::time::Instant::now();
-                (key.clone(), std::mem::take(&mut held.text))
+            .filter(|(_, buffered)| !buffered.text.is_empty())
+            .map(|(key, buffered)| {
+                buffered.stored_at = std::time::Instant::now();
+                (key.clone(), std::mem::take(&mut buffered.text))
             })
             .collect();
-        for ((session, message), text) in held {
+        for ((session, message), text) in buffered {
             self.add_to_message(&session, &message, &text)?;
         }
         Ok(())
     }
 
     /// Store what has waited `GROWN_WAITS`, so a reply that stopped arriving
-    /// part way is not held for good. The replies stay held.
+    /// part way is not buffered indefinitely. The replies stay buffered.
     pub fn store_grown_that_waited(&self) -> rusqlite::Result<()> {
         if self.growing.borrow().is_empty() {
             return Ok(());
@@ -2252,10 +2253,12 @@ fn held_in_its_project(
             .growing
             .borrow_mut()
             .iter_mut()
-            .filter(|(_, held)| !held.text.is_empty() && held.stored_at.elapsed() >= GROWN_WAITS)
-            .map(|(key, held)| {
-                held.stored_at = std::time::Instant::now();
-                (key.clone(), std::mem::take(&mut held.text))
+            .filter(|(_, buffered)| {
+                !buffered.text.is_empty() && buffered.stored_at.elapsed() >= GROWN_WAITS
+            })
+            .map(|(key, buffered)| {
+                buffered.stored_at = std::time::Instant::now();
+                (key.clone(), std::mem::take(&mut buffered.text))
             })
             .collect();
         for ((session, message), text) in waited {
@@ -2274,22 +2277,22 @@ fn held_in_its_project(
     }
 
     /**
-     * The messages a reader wrote while the agent was working and chose to
-     * hold rather than interrupt with.
+     * Queue a message the user sent while the agent was running a turn,
+     * instead of interrupting the turn.
      *
-     * A held message is the reader's, not the provider's: it is kept here
-     * rather than in the event stream so it survives a reload and a restart,
-     * and so every window watching the chat sees the same waiting line. It
-     * becomes an ordinary message only when it is sent, either by the chat
-     * settling or by the reader pushing it through.
+     * Queued messages belong to the user, not the provider: they are stored
+     * here rather than in the event stream so they survive a reload and a
+     * restart, and every window showing the chat sees the same queue. A
+     * queued message becomes an ordinary message only when it is sent, either
+     * when the turn ends or when the user sends it immediately.
      *
-     * `sending` is the whole of the race control. Two drains can look at the
-     * same chat in the same instant — the five-second sweep and the event that
-     * ended the turn — and both would otherwise take the same line and send it
-     * twice. Taking a line is a conditional update, so exactly one of them
-     * comes away with it, and a send that fails puts it back (bw-r54j.2).
+     * The `sending` column prevents double sends. Two drains can check the
+     * same chat at the same moment (the five-second sweep and the event that
+     * ended the turn), and both would otherwise take the same message and send
+     * it twice. Taking a message is a conditional update, so exactly one of
+     * them gets it, and a failed send puts it back (bw-r54j.2).
      */
-    pub fn hold_message(
+    pub fn queue_message(
         &self,
         session_id: &str,
         id: &str,
@@ -2302,13 +2305,13 @@ fn held_in_its_project(
         let position: i64 = self
             .connection
             .query_row(
-                "SELECT COALESCE(MAX(position), 0) + 1 FROM held_message WHERE session_id = ?1",
+                "SELECT COALESCE(MAX(position), 0) + 1 FROM queued_message WHERE session_id = ?1",
                 params![session_id],
                 |row| row.get(0),
             )
             .unwrap_or(1);
         self.connection.prepare_cached(
-            "INSERT INTO held_message (id, session_id, position, text, images, parts, held_at, sending, origin)
+            "INSERT INTO queued_message (id, session_id, position, text, images, parts, queued_at, sending, origin)
              VALUES (?1,?2,?3,?4,?5,?6,?7,0,?8)",
         )?.execute(params![
             id,
@@ -2320,13 +2323,13 @@ fn held_in_its_project(
             at,
             from.map(Value::to_string)
         ])?;
-        Ok(held_row(id, session_id, text, images.clone(), parts.cloned(), from.cloned(), at, false))
+        Ok(queued_row(id, session_id, text, images.clone(), parts.cloned(), from.cloned(), at, false))
     }
 
-    /// Every message this chat is holding, oldest first.
-    pub fn held_messages(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
+    /// Every queued message of this chat, oldest first.
+    pub fn queued_messages(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
         let mut statement = self.connection.prepare_cached(
-            "SELECT id, text, images, parts, held_at, pushed, origin FROM held_message
+            "SELECT id, text, images, parts, queued_at, pushed, origin FROM queued_message
              WHERE session_id = ?1 ORDER BY position",
         )?;
         let rows = statement.query_map(params![session_id], |row| {
@@ -2337,7 +2340,7 @@ fn held_in_its_project(
             let at: String = row.get(4)?;
             let pushed: bool = row.get(5)?;
             let from: Option<String> = row.get(6)?;
-            Ok(held_row(
+            Ok(queued_row(
                 &id,
                 session_id,
                 &text,
@@ -2351,75 +2354,75 @@ fn held_in_its_project(
         rows.collect()
     }
 
-    /// Whether this chat has a held message no sender has claimed yet.
-    pub fn has_waiting_message(&self, session_id: &str) -> rusqlite::Result<bool> {
+    /// Whether this chat has a queued message no sender has claimed yet.
+    pub fn has_queued_message(&self, session_id: &str) -> rusqlite::Result<bool> {
         self.connection
-            .prepare_cached("SELECT EXISTS (SELECT 1 FROM held_message WHERE session_id = ?1 AND sending = 0)")?
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM queued_message WHERE session_id = ?1 AND sending = 0)")?
             .query_row(params![session_id], |row| row.get(0))
     }
 
     /**
-     * Claim one held message for sending, or nothing when another sender
+     * Claim one queued message for sending, or nothing when another sender
      * already has it.
      *
-     * `id` names a message the reader pushed; without one this takes the
+     * `id` names a message the user pushed; without one this takes the
      * oldest, which is what a settled chat does on its own.
      */
-    pub fn take_held(
+    pub fn take_queued(
         &self,
         session_id: &str,
         id: Option<&str>,
     ) -> rusqlite::Result<Option<Value>> {
-        let held = self.held_messages(session_id)?;
+        let queued = self.queued_messages(session_id)?;
         let wanted = match id {
-            Some(id) => held.into_iter().find(|row| row["id"] == json!(id)),
-            None => held.into_iter().next(),
+            Some(id) => queued.into_iter().find(|row| row["id"] == json!(id)),
+            None => queued.into_iter().next(),
         };
         let Some(wanted) = wanted else {
             return Ok(None);
         };
         let taken = self
             .connection
-            .prepare_cached("UPDATE held_message SET sending = 1 WHERE id = ?1 AND sending = 0")?
+            .prepare_cached("UPDATE queued_message SET sending = 1 WHERE id = ?1 AND sending = 0")?
             .execute(params![wanted["id"].as_str().unwrap_or_default()])?;
         Ok((taken == 1).then_some(wanted))
     }
 
     /**
-     * Move a waiting message to the front of its chat's queue, because the
-     * reader asked for it now.
+     * Move a queued message to the front of its chat's queue, because the
+     * user chose to send it now.
      *
-     * The turn is being interrupted for this message, so it is the one the
-     * turn's end sends, whatever was waiting before it, and it is marked
-     * pushed: the reader has sent it, and it is drawn as sent. None when it is
-     * not waiting any more: already on its way, dropped, or never this chat's.
+     * The turn is being interrupted for this message, so it is the one sent
+     * when the turn ends, ahead of any message queued before it, and it is
+     * marked pushed: the user has sent it, and it is shown as sent. None when
+     * it is no longer queued: already being sent, dropped, or not in this chat.
      */
     pub fn put_first(&self, session_id: &str, id: &str) -> rusqlite::Result<Option<Value>> {
         let moved = self.connection.prepare_cached(
-            "UPDATE held_message
-             SET position = (SELECT MIN(position) - 1 FROM held_message WHERE session_id = ?1),
+            "UPDATE queued_message
+             SET position = (SELECT MIN(position) - 1 FROM queued_message WHERE session_id = ?1),
                  pushed = 1
              WHERE id = ?2 AND session_id = ?1 AND sending = 0",
         )?.execute(params![session_id, id])?;
         if moved == 0 {
             return Ok(None);
         }
-        Ok(self.held_messages(session_id)?.into_iter().find(|row| row["id"] == json!(id)))
+        Ok(self.queued_messages(session_id)?.into_iter().find(|row| row["id"] == json!(id)))
     }
 
     /**
-     * Put pushed messages back to plain waiting, because the turn they were
-     * pushed into was stopped rather than ended for them. Answers the rows it
-     * changed, first in line first.
+     * Return pushed messages to the queue, because the turn they were pushed
+     * into was stopped rather than ended for them. Returns the changed rows,
+     * in queue order.
      */
-    pub fn unpush_held(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
+    pub fn unpush_queued(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
         let pushed: Vec<Value> = self
-            .held_messages(session_id)?
+            .queued_messages(session_id)?
             .into_iter()
             .filter(|row| row["pushed"] == json!(true))
             .collect();
         self.connection
-            .prepare_cached("UPDATE held_message SET pushed = 0 WHERE session_id = ?1")?
+            .prepare_cached("UPDATE queued_message SET pushed = 0 WHERE session_id = ?1")?
             .execute(params![session_id])?;
         Ok(pushed
             .into_iter()
@@ -2432,37 +2435,37 @@ fn held_in_its_project(
 
     /// Put a claimed message back, because the send it was claimed for failed.
     /// It is waiting again, so it is no longer drawn as sent.
-    pub fn release_held(&self, id: &str) -> rusqlite::Result<()> {
+    pub fn release_queued(&self, id: &str) -> rusqlite::Result<()> {
         self.connection
-            .prepare_cached("UPDATE held_message SET sending = 0, pushed = 0 WHERE id = ?1")?
+            .prepare_cached("UPDATE queued_message SET sending = 0, pushed = 0 WHERE id = ?1")?
             .execute(params![id])?;
         Ok(())
     }
 
     /**
-     * Drop a held message at the reader's word.
+     * Delete a queued message at the user's request.
      *
-     * A message already claimed for sending is not the reader's to drop: it is
-     * on its way, and deleting the row here would leave the transcript with a
-     * message nothing is holding and nothing can put back. Those answer None,
-     * the same as an id this chat never held.
+     * A message already claimed for sending cannot be dropped: it is being
+     * sent, and deleting the row here would leave the transcript with a
+     * message that is neither queued nor recoverable. Those return None, the
+     * same as an id this chat never queued.
      */
-    pub fn drop_held(&self, session_id: &str, id: &str) -> rusqlite::Result<Option<Value>> {
-        let held = self
-            .held_messages(session_id)?
+    pub fn drop_queued(&self, session_id: &str, id: &str) -> rusqlite::Result<Option<Value>> {
+        let queued = self
+            .queued_messages(session_id)?
             .into_iter()
             .find(|row| row["id"] == json!(id));
         let gone = self
             .connection
-            .prepare_cached("DELETE FROM held_message WHERE id = ?1 AND session_id = ?2 AND sending = 0")?
+            .prepare_cached("DELETE FROM queued_message WHERE id = ?1 AND session_id = ?2 AND sending = 0")?
             .execute(params![id, session_id])?;
-        Ok((gone == 1).then_some(held).flatten())
+        Ok((gone == 1).then_some(queued).flatten())
     }
 
     /// Forget a claimed message once its send was accepted.
-    pub fn forget_held(&self, id: &str) -> rusqlite::Result<()> {
+    pub fn forget_queued(&self, id: &str) -> rusqlite::Result<()> {
         self.connection
-            .prepare_cached("DELETE FROM held_message WHERE id = ?1")?
+            .prepare_cached("DELETE FROM queued_message WHERE id = ?1")?
             .execute(params![id])?;
         Ok(())
     }
@@ -2967,9 +2970,9 @@ fn held_in_its_project(
         // A reply streams in as many small pieces, and folding each into its
         // item rewrote the whole item every time: a 600 KB reply in 2,000
         // pieces wrote about a gigabyte. A piece whose item is already there
-        // waits in `held_piece` and is folded with the next other event, or
-        // once `PIECES_HELD` bytes wait; a page shows the waiting text on top
-        // of its item (`with_held_pieces`).
+        // waits in `pending_delta` and is folded with the next other event, or
+        // once `PENDING_DELTA_BYTES` bytes wait; a page shows the waiting text on top
+        // of its item (`with_pending_deltas`).
         if let Some(key) = piece_key(&event) {
             let there = self
                 .connection
@@ -2978,34 +2981,34 @@ fn held_in_its_project(
             if there {
                 let text = event.fields.get("text").and_then(Value::as_str).unwrap_or_default();
                 self.connection
-                    .prepare_cached("INSERT OR REPLACE INTO held_piece VALUES (?1,?2,?3,?4)")?
+                    .prepare_cached("INSERT OR REPLACE INTO pending_delta VALUES (?1,?2,?3,?4)")?
                     .execute(params![session_id, seq, key, text])?;
                 let waiting: i64 = self
                     .connection
-                    .prepare_cached("SELECT COALESCE(SUM(length(text)),0) FROM held_piece WHERE session_id=?1")?
+                    .prepare_cached("SELECT COALESCE(SUM(length(text)),0) FROM pending_delta WHERE session_id=?1")?
                     .query_row([session_id], |row| row.get(0))?;
-                if (waiting as usize) < PIECES_HELD {
+                if (waiting as usize) < PENDING_DELTA_BYTES {
                     return Ok(());
                 }
-                return self.fold_held(session_id, None);
+                return self.fold_pending_deltas(session_id, None);
             }
         }
-        self.fold_held(session_id, Some(event))
+        self.fold_pending_deltas(session_id, Some(event))
     }
 
     /// Fold the chat's waiting pieces, then `event`.
-    fn fold_held(&self, session_id: &str, event: Option<Event>) -> rusqlite::Result<()> {
-        let held: Vec<(i64, String, String)> = self
+    fn fold_pending_deltas(&self, session_id: &str, event: Option<Event>) -> rusqlite::Result<()> {
+        let pending: Vec<(i64, String, String)> = self
             .connection
-            .prepare_cached("SELECT seq, item_key, text FROM held_piece WHERE session_id=?1 ORDER BY seq")?
+            .prepare_cached("SELECT seq, item_key, text FROM pending_delta WHERE session_id=?1 ORDER BY seq")?
             .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let mut events = Vec::with_capacity(held.len() + 1);
-        if !held.is_empty() {
+        let mut events = Vec::with_capacity(pending.len() + 1);
+        if !pending.is_empty() {
             self.connection
-                .prepare_cached("DELETE FROM held_piece WHERE session_id=?1")?
+                .prepare_cached("DELETE FROM pending_delta WHERE session_id=?1")?
                 .execute([session_id])?;
-            for (seq, key, text) in held {
+            for (seq, key, text) in pending {
                 let (kind, id) = key.split_once(':').unwrap_or_default();
                 let kind = if kind == "thinking" { "thinking.delta" } else { "text.delta" };
                 let piece = json!({"type": kind, "sessionId": session_id, "messageId": id, "text": text, "seq": seq});
@@ -3016,18 +3019,18 @@ fn held_in_its_project(
         self.fold_appended(session_id, events)
     }
 
-    /// `rows` with the text still waiting in `held_piece` added to its items.
-    fn with_held_pieces(&self, session_id: &str, rows: &mut [(i64, Value)]) -> rusqlite::Result<()> {
-        let held: Vec<(String, String)> = self
+    /// `rows` with the text still waiting in `pending_delta` added to its items.
+    fn with_pending_deltas(&self, session_id: &str, rows: &mut [(i64, Value)]) -> rusqlite::Result<()> {
+        let pending: Vec<(String, String)> = self
             .connection
-            .prepare_cached("SELECT item_key, text FROM held_piece WHERE session_id=?1 ORDER BY seq")?
+            .prepare_cached("SELECT item_key, text FROM pending_delta WHERE session_id=?1 ORDER BY seq")?
             .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        if held.is_empty() {
+        if pending.is_empty() {
             return Ok(());
         }
         let mut waiting: HashMap<String, String> = HashMap::new();
-        for (key, text) in held {
+        for (key, text) in pending {
             waiting.entry(key).or_default().push_str(&text);
         }
         for (_, item) in rows.iter_mut() {
@@ -3051,7 +3054,7 @@ fn held_in_its_project(
         let seq = last.fields.get("seq").and_then(Value::as_i64).unwrap_or_default();
         if last.kind == EventKind::TranscriptReset {
             self.projected_agents.borrow_mut().remove(session_id);
-            for table in ["transcript_item", "transcript_agent", "removed_item", "held_piece"] {
+            for table in ["transcript_item", "transcript_agent", "removed_item", "pending_delta"] {
                 self.connection
                     .prepare_cached(&format!("DELETE FROM {table} WHERE session_id=?1"))?
                     .execute([session_id])?;
@@ -3071,15 +3074,15 @@ fn held_in_its_project(
             .query_row([session_id], |row| row.get(0))
             .optional()?
             .unwrap_or_default();
-        // The helpers held from the last event folded, if nothing else has
-        // moved the items since; read again otherwise.
-        let held_agents = self
+        // The subagents cached from the last folded event, if nothing else has
+        // changed the items since; read again otherwise.
+        let cached_agents = self
             .projected_agents
             .borrow_mut()
             .remove(session_id)
             .filter(|(at, _)| *at == projected)
             .map(|(_, agents)| agents);
-        let agents = match held_agents {
+        let agents = match cached_agents {
             Some(agents) => agents,
             None => self.projected_agents_without_ensuring(session_id)?,
         };
@@ -3139,7 +3142,7 @@ fn held_in_its_project(
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.extend(nested);
         rows.sort_by_key(|row| row.0);
-        self.with_held_pieces(session_id, &mut rows)?;
+        self.with_pending_deltas(session_id, &mut rows)?;
         Ok(TranscriptItemPage {
             items: rows.into_iter().map(|row| row.1).collect(),
             cursor: if has_older { oldest } else { None },
@@ -3172,12 +3175,12 @@ fn held_in_its_project(
     pub fn snapshot_agents(&self, session_id: &str) -> rusqlite::Result<(Vec<Value>, usize)> {
         // The live helpers and a count of the rest, however many the chat
         // has run.
-        let held: Option<(String, i64)> = self
+        let stored: Option<(String, i64)> = self
             .connection
             .prepare_cached("SELECT live_agents, finished_agents FROM transcript_projection WHERE session_id=?1")?
             .query_row([session_id], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?;
-        match held {
+        match stored {
             Some((live, finished)) => Ok((serde_json::from_str(&live).map_err(json_error)?, finished as usize)),
             None => Ok((Vec::new(), 0)),
         }
@@ -3230,7 +3233,7 @@ fn held_in_its_project(
         let has_older = rows.len() > limit;
         rows.truncate(limit);
         rows.reverse();
-        self.with_held_pieces(session_id, &mut rows)?;
+        self.with_pending_deltas(session_id, &mut rows)?;
         let oldest = rows.first().map(|row| row.0);
         Ok(TranscriptItemPage {
             items: rows.into_iter().map(|row| row.1).collect(),
@@ -3491,7 +3494,7 @@ fn explicit_title_from_event(event: &Value) -> Option<&str> {
         .flatten()
 }
 
-fn held_row(
+fn queued_row(
     id: &str,
     session_id: &str,
     text: &str,
@@ -3507,7 +3510,7 @@ fn held_row(
         "text": text,
         "images": images,
         "parts": parts,
-        "heldAt": at,
+        "queuedAt": at,
         "pushed": pushed,
     });
     // Where a line Atelier sent on its own came from (`tell_chat`); absent
@@ -3532,15 +3535,16 @@ fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Before the numbered steps, which use the current column names.
     legacy_names::rename_provider_columns(&transaction)?;
+    legacy_names::rename_queue_tables(&transaction)?;
     transaction
         .execute_batch("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")?;
-    let held = transaction
+    let stored = transaction
         .query_row("SELECT version FROM schema_version", [], |row| {
             row.get::<_, i64>(0)
         })
         .optional()?;
-    let mut version = held.unwrap_or(0).max(0) as usize;
-    if held.is_none() {
+    let mut version = stored.unwrap_or(0).max(0) as usize;
+    if stored.is_none() {
         transaction.execute("INSERT INTO schema_version VALUES (0)", [])?;
     }
     let from = version;
@@ -3564,7 +3568,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     // while it is there; a chat written since sets its own.
     let logged = table_exists(transaction, "event")?;
     // The event table's own key is (session_id, seq), so this index was an
-    // exact copy of it: every append wrote it twice and it held a second
+    // exact copy of it: every append wrote it twice and it stored a second
     // copy of the key on disk. It is dropped here, not in the numbered list,
     // because that list is replayed from whatever version a database is at
     // (bw-xeeqg.7).
@@ -3722,35 +3726,35 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
          ) WITHOUT ROWID;",
     )?;
     transaction.execute_batch(
-        "CREATE TABLE IF NOT EXISTS held_message (
+        "CREATE TABLE IF NOT EXISTS queued_message (
            id TEXT PRIMARY KEY,
            session_id TEXT NOT NULL,
            position INTEGER NOT NULL,
            text TEXT NOT NULL,
            images TEXT NOT NULL,
            parts TEXT,
-           held_at TEXT NOT NULL,
+           queued_at TEXT NOT NULL,
            sending INTEGER NOT NULL DEFAULT 0
          );
-         CREATE INDEX IF NOT EXISTS held_message_in_order
-           ON held_message(session_id, position);",
+         CREATE INDEX IF NOT EXISTS queued_message_in_order
+           ON queued_message(session_id, position);",
     )?;
     // Whether the reader sent it now: the turn is being ended for it, so it is
     // drawn as sent rather than as waiting (`put_first`).
-    if !columns(transaction, "held_message")?
+    if !columns(transaction, "queued_message")?
         .iter()
         .any(|name| name == "pushed")
     {
         transaction
-            .execute_batch("ALTER TABLE held_message ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0;")?;
+            .execute_batch("ALTER TABLE queued_message ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0;")?;
     }
     // Where a line Atelier sent on its own came from, kept while it waits so
     // it is still drawn as an automated message once sent.
-    if !columns(transaction, "held_message")?
+    if !columns(transaction, "queued_message")?
         .iter()
         .any(|name| name == "origin")
     {
-        transaction.execute_batch("ALTER TABLE held_message ADD COLUMN origin TEXT;")?;
+        transaction.execute_batch("ALTER TABLE queued_message ADD COLUMN origin TEXT;")?;
     }
     /*
       The choices a provider last offered, one row per provider account and
@@ -3850,7 +3854,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
              seq INTEGER NOT NULL,
              PRIMARY KEY (session_id, item_key)
            ) WITHOUT ROWID;
-           CREATE TABLE IF NOT EXISTS held_piece (
+           CREATE TABLE IF NOT EXISTS pending_delta (
              session_id TEXT NOT NULL,
              seq INTEGER NOT NULL,
              item_key TEXT NOT NULL,
@@ -4054,7 +4058,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
 }
 
 /**
- * One row per chat another program is holding, enforced by the database.
+ * One row per external session (a chat open in another program), enforced by the database.
  *
  * A chat opened in a terminal is discovered rather than created here, and the
  * discovery caches a row for it the first time it is seen. Two of those
@@ -4174,7 +4178,7 @@ fn columns(transaction: &Transaction<'_>, table: &str) -> rusqlite::Result<Vec<S
             | "event"
             | "transcript_projection"
             | "session_notice"
-            | "held_message"
+            | "queued_message"
             | "transcript_item"
     ));
     let mut statement = transaction.prepare(&format!("PRAGMA table_xinfo({table})"))?;
@@ -4458,7 +4462,7 @@ mod tests {
     ///
     /// A tray row said what a chat wanted and never when it started wanting it,
     /// so a chat that stopped a minute ago and one that stopped last night read
-    /// exactly alike, and nothing anywhere held the difference (bw-zvgc). The
+    /// exactly alike, and nothing anywhere stored the difference (bw-zvgc). The
     /// moment is kept here, where every state change passes, and only an
     /// arrival counts: a chat told again what it is already doing has not
     /// appeared again.
@@ -5075,13 +5079,13 @@ mod tests {
      *
      * Provider discovery adopted every chat an adapter listed into whichever
      * project was open, and those rows are on disk: 455 of the 643 filed under
-     * one project on the owner's machine are held in aspen, in keystone, in
+     * one project on the owner's machine are located in aspen, in keystone, in
      * /tmp and in the home folder. Reading the folder off the row is what
      * corrects them, so the switch for the agents' own chats — which shows
      * every row for diagnosis — does not bring them back either (bw-t9no.2).
      */
     #[test]
-    fn restore_sessions_drop_a_chat_filed_under_a_project_it_is_not_held_in() {
+    fn restore_sessions_drop_a_chat_filed_under_a_project_it_is_not_located_in() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         for (id, cwd) in [
@@ -5165,9 +5169,9 @@ mod tests {
     }
 
     /// A worktree git keeps outside the project's own folder is still the
-    /// project's, so a saved chat held there stays on its list (bw-ggbj.1).
+    /// project's, so a saved chat located there stays on its list (bw-ggbj.1).
     #[test]
-    fn restore_sessions_keep_a_chat_held_in_a_worktree_outside_the_project_folder() {
+    fn restore_sessions_keep_a_chat_located_in_a_worktree_outside_the_project_folder() {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("keystone");
         let beside = root.path().join("worktrees").join("keystone").join("key-1");
@@ -5227,8 +5231,8 @@ mod tests {
      * The restore list answers from the database alone, before provider
      * discovery has finished, so the record's reading of who started a chat is
      * kept on the row the first time it is seen. Without it the rows adopted
-     * before there was any such rule filled the list forever: Corsetta's held
-     * 125 review and harness chats against 63 of his own (bw-p61.17).
+     * before there was any such rule filled the list forever: one user's list
+     * showed 125 review and harness chats against 63 of their own (bw-p61.17).
      */
     #[test]
     fn restore_sessions_hide_a_saved_chat_an_agent_started() {
@@ -6013,7 +6017,7 @@ mod tests {
         assert_eq!(store.current_notices("chat").unwrap().len(), 1);
     }
 
-    /// A chat counts as held by its usage limit while its newest limit notice
+    /// A chat counts as blocked by its usage limit while its newest limit notice
     /// stands, and only a chat started here counts at all: one begun in a
     /// terminal is that terminal's to resume.
     #[test]
@@ -6327,7 +6331,7 @@ mod tests {
     ///
     /// The count used to be asked per completion, which re-read the chat's
     /// whole message history each time; on the owner's heaviest chat that was
-    /// fifteen seconds with the single database thread held shut (bw-oion.1).
+    /// fifteen seconds with the single database thread blocked (bw-oion.1).
     #[test]
     fn workbench_core_turns_are_counted_in_one_pass_over_the_started_messages() {
         let directory = tempfile::tempdir().unwrap();
