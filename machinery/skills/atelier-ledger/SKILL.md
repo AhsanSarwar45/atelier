@@ -102,7 +102,9 @@ reopens the owner's decision.
   chat was asked to do: the owner's messages, the brief and messages from
   the main chat, a workflow stage's prompt and the chat's open tasks.
   `performance` raises a cost out of proportion to the work's share, such as
-  one effect taking most of a frame. A warning cites the entry, the words of
+  one effect taking most of a frame. `verification` raises a result its
+  evidence does not support, such as a timing taken from a build that does
+  not hold the change. A warning cites the entry, the words of
   the request or the number; answer it with evidence, or change course.
 - Each watcher runs in a side chat of its own, on this chat's account and
   model unless the owner picked others. That chat is not one of your

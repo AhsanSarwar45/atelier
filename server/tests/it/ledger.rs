@@ -76,6 +76,8 @@ async fn play(database: ChatDb, id: String, prompt: String) {
     }
     let reply = wrapped["result"].as_str().unwrap_or_default().to_string();
     let message = format!("reply-{}", uuid_like());
+    // A real provider says it is streaming once its reply starts.
+    stream(&database, &id, json!({"type": "session.state", "state": "streaming"})).await;
     stream(&database, &id, json!({"type": "message.started", "messageId": message, "role": "assistant"})).await;
     stream(&database, &id, json!({"type": "text.delta", "messageId": message, "text": reply})).await;
     stream(&database, &id, json!({"type": "message.completed", "messageId": message})).await;
@@ -939,6 +941,88 @@ async fn the_performance_guard_reads_what_a_command_printed_and_raises_a_cost_ou
 }
 
 #[tokio::test]
+async fn the_scribe_records_entries_and_sends_none_of_the_notes_other_watchers_send() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    add(&fixture, "plain", "tiles", settled_attempt(&head(&fixture))).await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "scribe"})).await;
+    let before = told(&fixture, "plain", 1000).await.len();
+    goes(&fixture, "plain", &["thinking"]).await;
+    says(&fixture, "plain", "m1", "scene:scribe-strays We keep the sorted Vec; the HashMap hashed 64-byte keys.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+    let done = runs(&fixture, "plain", "scribe", 1, 4000).await;
+    assert_eq!(done[0]["status"], "quiet", "the scribe's run was counted as a warning: {done:?}");
+    for kind in ["warnings", "drift", "concerns"] {
+        assert_eq!(done[0][kind], json!([]), "the scribe kept {kind}: {done:?}");
+    }
+    assert_eq!(entries(&fixture, "tiles").await.len(), 2, "the scribe's entry was not recorded");
+    let after = told(&fixture, "plain", 500).await;
+    assert_eq!(after.len(), before, "the scribe sent the chat a note: {after:?}");
+}
+
+#[tokio::test]
+async fn runs_of_one_watcher_on_two_chats_at_once_each_read_their_own_reply() {
+    let fixture = fixture().await;
+    let start = |brief: &'static str| { let fixture = &fixture; async move {
+        let (_, answer) = started_worker(fixture, brief).await;
+        answer["workerId"].as_str().unwrap().to_string()
+    } };
+    let grass = start("Build the grass.").await;
+    let wind = start("Build the wind.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "performance"})).await;
+    // One run first, so the watcher's own chat exists, as it does in use.
+    goes(&fixture, "orch", &["thinking"]).await;
+    says(&fixture, "orch", "m0", "Starting the scene work.").await;
+    goes(&fixture, "orch", &["idle"]).await;
+    runs(&fixture, "orch", "performance", 1, 4000).await;
+    let before = (told(&fixture, &grass, 1000).await.len(), told(&fixture, &wind, 1000).await.len());
+    goes(&fixture, &grass, &["thinking"]).await;
+    goes(&fixture, &wind, &["thinking"]).await;
+    says(&fixture, &grass, "m1", "scene:slow-perf-grass Grass is in.").await;
+    says(&fixture, &wind, "m1", "scene:perf-wind Wind is in.").await;
+    // Both turns end at once, so both runs start together, as they did in the field.
+    let idle = |id: &str| json!({"type": "session.state", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:01.000Z", "state": "idle"});
+    event(&fixture, idle(&grass)).await;
+    event(&fixture, idle(&wind)).await;
+    let done = runs(&fixture, "orch", "performance", 3, 12_000).await;
+    assert_eq!(done.len(), 3, "both runs did not finish: {done:?}");
+    let grass_told = told(&fixture, &grass, 500).await[before.0..].join("\n");
+    let wind_told = told(&fixture, &wind, 500).await[before.1..].join("\n");
+    assert!(grass_told.contains("grass pass: 50.2 ms") && !grass_told.contains("wind pass"), "the grass worker got the wrong note: {grass_told}");
+    assert!(wind_told.contains("wind pass: 31.0 ms") && !wind_told.contains("grass pass"), "the wind worker got the wrong note: {wind_told}");
+}
+
+#[tokio::test]
+async fn the_verification_guard_raises_a_result_its_evidence_does_not_support() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "verification"})).await;
+    goes(&fixture, "plain", &["thinking"]).await;
+    says(&fixture, "plain", "m1", "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+    let said = told(&fixture, "plain", 5000).await.join("\n");
+    assert!(said.contains("Verification guard: check this"), "the chat was not told: {said}");
+    assert!(said.contains("compares it against itself"), "the note is missing: {said}");
+    let read = watcher_prompts(&fixture, "You are the verification guard").join("\n");
+    assert!(read.contains("walk-pass lines: 0"), "the watcher did not read the chat: {read}");
+}
+
+#[tokio::test]
+async fn a_concern_that_is_not_urgent_waits_for_the_turn_to_end() {
+    let fixture = fixture().await;
+    let worker = busy_worker(&fixture).await;
+    watchers(&fixture, json!({"action": "add", "session": worker, "preset": "verification"})).await;
+    says(&fixture, &worker, "m1", "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.").await;
+    watchers(&fixture, json!({"action": "run", "session": worker, "watcher": "verification"})).await;
+    runs(&fixture, &worker, "verification", 1, 4000).await;
+    let waiting: Vec<String> = fixture.state.database().held_messages(worker.clone()).await.unwrap_or_default().iter()
+        .filter_map(|held| held["from"]["label"].as_str().map(str::to_string))
+        .collect();
+    assert!(waiting.iter().any(|label| label == "Verification guard: check this"), "the note is not waiting for the turn to end: {waiting:?}");
+    let interrupted = fixture.seen.lock().unwrap().iter().any(|(k, f)| k == "SessionInterrupt" && f["sessionId"] == worker.as_str());
+    assert!(!interrupted, "a note that is not urgent interrupted the turn");
+}
+
+#[tokio::test]
 async fn a_quiet_watcher_posts_nothing() {
     let fixture = fixture().await;
     topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
@@ -1032,7 +1116,7 @@ async fn a_project_preset_is_offered_to_every_chat_in_the_project() {
                    "scope": "tree", "triggers": {"events": ["turn-end"], "intervalSeconds": 0, "toolCalls": 0}, "output": "notice"}})).await;
     let offered = watchers(&fixture, json!({"action": "presets", "session": "other"})).await;
     let ids: Vec<&str> = offered["presets"].as_array().map(|p| p.iter().filter_map(|x| x["id"].as_str()).collect()).unwrap_or_default();
-    for id in ["scribe", "redundancy", "drift", "performance", "public-api"] {
+    for id in ["scribe", "redundancy", "drift", "performance", "verification", "public-api"] {
         assert!(ids.contains(&id), "preset {id} is not offered: {offered}");
     }
 }

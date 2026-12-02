@@ -135,8 +135,12 @@ run.
 ### A run
 
 The model gets the watcher's prompt, the reply shape, what the chat was
-asked to do, its ledger and its new activity, and answers
-`{"entries", "warnings", "drift", "concerns", "asks"}`. The new activity is
+asked to do, its ledger and its new activity, and answers with the kinds its
+preset returns, out of `{"entries", "warnings", "drift", "concerns",
+"asks"}`. A preset's `returns` lists them; a built-in returns only what its
+job covers, and a preset the owner wrote without `returns` gets every kind.
+A kind the watcher does not return is dropped from its reply, so the scribe
+records and asks but never sends a review note. The new activity is
 the chat's words, the tools it called, and the last 600 characters each tool
 printed, where a benchmark's numbers usually are.
 
@@ -147,8 +151,14 @@ printed, where a benchmark's numbers usually are.
   message to a busy worker is. The orchestrator is told too.
 - Drift quotes the words of the request it conflicts with.
 - A concern quotes the chat's words or a tool's output it is about, such as
-  a number. It interrupts the chat as a warning does.
+  a number. It waits for the chat's turn to end, unless it is marked
+  `urgent`: work under way will be wasted unless the chat stops. An urgent
+  concern interrupts the chat as a warning does.
 - A run with nothing to say posts nothing.
+
+A watcher's runs take turns in its side chat, one at a time. Runs on
+several chats of a tree often start together, at the end of their turns, and
+a reply read off a chat they share would otherwise go to every one of them.
 
 Each run is recorded (at, trigger, chat, status, warnings, drift, entries,
 error). The watcher list shows status (idle, checking, warned, error), last
@@ -164,6 +174,10 @@ Built in:
 | redundancy | warns of repeats of the ledger | as scribe |
 | drift | warns of work against what the chat was asked to do | turn-end; intervalSeconds 900 |
 | performance | raises a cost out of proportion to the work's share (grass taking 50 ms of a 16.6 ms frame), a cost that got worse unremarked, or work whose cost matters left unmeasured | turn-end, worker-report; intervalSeconds 900 |
+| verification | raises a result its evidence does not support: a build without the change, the wrong baseline, old numbers quoted as current, runs picked after seeing them, a report the code or output contradicts | turn-end, worker-report |
+
+Each returns: scribe entries and asks; redundancy warnings; drift drift;
+performance concerns and asks; verification concerns.
 
 Every preset is editable in Settings → Watchers or with `atelier tool
 watcher preset show|save|delete`. A preset is saved for a project or for

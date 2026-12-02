@@ -39,9 +39,43 @@ const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity 
 
 const PERFORMANCE: &str = "You are the performance guard. Read the chat's new activity for what its work costs: a frame time, a pass or system's milliseconds, memory, load time, a request's latency, a build's length. Judge each number against what the work is part of, as an experienced engineer would at a glance: the frame or request budget it shares, and how much of that a part of this size should take. Grass, one effect among many in a scene, taking 50 ms of a 16.6 ms frame is far over; it should cost a few milliseconds at most. Raise a concern when a number is out of proportion to its share, when it got worse and the chat did not remark on it, or when the chat calls a cost fine that is not. Quote the number or words in `quote` exactly as they appear, and say what a reasonable cost would be and why. When the chat has not measured work whose cost matters, ask it to. Say nothing when the costs are reasonable or the chat already knows and is dealing with them. Do not record entries.";
 
-const REPLY_SHAPE: &str = r#"Reply with JSON only, in this shape:
-{"entries": [ENTRY], "warnings": [{"entry": N, "topic": "slug", "text": "..."}], "drift": [{"asked": "the words of the request", "text": "..."}], "concerns": [{"quote": "the chat's words or output it is about", "text": "..."}], "asks": ["a question for the chat"]}
-Leave a list empty when you have nothing for it. ENTRY is one of:
+const VERIFICATION: &str = "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest wait for the chat's turn to end. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one you raised before, and nothing when the evidence holds. Do not record entries.";
+
+/// What a watcher may send back: each preset only what its job covers.
+const KINDS: [&str; 5] = ["entries", "warnings", "drift", "concerns", "asks"];
+
+/// What a watcher returns when its saved settings do not say: a built-in
+/// preset's own kinds, and every kind for a preset the owner wrote.
+fn default_returns(id: &str) -> Vec<String> {
+    let kinds: &[&str] = match id {
+        "scribe" => &["entries", "asks"],
+        "redundancy" => &["warnings"],
+        "drift" => &["drift"],
+        "performance" => &["concerns", "asks"],
+        "verification" => &["concerns"],
+        _ => &KINDS,
+    };
+    kinds.iter().map(|kind| kind.to_string()).collect()
+}
+
+/// The reply a watcher is asked for, holding only the kinds it returns.
+fn reply_shape(returns: &[String]) -> String {
+    let field = |kind: &str| match kind {
+        "entries" => r#""entries": [ENTRY]"#,
+        "warnings" => r#""warnings": [{"entry": N, "topic": "slug", "text": "..."}]"#,
+        "drift" => r#""drift": [{"asked": "the words of the request", "text": "..."}]"#,
+        "concerns" => r#""concerns": [{"quote": "the chat's words or output it is about", "text": "...", "urgent": false}]"#,
+        _ => r#""asks": ["a question for the chat"]"#,
+    };
+    let fields: Vec<&str> = KINDS.iter().filter(|kind| returns.iter().any(|r| r == *kind)).map(|kind| field(kind)).collect();
+    let mut shape = format!("Reply with JSON only, in this shape:\n{{{}}}\nLeave a list empty when you have nothing for it.", fields.join(", "));
+    if returns.iter().any(|r| r == "entries") {
+        shape.push_str(&format!(" {ENTRY_TYPES}"));
+    }
+    shape
+}
+
+const ENTRY_TYPES: &str = r#"ENTRY is one of:
 - {"type": "tried", "approach", "expected", "actual", "verdict": "kept|discarded|unexplained", "evidence", "explanation", "commit", "files": []}
 - {"type": "measured", "metric", "unit", "method": "the command run", "commit", "input", "hardware", "build", "files": [], "result": {"runs", "warmup", "min", "median", "max"}}
 - {"type": "decided", "question", "options": [{"option", "rejected"}], "choice", "reason", "decided_by": "agent|owner", "relies_on": [N], "revisit_if"}
@@ -50,7 +84,7 @@ Leave a list empty when you have nothing for it. ENTRY is one of:
 - {"type": "in-progress", "approach", "expected"}"#;
 
 fn preset(id: &str, name: &str, prompt: &str, triggers: Value) -> Value {
-    json!({"id": id, "name": name, "prompt": prompt, "scope": "tree", "triggers": triggers, "output": "notice", "builtIn": true})
+    json!({"id": id, "name": name, "prompt": prompt, "scope": "tree", "triggers": triggers, "returns": default_returns(id), "output": "notice", "builtIn": true})
 }
 
 /// The presets every chat is offered.
@@ -61,6 +95,7 @@ pub fn built_in() -> Vec<Value> {
         preset("redundancy", "Redundancy guard", REDUNDANCY, busy),
         preset("drift", "Drift guard", DRIFT, json!({"events": ["turn-end"], "intervalSeconds": 900, "toolCalls": 0})),
         preset("performance", "Performance guard", PERFORMANCE, json!({"events": ["turn-end", "worker-report"], "intervalSeconds": 900, "toolCalls": 0})),
+        preset("verification", "Verification guard", VERIFICATION, json!({"events": ["turn-end", "worker-report"], "intervalSeconds": 0, "toolCalls": 0})),
     ]
 }
 
@@ -87,12 +122,16 @@ pub(crate) struct Handle {
     checking: Arc<Mutex<HashMap<(String, String), Value>>>,
     /// Runs the owner stopped, as (owner chat, watcher).
     stopping: Arc<Mutex<HashSet<(String, String)>>>,
+    /// One turn at a time in each watcher's own chat, as (owner chat,
+    /// watcher). Runs on several chats start together, and a reply read off
+    /// a shared chat would otherwise go to every one of them.
+    turns: Arc<Mutex<HashMap<(String, String), Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl Handle {
     pub(crate) fn new() -> Self {
         let (sender, receiver) = mpsc::unbounded_channel();
-        Handle { sender, receiver: Arc::new(Mutex::new(Some(receiver))), checking: Arc::default(), stopping: Arc::default() }
+        Handle { sender, receiver: Arc::new(Mutex::new(Some(receiver))), checking: Arc::default(), stopping: Arc::default(), turns: Arc::default() }
     }
 
     fn send(&self, message: Message) {
@@ -128,7 +167,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let wanted = field(&ask, "preset").ok_or_else(|| ApiError::from("preset is required".to_string()))?;
             let all = presets(&state, &session.project_id).await?;
             let mut config = all.into_iter().find(|p| p["id"] == wanted).ok_or_else(|| {
-                ApiError::from(format!("{wanted} is not a preset; use scribe, redundancy, drift, performance or one saved for this project"))
+                ApiError::from(format!("{wanted} is not a preset; use scribe, redundancy, drift, performance, verification or one saved for this project"))
             })?;
             if let Some(fields) = config.as_object_mut() {
                 fields.remove("savedIn");
@@ -356,6 +395,8 @@ struct Watcher {
     interval: u64,
     tool_calls: u64,
     paused: bool,
+    /// The kinds of reply it may send back; any other kind is ignored.
+    returns: Vec<String>,
 }
 
 async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
@@ -369,6 +410,10 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
     rows.into_iter().map(|(session, id, config, paused)| {
         let config: Value = serde_json::from_str(&config).unwrap_or_default();
         let triggers = &config["triggers"];
+        let returns = match config["returns"].as_array() {
+            Some(kinds) => kinds.iter().filter_map(Value::as_str).filter(|k| KINDS.contains(k)).map(str::to_string).collect(),
+            None => default_returns(&id),
+        };
         Watcher {
             session,
             name: config["name"].as_str().unwrap_or(&id).to_string(),
@@ -379,6 +424,7 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
             interval: triggers["intervalSeconds"].as_u64().unwrap_or(0),
             tool_calls: triggers["toolCalls"].as_u64().unwrap_or(0),
             paused,
+            returns,
         }
     }).collect()
 }
@@ -801,8 +847,11 @@ async fn side_chat(state: &WorkbenchState, watcher: &Watcher) -> Result<String, 
 async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String) -> Result<Option<String>, String> {
     use crate::workbench::actor::SessionUpdate;
     use tokio::sync::broadcast::error::RecvError;
-    let side = side_chat(state, watcher).await?;
     let key = (watcher.session.clone(), watcher.id.clone());
+    // Held until the reply is read: the chat is made, asked and read by one run at a time.
+    let turn = state.watchers.turns.lock().unwrap().entry(key.clone()).or_default().clone();
+    let _turn = turn.lock().await;
+    let side = side_chat(state, watcher).await?;
     state.watchers.stopping.lock().unwrap().remove(&key);
     let mut updates = state.database().subscribe_session(&side);
     tell_chat(state, &side, prompt, from("watcher", format!("{} check", watcher.name)), When::TurnEnd).await;
@@ -853,15 +902,22 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         .collect();
     let name = crate::workbench::chat_name::name_session(&session);
     let prompt = format!(
-        "{}\n\n{REPLY_SHAPE}\n\nWhat the chat was asked to do:\n{}\n\nLedger (topics: {}):\n{}\n\nThe chat \"{name}\"'s new activity:\n{}\n",
+        "{}\n\n{}\n\nWhat the chat was asked to do:\n{}\n\nLedger (topics: {}):\n{}\n\nThe chat \"{name}\"'s new activity:\n{}\n",
         watcher.prompt,
+        reply_shape(&watcher.returns),
         asked_lines(&tasks, &asks),
         found.iter().map(|(t, _)| t.slug.as_str()).collect::<Vec<_>>().join(", "),
         if lines.is_empty() { "(empty)".to_string() } else { lines.join("\n") },
         if said.trim().is_empty() { "(nothing new)" } else { said },
     );
     let Some(reply) = ask_side_chat(state, watcher, prompt).await? else { return Ok(false) };
-    let reply = reply_json(&reply).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
+    let mut reply = reply_json(&reply).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
+    // A kind the watcher does not return is dropped, whatever it wrote.
+    for kind in KINDS {
+        if !watcher.returns.iter().any(|r| r == kind) {
+            reply[kind] = json!([]);
+        }
+    }
     let orchestrator = session.parent_session_id.clone();
     let label = watcher.name.clone();
 
@@ -920,12 +976,14 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         result["drift"].as_array_mut().unwrap().push(json!({"asked": line, "text": text}));
     }
     let mut concerned = Vec::new();
+    let mut urgent = false;
     for concern in reply["concerns"].as_array().into_iter().flatten() {
         let quote = concern["quote"].as_str().unwrap_or("").trim().to_string();
         let text = concern["text"].as_str().unwrap_or("").trim().to_string();
         if text.is_empty() {
             continue;
         }
+        urgent |= concern["urgent"] == true;
         concerned.push(if quote.is_empty() { text.clone() } else { format!("\"{quote}\": {text}") });
         result["concerns"].as_array_mut().unwrap().push(json!({"quote": quote, "text": text}));
     }
@@ -951,7 +1009,9 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         };
         let line = format!("{label}: {what}");
         let message = format!("{line}\n\n{}", block(&body.join("\n\n")));
-        tell_chat(state, chat, message, from("watcher", line.clone()), When::Now).await;
+        // A repeat or drift goes in now; a concern waits for the turn's end unless urgent.
+        let when = if warned.is_empty() && drifted.is_empty() && !urgent { When::TurnEnd } else { When::Now };
+        tell_chat(state, chat, message, from("watcher", line.clone()), when).await;
         if let Some(orchestrator) = &orchestrator {
             let all: Vec<&str> = warned.iter().chain(&drifted).chain(&concerned).map(String::as_str).collect();
             let details = format!("Worker \"{name}\" ({chat}) was told by {label}:\n{}", all.join("\n"));
