@@ -1,4 +1,4 @@
-//! The install recipe may not install anything that outranks what the reader
+//! The install recipe may not install anything that outranks what the user
 //! already runs.
 //!
 //! Homebrew links what a formula depends on into its own `bin`, which on most
@@ -26,7 +26,7 @@ fn the_recipe_asks_homebrew_for_nothing_that_shadows_the_readers_own_tools() {
     assert!(
         asked.is_empty(),
         "the recipe asks Homebrew to install {asked:?}, which it links ahead of \
-         whatever the reader already runs — the program is one downloaded file \
+         whatever the user already runs — the program is one downloaded file \
          and needs nothing else to start"
     );
 }

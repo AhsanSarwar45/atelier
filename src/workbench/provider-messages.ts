@@ -104,10 +104,10 @@ function clockReads(iso: string, timeZone?: string): string | null {
 /**
  * Provider-independent copy used by every live and replayed notice.
  *
- * An instant is preferred and drawn in the reader's own zone. Failing one, the
+ * An instant is preferred and drawn in the user's own zone. Failing one, the
  * provider's own clause stands as it wrote it: it is the only place the time is
  * written down, and a notice that says a limit was hit without saying when it
- * lifts leaves the reader with nothing to do but guess (bw-gao7).
+ * lifts leaves the user with nothing to do but guess (bw-gao7).
  */
 export function providerMessageReads(signal: ProviderMessageSignal, timeZone?: string): string {
   const reset = signal.retryAt ? clockReads(signal.retryAt, timeZone) : null;

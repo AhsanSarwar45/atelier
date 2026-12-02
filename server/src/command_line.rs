@@ -2,7 +2,7 @@
 //!
 //! Before this there was no command line at all: the program looked at one
 //! argument, `--data-dir`, and started the server for literally everything
-//! else — a typo, a flag meant for something else, a word the reader had
+//! else — a typo, a flag meant for something else, a word the user had
 //! guessed at. There was nothing to ask what the program could do, so the
 //! answer to "how do I start it" lived in a README on a website rather than in
 //! the thing itself (bw-8um.3.12).
@@ -11,7 +11,7 @@
 //! the screens it serves and native chat services come up together
 //! under one process, because the frontend and provider protocols are inside
 //! the binary. What `run` adds is a name
-//! for that, and a browser pointed at the right port so the reader does not
+//! for that, and a browser pointed at the right port so the user does not
 //! have to know one.
 //!
 //! Parsing is by hand rather than with an argument library. There are five
@@ -21,7 +21,7 @@
 use crate::identity::DISPLAY;
 use crate::service::Action;
 
-/// What the reader asked for.
+/// What the user asked for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Ask {
     /// Bring the whole thing up.
@@ -56,7 +56,7 @@ pub enum Ask {
 }
 
 /// The default port, written down once so the help screen and the server
-/// cannot disagree about which one to tell the reader to open.
+/// cannot disagree about which one to tell the user to open.
 pub const PORT: u16 = 3008;
 
 /// Read the arguments, without the program's own name.
@@ -87,7 +87,7 @@ pub fn asked<I: IntoIterator<Item = String>>(args: I) -> Ask {
         "service" => match args.get(1).map(String::as_str) {
             // Asking is what a bare `service` means: it is the only one of the
             // three that changes nothing, so it is the safe thing to do when
-            // the reader has not finished the sentence.
+            // the user has not finished the sentence.
             None | Some("status") => Ask::Service(Action::Status),
             Some("install") => Ask::Service(Action::Install),
             Some("uninstall") | Some("remove") => Ask::Service(Action::Uninstall),
@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn the_help_screen_tells_the_reader_the_port_the_server_really_binds() {
-        // The reader is told to open a port by a sentence, and binds one by
+        // The user is told to open a port by a sentence, and binds one by
         // code. One constant so the two cannot drift.
         assert!(
             help().contains(&PORT.to_string()),

@@ -1,6 +1,6 @@
 /**
- * The one thing about agents that follows the owner around every screen: what
- * is waiting on him.
+ * The one thing about agents that follows the user around every screen: what
+ * is waiting on them.
  *
  * It rides in the shell's first bar, which is on every screen, so it is on the
  * project list, the board and the chat alike. It reads the one live store
@@ -53,7 +53,7 @@ function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void 
     [sessions],
   );
 
-  // Which kinds the owner wants to hear about is still his own browser's
+  // Which kinds the user wants to hear about is still their own browser's
   // business — it is a setting, not a fact about the chats.
   const waiting = preferences.needsAction ? rows.filter((row) => row.needsAction) : [];
   const updates = preferences.updates ? rows.filter((row) => !row.needsAction) : [];
@@ -212,8 +212,8 @@ function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void 
 }
 
 /**
- * What follows the owner, drawn inline in the shell's first bar: the tray of
- * chats waiting on him. It takes no room at all when there is nothing to say.
+ * What follows the user, drawn inline in the shell's first bar: the tray of
+ * chats waiting on them. It takes no room at all when there is nothing to say.
  *
  * Everything it draws comes from the server, which is also what decides there
  * is nothing to say. Nothing about what has been read is kept in this browser

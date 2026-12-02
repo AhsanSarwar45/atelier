@@ -122,7 +122,7 @@ describe('the Remote access section', () => {
     );
   });
 
-  it('offers a restart, rather than telling the reader a change applies later', async () => {
+  it('offers a restart, rather than telling the user a change applies later', async () => {
     // "Applies after restart" is a note, not a control. If the change cannot
     // take effect now, the screen has to offer the restart it is waiting for.
     read.mockResolvedValue({ ...ready, nextPort: 4000, needsRestart: true });
@@ -148,7 +148,7 @@ describe('the Remote access section', () => {
     expect(screen.getByTestId('remote-reach-here')).not.toBeChecked();
   });
 
-  it('says a bad port is bad where the reader can see it', async () => {
+  it('says a bad port is bad where the user can see it', async () => {
     // The section's own refusal line is behind the dialog's overlay, so a
     // refusal put there reads as Save doing nothing at all.
     read.mockResolvedValue(ready);
@@ -194,7 +194,7 @@ describe('the Remote access section', () => {
   });
 
   it('goes to the new port after the restart, not the one nothing answers on', async () => {
-    // The restart the reader pressed is the one that moves the app. Reloading
+    // The restart the user pressed is the one that moves the app. Reloading
     // this address would land on the port it just left.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const where = { port: '3008', reload: vi.fn() };

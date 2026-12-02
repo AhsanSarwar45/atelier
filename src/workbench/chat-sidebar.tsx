@@ -70,9 +70,9 @@ import { clockTime, dayHeading } from '@/workbench/when';
 import { WorkflowStageChip, useWorkflowStage } from '@/workbench/workflow-stage-chip';
 
 /**
- * How many rows are drawn before the reader asks for more. A 288px rail shows
+ * How many rows are drawn before the user asks for more. A 288px rail shows
  * about a dozen at a time, so this is several screens deep — far enough that
- * the growth is never what he is waiting for.
+ * the growth is never what they are waiting for.
  */
 const SCREENFUL = 40;
 
@@ -88,12 +88,12 @@ const SCREENFUL = 40;
 export const OPEN_ELSEWHERE = 'Open elsewhere';
 
 /**
- * The block a row is drawn under: who has it, or else the day he last spoke in
+ * The block a row is drawn under: who has it, or else the day they last spoke in
  * it.
  *
  * One answer, read by the two things that must agree about it — the blocks the
  * list is drawn in, and the freeze that decides where a row sits (holdStill).
- * They disagreed, and a row he spoke in this morning stayed at yesterday's
+ * They disagreed, and a row they spoke in this morning stayed at yesterday's
  * place while its heading turned into today's, so the rail read YESTERDAY over
  * seven rows and TODAY over one below them (bw-hgd2).
  */
@@ -313,7 +313,7 @@ export function withLive(
       lastActiveAt: laterOf(known.lastActiveAt, session.lastActiveAt),
       // Never backwards here either, and for a second reason: the row may
       // carry a time read out of the chat's own record, which is the only
-      // place a message he typed in a terminal is written down.
+      // place a message they typed in a terminal is written down.
       lastSpokeAt: laterSpoke(known.lastSpokeAt, session.lastSpokeAt),
       // The mark's own two halves, so the row says what the bar above it says
       // (protocol.ts, RestoreRow.activity; bw-96is.31).
@@ -325,7 +325,7 @@ export function withLive(
   });
 
   // The mark last, and over everything: a chat that starts or stops being worked
-  // in changes nothing else about its row, and the reader is not reloading.
+  // in changes nothing else about its row, and the user is not reloading.
   // Somebody ELSE has it, which is not the same question as a live process
   // being on it: our own driver's child is a live process on our own chat. The
   // chat's own line asks it this way and the row did not, so one chat read
@@ -363,7 +363,7 @@ interface ChatRowProps {
   onEnd: (row: RestoreRow) => void;
   onMenu: (row: RestoreRow, at: PointerAt) => void;
   /**
-   * What in this chat waits on the owner besides its own question: "Review"
+   * What in this chat waits on the user besides its own question: "Review"
    * for one review, "Waiting for you" for anything else (`waiting.ts`).
    */
   waiting?: string | null;
@@ -405,7 +405,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
       doing: 'working',
       since: null,
     } : null),
-    // A chat he has never spoken in is not coming back from
+    // A chat they have never spoken in is not coming back from
     // anywhere. Only a row the stream built for a chat made this
     // second says that outright; a row off the list says nothing
     // about it, and reads as spoken in, which is how every row read
@@ -451,7 +451,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
       data-folder={row.folder ?? ''}
       // The whole row opens the chat, not only its name. A thumb that
       // landed on the second line, the icon or the padding between rows
-      // used to open nothing, and the reader could not tell a miss from a
+      // used to open nothing, and the user could not tell a miss from a
       // slow open (bw-ljko.2). The name stays the button, so the row is
       // still reached and opened from the keyboard; its click arrives here.
       // The row's own controls stop their clicks before they reach it.
@@ -501,7 +501,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
             used to be a badge under this as well, spelling out
             "external" beside the chip — two marks for one fact on a
             two-line row, and the mark beside the name is the one
-            the reader meets first (the manager, 2026-09-03). What
+            the user meets first (the manager, 2026-09-03). What
             the badge alone carried, the external client, moved into this
             tooltip rather than being dropped: a terminal somebody
             types in and a program driving the SDK are not the same
@@ -527,7 +527,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
           when the pointer arrives: this box is the clock's width
           either way. The clock is what it covers because the clock
           is the one thing on that end worth less than the control
-          while the reader is on the row.
+          while the user is on the row.
 
           Kept off the rail until then: a 288px list is already two
           lines of small type per chat, and a button on every row is
@@ -558,10 +558,10 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
             )}
           >
             {/*
-              When something last happened in the chat, not when he
+              When something last happened in the chat, not when they
               last spoke in it. The two clocks answer two questions
               and the row asks both at once: the list is ordered by
-              the last message HE sent, so a chat he is waiting on
+              the last message THEY sent, so a chat they are waiting on
               holds its place while its agent works — and the time
               printed on the row says how long ago that work was, so
               a chat whose agent has been writing for ten minutes
@@ -702,7 +702,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
             {/*
               A review, proposal, plan change, grid draft or N/A request in this
               chat, drawn the way a permission question is: the agent is as
-              stopped, and the owner as needed, whatever the chat's own state
+              stopped, and the user as needed, whatever the chat's own state
               says. A sleeping chat's chip draws nothing, so this can be alone.
             */}
             {/* The stage this chat's workflow run is on. */}
@@ -790,7 +790,7 @@ export const ChatSidebar = memo(function ChatSidebar({
   const outOfStep = useServerMismatch();
   const waiting = useWaiting();
   // The order as it was last drawn. Read while rendering and written after, so
-  // what he is pointing at is what decides where the rows go (holdStill).
+  // what they are pointing at is what decides where the rows go (holdStill).
   const settled = useRef<SettledRow[]>([]);
   const [checkouts, setCheckouts] = useState<readonly string[]>([]);
   const rows = useMemo(
@@ -895,7 +895,7 @@ export const ChatSidebar = memo(function ChatSidebar({
    * when they move (live.ts, `useHeardFromOutside`). The word carries no rows on
    * purpose, so the only answer to it is the fetch above: ask for the list
    * again, exactly as the tab does when it opens. Before this the chat was
-   * invisible until the owner clicked a row, which asked again as a side effect
+   * invisible until the user clicked a row, which asked again as a side effect
    * and made every chat appear at once (bw-uivp).
    *
    * The count is remembered rather than merely watched because React runs every
@@ -1033,7 +1033,7 @@ export const ChatSidebar = memo(function ChatSidebar({
     try {
       await sendCommand({ type: 'session.rename', sessionId, title: called });
       // The name too, and not only the title: a name is what the row draws,
-      // and a chat the owner has just named should say so before the next
+      // and a chat the user has just named should say so before the next
       // fetch rather than after it (protocol.ts, RestoreRow.name).
       setFetched((known) =>
         known.map((row) => (row.sessionId === sessionId ? { ...row, title: called, name: called } : row)),

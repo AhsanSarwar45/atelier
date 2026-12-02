@@ -22,7 +22,7 @@
  * one of the six, so six windows brought the whole fault back; a socket costs
  * the reads nothing, so any number of windows can be open (bw-zkh4.10).
  *
- * What is watched changes as the reader moves — a project is opened, a chat is
+ * What is watched changes as the user moves — a project is opened, a chat is
  * clicked — and the connection is asked again with the new shape. Never two at
  * once: the old one is closed before the new one is opened, so the count this
  * window costs is one whatever is on screen. The chat carries the number of the
@@ -44,13 +44,13 @@ type RepositoryListener = () => void;
  * absolute paths, whoever wrote them. Unlike the repository above this one does
  * carry names: a tree is a drawing of thousands of directories and re-reading
  * all of them because one file was saved would be the whole tab's work for
- * nothing, so the reader is told which directories to ask about (bw-g3o3.3).
+ * nothing, so the user is told which directories to ask about (bw-g3o3.3).
  */
 type FolderListener = (paths: string[]) => void;
 
 /** Told what the server says about every chat at once. */
 interface WorkbenchListener {
-  /** One frame, still as text: the reader of it decides what it can read. */
+  /** One frame, still as text: the user of it decides what it can read. */
   frame: (data: string) => void;
   /** The connection went away, so what was said about live chats is a memory. */
   dropped: () => void;

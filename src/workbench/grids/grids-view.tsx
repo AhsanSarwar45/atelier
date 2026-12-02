@@ -315,7 +315,7 @@ function GridScreen({ projectId, slug, cell, onShow, onOpenChat, onOpenTask }: {
                     onSelect={setSelection}
                     onOpenCell={(row, column) => {
                       setSelection(null);
-                      // A reference row's cells are the owner grid's; its detail is there.
+                      // A reference row's cells are the user grid's; its detail is there.
                       if (row.kind === 'reference' && row.ref) onShow({ grid: row.ref.grid, cell: `${row.ref.row}:${column.id}` });
                       else onShow({ grid: slug, cell: `${row.id}:${column.id}` });
                     }}

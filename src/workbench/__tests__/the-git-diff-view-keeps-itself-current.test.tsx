@@ -184,13 +184,13 @@ describe('the rule for keeping a drawing of a repository current', () => {
   });
 });
 
-describe('the diff redraws itself without losing what the reader said', () => {
-  it('takes the new lines on being told, and keeps a section the reader shut still shut', async () => {
+describe('the diff redraws itself without losing what the user said', () => {
+  it('takes the new lines on being told, and keeps a section the user shut still shut', async () => {
     calls.diff.mockResolvedValue({ files: [changed('src/one.ts', 2), changed('src/two.ts', 2)] });
     render(<GitDiffView path={REPO} />);
     await waitFor(() => expect(screen.getAllByTestId('git-diff-file')).toHaveLength(2));
 
-    // The reader shuts the file they have finished with.
+    // The user shuts the file they have finished with.
     fireEvent.click(within(section('src/one.ts')).getByTestId('git-diff-file-toggle'));
     expect(section('src/one.ts')).toHaveAttribute('data-open', 'false');
 
@@ -208,7 +208,7 @@ describe('the diff redraws itself without losing what the reader said', () => {
     expect(section('src/three.ts')).toHaveAttribute('data-open', 'true');
     expect(
       section('src/one.ts'),
-      'a read nobody asked for reopened a file the reader had shut',
+      'a read nobody asked for reopened a file the user had shut',
     ).toHaveAttribute('data-open', 'false');
   });
 

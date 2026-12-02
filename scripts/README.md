@@ -42,7 +42,7 @@ cannot see this one — what must not happen is a process starting — so it dri
 the sidecar and reads back the session row either side.
 
 It starts a real chat and spends one small turn on it, twice, so it wants a
-sidecar with its own data and never the one serving the owner's app:
+sidecar with its own data and never the one serving the user's app:
 
 ```
 XDG_DATA_HOME=<a copy of ~/.local/share> BEADS_WORKBENCH_PORT=3019 \
@@ -150,7 +150,7 @@ BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
 ### `workbench/scripts/probe-claude-resume.ts`
 
 Answers one question the restore list rests on and that we do not own: does the
-Claude tool really bring back a conversation the owner began in a terminal? It
+Claude tool really bring back a conversation the user began in a terminal? It
 starts one outside the app, resumes it by id through the software library
 alone, and asks it to repeat a word only the first half could know — no app
 server, no browser. Run it whenever the restore end-to-end test
@@ -274,7 +274,7 @@ Six harnesses that together say where the wait goes when a file is opened.
 They were written for the audit in
 `docs/files-tab-performance-audit-2026-09-19.md`, and every number in it came
 from them. Run them against a BUILT instance of the worktree under test, never
-against the owner's app.
+against the user's app.
 
 `files-perf-stack.sh` starts that instance: the release binary from this
 worktree, on a port named by `BEADS_WEB_PORT`, with its own data directory. It

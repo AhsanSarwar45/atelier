@@ -67,4 +67,4 @@ does not disable account sync or claim to prevent future third-party writes.
 
 The previous deployment activated complete folder discovery and the guidance
 badge. This change still needs the normal post-landing deployment to expose the
-new editor, deletion menu and native-style neutralization in the owner's app.
+new editor, deletion menu and native-style neutralization in the user's app.

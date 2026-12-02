@@ -360,7 +360,7 @@ async fn reconcile_from(
     // A chat not at work wears the condition its transcript says still
     // stands, read by the same rule the chat draws its notices by. So the
     // sidebar cannot say "Sign-in required" while the chat shows nothing, nor
-    // "Stopped" while the chat asks the reader to sign in. A chat put to sleep
+    // "Stopped" while the chat asks the user to sign in. A chat put to sleep
     // (closed, moved, switched account) stays asleep: its notice is still in
     // the transcript, but wearing it again would undo the close.
     if session.state != "dormant" && !status["state"].as_str().is_some_and(is_active) {
@@ -574,7 +574,7 @@ mod tests {
         assert_eq!(over["label"], Value::Null);
         // While the reply is going, what it is doing is what it shows.
         assert_eq!(state(&open, Evidence { reply_ended_at: None, background: true }), "streaming");
-        // A question waiting on the person outranks all of it.
+        // A question waiting on the user outranks all of it.
         open.pending_answer = true;
         assert_eq!(state(&open, both), "waiting_permission");
     }
@@ -678,7 +678,7 @@ mod tests {
         }}))
     }
 
-    /// The owner closed a chat that is waiting for a sign-in. Closing puts it
+    /// The user closed a chat that is waiting for a sign-in. Closing puts it
     /// to sleep, and the open sign-in notice must not wake the row back up as
     /// "Sign-in required", or the chat can never be closed.
     #[tokio::test]

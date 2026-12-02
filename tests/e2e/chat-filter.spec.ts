@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * The reader chooses which kinds of message a conversation draws.
+ * The user chooses which kinds of message a conversation draws.
  *
  * A busy chat is mostly the agent's own working — files read, commands run,
  * quiet notes about itself — and what it actually SAID is a handful of rows
@@ -36,7 +36,7 @@ interface PastChat {
 }
 
 /**
- * Whichever of his projects the run was pointed at.
+ * Whichever of their projects the run was pointed at.
  *
  * A stack with none is not a fault of the app's: the isolated runner builds its
  * data folder a minute before the run, and the cases below want a conversation
@@ -46,7 +46,7 @@ interface PastChat {
 function pickProject(projects: Project[]): Project {
   test.skip(
     projects.length === 0,
-    'this instance lists no projects, so it holds no conversation of his to read',
+    'this instance lists no projects, so it holds no conversation of their to read',
   );
   return process.env.BEADS_E2E_PROJECT
     ? projects.find((p) => p.id === process.env.BEADS_E2E_PROJECT)!
@@ -54,7 +54,7 @@ function pickProject(projects: Project[]): Project {
 }
 
 /**
- * A past conversation of his that both ran commands and said something back.
+ * A past conversation of their that both ran commands and said something back.
  *
  * Read rather than made: a chat with a real spread of kinds in it is what this
  * control exists for, and starting an agent to manufacture one costs a turn of
@@ -145,7 +145,7 @@ const topRows = (page: Page) => page.getByTestId('tool-row');
 /** A folder of this run's own, so nothing here is written into anyone's work. */
 const FIXTURE = join(__dirname, '..', '.workbench-run-filter');
 
-/** Where the hook goes: a layer above the owner's settings, touching no file of his. */
+/** Where the hook goes: a layer above the user's settings, touching no file of their. */
 const HOOKED = join(FIXTURE, '.claude', 'settings.json');
 
 /** One line from the machine the moment a chat starts. What it says does not matter. */
@@ -168,8 +168,8 @@ const HOOK = {
  * uses; put in the shared `~/.claude/settings.json` instead it would overwrite
  * the real settings of the machine running the case and then delete them
  * outright, which is what this file's own documented command does — no
- * CLAUDE_CONFIG_DIR, so the fallback is the owner's own directory (bw-aqpc.4).
- * Borrowing a listed project would put the hook in his work instead, which is
+ * CLAUDE_CONFIG_DIR, so the fallback is the user's own directory (bw-aqpc.4).
+ * Borrowing a listed project would put the hook in their work instead, which is
  * the same fault wearing a different coat.
  */
 async function aChatWithNothingSaidInIt(
@@ -250,7 +250,7 @@ test.describe('choosing which kinds of message show', () => {
   // past the default a case is given.
   test.describe.configure({ timeout: 180_000 });
 
-  test('the filter opens a tree with the agent’s kinds under him', async ({ page, request }) => {
+  test('the filter opens a tree with the agent’s kinds under them', async ({ page, request }) => {
     await aBusyChat(request, page);
     await openTheFilter(page);
 
@@ -360,11 +360,11 @@ test.describe('choosing which kinds of message show', () => {
   });
 
   test('a chat that has said nothing yet is not called switched off', async ({ page, request }) => {
-    // The fault the owner reported: every new chat opened on a centred notice
+    // The fault the user reported: every new chat opened on a centred notice
     // saying all of its rows were switched off, over a button offering to undo
-    // a default he never chose. Its only rows are the machine's own start-up
-    // lines and the quiet start hides those before he has touched anything, so
-    // the notice was speaking for the app's own choice as if it were his
+    // a default they never chose. Its only rows are the machine's own start-up
+    // lines and the quiet start hides those before they have touched anything, so
+    // the notice was speaking for the app's own choice as if it were their
     // (bw-aqpc).
     const { project, done } = await aChatWithNothingSaidInIt(request);
     try {

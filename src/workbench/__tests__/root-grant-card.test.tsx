@@ -5,7 +5,7 @@ import { ChatWidgetView } from '@/workbench/chat-widget-view';
 import type { ChatWidget } from '@/workbench/chat-widgets';
 import { onTheComputer } from '@/workbench/root-access/passkey';
 
-// Whether the page is open on the computer Atelier runs on: there the owner
+// Whether the page is open on the computer Atelier runs on: there the user
 // approves with their password, elsewhere with a passkey.
 vi.mock('@/workbench/root-access/passkey', async (original) => ({
   ...(await original<typeof import('@/workbench/root-access/passkey')>()),
@@ -14,7 +14,7 @@ vi.mock('@/workbench/root-access/passkey', async (original) => ({
 
 /**
  * Root access asked for by an agent is drawn as a card in the chat. It lists
- * exactly what the agent may do as root, and the owner approves it once, with
+ * exactly what the agent may do as root, and the user approves it once, with
  * a passkey from another device or with their password on the computer
  * Atelier runs on, narrows it, or denies it. The app's API and the browser's
  * passkey prompt are the only boundaries stubbed.

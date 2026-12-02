@@ -144,7 +144,7 @@ const TAIL_LEAST = 12;
  * The manager, 2026-08-25, photographing the list: "ing for
  * NothingShowing|KindFilter in workbench/chat-". Both ends of what the chat was
  * doing were gone — the front because the mark and the word were pushed off the
- * line, the back because the browser only ever cuts at the end. What he asked
+ * line, the back because the browser only ever cuts at the end. What they asked
  * for is a cut in the middle, with the mark and the counter always on screen.
  *
  * So the clause is drawn as two pieces rather than one: a head that gives way,
@@ -186,7 +186,7 @@ export function splitDetail(text: string): [head: string, tail: string] {
  * A row and a line are the same size now. The row's was one step smaller, which
  * put its word one point off each edge against the line's four, so the same
  * chip read as crammed and sitting high on the list and correct in the chat
- * beside it — one screen disagreeing with another about a thing the reader
+ * beside it — one screen disagreeing with another about a thing the user
  * compares directly (bw-jaoz.1).
  */
 export function ChatStateChip({
@@ -237,7 +237,7 @@ export function ChatStateChip({
       <span className={cn(state.word.length > 24 ? 'min-w-0 shrink truncate' : 'shrink-0')}>{state.word}</span>
       {/* What this particular one is — the time a limit lifts, how many subagents
           are out, the path being searched. Quieter than the word, and cut short
-          rather than wrapping: "Retrying" alone leaves the reader watching a
+          rather than wrapping: "Retrying" alone leaves the user watching a
           chat that says nothing about when it comes back (bw-jaoz.14.8).
 
           It is the only thing on this line that gives way, and it gives way in
@@ -289,8 +289,8 @@ export function ChatStateChip({
 
   // A chip that is neither working nor waiting is filled with the theme's
   // `secondary`, and in every theme this app ships that is the same colour as
-  // `accent`, which is what fills the row the reader has open. So "Idle" and
-  // "Asleep" lost their shape on exactly the row he is looking at and read as
+  // `accent`, which is what fills the row the user has open. So "Idle" and
+  // "Asleep" lost their shape on exactly the row they are looking at and read as
   // loose text — the fault just fixed on the badge beside them (bw-96is.16).
   //
   // The fill stays, because on the other forty rows it is right. What is added

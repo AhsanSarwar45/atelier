@@ -4,7 +4,7 @@
  * What this replaces: a chat that wrote a base64 image drew the whole thing in
  * its edit card. The wire already caps a diff at four hundred LINES, but this
  * was one line — `+1 −0` — of hundreds of thousands of characters, wrapped
- * into thousands of rows on the screen, and the reader scrolled for miles to
+ * into thousands of rows on the screen, and the user scrolled for miles to
  * get past it (bw-p7xm). A line is now drawn only so far, and says how much
  * of it was left out.
  */

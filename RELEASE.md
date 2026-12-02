@@ -36,8 +36,8 @@ now, both names agree, and the refspec is gone.
 Every saved change here carries the address it was written under, and GitHub
 shows that address to anybody who opens the page. This used to go through a
 script that copied the history aside and swapped that address before every
-upload. The owner has since said his work address is fine to show and set this
-project to save new changes under his personal one, so the copy bought nothing
+upload. The user has since said their work address is fine to show and set this
+project to save new changes under their personal one, so the copy bought nothing
 and cost a full rewrite of nine hundred saved changes on every release
 (bw-8um.3.29).
 

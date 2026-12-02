@@ -18,7 +18,7 @@ whether or not it paints itself, because shared behavior and responsive hit
 targets are as much a part of the library as paint. A circle is left alone because the
 library's cards and panels are rounded rectangles and a ring is a drawing, a box
 whose only edge runs down one side is left alone because that is a speaker's
-rail down a message and not a card face, a picker the reader can never see is
+rail down a message and not a card face, a picker the user can never see is
 left alone because there is nothing about it to look wrong, and everything under
 the library itself is exempt because that is where the paint
 is supposed to live. Any other
@@ -52,7 +52,7 @@ PICKERS = {"select": "Select", "input": "Input", "textarea": "Textarea"}
 # and `border-primary/70` on its own is a colour with nothing to colour.
 PERIMETER = re.compile(r"^border(-(?:[1-9]\d*|\[[^\]]*\]))?$")
 
-# Classes that mean the reader never sees this element at all. A file picker
+# Classes that mean the user never sees this element at all. A file picker
 # behind a paperclip is a mechanism, not a control: there is nothing about it to
 # look wrong beside anything.
 UNSEEN = {"hidden", "sr-only"}
@@ -164,7 +164,7 @@ def offences_in(text):
 
 
 def named(path):
-    """A path the reader can click: relative to the repo when it is inside one."""
+    """A path the user can click: relative to the repo when it is inside one."""
     try:
         return path.resolve().relative_to(ROOT).as_posix()
     except ValueError:

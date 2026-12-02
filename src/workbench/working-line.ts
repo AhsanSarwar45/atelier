@@ -47,7 +47,7 @@ export interface WorkingLineNow {
   turn: number | null;
   /** The provider's own count for the call being made, in seconds; 0 when none. */
   reported: number;
-  /** It is waiting on the reader rather than working — a different mark. */
+  /** It is waiting on the user rather than working — a different mark. */
   waiting: boolean;
   /** Thinking the provider did but withheld, as its own estimate of the size. */
   thought: number;
@@ -77,7 +77,7 @@ export function workingLine(now: {
   label: string;
   /** When our own driver started owing that answer. */
   since: number | null;
-  /** Our own driver is waiting on the reader. */
+  /** Our own driver is waiting on the user. */
   waiting: boolean;
   /** Our own driver's withheld thinking. */
   thought: number;

@@ -59,8 +59,8 @@ function aChatWithASubagent(): WbpEvent[] {
     }),
     said({ type: 'tool.completed', toolCallId: 'mine-1', ok: true, output: 'read it' }),
 
-    // The chat's own row for the work it is handing over. It stays in his
-    // transcript: the work has to be accounted for somewhere in his own turn.
+    // The chat's own row for the work it is handing over. It stays in their
+    // transcript: the work has to be accounted for somewhere in their own turn.
     said({
       type: 'tool.started',
       toolCallId: 'call-1',

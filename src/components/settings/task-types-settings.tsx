@@ -4,7 +4,7 @@
  * The task types a project's tasks may use (docs/tasks.md, "Task types"),
  * for the install (no project) or for one project: each type with its
  * description, default items and skills, and a switch that turns it on or off
- * in this scope. The owner adds a skill from the library or removes one. Agents add and edit types with `atelier task types`; the owner sees
+ * in this scope. The user adds a skill from the library or removes one. Agents add and edit types with `atelier task types`; the user sees
  * each change as a card in the chat and can undo it there.
  */
 import { useCallback, useEffect, useState } from 'react';

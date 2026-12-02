@@ -31,7 +31,7 @@ const PATIENCE: std::time::Duration = std::time::Duration::from_secs(8);
 
 const REGISTRY: &str = "https://registry.modelcontextprotocol.io/v0/servers";
 
-/// A variable the reader has to supply before the server will start.
+/// A variable the user has to supply before the server will start.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Need {
     pub name: String,
@@ -43,7 +43,7 @@ pub struct Need {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
-    /// The name the server is added under, unless the reader changes it.
+    /// The name the server is added under, unless the user changes it.
     pub id: String,
     pub title: String,
     #[serde(default)]
@@ -67,10 +67,10 @@ pub struct Entry {
     pub args: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// Fixed values the server is started with, beyond what the reader supplies.
+    /// Fixed values the server is started with, beyond what the user supplies.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub env: HashMap<String, String>,
-    /// It runs as a container, so the reader needs Docker for it to start.
+    /// It runs as a container, so the user needs Docker for it to start.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub container: bool,
 }
@@ -142,7 +142,7 @@ fn repo_key(url: &str) -> Option<String> {
     (parts.len() >= 3).then(|| format!("{}/{}/{}", parts[0], parts[1], parts[2]))
 }
 
-/// The curated set, filtered to what the reader typed.
+/// The curated set, filtered to what the user typed.
 fn curated(search: &str) -> Vec<Entry> {
     let want = search.trim().to_ascii_lowercase();
     bundled()
@@ -175,7 +175,7 @@ pub fn from_registry(server: &Value, curated_by_repo: &HashMap<String, &Entry>) 
         .and_then(|key| curated_by_repo.get(&key).copied());
     let mut entry = Entry {
         // The wire name is `io.github.owner/thing`; a server is added under a
-        // short name, and the last word of it is what the reader would type.
+        // short name, and the last word of it is what the user would type.
         id: known
             .map(|k| k.id.clone())
             .unwrap_or_else(|| short_name(&name)),
@@ -342,7 +342,7 @@ async fn search_registry(search: &str) -> Result<Vec<Entry>, String> {
         let Some(server) = row.get("server") else {
             continue;
         };
-        // Two published servers can shorten to the same name — the reader would
+        // Two published servers can shorten to the same name — the user would
         // see the same row twice and have no way to tell which Add was which.
         if let Some(entry) = from_registry(server, &by_repo) {
             if !entries.iter().any(|e: &Entry| e.id == entry.id) {
@@ -533,7 +533,7 @@ mod tests {
         assert_eq!(claude["command"], json!("docker"));
         assert_eq!(claude["env"]["TOKEN"], json!("ntn_x"));
         assert_eq!(claude["env"]["FIXED"], json!("1"));
-        // A box the reader left empty is not written as an empty variable.
+        // A box the user left empty is not written as an empty variable.
         assert!(claude["env"].get("BLANK").is_none());
 
         // Codex's file has no `type`; everything else is the same.

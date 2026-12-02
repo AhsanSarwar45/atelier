@@ -1,5 +1,5 @@
 /**
- * The owner can ask for changes to a proposal instead of only taking or
+ * The user can ask for changes to a proposal instead of only taking or
  * dropping it, and a proposal the chat replaced with a newer one folds to a
  * line (docs/tasks.md, "Proposals").
  */
@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 
 describe('asking for changes to a proposal', () => {
-  it('sends the owner\'s note and shows it on the card', async () => {
+  it('sends the user\'s note and shows it on the card', async () => {
     answerProposal.mockResolvedValue({ proposal: { ...draft, status: 'changes_requested', note, decidedAt: 2 }, task: null, summary: '' });
     render(<ChatWidgetView widget={proposed()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));

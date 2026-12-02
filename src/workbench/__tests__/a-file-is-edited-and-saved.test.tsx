@@ -4,7 +4,7 @@
  * These ask the document rather than the component, for the same reason the
  * reading cases do: CodeMirror owns its own DOM and builds it outside React. So
  * a keystroke here is a real keydown on the content, and what it proves is what
- * the reader would see — the file taking the character it was typed, the dot
+ * the user would see — the file taking the character it was typed, the dot
  * appearing, the save carrying the digest the read came with, and the undo
  * still being there afterwards.
  */
@@ -79,7 +79,7 @@ afterEach(() => {
   forgetUnsaved();
 });
 
-describe('a file the reader edits', () => {
+describe('a file the user edits', () => {
   it('is read-only until a keystroke, which is kept rather than swallowed', async () => {
     const { container, getByTestId, queryByTestId } = await mounted();
     expect(container.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false');
@@ -176,7 +176,7 @@ describe('a file that moved on disk', () => {
     rerender(<FileViewer root={ROOT} path={PATH} file={readAs('theirs\n', 'sha-theirs')} />);
 
     await waitFor(() => expect(getByTestId('file-viewer-outside')).toBeTruthy());
-    // Nothing was taken on its own: what the reader typed is still on screen.
+    // Nothing was taken on its own: what the user typed is still on screen.
     expect(shown(container)).toBe('Xexport const count = 1;\n');
 
     fireEvent.click(getByTestId('file-viewer-reload'));
@@ -184,7 +184,7 @@ describe('a file that moved on disk', () => {
     expect(unsavedPaths()).toEqual([]);
   });
 
-  it('lets the reader keep theirs, and the next save then writes over the new file', async () => {
+  it('lets the user keep theirs, and the next save then writes over the new file', async () => {
     const { container, getByTestId, rerender, queryByTestId } = await mounted();
     typeInto(container, 'X');
     await waitFor(() => expect(getByTestId('file-viewer-dirty')).toBeTruthy());
@@ -196,7 +196,7 @@ describe('a file that moved on disk', () => {
     expect(shown(container)).toBe('Xexport const count = 1;\n');
 
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
-    // Their digest, deliberately: the reader was shown the other text and said
+    // Their digest, deliberately: the user was shown the other text and said
     // to write over it, so the save must not be refused a second time.
     await waitFor(() =>
       expect(mocked.write).toHaveBeenCalledWith(PATH, 'Xexport const count = 1;\n', 'sha-theirs'),

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * Editing a file the reader opened out of the tree, in the app (bw-g3o3.18).
+ * Editing a file the user opened out of the tree, in the app (bw-g3o3.18).
  *
  * The engine was built and proved by bw-g3o3.8, but against a harness of its
  * own: the Files tab's viewer slot was still being furnished at the time, so

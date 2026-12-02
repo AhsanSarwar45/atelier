@@ -527,7 +527,7 @@ both live under Tests even when one arrived as `Bash` and the other as
 
 Permission cards continue to lead with literal execution text. A summary may
 appear as supporting context, never as a substitute for the exact command or
-service request the person is approving.
+service request the user is approving.
 
 ## 10. Verification
 

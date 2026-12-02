@@ -3,7 +3,7 @@
  * badge it is drawn as wherever it is named.
  *
  * A reference is written into the composer, sent, and read back in the
- * transcript, and the reader must see the same badge at every step: the task's
+ * transcript, and the user must see the same badge at every step: the task's
  * number with its status colour, the chat's name beside its provider's mark, the
  * skill's name beside the skill mark (bw-mi3s.1). So there is one face here,
  * `ReferenceFace`, and two ways of wearing it:
@@ -73,7 +73,7 @@ export type Reference =
       status?: string;
     }
   | {
-      /** A bare `@merge`: the owner asking the agent to merge this branch. */
+      /** A bare `@merge`: the user asking the agent to merge this branch. */
       kind: 'merge';
       id: '';
     }
@@ -88,12 +88,12 @@ export type Reference =
       grid: GridRef | null;
     }
   | {
-      /** A bare `@matrix`: the owner asking the agent to draft a coverage grid. */
+      /** A bare `@matrix`: the user asking the agent to draft a coverage grid. */
       kind: 'matrix';
       id: '';
     }
   | {
-      /** A bare `@audit`: the owner asking the agent to audit the grid named after it. */
+      /** A bare `@audit`: the user asking the agent to audit the grid named after it. */
       kind: 'audit';
       id: '';
     };
@@ -282,7 +282,7 @@ export function ReferenceBadge({
   className,
 }: {
   reference: Reference;
-  /** The project the reader is in, which a diff or a task is opened in. */
+  /** The project the user is in, which a diff or a task is opened in. */
   projectId: string | null;
   size?: 'sm' | 'xs';
   testId?: string;

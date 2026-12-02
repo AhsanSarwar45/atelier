@@ -229,7 +229,7 @@ pub fn print_of(seen: &Seen) -> String {
 ///
 /// A build is tens of megabytes. Reading and hashing all of it every ten
 /// seconds to ask "has it changed?" costs megabytes a second forever and
-/// answers no every single time — on the owner's machine that one question was
+/// answers no every single time — on the user's machine that one question was
 /// 87 MB of reading in every half minute the app sat idle. Installing a build
 /// writes a different file: its length, the time it was last written and its
 /// identity on this disk cannot all stay as they were. So the cheap three are
@@ -306,7 +306,7 @@ pub fn a_newer_build_is_there(before: Option<Seen>, now: Option<Seen>) -> bool {
 /// was never read — it moved in this copy's first minutes, before maintenance got
 /// to it — there is nothing to compare with, and a file that can be read now
 /// counts as replaced: a restart nobody needed costs a second, a newer build
-/// left unnoticed costs the reader the update.
+/// left unnoticed costs the user the update.
 fn replaced(before: Option<Seen>, now: Option<Seen>) -> bool {
     match before {
         Some(_) => a_newer_build_is_there(before, now),
@@ -317,8 +317,8 @@ fn replaced(before: Option<Seen>, now: Option<Seen>) -> bool {
 /// Whether something will start this program again if it stops.
 ///
 /// Handing over is only ever right when somebody is there to catch it. Started
-/// by hand, exiting would leave the reader with nothing running and no word of
-/// why — so this copy stays where it is and lets the reader restart it.
+/// by hand, exiting would leave the user with nothing running and no word of
+/// why — so this copy stays where it is and lets the user restart it.
 ///
 /// Windows keeps its own list and hands out no such mark; a scheduled task does
 /// not restart a program that exits, so nothing hands over there.
@@ -359,12 +359,12 @@ pub fn can_come_back() -> bool {
 /// Stop, so the thing watching starts this program again.
 ///
 /// The wait is for the answer already on its way to the browser: exiting
-/// underneath it would show the reader a failed request for a restart that
+/// underneath it would show the user a failed request for a restart that
 /// actually worked.
 pub fn come_back_now() {
     tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-        tracing::info!("restarting at the reader's request");
+        tracing::info!("restarting at the user's request");
         std::process::exit(0);
     });
 }
@@ -491,7 +491,7 @@ pub async fn who_is_there(port: u16) -> Option<Answering> {
 
 /// What to say, and what to exit with, when the port is already taken.
 ///
-/// Exit 0 when it is this product: nothing is wrong, the thing the reader
+/// Exit 0 when it is this product: nothing is wrong, the thing the user
 /// wanted running is running, and a failing exit code in a login script would
 /// turn that into an error report. A stranger on the port is a real failure and
 /// says so.
@@ -540,7 +540,7 @@ pub fn already_serving(
 /// How long the copy on the port has been up, in words.
 ///
 /// A machine-readable moment, to the nanosecond, is the wrong answer to "how
-/// long has this been running" — the reader has to subtract it from the clock
+/// long has this been running" — the user has to subtract it from the clock
 /// themselves. Nothing when the moment cannot be read, rather than a wrong
 /// number.
 pub fn started_ago(since: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {

@@ -43,7 +43,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /**
  * The browser's own established sockets to the app, counted from outside it.
  *
- * Chrome's only, because the reader's own browser is very likely on the same
+ * Chrome's only, because the user's own browser is very likely on the same
  * app and its connections are not this measurement's.
  */
 function browserSockets() {
@@ -123,7 +123,7 @@ if (sockets.length < WINDOWS) {
   fail(`the browser has ${sockets.length} sockets to the app for ${WINDOWS} windows, so some window never connected`);
 }
 
-// The symptom, measured where the reader met it: an ordinary read, from a
+// The symptom, measured where the user met it: an ordinary read, from a
 // window that has been up for a while, with every other window still open.
 const reads = [];
 for (const [i, page] of pages.entries()) {

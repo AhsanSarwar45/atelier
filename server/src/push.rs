@@ -67,7 +67,7 @@ pub struct Note {
     /// not replace the chat's permission question or another item.
     #[serde(skip)]
     pub tag: Option<String>,
-    /// True when this is a chat stopped for the owner rather than one that
+    /// True when this is a chat stopped for the user rather than one that
     /// merely finished, which is the line the two preferences are drawn on.
     #[serde(skip)]
     pub needs_action: bool,
@@ -197,7 +197,7 @@ async fn post(http: &reqwest::Client, message: WebPushMessage) -> Result<reqwest
 /// A device the push service has retired answers 404 or 410; that is the only
 /// signal a browser ever gives that a subscription is dead, so it is taken and
 /// the record dropped. Every other failure is left alone — a push service that
-/// is briefly down must not cost the owner his phone.
+/// is briefly down must not cost the user their phone.
 pub async fn deliver(db: &Database, http: &reqwest::Client, note: &Note) -> Result<usize, String> {
     let devices = registrations(db)?;
     if devices.is_empty() {
@@ -328,7 +328,7 @@ pub fn watch(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchSt
     });
 }
 
-/// Push each new thing waiting on the owner besides a chat's question — a
+/// Push each new thing waiting on the user besides a chat's question — a
 /// task in review, a proposal, a plan change, a grid draft, an N/A request
 /// (`workbench::waiting`) — once, as a permission question is pushed.
 ///
@@ -367,7 +367,7 @@ fn watch_waiting(db: Arc<Database>, workbench: crate::routes::workbench::Workben
             let rows = match crate::workbench::notice::waiting_worth_pushing(workbench.database(), projects).await {
                 Ok(rows) => rows,
                 Err(why) => {
-                    tracing::warn!("what waits on the owner could not be read to push about it: {why}");
+                    tracing::warn!("what waits on the user could not be read to push about it: {why}");
                     quiet = false;
                     continue;
                 }

@@ -20,7 +20,7 @@
 # KEEP            leave the fresh folder behind, to look at what was written
 #
 # The port is picked free rather than fixed at 3008. A check that asked 3008
-# would be answered by whatever copy of the app the reader already has running
+# would be answered by whatever copy of the app the user already has running
 # there, and would pass without the binary under test ever starting.
 
 set -uo pipefail
@@ -114,7 +114,7 @@ chmod +x "$WORK/atelier"
 pass "one file copied to $WORK, with a home directory made a second ago"
 
 # A free port for the app. It is picked rather
-# than fixed for the same reason — the reader's own copy of the app sits on
+# than fixed for the same reason — the user's own copy of the app sits on
 # 3008, and a fixed port would let this whole check be answered by that copy
 # without the binary under test ever starting. The chat server's own port is not
 # among them: it asks the machine for one and tells the app which it got, which
@@ -147,7 +147,7 @@ trap cleanup EXIT
 # `env -i` is the point of the whole check: CARGO_MANIFEST_DIR, every BEADS_*
 # and ATELIER_* switch, and whatever else a build or a session left in the
 # environment are all gone. PATH stays because git and the selected AI
-# provider are the reader's own programs, not this project's.
+# provider are the user's own programs, not this project's.
 LOG="$WORK/said.txt"
 env -i \
   PATH="$PATH" \

@@ -10,7 +10,7 @@
  * markdown.
  *
  * HTML written inside a message is left out, never passed through as markup:
- * a paste is no place for a stray script or a tag the reader never saw.
+ * a paste is no place for a stray script or a tag the user never saw.
  */
 
 import { fromDom } from 'hast-util-from-dom';

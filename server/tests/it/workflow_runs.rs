@@ -292,7 +292,7 @@ async fn finishes(fixture: &Fixture, id: &str, outcome: &str) {
     replies(fixture, id, "Finished the stage.").await;
 }
 
-/// The agent in chat `id` asks the owner with `atelier workflow block` and
+/// The agent in chat `id` asks the user with `atelier workflow block` and
 /// ends its turn.
 async fn asks_the_owner(fixture: &Fixture, id: &str, question: &str) {
     let (code, body) = report(fixture, id, "block", json!({"needs": question})).await;
@@ -432,7 +432,7 @@ async fn an_agent_that_keeps_ending_without_a_report_goes_to_the_owner() {
     assert!(
         waiting["note"].as_str().unwrap_or("").contains("without reporting"), "the run does not say why it waits: {waiting}");
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    assert_eq!(told(&fixture, &id).await.len(), heard, "a third reminder was sent instead of handing the run to the owner");
+    assert_eq!(told(&fixture, &id).await.len(), heard, "a third reminder was sent instead of handing the run to the user");
 }
 
 #[tokio::test]
@@ -485,7 +485,7 @@ async fn answer_questions_lets_the_agent_decide_for_itself() {
     assert!(prompts.len() > before, "with Answer questions on, the agent was left waiting");
     assert!(prompts.last().unwrap().contains("best judgment"), "the agent was not told to decide itself: {prompts:?}");
     let still = run_where(&fixture, &run["id"], |run| run["status"] == "running").await;
-    assert_eq!(still["status"], "running", "the run stopped for the owner even though Answer questions is on: {still}");
+    assert_eq!(still["status"], "running", "the run stopped for the user even though Answer questions is on: {still}");
 }
 
 #[tokio::test]
@@ -523,7 +523,7 @@ async fn an_approval_stage_waits_until_the_owner_continues() {
     finishes(&fixture, &id, "done").await;
     let waiting = run_where(&fixture, &run["id"], |run| run["stage"] == "check").await;
     assert_eq!(
-        waiting["status"], "needs_owner", "an approval stage did not wait for the owner: {waiting}");
+        waiting["status"], "needs_owner", "an approval stage did not wait for the user: {waiting}");
     let before = told(&fixture, &id).await.len();
     let (code, body) = act(&fixture, json!({"action": "continue", "run": run["id"]})).await;
     assert_eq!(code, 200, "continue failed: {body}");
@@ -603,7 +603,7 @@ const TYPES: &[&str] = &["bug", "feature", "ui_change", "ui_feature", "ui_bug", 
     "render_bug", "optimization", "plan", "investigation", "refactor", "tests", "review", "qa", "docs", "chore", "general"];
 
 /// A plan task whose one check passes once `made.txt` exists in the chat's
-/// folder. Plan tasks wait for the owner's approval when they are done.
+/// folder. Plan tasks wait for the user's approval when they are done.
 fn plan_task() -> Value {
     let decisions: serde_json::Map<String, Value> = TYPES.iter().map(|t| (t.to_string(), json!("not this kind of work"))).collect();
     json!({
@@ -636,7 +636,7 @@ async fn shown(fixture: &Fixture, _session: &str, number: i64) -> Value {
 async fn proposes(fixture: &Fixture, session: &str) -> Value {
     let (code, body) = task(fixture, session, "propose", None, plan_task()).await;
     assert_eq!(code, 200, "propose failed: {body}");
-    replies(fixture, session, "Proposed a task. Waiting for the owner.").await;
+    replies(fixture, session, "Proposed a task. Waiting for the user.").await;
     body["proposal"].clone()
 }
 
@@ -671,7 +671,7 @@ async fn approve_plan_creates_the_task_the_agent_proposes() {
     let prompts = told(&fixture, &id).await;
     assert!(prompts.iter().any(|p| p.contains("Create task")), "the agent was not told its task was created: {prompts:?}");
     let still = run_where(&fixture, &run["id"], |run| run["status"] == "running").await;
-    assert_eq!(still["status"], "running", "the run stopped for the owner: {still}");
+    assert_eq!(still["status"], "running", "the run stopped for the user: {still}");
 }
 
 #[tokio::test]
@@ -683,12 +683,12 @@ async fn without_approve_plan_a_proposal_waits_for_the_owner() {
     proposes(&fixture, &id).await;
     let waiting = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner").await;
     assert_eq!(
-        waiting["status"], "needs_owner", "the run did not wait for the owner's answer: {waiting}");
+        waiting["status"], "needs_owner", "the run did not wait for the user's answer: {waiting}");
     let made = shown(&fixture, &id, 1).await;
-    assert!(made.is_null(), "a task was created without the owner: {made}");
+    assert!(made.is_null(), "a task was created without the user: {made}");
 }
 
-/// An agent that proposes a task often also blocks the run on the owner's
+/// An agent that proposes a task often also blocks the run on the user's
 /// answer. With Approve plan on, there is no answer to wait for.
 #[tokio::test]
 async fn approve_plan_creates_the_task_even_when_the_agent_blocks_on_it() {
@@ -704,7 +704,7 @@ async fn approve_plan_creates_the_task_even_when_the_agent_blocks_on_it() {
     let created = until(|| shown(&fixture, &id, 1), |task| task["status"] == "todo").await;
     assert_eq!(created["status"], "todo", "with Approve plan on, a blocked proposal did not become a task: {created}");
     let still = run_where(&fixture, &run["id"], |run| run["status"] == "running").await;
-    assert_eq!(still["status"], "running", "the run stopped for the owner: {still}");
+    assert_eq!(still["status"], "running", "the run stopped for the user: {still}");
 }
 
 /// The same for finished work: an agent that blocks on its task's review is
@@ -953,7 +953,7 @@ async fn workflow_block_holds_the_run_for_the_owner_with_its_reason() {
     let id = session(&run);
     let (code, body) = report(&fixture, &id, "block", json!({"needs": "Which staging database should I use?"})).await;
     assert_eq!(code, 200, "workflow block was refused: {body}");
-    replies(&fixture, &id, "I need the owner.").await;
+    replies(&fixture, &id, "I need the user.").await;
     let waiting = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner" && run["note"] == "Which staging database should I use?").await;
     assert_eq!(
         waiting["status"], "needs_owner", "workflow block did not hold the run: {waiting}");
@@ -984,7 +984,7 @@ async fn the_stage_prompt_tells_the_agent_to_report_with_the_command() {
     let first = prompts.first().cloned().unwrap_or_default();
     assert!(first.contains("atelier workflow done done"), "the prompt does not say to run atelier workflow done: {first}");
     assert!(first.contains("atelier workflow show"), "the prompt does not point at atelier workflow show: {first}");
-    assert!(first.contains("atelier workflow block"), "the prompt does not say how to ask for the owner: {first}");
+    assert!(first.contains("atelier workflow block"), "the prompt does not say how to ask for the user: {first}");
     assert!(first.contains("atelier workflow wait"), "the prompt does not say how to wait inside the stage: {first}");
 }
 
@@ -1079,14 +1079,14 @@ async fn a_task_the_owner_approves_in_a_workflow_chat_does_not_ask_the_agent_abo
     assert_eq!(code, 200, "done failed: {body}");
     finishes(&fixture, &id, "done").await;
     let (code, body) = post(&fixture, "/task", json!({"action": "approve", "actor": "owner", "project": "project-1", "number": 1})).await;
-    assert_eq!(code, 200, "the owner's approve failed: {body}");
+    assert_eq!(code, 200, "the user's approve failed: {body}");
     let prompts = until(
         || async { json!(told(&fixture, &id).await) },
         |p| p.as_array().is_some_and(|p| p.iter().any(|p| p.as_str().is_some_and(|p| p.contains("approved")))),
     ).await;
     let approval = prompts.as_array().and_then(|p| p.iter().filter_map(Value::as_str).find(|p| p.contains("approved")).map(str::to_string));
-    let approval = approval.unwrap_or_else(|| panic!("the agent was not told the owner approved its task: {prompts:?}"));
-    assert!(!approval.to_lowercase().contains("merge"), "the owner's approval asks the agent about merging: {approval}");
+    let approval = approval.unwrap_or_else(|| panic!("the agent was not told the user approved its task: {prompts:?}"));
+    assert!(!approval.to_lowercase().contains("merge"), "the user's approval asks the agent about merging: {approval}");
 }
 
 /// Where each line chat `id` was sent or has waiting came from: its text and
@@ -1110,7 +1110,7 @@ async fn told_from(fixture: &Fixture, id: &str) -> Vec<(String, Value)> {
 
 /// Every line Atelier sends into a chat on its own (a stage's prompt, a
 /// task's approval) says so: it carries `from`, a kind and a short label,
-/// so the chat can draw it as an automated message, not as one the owner
+/// so the chat can draw it as an automated message, not as one the user
 /// typed.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_line_atelier_sends_into_a_chat_says_where_it_came_from() {
@@ -1141,14 +1141,14 @@ async fn every_line_atelier_sends_into_a_chat_says_where_it_came_from() {
     assert_eq!(code, 200, "done failed: {body}");
     finishes(&fixture, &id, "done").await;
     let (code, body) = post(&fixture, "/task", json!({"action": "approve", "actor": "owner", "project": "project-1", "number": 1})).await;
-    assert_eq!(code, 200, "the owner's approve failed: {body}");
+    assert_eq!(code, 200, "the user's approve failed: {body}");
     until(
         || async { json!(told(&fixture, &id).await) },
         |p| p.as_array().is_some_and(|p| p.iter().any(|p| p.as_str().is_some_and(|p| p.contains("approved task #1")))),
     ).await;
     let lines = told_from(&fixture, &id).await;
     let (approval, from) = lines.iter().find(|(text, _)| text.contains("approved task #1")).cloned()
-        .unwrap_or_else(|| panic!("the agent was not told the owner approved its task: {lines:?}"));
+        .unwrap_or_else(|| panic!("the agent was not told the user approved its task: {lines:?}"));
     assert_eq!(from["kind"], "task", "the approval does not say it came from the task: {approval} {from}");
     assert!(from["label"].as_str().is_some_and(|label| label.contains("#1")), "the approval has no label naming its task: {from}");
 }
@@ -1201,9 +1201,9 @@ async fn a_run_waiting_for_the_owner_frees_its_slot() {
     asks_the_owner(&fixture, &session(&body["runs"][0]), "Which login page do you mean?").await;
     let waiting = run_where(&fixture, &body["runs"][0]["id"], |run| run["status"] == "needs_owner").await;
     assert_eq!(
-        waiting["status"], "needs_owner", "the first run did not wait for the owner: {waiting}");
+        waiting["status"], "needs_owner", "the first run did not wait for the user: {waiting}");
     let next = run_where(&fixture, &body["runs"][1]["id"], |run| run["status"] == "running").await;
-    assert_eq!(next["status"], "running", "a run waiting for the owner still occupied the only slot: {next}");
+    assert_eq!(next["status"], "running", "a run waiting for the user still occupied the only slot: {next}");
 }
 
 #[tokio::test]
@@ -1214,7 +1214,7 @@ async fn a_continued_run_waits_for_a_free_slot_ahead_of_new_items() {
     let first = body["runs"][0].clone();
     asks_the_owner(&fixture, &session(&first), "Which login page do you mean?").await;
     let second = run_where(&fixture, &body["runs"][1]["id"], |run| run["status"] == "running").await;
-    assert_eq!(second["status"], "running", "a run waiting for the owner still occupied the only slot: {second}");
+    assert_eq!(second["status"], "running", "a run waiting for the user still occupied the only slot: {second}");
     let (code, answer) = act(&fixture, json!({"action": "continue", "run": first["id"]})).await;
     assert_eq!(code, 200, "continue failed: {answer}");
     let waiting = run_where(&fixture, &first["id"], |run| run["status"] == "queued").await;
@@ -1312,13 +1312,13 @@ async fn the_owner_stopping_a_runs_chat_hands_the_run_to_them() {
     assert_eq!(code, 200, "stopping the chat failed: {body}");
     let waiting = run_where(&fixture, &run["id"], |run| run["status"] == "needs_owner").await;
     assert_eq!(
-        waiting["status"], "needs_owner", "the owner stopped the chat and the run did not wait for them: {waiting}");
+        waiting["status"], "needs_owner", "the user stopped the chat and the run did not wait for them: {waiting}");
     assert_eq!(
         waiting["note"], "You stopped the chat", "the run does not say why it waits: {waiting}");
     let after = restart(&fixture);
     act(&after, json!({"action": "tick"})).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert!(told(&after, &id).await.is_empty(), "a chat the owner stopped was started again");
+    assert!(told(&after, &id).await.is_empty(), "a chat the user stopped was started again");
 }
 
 #[tokio::test]

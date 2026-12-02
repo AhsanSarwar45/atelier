@@ -114,7 +114,7 @@ export const CHIP_BUTTON = {
 };
 
 /**
- * What the reader is told a chip does, before they risk clicking it — including
+ * What the user is told a chip does, before they risk clicking it — including
  * the two ways out of the app, which are the whole reason a plain click no
  * longer takes one (bw-g3o3.9).
  */

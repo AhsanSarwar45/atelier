@@ -11,8 +11,8 @@ import { openGitView } from './open-git-view';
  * Changing the line of work from the Git rail (bw-ov7a.8).
  *
  * The branch on that panel used to be a word on the screen. Somebody who works
- * in branches could see where he was and nothing else — to move he left the app
- * for a terminal, which is the one thing the panel exists to save him. This
+ * in branches could see where they were and nothing else — to move they left the app
+ * for a terminal, which is the one thing the panel exists to save them. This
  * drives the real thing: a repository on disk with four branches, the rail
  * opened on it, the picker opened and typed into, a branch chosen, and then git
  * itself asked in that directory which branch is out. A panel that redrew from

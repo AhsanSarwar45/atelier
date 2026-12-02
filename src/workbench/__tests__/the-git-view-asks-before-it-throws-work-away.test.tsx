@@ -222,7 +222,7 @@ describe('the panel asks before it throws work away', () => {
 
     fireEvent.click(screen.getByTestId('git-discard-all'));
     const asking = await screen.findByTestId('git-confirm-dialog');
-    // The reader has to know this is not the button that eats their .env.
+    // The user has to know this is not the button that eats their .env.
     expect(asking).toHaveTextContent(/ignored files are kept/i);
     expect(calls.discardAll).not.toHaveBeenCalled();
 

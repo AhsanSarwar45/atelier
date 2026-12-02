@@ -41,7 +41,7 @@ function said(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** `devops` is a directory name; the reader is shown a shelf. */
+/** `devops` is a directory name; the user is shown a shelf. */
 export function shelfName(id: string): string {
   const words: Record<string, string> = {
     ai: 'AI',

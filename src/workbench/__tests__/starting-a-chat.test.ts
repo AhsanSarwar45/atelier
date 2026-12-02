@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { startingChat } from '@/workbench/protocol';
 
 describe('the command that starts a chat', () => {
-  it('carries the worktree the person picked', () => {
+  it('carries the worktree the user picked', () => {
     const command = startingChat('p1', '/home/dev/app', 'claude', '/home/dev/app/worktrees/bw-1');
     expect(command).toEqual({
       type: 'session.start',

@@ -194,7 +194,7 @@ export const CLAUDE_PAGES: ProviderPageDef[] = [
           { key: 'sandbox.autoAllowBashIfSandboxed', label: 'Allow sandboxed commands without asking', description: 'Skip confirmation when the sandbox contains the command', control: yesNo },
           // A boolean, on by default, and off is what `/sandbox` calls strict
           // sandbox mode. It was drawn as a choice between two strings the
-          // provider accepts neither of, so whichever the reader picked the
+          // provider accepts neither of, so whichever the user picked the
           // setting did nothing at all (bw-6ecp.8).
           { key: 'sandbox.allowUnsandboxedCommands', label: 'Retry outside the sandbox', description: 'Off requires sandboxing', control: yesNo },
           { key: 'sandbox.excludedCommands', label: 'Never sandbox', description: 'Commands', control: { kind: 'list', placeholder: 'docker' } },

@@ -12,7 +12,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * What colour the chat's caret is actually painted, in each skin and in each
  * state the box can be in (bw-axtp.1).
  *
- * The owner reported the caret "becomes black or invisible sometimes". The
+ * The user reported the caret "becomes black or invisible sometimes". The
  * caret in the composer is not the browser's: `drawSelection()` covers the
  * native one with `caret-color: transparent !important` and paints a
  * `.cm-cursor` element of its own instead. So the question "what colour is the
@@ -331,7 +331,7 @@ test('the caret and the selection band in the chat and in the Files tab, in four
         {
           name: 'focused with a line typed',
           enter: async () => {
-            await page.keyboard.type('a line he is writing');
+            await page.keyboard.type('a line they are writing');
           },
         },
         {
@@ -375,7 +375,7 @@ test('the caret and the selection band in the chat and in the Files tab, in four
           );
         }
       }
-      // The line he just wrote, selected. Read the same way as the caret and
+      // The line they just wrote, selected. Read the same way as the caret and
       // judged on both sides at once: the writing on the band, and the band on
       // the box (bw-axtp.3).
       await content.click();
@@ -449,8 +449,8 @@ test('the caret and the selection band in the chat and in the Files tab, in four
       // The band in the other editor, which is where its colour was answered
       // first. Read twice: with the view focused, and with the focus taken
       // away — this one is read-only at rest, so a band that only shows while
-      // the view has focus would leave a reader unable to see what he has
-      // selected the moment he reaches for anything else.
+      // the view has focus would leave a reader unable to see what they have
+      // selected the moment they reach for anything else.
       await viewer.locator('.cm-line').first().click();
       await page.keyboard.press('Control+a');
       await page.waitForTimeout(200);

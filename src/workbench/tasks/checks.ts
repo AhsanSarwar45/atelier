@@ -2,7 +2,7 @@
  * A plan's checks and what the server measured of them (docs/tasks.md,
  * "Checks").
  *
- * Each plan item may carry `checks`: commands the owner approves with the
+ * Each plan item may carry `checks`: commands the user approves with the
  * plan, run by the server and never by the agent's word. `bug`, `plan` and
  * `review` keep theirs in the plan's own `checks`, recorded under the item id
  * `plan`. The task carries what the server ran (`checkRuns`), which items its
@@ -54,7 +54,7 @@ export interface CheckRun {
 
 export type CheckFlagKind = 'weak' | 'proves-nothing' | 'skip-added' | 'exit-in-test' | 'test-deleted' | 'hash-changed' | 'check-file-changed' | string;
 
-/** Something about a check worth the owner's eye. It informs and never refuses. */
+/** Something about a check worth the user's eye. It informs and never refuses. */
 export interface CheckFlag { kind: CheckFlagKind; text: string; item?: string; check?: string; path?: string }
 
 export type CheckRuns = Record<string, Record<string, CheckRun>>;

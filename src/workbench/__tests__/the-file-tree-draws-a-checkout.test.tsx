@@ -327,7 +327,7 @@ describe('git says what colour a name is', () => {
 });
 
 describe('what git ignores', () => {
-  it('dims it, and hides it when the reader says so', async () => {
+  it('dims it, and hides it when the user says so', async () => {
     folder(ROOT, entry(`${ROOT}/src`, 'dir'), entry(`${ROOT}/dist`, 'dir', true));
     await tree();
 

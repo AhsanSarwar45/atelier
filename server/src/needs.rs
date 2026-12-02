@@ -1,7 +1,7 @@
 //! What Atelier needs from the computer it is on, and whether it is there.
 //!
 //! Every one of these is a program somebody else installs. The app looks for
-//! each of them in the reader's own list of places and then in the ordinary
+//! each of them in the user's own list of places and then in the ordinary
 //! install and system folders, so a copy the machine starts at login — which
 //! inherits no shell and so no list at all — still finds them.
 //!
@@ -19,7 +19,7 @@ pub struct Need {
     pub name: &'static str,
     /// The other spellings the same program wears, tried in turn after it.
     pub also: &'static [&'static str],
-    /// What stops working when it is not here, in the reader's own terms.
+    /// What stops working when it is not here, in the user's own terms.
     pub carries: &'static str,
     /// Where a reader gets it.
     pub from: &'static str,

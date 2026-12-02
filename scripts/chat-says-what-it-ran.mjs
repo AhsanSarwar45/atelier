@@ -1,12 +1,12 @@
 /**
- * Whether the sentences on a command row still cover what he actually runs.
+ * Whether the sentences on a command row still cover what they actually run.
  *
- * His complaint, 2026-08-24: "whenever claude runs commands, it shows as those
+ * Their complaint, 2026-08-24: "whenever claude runs commands, it shows as those
  * raw commands and its difficult for reader to know what it is". The answer is
  * a table of rules in src/workbench/tool-call-summary.ts, and a table of rules
  * is only ever as good as the record it was measured against. Every rule in it
- * was written for a shape that turned up in his own sessions; no unit test can
- * tell when his work moves on and the table quietly stops keeping up.
+ * was written for a shape that turned up in their own sessions; no unit test can
+ * tell when their work moves on and the table quietly stops keeping up.
  *
  * So this replays every shell command in every session on this machine through
  * the real rules — not a copy of them — and answers three questions:
@@ -16,7 +16,7 @@
  *     about safety rather than reading. A reader cannot tell a wrong sentence
  *     from a right one, so a friendly line that hid an `rm` would be worse than
  *     the raw shell it replaced.
- *  3. How long does one command cost? His ruling, 2026-08-24: "if that rule
+ *  3. How long does one command cost? Their ruling, 2026-08-24: "if that rule
  *     takes more than some microseconds, better to not have that rule."
  *
  * The second question is deliberately NOT asked with the rules' own backstop.
@@ -26,7 +26,7 @@
  * that reach a reader — rather than off any flag sitting beside it.
  *
  * A command no rule knows is not hidden. It draws as its own raw text, which is
- * his own ruling for that case, so he sees the `rm` with his own eyes.
+ * their own ruling for that case, so they see the `rm` with their own eyes.
  *
  *   node scripts/chat-says-what-it-ran.mjs
  *   node scripts/chat-says-what-it-ran.mjs --before
@@ -63,7 +63,7 @@ const BEFORE = process.argv.includes('--before');
  * Both halves matter to the questions below. Coverage is the English half;
  * whether a delete is hidden is read off whatever is shown, English or not,
  * because a reader is warned either by a sentence that says so or by the raw
- * `rm` he can see with his own eyes.
+ * `rm` they can see with their own eyes.
  */
 function shownOnTheRow(name, input) {
   if (!BEFORE) {
@@ -73,9 +73,9 @@ function shownOnTheRow(name, input) {
   return { shown: rawTitle(name, input), english: false };
 }
 
-/** How much of his record has to be named for this to be worth having at all. */
+/** How much of their record has to be named for this to be worth having at all. */
 const NAMED_FLOOR = 80;
-/** What one command may cost, in microseconds. His number, not ours. */
+/** What one command may cost, in microseconds. Their number, not ours. */
 const EACH_US = 5;
 /** How many calls are timed in one go. See `settle` for why they are batched. */
 const BATCH = 2048;
@@ -85,7 +85,7 @@ const BATCH = 2048;
 // Everything below this line is written to know nothing about how the rules
 // work. It reads the head word of each piece of a command line and nothing
 // cleverer, and it is tuned by one measurement only: over the 69,000 commands
-// in his record it must never cry wolf, because a check that fails every day
+// in their record it must never cry wolf, because a check that fails every day
 // is a check nobody reads.
 
 /** Words that throw work away, whatever else the command around them does. */
@@ -242,8 +242,8 @@ function settle() {
     if (!call.throwsItAway) continue;
     deletes += 1;
     // Read off what the row SHOWS, which is a sentence for a command a rule
-    // knows and the raw text for one it does not — where he sees the `rm` with
-    // his own eyes, so nothing is hidden either.
+    // knows and the raw text for one it does not — where they see the `rm` with
+    // their own eyes, so nothing is hidden either.
     if (!SAYS_SO.test(ran.shown)) {
       hidden += 1;
       if (hiddenSample.length < 8) {

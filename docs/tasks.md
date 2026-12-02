@@ -8,11 +8,11 @@ the task and what it must prove when it finishes.
 
 - The app owns tasks. There is no separate board to keep in sync, no hooks
   that police it, and no landing step. The only way to change a task is the
-  `atelier task` CLI (agents) or the Tasks screen (the owner).
-- Agents work in the worktree the owner opened the session in. They never
+  `atelier task` CLI (agents) or the Tasks screen (the user).
+- Agents work in the worktree the user opened the session in. They never
   create worktrees or branches for a task.
-- Agents never create a task on their own initiative. The owner asks with
-  `@task`, or the agent proposes one (`atelier task propose`) and the owner
+- Agents never create a task on their own initiative. The user asks with
+  `@task`, or the agent proposes one (`atelier task propose`) and the user
   answers **Create task**. The server enforces this: an agent's `create` is
   refused unless the session's latest owner message has a bare `@task`. An
   owner who turns **Require approval** off lets agents create tasks
@@ -20,20 +20,20 @@ the task and what it must prove when it finishes.
 - Each type has a plan (given at create) and a result (given at done). The
   server rejects a result that does not cover the plan.
 - Tasks are test-first. Every plan item carries one or more checks, written
-  before the work and approved by the owner with the plan in one step. The
+  before the work and approved by the user with the plan in one step. The
   server records the files they rely on, requires them to fail at start and
   pass at done, and ticks items itself. Agents cannot tick an item by
   saying so (see Checks).
 - "Done" means the result is accepted, and for code-changing types that the
   named commits exist in the session's repository. Merging is separate: the
-  card shows whether the commits reached the base branch, and the owner asks
+  card shows whether the commits reached the base branch, and the user asks
   for a merge with `@merge` (see Merging).
 
 ## Turning tasks off
 
 Settings → Tasks has a **Use tasks** switch for the whole app, and each
 project's settings choose **Same as app**, **On** or **Off**. A project's own
-choice wins. Tasks are on until the owner turns them off.
+choice wins. Tasks are on until the user turns them off.
 
 The choice is saved as `{"enabled": true|false}` in `tasks.json`: in the data
 folder for the app, and beside the project's `task-types.json` for a project
@@ -49,7 +49,7 @@ exists:
   message, and the `@` menu offers no tasks, grids or task lines.
 - `atelier task` and `atelier grid` refuse with "Tasks are turned off" before
   they reach the app.
-- The project has no Tasks tab and nothing task-related waits on the owner.
+- The project has no Tasks tab and nothing task-related waits on the user.
 
 Open chats pick up a change when they next connect. Existing tasks are kept,
 and come back when tasks are turned on again.
@@ -58,7 +58,7 @@ and come back when tasks are turned on again.
 
 Settings → Tasks also has a **Require approval** switch, scoped like Use
 tasks: the app's choice, and per project **Same as app**, **On** or **Off**.
-It is on until the owner turns it off. It is saved in the same `tasks.json`
+It is on until the user turns it off. It is saved in the same `tasks.json`
 as `{"approval": true|false}`, beside `enabled`
 (`tasks::switch::approval`). `GET /api/workbench/tasks-switch` answers it
 under `approval: {install, project, enabled}`, and `PUT` changes it with
@@ -66,12 +66,12 @@ under `approval: {install, project, enabled}`, and `PUT` changes it with
 
 Where approval is off:
 
-- An agent's `atelier task create` needs no `@task` in the owner's message.
+- An agent's `atelier task create` needs no `@task` in the user's message.
 - The chat's Tasks rules tell the agent to write the check files, run
   `atelier task create` and start the task, instead of proposing and
   waiting.
 - `atelier task propose` creates the task at once, for a chat whose rules
-  were given before the change. No proposal waits on the owner.
+  were given before the change. No proposal waits on the user.
 
 Open chats are told the new rules when they next connect.
 
@@ -96,15 +96,15 @@ Stored in `workbench.db`.
 | `shortfalls` | integer | 1 when done but some plan item was not met |
 | `blocked` | json, null | `{cause, needed_to_resume}` |
 | `cancel_reason` | text, null | |
-| `pending_amend` | json, null | unused: plan changes once waited for the owner here |
+| `pending_amend` | json, null | unused: plan changes once waited for the user here |
 | `checks` | json, null | plan items checked while in progress: `{<result list>: [entry, …]}` in plan order (see Checking items) |
 | `approved_hashes` | json, null | per item, per check: sha256 of each of its `files` and of the harness files, taken at approval (see Checks) |
 | `check_runs` | json, null | the last run of each check: `{ITEM: {CHECK: run}}` |
-| `check_flags` | json, null | flags for the owner: weak checks, changed check files, added skips, deleted tests |
+| `check_flags` | json, null | flags for the user: weak checks, changed check files, added skips, deleted tests |
 | `created_at`, `updated_at`, `started_at`, `finished_at` | integer ms | |
 
 `task_proposal`: a task an agent asked to make, kept apart from tasks so it
-takes no number and is in no list until the owner says yes.
+takes no number and is in no list until the user says yes.
 
 | column | type | notes |
 |---|---|---|
@@ -112,7 +112,7 @@ takes no number and is in no list until the owner says yes.
 | `session_id` | text | the chat that proposed it |
 | `type`, `title`, `why`, `plan` | | as for a task, checked the same way |
 | `status` | text | `pending`, `created`, `just_do_it`, `cancelled`, `changes_requested`, `superseded` |
-| `note` | text, null | what the owner asked to change (`changes_requested`) |
+| `note` | text, null | what the user asked to change (`changes_requested`) |
 | `task_number` | integer, null | the task **Create task** made |
 | `created_at`, `decided_at` | integer ms | |
 
@@ -141,12 +141,12 @@ todo ──start──▶ in_progress ──done──▶ done
   (`session_id = null`). Anyone can `take` them.
 - The front end shows an `in_progress` task whose session is not running as
   **paused**. This is a display state, not stored.
-- Review types (`plan` and the visual types `ui_change`, `ui_feature`, `ui_bug`, `render_change`, `render_feature`, `render_bug`) go to `review` on `done`. The owner
+- Review types (`plan` and the visual types `ui_change`, `ui_feature`, `ui_bug`, `render_change`, `render_feature`, `render_bug`) go to `review` on `done`. The user
   approves (→ `done`) or reopens with a note (→ `in_progress`; → `todo` if
   the task is unassigned or its session already has another task in progress).
 - `amend` applies at once: the plan is replaced and `done` is validated
-  against it. The owner can undo the last change (`undo_amend`).
-- The owner's approve, reopen and undo answers are told to the chat
+  against it. The user can undo the last change (`undo_amend`).
+- The user's approve, reopen and undo answers are told to the chat
   assigned the task (see Owner answers).
 - Done with an unmet plan item is allowed only with a reason for that item.
   The task is then `done` with `shortfalls = 1`.
@@ -189,13 +189,13 @@ have none.
 propose ──▶ pending ──Create task──────▶ created (a todo task in the proposing chat)
                ├──────Just do it───────▶ just_do_it
                ├──────Cancel───────────▶ cancelled
-               ├──────Request changes──▶ changes_requested (with the owner's note)
+               ├──────Request changes──▶ changes_requested (with the user's note)
                └──────the chat proposes again──▶ superseded
 ```
 
 - `atelier task propose` checks the draft like `create`, stores it, and prints
   a `task` widget with `event: "propose"`. The agent then stops.
-- The card offers the owner **Create task**, **Just do it**, **Request
+- The card offers the user **Create task**, **Just do it**, **Request
   changes** and **Cancel**. Create task makes a `todo` task (actor `owner`,
   event payload `{proposal: id}`) assigned to the proposing chat. Request
   changes asks for a note and stores it; the agent is told `Owner asked for
@@ -212,17 +212,17 @@ propose ──▶ pending ──Create task──────▶ created (a todo
 
 ### Owner answers
 
-When the owner approves or reopens a task in review, or undoes its plan
+When the user approves or reopens a task in review, or undoes its plan
 change, and the action succeeds, the chat assigned the task is told
 as a prompt, queued like a proposal's answer (queued while the chat is
 mid-turn, started if it is not running). A task assigned to no chat tells nobody;
-the owner's other actions (`cancel`, `release`) tell nobody.
+the user's other actions (`cancel`, `release`) tell nobody.
 
 - **approve**: `Owner approved task #N "T".` and nothing more (`The
   workflow approved task #N "T".` when a workflow stage approves it). It
   never mentions merging, a branch or a base branch, in any chat: the base
   git reports (`origin/HEAD`) is only a guess and can be wrong for the
-  project, and merging is the owner's own call (`@merge`) or a workflow
+  project, and merging is the user's own call (`@merge`) or a workflow
   stage's.
 - **reopen**: `Owner reopened task #N "T": NOTE. Continue the work and run
   done again.` (no `: NOTE` when the note is empty). A reopened task left
@@ -241,7 +241,7 @@ it was doing:
 Your open tasks in this chat:
 #4 [in_progress] bug: Export drops the last line
 #6 [blocked] feature: CSV export
-proposal [awaiting the owner's answer] docs: Document the export
+proposal [awaiting the user's answer] docs: Document the export
 ```
 
 Nothing is added when there are none. Open means `todo`, `in_progress`,
@@ -251,7 +251,7 @@ Nothing is added when there are none. Open means `todo`, `in_progress`,
 
 Every plan item and grid cell is defined by one or more checks: shell
 commands written before the work that fail now and pass once the item is
-met. The owner approves them, the server runs them, and only the server
+met. The user approves them, the server runs them, and only the server
 ticks an item. This is what keeps an agent from declaring an item met, or
 from editing a test until it passes.
 
@@ -309,15 +309,15 @@ test_command = "npm test && cargo test"
 ```
 
 - `harness`: test configuration the checks depend on. It is recorded with
-  every check, so the owner sees at done when a task changed the runner
+  every check, so the user sees at done when a task changed the runner
   (excluded a file, changed a timeout, swapped the test script).
 - `test_command`: the project's whole suite, run at `done` on top of the
   task's checks. Optional.
 
 ### Approval and review
 
-The owner approves every check in one step: **Create task** on a proposal,
-an agent's create after the owner's `@task`, approving a grid, or approving
+The user approves every check in one step: **Create task** on a proposal,
+an agent's create after the user's `@task`, approving a grid, or approving
 an amend. At that moment the server stores, per item and per check, the
 sha256 of each file in `files` and of every harness file
 (`approved_hashes`). The check files must therefore exist when the task is
@@ -355,10 +355,10 @@ now only used for the flags.
 
 When a check is wrong or cannot be met, the agent runs `atelier task amend
 N` with the whole new plan and a `reason` (what it ran, what it printed).
-It applies at once; the owner does not approve it. Once it applies, the
+It applies at once; the user does not approve it. Once it applies, the
 changed checks' files are recorded anew and the changed items are unmet.
 
-A change that may weaken what the owner approved still applies, since the
+A change that may weaken what the user approved still applies, since the
 test can be wrong. The server compares the plans: an item removed, a check
 removed, or an approved check changed (its command, files, red pattern or
 kind) may weaken it. The reply names each one and asks the agent to make
@@ -390,7 +390,7 @@ and `atelier grid prove` runs them green. See docs/grids.md.
 
 ### Notes
 
-The owner or any agent can leave a note on any task in the project, in any
+The user or any agent can leave a note on any task in the project, in any
 state, done and cancelled included: `atelier task note N --text TEXT`, or
 **Add note** on the task card. The agent need not hold the task. A note is a
 `note` event (`{text}` payload) and changes nothing else; the text is
@@ -433,7 +433,7 @@ library's skills as `library: [{id, name, description}]`.
 
 Agents change it with `atelier task types create|edit|disable|enable`; each
 change keeps the file as it was in `task-types.history.json` under an id,
-and `atelier task types undo` (or the owner) puts it back. A change prints a
+and `atelier task types undo` (or the user) puts it back. A change prints a
 `taskTypes` card in the chat with **Undo** for that change; the server
 refuses it once a later change was made to the scope (`a later change was
 made …; undo that first`). Built-in types keep
@@ -463,12 +463,12 @@ The install or a project turns any of them off with `disabled_items`.
 
 Every create and propose by an agent gives `decisions`: `{TYPE: reason}`
 with a non-blank line for every type that is on. The server checks only that
-every type is there; the reasons are kept on the task for the owner.
+every type is there; the reasons are kept on the task for the user.
 
 A type's default items are answered in `plan.requirements`, each
 `{id, text, checks}` or `{id, text, declined}` (a reason it does not apply).
 Agents' creates are refused while one is missing or unanswered. Items with
-checks are checked like the plan's own items. A task the owner makes from grid
+checks are checked like the plan's own items. A task the user makes from grid
 cells gets the type's items, with their checks copied in; `start` waits
 until every other item has checks or a declined reason (`amend`). A task
 keeps the items it was created with.
@@ -487,8 +487,8 @@ atelier task types edit TYPE       {items?, skills?, description?, code?, review
 atelier task types disable|enable TYPE [--item ID]
 atelier task types undo            put the scope's types back as they were before its last change
                                    (every types change takes --scope install|project; project is the default)
-atelier task create                {type, title, why, decisions, plan}   only after the owner's @task
-atelier task propose               {type, title, why, decisions, plan}   ask the owner instead
+atelier task create                {type, title, why, decisions, plan}   only after the user's @task
+atelier task propose               {type, title, why, decisions, plan}   ask the user instead
 atelier task start N
 atelier task check N ITEM          run the item's checks and tick it when all pass (old tasks: its result entry)
 atelier task block N --cause TEXT --needs TEXT
@@ -507,7 +507,7 @@ Shared done fields:
 - `summary`: string, required.
 - `commits`: array of commit SHAs. Required for types marked *code* below.
   Each must exist in the session's repository.
-- `followups`: array of `{type, title, why}`. Suggestions only; the owner can
+- `followups`: array of `{type, title, why}`. Suggestions only; the user can
   turn one into a task from the card.
 
 Evidence fields hold text, `file:line`, a test name, or a path to an image or
@@ -609,7 +609,7 @@ The base branch is the branch `origin/HEAD` points at, else `main`, else
   or `git fetch . <branch>:<base>` when the base is not checked out), never
   push, and report where the base now points. If the folder is not a repository, has no base branch, is on a
   detached HEAD or on the base itself, or the base checkout has uncommitted
-  changes, it says so and tells the agent to stop and tell the owner.
+  changes, it says so and tells the agent to stop and tell the user.
 
 ## Types
 
@@ -746,8 +746,8 @@ visual_files = [".tsx", ".css", "assets/**/*.svg"]
 1. Questions, explanations and single small edits never need a task. Work
    that changes several files or takes several steps does. If such a request
    is not already a task, run `atelier task propose` and stop; continue when
-   the owner's choice arrives.
-2. `@task <text>` from the owner means: pick the type, draft the plan, run
+   the user's choice arrives.
+2. `@task <text>` from the user means: pick the type, draft the plan, run
    `atelier task create`. Don't ask again.
 3. Plans are test-first: every item carries checks written before the
    work. Start the task before working on it; start runs the checks red.
@@ -756,7 +756,7 @@ visual_files = [".tsx", ".css", "assets/**/*.svg"]
    `done`. Never leave it in progress at the end of the work.
 4. Plan and check changes go through `amend`. Never change scope silently,
    and never edit an approved check file.
-   The owner's approve, reopen and undo answers arrive as messages;
+   The user's approve, reopen and undo answers arrive as messages;
    after an approval, ask before merging and never merge without the
    owner's yes.
 5. Follow-ups are suggestions on the result, not new tasks.
@@ -776,7 +776,7 @@ visual_files = [".tsx", ".css", "assets/**/*.svg"]
   `release`) is one line: an icon, `#N` and what happened,
   e.g. `Checked “Button works” — met`, `Blocked: <cause>`,
   `Plan changed: +1 criterion “…”`, `Done · 6 of 7 met · 1 missed`. While the
-  task (live) still waits on the owner for a done, its buttons sit on
+  task (live) still waits on the user for a done, its buttons sit on
   the line (Approve / Reopen); once answered they go and the line says how
   it was answered. A plan change unfolds to its diff, its reason and what it
   may weaken, with **Undo change** while the plan is still the one it made;

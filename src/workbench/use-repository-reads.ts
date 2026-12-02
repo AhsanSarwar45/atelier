@@ -45,7 +45,7 @@ import { useSerialReads } from '@/workbench/use-serial-reads';
  *
  * Five seconds is slow enough to cost nothing (one git run on a local
  * repository, and only while something is drawn and the window is being looked
- * at) and quick enough that a file an agent writes shows up while the reader is
+ * at) and quick enough that a file an agent writes shows up while the user is
  * still looking.
  */
 export const WORKING_TREE_MS = 5_000;

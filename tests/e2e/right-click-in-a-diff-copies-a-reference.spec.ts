@@ -162,7 +162,7 @@ test.describe('copying out of the git diff', () => {
       await expect(table).toBeVisible({ timeout: 60_000 });
 
       /**
-       * Take the reader's own selection over a run of rows, down the column he
+       * Take the user's own selection over a run of rows, down the column they
        * would be reading — the new side of a rewrite, the old side of a
        * deletion, where the other side of the row is empty.
        *
@@ -189,7 +189,7 @@ test.describe('copying out of the git diff', () => {
         );
       };
 
-      /** What the clipboard holds after the reader has pressed copy. */
+      /** What the clipboard holds after the user has pressed copy. */
       const copied = async (): Promise<string> => {
         await page.evaluate(() => navigator.clipboard.writeText('nothing has been copied yet'));
         await page.keyboard.press('ControlOrMeta+c');

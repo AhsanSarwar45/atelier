@@ -16,7 +16,7 @@ const IMAGE_LIMIT: usize = 25 * 1024 * 1024;
 /// short screen recording is tens of megabytes before anyone has done anything
 /// unusual. It is a ceiling rather than an absence of one: the bytes cross the
 /// wire base64'd, which costs a third again, and a file with no limit at all is
-/// a way to fill the owner's disk by dragging the wrong thing into a chat.
+/// a way to fill the user's disk by dragging the wrong thing into a chat.
 pub const ATTACHMENT_LIMIT: usize = 100 * 1024 * 1024;
 const ARTIFACT_LIMIT: usize = 1024 * 1024;
 const COMPOSITION_LIMIT: usize = 8 * 1024 * 1024;
@@ -141,7 +141,7 @@ pub fn existing_image(asset: &str, directory: &Path) -> Result<String, String> {
 
 const ID_LIMIT: usize = 64;
 
-/// An identifier the reader will accept: a letter, then letters, digits,
+/// An identifier the user will accept: a letter, then letters, digits,
 /// underscores or dashes, up to 64 characters in all.
 fn identifier(value: Option<&Value>, whose: &str) -> Result<String, String> {
     let named = value
@@ -166,7 +166,7 @@ fn boolean(object: &Row, key: &str) -> Result<(), String> {
 }
 
 /// Every field of a scene primitive is either one of the named strings or a
-/// number; the reader draws nothing it cannot read as one of the two.
+/// number; the user draws nothing it cannot read as one of the two.
 fn scene_fields(item: &Row, whose: &str, worded: &[&str]) -> Result<(), String> {
     for (key, entry) in item {
         if worded.contains(&key.as_str()) {
@@ -251,10 +251,10 @@ fn mockup_components(
 }
 
 /// The artifact contract, on the presenter's side.
-/// `src/workbench/visual-artifacts.ts` holds the reader's side of it and
+/// `src/workbench/visual-artifacts.ts` holds the user's side of it and
 /// `tests/fixtures/presentation-corpus.json` records the verdict both reach.
-/// Until this agreed, the presenter stored an artifact the reader could not
-/// draw, and the reader answered with "Stored artifact failed validation"
+/// Until this agreed, the presenter stored an artifact the user could not
+/// draw, and the user answered with "Stored artifact failed validation"
 /// after the agent had already said the diagram was there.
 fn composition(value: &Value) -> Result<(), String> {
     let row = value.as_object().ok_or("composition is an object")?;
@@ -602,7 +602,7 @@ pub fn import_artifact(
 }
 
 /// The one contract, on the presenter's side. `src/workbench/chat-widgets.ts`
-/// holds the reader's side of it and `tests/fixtures/presentation-corpus.json`
+/// holds the user's side of it and `tests/fixtures/presentation-corpus.json`
 /// records the verdict both must reach; a rule changed here without changing
 /// the corpus fails `tests/it/the_presenter_and_the_reader_agree.rs`.
 ///
@@ -863,7 +863,7 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
             .concat();
             one_of(object, "event", &events, true)?;
             // A proposal's card carries the draft, not a task: it has no
-            // number until the owner says Create task.
+            // number until the user says Create task.
             if object.get("event").and_then(Value::as_str) == Some("propose") {
                 if object.contains_key("task") {
                     return Err("a propose card carries proposal, not task".into());
@@ -907,7 +907,7 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
         }
         "taskTypes" => {
             // The card a task types change prints (tasks/catalog.rs): what
-            // changed, and the change's id for the owner's Undo.
+            // changed, and the change's id for the user's Undo.
             required_string(object, "projectId", 400)?;
             one_of(object, "scope", &["install", "project"], true)?;
             required_string(object, "summary", 1000)?;
@@ -1012,7 +1012,7 @@ fn required_string<'a>(object: &'a Row, key: &str, max: usize) -> Result<&'a str
     string(object.get(key), key, max)
 }
 
-/// Absent is allowed; present-but-null is not, because the reader tells the
+/// Absent is allowed; present-but-null is not, because the user tells the
 /// two apart and a payload that means "no title" leaves the key out.
 fn optional_string(object: &Row, key: &str, max: usize) -> Result<(), String> {
     match object.get(key) {

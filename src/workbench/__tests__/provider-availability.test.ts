@@ -39,7 +39,7 @@ describe('provider availability', () => {
  *
  * "Install Local models" is the wrong sentence for the commonest way local is
  * unavailable — the adapter is there and the runtime simply is not running —
- * and it sends the reader to a download page for software they already have.
+ * and it sends the user to a download page for software they already have.
  */
 describe('why a provider cannot be started', () => {
   it('says what the server said is missing, when the server said', () => {

@@ -230,7 +230,7 @@ describe('who is at the other end, and why the answer changes nothing', () => {
   });
 });
 
-describe('when the writing box is not the reader’s to type in', () => {
+describe('when the writing box is not the user’s to type in', () => {
   const OURS = 'c1';
 
   it('says so for a chat dormant here that a live process has open', () => {

@@ -42,7 +42,7 @@
  * A screen showing a project says which folder it is showing with
  * `useShowingFolder`, and a new shell starts there. With no project on screen
  * the key is left out of the request altogether and the server starts the shell
- * in the person's home, which is what a shell opened anywhere else on this
+ * in the user's home, which is what a shell opened anywhere else on this
  * machine would do.
  *
  * ## Each project sees its own shells
@@ -154,7 +154,7 @@ interface Terminals {
   /**
    * Puts a line at the prompt of the shell in `id`, exactly as if it had been
    * typed. No return is added: what arrives sits on the prompt to be read,
-   * corrected or run, and the decision to run it stays with the person. A list
+   * corrected or run, and the decision to run it stays with the user. A list
    * of old commands is a list of things that were worth doing once, and one
    * `rm -rf` reached by a fuzzy match and a stray click is the reason.
    *
@@ -248,7 +248,7 @@ async function closeShell(id: string): Promise<void> {
 /**
  * What went wrong, in the words it was said in.
  *
- * The server answers a refusal with a sentence written for the person rather
+ * The server answers a refusal with a sentence written for the user rather
  * than a code (`server/src/terminal/routes.rs`), so it is passed on whole. A
  * failure swallowed here is a button that does nothing twice.
  */

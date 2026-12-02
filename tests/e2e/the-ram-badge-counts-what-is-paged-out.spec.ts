@@ -12,7 +12,7 @@ import { writeChatWithSubagent } from './fixture-record';
  *
  * The badge read `Pss:` out of each process's `smaps_rollup` and stopped there,
  * so every page the kernel had pushed to swap was memory the app cost the
- * machine that nobody was charged for. The owner caught it from the outside: a
+ * machine that nobody was charged for. The user caught it from the outside: a
  * system monitor read 18.9 GiB used while the chip read 4.1 GB, and the app's
  * own tree turned out to be using 3.23 GiB resident against 3.08 GiB
  * swapped — the chip was reporting a little over half of what the app cost.
@@ -92,7 +92,7 @@ test('the badge draws a real figure and its popover opens on it', async ({ page,
   try {
     const badge = page.getByTestId('memory-badge');
     await expect(badge).toBeVisible({ timeout: OPEN_MS });
-    // A figure, not an empty chip: the route answered and the reader parsed it.
+    // A figure, not an empty chip: the route answered and the user parsed it.
     await expect(badge).toHaveText(/\d+(\.\d+)?\s(KB|MB|GB)/);
 
     await badge.click();

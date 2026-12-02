@@ -15,9 +15,9 @@ const CHAT = 'chat-edit-links-fixture';
  * (bw-g3o3.9).
  *
  * The point of the app is to be a whole coding environment, so the plain click
- * lands on the Files tab with the named line marked, and the reader never left.
+ * lands on the Files tab with the named line marked, and the user never left.
  * The way out is still there, one modifier away: Alt-click asks the machine to
- * open the reader's own editor, which is the only program that can be told a
+ * open the user's own editor, which is the only program that can be told a
  * line the app is not showing.
  */
 test('edit paths open in the Files tab at the first changed line', async ({ page, request }) => {
@@ -103,7 +103,7 @@ test('edit paths open in the Files tab at the first changed line', async ({ page
     // ---- the way out, kept one modifier away -------------------------------
     await rowLink.click({ modifiers: ['Alt'] });
     await expect.poll(() => opened).toEqual([{ path: edited, target: 'vscode', line: 73 }]);
-    // And it stayed where it was: the escape hatch does not move the reader.
+    // And it stayed where it was: the escape hatch does not move the user.
     await expect(page).toHaveURL(/tab=chat/);
 
     // ---- and the plain click, which is where a path goes now ---------------

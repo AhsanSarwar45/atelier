@@ -196,11 +196,11 @@ describe('the Git view', () => {
 
     const said = await screen.findByTestId('git-error');
     expect(said).toHaveTextContent('gpg failed to sign the data');
-    // The app's own status number is not git's sentence and is not the reader's
+    // The app's own status number is not git's sentence and is not the user's
     // business.
     expect(said).not.toHaveTextContent('API error');
     // A box emptied on the way out loses what the writer typed the moment git
-    // refuses, and he has to write it again to find out if it was the message.
+    // refuses, and they have to write it again to find out if it was the message.
     expect(box).toHaveValue('what I did');
   });
 
@@ -287,7 +287,7 @@ describe('moving to another line of work', () => {
 
     const said = await screen.findByTestId('git-error');
     expect(said).toHaveTextContent('would be overwritten by checkout');
-    // The app's own status number is not the reader's business.
+    // The app's own status number is not the user's business.
     expect(said).not.toHaveTextContent('API error');
   });
 });

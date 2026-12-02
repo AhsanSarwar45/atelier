@@ -42,7 +42,7 @@ function said(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** A control's own idea of the value, as text the reader can edit. */
+/** A control's own idea of the value, as text the user can edit. */
 function asText(value: unknown): string {
   if (value === undefined || value === null) return '';
   if (typeof value === 'string') return value;
@@ -99,7 +99,7 @@ function ChoiceControl({
   const text = asText(value);
   const own = useOutputStyles(scope, control.plus === 'outputStyles');
   // A value the provider ignores from this kind of file is not offered here,
-  // so the reader is never handed a choice that does nothing (bw-6ecp.10).
+  // so the user is never handed a choice that does nothing (bw-6ecp.10).
   const honoured = control.choices.filter((c) => !c.scopes || c.scopes.includes(scope.kind));
   const choices = [...honoured, ...own.filter((name) => !control.choices.some((c) => c.value === name)).map((name) => ({ value: name, label: name, hint: 'Yours' }))];
   const listed = choices.some((c) => c.value === text);

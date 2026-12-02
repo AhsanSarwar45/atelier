@@ -956,7 +956,7 @@ export function ResultView({ type, plan, result, cwd, summarised = false }: {
 
 /* ------------------------------------------------------------------ actions */
 
-/** What the owner can do to a task, by where it stands. */
+/** What the user can do to a task, by where it stands. */
 export function ownerActions(task: Pick<Task, 'status' | 'sessionId'>): OwnerAction[] {
   const actions: OwnerAction[] = [];
   if (task.status === 'review') actions.push('approve', 'reopen');
@@ -971,7 +971,7 @@ function failure(e: unknown): string {
 }
 
 /**
- * The owner's buttons for one task. `only` limits them to a set — the chat
+ * The user's buttons for one task. `only` limits them to a set — the chat
  * card shows the review ones; the Tasks tab shows them all.
  */
 export function TaskOwnerActions({ task, only, onChanged, className }: {
@@ -1426,7 +1426,7 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
     <TaskOwnerActions task={task} only={actions.filter((a) => a === 'approve' || a === 'reopen')} onChanged={setActed} />
   );
 
-  // In a chat: where the task stands, the owner's answer when it waits on
+  // In a chat: where the task stands, the user's answer when it waits on
   // one, and the plan's items while it is worked. What happens to the task
   // later is told by one-line rows, and the detail has the rest.
   if (event) return (
@@ -1589,7 +1589,7 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
   );
 }
 
-/** The owner's answers to a proposal, wherever it is answered from. */
+/** The user's answers to a proposal, wherever it is answered from. */
 export function ProposalActions({ projectId, id, onAnswered, className }: {
   projectId: string;
   id: number;

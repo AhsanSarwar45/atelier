@@ -39,8 +39,8 @@ export REPORTS_DIR="${REPORTS_DIR:-$ROOT/tests/.workbench-run-links/reporting}"
 # this run's own, never the tool's. The cases that need a chat somebody else is
 # working in write a record and a marker there themselves, and the tool's own
 # directory is where the manager's REAL chats live — a run that wrote into it
-# would be handing markers to the agent he is talking to, and the `.key` files
-# beside them are the credentials of his own messaging socket.
+# would be handing markers to the agent they are talking to, and the `.key` files
+# beside them are the credentials of their own messaging socket.
 #
 # Set outright, never defaulted. The app reads CLAUDE_CONFIG_DIR when it is set
 # and only falls back to ~/.claude, so on a machine that has moved its config
@@ -55,11 +55,11 @@ export CODEX_HOME="$RUN/codex"
 export BEADS_E2E_MARKERS="$CLAUDE_CONFIG_DIR/sessions"
 
 # The terminal cases open real login shells, and bash and fish write history on
-# exit — already into the owner's own. Set here because the shells inherit it,
+# exit — already into the user's own. Set here because the shells inherit it,
 # and because the server reads the same variable to answer the history panel
 # (server/src/terminal/history.rs).
 #
-# A file of this run's own rather than /dev/null. It keeps the owner's history
+# A file of this run's own rather than /dev/null. It keeps the user's history
 # just as safe — nothing here ever names it — and it leaves the panel something
 # it can be tested against: a case that wants a history seeds this file and then
 # asks the app what it can find. Against /dev/null the only provable answer was
@@ -82,7 +82,7 @@ mkdir -p "$XDG_DATA_HOME" "$ROOT/tests/results" "$BEADS_E2E_MARKERS" "$CLAUDE_CO
 SERVER_LOG="$RUN/server.log"
 : > "$SERVER_LOG"
 
-# By port, never by name: another Atelier serves the owner's board on this
+# By port, never by name: another Atelier serves the user's board on this
 # machine. A run that leaves a server behind, or a hand-started instance, keeps
 # its port — and the server we are about to start cannot bind it, so the browser
 # is served by yesterday's code while every log here says the run is fresh.
@@ -95,9 +95,9 @@ for p in "$BEADS_WEB_PORT" "$BEADS_WORKBENCH_PORT"; do
 done
 
 # Real-provider cases opt in explicitly. They receive copies of only the two
-# bearer credential files, never the owner's settings, transcripts, sockets,
+# bearer credential files, never the user's settings, transcripts, sockets,
 # or writable config homes. Refreshes made by a test therefore cannot modify
-# the credentials the owner is using. Copy only after the non-owned port check,
+# the credentials the user is using. Copy only after the non-owned port check,
 # so an early refusal cannot leave credentials behind.
 if [ "${BEADS_E2E_LIVE_PROVIDERS:-0}" = 1 ]; then
   claude_auth="$BEADS_E2E_REAL_CONFIG/.credentials.json"
@@ -267,7 +267,7 @@ if [ "${BEADS_E2E_NO_NODE:-0}" = 1 ]; then
 fi
 
 # A case that stands up a project of its own takes it away again. One left
-# behind is a row on the reader's own project list for ever, and the cases that
+# behind is a row on the user's own project list for ever, and the cases that
 # borrow "whatever is listed" would then be borrowing it (bw-jaoz.8).
 listed=$(curl -sf "$BEADS_E2E_URL/api/projects?include_test=true" || true)
 # The braces keep grep's "found nothing" — the good answer here — from ending

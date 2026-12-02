@@ -9,7 +9,7 @@
  * pressed Stop, which ends the provider's process, and the queue inside it
  * went with it.
  *
- * What the reader should get: the running turn ends at once, the same agent
+ * What the user should get: the running turn ends at once, the same agent
  * reads the message as its next prompt, and a message is never shown as sent
  * before the agent has it. A message still waiting when the chat is stopped
  * stays waiting, and can still be sent.
@@ -102,7 +102,7 @@ test('a message sent now stops the running command, and the same agent reads it'
   const composer = page.getByTestId('composer');
   await composer.fill(NOW);
   await page.screenshot({ path: `${SHOTS}/before-sending-now.png` });
-  // Every change to the page from the key press on, as the reader would see
+  // Every change to the page from the key press on, as the user would see
   // it: how many times the line is drawn as sent, and whether it is waiting.
   // It used to be drawn, then moved to the queue, then drawn again.
   await page.evaluate((text) => {

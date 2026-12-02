@@ -60,7 +60,7 @@ impl Standing {
         matches!(self, Standing::Ready { .. })
     }
 
-    /// What is wrong, in the reader's terms, and `None` when nothing is.
+    /// What is wrong, in the user's terms, and `None` when nothing is.
     pub fn wrong(&self) -> Option<String> {
         Some(match self {
             Standing::NotInstalled => {
@@ -455,7 +455,7 @@ fn install(without_asking: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the reader said yes.
+/// Whether the user said yes.
 fn agreed() -> Result<bool, String> {
     use std::io::Write;
     print!("Go ahead? [y/N] ");
@@ -470,7 +470,7 @@ fn agreed() -> Result<bool, String> {
 /// One step, run with this program's own terminal.
 ///
 /// Its output is not captured. `sudo` asks for a password on the terminal it
-/// was started from, and a captured one is a terminal the reader cannot see
+/// was started from, and a captured one is a terminal the user cannot see
 /// or type into — the command would sit there looking hung until it timed
 /// out.
 fn run_letting_it_ask(step: &[String]) -> Result<(), String> {
@@ -546,7 +546,7 @@ impl Said {
 /// for somebody to go and visit it. `output()` waits alongside it, forever.
 ///
 /// That call was being made from inside a web request, so the request never
-/// answered either, and what the reader got was their browser giving up after
+/// answered either, and what the user got was their browser giving up after
 /// ten seconds with a line about the app perhaps being stopped: untrue, and
 /// silent about the link they actually had to click (bw-ar1o).
 ///
@@ -639,7 +639,7 @@ const CONSENT: &str = "https://login.tailscale.com/";
 ///          https://login.tailscale.com/f/serve?node=nRkaJoumeQ11CNTRL
 /// ```
 ///
-/// and then waits to be visited. That link is the whole of what the reader
+/// and then waits to be visited. That link is the whole of what the user
 /// has to do next, and the only part of it they could not have worked out for
 /// themselves, so it is lifted out and handed to them as a step.
 pub fn consent_link(said: &str) -> Option<String> {
@@ -662,7 +662,7 @@ pub enum Refused {
         /// The address to open.
         link: String,
     },
-    /// Anything else, already in the reader's words.
+    /// Anything else, already in the user's words.
     Said(String),
 }
 
@@ -696,7 +696,7 @@ impl Refused {
     }
 }
 
-/// What to tell the reader when a serve command did not succeed.
+/// What to tell the user when a serve command did not succeed.
 ///
 /// The link is looked for before anything else, because a command still
 /// waiting for consent has two things to say about itself — that the network
@@ -757,7 +757,7 @@ pub fn set_serving(on: bool, port: u16) -> Result<(), Refused> {
 /// of whose serving it is to take down when it stops.
 pub const SERVING_SETTING: &str = "remote.serving";
 
-/// Whether the reader left reaching-from-away switched on.
+/// Whether the user left reaching-from-away switched on.
 ///
 /// Read straight out of the settings file rather than through the open
 /// database, because the shutdown path runs after the app has begun taking
@@ -820,7 +820,7 @@ mod tests {
         \n\
         \t https://login.tailscale.com/f/serve?node=nRkaJoumeQ11CNTRL\n";
 
-    /// The one thing the reader has to do is pulled out of the notice.
+    /// The one thing the user has to do is pulled out of the notice.
     #[test]
     fn the_link_to_allow_serving_is_found_in_what_tailscale_printed() {
         assert_eq!(
@@ -837,7 +837,7 @@ mod tests {
     }
 
     /// A command stopped for waiting is reported by what it was waiting for,
-    /// not by the fact that it was stopped. The reader needs the link, and a
+    /// not by the fact that it was stopped. The user needs the link, and a
     /// line about a command not answering would bury it.
     #[test]
     fn a_command_still_waiting_for_consent_is_reported_as_the_link() {

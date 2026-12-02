@@ -15,7 +15,7 @@ pub struct TaskType {
     pub name: &'static str,
     /// `done` must name commits that exist in the session's repository.
     pub code: bool,
-    /// `done` goes to `review` and the owner approves.
+    /// `done` goes to `review` and the user approves.
     pub review: bool,
     /// Short field descriptions, as the docs give them.
     pub plan: &'static str,
@@ -114,7 +114,7 @@ pub const TYPES: &[TaskType] = &[
     TaskType { name: "plan", code: false, review: true,
         plan: "question, scope, constraints[]",
         result: "document (markdown), decisions[], open_questions[], proposed_tasks[] {type, title, why}",
-        description: "Decide how to do something before doing it: a written plan the owner reviews, ending in proposed tasks. No code changes.",
+        description: "Decide how to do something before doing it: a written plan the user reviews, ending in proposed tasks. No code changes.",
         items: &[("options-weighed", "The options considered are listed, with why the others were rejected")] },
     TaskType { name: "investigation", code: false, review: false,
         plan: "questions[] {id, text}",
@@ -200,7 +200,7 @@ fn example_check(name: &str, id: &str) -> Value {
     };
     let mut check = json!({
         "name": format!("{id}-works"), "command": command, "kind": kind,
-        "given": "the state the item starts from", "when": "the behaviour happens", "then": "what the owner can observe",
+        "given": "the state the item starts from", "when": "the behaviour happens", "then": "what the user can observe",
         "files": files,
     });
     if !red.is_empty() {
@@ -673,7 +673,7 @@ pub fn shape(kind: &str) -> &str {
 
 /// `plan.requirements[] {id, text, checks?, declined?}`: the answers to the
 /// type's default items (catalog.rs). Each has checks, or a reason it does
-/// not apply in `declined`, or (in a task the owner made from grid cells)
+/// not apply in `declined`, or (in a task the user made from grid cells)
 /// neither yet, which `start` refuses.
 fn check_requirements(kind: &str, plan: &Value, requirements: &Value) -> Result<(), String> {
     let at = "plan.requirements";

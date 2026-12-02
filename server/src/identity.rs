@@ -39,7 +39,7 @@ pub const EARLIER: (&str, &str, &str) = ("com", "beads", "kanban-ui");
 /// a normal state; the callers then do nothing rather than fall back to a
 /// relative path resolved against wherever the program happened to start.
 /// `ATELIER_DATA_DIR` overrides it, for a person who keeps their data on
-/// another disk and for a check that must not touch the reader's own.
+/// another disk and for a check that must not touch the user's own.
 pub fn data_dir() -> Option<PathBuf> {
     #[cfg(test)]
     if let Some(dir) = TEST_DATA_DIR.with(|dir| dir.borrow().clone()) {
@@ -66,7 +66,7 @@ fn resolve_data_dir(override_dir: Option<String>) -> Option<PathBuf> {
     match override_dir.filter(|d| !d.trim().is_empty()) {
         Some(dir) => Some(PathBuf::from(dir)),
         // A test that saves a setting without naming a folder would change
-        // the owner's own: under test the default is a throwaway folder.
+        // the user's own: under test the default is a throwaway folder.
         None if cfg!(test) => Some(std::env::temp_dir().join(format!("atelier-test-data-{}", std::process::id()))),
         None => directories::ProjectDirs::from(QUALIFIER, ORGANISATION, APPLICATION)
             .map(|dirs| dirs.data_dir().to_path_buf()),
@@ -161,10 +161,10 @@ pub fn rules_dir() -> Option<PathBuf> {
 /// Sharing one store between every copy on the computer is safe because the
 /// names are the contents' own digests: two copies that store the same
 /// image write the same bytes to the same name, and nothing here is ever
-/// rewritten. A file is removed only by a cleanup rule the owner set, once no
+/// rewritten. A file is removed only by a cleanup rule the user set, once no
 /// chat of any copy that has written down what it shows still shows it
 /// (`storage_index::AssetReferences`). `ATELIER_PRESENTATION_MEDIA_DIR` overrides it, for a
-/// check that must not write into the reader's store.
+/// check that must not write into the user's store.
 pub fn presentation_media_dir() -> Option<PathBuf> {
     resolve_presentation_media_dir(
         std::env::var("ATELIER_PRESENTATION_MEDIA_DIR").ok(),
@@ -195,7 +195,7 @@ fn resolve_durable_presentation_media_dir(shared: Option<PathBuf>) -> Option<Pat
 /// `ProjectDirs::data_dir()` is right for a process's own data, but on Linux
 /// it follows `XDG_DATA_HOME`. Using it here let a throwaway presenter report
 /// success after writing the bytes into its throwaway data root; its cleanup
-/// then deleted them and the reader could only draw the image's alt text
+/// then deleted them and the user could only draw the image's alt text
 /// (bw-agw3.1). The home directory itself does not follow XDG data overrides.
 fn shared_presentation_data_dir() -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
@@ -240,14 +240,14 @@ mod tests {
     use super::*;
 
     /// A test that changes settings without naming a folder of its own
-    /// must not change the owner's: under test, the data folder is a
+    /// must not change the user's: under test, the data folder is a
     /// throwaway one in the temp folder.
     #[test]
     fn a_test_never_resolves_the_owners_data_folder() {
         let owners = directories::ProjectDirs::from(QUALIFIER, ORGANISATION, APPLICATION).map(|dirs| dirs.data_dir().to_path_buf());
         let resolved = resolve_data_dir(None).expect("a data folder");
-        assert_ne!(Some(resolved.clone()), owners, "tests resolve the owner's data folder");
-        assert!(resolved.starts_with(std::env::temp_dir()), "tests resolve the owner's data folder: {}", resolved.display());
+        assert_ne!(Some(resolved.clone()), owners, "tests resolve the user's data folder");
+        assert!(resolved.starts_with(std::env::temp_dir()), "tests resolve the user's data folder: {}", resolved.display());
     }
 
     #[test]

@@ -2,7 +2,7 @@
  * An edit's diff is inside its card, and the card can be shut on it.
  *
  * The unit tests know the row's own markup; this is the screen. What it proves
- * is what the reader sees: the chat opens with the changed lines already
+ * is what the user sees: the chat opens with the changed lines already
  * drawn, one click on the row's line puts them away, and nothing of the diff
  * is left hanging under the card (bw-cso1.1).
  */

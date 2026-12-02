@@ -51,7 +51,7 @@ async function offered(page: Page, atLeast: number): Promise<string[]> {
   return rows.allInnerTexts();
 }
 
-test('the Files tab opens on a checkout the reader chose, and remembers it', async ({
+test('the Files tab opens on a checkout the user chose, and remembers it', async ({
   page,
   request,
 }) => {

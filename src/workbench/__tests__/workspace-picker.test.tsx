@@ -3,7 +3,7 @@
  *
  * The picker offers three answers — the project, a worktree that is there, or
  * one made on the spot — and each of them has a different set of things it
- * still needs before a chat can start. What it needs is a sentence the reader
+ * still needs before a chat can start. What it needs is a sentence the user
  * is shown, so it is asserted as a sentence.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -132,7 +132,7 @@ describe('the picker on the screen', () => {
     draw();
     await waitFor(() => expect(screen.getByTestId('where-project')).toHaveTextContent('Project root'));
     // The folder is the tooltip, not the label: its basename is often a name
-    // the reader has never seen.
+    // the user has never seen.
     fireEvent.pointerMove(screen.getByTestId('where-project'), { pointerType: 'mouse' });
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('/home/dev/app'), { timeout: 2000 });
     expect(screen.getByTestId('where-existing')).toBeEnabled();
@@ -149,7 +149,7 @@ describe('the picker on the screen', () => {
     ).toBeEnabled();
   });
 
-  it('offers the worktree that is there when the person asks for one', async () => {
+  it('offers the worktree that is there when the user asks for one', async () => {
     const { onChange } = draw();
     await waitFor(() => expect(screen.getByTestId('where-existing')).toBeEnabled());
     fireEvent.click(screen.getByTestId('where-existing'));
@@ -170,7 +170,7 @@ describe('the picker on the screen', () => {
     expect(onChange).toHaveBeenCalledWith({ kind: 'new', name: 'bw-3', branch: 'bw-3', create: true, base: 'main' });
   });
 
-  it('leaves a branch the person has typed alone when the name changes after it', async () => {
+  it('leaves a branch the user has typed alone when the name changes after it', async () => {
     const { onChange } = draw({ kind: 'new', name: 'bw', branch: 'my-own-branch', create: true, base: 'main' });
     await waitFor(() => expect(screen.getByTestId('where-new-name')).toBeInTheDocument());
     fireEvent.change(screen.getByTestId('where-new-name'), { target: { value: 'bw-3' } });

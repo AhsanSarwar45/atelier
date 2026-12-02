@@ -15,12 +15,12 @@ import {
  * — the durable rows drawn before provider discovery finishes, which are sent
  * with the process table deliberately left off their critical path. Every row
  * in that response claims nobody is working in it, which is not "we have not
- * looked yet" but a positive "no", and it is what the reader sees first on
+ * looked yet" but a positive "no", and it is what the user sees first on
  * every reload, focus and project switch (bw-t26l.22).
  *
  * The chat here is one this app has already opened, because that is the case
- * the manager hits: he reads a chat, goes away, the terminal carries on, and
- * the row he comes back to reads Ready.
+ * the manager hits: they read a chat, goes away, the terminal carries on, and
+ * the row they come back to reads Ready.
  *
  * Needs the shared marker harness; see fixture-external.ts for BEADS_E2E_MARKERS.
  */
@@ -56,8 +56,8 @@ test('a chat another program is working in does not read idle when the list is r
     await expect(row, 'the chat was not offered after the redraw').toBeVisible({ timeout: 30_000 });
 
     // Not "it is right in the end" — never wrong in between. A row that reads
-    // Ready for a second and corrects itself has already told the reader the
-    // chat is his to take up, and he is a keystroke into taking it.
+    // Ready for a second and corrects itself has already told the user the
+    // chat is their to take up, and they are a keystroke into taking it.
     const wrong: string[] = [];
     const until = Date.now() + 4_000;
     while (Date.now() < until) {
@@ -69,7 +69,7 @@ test('a chat another program is working in does not read idle when the list is r
 
     // And the half of the answer the screen is drawn from first, asked
     // directly. The screen survives above because the live feed reaches it
-    // before the reader can look; that is a race this run happens to win on
+    // before the user can look; that is a race this run happens to win on
     // this machine, and it is not what the row is standing on. What it stands
     // on is the response: a chat somebody is working in must not come back
     // from it saying nobody is.

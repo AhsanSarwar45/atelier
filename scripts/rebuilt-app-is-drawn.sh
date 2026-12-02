@@ -25,7 +25,7 @@
 # ATELIER_BINARY  a binary to check instead of building one
 #
 # The port is picked free rather than fixed at 3008: a check that asked 3008
-# would be answered by whatever copy the reader already has running there, and
+# would be answered by whatever copy the user already has running there, and
 # would pass without the binary under test ever starting.
 
 set -uo pipefail
@@ -83,7 +83,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Its own data folder and its own home: this must not touch the reader's
+# Its own data folder and its own home: this must not touch the user's
 # projects, their settings or their reports.
 env -i PATH="$PATH" \
   HOME="$WORK/home" \

@@ -145,7 +145,7 @@ pub fn commit(dir: &Path, file: &str, body: &str) -> String {
 
 // ---- tasks ----
 
-/// A store whose chat s1 has the owner's `@task`, so `create` is allowed.
+/// A store whose chat s1 has the user's `@task`, so `create` is allowed.
 pub fn task_store() -> (tempfile::TempDir, Db) {
     let (directory, store) = store();
     owner_says(&store, "s1", "@task do it");

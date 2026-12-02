@@ -13,7 +13,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * Root access for a chat, end to end, on the computer Atelier runs on. Settings
- * offers no passkey prompt there; an agent asks for a grant; the owner
+ * offers no passkey prompt there; an agent asks for a grant; the user
  * approves it in the chat with their password in the system's password window
  * (here a stand-in that lets it through); the root helper then runs what the grant
  * lists and nothing else. No virtual passkey is set up, so a passkey prompt

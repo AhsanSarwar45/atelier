@@ -2,8 +2,8 @@
 //!
 //! The terminal hands out a real login shell over a socket, and this server
 //! binds every interface by default (`main.rs`, `ATELIER_HOST`) with no
-//! password on anything. The manager wants that: he opens `nobara.local:3008`
-//! from his phone and expects a shell. So the question is not "is this
+//! password on anything. The manager wants that: they open `nobara.local:3008`
+//! from their phone and expects a shell. So the question is not "is this
 //! loopback" but "is the caller talking to *this machine*, by one of the names
 //! this machine actually answers to".
 //!
@@ -20,13 +20,13 @@
 //! Which is why `Origin` cannot be the defence on its own. The obvious guard —
 //! check that `Origin` matches `Host` — is what ttyd (`check_host_origin()`)
 //! and code-server (`authenticateOrigin()`) both do, and DNS rebinding walks
-//! straight through it. The attacker serves the page from the very name he is
+//! straight through it. The attacker serves the page from the very name they are
 //! about to rebind, so when the rebind lands on this box the browser sends
 //! `Origin: http://rebind.evil.com` *and* `Host: rebind.evil.com:3008`. They
 //! agree perfectly. Neither header carries any sign that the connection arrived
 //! here.
 //!
-//! What he cannot do is make the victim's browser claim to be visiting a name
+//! What they cannot do is make the victim's browser claim to be visiting a name
 //! *we* answer to. So the rule that decides is an allowlist of what this machine
 //! is, applied to `Host`, which is what Vite shipped as `server.allowedHosts`
 //! after its own rebinding advisory (GHSA-vg6x-rcgg-rjx6) and what GitHub's
@@ -211,7 +211,7 @@ fn answers_to(host: &str, tailnet: &crate::remote::OnTheTailnet) -> bool {
     }
     // `.local` is reserved to multicast DNS by RFC 6762 and answered by the
     // machine itself through Avahi, so no one can hold authoritative DNS for a
-    // name under it the way an attacker holds it for his own domain. That is
+    // name under it the way an attacker holds it for their own domain. That is
     // what makes a whole-suffix allowance safe here and nowhere else.
     if name.ends_with(".local") {
         return true;
@@ -374,7 +374,7 @@ mod tests {
     fn refuses_a_name_someone_else_controls() {
         for host in [
             // The rebinding case the whole module exists for: the attacker owns
-            // this name and can point it at this machine, but he can never make
+            // this name and can point it at this machine, but they can never make
             // the browser claim a name we answer to.
             "rebind.evil.com",
             "rebind.evil.com:3008",
@@ -422,7 +422,7 @@ mod tests {
     fn refuses_a_tailnet_that_is_not_this_one() {
         for host in [
             // Every tailnet in the world is under this suffix. Allowing the
-            // suffix would admit a name its owner points wherever he likes.
+            // suffix would admit a name its owner points wherever they like.
             "nobara.tail99z999.ts.net",
             "evil.tail58b026.ts.net",
             "nobara.tail58b026.ts.net.evil.com",

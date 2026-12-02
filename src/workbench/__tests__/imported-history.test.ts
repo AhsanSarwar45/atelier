@@ -49,7 +49,7 @@ describe('reading a chat’s past', () => {
     expect(
       textOf({
         content: [
-          { type: 'thinking', thinking: 'not for the reader' },
+          { type: 'thinking', thinking: 'not for the user' },
           { type: 'text', text: 'the answer' },
         ],
       }),
@@ -61,7 +61,7 @@ describe('reading a chat’s past', () => {
 
 /**
  * The rule the manager photographed: the same chat showed every command and its
- * output in his terminal, and sentences alone here (bw-1u1, §6.3.2).
+ * output in their terminal, and sentences alone here (bw-1u1, §6.3.2).
  */
 describe('a chat’s past comes back with its commands', () => {
   const record = [

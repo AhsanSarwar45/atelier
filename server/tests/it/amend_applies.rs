@@ -1,8 +1,8 @@
-//! An agent's plan change applies at once; the owner does not approve it.
+//! An agent's plan change applies at once; the user does not approve it.
 //! A changed check must still fail on the starting code. When the change may
-//! weaken what the owner approved (an item or check removed, an approved
+//! weaken what the user approved (an item or check removed, an approved
 //! check changed), it still applies, and the agent is asked to make sure it
-//! does not. The owner can undo the last change.
+//! does not. The user can undo the last change.
 
 use atelier::workbench::tasks::{self, checks::{CheckResults, Run}, Outcome, TaskError};
 use crate::gaps::*;
@@ -88,7 +88,7 @@ fn an_amend_applies_at_once_and_its_checks_count_from_then() {
     let one = started(&store);
     let outcome = amend(&store, one, changed(), measured(&[("images", "i", 101, FAILING)])).unwrap();
     assert_eq!(outcome.task.plan, changed(), "the new plan is the task's plan at once: {}", outcome.summary);
-    assert_eq!(outcome.task.pending_amend, None, "nothing waits for the owner");
+    assert_eq!(outcome.task.pending_amend, None, "nothing waits for the user");
     let stored = outcome.task.check_state.clone().unwrap();
     assert_eq!(stored["runs"]["images"]["i"]["exit"], 101, "the amend's run is the changed check's red run: {stored}");
     assert_eq!(stored["met"]["images"], false, "{stored}");

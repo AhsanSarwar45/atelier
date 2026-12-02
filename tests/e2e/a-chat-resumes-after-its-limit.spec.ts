@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 
 /**
  * A chat stopped by a usage limit resumes on its own a minute after the limit
- * resets, once the owner has turned that on in Settings → Usage limits.
+ * resets, once the user has turned that on in Settings → Usage limits.
  *
  * Three chats are written straight into the store, each stopped by a usage
  * limit: one whose limit resets a few seconds after the switch is turned on,
@@ -86,7 +86,7 @@ test('a chat stopped by a usage limit resumes once the limit resets', async ({ p
     }
     db.exec('COMMIT');
 
-    // Turned on the way the owner would: in Settings.
+    // Turned on the way the user would: in Settings.
     await page.goto('/settings?section=limits');
     const toggle = page.getByTestId('limit-auto-resume');
     await expect(toggle).toHaveAttribute('aria-checked', 'false', { timeout: 60_000 });

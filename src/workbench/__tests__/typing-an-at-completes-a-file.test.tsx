@@ -197,7 +197,7 @@ describe('typing @ in the composer', () => {
     expect(editor.state.doc.toString()).toBe('@docs/designs/');
 
     // The slash is what narrows: the next search is for the place, not a name,
-    // and it is asked for without him touching a key.
+    // and it is asked for without them touching a key.
     answers({ path: 'docs/designs/one.md', kind: 'file' });
     await waitFor(() => expect(asked().at(-1)).toEqual([CHECKOUT, 'docs/designs/', 20]));
   });

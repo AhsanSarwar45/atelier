@@ -103,7 +103,7 @@ function asked(type: string): Record<string, unknown>[] {
 }
 
 beforeEach(() => {
-  // An unsent line is kept for the reader between visits, which would carry
+  // An unsent line is kept for the user between visits, which would carry
   // one case's typing into the next one's empty box.
   localStorage.clear();
   queued.current = [];

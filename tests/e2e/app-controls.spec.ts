@@ -11,7 +11,7 @@ import type { ChatWidget } from '../../src/workbench/chat-widgets';
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
- * An agent hands the person one of the app's own controls in the chat, rather
+ * An agent hands the user one of the app's own controls in the chat, rather
  * than telling them to go find it or to run a command in a terminal. The
  * control is live: it reads the real state from the app, its buttons do what
  * the settings page's do, and it links to that page.

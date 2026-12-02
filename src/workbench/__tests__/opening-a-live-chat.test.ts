@@ -5,7 +5,7 @@
  * writing to its record — so it fell through every "already read" test and was
  * read from its first byte on every single click: the whole record parsed, the
  * drawing thrown away, the conversation published again. On the manager's own
- * machine that is several seconds, every click, on exactly the chats he watches
+ * machine that is several seconds, every click, on exactly the chats they watch
  * most (bw-uiyz.19).
  *
  * Its follower already stops at a byte. That byte is remembered, and a second
@@ -13,6 +13,7 @@
  * that keeps the byte is checked below it.
  */
 import { describe, expect, it } from 'vitest';
+
 import { carryOnAt, IMPORT_RECIPE } from '../imported-history';
 
 describe('where a second open of a live chat starts', () => {

@@ -222,7 +222,7 @@ test('the git diff on a phone is read with nothing over it, and one press brings
     await page.screenshot({ path: `${SHOTS}/01-diff-on-a-phone.png`, animations: 'disabled' });
 
     // The whole point: the sheet has stood aside, and the table under it is the
-    // table the reader gets.
+    // table the user gets.
     expect(phone.railOpen, 'the Git sheet is still standing over the diff it opened').toBe('false');
     expect(phone.visible, `the diff is still buried under ${phone.over.join(', ')}`).toBeGreaterThanOrEqual(phone.window - 2);
 
@@ -241,7 +241,7 @@ test('the git diff on a phone is read with nothing over it, and one press brings
     });
     note(`one press on the bar brought the conversation back: ${transcriptBack}`);
     await page.screenshot({ path: `${SHOTS}/02-back-to-the-conversation.png`, animations: 'disabled' });
-    expect(transcriptBack, 'the way back left the reader on neither the diff nor the conversation').toBe(true);
+    expect(transcriptBack, 'the way back left the user on neither the diff nor the conversation').toBe(true);
 
     // Above the breakpoint the rail and the diff are read together, and the
     // diff has its own close, so shutting the rail leaves it (bw-v79ny.4).

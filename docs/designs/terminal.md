@@ -4,10 +4,10 @@ A real login shell, in the app, from any device in the house. Card: `bw-8jzg`.
 
 ## 1. What the feature is
 
-A terminal inside the workbench: the person's own default login shell, opened
+A terminal inside the workbench: the user's own default login shell, opened
 from the app, drawn in a window that floats over whatever they were already
 doing, with tabs when they want more than one. It is reachable from anything on
-the local network — the manager opens `nobara.local:3008` on his phone and
+the local network — the manager opens `nobara.local:3008` on their phone and
 expects a shell, and gets one.
 
 One sentence decides most of the shape below: **a shell existing and a shell
@@ -78,7 +78,7 @@ which one is on screen and the server would only be guessing at the same answer
 from further away. With none named the shell starts in the home directory, which
 is where a shell opened from anywhere else on this machine would start. A path
 that is not there, or is there and is not a folder, is refused with 400 before a
-spawn is attempted — the alternative reaches the person as a sentence about an
+spawn is attempted — the alternative reaches the user as a sentence about an
 error number from inside the pty crate. Nothing narrower is checked, because a
 shell can `cd` anywhere its owner can the moment it opens: confining where it
 begins would keep out nobody who got this far, and what decides who gets this
@@ -115,10 +115,10 @@ not the control surface here; it never sees the handshake at all.
 The obvious guard — check that `Origin` matches `Host` — is what ttyd
 (`check_host_origin()`) and code-server (`authenticateOrigin()`) both do, and
 DNS rebinding walks straight through it. The attacker serves the page from the
-very name he is about to rebind, so when the rebind lands on this box the
+very name they are about to rebind, so when the rebind lands on this box the
 browser sends `Origin: http://rebind.evil.com` *and*
 `Host: rebind.evil.com:3008`. They agree perfectly, and neither header carries
-any sign that the connection arrived here. What he cannot do is make the
+any sign that the connection arrived here. What they cannot do is make the
 victim's browser claim to be visiting a name *we* answer to. So the rule is an
 allowlist of what this machine is — what Vite shipped as `server.allowedHosts`
 after its own rebinding advisory (GHSA-vg6x-rcgg-rjx6). `Origin` is never
@@ -158,7 +158,7 @@ the order is the point of the module.
 two ends; the child gets the slave, we keep the master. The kernel only reports
 the end of the output when *every* handle on the slave side is closed — and the
 moment `spawn_command` returns, the child has its own copy, so ours is pure
-ballast. Keep it and the reader blocks forever on a shell that exited minutes
+ballast. Keep it and the user blocks forever on a shell that exited minutes
 ago. `open` is written so there is no path where the slave is stored.
 
 That claim needed a test with teeth, and the obvious one has none: a test
@@ -459,7 +459,7 @@ waiting for the shell's lock is the same block once removed.
 
 `terminal-pane.tsx` is the inside of a terminal and nothing around it: handed
 the id of a shell that already exists, it attaches, draws everything the shell
-prints, and sends back everything the person does. It draws no chrome, keeps no
+prints, and sends back everything the user does. It draws no chrome, keeps no
 list, and decides nothing about when a shell should exist.
 
 **Built fresh, torn down whole.** Everything the pane owns — the terminal, its
@@ -469,7 +469,7 @@ nothing outlives the mount that made it. That is not tidiness, it is the only
 shape that survives React: in development React mounts a component, unmounts it
 and mounts it again straight away, so a terminal built outside the effect, or
 built inside it and not disposed, leaves a dead grid in the page under the live
-one and a second socket on the shell — and what the person then types goes to a
+one and a second socket on the shell — and what the user then types goes to a
 terminal nobody can see. It is the single most common way a terminal in React
 goes wrong (`xtermjs/xterm.js#4978`). The test renders the pane under
 `StrictMode` and counts what is left: one grid, one socket. With the disposal
@@ -500,7 +500,7 @@ change and would leave the shell with a stale shape forever. A guard keeps a
 shape the shell already has from being sent twice.
 
 **Unknown words are tolerated both ways.** A text frame arriving from a server
-one version ahead is dropped rather than drawn, so the person loses a feature
+one version ahead is dropped rather than drawn, so the user loses a feature
 and not their terminal.
 
 The socket's address is built the way the app's other socket is built
@@ -549,7 +549,7 @@ a gesture can mean nothing else.
 **Nothing is remembered across a reload.** Where a window was is worth less than
 it costs: a saved shape has to be re-checked against a screen that may be a
 different one before it can be trusted, and a remembered shape that is wrong
-puts the window somewhere the reader did not put it and cannot explain. A
+puts the window somewhere the user did not put it and cannot explain. A
 terminal that comes back where it opens surprises nobody. If a later card does
 ask for it, it belongs in local storage beside the chat's panel widths, and it
 comes back through the same clamp as everything else here.
@@ -579,7 +579,7 @@ as long as its tab exists, and switching tabs only changes which one is
 displayed. §7 is the reason: the pane builds its terminal and its socket in an
 effect and destroys both in that effect's cleanup, so unmounting a pane to hide
 it would drop the socket, throw away everything the shell had printed, and put
-the reader back at the bottom of a screen they had scrolled up from. Hiding
+the user back at the bottom of a screen they had scrolled up from. Hiding
 costs a box with no size, which is a state the pane is built to sit in quietly
 — it measures nothing until it has a size again.
 

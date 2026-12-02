@@ -3,7 +3,7 @@
  * the line carrying the answer `/compact` gave.
  *
  * Runs one small turn in a fresh chat, opens everything, and saves the foot of
- * the transcript. Wants an instance with its own data, never the owner's board.
+ * the transcript. Wants an instance with its own data, never the user's board.
  *
  *   BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
  *     node scripts/shoot-chat-everything.mjs tests/results/chat-shows-everything.png

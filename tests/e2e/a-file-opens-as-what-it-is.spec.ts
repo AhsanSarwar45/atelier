@@ -246,7 +246,7 @@ test('an image, a video, an SVG and a Markdown file each open as what they are',
     await expect(page.getByTestId('file-preview')).toHaveAttribute('data-kind', 'image', { timeout: WAIT });
     await expect(page.getByTestId('files-viewer')).toHaveAttribute('data-file', png);
 
-    // And the × takes one away, leaving the reader on a neighbour rather than
+    // And the × takes one away, leaving the user on a neighbour rather than
     // on nothing.
     const closing = page.locator(`[data-testid=open-file][data-path="${md}"]`);
     await closing.hover();

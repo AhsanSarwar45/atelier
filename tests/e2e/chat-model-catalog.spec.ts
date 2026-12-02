@@ -44,7 +44,7 @@ function installProviderCatalog(provider: typeof PROVIDERS[number], models: stri
 
 /**
  * A project of this run's own, marked as a test project so it stays off the
- * owner's dashboard and is swept up rather than living on his machine.
+ * owner's dashboard and is swept up rather than living on their machine.
  */
 async function fixtureProject(request: APIRequestContext): Promise<{ id: string; path: string }> {
   const listed = (await (await request.get('/api/projects?include_test=true')).json()) as {
@@ -199,7 +199,7 @@ test.describe('the model menu', () => {
   /**
    * Which models a provider offers depends on the account. A default the
    * chat's account does not list moves that chat to a model it does list, and
-   * says so; the owner's own default is left exactly as it was (bw-0a00g.1).
+   * says so; the user's own default is left exactly as it was (bw-0a00g.1).
    */
   test('a default the account does not offer starts the chat on one it does, for that chat only', async ({ page, request }) => {
     installProviderCatalog('claude', ['claude-account-one', 'claude-account-two']);
@@ -228,7 +228,7 @@ test.describe('the model menu', () => {
       const row = database.prepare('SELECT model FROM session WHERE id = ?').get(sessionId) as { model: string };
       database.close();
       expect(row.model).toBe('claude-account-one');
-      expect(readFileSync(settings, 'utf8'), 'the owner default was changed').toBe(owned);
+      expect(readFileSync(settings, 'utf8'), 'the user default was changed').toBe(owned);
     } finally {
       rmSync(settings, { force: true });
     }

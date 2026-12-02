@@ -6,7 +6,7 @@ describe('this project uses Atelier guidance', () => {
   it('keeps the isolation policy in project instructions', () => {
     const instructions = readFileSync('.atelier/instructions.md', 'utf8');
     expect(instructions.match(/## Isolated app instances/g)).toHaveLength(1);
-    expect(instructions).toContain("Never touch the owner's");
+    expect(instructions).toContain("Never touch the user's");
     expect(instructions).toContain('app, backend, workbench server, data, or port 3008.');
     expect(instructions).toContain('Cleanup only recorded child PIDs');
   });

@@ -19,7 +19,7 @@ import {
  * How a chat scrolls.
  *
  * It used to put its own end back in view on every change to the transcript and
- * never ask where the reader was — and an answer arriving rewrites the
+ * never ask where the user was — and an answer arriving rewrites the
  * conversation on every word of it, so reading history while the agent talked
  * meant being dragged back down several times a second (bw-n6yh).
  *
@@ -31,7 +31,7 @@ import {
  *
  * A place is never checked as a number alone. The window of messages a chat
  * draws is anchored at its end, so it can take rows off its own top as new ones
- * arrive: the pane would not have moved a pixel and the reader would be looking
+ * arrive: the pane would not have moved a pixel and the user would be looking
  * at different words. So every case here names the row being read and asks
  * where THAT row is afterwards.
  *
@@ -134,7 +134,7 @@ async function place(page: Page): Promise<{ top: number; end: number; rows: numb
   });
 }
 
-/** How far the end of the conversation is from the bottom of what he can see. */
+/** How far the end of the conversation is from the bottom of what they can see. */
 async function offTheEnd(page: Page): Promise<number> {
   const now = await place(page);
   return now.end - now.top;
@@ -152,7 +152,7 @@ async function settled(page: Page, still = 400, most = 30_000): Promise<void> {
   }
 }
 
-/** The row the reader has at the top of the pane, and how far down it sits. */
+/** The row the user has at the top of the pane, and how far down it sits. */
 async function reading(page: Page): Promise<{ text: string; at: number }> {
   return page.evaluate((message: string) => {
     const box = document.querySelector('[data-testid="transcript"]') as HTMLElement;
@@ -174,7 +174,7 @@ async function stillAt(page: Page, said: string): Promise<number | null> {
   );
 }
 
-/** The reader takes the pane somewhere himself, wheel and all. */
+/** The user takes the pane somewhere themselves, wheel and all. */
 async function readerScrolls(page: Page, by: number): Promise<void> {
   await page.getByTestId('transcript').hover();
   await page.mouse.wheel(0, by);
@@ -186,7 +186,7 @@ async function readerScrolls(page: Page, by: number): Promise<void> {
   }
 }
 
-/** Whether a message is inside the part of the pane the reader can see. */
+/** Whether a message is inside the part of the pane the user can see. */
 async function inView(page: Page, text: string): Promise<boolean> {
   return page.evaluate(
     ({ message, said }: { message: string; said: string }) => {
@@ -230,8 +230,8 @@ async function floats(page: Page): Promise<{ below: number; above: number; margi
  * How far the conversation can be pushed sideways, and by what.
  *
  * A pane that scrolls up and down scrolls sideways too the moment anything in
- * it reaches past its own right edge, and the reader gets a page that slides
- * under him while he reads.
+ * it reaches past its own right edge, and the user gets a page that slides
+ * under them while they read.
  */
 async function sideways(page: Page, testId = 'transcript'): Promise<{ by: number; widest: string }> {
   return page.evaluate((paneId) => {
@@ -271,7 +271,7 @@ async function gap(page: Page): Promise<number> {
  * Says `many` more things into the record, and waits for the transcript to
  * contain them all.
  *
- * When the reader is in history the newest rows intentionally are not mounted:
+ * When the user is in history the newest rows intentionally are not mounted:
  * the virtualizer only draws the viewport and its overscan.  The complete
  * loaded window is exposed on the height-bearing transcript instead, so wait
  * on that count here.  The cases below separately prove that the newest row is
@@ -388,7 +388,7 @@ test.describe('how a chat scrolls', () => {
       await openChatList(page, kept.projectId);
       // Opening once imports the external offer into the shared durable store.
       // A reload must draw that stored row before the slower provider index is
-      // reconciled, which is the cold-list path the owner waits on.
+      // reconciled, which is the cold-list path the user waits on.
       await readChat(page, chat);
 
       const began = performance.now();
@@ -464,7 +464,7 @@ test.describe('how a chat scrolls', () => {
    * conversation grows. The row being read must not move, and must not be taken
    * off the page either (bw-n6yh.2, bw-n6yh.7).
    */
-  test('leaves the reader alone while he is reading history', async ({ page, request }) => {
+  test('leaves the user alone while they are reading history', async ({ page, request }) => {
     const kept = await makeGround(request, 'history');
     try {
       const chat = kept.longChat();
@@ -481,13 +481,13 @@ test.describe('how a chat scrolls', () => {
       const now = await place(page);
       expect(
         Math.abs(now.top - was.top),
-        'twenty messages arriving moved the pane the reader was reading in',
+        'twenty messages arriving moved the pane the user was reading in',
       ).toBeLessThanOrEqual(2);
       const after = await stillAt(page, read.text);
       expect(after, 'the row that was being read was taken off the page').not.toBeNull();
       expect(
         Math.abs((after ?? 0) - read.at),
-        'twenty messages arriving moved the words the reader was reading',
+        'twenty messages arriving moved the words the user was reading',
       ).toBeLessThanOrEqual(STAYED);
       await page.screenshot({ path: `${SHOTS}/chat-scroll-reading-history.png` });
 
@@ -506,8 +506,8 @@ test.describe('how a chat scrolls', () => {
   /**
    * Growth that adds no message: an image waiting to be sent grows the box the user
    * types in under the conversation, and the window itself changes size. Both
-   * move the end without a word being said, and both must leave him wherever he
-   * is looking — at the end if that is where he was, and on his own row if not.
+   * move the end without a word being said, and both must leave them wherever they
+   * is looking — at the end if that is where they were, and on their own row if not.
    */
   test('holds the end through growing that adds no message', async ({ page, request }) => {
     const kept = await makeGround(request, 'growing');
@@ -537,8 +537,8 @@ test.describe('how a chat scrolls', () => {
       await page.waitForTimeout(400);
       expect(await offTheEnd(page), 'the window resizing left the end off the screen').toBeLessThanOrEqual(AT_THE_END);
       // And it is still FOLLOWING the end, not merely sitting at it: a resize
-      // moves the pane without the reader touching anything, and reading that
-      // as him scrolling away is how the chat quietly stopped following.
+      // moves the pane without the user touching anything, and reading that
+      // as them scrolling away is how the chat quietly stopped following.
       await expect(
         page.getByTestId('back-to-now'),
         'the window resizing made the chat let go of its own end',
@@ -570,7 +570,7 @@ test.describe('how a chat scrolls', () => {
    * The way back. A chat that quietly stops following its own end has to say so,
    * or a reader who scrolled up has no way of knowing anything more was said.
    */
-  test('says what arrived while he was away, and takes one click back to now', async ({ page, request }) => {
+  test('says what arrived while they were away, and takes one click back to now', async ({ page, request }) => {
     const kept = await makeGround(request, 'back');
     try {
       const chat = kept.longChat();
@@ -614,8 +614,8 @@ test.describe('how a chat scrolls', () => {
   });
 
   /**
-   * Older messages arrive ABOVE where the reader is looking, and a pane that
-   * does nothing about it slides the words he is reading down the screen by
+   * Older messages arrive ABOVE where the user is looking, and a pane that
+   * does nothing about it slides the words they are reading down the screen by
    * however tall they are.
    */
   test('leaves the read row where it was when older messages arrive', async ({ page, request }) => {
@@ -650,7 +650,7 @@ test.describe('how a chat scrolls', () => {
       expect(after, 'the row that was being read is no longer drawn').not.toBeNull();
       expect(
         Math.abs((after ?? 0) - read.at),
-        'older messages arriving pushed the row the reader was on down the screen',
+        'older messages arriving pushed the row the user was on down the screen',
       ).toBeLessThanOrEqual(STAYED);
       await page.screenshot({ path: `${SHOTS}/chat-scroll-older-messages.png` });
     } finally {
@@ -662,7 +662,7 @@ test.describe('how a chat scrolls', () => {
    * A conversation only scrolls one way. A subagent's words now live in the
    * subagent's own pane rather than burying the manager's turn. That pane still
    * has to contain every full-width message inside its right edge; otherwise
-   * the reader gets a page that slides under him while he reads (bw-n6yh.14,
+   * the user gets a page that slides under them while they read (bw-n6yh.14,
    * bw-pukk.1).
    */
   test('never scrolls sideways, whoever said the message', async ({ page, request }) => {

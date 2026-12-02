@@ -96,7 +96,7 @@ pub struct AcpNormalizer {
     waiting_for_agents: bool,
     outcome: Value,
     prompt_generation: u64,
-    /// When the current turn began: the person sending this chat something,
+    /// When the current turn began: the user sending this chat something,
     /// or the agent starting a turn of its own. A provider record that says
     /// the reply ended before then is about the reply before (bw-1fw6).
     prompted_at: Option<chrono::DateTime<Utc>>,
@@ -121,7 +121,7 @@ pub struct AcpNormalizer {
     /// the words is only how it was written: no event, no image, just the
     /// JSON in a code block. They used to be read at the end of the TURN, and
     /// an agent's turn runs as long as it keeps working — the manager watched
-    /// three of them sit as raw JSON on his screen while the turn that wrote
+    /// three of them sit as raw JSON on their screen while the turn that wrote
     /// them went on for another hour (2026-09-04). A block closes when its
     /// closing fence arrives, which is the moment it can be drawn.
     visuals_said: HashMap<String, (usize, usize)>,
@@ -130,7 +130,7 @@ pub struct AcpNormalizer {
     open_tools: HashSet<String>,
     /// The chat's own calls, newest last, so the state can name the one in
     /// flight. `open_tools` answers whether a call is open and is a set, which
-    /// cannot say which of two is the one the reader is watching.
+    /// cannot say which of two is the one the user is watching.
     running_calls: Vec<String>,
     /// The last standing published for the chat itself, so an unchanged one is
     /// not written again on every ping.
@@ -427,7 +427,7 @@ impl AcpNormalizer {
 
     /// A content block as words, for the four ACP kinds that are words.
     ///
-    /// Text is itself. A link to a resource is the link: the reader can follow
+    /// Text is itself. A link to a resource is the link: the user can follow
     /// it, and the machine note this used to become — the block's JSON under
     /// "ACP sent resource_link content" — is not something anyone can follow.
     /// A resource carried whole is its text under the name of where it came
@@ -705,7 +705,7 @@ impl AcpNormalizer {
             .unwrap_or_else(|| title.to_string());
         // The time it lifts travels with the kind: `from_text` read both off the
         // same title, and a notice that keeps the kind but drops the clock is
-        // the one the reader complained about (bw-gao7).
+        // the one the user complained about (bw-gao7).
         let resets = inferred
             .as_ref()
             .map(|signal| signal["resets"].clone())
@@ -732,7 +732,7 @@ impl AcpNormalizer {
     /// nothing — and the two ceilings stop a turn in the middle of its work.
     /// Read as a condition of the turn rather than as a failure, because
     /// nothing broke: the agent answered, and the answer was that it stopped.
-    /// `cancelled` says only that the reader's own stop button worked, so it
+    /// `cancelled` says only that the user's own stop button worked, so it
     /// passes without a notice (bw-t26l.20).
     fn stop_reason_signal(raw: &Value) -> Option<Value> {
         let (kind, detail) = match raw["stopReason"].as_str()? {
@@ -785,7 +785,7 @@ impl AcpNormalizer {
 
     /// {@link finish_turn} for a turn whose runtime is no longer answering.
     ///
-    /// The notice goes in ahead of the closing state, so the reader meets the
+    /// The notice goes in ahead of the closing state, so the user meets the
     /// reason and then the chat settling, in that order.
     pub fn finish_turn_cut_off(
         &mut self,
@@ -831,7 +831,7 @@ impl AcpNormalizer {
     fn acp_error_signal(error: &Value) -> Option<Value> {
         let said = Self::acp_error_reads(error);
         match error["code"].as_i64()? as i32 {
-            // AuthRequired. The one code that names a condition the reader can
+            // AuthRequired. The one code that names a condition the user can
             // act on, and the sign-in it offers is the way back into the chat.
             -32000 => Some(crate::workbench::provider_messages::needs_signing_in(
                 if said.trim().is_empty() {
@@ -873,7 +873,7 @@ impl AcpNormalizer {
         })
     }
 
-    /// The error as a sentence, for the reader who gets no better account.
+    /// The error as a sentence, for the user who gets no better account.
     ///
     /// The crate's own `Display` is no use here and never was: it prints the
     /// message and then the whole of `data`, pretty-printed, and this sentence
@@ -1431,7 +1431,7 @@ impl AcpNormalizer {
     ///
     /// A call in flight outranks the words around it: an agent that says "let
     /// me check" and then runs a two-minute build is running the build, and
-    /// that is the fact the reader is waiting on. Thinking outranks answering
+    /// that is the fact the user is waiting on. Thinking outranks answering
     /// for the same reason — the words have stopped arriving.
     ///
     /// `None` is this declining to claim anything, which is what every moment
@@ -1567,7 +1567,7 @@ impl AcpNormalizer {
             return Vec::new();
         }
         // Its last line, not its first: a message arrives a piece at a time and
-        // the piece before this one is already behind the reader.
+        // the piece before this one is already behind the user.
         let Some(line) = said
             .lines()
             .map(str::trim)
@@ -1695,7 +1695,7 @@ impl AcpNormalizer {
      * Work the chat handed to the background, which nothing else on the wire
      * ever mentions again.
      *
-     * A backgrounded shell command and a launched workflow reach the reader as
+     * A backgrounded shell command and a launched workflow reach the user as
      * ordinary tool calls that simply COMPLETE: the call is over the moment the
      * work is handed off, and every later update about it — the SDK's
      * `<task-notification>` — is injected into its prompt queue, where ACP
@@ -1887,7 +1887,7 @@ impl AcpNormalizer {
             _ => self.next_id("message"),
         };
         // Whatever was being said in this place before is over: the provider
-        // has moved on to another message. Left unsaid, the reader's
+        // has moved on to another message. Left unsaid, the user's
         // transcript keeps it open forever and never settles it — measured on
         // a real chat, where two of the turn's four messages were started and
         // never finished (bw-t26l.20).
@@ -2754,7 +2754,7 @@ impl AcpNormalizer {
         }
 
         for (agent, chunks) in std::mem::take(&mut self.deferred_agents) {
-            // Its words as the reader saw them, message breaks and all, rather
+            // Its words as the user saw them, message breaks and all, rather
             // than the raw run of chunks; the two say the same thing, and
             // reporting the spaced one keeps the correction below quiet.
             let result = match self.agent_words.get(&agent) {
@@ -2893,7 +2893,7 @@ impl AcpNormalizer {
     /// So it is drawn only when nothing else can say what happened. Finishing
     /// the turn reads the same condition off the same words and files it as a
     /// notice that names it in the app's own vocabulary and carries the time it
-    /// lifts; printing the wire string under that notice tells the reader the
+    /// lifts; printing the wire string under that notice tells the user the
     /// same thing a second time, in a wording written for a log (bw-gao7).
     /// A turn the provider ended by failing, read from the error it failed with.
     ///
@@ -3036,7 +3036,7 @@ mod tests {
         assert!(n.update("local", "claude", &cycle("idle")).is_empty());
         assert!(n.runtime_facts(true, false, &requests).turn_open);
 
-        // The person writes while the agent's own turn runs: the turn is the
+        // The user writes while the agent's own turn runs: the turn is the
         // prompt's from then on, and the agent's idle no longer ends it.
         let mut n = AcpNormalizer::default();
         n.update("local", "claude", &cycle("running"));
@@ -3158,12 +3158,12 @@ mod tests {
     /// A turn the provider ends by refusing to run says so once, and says when
     /// it will run again.
     ///
-    /// Taken from the owner's own event log (chat `e6d3753d`, seq 5875-5884),
+    /// Taken from the user's own event log (chat `e6d3753d`, seq 5875-5884),
     /// where one session limit reached the screen three times over: as the
     /// notice, as the sentence the provider streamed just before it, and as the
     /// wire string `Internal error: … : { "errorKind": "rate_limit" }` in red
     /// underneath both. The notice was the only one of the three that did not
-    /// name the time it lifts, and it is the one the reader is meant to read
+    /// name the time it lifts, and it is the one the user is meant to read
     /// (bw-gao7).
     #[test]
     fn a_turn_the_provider_refused_names_the_time_it_lifts_and_says_it_once() {
@@ -3174,7 +3174,7 @@ mod tests {
             "claude",
             &json!({"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":said}}}),
         );
-        // The error as ACP hands it over, which is how his own arrived:
+        // The error as ACP hands it over, which is how their own arrived:
         // InternalError, the SDK's message, and the kind it named in `data`.
         let events = normalizer.fail_turn(
             "local",
@@ -3207,14 +3207,14 @@ mod tests {
 
     /// An answer is an answer, whatever it happens to be about.
     ///
-    /// The manager, with three of his own answers on screen and each one gone,
+    /// The manager, with three of their own answers on screen and each one gone,
     /// replaced by a banner naming something that had not happened — `Sign in
     /// to continue` over an answer about a sign-in chip, `This model is
     /// unavailable` over one about a local model server, `This conversation is
     /// out of context space` over one about a search tool that saves context:
     /// "normal agent messages (non-tool calls) should never be categorized".
     ///
-    /// Each sentence below is one the reader would have to be able to write
+    /// Each sentence below is one the user would have to be able to write
     /// without the chat stopping, and each is checked to still match the prose
     /// reading first — otherwise this passes for the wrong reason the day a
     /// needle changes (bw-7pfr).
@@ -3254,7 +3254,7 @@ mod tests {
     /// A notice never carries an instruction to delete a message.
     ///
     /// A turn can fail after the agent has done real work, and that answer is
-    /// still the reader's. The condition is drawn beside it (bw-by3w).
+    /// still the user's. The condition is drawn beside it (bw-by3w).
     #[test]
     fn a_failure_never_names_a_message_for_removal() {
         let mut normalizer = AcpNormalizer::default();
@@ -3279,7 +3279,7 @@ mod tests {
         assert!(signal["sourceMessageId"].is_null());
     }
 
-    /// A failure the app cannot name is still the reader's only account of it.
+    /// A failure the app cannot name is still the user's only account of it.
     #[test]
     fn a_turn_that_failed_unrecognisably_still_prints_what_the_provider_said() {
         let mut normalizer = AcpNormalizer::default();
@@ -3326,7 +3326,7 @@ mod tests {
         assert_eq!(state["state"], "stopped");
         assert_eq!(state["label"], "Sign-in required");
 
-        // And with nothing said beside the code, the reader is still told what
+        // And with nothing said beside the code, the user is still told what
         // to do rather than shown an empty box.
         let mut bare = AcpNormalizer::default();
         let events = bare.fail_turn("local", "claude", &json!({"code": -32000, "message": ""}));
@@ -3521,10 +3521,10 @@ mod tests {
         assert_eq!(kinds(&events), vec!["message.completed", "session.state"]);
     }
 
-    /// A turn can end four ways that are not "done", and the reader was told
+    /// A turn can end four ways that are not "done", and the user was told
     /// none of them: the transcript went quiet and the chip said Ready. The
     /// spec asks for a refusal in particular to be shown, because the prompt
-    /// it refused is dropped from the next one — retyping it is the reader's
+    /// it refused is dropped from the next one — retyping it is the user's
     /// obvious next move and would silently do nothing (bw-t26l.20).
     #[test]
     fn a_turn_that_stopped_short_says_so() {
@@ -3561,7 +3561,7 @@ mod tests {
     /// An answer cut off by the runtime dying is not an answer that finished.
     ///
     /// The agent reports `end_turn` either way — the socket closes the same on
-    /// a finished stream and a killed one — so without this the reader is
+    /// a finished stream and a killed one — so without this the user is
     /// handed half an answer as the whole of it, and the chat titles itself
     /// from the fragment (bw-u6cl.9).
     #[test]
@@ -3594,7 +3594,7 @@ mod tests {
         let detail = notice["signal"]["detail"].as_str().unwrap_or_default();
         assert!(
             detail.contains("http://127.0.0.1:8080"),
-            "the reader is not told which runtime went: {detail}"
+            "the user is not told which runtime went: {detail}"
         );
         // Persist the same runtime failure that both live and restored UIs draw.
         let state = serde_json::to_value(events.last().unwrap()).unwrap();
@@ -3611,7 +3611,7 @@ mod tests {
     }
 
     /// The ordinary ending, and cancelling, stay silent:    /// The ordinary ending, and cancelling, stay silent: one is the work being
-    /// done, the other is the reader's own stop button reporting success.
+    /// done, the other is the user's own stop button reporting success.
     #[test]
     fn an_ordinary_ending_and_a_cancelled_one_raise_no_notice() {
         for reason in ["end_turn", "cancelled"] {
@@ -3853,7 +3853,7 @@ mod tests {
     /// ACP carries five kinds of content block and this read two of them.
     /// A file linked into a message and a file carried whole in one both
     /// arrived as a machine note reading "ACP sent resource content" over a
-    /// line of JSON — the reader could not follow the link or read the file,
+    /// line of JSON — the user could not follow the link or read the file,
     /// and on a chat opened for reading, where an attached file is how most
     /// prompts start, that note was the prompt (bw-t26l.20).
     #[test]
@@ -4725,7 +4725,7 @@ mod tests {
         assert_eq!(over["terminal"]["command"], "printf 'FAIL\\n'; exit 3");
         // Carried from two messages back: the close said nothing about what
         // was printed, and a row that believed it would have emptied itself
-        // in front of the reader.
+        // in front of the user.
         assert_eq!(over["terminal"]["output"], "\u{1b}[31mFAIL\u{1b}[0m");
         assert_eq!(over["terminal"]["exitCode"], 3);
         assert_eq!(over["terminal"]["running"], false);
@@ -4760,7 +4760,7 @@ mod tests {
         assert_eq!(row["agentId"], "bvah8rxvt");
         assert_eq!(row["kind"], "command");
         assert_eq!(row["toolCallId"], "call-bash");
-        // The command itself, which is what the reader is looking for the row by.
+        // The command itself, which is what the user is looking for the row by.
         assert_eq!(row["what"], "python3 -c 'import time; time.sleep(240)'");
 
         // Said again on the call closing is the same news: one row, not two.
@@ -5317,7 +5317,7 @@ mod tests {
         ).unwrap();
         assert_eq!(doing["toolCallId"], "agent-1");
         assert_eq!(doing["summary"], "python3 -c 'time.sleep(5)'");
-        // No clock of its own, and the reader must not read the zero as one.
+        // No clock of its own, and the user must not read the zero as one.
         assert_eq!(doing["seconds"], 0);
         let pane = ran.iter().map(|event| serde_json::to_value(event).unwrap())
             .find(|event| event["type"] == "agent.progress")
@@ -5416,7 +5416,7 @@ mod tests {
      * The provider starting a second message where the first one was is the
      * only ending the first one gets — claude sends no completion of its own
      * for it. Measured on a real chat: two of the turn's four messages were
-     * started and never finished, so the reader's transcript kept them open
+     * started and never finished, so the user's transcript kept them open
      * (bw-t26l.20).
      */
     #[test]

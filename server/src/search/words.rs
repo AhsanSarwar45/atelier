@@ -136,12 +136,12 @@ fn pieces(input: &str) -> Vec<Piece> {
 
 /// An agent's query, restricted to the filters the user set (bw-v10zq.1).
 ///
-/// The person's keys go first, so they narrow every search the agent makes:
+/// The user's keys go first, so they narrow every search the agent makes:
 /// `in:` aims the agent's plain words, and every other key narrows as it does
 /// in the box. Most keys can only narrow further when the agent repeats them,
 /// so the agent keeps those. `in:` and the keys a source reads as "any of
 /// these" would widen the search instead; `widens` names those, by the one
-/// name each alias means, and when the person set one the agent's own is
+/// name each alias means, and when the user set one the agent's own is
 /// dropped.
 pub fn restrict_to_filters(asked: &str, fixed: &str, widens: impl Fn(&str) -> Option<&'static str>,
 ) -> String {
@@ -157,7 +157,7 @@ pub fn restrict_to_filters(asked: &str, fixed: &str, widens: impl Fn(&str) -> Op
     let kept: Vec<String> = pieces(asked)
         .into_iter()
         .filter(|piece| !piece.key.as_deref().and_then(class).is_some_and(|c| pinned.contains(&c)))
-        // An `OR` the agent starts with would make the person's last key one
+        // An `OR` the agent starts with would make the user's last key one
         // of a choice, so it is dropped.
         .skip_while(|piece| piece.key.is_none() && !piece.quoted && !piece.negated && piece.value == "OR")
         .map(|piece| piece.typed)
@@ -285,7 +285,7 @@ pub fn read<F: Copy + PartialEq>(
 }
 
 /// The dates a search is narrowed to: `after:`, `before:` and `on:`, read on
-/// the reader's own clock.
+/// the user's own clock.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Dates {
     /// Inclusive lower bound, an ISO instant in UTC.
@@ -440,10 +440,10 @@ mod tests {
         // Nothing fixed: the agent's words as written.
         assert_eq!(
             restrict_to_filters("loader crash", "", widens), "loader crash");
-        // The person's keys go first and narrow every search.
+        // The user's keys go first and narrow every search.
         assert_eq!(
             restrict_to_filters("loader crash", "in:title after:7d", widens), "in:title after:7d loader crash");
-        // A key that would widen the search is the person's alone, by any name.
+        // A key that would widen the search is the user's alone, by any name.
         assert_eq!(
             restrict_to_filters("repo:other -project:x \"slow load\" in:me", "project:Atelier in:title", widens),
             "project:Atelier in:title \"slow load\""
@@ -458,7 +458,7 @@ mod tests {
             restrict_to_filters("load ", "in:title", widens), "in:title load ");
         assert_eq!(
             restrict_to_filters("project:x", "project:Atelier", widens), "project:Atelier ");
-        // An `OR` the agent starts with cannot make the person's key a choice.
+        // An `OR` the agent starts with cannot make the user's key a choice.
         assert_eq!(
             restrict_to_filters("OR bar OR baz", "title:foo", widens), "title:foo bar OR baz");
         assert_eq!(

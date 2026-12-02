@@ -1,4 +1,4 @@
-//! Notes: the owner or any agent can leave a note on a grid, a row, a
+//! Notes: the user or any agent can leave a note on a grid, a row, a
 //! column, a cell or a task at any time, and whoever works on that cell or
 //! task later sees it.
 

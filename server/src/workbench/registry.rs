@@ -838,7 +838,7 @@ impl WorkbenchRegistry {
     /// Deliberately `chat_dir` and not `directory`: an account that has been
     /// deleted names a path that is not there, and a read there answers empty.
     /// Falling back to the directory the server booted with would answer a
-    /// question about the work account with the owner's own figures, which is
+    /// question about the work account with the user's own figures, which is
     /// the one wrong answer this whole epic exists to stop.
     pub fn profile_directory(&self, provider: &str, profile: &str) -> PathBuf {
         self.profiles.chat_dir(provider, Some(profile))
@@ -1126,7 +1126,7 @@ impl WorkbenchRegistry {
     /// starting a chat navigates straight to it. Judged on the driver alone
     /// that read demoted the chat to "Asleep" 116ms after it was made, which
     /// then dropped it out of the sidebar, whose live half keeps only what is
-    /// awake. The chat the person had just asked for went to sleep on arrival
+    /// awake. The chat the user had just asked for went to sleep on arrival
     /// (bw-u6cl.2).
     ///
     /// Deliberately narrow: only a local chat that is *still awake* and has no
@@ -1176,7 +1176,7 @@ impl WorkbenchRegistry {
         let no_code = op == "enroll" && request.get("code").and_then(Value::as_str).is_none_or(str::is_empty);
         let with_password = op == "approve" && request.get("assertion").is_none_or(Value::is_null);
         let reply = tokio::task::spawn_blocking(move || {
-            // Approved on this computer: the owner types their password into
+            // Approved on this computer: the user types their password into
             // the password window instead of using a passkey.
             if with_password {
                 let id = request["id"].as_str().unwrap_or_default().to_string();
@@ -1837,7 +1837,7 @@ impl WorkbenchRegistry {
             .find(|profile| profile.id == profile_id)
             .map(|profile| profile.name)
             .unwrap_or_else(|| profile_id.to_string());
-        // His to act on, so drawn by default: an aside with no audience is
+        // Their to act on, so drawn by default: an aside with no audience is
         // the app talking about itself and starts hidden.
         let notice: crate::workbench::protocol::Event = serde_json::from_value(json!({
             "type":"notice", "sessionId":session.id, "seq":0, "at":chrono::Utc::now().to_rfc3339(),
@@ -2125,7 +2125,7 @@ impl WorkbenchRegistry {
 
     pub async fn execute(&self, command: &Command) -> Result<Value, String> {
         let id = command.fields.get("sessionId").and_then(Value::as_str);
-        // A move judges the chat as the owner saw it: a turn the probe would
+        // A move judges the chat as the user saw it: a turn the probe would
         // settle is still not moved out from under its folder.
         if !matches!(command.kind, CommandKind::SessionStop | CommandKind::SessionMove) {
             if let Some(id) = id {
@@ -2133,7 +2133,7 @@ impl WorkbenchRegistry {
             }
         }
         let result = self.execute_inner(command).await;
-        // A message pushed into a turn the reader then stopped was never read,
+        // A message pushed into a turn the user then stopped was never read,
         // and the stopped chat will not send it on its own: it goes back to
         // waiting, where it can be sent, edited or dropped.
         if let (CommandKind::SessionStop, Some(id), Ok(_)) = (command.kind, id, &result) {
@@ -2155,7 +2155,7 @@ impl WorkbenchRegistry {
 
     async fn execute_inner(&self, command: &Command) -> Result<Value, String> {
         match command.kind {
-            // A project is what the reader narrows to, never what he needs to
+            // A project is what the user narrows to, never what they need to
             // have: the screen opens on "Personal files only", and a machine
             // with no project registered has nothing else to offer. Requiring
             // one here answered that opening view with a refusal, so the very
@@ -2974,7 +2974,7 @@ impl WorkbenchRegistry {
      * mid-turn only queues it behind what it is running — Claude reads it
      * once a five-minute command has finished — and a queue inside the
      * provider dies with the provider: Stop ends the process, and the line
-     * the reader was shown as sent was never read (bw-fhyi).
+     * the user was shown as sent was never read (bw-fhyi).
      *
      * So the message stays in the app's queue, first, and the turn is ended
      * with the protocol's own cancel, which stops what is running and keeps
@@ -3076,7 +3076,7 @@ impl WorkbenchRegistry {
     ///
     /// The chats themselves stay: the button that deletes a project says it
     /// takes the project off the list and leaves its cards and files alone, and
-    /// a transcript is the owner's work rather than the list's. What must not
+    /// a transcript is the user's work rather than the list's. What must not
     /// stay is the rest of it. A chat in a project nothing can name is a chat
     /// nothing can open, so one still running is running where nobody can reach
     /// it and still streaming state at every screen; and a row recording who
@@ -3086,7 +3086,7 @@ impl WorkbenchRegistry {
     /// Closing is the ordinary close, the same one the chat's own button sends,
     /// so a live one is shut down through its driver and a saved one merely
     /// goes to sleep. A chat that refuses to close is logged and passed over:
-    /// the owner asked for the project to go, and one stuck agent may not stand
+    /// the user asked for the project to go, and one stuck agent may not stand
     /// in the way of the rest.
     pub async fn retire_project(&self, project_id: &str) -> Result<usize, String> {
         let sessions = self
@@ -3647,7 +3647,7 @@ mod tests {
         assert_eq!(waiting.len(), 2, "a working chat is not interrupted: {waiting:?}");
         assert_eq!(waiting[0]["text"], json!("first thing"));
 
-        // The reader's own words, kept where a restart cannot lose them. A real
+        // The user's own words, kept where a restart cannot lose them. A real
         // restart ends every task of the old server; stop its agents so none of
         // its work is still running against the reopened file.
         registry.shutdown().await;
@@ -3701,7 +3701,7 @@ mod tests {
     /// `waiting_for_agents` is only ever reached once the reply is over, so a
     /// message waiting behind that reply has nothing left to wait for. A chat
     /// that lost its turn is the other way round, and still keeps what was
-    /// written until the reader sends it by hand.
+    /// written until the user sends it by hand.
     #[tokio::test]
     async fn a_waiting_message_goes_out_while_a_background_task_is_still_running() {
         let root = tempfile::tempdir().unwrap();
@@ -3730,7 +3730,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(
             sent.lock().unwrap().is_empty(),
-            "a chat that lost its turn does not have the reader's next message pushed into it"
+            "a chat that lost its turn does not have the user's next message pushed into it"
         );
 
         say_state(&database, "waiting_for_agents").await;
@@ -4131,7 +4131,7 @@ mod tests {
         let refused = registry
             .execute(&command(CommandKind::PromptPush, json!({"sessionId":"session-1","queuedId":queued_id})))
             .await;
-        assert!(refused.is_err(), "the refusal is the reader's to see: {refused:?}");
+        assert!(refused.is_err(), "the refusal is the user's to see: {refused:?}");
         let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting.len(), 1, "it is still waiting, and still sendable");
         assert_eq!(waiting[0]["text"], json!("say this now"));
@@ -4502,7 +4502,7 @@ mod tests {
     /// A default is a fact about the account it is saved under.
     ///
     /// Starring a model while working on the work profile writes the work
-    /// account's settings file. The owner's own directory — the one their
+    /// account's settings file. The user's own directory — the one their
     /// terminal reads — must be left exactly as it was, or a preference set
     /// inside one account would silently follow them into the other.
     #[tokio::test]
@@ -4562,7 +4562,7 @@ mod tests {
         );
         assert!(
             !home.join(".claude/settings.json").exists(),
-            "the owner's own settings file was not even created"
+            "the user's own settings file was not even created"
         );
         assert!(profiles
             .chat_dir("claude", Some(&work.id))

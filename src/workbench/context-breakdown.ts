@@ -158,7 +158,7 @@ export interface WindowNow {
 /**
  * Both halves of the token usage, for one chat.
  *
- * The window is NOW and the spend is EVER, and the reader needs both in front
+ * The window is NOW and the spend is EVER, and the user needs both in front
  * of each other: the gauge drops back to nothing every time the chat forgets
  * itself, and without the second number a day's work looks like it cost 20k.
  * Either half can be missing, and when one is it says so in words a manager

@@ -69,7 +69,7 @@ describe('every kind has a family', () => {
   });
 
   it('reads the loudness, not the wording, where one kind means two things', () => {
-    // A hook that failed is his to see; one that worked is the machine breathing.
+    // A hook that failed is their to see; one that worked is the machine breathing.
     expect(familyOf('system/hook_response', 'note')).toBe('failed');
     expect(familyOf('system/hook_response', 'detail')).toBe('breathing');
     // The answer to /compact against the status ping on every request.
@@ -86,19 +86,19 @@ describe('every kind has a family', () => {
     // The two axes disagree on purpose, in both directions. A hook that refused
     // the turn is loud and is still the machine's own business; an agent coming
     // home fine is quiet news and so is the machine's; an agent that FAILED is
-    // his (the manager's ruling of 2026-08-20).
+    // their (the manager's ruling of 2026-08-20).
     expect(familyOf('system/hook_response', 'note')).toBe('failed');
     expect(forWhom('system/hook_response', 'note')).toBe('machine');
     expect(forWhom('system/task_started', 'detail')).toBe('machine');
     expect(forWhom('system/task_notification', 'detail')).toBe('machine');
     expect(forWhom('system/task_notification', 'note')).toBe('you');
-    // His allowance: nothing to do while the window is open, everything to do
+    // Their allowance: nothing to do while the window is open, everything to do
     // once it has closed.
     expect(forWhom('rate_limit_event', 'detail')).toBe('machine');
     expect(forWhom('rate_limit_event', 'note')).toBe('you');
   });
 
-  it('keeps a kind nobody has ruled on off his screen, not out of the record', () => {
+  it('keeps a kind nobody has ruled on off their screen, not out of the record', () => {
     expect(forWhom('system/something_new', 'note')).toBe('machine');
     expect(forWhom('system/something_new', 'detail')).toBe('machine');
   });
@@ -127,23 +127,23 @@ const sentFromHere = (text: string): TranscriptItem => ({
   composedHere: true,
 });
 
-describe('his words are his, whatever they open with', () => {
+describe('their words are their, whatever they open with', () => {
   // Attaching an image before typing put the composer's own `[Image: name]`
   // at the head of the message. The image shape matches on that prefix, so
-  // the whole message was filed as a system message and hidden by default — his
+  // the whole message was filed as a system message and hidden by default — their
   // words and the user's image both vanished from the transcript (bw-oamr.1).
-  it('draws a message that opens with an image marker as his', () => {
+  it('draws a message that opens with an image marker as their', () => {
     const rows = drawnRows([sentFromHere('[Image: shot.png] what is wrong with this?')]);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.row).toBe('other');
   });
 
-  it('draws one whose image came after the words as his, as it always did', () => {
+  it('draws one whose image came after the words as their, as it always did', () => {
     const rows = drawnRows([sentFromHere('what is wrong with this? [Image: shot.png]')]);
     expect(rows.map((r) => r.row)).toEqual(['other']);
   });
 
-  it('does not file a bracketed line he typed himself as the SDK\'s', () => {
+  it('does not file a bracketed line they typed themselves as the SDK\'s', () => {
     const rows = drawnRows([sentFromHere('[Request interrupted by user]')]);
     expect(rows[0]!.row).toBe('other');
   });
@@ -211,7 +211,7 @@ describe('a run collapses', () => {
   });
 });
 
-/** A message as it arrives from the chat: his own, or one written in his name. */
+/** A message as it arrives from the chat: their own, or one written in their name. */
 const typed = (text: string): TranscriptItem => ({
   kind: 'message',
   id: `typed-${text}`,
@@ -222,15 +222,15 @@ const typed = (text: string): TranscriptItem => ({
   done: true,
 });
 
-describe('a line the SDK wrote in his name', () => {
-  it('is the machine talking, and never his own message', () => {
+describe('a line the SDK wrote in their name', () => {
+  it('is the machine talking, and never their own message', () => {
     const rows = drawnRows([typed('[Request interrupted by user]')]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ row: 'machine', family: 'stopped', kind: 'user/synthetic' });
     expect(rows.some((r) => r.row === 'other')).toBe(false);
   });
 
-  it('leaves what he really typed alone', () => {
+  it('leaves what they really typed alone', () => {
     const rows = drawnRows([typed('do the thing'), typed('see [the note] about it')]);
     expect(rows.map((r) => r.row)).toEqual(['other', 'other']);
   });

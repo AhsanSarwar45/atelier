@@ -62,7 +62,7 @@ pub struct ResetOutcome {
     /// `reset`, `nothing_to_reset`, `no_reset`, `already_used`, `cooldown`,
     /// `unavailable` or `unconfirmed`.
     pub outcome: &'static str,
-    /// A sentence for the reader.
+    /// A sentence for the user.
     pub message: String,
 }
 

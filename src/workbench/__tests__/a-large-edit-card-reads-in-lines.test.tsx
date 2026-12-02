@@ -96,7 +96,7 @@ describe('a large edit card', () => {
 
 /**
  * A diff worth scrolling is worth putting away. It opens on its first lines
- * and the rest are asked for, rather than a fixed window the reader scrolls
+ * and the rest are asked for, rather than a fixed window the user scrolls
  * inside without ever being told how much is in there (bw-vl3q.4).
  */
 describe('a long diff opens and closes', () => {

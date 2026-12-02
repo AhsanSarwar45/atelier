@@ -10,7 +10,7 @@ Audited at `1216a698`.
 
 Every number below came from a **release build of this worktree**, run as a
 disposable instance on port 3411 with its own data directory
-(`scripts/files-perf-stack.sh`). The owner's app on 3008 was never touched.
+(`scripts/files-perf-stack.sh`). The user's app on 3008 was never touched.
 The tree browsed is the `beads-web` checkout, read-only. The machine is the
 owner's, idle, with a warm page cache; "6× slower" rows are the same run with
 `Emulation.setCPUThrottlingRate: 6`, which is the honest stand-in for an

@@ -172,9 +172,9 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
 }
 
 /// A database from before grids needed no approval and cells no task: a
-/// draft, edit or template change that waited for the owner is applied, a
+/// draft, edit or template change that waited for the user is applied, a
 /// cell a task claimed is back to the state it had before, every claim is
-/// gone, and an N/A that waited for the owner is N/A.
+/// gone, and an N/A that waited for the user is N/A.
 fn bring_over(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(
         "UPDATE grid_cell SET state = COALESCE(NULLIF(claimed_from, 'in_progress'), 'gap') WHERE state = 'in_progress';
@@ -296,13 +296,13 @@ fn step_line(slug: &str, cell: &Cell) -> String {
 pub const AGENT_ACTIONS: &[&str] = &[
     "draft", "checks", "change", "discover", "prove", "verify", "na", "audit_done", "pass", "reopen", "template_set", "note", "order", "cases", "review",
 ];
-/// What the owner does on the Grids screen; nothing there is an approval.
+/// What the user does on the Grids screen; nothing there is an approval.
 pub const OWNER_ACTIONS: &[&str] = &["reopen", "verify", "discover", "note", "order"];
 /// What a `grid` widget's `event` may be.
 pub const WIDGET_EVENTS: &[&str] = &["draft", "template", "prove", "na", "audit", "reopen", "pass", "discover"];
 pub const STATUSES: &[&str] = &["draft", "approved", "discarded"];
 /// A cell's states; `in_progress` and `na_pending` only on cards drawn before
-/// cells stopped waiting for tasks and for the owner.
+/// cells stopped waiting for tasks and for the user.
 pub const STATES: &[&str] = &["unchecked", "gap", "in_progress", "proved", "na_pending", "na"];
 pub const MAX_ROWS: usize = 400;
 pub const MAX_COLUMNS: usize = 40;
@@ -737,7 +737,7 @@ impl Loaded {
     }
 
     /// Whether every live cell of `row` that is not N/A has its cases
-    /// approved by the owner.
+    /// approved by the user.
     pub fn row_approved(&self, row: &str) -> bool {
         cases::row_waiting(self, row).is_empty()
     }
@@ -2310,7 +2310,7 @@ fn prove(connection: &Connection, request: &Request) -> Result<Outcome, TaskErro
     let approved = loaded.cell_checks(&cell.row, &cell.col);
     let owned = owned_check_files(&loaded);
     // Nothing is locked: a changed check file is recorded on the proof for
-    // the owner to review.
+    // the user to review.
     let changed = changed_check_files(&approved, &owned, loaded.grid.hashes.as_ref(), request.hashes.as_ref());
     if !request.dirty.is_empty() {
         return refuse(format!(
@@ -2532,7 +2532,7 @@ fn pass(connection: &Connection, request: &Request) -> Result<Outcome, TaskError
     })
 }
 
-/// A note on the grid, a row, a column or a cell, from the owner or any
+/// A note on the grid, a row, a column or a cell, from the user or any
 /// agent, at any time. Whoever works on a cell later sees the notes that
 /// cover it.
 fn note(connection: &Connection, request: &Request) -> Result<Outcome, TaskError> {
@@ -3399,7 +3399,7 @@ pub fn next_batch(connection: &Connection, project: &str, slug: &str, prints: &P
     }))
 }
 
-/// Cells the owner picked on the Grids screen: `rows` and `cols` are lists of
+/// Cells the user picked on the Grids screen: `rows` and `cols` are lists of
 /// ids or `"*"`, as in `@grid:SLUG.ROWS.COLS`; `onlyGaps` keeps only cells
 /// with no proof (unchecked or gap), leaving out stale proofs.
 #[derive(Clone, Debug, PartialEq)]

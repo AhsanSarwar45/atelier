@@ -79,7 +79,7 @@ for (const count of SIZES) {
     waitUntil: 'domcontentloaded',
   });
   // The newest message, not a count of them: a chat draws the screenful the
-  // reader is looking at and reaches back for older ones as he scrolls up
+  // reader is looking at and reaches back for older ones as they scroll up
   // (bw-2lzj.2), so waiting for every message ever said would wait forever.
   await page.waitForFunction(
     (want) => {

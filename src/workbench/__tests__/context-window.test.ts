@@ -56,7 +56,7 @@ describe('reading it off a chat’s own record', () => {
     const record = [
       said({ input_tokens: 10, cache_read_input_tokens: 20_000 }),
       said({ input_tokens: 10, cache_read_input_tokens: 90_000 }),
-      said(null), // his own words, which spend nothing
+      said(null), // their own words, which spend nothing
     ];
     expect(latest(record)).toEqual({ used: 90_010, window: WINDOW });
   });

@@ -7,7 +7,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { restartInstance } from './restart';
 
 /**
- * Running a workflow: the owner picks items from the workflow's Items command,
+ * Running a workflow: the user picks items from the workflow's Items command,
  * each gets a run with a worktree chat, and the Runs list follows it from
  * stage to stage. The scripted ACP agent answers "say you read this" by
  * repeating the prompt; a prompt that says "report the outcome done" makes it
@@ -187,7 +187,7 @@ test('runs past the limit show as queued', async ({ page, request }) => {
   const queued = {
     ...flow(`printf '%s' '${items}'`),
     max_concurrent: 1,
-    // A working agent holds the only slot; a run waiting for the owner would not.
+    // A working agent holds the only slot; a run waiting for the user would not.
     stages: [{ id: 'work', name: 'Work', kind: 'agent', prompt: 'run the long command for {{item.identifier}}', routes: [],
       auto: { plan: false, done: false, questions: false } }],
   };
@@ -296,7 +296,7 @@ test('a run working when the app restarts carries on with its stage', async ({ p
 
 // A workflow chat says which stage its run is on, in the chat's badge bar and
 // on its sidebar row. The first stage is an Approval, so the run waits there.
-const LONG = 'Wait for the owner to review the pull request and merge it into staging before the release goes out';
+const LONG = 'Wait for the user to review the pull request and merge it into staging before the release goes out';
 function stageFlow(first: string) {
   return {
     ...flow(`printf '[]'`), id: 'stage-flow', name: 'Stage flow',
@@ -340,7 +340,7 @@ test('a workflow chat shows its stage in the badge bar and on its sidebar row', 
   await expect(page.getByRole('tooltip'), 'the badge does not say which workflow and how far along').toHaveText('Stage flow workflow, stage 1 of 3');
   await page.mouse.move(0, 0);
 
-  // The owner continues: the agent stage runs and the run waits on Review.
+  // The user continues: the agent stage runs and the run waits on Review.
   // The badges follow without a reload.
   expect((await act(request, 'continue', run.id)).ok()).toBeTruthy();
   await expect(header, 'the badge bar kept the stage the run left').toHaveText('Review', { timeout: 30_000 });

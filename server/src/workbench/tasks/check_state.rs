@@ -35,9 +35,9 @@ fn stored(task: &TaskRow) -> Value {
     stored
 }
 
-/// The approved files that changed since the owner approved them: each
+/// The approved files that changed since the user approved them: each
 /// item's check files, the test helpers beside them and the harness. Nothing is
-/// locked; done flags these for the owner to review.
+/// locked; done flags these for the user to review.
 fn changed_files(stored: &Value, kind: &str, plan: &Value, found: &CheckResults) -> Vec<String> {
     let owned = checks::check_files(kind, plan);
     let mut changed: Vec<String> = Vec::new();
@@ -650,7 +650,7 @@ pub(crate) mod tests {
         let shown = super::super::to_json(&store, &outcome.task);
         let kinds: Vec<&str> = shown["checkFlags"].as_array().unwrap().iter().map(|f| f["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["weak", "skip-added", "exit-in-test", "test-deleted"]);
-        assert_eq!(outcome.task.status, "done", "flags inform the owner; they do not refuse done");
+        assert_eq!(outcome.task.status, "done", "flags inform the user; they do not refuse done");
     }
 
     #[test]

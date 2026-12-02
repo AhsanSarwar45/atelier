@@ -73,7 +73,7 @@ export function Overlay({
         shape="screen"
         hideClose
         // Half-dark, not the dialog's own near-black: what these panels cover is
-        // a conversation the reader is still reading round the edges of.
+        // a conversation the user is still reading round the edges of.
         overlayClassName="bg-black/50"
         aria-describedby={undefined}
         onOpenAutoFocus={onOpenAutoFocus}

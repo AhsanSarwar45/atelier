@@ -60,7 +60,7 @@ export function SettingsScreen({
   sections: SettingsSectionDef[];
   /** The open section's id; `null` is the list itself, which only a phone draws on its own. */
   section: string | null;
-  /** The reader pressed a section (or, on a phone, the way back to the list: `null`). */
+  /** The user pressed a section (or, on a phone, the way back to the list: `null`). */
   onOpen: (id: string | null) => void;
   /** The open section's contents. */
   children: ReactNode;

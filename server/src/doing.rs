@@ -27,13 +27,13 @@
 //!     `.claude/settings.json` when `atelier init` runs, beside every other
 //!     hook this program registers, and `join::remove` removes it again.
 //!
-//! It used to write itself into the reader's global `~/.claude/settings.json`
+//! It used to write itself into the user's global `~/.claude/settings.json`
 //! at every startup instead. That is one file for every project on the
-//! computer, edited by a program the person only started, and it outlived the
+//! computer, edited by a program the user only started, and it outlived the
 //! app — so `unwire_global` now takes those registrations back out, and
 //! nothing here writes there again (bw-t26l.20).
 //!
-//! The reader of what this writes is `src/workbench/doing-told.ts`, which
+//! The user of what this writes is `src/workbench/doing-told.ts`, which
 //! distrusts every byte: a half-written, abandoned or nonsensical line reads as
 //! "nothing said" and the screen falls back to what it can work out for itself.
 //! That contract is what lets this be as small as it is.
@@ -82,7 +82,7 @@ const MOST: usize = 80;
 /// The two events this hook handles.
 ///
 /// One per state, and no event whose only job is to take a state back. A
-/// claim ends when the conversation writes its next line, which the reader
+/// claim ends when the conversation writes its next line, which the user
 /// already watches for (`workbench::external::told`) — the record is the
 /// authority on "something happened", and asking a session to report it a
 /// second time bought nothing but five more registrations in somebody's
@@ -119,7 +119,7 @@ fn sessions_dir() -> Option<PathBuf> {
     claude_dir().map(|dir| dir.join("sessions"))
 }
 
-/// Where the reader's own Claude Code settings and markers live.
+/// Where the user's own Claude Code settings and markers live.
 fn claude_dir() -> Option<PathBuf> {
     match std::env::var("CLAUDE_CONFIG_DIR") {
         Ok(dir) if !dir.trim().is_empty() => Some(PathBuf::from(dir)),
@@ -142,12 +142,12 @@ fn note(heard: &str, sessions: &Path) {
     }
 
     match data.get("hook_event_name").and_then(Value::as_str) {
-        // Its own word for why: `manual` is him typing /compact and watching,
+        // Its own word for why: `manual` is them typing /compact and watching,
         // `auto` is the window filling up, and the screen says which.
         Some("PreCompact") => say(sessions, id, COMPACTING, a_word(&data, &["trigger", "matcher"])),
         // Six seconds after the prompt goes up, not the instant it does: the
         // tool holds this notification back that long and drops it entirely if
-        // he answers first, so a wait the screen names is a wait he is actually
+        // they answer first, so a wait the screen names is a wait they are actually
         // sitting in front of.
         Some("Notification") => {
             if a_word(&data, &["notification_type"]).as_deref() == Some(PERMISSION) {
@@ -158,7 +158,7 @@ fn note(heard: &str, sessions: &Path) {
     }
 }
 
-/// What a line says, in the order the reader's own tests read it.
+/// What a line says, in the order the user's own tests read it.
 #[derive(Serialize)]
 struct Said<'a> {
     doing: &'a str,
@@ -259,7 +259,7 @@ pub fn unwire_global() -> Result<(usize, PathBuf), String> {
 }
 
 /// The rule behind it, kept apart from the environment so it can be run
-/// against a folder that is not the reader's own.
+/// against a folder that is not the user's own.
 fn unwire(settings: &Path) -> Result<usize, String> {
     let text = match std::fs::read_to_string(settings) {
         Ok(text) => text,
@@ -328,7 +328,7 @@ fn write_whole(settings: &Path, root: &Value) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     // Renamed over the file rather than written into it, so a copy stopped
-    // halfway leaves the reader the settings they had rather than half of them.
+    // halfway leaves the user the settings they had rather than half of them.
     let tmp = settings.with_extension(format!("atelier-{}.tmp", std::process::id()));
     std::fs::write(&tmp, body).map_err(|e| format!("{}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, settings).map_err(|e| {
@@ -374,7 +374,7 @@ mod tests {
         serde_json::from_str(&text).ok()
     }
 
-    /// What older copies wrote into the reader's global settings, taken back
+    /// What older copies wrote into the user's global settings, taken back
     /// out — and nothing else in that file touched (bw-t26l.20).
     #[test]
     fn what_older_copies_wrote_into_the_global_settings_is_taken_back_out() {
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn the_events_that_only_took_a_claim_back_are_not_asked_for_any_more() {
-        // The record says "something happened" already, and the reader ends a
+        // The record says "something happened" already, and the user ends a
         // claim on the conversation's next line, so these five bought only
         // registrations (bw-t26l.20).
         let home = tempfile::tempdir().expect("a folder");

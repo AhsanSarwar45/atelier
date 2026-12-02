@@ -103,7 +103,7 @@ export interface GridCell {
   auditedAt: number | null;
   lastCheck: LastCheckBrief | null;
   proofSummary: string | null;
-  /** A reference row's cell: the owner grid's, read-only here. */
+  /** A reference row's cell: the user grid's, read-only here. */
   ref?: boolean;
   /** The cell's resolved checks: its column's templates with `{row}` filled in, then its own. */
   checks?: Array<Record<string, unknown>>;

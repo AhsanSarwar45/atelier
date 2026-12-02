@@ -198,7 +198,7 @@ async fn run() {
     };
     let asked = command_line::asked(args);
     // Root access answers before anything else is read or carried across: the
-    // root helper runs as root, and must not make or move the owner's files.
+    // root helper runs as root, and must not make or move the user's files.
     if let command_line::Ask::Sudo(rest) = &asked {
         match atelier::root_grant::cli(rest) {
             Ok(code) => std::process::exit(code),
@@ -328,7 +328,7 @@ fn bind_port() -> u16 {
 ///
 /// The same lines the running copy prints, worked out the same way from the
 /// same settings — because the copy that printed them may have been started by
-/// the computer itself, hours ago, into a log the reader never sees. Nothing
+/// the computer itself, hours ago, into a log the user never sees. Nothing
 /// is started to answer this.
 fn whereabouts() -> String {
     let port = bind_port();
@@ -385,7 +385,7 @@ async fn serve(open_browser: bool) {
             service::running_at(host.clone(), port);
             listener
         }
-        // A port the reader saved on the screen is checked when they save it,
+        // A port the user saved on the screen is checked when they save it,
         // but something else can take it between then and here. Exiting would
         // leave them with no board and no screen to correct it on, so the
         // stored answer is dropped and the start carries on where it can be
@@ -456,7 +456,7 @@ async fn serve(open_browser: bool) {
     // A registration names one exact file and nothing that installs a program
     // afterwards knows it exists, so the copy this computer starts at login
     // can quietly be one nobody has updated in months. Saying so is the whole
-    // of the fix — the reader can then point it at this one (bw-8um.3.10.4).
+    // of the fix — the user can then point it at this one (bw-8um.3.10.4).
     let registered = service::registered_program();
     if let Some(note) = handover::a_different_copy(registered.as_deref(), ours.as_deref()) {
         print!("{note}");
@@ -605,7 +605,7 @@ async fn serve(open_browser: bool) {
     // (workbench/limit_resume.rs).
     workbench::limit_resume::watch(database.clone(), workbench_state.registry().clone());
 
-    // What clears old chats by the owner's rules, about once a day. Does
+    // What clears old chats by the user's rules, about once a day. Does
     // nothing at all while no rule is on (workbench/cleanup.rs).
     let storage_state = {
         let index = Arc::new(workbench::storage_index::StorageIndex::new(
@@ -832,7 +832,7 @@ async fn serve(open_browser: bool) {
     // that work is what leaves a reader typing the wrong one (bw-hkai.1).
     info!("{} is listening on {}", identity::DISPLAY, addr);
 
-    // One command, and the reader is looking at the board — not reading a port
+    // One command, and the user is looking at the board — not reading a port
     // number out of a log line and typing it into a browser themselves. Both
     // addresses, because the one a phone needs is not the one this computer
     // needs, and it has always answered on both without saying so (bw-hkai.1).

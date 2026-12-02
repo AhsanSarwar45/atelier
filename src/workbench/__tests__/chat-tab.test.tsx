@@ -1,7 +1,7 @@
 /**
  * The line at the foot of a chat somebody else is working in (bw-jaoz.3).
  *
- * The manager, with a photograph of his terminal beside our screen: the
+ * The manager, with a photograph of their terminal beside our screen: the
  * terminal said `Computing… 1m 49s` and the chat body said nothing at all. The
  * line under the last message asked one question — is a driver of OURS busy —
  * and a chat a terminal holds has no driver of ours, so the foot of it stayed
@@ -103,7 +103,7 @@ describe('a chat somebody else is working in', () => {
     expect(foot(EXTERNAL_IDLE), 'a chat nobody is working in claims a turn in flight').toBeNull();
   });
 
-  it('never asks the reader for anything on somebody else’s behalf', () => {
+  it('never asks the user for anything on somebody else’s behalf', () => {
     // `waiting` is the screen asking THIS user to answer. An external session
     // asks in its own window.
     const line = foot(EXTERNAL_WORKING);
@@ -145,7 +145,7 @@ describe('a chat a driver of ours is working in', () => {
     expect(now?.detail).toBe('sleep 45');
   });
 
-  it('and its own waiting mark, which is the one state that is asking him', () => {
+  it('and its own waiting mark, which is the one state that is asking them', () => {
     const now = workingLine({
       busy: true,
       label: 'Run the tests',

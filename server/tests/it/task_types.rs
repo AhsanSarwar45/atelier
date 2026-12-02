@@ -1,6 +1,6 @@
 //! Editable task types: the install's types, inherited by each project, with
 //! default items every task of the type must answer. Agents create and edit
-//! types with the CLI; the owner can undo a change. Every create and propose
+//! types with the CLI; the user can undo a change. Every create and propose
 //! gives a reason for each type it chose or declined.
 
 use std::path::Path;
@@ -116,7 +116,7 @@ fn a_project_adds_its_own_items_and_turns_inherited_items_off() {
     assert_eq!(items, vec!["existing-components".to_string(), "phone".to_string()], "inherited, minus the one turned off, plus the project's own");
 }
 
-// --- edit: agents change types with the CLI, the owner can undo --------------
+// --- edit: agents change types with the CLI, the user can undo --------------
 
 #[test]
 fn an_agent_creates_a_type_and_the_owner_can_undo_the_change() {
@@ -242,7 +242,7 @@ fn a_task_of_a_custom_type_is_planned_like_general_and_listed_in_decisions() {
     assert_eq!(made.task.kind, API_TYPE);
 }
 
-// --- grid: a task the owner makes from grid cells gets the type's items ------
+// --- grid: a task the user makes from grid cells gets the type's items ------
 
 /// The camera grid (rows glare, sunstar; columns gpu, perf) with a live
 /// check on both columns, so every cell can be picked.

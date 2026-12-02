@@ -10,7 +10,7 @@
  *
  * This is the seam `composer-editor.tsx` left open: a CodeMirror completion
  * source, handed in as `extra`, that turns an `@` into the menu every coding
- * harness has trained the reader to expect — a fuzzy search of the worktree,
+ * harness has trained the user to expect — a fuzzy search of the worktree,
  * the file's own icon beside its name, and the folder it sits in written dimly
  * after it.
  *
@@ -70,7 +70,7 @@ import type { Provider, CommandInfo } from '@/workbench/protocol';
 import { learnChat, learnGrid, learnSkill, learnTask, setReferenceAsker } from '@/workbench/reference-names';
 import { AUDIT, canBeginReference, formatAtelierReference, formatReference, MATRIX, MERGE, NEW_TASK, type AtelierKind } from '@/workbench/references';
 
-/** How many the menu ever shows. Past this nobody is reading, he is typing. */
+/** How many the menu ever shows. Past this nobody is reading, they are typing. */
 const MOST_OFFERED = 20;
 
 /**
@@ -440,7 +440,7 @@ function newTask(): Completion {
 }
 
 /**
- * The menu's line while what is typed could still be `@merge`: the owner
+ * The menu's line while what is typed could still be `@merge`: the user
  * asking the agent to merge this branch into the base branch (docs/tasks.md,
  * "Merging"). It writes a bare `@merge `.
  */
@@ -626,7 +626,7 @@ function offering(placeOf: () => MentionPlace): CompletionSource {
       found = await mention.search(place, token.text.slice(1), MOST_OFFERED, stale.signal, picked === 'all' ? undefined : picked);
     } catch {
       // A checkout that has gone away, or a server that is restarting: the
-      // right answer is no menu, not a red line under what he is writing —
+      // right answer is no menu, not a red line under what they are writing —
       // unless a new task is on offer, which needs nothing from the server.
       return asked.length && !context.aborted ? { from: token.from, options: asked, filter: false } : null;
     }
@@ -766,7 +766,7 @@ function commandOffer(command: CommandInfo): Completion {
     label: '/' + command.name,
     type: 'command',
     apply: (view: EditorView) => {
-      // Written into the box rather than sent: he may want to add an argument,
+      // Written into the box rather than sent: they may want to add an argument,
       // and a command is ordinary prompt text either way (§7).
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: written },
@@ -910,7 +910,7 @@ function slashOpens(feed: CommandFeed) {
         if (update.docChanged) {
           this.dismissed = null;
         } else if (completionStatus(update.startState) === 'active' && completionStatus(update.state) === null) {
-          // Only a menu he saw is one he closed; one that found nothing to show shut itself.
+          // Only a menu they saw is one they closed; one that found nothing to show shut itself.
           this.dismissed = update.state.doc.toString();
         }
         if (!update.docChanged) return;
@@ -1226,9 +1226,9 @@ export function mentionCompletions(
       // listing it already holds. Filtering the last answer locally instead
       // would use CodeMirror's ranking, which is the one thing this must not do.
       activateOnTyping: true,
-      // The box has two doors, the line he sees and the form control a machine
+      // The box has two doors, the line they see and the form control a machine
       // types into (composer-editor.tsx), and focus moving from one to the other
-      // is not leaving. The line closes the menu itself when he leaves the box;
+      // is not leaving. The line closes the menu itself when they leave the box;
       // the form control, which only a machine ever focuses, closes nothing.
       closeOnBlur: false,
       addToOptions: [

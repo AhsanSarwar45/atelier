@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
  * A chat whose record already holds a condition filed against an answer.
  *
  * The manager installed the change that stopped new ones being written,
- * reloaded, and found it had done nothing for him: "now that i have reloaded
+ * reloaded, and found it had done nothing for them: "now that i have reloaded
  * the page, that message isn't even visible, neither as normal message nor as
  * the wrong categorized mesage".
  *
@@ -16,19 +16,19 @@ import { expect, test } from '@playwright/test';
  * `sourceMessageId` DELETED the message it named — in the browser's fold and in
  * the server projection every reload is served from. So the answer went when
  * the condition was filed, and when the next clean turn resolved the condition
- * the notice went too, leaving the gap he reloaded into. Nothing rewrites a
- * stored record, so stopping the writer could never give him his answer back:
+ * the notice went too, leaving the gap they reloaded into. Nothing rewrites a
+ * stored record, so stopping the writer could never give them their answer back:
  * the READING had to change, and this is the case that holds it (bw-by3w).
  *
  * Written into the store rather than driven, unlike its neighbour
  * `an-answer-is-not-a-condition.spec.ts`. What is proved here is how a record
  * that is ALREADY WRONG reads, and no build writes these events any more —
- * every chat that has them got them before the fix, and they are all he has.
+ * every chat that has them got them before the fix, and they are all they have.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/a-condition-never-eats-an-answer.spec.ts
  */
 
-/** His own answer, cut to the sentence that was read as a condition. */
+/** Their own answer, cut to the sentence that was read as a condition. */
 const ANSWER =
   "The sidebar now reads the condition's own word — Limit reached, Sign-in required — "
   + 'instead of a blanket Failed, proved on the running screen and not just in tests.';
@@ -44,7 +44,7 @@ function turnThatWasFiledAsACondition(): { type: string; json: Record<string, un
   const signal = (phase: 'active' | 'resolved') => ({
     id: 'usage:session', kind: 'usage_limit', phase, severity: 'blocking',
     scope: 'session', detail: phase === 'active' ? ANSWER : null, retryAt: null,
-    action: null, resets: 'resets 9pm (Asia/Karachi)', sourceMessageId: 'his-answer',
+    action: null, resets: 'resets 9pm (Asia/Karachi)', sourceMessageId: 'their-answer',
   });
   const spoke = (id: string, role: string, text: string) => [
     { type: 'message.started', json: { type: 'message.started', messageId: id, role } },
@@ -53,7 +53,7 @@ function turnThatWasFiledAsACondition(): { type: string; json: Record<string, un
   ];
   return [
     ...spoke('asked', 'user', 'where did the work get to?'),
-    ...spoke('his-answer', 'assistant', ANSWER),
+    ...spoke('their-answer', 'assistant', ANSWER),
     { type: 'provider.message', json: { type: 'provider.message', signal: signal('active') } },
     // The turn after it finished cleanly, which resolved the condition — and
     // took the notice with it, leaving nothing where the answer had been.
@@ -115,7 +115,7 @@ test('an answer a stored condition was filed against is drawn again', async ({ p
     await row.getByTestId('row-name').click();
     await expect(page.getByTestId('chat-loading')).toBeHidden({ timeout: 120_000 });
 
-    // Waited on by the question he asked, not by the answer: a build that eats
+    // Waited on by the question they asked, not by the answer: a build that eats
     // the answer must still reach the screenshot rather than time out in front of
     // it, or the before shot is of a spinner and proves nothing.
     const transcript = page.getByTestId('virtual-transcript');
@@ -135,7 +135,7 @@ test('an answer a stored condition was filed against is drawn again', async ({ p
       fullPage: false,
     });
 
-    // The whole of it: his answer is on the page, in his agent's own words.
+    // The whole of it: their answer is on the page, in their agent's own words.
     await expect(
       page.getByTestId('assistant-message').filter({ hasText: 'Limit reached, Sign-in required' }),
       'the answer a stored condition was filed against is still missing',

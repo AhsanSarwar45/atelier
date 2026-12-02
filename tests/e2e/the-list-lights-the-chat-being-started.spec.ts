@@ -8,7 +8,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
  *
  * The fault: the app learned what the new chat was called from the launch's
  * answer, and the launch answers when the agent is up — a second or two later,
- * and the whole of that second the address still named the chat he had left. So
+ * and the whole of that second the address still named the chat they had left. So
  * did the list, which reads the address and nothing else: the new chat's row
  * appears within a frame of the click, and it sat there unlit under a highlight
  * belonging to the old chat until the launch finished.
@@ -105,7 +105,7 @@ test.describe('the row the list lights', () => {
     await page.screenshot({ path: `${SHOTS}/bw-akk9-starting.png` });
 
     // The address is the new chat, and the lit row is the new chat's — the one
-    // he left is dark, and it is the only other row there is.
+    // they left is dark, and it is the only other row there is.
     const second = new URL(page.url()).searchParams.get('chat') ?? '';
     expect(second).not.toBe(first);
     expect(second).not.toBe('');

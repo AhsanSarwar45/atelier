@@ -117,7 +117,7 @@ describe('a row that has left the block it was drawn in', () => {
   ];
 
   it('takes the place the fresh order gives it, so the day is never out of order', () => {
-    // He sends a message this morning in the chat he began yesterday afternoon.
+    // They send a message this morning in the chat they began yesterday afternoon.
     const spokenIn = row('two', { lastSpokeAt: at(19, 11, 20) });
     const fresh = [spokenIn, ...yesterday.slice(0, 2)].sort(byWhatIsWorking);
     const out = holdStill(fresh, drawn(yesterday), now);
@@ -125,15 +125,15 @@ describe('a row that has left the block it was drawn in', () => {
     expect(groupRows(out, now).map((g) => g.heading)).toEqual(['Today', 'Yesterday']);
   });
 
-  it('and it is his own message that moves it, not an agent writing in it', () => {
-    // Ten minutes of an agent answering him: the newest thing on the list, and
-    // not his own. The row does not move and the day over it does not change.
+  it('and it is their own message that moves it, not an agent writing in it', () => {
+    // Ten minutes of an agent answering them: the newest thing on the list, and
+    // not their own. The row does not move and the day over it does not change.
     const working = row('four', { lastSpokeAt: at(18, 16), lastActiveAt: at(19, 11, 40), state: 'thinking' });
     const fresh = [working, row('ten', { lastSpokeAt: at(18, 22) }), row('two', { lastSpokeAt: at(18, 14) })];
     expect(ids(holdStill(fresh, drawn(yesterday), now))).toEqual(['ten', 'four', 'two']);
   });
 
-  it('holds it still when his message only moves it inside the day it is already in', () => {
+  it('holds it still when their message only moves it inside the day it is already in', () => {
     const today = [row('a', { lastSpokeAt: at(19, 10) }), row('b', { lastSpokeAt: at(19, 9) })];
     const spokenIn = row('b', { lastSpokeAt: at(19, 11, 30) });
     const fresh = [spokenIn, today[0]!].sort(byWhatIsWorking);

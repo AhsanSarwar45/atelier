@@ -33,7 +33,7 @@ export interface RootGrant {
 
 type Listed = Pick<RootGrant, 'packages' | 'services' | 'files'>;
 
-/** One thing a grant lists, as a line the owner can read and untick. */
+/** One thing a grant lists, as a line the user can read and untick. */
 interface Item {
   key: string;
   verb: string;
@@ -116,11 +116,11 @@ function ItemList({ items, editing, dropped, onToggle }: {
 }
 
 /**
- * Root access an agent asked for, drawn where it asked. The owner approves it
+ * Root access an agent asked for, drawn where it asked. The user approves it
  * once, with their password on the computer Atelier runs on or with a passkey
  * on another device, narrows it first, or denies it; later revokes it, or
  * undoes what it changed. The root helper holds the grant; this card only
- * reads it and passes the owner's answers on.
+ * reads it and passes the user's answers on.
  */
 export function RootGrantCard({ id }: { id: string }) {
   const [grant, setGrant] = useState<RootGrant | null>(null);

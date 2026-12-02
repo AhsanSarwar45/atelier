@@ -68,7 +68,7 @@ test('the name in the bar opens the recent projects and switches to one', async 
       expect(touched.ok(), await touched.text()).toBeTruthy();
       made.push({ id: project.id, name });
     }
-    // The one the reader is in is the one touched longest ago, so it would be
+    // The one the user is in is the one touched longest ago, so it would be
     // last in the list if it were in the list at all.
     const open = made[0];
     const newest = [...made].slice(1).reverse();
@@ -123,7 +123,7 @@ test('the name in the bar opens the recent projects and switches to one', async 
       'the sheet does not sit on the bottom edge of the screen',
     ).toBe(PHONE.height);
 
-    // And it takes the reader there.
+    // And it takes the user there.
     const going = newest.find((p) => mine.includes(p.name))!;
     await rows.filter({ hasText: going.name }).click();
     await expect(page).toHaveURL(new RegExp(`id=${going.id}`), { timeout: 30_000 });

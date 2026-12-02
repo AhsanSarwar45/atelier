@@ -10,8 +10,8 @@
  *
  * The word carries no rows on purpose, so what is proved here is the asking:
  * that it happens on the word, that opening the tab does not do it twice, and
- * that replacing the list does not cost the reader his place in it or lose the
- * chat he has open.
+ * that replacing the list does not cost the user their place in it or lose the
+ * chat they have open.
  */
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,7 +63,7 @@ let feet: FakeFoot[] = [];
 
 /**
  * jsdom has no layout, so it has no way of knowing what is on screen. This one
- * reaches the foot of the list only when the case says the reader scrolled
+ * reaches the foot of the list only when the case says the user scrolled
  * there — a watcher that fired on its own could not tell a list that kept the
  * reader's place from one that threw it away and grew back.
  */
@@ -75,7 +75,7 @@ class FakeFoot {
   observe(): void {}
   disconnect(): void {}
 
-  /** The reader scrolls to the bottom and asks for the older chats. */
+  /** The user scrolls to the bottom and asks for the older chats. */
   reached(): void {
     this.tell([{ isIntersecting: true }]);
   }
@@ -291,7 +291,7 @@ describe('a chat begun in another tool', () => {
     await screen.findByText('Found outside');
   });
 
-  it('leaves the reader where he was in a long list', async () => {
+  it('leaves the user where they were in a long list', async () => {
     const many = Array.from({ length: 45 }, (_, i) =>
       row({ sessionId: `s${i}`, title: `Chat ${i}`, lastActiveAt: `2026-08-16T${String(23 - i % 24).padStart(2, '0')}:00:00.000Z` }),
     );
@@ -300,7 +300,7 @@ describe('a chat begun in another tool', () => {
     const ChatSidebar = await freshSidebar();
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
 
-    // A screenful first, then the rest when he scrolls for them.
+    // A screenful first, then the rest when they scroll for them.
     await waitFor(() => expect(rows()).toHaveLength(40));
     act(() => feet[feet.length - 1]!.reached());
     await waitFor(() => expect(rows()).toHaveLength(45));
@@ -308,8 +308,8 @@ describe('a chat begun in another tool', () => {
     list = [...many, row({ sessionId: 'zed', title: 'Begun in Zed', lastActiveAt: '2026-08-16T23:30:00.000Z' })];
     act(() => opened[0].saysOutside());
 
-    // All 46, not the first screenful: a list replaced under the reader must
-    // not throw him back to the top of it.
+    // All 46, not the first screenful: a list replaced under the user must
+    // not throw them back to the top of it.
     await waitFor(() => expect(rows()).toHaveLength(46));
   });
 

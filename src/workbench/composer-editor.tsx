@@ -1,21 +1,21 @@
 'use client';
 
 /**
- * The line he writes in, as one CodeMirror 6 view.
+ * The line they write in, as one CodeMirror 6 view.
  *
  * Hand-rolled for the same reason the file viewer is (`code-editor.tsx`): the
  * wrapper packages tear the view down and stand a new one up whenever a prop
  * moves, and this box is handed a new `onKeyDown` on every keystroke — the
- * command menu it consults is recomputed as he types. A view rebuilt that often
+ * command menu it consults is recomputed as they type. A view rebuilt that often
  * has no undo history, no selection and no cursor.
  *
  * ## Why it stopped being a textarea
  *
  * A textarea draws characters and nothing else, and a file reference is not
- * characters: `@src/paths.ts:12-40` is one thing the reader points at, and it
+ * characters: `@src/paths.ts:12-40` is one thing the user points at, and it
  * has to LOOK like the one thing the transcript already draws for it
  * (`path-chip.tsx`). So every reference in the text is replaced by a badge
- * widget, while the document underneath stays exactly the characters he typed —
+ * widget, while the document underneath stays exactly the characters they typed —
  * which is what `prompt.send` carries, byte for byte. The badge is a drawing of
  * the text, never a substitute for it.
  *
@@ -99,7 +99,7 @@ function menuKey(view: EditorView | null, event: KeyboardEvent): boolean {
 }
 
 /**
- * Whether focus going to `to` leaves the box: not to the line he sees, not to
+ * Whether focus going to `to` leaves the box: not to the line they see, not to
  * the form control beside it, not into the menu over it.
  */
 function leavesTheBox(to: EventTarget | null, view: EditorView): boolean {
@@ -121,7 +121,7 @@ type IconSource = (kind: FileKind) => Node | null;
 /**
  * The badge's own classes, taken from the chip the transcript draws rather than
  * written again (`path-chip.tsx`): the composer and the transcript are showing
- * the reader the same reference, and a second copy of the recipe is a second
+ * the user the same reference, and a second copy of the recipe is a second
  * chance for them to drift apart.
  */
 const badgeClass = (kind: FileKind) =>
@@ -191,7 +191,7 @@ class FileBadge extends WidgetType {
 
   /**
    * An image's badge is a control and takes its own press; a path's is a
-   * drawing of text the reader is still editing, so the editor takes every
+   * drawing of text the user is still editing, so the editor takes every
    * event on it: a press places the caret, a copy copies its characters.
    */
   ignoreEvent(): boolean {
@@ -309,7 +309,7 @@ function referenceBadges(icon: IconSource, image: (id: string) => DraftImage | u
  * On Android Chrome, CodeMirror writes through the browser's EditContext
  * instead, and there the phone's own text menu does not know where the box
  * ends: a long press, then Select all, selected every word on the page rather
- * than what he had typed (bw-drvtr.1). A `contenteditable` is an editing host
+ * than what they had typed (bw-drvtr.1). A `contenteditable` is an editing host
  * the browser keeps a select-all inside, which is what every other phone
  * already gets. Set on this view's class alone, so the file editor is untouched.
  */
@@ -350,7 +350,7 @@ const composerTheme = EditorView.theme({
 export interface ComposerEditorProps {
   /** What is written. Changing it from outside replaces the document. */
   value: string;
-  /** Called for every edit he makes; never for a line put back by the app. */
+  /** Called for every edit they make; never for a line put back by the app. */
   onChange: (text: string) => void;
   /**
    * Every keystroke, before anything else sees it. Returning true means the
@@ -402,7 +402,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
   const view = useRef<EditorView | null>(null);
 
   // Read through refs so that a parent which rebuilds its handlers every
-  // keystroke — this one does, because the `/` menu is recomputed as he types —
+  // keystroke — this one does, because the `/` menu is recomputed as they type —
   // does not rebuild the editor with them.
   const changed = useRef(onChange);
   const keyed = useRef(onKey);
@@ -430,8 +430,8 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
     const start = opening.current;
     const editor = new ComposerView({
       doc: start.value,
-      // At the end of what is already there: a draft he left in this chat is
-      // one he is going on with, not one he is about to type in front of.
+      // At the end of what is already there: a draft they left in this chat is
+      // one they are going on with, not one they are about to type in front of.
       selection: { anchor: start.value.length },
       parent,
       extensions: [
@@ -516,7 +516,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
 
   // A line put back by the app — a refused send, a recalled prompt, a command
   // picked from the menu, the box emptied on send — says who did it, so it does
-  // not come back out as something he typed.
+  // not come back out as something they typed.
   useEffect(() => {
     const editor = view.current;
     if (!editor || editor.state.doc.toString() === value) return;

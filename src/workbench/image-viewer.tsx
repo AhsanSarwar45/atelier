@@ -24,7 +24,7 @@ const RESET = NO_TRANSFORM;
  * already fits. That is why this floor is a constant while the Files tab's is
  * derived (`zoomFloor` in file-preview.tsx): the two agree that the floor is
  * "the whole image fits", and differ only in who does the fitting. Here CSS
- * does it; there the reader is looking at real pixels, so the number has to be
+ * does it; there the user is looking at real pixels, so the number has to be
  * worked out from the image and the stage (bw-e3dw.17).
  */
 const MIN_SCALE = 1;

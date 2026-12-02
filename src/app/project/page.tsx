@@ -73,7 +73,7 @@ function ProjectTabs() {
   // (docs/designs/app-shell.md §1.7).
   const { id: projectId, tab: addressTab, chat: openChat, file: openFile, line: openLine, task: openTask, view: tasksView, grid: openGrid, cell: openCell, settings: openSettings, ptab, pitem, retired } = whereFrom(params);
   const { project, error: projectError, refetch } = useProject(projectId);
-  // Where the owner turned tasks off there is no Tasks tab, and an address
+  // Where the user turned tasks off there is no Tasks tab, and an address
   // that names it opens the chat.
   const tasksOn = useTasksOn(projectId);
   const shownTab = addressTab === 'tasks' && !tasksOn ? 'chat' : addressTab;
@@ -104,7 +104,7 @@ function ProjectTabs() {
     if (retired) router.replace(addressWith(params, { tab: 'tasks' }));
   }, [retired, router, params]);
 
-  /** A move he made by hand: it belongs in the history, so Back undoes it. */
+  /** A move they made by hand: it belongs in the history, so Back undoes it. */
   const go = useCallback(
     (patch: Parameters<typeof addressWith>[1]) => router.push(addressWith(params, patch)),
     [router, params],
@@ -151,7 +151,7 @@ function ProjectTabs() {
         <>
           <BackLink href="/" />
           {/* The way out that is always the same one. The arrow beside it is
-              where the reader came from, which is a different question and by
+              where the user came from, which is a different question and by
               now a different answer, so the project list has a control of its
               own rather than being whatever the history happens to hold
               (bw-430t). Nothing is intercepted here: it is the plain link it
@@ -222,8 +222,8 @@ function ProjectTabs() {
       tabs={
         <Tabs
           value={shownTab}
-          // Pushed, so the tab he left is a step back. It also keeps the chat or
-          // chat it was pointed at: coming back to a tab should be what he was
+          // Pushed, so the tab they left is a step back. It also keeps the chat or
+          // chat it was pointed at: coming back to a tab should be what they were
           // reading, not an empty one.
           onValueChange={(next) =>
             go({ tab: next === 'chat' || next === 'files' ? next : 'tasks' })

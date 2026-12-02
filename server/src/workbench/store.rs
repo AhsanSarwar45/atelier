@@ -155,7 +155,7 @@ pub const PROVIDER_CATALOGUE_FIELDS: &[&str] = &[
 
 /// The provider's own `/` commands in a menu, without Atelier's.
 ///
-/// They are kept beside the catalogue so a stopped chat can list them when he
+/// They are kept beside the catalogue so a stopped chat can list them when they
 /// types a slash; they are shown, never used to accept a command, which only
 /// the chat's own woken session does. Atelier's rows are left out because they
 /// are read afresh from the library, which may have changed since (bw-zldt.2).
@@ -334,7 +334,7 @@ pub struct Store {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Notice {
-    /// The state the owner last read this chat in.
+    /// The state the user last read this chat in.
     pub read_state: Option<String>,
     /// The state last pushed to a device.
     pub announced_state: Option<String>,
@@ -378,12 +378,12 @@ pub struct Session {
     /// never a reason to hide a chat — a chat is not put out of sight on a
     /// guess (bw-p61.17).
     pub begun_by: Option<String>,
-    /// Whether the owner named this chat by hand. Such a name is shown as it
+    /// Whether the user named this chat by hand. Such a name is shown as it
     /// was typed, and the project's name template leaves it alone
     /// (workbench::chat_name).
     #[serde(default)]
     pub named_by_owner: bool,
-    /// Whether the app approves this chat's tool requests for the owner.
+    /// Whether the app approves this chat's tool requests for the user.
     /// Kept apart from the permission mode so it holds in any mode, plan
     /// included (`workbench::answering`).
     #[serde(default)]
@@ -411,7 +411,7 @@ impl Session {
     }
 }
 
-/// The owner's choice of where an orchestrator's workers run.
+/// The user's choice of where an orchestrator's workers run.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkersChoice {
@@ -777,10 +777,10 @@ impl Store {
         rows.collect()
     }
 
-    /// Write down that the owner has read these chats, in the states given.
+    /// Write down that the user has read these chats, in the states given.
     ///
     /// One transaction for the lot: clearing a tray is one act, and half of it
-    /// landing would leave the owner having read some of what he pressed once.
+    /// landing would leave the user having read some of what they pressed once.
     pub fn mark_read(&mut self, states: &[(String, String)], at: &str) -> rusqlite::Result<()> {
         let transaction = self.connection.transaction()?;
         for (session_id, state) in states {
@@ -798,7 +798,7 @@ impl Store {
     ///
     /// For when the project itself is deleted. The chats stay — the button that
     /// deletes a project promises its cards and files are untouched, and a
-    /// transcript is the owner's work, not the list's — but nothing will ever
+    /// transcript is the user's work, not the list's — but nothing will ever
     /// announce them again, so a row saying who has heard what about them is
     /// dead weight that only grows (bw-altj).
     pub fn forget_notices_for_project(&self, project_id: &str) -> rusqlite::Result<usize> {
@@ -1057,7 +1057,7 @@ impl Store {
     /// The model this provider was last started on anywhere in this app.
     ///
     /// Not scoped to a project on purpose: the thing being remembered is which
-    /// model the person likes to work with on this machine, and a runtime that
+    /// model the user likes to work with on this machine, and a runtime that
     /// holds one model at a time makes that a property of the machine rather
     /// than of any one repository.
     pub fn last_model_for_provider(&self, provider: &str) -> rusqlite::Result<Option<String>> {
@@ -1075,7 +1075,7 @@ impl Store {
 ///
 /// Provider discovery used to adopt every chat an adapter listed into
 /// whichever project was open at the time, and those rows are still on disk:
-/// 455 of the 643 filed under one project on the owner's own machine are
+/// 455 of the 643 filed under one project on the user's own machine are
     /// located in other checkouts, in /tmp and in the home folder. The folder is the
 /// answer, so the rows correct themselves as they are read rather than needing
 /// the store rewritten under a running app (bw-t9no.2).
@@ -1113,7 +1113,7 @@ fn belongs_to_its_project(
     /// sweep asks this every five seconds, so it must not reach the events at
     /// all: asking each chat's events cost one seek per chat into a table of
     /// millions of rows, and before that a pass over every state row ever
-    /// kept, 620 MB a tick on the owner's store (bw-y18u.1). That it reads no
+    /// kept, 620 MB a tick on the user's store (bw-y18u.1). That it reads no
     /// event is asserted in a test.
     fn active_session_sql() -> String {
         let placeholders = super::status::ACTIVE_STATES
@@ -1634,16 +1634,16 @@ fn belongs_to_its_project(
 
     /// The list's own clock, kept by the one event that moves it.
     ///
-    /// `last_spoke_at` is when the PERSON last spoke, which is what the chat
+    /// `last_spoke_at` is when the USER last spoke, which is what the chat
     /// list is ordered and dated by (bw-zhs9). Until now only a message sent
     /// from this app wrote it, so a chat worked in elsewhere had its clock
     /// carried by the live stream alone: the row showed the right minute until
     /// anything re-read the database, and then went back to the turn before —
-    /// the manager, watching a chat he was typing in from a terminal, saw its
-    /// time jump backwards the moment he opened it.
+    /// the manager, watching a chat they were typing in from a terminal, saw its
+    /// time jump backwards the moment they opened it.
     ///
     /// Forwards only. A chat is replayed from its record on every cold open,
-    /// and its whole past goes through here; the last thing he said is the
+    /// and its whole past goes through here; the last thing they said is the
     /// latest of them, never the earliest (bw-t26l.22).
     fn note_the_person_spoke(
         &self,
@@ -2121,7 +2121,7 @@ fn belongs_to_its_project(
             .transpose()
     }
 
-    /// The title the person explicitly chose, distinct from the provider's
+    /// The title the user explicitly chose, distinct from the provider's
     /// generated session title. Old rename events predate `titleSource`; their
     /// exact app-written shape remains recognizable so the first shipped
     /// version of Rename is repaired on upgrade rather than asking for another
@@ -2479,7 +2479,7 @@ fn belongs_to_its_project(
         let mut statement = self.connection.prepare(
             r#"SELECT m.session_id, m.message_id, m.role, m.text, m.at, s.title, s.project_id
                -- Left, so a message is never dropped for want of a chat row to
-               -- name it. A hit the reader cannot place still says the word
+               -- name it. A hit the user cannot place still says the word
                -- was said; a hit that is not returned says it never was.
                FROM message m LEFT JOIN session s ON s.id = m.session_id
                WHERE m.text LIKE ?1 ESCAPE '\' ORDER BY m.at DESC LIMIT ?2"#,
@@ -2533,7 +2533,7 @@ fn belongs_to_its_project(
 
     /// Every message of a chat, oldest first, as `User:` and `Assistant:`
     /// paragraphs: what `atelier tool chat read` prints for an agent handed a
-    /// reference to this chat (bw-mi3s.3). The person's messages are their own
+    /// reference to this chat (bw-mi3s.3). The user's messages are their own
     /// words, without the blocks Atelier added to them.
     pub fn chat_text(&self, session_id: &str) -> rusqlite::Result<String> {
         self.store_grown_now()?;
@@ -2555,7 +2555,7 @@ fn belongs_to_its_project(
         Ok(lines.join("\n\n"))
     }
 
-    /// What chat `session_id` was asked to do, oldest first: the owner's own
+    /// What chat `session_id` was asked to do, oldest first: the user's own
     /// words and the lines Atelier sent that carry a request (`tell::asking`),
     /// without the blocks Atelier added; not its ledger summaries, warnings or
     /// reports.
@@ -2787,7 +2787,7 @@ fn belongs_to_its_project(
             }
         };
         Ok(Some(json!({
-            // A call whose arguments are not an object has none: the reader
+            // A call whose arguments are not an object has none: the user
             // is handed an empty object rather than a null it would read a
             // key off (bw-t26l.20).
             "input": read(input, json!({}))?,
@@ -3514,7 +3514,7 @@ fn queued_row(
         "pushed": pushed,
     });
     // Where a line Atelier sent on its own came from (`tell_chat`); absent
-    // for what the owner wrote.
+    // for what the user wrote.
     if let Some(from) = from {
         row["from"] = from;
     }
@@ -3644,7 +3644,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     {
         transaction.execute_batch("ALTER TABLE session ADD COLUMN profile TEXT;")?;
     }
-    // Whether the owner named the chat by hand, so a project's name template
+    // Whether the user named the chat by hand, so a project's name template
     // can leave that name alone without reading the chat's events on every
     // list. Filled once from the same events `explicit_title` reads.
     if !columns(transaction, "session")?
@@ -3740,7 +3740,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
          CREATE INDEX IF NOT EXISTS queued_message_in_order
            ON queued_message(session_id, position);",
     )?;
-    // Whether the reader sent it now: the turn is being ended for it, so it is
+    // Whether the user sent it now: the turn is being ended for it, so it is
     // drawn as sent rather than as waiting (`put_first`).
     if !columns(transaction, "queued_message")?
         .iter()
@@ -3790,14 +3790,14 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
       kept another in the tab, and the push watcher kept a third in memory that
       died with the process (bw-altj). One row per chat, here, beside the chat.
 
-      `read_state` is the state the owner last READ the chat in — what the tray
+      `read_state` is the state the user last READ the chat in — what the tray
       compares against, so a chat cleared while it wanted permission comes back
       the moment it wants something else. `announced_state` is the state last
       PUSHED to a device. They are deliberately apart: announcing something is
-      not the owner having read it, and a push that emptied the tray would take
-      the row away before he ever looked.
+      not the user having read it, and a push that emptied the tray would take
+      the row away before they ever looked.
     */
-    // Chats the owner moved to another folder of their project. The
+    // Chats the user moved to another folder of their project. The
     // provider's record still names the folder a chat began in, and reading
     // it back (`correct_folders`) must not undo the move.
     transaction.execute_batch(
@@ -3815,7 +3815,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
 
     // When each chat reached the state it is being announced in, and which
     // state that was. Added after the table (bw-zvgc): a notification that
-    // cannot say when it appeared leaves the owner unable to tell a chat that
+    // cannot say when it appeared leaves the user unable to tell a chat that
     // stopped a minute ago from one that stopped last night, and nothing
     // anywhere was writing that time down.
     let notice_columns = columns(transaction, "session_notice")?;
@@ -4047,7 +4047,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     // and number, with one event row per change.
     super::tasks::ensure_schema(transaction)?;
     super::grids::ensure_schema(transaction)?;
-    // What the owner has read and a device been told of what waits on him
+    // What the user has read and a device been told of what waits on them
     // besides a chat's own question (`waiting.rs`).
     super::waiting::ensure_schema(transaction)?;
     // Each item's way through a workflow (`workflows.rs`).
@@ -4073,7 +4073,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
  * So the pair is made unique, once, and the duplicates already written are
  * collapsed onto the row that read the most of the chat. What the losers hold
  * of the transcript is a shorter copy of the same conversation and is read
- * again from the provider on the next open; what they hold of the reader's own
+ * again from the provider on the next open; what they hold of the user's own
  * work — the cards they were linked to, the spend they were billed — is moved
  * onto the survivor rather than dropped.
  */
@@ -4090,7 +4090,7 @@ fn one_row_per_external_chat(transaction: &Transaction<'_>) -> rusqlite::Result<
     }
 
     // The survivor of each group, and every row it replaces. Ordered by how
-    // much of the chat each one actually read, so the row the reader has been
+    // much of the chat each one actually read, so the row the user has been
     // looking at is the one that stays.
     let mut statement = transaction.prepare(
         r#"SELECT provider, external_id, id,
@@ -4130,7 +4130,7 @@ fn one_row_per_external_chat(transaction: &Transaction<'_>) -> rusqlite::Result<
         let Some(keep) = winner.as_deref() else {
             continue;
         };
-        // The reader's own work first, so nothing of theirs is deleted with
+        // The user's own work first, so nothing of theirs is deleted with
         // the row. `OR IGNORE` because the survivor may already carry the
         // same card or the same billed turn.
         transaction.execute(
@@ -4426,7 +4426,7 @@ mod tests {
     ///
     /// They are written by different callers at different moments, so each has
     /// to be able to land without wiping the other: a push that cleared the
-    /// reading would take the row out of the tray before the owner ever looked
+    /// reading would take the row out of the tray before the user ever looked
     /// at it, and a clearing that wiped the announcement would have the next
     /// restart push it all over again.
     #[test]
@@ -4667,7 +4667,7 @@ mod tests {
         assert!(reopened.get_session("plain").unwrap().unwrap().auto_approve);
     }
 
-    /// A name the owner typed is known to be theirs without reading the
+    /// A name the user typed is known to be theirs without reading the
     /// chat's events, on a database that had renamed chats before the flag
     /// existed as well as on a rename made since (bw-mv45).
     #[test]
@@ -5080,7 +5080,7 @@ mod tests {
      *
      * Provider discovery adopted every chat an adapter listed into whichever
      * project was open, and those rows are on disk: 455 of the 643 filed under
-     * one project on the owner's machine are located in aspen, in keystone, in
+     * one project on the user's machine are located in aspen, in keystone, in
      * /tmp and in the home folder. Reading the folder off the row is what
      * corrects them, so the switch for the agents' own chats — which shows
      * every row for diagnosis — does not bring them back either (bw-t9no.2).
@@ -5239,12 +5239,12 @@ mod tests {
     fn restore_sessions_hide_a_saved_chat_an_agent_started() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
-        for id in ["his-own", "the-agents-own", "not-yet-read"] {
+        for id in ["their-own", "the-agents-own", "not-yet-read"] {
             let mut row = session(id, "claude", None, "2026-08-20T00:00:00Z");
             row.origin = "terminal".into();
             store.create_session(&row).unwrap();
         }
-        store.mark_begun_by("his-own", "person").unwrap();
+        store.mark_begun_by("their-own", "person").unwrap();
         store.mark_begun_by("the-agents-own", "agent").unwrap();
 
         let listed = |everything| {
@@ -5258,7 +5258,7 @@ mod tests {
         assert_eq!(
             listed(false),
             std::collections::HashSet::from([
-                "his-own".to_string(),
+                "their-own".to_string(),
                 // Never read, so never hidden: a chat is not put out of sight
                 // on a guess.
                 "not-yet-read".to_string(),
@@ -5313,7 +5313,7 @@ mod tests {
     /// message, no model, no driver — it is waiting to be told which model to
     /// use. Under the old title-or-a-message rule it was dropped from the
     /// restore list at once, and unlike Claude and Codex nothing rediscovered
-    /// it, so the chat the person had just asked for was never seen again
+    /// it, so the chat the user had just asked for was never seen again
     /// (bw-u6cl.1). A chat of the same shape begun in a terminal is offered
     /// too (bw-og6k).
     #[test]
@@ -5597,7 +5597,7 @@ mod tests {
     ///
     /// The first page picked its events by the ids inside each event's JSON,
     /// so it read every tool result, progress report and image the chat had
-    /// ever stored: a gigabyte on the owner's busiest chat, on the one thread
+    /// ever stored: a gigabyte on the user's busiest chat, on the one thread
     /// every send and stop waits behind. An old call's result is stored here
     /// as text that is not JSON at all, so a page that so much as looks inside
     /// it fails. A chat stored before the id rows existed gets them filled
@@ -6273,7 +6273,7 @@ mod tests {
      *
      * The duplicates are written the way the race wrote them, with the index
      * out of the way, because that is the state every install that ran the old
-     * code is in. What is asserted is what the reader loses and keeps: one row
+     * code is in. What is asserted is what the user loses and keeps: one row
      * in the sidebar, the fullest transcript of the four, and their own card
      * link and billed turn carried over from a row that is gone.
      */
@@ -6331,7 +6331,7 @@ mod tests {
     /// message, and counting them reads the started messages once.
     ///
     /// The count used to be asked per completion, which re-read the chat's
-    /// whole message history each time; on the owner's heaviest chat that was
+    /// whole message history each time; on the user's heaviest chat that was
     /// fifteen seconds with the single database thread blocked (bw-oion.1).
     #[test]
     fn workbench_core_turns_are_counted_in_one_pass_over_the_started_messages() {
@@ -6353,7 +6353,7 @@ mod tests {
             message(2, "message.completed", "m1", "assistant"),
             message(3, "message.started", "m2", "assistant"),
             message(4, "message.completed", "m2", "assistant"),
-            // What the person said is not a turn of the agent's.
+            // What the user said is not a turn of the agent's.
             message(5, "message.started", "m3", "user"),
             message(6, "message.completed", "m3", "user"),
             // A completion whose start never arrived is not counted either.
@@ -6541,7 +6541,7 @@ mod tests {
     /// chats' own rows and reads no event.
     ///
     /// It used to read the events: first every state row the store had ever
-    /// kept (166,534 rows and 620 MB every five seconds on the owner's 6.1 GB
+    /// kept (166,534 rows and 620 MB every five seconds on the user's 6.1 GB
     /// store, bw-y18u.1), then the newest state row of each chat, which was
     /// still one seek per chat into the largest table at every start.
     #[test]

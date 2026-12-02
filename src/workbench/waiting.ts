@@ -1,7 +1,7 @@
 /**
- * What waits on the owner besides a chat's own permission question: a task in
+ * What waits on the user besides a chat's own permission question: a task in
  * review, a task proposal and a plan change (server, `workbench::waiting`).
- * Nothing in a grid waits on the owner.
+ * Nothing in a grid waits on the user.
  *
  * One list for the whole app, read once and kept current from the live feed,
  * so the composer bar, the rail, the project list and the Tasks tab cannot
@@ -19,7 +19,7 @@ import { onWorkbench } from '@/workbench/live-wire';
 
 export type WaitingKind = 'review' | 'proposal' | 'amend';
 
-/** One thing waiting on the owner, as the server hands it over. */
+/** One thing waiting on the user, as the server hands it over. */
 export interface Waiting {
   /** One occurrence of it: a task handed in again is a new key. */
   key: string;
@@ -118,7 +118,7 @@ export function refreshWaiting(): void {
   if (stopFeed) reload();
 }
 
-/** Everything waiting on the owner, in every project, oldest first. */
+/** Everything waiting on the user, in every project, oldest first. */
 export function useWaiting(): Waiting[] {
   return useSyncExternalStore(subscribe, () => items, () => NONE);
 }

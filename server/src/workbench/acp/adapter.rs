@@ -151,7 +151,7 @@ fn launch_config_at(
     // environment before exec'ing the provider, so the CLI reads this as its
     // own config directory and signs in as whoever that directory holds. A
     // chat on the system profile sets nothing and inherits the server's, which
-    // is the account the owner signed into from a terminal.
+    // is the account the user signed into from a terminal.
     if let Some(directory) = config_dir {
         if let Some(variable) = super::super::profiles::variable(provider) {
             config = config.env(variable, directory.to_string_lossy());
@@ -181,7 +181,7 @@ pub fn launch_config(
     let program =
         external_runtime(provider).and_then(|runtime| crate::routes::find_tool(runtime.provider, &[]));
     // A profile the registry no longer knows must not silently fall back to
-    // the owner's own account: a chat pinned to a work login would quietly
+    // the user's own account: a chat pinned to a work login would quietly
     // start spending the personal one.
     let directory = match profile {
         Some(id) if id != super::super::profiles::SYSTEM => Some(
@@ -303,7 +303,7 @@ mod tests {
     /// which is the only thing the panel is ever drawn from — and the provider
     /// withholds those tools by default on every current model, so without this
     /// the panel is unreachable through the bundled Claude runtime and the
-    /// agent tells the person there is no checklist tool at all (bw-t26l.20).
+    /// agent tells the user there is no checklist tool at all (bw-t26l.20).
     #[test]
     fn claude_adapter_keeps_the_checklist_tools_the_plan_panel_is_drawn_from() {
         let root = tempfile::tempdir().unwrap();
@@ -387,7 +387,7 @@ mod tests {
     /// that makes a spawned chat sign in as a different account is this
     /// variable. A chat on the system profile must set nothing at all: its
     /// account is whichever directory the server itself booted with, which is
-    /// the one the owner signed into from a terminal.
+    /// the one the user signed into from a terminal.
     #[test]
     fn a_named_profile_points_the_cli_at_its_own_account_and_the_system_one_does_not() {
         let root = tempfile::tempdir().unwrap();

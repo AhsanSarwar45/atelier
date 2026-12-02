@@ -195,7 +195,7 @@ test('a tap on the paperclip opens a chooser, and both an image and a file land 
 
     // ---- 2. A file that is not an image. ------------------------------
     // Through the same input, by the same tap: what it leaves behind is words
-    // in the writing box, which is what the person sends (bw-ad3r.7).
+    // in the writing box, which is what the user sends (bw-ad3r.7).
     const again = page.waitForEvent('filechooser', { timeout: WAIT });
     await attach.tap();
     await (await again).setFiles(NOTES);
@@ -369,7 +369,7 @@ test('scrolling back through a long chat on a phone announces nothing', async ({
 
     // Watching for the notice rather than sampling for it: a banner that
     // appeared for one frame between two polls would otherwise go unseen, and
-    // this case is about the reader catching a flicker.
+    // this case is about the user catching a flicker.
     await page.evaluate(() => {
       const seen = { ever: 0 };
       (window as typeof window & { __banner?: { ever: number } }).__banner = seen;

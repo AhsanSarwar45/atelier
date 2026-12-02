@@ -5,7 +5,7 @@
 //! a settings page. Each names the params that pick it out, the page in the
 //! app that shows it, and its actions with who may take them: `agent` when a
 //! chat's agent may do it itself on the command line, `user` when only the
-//! person can (a sign-in), `confirm` when the person must agree first.
+//! person can (a sign-in), `confirm` when the user must agree first.
 //!
 //! An agent finds a control with `atelier app find` and hands it to the
 //! person with `atelier app show`; the chat draws it as a `control` widget.

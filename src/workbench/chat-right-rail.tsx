@@ -48,20 +48,20 @@ import { OrchestratorLink, useStopWorkers, WorkersList } from '@/workbench/worke
 const RIGHT_RAIL = 'workbench.right-rail';
 
 /**
- * Open unless he shut it, and remembered.
+ * Open unless they shut it, and remembered.
  *
  * Written where it is CHANGED, never mirrored from an effect: an effect that
  * writes the state back runs once with the value the screen started at and
  * overwrites what was remembered before the effect that reads it has run — the
- * fault that lost the reader's kind filter on every reload (bw-qdim).
+ * fault that lost the user's kind filter on every reload (bw-qdim).
  */
 export function useRightRail(): [boolean, () => void] {
   const [open, setOpen] = useState(true);
 
   useEffect(() => {
-    // His own choice beats everything. With no choice made, a wide screen has
+    // Their own choice beats everything. With no choice made, a wide screen has
     // room for a column beside the conversation and a phone has not — a rail
-    // that opens over the transcript on first sight is a rail he shuts once and
+    // that opens over the transcript on first sight is a rail they shut once and
     // then reads the app around.
     const chosen = localStorage.getItem(RIGHT_RAIL);
     setOpen(chosen === null ? window.matchMedia(NOT_PHONE_SCREEN).matches : chosen !== '0');
@@ -82,7 +82,7 @@ const LEFT_RAIL = 'workbench.left-rail';
 
 /**
  * Whether the chat list stands beside the conversation on a wide screen: open
- * unless he shut it, and remembered the same way as the rail above. A phone
+ * unless they shut it, and remembered the same way as the rail above. A phone
  * does not ask — there the list is a sheet opened for one pick.
  */
 export function useLeftRail(): [boolean, () => void] {
@@ -113,7 +113,7 @@ const GIT_DIFF = 'workbench.git-diff';
  * Remembered for the browser and not for one chat, like the rail's own
  * open-or-shut above and like the kind filter's switches: it is a way of
  * looking, and a manager who works out of this panel wants it there in the next
- * chat too, not just the one he last pressed the button in (bw-qdim).
+ * chat too, not just the one they last pressed the button in (bw-qdim).
  *
  * Written where it is CHANGED for exactly the reason the rail above is: an
  * effect that mirrors state back into storage runs once with the value the

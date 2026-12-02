@@ -19,7 +19,7 @@ export const INLINE_MEDIA_BOUNDS = {
  * `width: auto` on an image the browser has not decoded yet is no width at
  * all, so the row is drawn flat, measured flat, and then jumps to its real
  * height a frame or two later — shoving down everything under it, which while
- * the reader is scrolling upward is him (bw-cdav.3). The bytes are already in
+ * the user is scrolling upward is them (bw-cdav.3). The bytes are already in
  * hand, so the shape is read out of the header and written into the style: the
  * width the image would settle at, and the ratio to work its height back out
  * from. The size it ends up is the size it always was.

@@ -92,7 +92,7 @@ fn a_changed_check_file_test_helper_or_harness_refuses_nothing_and_is_flagged_at
         .filter_map(|flag| flag["path"].as_str().map(str::to_string))
         .collect();
     for path in ["tests/a.rs", "tests/common.rs", "Cargo.toml"] {
-        assert!(flagged.iter().any(|one| one == path), "the owner is not told {path} changed: {flagged:?}");
+        assert!(flagged.iter().any(|one| one == path), "the user is not told {path} changed: {flagged:?}");
     }
     assert!(!flagged.iter().any(|one| one == "tests/i.rs"), "an unchanged file is not flagged: {flagged:?}");
 }

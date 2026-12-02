@@ -4,7 +4,7 @@
  *
  * Two promises are being kept at once and they pull against each other. The
  * reader sees a file reference as a badge — the same badge the transcript draws
- * for the same reference — and the agent receives the characters he typed, to
+ * for the same reference — and the agent receives the characters they typed, to
  * the byte. So every case below checks both halves of the same line: what is on
  * screen, and what the document underneath still says.
  *

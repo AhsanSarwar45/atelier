@@ -628,7 +628,7 @@ mod tests {
     }
 
     /// What a chat was asked reads Atelier's own lines from the item rows:
-    /// one that carries no request is left out, the owner's words are kept.
+    /// one that carries no request is left out, the user's words are kept.
     #[test]
     fn asks_leave_out_atelier_lines_that_ask_nothing() {
         let directory = tempfile::tempdir().unwrap();

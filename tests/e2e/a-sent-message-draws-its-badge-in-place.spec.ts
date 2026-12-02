@@ -13,7 +13,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  *
  * The writing box shows an attachment as a small badge chip sitting in the
  * sentence. Sending used to throw that chip away and leave the app's own
- * `[Image: name]` prose in its place, so what he read back was not what he
+ * `[Image: name]` prose in its place, so what they read back was not what they
  * wrote.
  *
  * The place travels as a number on the image now, so the sent message wears
@@ -104,12 +104,12 @@ test('a sent message wears its attachment chip where the badge sat', async ({ pa
 
     const chips = message.locator('[data-testid="message-attachment-badge"]');
     if (before) {
-      // No chip at all, and the app's prose left standing in his sentence.
+      // No chip at all, and the app's prose left standing in their sentence.
       await expect(chips).toHaveCount(0);
       await expect(message).toContainText('[Image: board.png]');
     } else {
       // The same chip the writing box gives it, named and in order, with not a
-      // bracket anywhere in what he wrote.
+      // bracket anywhere in what they wrote.
       await expect(chips).toHaveCount(2);
       await expect(chips.nth(0)).toHaveText('board.png');
       await expect(chips.nth(1)).toHaveText('chat.png');

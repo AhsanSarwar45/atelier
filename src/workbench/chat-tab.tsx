@@ -177,7 +177,7 @@ const MIN_CHAT_WIDTH = 320;
 /**
  * Everything one row of a conversation actually says, for going through once
  * to find the addresses in it. Nothing is drawn from this — it is only the list
- * of questions to put to disk before the reader looks (bw-khe.13).
+ * of questions to put to disk before the user looks (bw-khe.13).
  */
 function textOfItem(item: TranscriptItem): string[] {
   if (item.kind === 'tool') {
@@ -250,7 +250,7 @@ function DefaultStar({
   onChoose,
 }: {
   on: boolean;
-  /** The thing being made default, as the reader sees it named. */
+  /** The thing being made default, as the user sees it named. */
   what: string;
   disabled?: boolean;
   /** Why this one cannot be the default, which is said instead of the offer. */
@@ -392,7 +392,7 @@ export function Picker({
   /**
    * What to say when the list has no row for what is set. A chat can be running
    * something the list it announced does not offer, and the button then printed
-   * the wire id straight at the reader — `claude-opus-5[1m]` (bw-ja9l.11).
+   * the wire id straight at the user — `claude-opus-5[1m]` (bw-ja9l.11).
    */
   currentLabel?: string | null;
   /** What the button says in place of the picked row's label, when that would not make sense on its own. */
@@ -492,7 +492,7 @@ export function Picker({
  * A setting beside the permission mode rather than one of its entries, so it
  * can be on while the chat is in plan mode or any other mode (bw-q8ehk.1).
  * The provider keeps asking as its mode says, and the app presses the
- * once-only allow button. Plans still wait for the owner.
+ * once-only allow button. Plans still wait for the user.
  */
 export function AutoApprovePicker({
   sessionId,
@@ -722,7 +722,7 @@ export function configOptionChoices(option: SessionConfigOption): Array<{ value:
  * A chat that quietly stops following its own end has to say so, or a reader
  * who scrolled up has no way of knowing anything more was said and no way back
  * but scrolling for it (bw-n6yh). Mounted either way and faded, so it arrives
- * and leaves with the reader rather than appearing under his cursor.
+ * and leaves with the user rather than appearing under their cursor.
  */
 function BackToNow({ missed, shown, onClick }: { missed: number; shown: boolean; onClick: () => void }) {
   return (
@@ -798,7 +798,7 @@ export function TodoPanel({ items, onOpen }: { items: ChecklistItem[]; onOpen?: 
   const counted = items.filter((item) => item.status !== 'cancelled');
   const done = counted.filter((item) => item.status === 'completed').length;
   // An opened chat is opened to be read: the checklist starts as its one-line
-  // header, and the reader unfolds it when they want it (bw-i7pg.1).
+  // header, and the user unfolds it when they want it (bw-i7pg.1).
   const [expanded, setExpanded] = useState(false);
   const wasComplete = useRef(allComplete);
   const tickId = useId();
@@ -847,7 +847,7 @@ export function TodoPanel({ items, onOpen }: { items: ChecklistItem[]; onOpen?: 
         {items.map((t) => (
           <li key={t.id} data-testid="todo-item" data-todo-status={t.status} className="text-sm">
             <div className="flex items-center gap-2">
-            {/* The agent's tick, not the reader's: it shows the state and is
+            {/* The agent's tick, not the user's: it shows the state and is
                 not a control, so it is kept out of the tab order. The one the
                 agent is on is the half-ticked box, pulsing. */}
             {t.status === 'cancelled' ? (
@@ -892,7 +892,7 @@ export function TodoPanel({ items, onOpen }: { items: ChecklistItem[]; onOpen?: 
                 {t.progress.met}/{t.progress.total}
               </span>
             )}
-            {/* What waits on the owner says so, as the Tasks tab's rows do. */}
+            {/* What waits on the user says so, as the Tasks tab's rows do. */}
             {t.planChange && (
               <Badge variant="warning" appearance="light" size="sm" data-testid="todo-waiting"><span>Plan change</span></Badge>
             )}
@@ -1017,7 +1017,7 @@ const ComposerBody = memo(function ComposerBody({
   return (
     <>
       {/* One list, drawn twice: this strip and the badges inside the box
-          are both `draftFiles`, so a path the reader typed has a tile and
+          are both `draftFiles`, so a path the user typed has a tile and
           a badge, and taking either away takes the characters out of the
           line — which takes the other away with them (bw-oamr.8). */}
       {tray.length > 0 && (
@@ -1308,7 +1308,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // same way (docs/designs/app-shell.md §1.7).
   const sessionId = openSessionId ?? null;
   // `null` is a real address here: it is the chat screen with no chat on it,
-  // which is where a launch that failed has to put him back.
+  // which is where a launch that failed has to put them back.
   const open = useCallback(
     // This is a selection inside the current page. A router navigation fetches
     // project.txt before committing the new query, even for a cached chat.
@@ -1382,7 +1382,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       .then(setNewChatDefaults)
       .catch((e: unknown) => setStartError(e instanceof Error ? e.message : String(e)));
   }, []);
-  /** What went wrong the last time he changed the mode or the model. */
+  /** What went wrong the last time they changed the mode or the model. */
   const [steerError, setSteerError] = useState<string | null>(null);
   /**
    * Star auto-approve for new chats. The app's own setting, kept with the
@@ -1395,7 +1395,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       .then(setNewChatDefaults)
       .catch((e: unknown) => setSteerError(e instanceof Error ? e.message : String(e)));
   }, []);
-  /** Why the last thing he wrote did not go, if it did not go. */
+  /** Why the last thing they wrote did not go, if it did not go. */
   const [sendError, setSendError] = useState<string | null>(null);
   /** The queued message with a request in flight, so it is not clicked twice. */
   const [queuedBusyId, setQueuedBusyId] = useState<string | null>(null);
@@ -1403,7 +1403,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   /** The New chat dialog was opened by the Tasks tab's New task button. */
   const taskInNewChat = useRef(false);
-  // `where` is the place the person picked. A worktree that does not exist yet
+  // `where` is the place the user picked. A worktree that does not exist yet
   // is made first and the chat is started in what git says it made, so the
   // chat and the directory can never disagree about where the work is
   // happening (bw-ov7a.3).
@@ -1421,7 +1421,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     // The chat is named here rather than waited for. Which chat is open is the
     // address and nothing else — the list lights its row from it — so a click
     // that could only move the address once the launch answered left the rail
-    // pointing at the chat he had just left, and the new chat's row, which the
+    // pointing at the chat they had just left, and the new chat's row, which the
     // list shows within a frame of the click, sat there unlit for the whole of
     // the launch (bw-akk9.1). The server takes the name it is given.
     const id = newId();
@@ -1433,8 +1433,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     }
     setStarting({ provider, id });
     setStartError(null);
-    // Where to put him back if the launch never happens. A chat that was never
-    // made has no screen to leave him on, and the address only has to be put
+    // Where to put them back if the launch never happens. A chat that was never
+    // made has no screen to leave them on, and the address only has to be put
     // back if it was moved: a worktree that could not be made fails before it.
     const was = sessionId;
     let moved = false;
@@ -1462,7 +1462,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     }
   }, [projectId, projectPath, open, newProvider, providers, sessionId]);
   // Any other chat opened underneath the spinner clears it: the list beside it
-  // still works and what he picks there wins. The chat being started is not
+  // still works and what they pick there wins. The chat being started is not
   // one of those — the address is already on it, from the click.
   useEffect(() => {
     setStarting((made) => (made && made.id === sessionId ? made : null));
@@ -1525,7 +1525,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // The same menu offers the project's tasks, every chat and the library's
   // skills beside the files (bw-mi3s.4), so it is told the project and the chat
   // asking as well.
-  // Where the owner turned tasks off, the @ menu offers no tasks or grids.
+  // Where the user turned tasks off, the @ menu offers no tasks or grids.
   const tasksOn = useTasksOn(projectId);
   const searchIn = useRef<MentionPlace>({ cwd: where.cwd, project: projectPath, projectId, session: sessionId, tasksOff: !tasksOn });
   searchIn.current = { cwd: where.cwd, project: projectPath, projectId, session: sessionId, tasksOff: !tasksOn };
@@ -1541,7 +1541,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   );
 
   // Everything the conversation says, gone through once for the addresses in
-  // it, so the answers are already back by the time the reader looks. Once:
+  // it, so the answers are already back by the time the user looks. Once:
   // each row is read when it is new or changed, not every row on every event.
   const askDisk = disk.ask;
   const scanned = useRef({ where, items: new WeakSet<TranscriptItem>() });
@@ -1651,7 +1651,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    *
    * Pressing "Show diff" from inside the sheet would otherwise leave the sheet
    * standing over the answer it just fetched. Nothing to undo on the way out:
-   * the reader who puts the diff away wanted the conversation, not the panel
+   * the user who puts the diff away wanted the conversation, not the panel
    * they opened it from.
    */
   const showTheDiff = useCallback(() => {
@@ -1866,7 +1866,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const openSearch = useCallback(() => setShowing('search'), []);
   /**
    * Whether the list also holds the chats an agent started for another chat.
-   * Off unless he says otherwise, and remembered, because it is a way of
+   * Off unless they say otherwise, and remembered, because it is a way of
    * looking rather than a thing to set again each visit.
    */
   const [everything, setEverything] = useState(false);
@@ -1913,7 +1913,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     if (lines.outstanding.length !== pendingSends.length) setPendingSends(lines.outstanding);
   }, [lines.outstanding, pendingSends.length]);
 
-  /** The rows this conversation draws, once the reader's switches and current conditions are obeyed. */
+  /** The rows this conversation draws, once the user's switches and current conditions are obeyed. */
   const rows = useMemo(() => stillShowing(
     [
       // Each presenter call's widgets as a reply of their own (bw-yh4nu).
@@ -1930,7 +1930,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * decides its colour and its mark, and a run of one kind folded into a single
    * chip (bw-jkh2).
    */
-  // Read off the whole transcript, not the rows the reader's switches left:
+  // Read off the whole transcript, not the rows the user's switches left:
   // hiding replies must not bring a cleared notice back.
   const current = useMemo(() => currentProviderMessages(view.items), [view.items]);
   const drawn = useMemo(() => drawnRows(rows, current), [rows, current]);
@@ -1952,8 +1952,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const recallableNow = useRef<RecallablePrompt | null>(null);
 
   /**
-   * Where the reader is in the conversation, and whether the newest words are
-   * what he is looking at. Everything that follows the end goes through this:
+   * Where the user is in the conversation, and whether the newest words are
+   * what they are looking at. Everything that follows the end goes through this:
    * the chat used to put its end back in view on every change to the
    * transcript, which is once per word while an answer arrives, so reading
    * history meant being dragged back down over and over (bw-n6yh).
@@ -1967,7 +1967,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const arrived = useCallback(() => router.replace(addressWith(params, { message: null })), [router, params]);
 
   /**
-   * The reader's place in the conversation, kept across a turn at the diff
+   * The user's place in the conversation, kept across a turn at the diff
    * (bw-rx1y.4).
    *
    * The pane is hidden rather than unmounted for the reason written where it is
@@ -1990,7 +1990,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     placeBeforeTheDiff.current = 0;
   }, [diffInPlace]);
 
-  /** The newest row present when he last left the end. */
+  /** The newest row present when they last left the end. */
   const marked = useRef<string | null>(null);
   const wasAtTheEnd = useRef(true);
   /** What has been said since — the number on the way back to now. */
@@ -2005,15 +2005,15 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       marked.current = newest;
       setMissed(0);
     } else if (wasAtTheEnd.current) {
-      // The rows present at the exact moment the reader leaves the end are
+      // The rows present at the exact moment the user leaves the end are
       // history, not arrivals. This also covers a bounded opening page whose
       // final measurements settle during the same frame as the first wheel.
       marked.current = newest;
       setMissed(0);
     } else {
       // Loading an older page prepends rows and must not call those rows new.
-      // Anchor the count to the newest row that existed when the reader left;
-      // only rows after that exact row arrived while he was away.
+      // Anchor the count to the newest row that existed when the user left;
+      // only rows after that exact row arrived while they were away.
       const anchor = marked.current === null ? -1 : drawn.findIndex((row) => keyOf(row) === marked.current);
       if (anchor < 0) {
         marked.current = newest;
@@ -2050,8 +2050,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     sending.current = null;
     // Both lines belong to the chat they were raised in. One tab serves every
     // chat in the project and is never remounted between them, so a refused
-    // pick stayed drawn over the next chat he opened — a complaint about a
-    // chat he had already left, which no amount of leaving would clear
+    // pick stayed drawn over the next chat they opened — a complaint about a
+    // chat they had already left, which no amount of leaving would clear
     // (bw-o83v).
     setSteerError(null);
     setSendError(null);
@@ -2315,7 +2315,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     }
     if (enterSubmits(e)) {
       // One key, one meaning: give it to the chat if the chat is free, and
-      // hold it if a reply is still being written. Nothing the reader types is
+      // hold it if a reply is still being written. Nothing the user types is
       // ever thrown at a turn in progress unless they asked for that — but a
       // background task the agent started is not a turn in progress, and does not hold
       // anything back (bw-ekpt.1).
@@ -2378,8 +2378,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     } catch (e) {
       // The server can refuse this: another program took the conversation over
       // between the box unlocking and the send, or the screen's own copy of who
-      // is working was stale (bw-dmxj.12). Either way what he wrote is his, and
-      // it goes back in the box he wrote it in rather than into the void.
+      // is working was stale (bw-dmxj.12). Either way what they wrote is their, and
+      // it goes back in the box they wrote it in rather than into the void.
       if (!given) {
         setDraft(draft);
         setAttached(images);
@@ -2424,7 +2424,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       });
     } catch (e) {
       // Refused the same way a send is refused, and answered the same way:
-      // what he wrote goes back in the box he wrote it in.
+      // what they wrote goes back in the box they wrote it in.
       if (!given) {
         setDraft(written);
         setAttached(carried);
@@ -2557,7 +2557,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * A text file goes in as a badge like everything else rather than being
    * unrolled into the writing box as a fenced block. The block was the only way
    * to get a file to an agent back when nothing but an image could be carried;
-   * with a name on disk there is no longer any reason for the reader's own
+   * with a name on disk there is no longer any reason for the user's own
    * sentence to be buried under the contents of a file they can already see the
    * name of.
    *
@@ -2583,7 +2583,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     if (!refused.length) setSendError(null);
     setAttached((prev) => [...prev, ...read]);
     // The badge goes into the box rather than beside it, so it sits where it
-    // belongs in the sentence the person is writing (bw-ad3r.7).
+    // belongs in the sentence the user is writing (bw-ad3r.7).
     const markers = read.map((image) => imageMarker(image.id)).join(' ');
     setDraft((was) => `${was.slice(0, at)}${markers}${was.slice(at)}`);
   }
@@ -3099,7 +3099,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
                 <Paperclip className="h-4 w-4" />
               </Button>
             </Tooltip>
-            {/* Both act on THIS chat, and are kept in his own settings so the
+            {/* Both act on THIS chat, and are kept in their own settings so the
                 next one opens on them too (§8.2.3). */}
             <div className="hidden items-center gap-1 composer-wide:flex" data-testid="desktop-composer-settings">
             <Picker
@@ -3110,7 +3110,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
               currentLabel={modeWords(view.permissionMode)?.label}
               asleep={asleep}
               // The setting's own spelling is not a label: `bypassPermissions`
-              // is what he has to read to know whether this chat still asks
+              // is what they have to read to know whether this chat still asks
               // (src/workbench/sdk-message-text.ts, bw-iiv6).
               options={composer.permissionModes.map((m) => ({
                 value: m,
@@ -3582,9 +3582,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // A chat that has been asked for but does not yet exist. The click moves the
   // reader here at once and this stands where the transcript will stand, so the
   // second the server spends making the chat is spent on the chat's own screen
-  // instead of on the screen he just clicked away from (bw-l9cu.1). It comes
+  // instead of on the screen they just clicked away from (bw-l9cu.1). It comes
   // before the empty screen on purpose: the empty screen holds the very buttons
-  // he has just used, and leaving them under him read as a click that did
+  // they have just used, and leaving them under them read as a click that did
   // nothing.
   if (starting) {
     return shell(
@@ -3660,7 +3660,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       <SplitPaths.Provider value={splitPaths}>
       {/* What this chat's own worktree has changed, standing where the
           conversation stands (bw-rx1y.4). The status line above it and the box
-          below it do not move, so the reader can go on talking to the agent
+          below it do not move, so the user can go on talking to the agent
           while reading what it wrote. */}
       {/* On a phone the diff stands where the conversation stands (bw-rx1y.4);
           the status line above it and the box below it do not move. */}
@@ -3670,20 +3670,20 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
 
           Hidden rather than unmounted while the diff stands in for it. The
           transcript is virtualised: unmounting it throws away every row height
-          the virtualiser measured along with the reader's place in the
+          the virtualiser measured along with the user's place in the
           conversation, so coming back from the diff would land them somewhere
           near the end instead of on the line they left — the same fault the
           per-chat `key` on DrawnTranscript was added to stop (bw-t26l.20).
           `display: none` costs nothing to keep, and the one number a hidden box
-          may not keep — where the reader was — is written down and put back. */}
+          may not keep — where the user was — is written down and put back. */}
       <div className={cn('relative flex min-h-0 flex-1 flex-col', diffInPlace && 'hidden')}>
       <div
         ref={paneRef}
         // The browser keeps a pane's place for it by moving the pane when
         // something above changes size, which is a scroll nobody made and which
-        // this chat reads as the reader taking it over. It holds its own place —
-        // at the end while that is what he is watching, and on his own row when
-        // older messages arrive above him — so the browser's guess is turned off.
+        // this chat reads as the user taking it over. It holds its own place —
+        // at the end while that is what they are watching, and on their own row when
+        // older messages arrive above them — so the browser's guess is turned off.
         className="w-full flex-1 overflow-y-auto [overflow-anchor:none]"
         data-testid="transcript"
         // One listener for every file chip in the conversation, wherever it was
@@ -3694,7 +3694,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         // On the way DOWN, not up: a tool row's toggle sits below this, and by
         // the time a click had bubbled back to here that button had already run
         // and opened the row. Caught on the way down, stopping the click stops
-        // everything under it — the row a chip sits on stays as the reader left
+        // everything under it — the row a chip sits on stays as the user left
         // it, which the browser check proves.
         //
         // The right-click and the long press come with it, so the menu of
@@ -3705,7 +3705,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         {paths.menu}
         {/* One box around the whole conversation, whose height is what says the
             conversation grew — an image arriving late or a line still being
-            typed moves it without a row being added, and the reader watching
+            typed moves it without a row being added, and the user watching
             the end must stay at the end through both. */}
         <div ref={contentRef} data-testid="transcript-rows" className="mx-auto flex w-full max-w-[110ch] flex-col gap-3 px-4 py-4">
         {view.loading && (
@@ -3718,9 +3718,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             Loading conversation…
           </div>
         )}
-        {/* Only when what is hidden is his own doing: a chat that has said
+        {/* Only when what is hidden is their own doing: a chat that has said
             nothing yet holds the machine's own start-up lines and nothing else,
-            and the quiet start hides those for him (bw-aqpc). */}
+            and the quiet start hides those for them (bw-aqpc). */}
         {rows.length === 0 && hisDoing(view.items, offKinds) && (
           <NothingShowing hidden={view.items.length} onShowAll={() => changeKinds(EVERYTHING)} />
         )}
@@ -3754,7 +3754,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         )}
         {signing.dialog}
         {view.error && <Panel tone="danger" className="text-sm text-danger">{view.error}</Panel>}
-        {/* What it is doing, where he is looking. Present exactly while it owes
+        {/* What it is doing, where they are looking. Present exactly while it owes
             an answer (docs/agent-workbench.md §8.2.2) — whoever owes it, which
             is the whole of what `workingLine` decides. Not while the chat is
             still loading: the page has not heard from it yet, and a chat it
@@ -3788,11 +3788,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             cannot contradict the mark at the top of the pane (bw-96is.9). */}
         {/* What is waiting, above the box it was written in and below the
             answer it is waiting on. Drawn even while another program holds the
-            chat: those messages are still the reader's, and dropping one is
+            chat: those messages are still the user's, and dropping one is
             something they can still do. */}
-        {/* What in this chat waits on the owner's answer — a review, a
+        {/* What in this chat waits on the user's answer — a review, a
             proposal, a plan change, a grid draft, an N/A request — above
-            everything else here, because the agent is stopped until he gives
+            everything else here, because the agent is stopped until they give
             it (waiting-bar.tsx). */}
         <WaitingBar items={waitingHere} tasks={liveTasks} />
         {queuedList}

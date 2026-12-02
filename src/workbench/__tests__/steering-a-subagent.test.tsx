@@ -4,9 +4,9 @@
  *
  * Three tiers of reach and they are not equal (§8.2.7). Two are direct — end
  * it, let it run on — and the third is not: nothing can hand words to an agent
- * that is already running, so what the reader types goes to the chat that sent
+ * that is already running, so what the user types goes to the chat that sent
  * it, naming it. The pane says so and draws the words as relayed, because a box
- * that looked like a chat with the agent would be a lie the reader only finds
+ * that looked like a chat with the agent would be a lie the user only finds
  * out about when the answer never comes.
  *
  * And a control a provider cannot do is not drawn at all rather than drawn dead
@@ -168,7 +168,7 @@ describe('the controls on a row', () => {
   it('says so when the stop does not land', async () => {
     // The one thing that must never look like success. The button comes back to
     // life either way, so without this line a refused stop reads exactly like a
-    // stop that worked and the reader walks off believing it is over.
+    // stop that worked and the user walks off believing it is over.
     refusing('the chat is not answering');
     render(<SubagentPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
 
@@ -250,7 +250,7 @@ describe('typing something for a running agent', () => {
 
   it('says so when the words never left, and keeps them in the box', async () => {
     // Clearing the box is how this pane says the words went. On a refusal it
-    // keeps them, so the reader can send them again without retyping.
+    // keeps them, so the user can send them again without retyping.
     refusing('the chat is not answering');
     pane(aChatWith(), ['say']);
 
@@ -310,7 +310,7 @@ describe('a question the agent raised for itself', () => {
       />,
     );
 
-  it('says which agent is asking, so the reader is not answering for the chat', () => {
+  it('says which agent is asking, so the user is not answering for the chat', () => {
     card({ sentBy: 'call-1', askedBy: 'count the rows' });
 
     expect(screen.getByTestId('permission-asked-by')).toHaveTextContent('Asked by count the rows');

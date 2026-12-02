@@ -20,7 +20,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * can say all three; only a browser can show that the pill is a pill.
  *
  * The chat is a fixture rather than a live agent: nothing here needs an agent
- * to answer, only a chat that is his to write in.
+ * to answer, only a chat that is their to write in.
  */
 
 const CHAT = 'composer-badge-fixture';
@@ -82,7 +82,7 @@ test('a reference typed into the composer is drawn as a badge over its own chara
     await page.getByTestId('restore-row').filter({ hasText: 'Composer badges' }).getByTestId('row-name').click();
     await expect(page.getByText('Tell me which files to look at.')).toBeVisible();
 
-    // Typed the way he types it, into the line he sees — not filled into the
+    // Typed the way they type it, into the line they see — not filled into the
     // form control underneath, which would prove nothing about the drawing.
     const writing = page.getByTestId('composer-frame').locator('.cm-content');
     await writing.click();

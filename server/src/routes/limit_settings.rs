@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
 pub const AUTO_RESUME: &str = "workbench.limits.auto-resume";

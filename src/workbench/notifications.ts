@@ -46,7 +46,7 @@ export interface Notification {
   /** Always a real project's name: a chat that cannot be named is not a row. */
   projectName: string;
   state: string;
-  /** What this row says, in the owner's words rather than a state name. */
+  /** What this row says, in the user's words rather than a state name. */
   says: string;
   href: string;
   needsAction: boolean;
@@ -133,7 +133,7 @@ export function useNotifications(): {
     void load();
   }, [load, standing]);
 
-  // A task or grid changing can start or end something waiting on the owner,
+  // A task or grid changing can start or end something waiting on the user,
   // which no chat's state says; the feed announces those changes, and a
   // dropped connection may have missed one.
   useEffect(() => {
@@ -150,7 +150,7 @@ export function useNotifications(): {
   }, [load]);
 
   const clear = useCallback(async () => {
-    // Cleared against the states the owner was actually shown, not the states
+    // Cleared against the states the user was actually shown, not the states
     // as they stand when the request lands: a chat that moved on in between is
     // still unread, which is the safe way to be wrong.
     const seen = notifications.map((n) => ({ id: n.id, state: n.state, item: n.item }));

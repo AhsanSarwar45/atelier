@@ -1,8 +1,8 @@
 //! `atelier sudo setup`: put the root helper in place, once, with a password.
 //!
 //! The root helper runs from its own root-owned copy of this program, so an agent
-//! that can write to the owner's files cannot swap the program root runs.
-//! Setup ends with a setup code for the owner's first passkey. Settings runs
+//! that can write to the user's files cannot swap the program root runs.
+//! Setup ends with a setup code for the user's first passkey. Settings runs
 //! setup through the system's password window (`pkexec`), already as root,
 //! and takes the code from its JSON; from a terminal it is printed.
 
@@ -27,7 +27,7 @@ pub fn unit(uid: u32, rp_ids: &[String]) -> String {
     )
 }
 
-/// The command that makes a setup code, as the owner types it. sudo only
+/// The command that makes a setup code, as the user types it. sudo only
 /// finds programs on its own path, so the root helper is named in full.
 pub fn enroll_command() -> String {
     format!("sudo {PROGRAM} sudo enroll-code")

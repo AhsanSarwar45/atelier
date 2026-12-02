@@ -1,5 +1,5 @@
 //! Worker chats: an orchestrator chat starts and steers ordinary chats on
-//! the provider, account and model the owner chose for it
+//! the provider, account and model the user chose for it
 //! (docs/designs/orchestrator-workers.md). `atelier tool worker` is the
 //! agent's way in; the calling chat is named in every request.
 
@@ -83,7 +83,7 @@ fn words<'a>(value: &'a Option<String>, what: &str) -> Result<&'a str, ApiError>
 
 async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let choice = orchestrator.workers.clone().ok_or_else(|| {
-        ApiError::from("this chat has no workers; the owner turns them on with Workers in the chat bar".to_string())
+        ApiError::from("this chat has no workers; the user turns them on with Workers in the chat bar".to_string())
     })?;
     let title = words(&ask.title, "title")?;
     let brief = words(&ask.text, "brief")?;
@@ -172,7 +172,7 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
 }
 
 /// Take back messages this orchestrator queued for its worker: the one named,
-/// or all of them. The owner's own queued messages are never touched.
+/// or all of them. The user's own queued messages are never touched.
 async fn cancel(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let worker = own_worker(state, orchestrator, ask.worker.as_deref()).await?;
     let ours = |message: &Value| {
@@ -241,7 +241,7 @@ async fn stop(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
 const REPORT_TAIL: usize = 4000;
 
 /// Tell each orchestrator when one of its workers' turns ends, and when one
-/// stops to wait for an answer: a short line the owner sees, with the
+/// stops to wait for an answer: a short line the user sees, with the
 /// worker's last words in a block for the agent. It goes through `tell_chat`,
 /// so an orchestrator between turns is woken by it and one in a turn gets it
 /// when that turn ends.
@@ -341,7 +341,7 @@ async fn report_waiting(state: &WorkbenchState, worker: &str, question: Option<S
     let name = crate::workbench::chat_name::name_session(&session);
     let line = format!("Worker \"{name}\" is waiting for an answer");
     let details = format!(
-        "Worker chat: {worker}\nIt asks for: {}\n\nOnly the owner can answer it, in the worker's chat. To change course instead, send the worker a message (it interrupts the wait), or stop it with: atelier tool worker stop {worker}\n\nIts latest messages:\n{}",
+        "Worker chat: {worker}\nIt asks for: {}\n\nOnly the user can answer it, in the worker's chat. To change course instead, send the worker a message (it interrupts the wait), or stop it with: atelier tool worker stop {worker}\n\nIts latest messages:\n{}",
         question.as_deref().unwrap_or("an answer"),
         latest_words(state, worker).await
     );

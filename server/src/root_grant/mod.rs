@@ -1,9 +1,9 @@
 //! Root access for a chat (`atelier sudo`).
 //!
-//! An agent fixing the owner's computer used to stop at every `sudo` and wait
-//! for the owner to come and type a password. Now it asks once for a grant
+//! An agent fixing the user's computer used to stop at every `sudo` and wait
+//! for the user to come and type a password. Now it asks once for a grant
 //! that lists the packages, services and files it needs, and for how long.
-//! The owner approves that grant in the chat with a passkey, from the computer
+//! The user approves that grant in the chat with a passkey, from the computer
 //! or a phone. A root helper (`root_helper.rs`) then does what the grant lists, and
 //! only that, until the grant ends; logs every action, allowed or refused;
 //! and can undo the grant's changes.
@@ -36,7 +36,7 @@ pub fn socket() -> PathBuf {
 pub fn call(request: Value) -> Result<Value, String> {
     let at = socket();
     let mut stream = UnixStream::connect(&at).map_err(|e| {
-        format!("root access is not set up here ({}: {e}). The owner turns it on in Settings > Root access.", at.display())
+        format!("root access is not set up here ({}: {e}). The user turns it on in Settings > Root access.", at.display())
     })?;
     writeln!(stream, "{request}").map_err(|e| e.to_string())?;
     let mut line = String::new();
@@ -100,7 +100,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                 println!("{}", json!({ "id": id, "challenge": reply["challenge"], "rollback": reply["rollback"] }));
             } else {
                 print!("{}", card(id));
-                println!("Asked the owner for root access as grant {id}. Wait for the answer: atelier sudo wait {id}");
+                println!("Asked the user for root access as grant {id}. Wait for the answer: atelier sudo wait {id}");
                 if reply["rollback"] == "none" {
                     println!("This system has no snapshot tool, so full access cannot be rolled back.");
                 }
@@ -117,7 +117,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                 println!("{}", json!({ "id": id, "challenge": reply["challenge"] }));
             } else {
                 print!("{}", card(id));
-                println!("Asked the owner for the added items. Wait for the answer: atelier sudo wait {id}");
+                println!("Asked the user for the added items. Wait for the answer: atelier sudo wait {id}");
             }
             Ok(0)
         }
@@ -138,7 +138,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                     return Ok(if state == "approved" { 0 } else { 1 });
                 }
                 if started.elapsed() > Duration::from_secs(limit) {
-                    println!("still waiting for the owner");
+                    println!("still waiting for the user");
                     return Ok(1);
                 }
                 std::thread::sleep(Duration::from_secs(2));

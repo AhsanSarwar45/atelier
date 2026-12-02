@@ -9,7 +9,7 @@
  *
  * A toast is the answer because it outlives the view it was raised from: it is
  * not erased by a re-read, it is not scrolled past, and it is still there when
- * the reader looks back from whatever they went to do while the push ran.
+ * the user looks back from whatever they went to do while the push ran.
  *
  * The words are labels, not sentences. "Pushed", "Push failed", "Switched" —
  * a toast is read in the corner of an eye that is looking somewhere else, and
@@ -22,8 +22,8 @@
 
 import { Archive, Sparkles, ArchiveRestore, Check, CloudDownload, Download, FolderGit2, Link, GitBranch, GitCommitVertical, Minus, Plus, Trash2, TriangleAlert, Undo2, Upload, type LucideIcon } from 'lucide-react';
 
-import { toast } from '@/hooks/use-toast';
 import { Spinner } from '@/components/ui/spinner';
+import { toast } from '@/hooks/use-toast';
 
 /** One thing the panel can do to a repository. */
 export type GitDeed =
@@ -132,7 +132,7 @@ export interface DeedReport {
   /** It did not, and `said` is git's own answer. */
   failed: (said: string) => void;
   /**
-   * Neither, and nothing is owed to the reader — the call has stopped to ask
+   * Neither, and nothing is owed to the user — the call has stopped to ask
    * for something, and the asking is on screen. The toast goes rather than
    * sitting there spinning behind a dialog.
    */
@@ -185,7 +185,7 @@ export function reportOn(deed: GitDeed, note?: string): DeedReport {
 /**
  * The same, for an operation whose result is already on the screen.
  *
- * Staging a file moves it from one list to the next, in front of the reader,
+ * Staging a file moves it from one list to the next, in front of the user,
  * the moment it happens — so a toast saying "Staged" is the app telling
  * somebody a thing they just watched. Ticking through a dozen files would be a
  * dozen of them. A failure is the other way round: nothing visible happens at

@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 /**
- * Starting a chat moves the reader to that chat at once (bw-l9cu.1).
+ * Starting a chat moves the user to that chat at once (bw-l9cu.1).
  *
  * The fault: the click sent the command and waited for the server's answer
- * before opening anything, so for the second or two the launch takes the reader
- * was left on the screen he had just clicked away from — the row appeared in the
- * list beside him and nothing else happened. The centre of the screen now
+ * before opening anything, so for the second or two the launch takes the user
+ * was left on the screen they had just clicked away from — the row appeared in the
+ * list beside them and nothing else happened. The centre of the screen now
  * belongs to the chat being started from the click onwards, with a spinner
  * standing where the transcript will stand.
  *
@@ -64,7 +64,7 @@ test.describe('a chat being started', () => {
     await page.getByTestId('new-chat-tool').click();
     await page.getByTestId('new-chat-provider-dialog').getByRole('button', { name: 'Start chat' }).click();
 
-    // The moment after the click: the chooser is gone, the screen he clicked
+    // The moment after the click: the chooser is gone, the screen they clicked
     // from is gone with it, and the address has not caught up yet.
     const starting = page.getByTestId('chat-starting');
     await expect(starting).toBeVisible();

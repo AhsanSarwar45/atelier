@@ -224,7 +224,7 @@ describe('the mark beside the word', () => {
     };
 
     expect(moving('running_tool'), 'a chat mid-turn must not look still').toBe(true);
-    expect(moving('waiting_permission'), 'nor one asking him something').toBe(true);
+    expect(moving('waiting_permission'), 'nor one asking them something').toBe(true);
     expect(moving('idle'), 'a chat at rest must not twitch').toBe(false);
     expect(moving('errored')).toBe(false);
     expect(moving('dormant')).toBe(false);
@@ -385,11 +385,11 @@ describe('what the machine says an external session is doing', () => {
 // ---------------------------------------------------------------------------
 
 describe('the last thing written in a record', () => {
-  it('the person typed something: an answer is owed', () => {
+  it('the user typed something: an answer is owed', () => {
     expect(answerOwed(person('run the tests'))).toBe(true);
   });
 
-  it('the person typed something, in blocks: an answer is owed', () => {
+  it('the user typed something, in blocks: an answer is owed', () => {
     expect(answerOwed(person([{ type: 'text', text: 'run the tests' }]))).toBe(true);
   });
 
@@ -409,15 +409,15 @@ describe('the last thing written in a record', () => {
     ).toBe(true);
   });
 
-  it('a turn the person stopped: nothing is owed', () => {
+  it('a turn the user stopped: nothing is owed', () => {
     expect(answerOwed(person([{ type: 'text', text: '[Request interrupted by user]' }]))).toBe(false);
   });
 
-  it('a tool call the person stopped: nothing is owed', () => {
+  it('a tool call the user stopped: nothing is owed', () => {
     expect(answerOwed(person([{ type: 'text', text: '[Request interrupted by user for tool use]' }]))).toBe(false);
   });
 
-  it('a slash command the person typed: its echo owes nothing', () => {
+  it('a slash command the user typed: its echo owes nothing', () => {
     expect(answerOwed(person('<command-name>/compact</command-name>'))).toBe(false);
   });
 
@@ -503,7 +503,7 @@ describe('an external session read from its transcript alone', () => {
     expect(body(read)).not.toBeNull();
   });
 
-  it('a turn the person stopped an hour ago: Idle, and the body is still', () => {
+  it('a turn the user stopped an hour ago: Idle, and the body is still', () => {
     const read = readFrom(person([{ type: 'text', text: '[Request interrupted by user]' }]), NOW - 3_600_000);
     expect(read.working).toBe(false);
     expect(read.word).toBe('Idle');

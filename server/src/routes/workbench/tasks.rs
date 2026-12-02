@@ -227,7 +227,7 @@ fn switch_state(state: &WorkbenchState, project: Option<&str>) -> Result<Value, 
     Ok(answer)
 }
 
-/// Whether an agent in `project` must ask the owner before it creates a task.
+/// Whether an agent in `project` must ask the user before it creates a task.
 fn approval_needed(state: &WorkbenchState, project: &str) -> bool {
     let Ok(data) = crate::workbench::library::data_dir() else { return true };
     let folder = project_folder(state, project);
@@ -240,7 +240,7 @@ pub(super) async fn tasks_switch(State(state): State<WorkbenchState>, Query(quer
     Ok(Json(switch_state(&state, query.project.as_deref().filter(|id| !id.is_empty()))?))
 }
 
-/// PUT /api/workbench/tasks-switch: the owner turns tasks on or off for the
+/// PUT /api/workbench/tasks-switch: the user turns tasks on or off for the
 /// app, or for `project`. Chats pick it up when they next connect.
 pub(super) async fn set_tasks_switch(
     State(state): State<WorkbenchState>,
@@ -269,13 +269,13 @@ pub(super) struct KindsChange {
     session: Option<String>,
     project: Option<String>,
     /// `atelier task types create|edit|disable|enable`'s change
-    /// (catalog.rs `change`), or `{action: undo, scope, id?}` from the owner:
+    /// (catalog.rs `change`), or `{action: undo, scope, id?}` from the user:
     /// with `id`, only if that change is still the scope's last.
     change: Value,
 }
 
 /// POST /api/workbench/task-types: change a scope's task types, or undo the
-/// last change. Every change is told to the app, which shows it to the owner.
+/// last change. Every change is told to the app, which shows it to the user.
 pub(super) async fn change_kinds(State(state): State<WorkbenchState>, Json(request): Json<KindsChange>) -> Result<Json<Value>, ApiError> {
     let project = kinds_project(&state, request.session.as_deref(), request.project.as_deref()).await?;
     let (data, dir) = kinds_folders(&state, project.as_deref())?;
@@ -319,18 +319,18 @@ pub(super) struct ActionRequest {
     /// Only the app's E2E harness sets this, as for the presenter.
     #[serde(default)]
     ephemeral: bool,
-    /// The owner's `create`: the grid cells picked, `{slug, rows, cols,
+    /// The user's `create`: the grid cells picked, `{slug, rows, cols,
     /// onlyGaps}` with rows and cols a list of ids or `"*"`.
     #[serde(default)]
     grid: Option<Value>,
-    /// The owner's `create`: the chat to hold the task, or `"new"`.
+    /// The user's `create`: the chat to hold the task, or `"new"`.
     #[serde(default)]
     chat: Option<String>,
-    /// The owner's `create` in a new chat: the provider to start it on;
+    /// The user's `create` in a new chat: the provider to start it on;
     /// left off, the project's latest chat's.
     #[serde(default)]
     provider: Option<String>,
-    /// The owner's answer given by a workflow run's Automatic switch: the chat
+    /// The user's answer given by a workflow run's Automatic switch: the chat
     /// is told only what happened, and the workflow decides what comes next.
     #[serde(default)]
     by_workflow: bool,
@@ -361,7 +361,7 @@ async fn draft_check_results(state: &WorkbenchState, project: &str, folder: Opti
 
 /// For start, check, done, an amend and its approval, of a task with checks: run
 /// what the writer judges (checks.rs `measure`), in the task's folder (the
-/// agent's chat, or for the owner the chat the task is assigned to). `None` for a task
+/// agent's chat, or for the user the chat the task is assigned to). `None` for a task
 /// made before checks, or another action.
 async fn measure_task_checks(
     state: &WorkbenchState,
@@ -499,7 +499,7 @@ pub(super) async fn act(
         && !approval_needed(&state, &project);
     let mut request = request;
     if approval_off && request.action == "propose" {
-        // The owner turned approval off: a chat whose guidance still says
+        // The user turned approval off: a chat whose guidance still says
         // propose gets the task at once, as a create would.
         request.action = "create".into();
     }
@@ -687,11 +687,11 @@ pub(super) async fn act(
     }
     announce(&state, &task["projectId"], &task["number"]);
     announce_grids(&state, &announced, &grids);
-    // The owner's approve, reopen and plan-change answers are told to the
+    // The user's approve, reopen and plan-change answers are told to the
     // chat the task is assigned to, like a proposal's answer.
     if let Some(session) = tasks::told_chat(&actor, &action, &row).map(str::to_string) {
         // An approval says only that, in every chat: never a word about
-        // merging, which is the owner's own call (`@merge`) or a workflow
+        // merging, which is the user's own call (`@merge`) or a workflow
         // stage's.
         let said = if by_workflow && action == "approve" {
             Some(tasks::workflow_approval(&row))
@@ -717,7 +717,7 @@ pub(super) async fn act(
     Ok(Json(json!({"task": task, "widget": widget, "summary": summary, "failed": failed})))
 }
 
-/// The owner's Create task on the Grids screen: a todo task for the picked
+/// The user's Create task on the Grids screen: a todo task for the picked
 /// cells that need work, claimed at once, assigned to an existing chat or one
 /// started for it, which is told to start it.
 async fn owner_create(
@@ -802,7 +802,7 @@ async fn owner_create(
     Ok(Json(json!({"task": task, "sessionId": session})))
 }
 
-/// Start chat `id` in the project for a task the owner created: on the given
+/// Start chat `id` in the project for a task the user created: on the given
 /// provider, else the project's latest chat's, in the project's folder.
 async fn start_chat(
     state: &WorkbenchState,
@@ -837,7 +837,7 @@ async fn start_chat(
     if reply["id"].as_str() != Some(id) {
         return Err(failed("the new chat came back without its id".into()));
     }
-    // Pin the task's title as the owner's own name for the chat, so the name
+    // Pin the task's title as the user's own name for the chat, so the name
     // the provider makes from its first message does not replace it.
     let fields = serde_json::Map::from_iter([("sessionId".into(), json!(id)), ("title".into(), json!(title))]);
     state
@@ -849,7 +849,7 @@ async fn start_chat(
 }
 
 /// Take back a chat `owner_create` started for a task it then failed to
-/// make: close it if it is running, then delete it as the owner's own delete
+/// make: close it if it is running, then delete it as the user's own delete
 /// does, or, where that is refused, the app's copy of it.
 async fn discard_chat(state: &WorkbenchState, id: &str) {
     use crate::workbench::protocol::{Command, CommandKind};
@@ -1044,7 +1044,7 @@ mod tests {
         assert_eq!(created["sessionId"], json!(started[0].id));
         assert_eq!(created["task"]["title"], "camera: GLARE row");
         assert_eq!(started[0].title.as_deref(), Some("camera: GLARE row"));
-        // Pinned as the owner's name, so the provider's own title cannot replace it.
+        // Pinned as the user's name, so the provider's own title cannot replace it.
         assert!(started[0].named_by_owner);
     }
 
@@ -1338,7 +1338,7 @@ mod tests {
         act(State(state.clone()), Json(request)).await
     }
 
-    /// The owner changes a setting of the tasks switch, as Settings → Tasks does.
+    /// The user changes a setting of the tasks switch, as Settings → Tasks does.
     async fn set_switch(state: &WorkbenchState, project: Option<&str>, change: Value) -> Value {
         let query = SwitchQuery { project: project.map(str::to_string) };
         let change: SwitchChange = serde_json::from_value(change).unwrap();
@@ -1362,7 +1362,7 @@ mod tests {
         assert!(refused.contains("no @task"), "{refused}");
     }
 
-    /// The owner turns Require approval off for the project: an agent creates
+    /// The user turns Require approval off for the project: an agent creates
     /// a task on its own, with no `@task` and no proposal.
     #[tokio::test]
     async fn an_agent_creates_a_task_itself_when_approval_is_off() {
@@ -1375,7 +1375,7 @@ mod tests {
     }
 
     /// A proposal made while approval is off (a chat whose guidance predates
-    /// the change) becomes a task at once instead of waiting on the owner.
+    /// the change) becomes a task at once instead of waiting on the user.
     #[tokio::test]
     async fn a_proposal_becomes_a_task_when_approval_is_off() {
         let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
@@ -1390,7 +1390,7 @@ mod tests {
                 "SELECT COUNT(*) FROM task_proposal WHERE project_id = ?1 AND status = 'pending'", [asked], |row| row.get::<_, i64>(0)))
             .await
             .unwrap();
-        assert_eq!(waiting, 0, "a proposal still waits on the owner");
+        assert_eq!(waiting, 0, "a proposal still waits on the user");
     }
 
     /// Require approval has an app choice and a project choice like Use

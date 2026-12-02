@@ -27,7 +27,7 @@ const panelVariants = cva('', {
     tone: {
       default: 'border-border/60 bg-muted/30',
       attention: 'border-amber-500/60 bg-amber-500/10',
-      /** Telling the reader something they did not ask about. */
+      /** Telling the user something they did not ask about. */
       info: 'border-info/40 bg-info/10',
       /** What is inside is in good order and needs nothing doing to it. */
       success: 'border-success/30 bg-success/10',
@@ -42,7 +42,7 @@ const panelVariants = cva('', {
        */
       frame: 'border-border/60',
       /**
-       * Stands out from the boxes around it: the choice the reader has made
+       * Stands out from the boxes around it: the choice the user has made
        * among several, or the box a mock-up leads with.
        */
       accent: 'border-primary bg-primary/10',

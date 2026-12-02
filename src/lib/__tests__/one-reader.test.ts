@@ -19,7 +19,7 @@ import { request, reachable, DEADLINE_MS } from '../api'; // eslint-disable-line
 
 const SRC = join(__dirname, '..', '..');
 
-/** The reader itself is the one place allowed to ask the browser directly. */
+/** The user itself is the one place allowed to ask the browser directly. */
 const THE_READER = 'lib/api.ts';
 
 function sourceFiles(dir: string, found: string[] = []): string[] {

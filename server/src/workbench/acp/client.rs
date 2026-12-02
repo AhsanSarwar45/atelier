@@ -798,7 +798,7 @@ enum Control {
     Mode {
         /// The mode the agent is told to enter, in its own word.
         value: String,
-        /// The mode the owner picked, in the app's word. It is what the chat
+        /// The mode the user picked, in the app's word. It is what the chat
         /// is pinned to and what the chips draw.
         selected: String,
         reply: Reply,
@@ -836,7 +836,7 @@ struct PermissionBroker {
     /// Kept here rather than read from the chat record on each question: the
     /// question is answered on the reading loop, the record is behind the
     /// database, and the one thing that has to be known is a single bit that
-    /// changes only when the owner flips the setting.
+    /// changes only when the user flips the setting.
     answers_itself: std::sync::atomic::AtomicBool,
 }
 
@@ -851,14 +851,14 @@ struct PendingPermission {
 /// requests with this `Cancelled` outcome"
 /// (agent-client-protocol-schema, `v1/client.rs`, `RequestPermissionOutcome`).
 /// This used to answer them with the agent's own rejection option instead, so
-/// pressing Stop while a card was up was recorded by the agent as the owner
+/// pressing Stop while a card was up was recorded by the agent as the user
 /// refusing that tool — and an agent that remembers refusals carried a "no"
-/// the owner never said into every turn after it (bw-t26l.20).
+/// the user never said into every turn after it (bw-t26l.20).
 enum PermissionAnswer {
-    /// The owner pressed one of the options the agent offered, with the
-    /// changes he asked for when it was a plan sent back.
+    /// The user pressed one of the options the agent offered, with the
+    /// changes they asked for when it was a plan sent back.
     Chose(String, Option<String>),
-    /// The turn was stopped before he pressed anything.
+    /// The turn was stopped before they pressed anything.
     Cancelled,
 }
 
@@ -875,7 +875,7 @@ struct PendingElicitation {
 }
 
 impl PermissionBroker {
-    /// Record whether the owner has auto-approve on for this chat. It is
+    /// Record whether the user has auto-approve on for this chat. It is
     /// independent of the permission mode, so it holds in plan mode too.
     fn set_auto_approve(&self, on: bool) {
         self.answers_itself
@@ -988,7 +988,7 @@ impl ElicitationBroker {
     /// Close every question still asked as not answered, the way the agent's
     /// own terminal does when a message is sent instead of an answer. A
     /// sign-in link carries no form and stays open: sending a message is no
-    /// word on whether the owner signed in.
+    /// word on whether the user signed in.
     async fn dismiss_questions(&self) {
         let mut pending = self.pending.lock().await;
         let asked = pending
@@ -1150,7 +1150,7 @@ fn session_meta(provider: &str, policy: &str) -> Meta {
 /// the error here, while it is still whole, and read it the way a failed turn
 /// is read: a login that expired while the chat was closed is refused while the
 /// chat is set up again, as `Internal error` with the reason in `data`, and it
-/// must reach the reader as the same sign-in a failed turn would raise.
+/// must reach the user as the same sign-in a failed turn would raise.
 fn transport_failure(provider: &str, error: &agent_client_protocol::Error) -> (String, Option<Value>) {
     let code = i32::from(error.code);
     let wire = json!({"code":code, "message":error.message, "data":error.data});
@@ -1259,7 +1259,7 @@ async fn permission(
         .pointer("/toolCall/rawInput/plan")
         .and_then(Value::as_str)
         .filter(|plan| !plan.trim().is_empty());
-    // With auto-approve on the card is not put to the owner: it is drawn
+    // With auto-approve on the card is not put to the user: it is drawn
     // already answered, and the agent is told to go ahead before it has
     // stopped. A plan is not a tool call and is never answered this way — it
     // is the one question in the transcript that asks which direction the work
@@ -1350,9 +1350,9 @@ async fn permission(
     Ok(Box::pin(async move {
         let (selected, feedback) = match receive.await.map_err(acp_error)? {
             PermissionAnswer::Chose(option, feedback) => (option, feedback),
-            // Stopped before he answered. The card is closed saying so rather than
+            // Stopped before they answered. The card is closed saying so rather than
             // left open forever, and the agent is told the turn was cancelled
-            // rather than handed a refusal the owner never made. No "Working"
+            // rather than handed a refusal the user never made. No "Working"
             // state follows it: the turn is over, and the stop path has already
             // said where the chat came to rest.
             PermissionAnswer::Cancelled => {
@@ -1570,7 +1570,7 @@ fn typed_elicitation_content(schema: &Value, content: &Value) -> Value {
 ///
 /// Accepting is what that click would have done, so the card resolves and the
 /// prompt goes on. A completion for an elicitation that is no longer pending is
-/// not an error: the person may have clicked Continue first, and the agent is
+/// not an error: the user may have clicked Continue first, and the agent is
 /// entitled to say so anyway.
 async fn elicitation_completed(broker: &ElicitationBroker, method: &str, params: &Value) -> bool {
     if method != "elicitation/complete" {
@@ -1758,7 +1758,7 @@ impl Default for Carries {
     ///
     /// Images yes, the other two no, and the asymmetry is deliberate. A block
     /// the agent cannot take fails the entire `session/prompt` and takes the
-    /// sentence the owner typed down with it (bw-t26l.20), so the only safe
+    /// sentence the user typed down with it (bw-t26l.20), so the only safe
     /// default is the one with a fallback behind it. Images have none — a
     /// screenshot is the thing being discussed, and every agent this app
     /// bundles can take one, so an agent that declares nothing is not thereby
@@ -1821,8 +1821,8 @@ const EMBED_LIMIT: u64 = 256 * 1024;
 /// embedded resource instead when the agent advertised embedded context, so it
 /// arrives read rather than merely named.
 ///
-/// `Err` is why one file could not go, in words meant for the owner to read in
-/// his own turn. Silence would have the agent answer about a file it never
+/// `Err` is why one file could not go, in words meant for the user to read in
+/// their own turn. Silence would have the agent answer about a file it never
 /// received, which is the failure this replaced (bw-t26l.20).
 fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, String> {
     let name = attachment["alt"].as_str().unwrap_or("the attached file");
@@ -1888,7 +1888,7 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
 ///
 /// `carries` is what the agent said about its own `promptCapabilities`. Nothing
 /// is handed a block it told us it will refuse: the refusal fails the entire
-/// `session/prompt`, and what is lost with it is the sentence the owner typed
+/// `session/prompt`, and what is lost with it is the sentence the user typed
 /// (bw-t26l.20). Almost nothing has to be left off any more — a resource link
 /// is the universal carrier and every agent MUST take one — so the only file
 /// that still goes undelivered is one with no bytes and nothing on disk.
@@ -2399,7 +2399,7 @@ impl AcpDriver {
         let active = self.normalizer.lock().await.request_is_active(&self.in_flight);
         // The id of the line just written is the only handle anyone has on it
         // afterwards. Dropping it here is what left the screen unable to say
-        // which message to take back when the reader recalls a prompt, and
+        // which message to take back when the user recalls a prompt, and
         // unable to match its own drawn copy against the one the server sends
         // (bw-2c0x). It is carried out with the answer instead.
         let message_id = super::super::provider::record_user_for_transport(
@@ -2558,7 +2558,7 @@ impl AcpDriver {
         let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
         // The chat's open tasks, read now: each connection is told them
         // afresh, so a chat picked up again knows what it still holds.
-        // Where the owner turned tasks off, the chat hears nothing of them.
+        // Where the user turned tasks off, the chat hears nothing of them.
         let open_tasks = if shared_library.tasks_off { String::new() } else { open_tasks_section(&database, &session.id).await };
         // An orchestrator or worker chat is also told its role, beside its
         // tasks (docs/designs/orchestrator-workers.md).
@@ -2787,7 +2787,7 @@ impl AcpDriver {
                             Some(permission_normalizer.clone()),
                         )
                         .await?;
-                        // Waiting for the owner happens off the reading loop;
+                        // Waiting for the user happens off the reading loop;
                         // see `Answering`.
                         connection.spawn(async move {
                             let _ = match answering.await {
@@ -3012,7 +3012,7 @@ impl AcpDriver {
                             modes["currentModeId"] = json!(desired_mode);
                         }
                         // Which models a provider offers depends on the
-                        // account. The chat's own model -- the owner's
+                        // account. The chat's own model -- the user's
                         // default, or a pin it kept from another account --
                         // is still sent, since the adapter maps aliases and
                         // full IDs its list does not spell out. One it refuses
@@ -3063,7 +3063,7 @@ impl AcpDriver {
                                 let now_on = current_option(&config_options, &["model"]).as_str()
                                     .filter(|model| lists_config_choice(&config_options, &key, model))
                                     .map(|model| config_choice_name(&config_options, &key, model));
-                                // His to know, so drawn by default: an aside
+                                // Their to know, so drawn by default: an aside
                                 // with no audience starts hidden.
                                 if let Some(now_on) = now_on {
                                     task_database.append(event(json!({
@@ -3518,7 +3518,7 @@ impl AcpDriver {
             // starts on. Only a conversation picked up again holds guidance
             // from an earlier connection that this has to supersede. Sending
             // it into a new one as well spent its length a second time, and
-            // made it the first thing the provider read as the person's
+            // made it the first thing the provider read as the user's
             // words, which is what it named the chat after (bw-8yln.1).
             pending_guidance: (!create_remote)
                 .then(|| session_policy::with_open_tasks(shared_library.guidance(), &open_tasks)),
@@ -3636,7 +3636,7 @@ impl AcpDriver {
                 }
                 let mut content =
                     prompt_content(command, Carries::unpacked(self.carries.load(Ordering::SeqCst)))?;
-                // What Atelier adds goes after everything the person sent, as
+                // What Atelier adds goes after everything the user sent, as
                 // blocks of its own, whether the message went as one text or as
                 // parts around attachments (bw-mi3s.2). A native command stays
                 // the one text block its adapter recognizes.
@@ -4105,7 +4105,7 @@ mod tests {
         assert!(provider_delete_outcome(Err(agent_client_protocol::Error::internal_error()), id).is_err());
     }
 
-    /// A refusal is drawn in the chat, so it is written for the reader.
+    /// A refusal is drawn in the chat, so it is written for the user.
     ///
     /// `Display` for the protocol's error prints the message and then the
     /// whole of `data`, pretty-printed. That is what put `Resource not found:
@@ -4120,7 +4120,7 @@ mod tests {
         assert!(said.contains("could not find this conversation"), "{said}");
 
         // A provider with more to say puts a sentence in `data`, and that is
-        // the one thing there the reader is given.
+        // the one thing there the user is given.
         let (said, _) = transport_failure(
             "claude",
             &agent_client_protocol::Error::internal_error().data("the model is overloaded"),
@@ -4183,7 +4183,7 @@ mod tests {
         let notice = drawn
             .iter()
             .find(|event| event.kind == crate::workbench::protocol::EventKind::Notice)
-            .expect("the reader is told");
+            .expect("the user is told");
         let text = notice.fields["text"].as_str().unwrap();
         assert!(text.contains("carries on in a fresh one"), "{text}");
         assert!(!text.contains('{') && !text.contains("session"), "{text}");
@@ -4445,7 +4445,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(words[0], "what is in this image?");
-        // And he is told, in the turn itself, why the thing he attached is not
+        // And they are told, in the turn itself, why the thing they attached is not
         // in it. Silence would have the agent answer about an image it never
         // received, which is the failure this replaced.
         assert!(words[1].contains("cannot be sent images"), "{words:?}");
@@ -4618,7 +4618,7 @@ mod tests {
             "details":"Unable to validate model: OAuth refresh token is no longer valid; run /login to re-authenticate"
         }));
         let (message, signal) = transport_failure("claude", &refused);
-        assert!(message.contains("re-authenticate"), "the reason reaches the reader: {message}");
+        assert!(message.contains("re-authenticate"), "the reason reaches the user: {message}");
         record_failure(&database, &session, &message, signal).await;
 
         let events = database.events_since(session.id.clone(), 0).await.unwrap();
@@ -4943,7 +4943,7 @@ mod tests {
     ///
     /// Without it the screen holds no handle on what it just sent: recalling a
     /// prompt sent `session.stop` with no `retractMessageId`, so the server's
-    /// retraction never ran and the line the reader had taken back stayed in
+    /// retraction never ran and the line the user had taken back stayed in
     /// the transcript (bw-2c0x).
     #[tokio::test]
     async fn a_sent_prompt_is_answered_with_the_id_of_the_line_it_became() {
@@ -5040,11 +5040,11 @@ mod tests {
         assert_eq!(menu(json!({"availableModes":[]})), json!([]));
     }
 
-    /// The card the app answered for him.
+    /// The card the app answered for them.
     ///
-    /// The agent is told to go ahead without anything being put to the owner,
+    /// The agent is told to go ahead without anything being put to the user,
     /// and the transcript still carries both halves of the exchange — what was
-    /// asked, and that it was the app rather than the owner that answered.
+    /// asked, and that it was the app rather than the user that answered.
     #[tokio::test]
     async fn auto_approve_answers_the_card_and_says_who_answered_it() {
         let root = tempfile::tempdir().unwrap();
@@ -5071,7 +5071,7 @@ mod tests {
         // Nobody was left waiting on it.
         assert!(
             broker.pending.lock().await.is_empty(),
-            "a card the app answered was also parked for the owner"
+            "a card the app answered was also parked for the user"
         );
 
         let events = database.events_since(session.id.clone(), 0).await.unwrap();
@@ -5088,7 +5088,7 @@ mod tests {
         assert_eq!(resolved.fields["by"], "atelier");
     }
 
-    /// With auto-approve off, the card waits for the owner.
+    /// With auto-approve off, the card waits for the user.
     #[tokio::test]
     async fn a_chat_without_auto_approve_still_waits_for_the_owner() {
         let root = tempfile::tempdir().unwrap();
@@ -5121,7 +5121,7 @@ mod tests {
         );
     }
 
-    /// A card with no way to say yes is still the owner's to answer.
+    /// A card with no way to say yes is still the user's to answer.
     #[tokio::test]
     async fn the_app_only_presses_a_button_the_agent_offered() {
         let root = tempfile::tempdir().unwrap();
@@ -5191,7 +5191,7 @@ mod tests {
     /// Stopping a turn cancels the cards it left open. It does not refuse them.
     ///
     /// This used to send the agent's own rejection option, which reads to the
-    /// agent as the owner saying no to that exact tool. ACP has a word for the
+    /// agent as the user saying no to that exact tool. ACP has a word for the
     /// other thing and requires it: a client that sends `session/cancel` MUST
     /// answer every pending `session/request_permission` with `Cancelled`.
     #[tokio::test]
@@ -5270,7 +5270,7 @@ mod tests {
         assert_eq!(received.await.unwrap(), json!({"action":"accept"}));
         assert!(!broker.is_pending("sign-in-1").await);
 
-        // Said twice, or said after the owner already pressed Continue: still
+        // Said twice, or said after the user already pressed Continue: still
         // ours to swallow, never an error thrown back at the agent.
         assert!(
             elicitation_completed(

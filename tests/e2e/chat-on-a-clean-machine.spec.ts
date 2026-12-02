@@ -15,11 +15,11 @@ import { expect, test } from '@playwright/test';
  * anybody else's machine the tab drew an empty list with an error over it and
  * nothing behind it (bw-8um.3.9).
  *
- * Nothing here touches the reader's own copy of the app. One file is copied
+ * Nothing here touches the user's own copy of the app. One file is copied
  * out of the build, given a home directory made a second ago and two ports
  * picked at run time, and every assertion is made against that.
  *
- * What the fresh home DOES get is the reader's own Claude Code sign-in, linked
+ * What the fresh home DOES get is the user's own Claude Code sign-in, linked
  * in. That is not a hole in the check — it is the case being checked. A friend
  * who installs this binary is signed into Claude Code and has no copy of our
  * source; the chat server is the thing that has to arrive inside the binary, and the
@@ -38,7 +38,7 @@ const A_TURN_MS = 180_000;
 /** Nothing to read, nothing to run — the shortest turn there is. */
 const ASK = 'Reply with exactly one word: READY.';
 
-/** The reader's own Claude Code sign-in, which an installed copy would have. */
+/** The user's own Claude Code sign-in, which an installed copy would have. */
 const SIGNED_IN = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
 
 const BINARY = process.env.ATELIER_BINARY ?? join(process.cwd(), 'server/target/release/atelier');
@@ -67,7 +67,7 @@ async function answers(url: string, within: number): Promise<boolean> {
   }
 }
 
-/** A repository for the fresh copy to open — the reader's own work, not ours. */
+/** A repository for the fresh copy to open — the user's own work, not ours. */
 function aProjectOfTheirOwn(dir: string): void {
   mkdirSync(dir, { recursive: true });
   execFileSync('git', ['init', '-q', '.'], { cwd: dir, stdio: 'pipe' });
@@ -143,7 +143,7 @@ test.describe('the chat on a computer that has never had a copy of this source',
   });
 
   test.afterAll(async () => {
-    // By port and never by name: the reader's own Atelier is running on this
+    // By port and never by name: the user's own Atelier is running on this
     // machine and a name-matching kill would take it down too.
     for (const pid of [installed?.pid, sidecarPid(sidecarPort)]) {
       if (!pid) continue;

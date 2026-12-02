@@ -43,7 +43,7 @@ afterEach(() => {
   forgetEveryDraft();
 });
 
-describe('a line he typed and did not send', () => {
+describe('a line they typed and did not send', () => {
   it('can be placed into a newly created chat before its screen mounts', () => {
     rememberUnsentLine(ONE, 'choose a local model, then send this brief');
     expect(box(ONE).result.current[0]).toBe('choose a local model, then send this brief');
@@ -64,7 +64,7 @@ describe('a line he typed and did not send', () => {
     );
   });
 
-  it('is not in the next chat he opens', () => {
+  it('is not in the next chat they open', () => {
     const typing = box(ONE);
     act(() => typing.result.current[1]('meant for the first chat'));
 
@@ -77,12 +77,12 @@ describe('a line he typed and did not send', () => {
     expect(both.result.current[0]).toBe('meant for the first chat');
     act(() => both.rerender({ id: TWO }));
 
-    expect(both.result.current[0], 'his line followed him into a chat he never wrote it in').toBe(
+    expect(both.result.current[0], 'their line followed them into a chat they never wrote it in').toBe(
       '',
     );
   });
 
-  it('is waiting for him when he comes back to the chat he left it in', () => {
+  it('is waiting for them when they come back to the chat they left it in', () => {
     const both = renderHook(({ id }) => useUnsentLine(id), {
       initialProps: { id: ONE },
     });
@@ -96,7 +96,7 @@ describe('a line he typed and did not send', () => {
     expect(both.result.current[0]).toBe('meant for the second');
   });
 
-  it('survives closing the window, which is what he asked for', () => {
+  it('survives closing the window, which is what they asked for', () => {
     const typing = box(ONE);
     act(() => typing.result.current[1]('written last night'));
     typing.unmount();
@@ -140,7 +140,7 @@ describe('images the user attached and did not send', () => {
     expect(renderHook(() => useUnsentImages(ONE)).result.current[0]).toEqual([SNAP]);
   });
 
-  it('are not in the next chat he opens', () => {
+  it('are not in the next chat they open', () => {
     const tray = renderHook(({ id }) => useUnsentImages(id), { initialProps: { id: ONE } });
     act(() => tray.result.current[1]([SNAP]));
     act(() => tray.rerender({ id: TWO }));
@@ -167,7 +167,7 @@ describe('what is kept, bounded', () => {
     typing.unmount();
   }
 
-  /** What is in that chat's box when he next opens it. */
+  /** What is in that chat's box when they next open it. */
   function reopened(sessionId: string): string {
     return renderHook(() => useUnsentLine(sessionId)).result.current[0];
   }
@@ -182,14 +182,14 @@ describe('what is kept, bounded', () => {
 
   it('never evicts the draft the user is typing, however many are stored', () => {
     // Writing into a chat moves it to the newest end, so the box in front of
-    // him is the last thing the cap could ever take.
-    left('the-one-he-is-in', 'still writing this');
+    // them is the last thing the cap could ever take.
+    left('the-one-the-user-is-in', 'still writing this');
     for (let i = 0; i < 49; i += 1) left(`chat-${i}`, `line ${i}`);
-    left('the-one-he-is-in', 'still writing this, with more');
+    left('the-one-the-user-is-in', 'still writing this, with more');
 
     for (let i = 0; i < 5; i += 1) left(`later-${i}`, `later ${i}`);
 
-    expect(reopened('the-one-he-is-in')).toBe('still writing this, with more');
+    expect(reopened('the-one-the-user-is-in')).toBe('still writing this, with more');
   });
 
   it('removes a chat whose draft is empty from the index', () => {

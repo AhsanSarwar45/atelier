@@ -3,7 +3,7 @@
  * can be done with it (bw-yszdw). Asked here: that "Copy message" copies the
  * words as they were written, that text selected inside the message is offered
  * as well, and that a link or an image keeps the browser's own menu. In the open chat it
- * also offers Resend and Edit and resend on his own messages, Quote in reply,
+ * also offers Resend and Edit and resend on their own messages, Quote in reply,
  * and a link to the message (bw-drvtr.2).
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -102,7 +102,7 @@ describe('in the open chat', () => {
     await screen.findByTestId('message-menu');
   };
 
-  it('resends his own message, words and all', async () => {
+  it('resends their own message, words and all', async () => {
     const value = replies();
     drawIn(mine('Run the tests again.'), value);
     await open('user-message');
@@ -110,7 +110,7 @@ describe('in the open chat', () => {
     expect(value.resend).toHaveBeenCalledWith('Run the tests again.', []);
   });
 
-  it('puts his own message in the box to edit', async () => {
+  it('puts their own message in the box to edit', async () => {
     const value = replies();
     drawIn(mine('Fix the header.'), value);
     await open('user-message');

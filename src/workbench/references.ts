@@ -14,7 +14,7 @@
  * agent already writes in prose (`src/paths.ts:42`), so a reference reads as a
  * sentence rather than as markup.
  *
- * We READ more than we write, because the reader's other tools write other
+ * We READ more than we write, because the user's other tools write other
  * things. Claude Code's IDE plugins insert `@file#L12-L40` (JetBrains) and
  * `@file#5-10` (VS Code); Codex inserts the bare path. Pasting any of those in
  * must give the same badge as our own form, so all of them parse and only ours
@@ -96,7 +96,7 @@ const COLON_LINES = /:(\d+)(?:-(\d+)|:\d+)?$/;
 /** How much of the line grammar a reader of a token is willing to read. */
 export interface LineForms {
   /**
-   * Whether a bare `#12` counts as a line. It does in a chat, where the reader
+   * Whether a bare `#12` counts as a line. It does in a chat, where the user
    * pasted it out of VS Code. It does NOT in a markdown link, where `#2024` is
    * a heading called 2024 far more often than it is line 2024 (bw-ewem.1).
    */
@@ -343,11 +343,11 @@ export function resolveReference(ref: Reference, root: string | Rooted): string 
  * of its own (`parseDiffId`), read the same way on the server (bw-v79ny.1).
  *
  * `@task:12` is task #12 of the chat's project; its id is the number alone. A
- * bare `@task`, a word of its own, is the owner asking the agent to make a new
+ * bare `@task`, a word of its own, is the user asking the agent to make a new
  * task of the message (docs/tasks.md). It is found with an empty id, so it is
  * drawn as a badge and written back as `@task`.
  *
- * A bare `@merge`, likewise a word of its own, is the owner asking the agent to
+ * A bare `@merge`, likewise a word of its own, is the user asking the agent to
  * merge the chat's branch into the base branch; the server adds what git says
  * about the chat's folder (docs/tasks.md, "Merging"). It has an empty id, and
  * `@merge:…` is nothing.

@@ -152,7 +152,7 @@ test.describe('the open chat', () => {
     expect(Math.min(...drawn.map((d) => d.messages)), 'a chat opened with nothing in it').toBeGreaterThan(0);
 
     // The whole complaint: a chat carrying the last one's messages. Each chat's
-    // first paint under its own name must be an empty pane — what the reader
+    // first paint under its own name must be an empty pane — what the user
     // sees after that is its own, because it is all that was put there.
     //
     // The first messages themselves cannot settle this: a chat that has been
@@ -171,7 +171,7 @@ test.describe('the open chat', () => {
     }
   });
 
-  test('the list holds still while he is clicking it', async ({ page, request }) => {
+  test('the list holds still while they are clicking it', async ({ page, request }) => {
     const id = await projectId(request);
     await openChatTab(page, id);
 
@@ -187,7 +187,7 @@ test.describe('the open chat', () => {
     // Long enough for the working chats to have spoken again several times over.
     await page.waitForTimeout(6000);
 
-    expect(await topSix(), 'the rows moved under the reader’s hand').toEqual(before);
+    expect(await topSix(), 'the rows moved under the user’s hand').toEqual(before);
   });
 
   test('a written-out address is a link', async ({ page, request }) => {

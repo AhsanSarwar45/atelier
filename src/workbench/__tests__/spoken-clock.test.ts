@@ -104,7 +104,7 @@ describe('what moves the clock the chat list is ordered by', () => {
     expect(result.current[0]!.lastActiveAt).toBe(LATER);
   });
 
-  it('a message he sends does', async () => {
+  it('a message they send does', async () => {
     const { useLiveSessions } = await freshModule();
     const { result } = renderHook(() => useLiveSessions());
     act(() => opened[0].says({ kind: 'snapshot', sessions: [summary()] } as WatchFrame));
@@ -114,7 +114,7 @@ describe('what moves the clock the chat list is ordered by', () => {
   });
 
   it('reading an old chat does not, however much of it replays', async () => {
-    // Opening a conversation says the whole of it onto this stream, his own
+    // Opening a conversation says the whole of it onto this stream, their own
     // messages included, each stamped with the moment it was read. A sleeping
     // chat did nothing (live.ts, movesTheClock; bw-4wcd.9).
     const { useLiveSessions } = await freshModule();
@@ -126,7 +126,7 @@ describe('what moves the clock the chat list is ordered by', () => {
     expect(result.current[0]!.lastActiveAt).toBe(SPOKE);
   });
 
-  it('a chat he has never sent into carries no clock of its own', async () => {
+  it('a chat they have never sent into carries no clock of its own', async () => {
     const { useLiveSessions } = await freshModule();
     const { result } = renderHook(() => useLiveSessions());
     act(() => opened[0].says({ kind: 'snapshot', sessions: [summary({ lastSpokeAt: null })] } as WatchFrame));

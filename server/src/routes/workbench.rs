@@ -285,7 +285,7 @@ impl WorkbenchState {
     }
 
     /// Every Codex account's folder, the system one as the folder the server
-    /// was started with. Never the person's own `~/.codex` behind its back: a
+    /// was started with. Never the user's own `~/.codex` behind its back: a
     /// server started on another folder, a test's above all, would read every
     /// conversation kept there.
     fn codex_account_homes(&self) -> Vec<Option<std::path::PathBuf>> {
@@ -788,7 +788,7 @@ impl WorkbenchState {
      * working while this app knew nothing about it, and switching to it paid
      * for all of it at once: the byte cursor is remembered, so the whole
      * silent stretch arrived as one import — the "stops streaming, then
-     * streams massive amounts of messages at once" the owner reported, and
+     * streams massive amounts of messages at once" the user reported, and
      * the reason switching was never instant (bw-t26l.20).
      *
      * The set is the holds, not the list: a chat nobody is working in is not
@@ -824,7 +824,7 @@ impl WorkbenchState {
             }
             followed.insert(session.id, lease);
         }
-        // A chat nobody is working in any more is let go. The reader may still
+        // A chat nobody is working in any more is let go. The user may still
         // have it open; that lease is their own and is not this one.
         followed.retain(|id, _| worked_in.contains(id));
     }
@@ -970,7 +970,7 @@ impl WorkbenchState {
     /// Keyed by provider and account, everywhere: the cache, the in-flight
     /// refresh, and the connection it is read over. An allowance belongs to a
     /// login, so a single reading per provider meant a chat on the work account
-    /// drew the owner's own remaining hours (bw-5ihw.8).
+    /// drew the user's own remaining hours (bw-5ihw.8).
     pub(crate) async fn account_usage(
         &self,
         provider: &str,
@@ -1446,7 +1446,7 @@ struct UsageResetBody {
     /// The reset's own id, as the usage reading gave it.
     #[serde(default)]
     id: String,
-    /// One per attempt the reader confirmed. A retry sends the same one, so
+    /// One per attempt the user confirmed. A retry sends the same one, so
     /// the provider uses at most one reset for it.
     attempt: String,
 }
@@ -1560,7 +1560,7 @@ async fn notifications(
     ))
 }
 
-/// One chat the owner says he has read, in the state he read it in.
+/// One chat the user says they have read, in the state they read it in.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReadChat {
@@ -1578,12 +1578,12 @@ struct ReadRequest {
     chats: Vec<ReadChat>,
 }
 
-/// The owner has read these, in the states they were in when he read them.
+/// The user has read these, in the states they were in when they read them.
 ///
 /// The state travels with each chat rather than being looked up here, so that
-/// what gets written down is what he actually saw. A chat that moved on between
-/// the tray drawing it and his thumb landing is then still unread — which is
-/// the safe way to be wrong, because the alternative silences something he was
+/// what gets written down is what they actually saw. A chat that moved on between
+/// the tray drawing it and their thumb landing is then still unread — which is
+/// the safe way to be wrong, because the alternative silences something they were
 /// never shown.
 async fn notifications_read(
     State(state): State<WorkbenchState>,
@@ -1613,7 +1613,7 @@ struct WaitingQuery {
     project: Option<String>,
 }
 
-/// Everything waiting on the owner besides a chat's own question, in one
+/// Everything waiting on the user besides a chat's own question, in one
 /// project or all of them (`workbench::waiting`): what the composer bar, the
 /// rail, the Tasks tab and the project list draw.
 async fn waiting(
@@ -1624,7 +1624,7 @@ async fn waiting(
         .database()
         .read_tasks(move |store| crate::workbench::waiting::list(store.connection(), query.project.as_deref()))
         .await?;
-    // A project with tasks turned off has nothing waiting on the owner here.
+    // A project with tasks turned off has nothing waiting on the user here.
     let data = crate::workbench::library::data_dir()?;
     let mut on = HashMap::new();
     let items = items
@@ -1750,7 +1750,7 @@ fn folder_of(path: &str) -> Option<String> {
 ///
 /// Last, because a row's folder is corrected after it is built — by git, which
 /// knows a worktree from a directory — and the name is drawn from the folder
-/// the reader will actually see. One pass rather than one per builder: there
+/// the user will actually see. One pass rather than one per builder: there
 /// are four places above that make a restore row, and a name missing from any
 /// of them would put "Untitled chat" back on the rail for exactly those chats.
 ///
@@ -1868,10 +1868,10 @@ async fn provider_sessions_shared(state: &WorkbenchState, project: Option<&str>)
 /// A chat's own facts are asked for the moment it is opened, and everything in
 /// them except the branch is already in this app's own records. Waiting for
 /// both providers to list every saved chat before saying any of it put the
-/// whole discovery on the reader's path: measured against the owner's data,
+/// whole discovery on the user's path: measured against the user's data,
 /// the chat-facts request was the slowest thing on a chat open, and a provider
 /// that has to start an adapter to answer can hold it for the whole eight
-/// seconds discovery is allowed. So the reader is given what is known and the
+/// seconds discovery is allowed. So the user is given what is known and the
 /// listing is fetched behind them, for whoever opens next. The folder and the
 /// provider's own name for the chat correct themselves on the next open, which
 /// is within the same page load: the sidebar's own restore asks for the very
@@ -2157,7 +2157,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
 /// Drop every listed chat that is not located in one of this project's checkouts.
 ///
 /// A chat placed nowhere at all is dropped with them: an unplaceable chat
-/// belongs to no project, and the reader asked for one. So is a chat inside a
+/// belongs to no project, and the user asked for one. So is a chat inside a
 /// project nested in this one — one of `others`, or a folder with its own
 /// `.atelier` — which that project lists instead (bw-6twt.1).
 fn only_in_this_folder(
@@ -2264,7 +2264,7 @@ async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value>
         .into_iter()
         .filter_map(|thread| {
             let id = thread["id"].as_str()?;
-            // The record's own last word first, and the reader's index only
+            // The record's own last word first, and the user's index only
             // for a thread whose file we cannot read. The index dates a thread
             // by when its file was written, which is not when anything
             // happened in the chat (bw-t26l.22).
@@ -2488,7 +2488,7 @@ async fn restore(
                 }
             }
             // The saved row says where the chat runs. Discovery has already
-            // put each row the owner did not move back where its record
+            // put each row the user did not move back where its record
             // says it began (`correct_folders`); a moved chat's record still
             // names the folder it left, and reading it here drew the chat
             // there whenever the record was in hand.
@@ -2522,7 +2522,7 @@ async fn restore(
         // either. Each discovery path used to apply the switch for itself and
         // the adapter's never did, so every review and guardian chat was
         // adopted on every load, titled, and drawn with the switch off for
-        // good — 501 of them in the owner's own database by 2026-09-13. A chat
+        // good — 501 of them in the user's own database by 2026-09-13. A chat
         // only the adapter names, with no record to say who began it, is not
         // a person's on a guess (bw-p61.17).
         if !everything && known["begunBy"] != "person" {
@@ -2647,7 +2647,7 @@ async fn restore(
     }
     // A saved Codex chat the index no longer lists is still a chat with a
     // rollout on disk, and the rollout's first line says who began it: five
-    // of the owner's 144 guardian chats were placed this way and no other.
+    // of the user's 144 guardian chats were placed this way and no other.
     // Bounded, because a row with no rollout anywhere is looked for on every
     // load (bw-p61.17).
     //
@@ -3593,7 +3593,7 @@ fn decoded(files: BTreeMap<String, String>) -> Result<BTreeMap<String, Vec<u8>>,
         .collect()
 }
 
-/// One file the owner attached, on its way to being a name instead of bytes.
+/// One file the user attached, on its way to being a name instead of bytes.
 #[derive(Deserialize)]
 struct AttachmentRequest {
     /// What the file is called, which is all the extension is read off.
@@ -3912,7 +3912,7 @@ mod tests {
         for chat in [
             a_chat("finished", &project, "idle"),
             a_chat("asking", &project, "errored"),
-            // Working is not news: nothing is waiting on the owner yet.
+            // Working is not news: nothing is waiting on the user yet.
             a_chat("busy", &project, "streaming"),
         ] {
             state.database().create_session(chat).await.unwrap();
@@ -3930,14 +3930,14 @@ mod tests {
         assert_eq!(rows[1]["projectName"], "Keystone");
     }
 
-    /// The rows the owner complained about: chats pointing at a project that
+    /// The rows the user complained about: chats pointing at a project that
     /// is not there any more.
     ///
     /// They drew as "Unknown project" and never went away, because nothing
     /// deletes a chat when its project goes and the page had no way to tell the
     /// difference between a name it had not fetched yet and a name that does
-    /// not exist (bw-altj). A project the owner has archived counts the same:
-    /// he has said he is not working there.
+    /// not exist (bw-altj). A project the user has archived counts the same:
+    /// they have said they are not working there.
     #[tokio::test]
     async fn a_chat_whose_project_is_gone_or_put_away_is_never_announced() {
         let (_directory, state, projects) = fixture_with_projects();
@@ -3965,7 +3965,7 @@ mod tests {
         );
     }
 
-    /// What the owner has already read is not said to him again — but only for
+    /// What the user has already read is not said to them again — but only for
     /// as long as the chat has nothing new to say.
     ///
     /// The comparison is against the state the chat was READ in, never the id
@@ -3997,7 +3997,7 @@ mod tests {
             )
             .await
             .unwrap();
-        // Telling a phone about a chat is not the owner having read it.
+        // Telling a phone about a chat is not the user having read it.
         state
             .database()
             .mark_announced(
@@ -4098,7 +4098,7 @@ mod tests {
     /// `?? 'Untitled chat'` was written into six screens separately, so what a
     /// nameless chat was called was whatever the screen drawing it happened to
     /// say. In the tray it was the whole row: "Untitled chat", a project, and a
-    /// line about an error, naming nothing the owner could act on (bw-altj.7).
+    /// line about an error, naming nothing the user could act on (bw-altj.7).
     /// Both lists are the server's answers now, so this takes one chat with no
     /// title and holds the two answers against each other.
     #[tokio::test]
@@ -4139,7 +4139,7 @@ mod tests {
         );
     }
 
-    /// A test project's chats are not the owner's news either, on the same
+    /// A test project's chats are not the user's news either, on the same
     /// terms the project list itself hides them.
     #[tokio::test]
     async fn a_test_projects_chats_are_announced_only_when_asked_for() {
@@ -4161,7 +4161,7 @@ mod tests {
 
         assert!(
             asked_for_notifications(state.clone(), "").await.is_empty(),
-            "a test fixture's chat reached the owner's tray"
+            "a test fixture's chat reached the user's tray"
         );
         assert_eq!(
             asked_for_notifications(state, "?include_test=true").await.len(),
@@ -4275,7 +4275,7 @@ mod tests {
      * A chat somebody else is working in is read whether or not it is open.
      *
      * The lease is what is asserted, because the lease is the decision: while
-     * this task holds one the follower cannot retire, and the reader's own
+     * this task holds one the follower cannot retire, and the user's own
      * lease on the same chat is counted separately from it (bw-t26l.20).
      */
     #[tokio::test]
@@ -4337,7 +4337,7 @@ mod tests {
     /// refresh are keyed by the account and not only by the provider.
     ///
     /// Before this, one reading per provider was taken and handed to every chat:
-    /// a chat on the work account drew the owner's own remaining hours, and
+    /// a chat on the work account drew the user's own remaining hours, and
     /// the first reading taken kept the second from ever being asked for
     /// thirty seconds (bw-5ihw.8).
     #[test]
@@ -4848,7 +4848,7 @@ mod tests {
      * A chat located in another checkout is not this project's to list.
      *
      * `session/list` is asked for one folder, but scoping the answer is the
-     * adapter's to do and neither provider's does it: on the owner's own
+     * adapter's to do and neither provider's does it: on the user's own
      * machine 455 of the 643 chats filed under one project were located in other
      * checkouts, in /tmp and in the home folder, each adopted on sight. The
      * switch for the agents' own chats widens the kinds listed, never the
@@ -5017,7 +5017,7 @@ mod tests {
         );
 
         // Past its window, and with the discovery that would refresh it
-        // already running: the reader must not join that queue.
+        // already running: the user must not join that queue.
         state.discovery_cache.lock().await.insert(
             key.clone(),
             (

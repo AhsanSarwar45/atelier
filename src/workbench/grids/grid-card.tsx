@@ -3,7 +3,7 @@
 /**
  * The `grid` chat widget (docs/grids.md, "Cards"): the line printed by every
  * `atelier grid` change. Every line is a read-only summary: nothing in a grid
- * waits for the owner. Every line reads its grid again on `grids.changed`, so
+ * waits for the user. Every line reads its grid again on `grids.changed`, so
  * a line printed long ago shows where things stand now.
  */
 import { useEffect, useState, type ReactNode } from 'react';
@@ -275,7 +275,7 @@ export function GridCard({ widget }: { widget: GridWidget }) {
   const template = widget.event === 'template';
   const discover = widget.event === 'discover';
   const { data } = useGrids(discover ? widget.grid?.projectId ?? null : null);
-  // Every card but a template's is about a grid; the reader refuses one without.
+  // Every card but a template's is about a grid; the user refuses one without.
   const about = widget.grid ? widget as GridCardWidget : null;
   if (template) return <TemplateRow widget={widget} />;
   if (!about) return null;

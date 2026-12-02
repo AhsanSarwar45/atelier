@@ -188,7 +188,7 @@ pub fn bound_event(event: &mut Event) {
             // a large table is not lost to its missing closing fence. The chat
             // draws these at the call itself: an agent that forgot to paste
             // the block into its reply — a quarter of every block presented
-            // (bw-yh4nu) — no longer leaves the reader without the widget. As
+            // (bw-yh4nu) — no longer leaves the user without the widget. As
             // with a diff's hunks, the second bounding finds the field set.
             //
             // Codex hands its output back as JSON (`formatted_output`), which

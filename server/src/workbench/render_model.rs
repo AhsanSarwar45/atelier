@@ -121,7 +121,7 @@ impl Expressions<'_> {
     }
 }
 pub fn validate(value: &Value) -> Result<(), String> {
-    // Optional means absent, not null (the reader makes the same distinction).
+    // Optional means absent, not null (the user makes the same distinction).
     if value.get("description").is_some_and(Value::is_null) {
         return Err("description must be text".into());
     }

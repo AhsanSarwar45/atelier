@@ -3,7 +3,7 @@
  *
  * The two ways answer different questions and both are needed. The FAMILY says
  * how bad a line is and decides its colour. The AUDIENCE says who it is for and
- * decides whether the chat draws it before the reader has touched anything.
+ * decides whether the chat draws it before the user has touched anything.
  * With only the first, everything loud enough to have a colour was shown, and
  * most of what a chat drew by default was the machine keeping its own books —
  * an allowance window opening, the mode a chat started in, an agent being
@@ -14,7 +14,7 @@
  * The driver already tells these apart — a compaction, a retry, a hook that
  * refused the turn, a subagent reporting back all arrive under their own name
  * (workbench/src/drivers/claude.ts). Every one of them then reached the screen
- * as the same grey line of code type, so a chat that stalled because the owner
+ * as the same grey line of code type, so a chat that stalled because the user
  * stopped it and a chat that stalled because it ran out of room looked
  * identical (bw-jkh2, docs/agent-workbench.md §8.2.4).
  *
@@ -47,15 +47,15 @@ import type { TranscriptItem } from '@/workbench/use-session';
 
 export type { Audience, MachineFamily };
 
-/** Both audiences, his first — the order the filter stacks them in. */
+/** Both audiences, their first — the order the filter stacks them in. */
 export const AUDIENCES: Audience[] = ['you', 'machine'];
 
 /**
- * Whose lines a chat does not draw until the reader asks for them.
+ * Whose lines a chat does not draw until the user asks for them.
  *
  * The filter turns this into the switch it remembers and the check reads it to
  * say what a chat draws by default, so the two can never drift into disagreeing
- * about what he sees (`message-filter.ts`, bw-6jq5).
+ * about what they see (`message-filter.ts`, bw-6jq5).
  */
 export const OFF_BY_DEFAULT: Audience[] = ['machine'];
 
@@ -79,10 +79,10 @@ export const FAMILIES: MachineFamily[] = [
  * the messages are ever worded like.
  */
 const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> = {
-  // The owner reached for Stop, the agent is going down, the chat begins again.
+  // The user reached for Stop, the agent is going down, the chat begins again.
   'user/synthetic': 'stopped',
   'system/worker_shutting_down': 'stopped',
-  // The rest of what the SDK writes in his own name (sdk-message-text.ts,
+  // The rest of what the SDK writes in their own name (sdk-message-text.ts,
   // IN_HIS_NAME). None of it is a thing the user did: an image's measurements, a
   // slash command's output, the briefing handed to a worker, and any wrapper a
   // later kit invents. It is the chat's own paperwork, and it reads as that.
@@ -93,7 +93,7 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   conversation_reset: 'stopped',
   // The SDK speaking in the chat's own voice, and both of these mean the same
   // thing: nothing further happens here. An allowance can be waited out and a
-  // rule of his organisation cannot, which is why they are two kinds and not
+  // rule of their organisation cannot, which is why they are two kinds and not
   // one (bw-iiv6.12).
   'kit/limit_reached': 'stopped',
   'kit/org_blocked': 'stopped',
@@ -117,8 +117,8 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   // Riding out a service that is busy.
   'system/api_retry': 'waiting',
 
-  // What the reader's allowance is doing. Not the machine's own breathing: it
-  // is about HIM, and it starts on (bw-jkh2.19).
+  // What the user's allowance is doing. Not the machine's own breathing: it
+  // is about THEM, and it starts on (bw-jkh2.19).
   rate_limit_event: 'background',
   // The same news in the chat's own voice: the allowance is spent and the work
   // is being paid for by the token from here on.
@@ -166,17 +166,17 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   // A window filling up, and a turn nobody wanted an answer to.
   'kit/limit_near': 'breathing',
   'kit/no_answer_wanted': 'breathing',
-  // A chat waiting on him is the one state here he can act on; the others are
+  // A chat waiting on them is the one state here they can act on; the others are
   // it going quiet and picking up again (bw-iiv6).
   'system/session_state_changed': { note: 'waiting', detail: 'breathing' },
-  // Files he attached, put away. A file that did not arrive is one the agent
-  // will never see, and he is the one who can send it again.
+  // Files they attached, put away. A file that did not arrive is one the agent
+  // will never see, and they are the one who can send it again.
   'system/files_persisted': { note: 'failed', detail: 'breathing' },
 
   // Four the SDK's own iterator is not typed to carry and its program hands on
   // all the same — three of them written down nowhere, `active_goal` declared
-  // but only in the transport's union (bw-cx70, bw-cx70.7). A goal of his going
-  // away ends a loop nobody but him started; a turn stopped waiting on him is
+  // but only in the transport's union (bw-cx70, bw-cx70.7). A goal of their going
+  // away ends a loop nobody but them started; a turn stopped waiting on them is
   // why nothing is moving. The
   // history setting is the chat's memory, and the commentary on what it is
   // doing now is drawn on the chip and the panel already.
@@ -185,7 +185,7 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   'system/post_turn_summary': { note: 'waiting', detail: 'breathing' },
   'system/task_summary': 'breathing',
 
-  // The app's own asides to the reader, when the record predates families.
+  // The app's own asides to the user, when the record predates families.
   'app/notice': 'background',
 };
 
@@ -208,15 +208,15 @@ export function familyOf(kind: string, rank: NoteRank): MachineFamily {
 
 /**
  * Who each kind is for. The other half of the answer, and the one that decides
- * what a chat draws before the reader has touched anything (bw-6jq5).
+ * what a chat draws before the user has touched anything (bw-6jq5).
  *
- * The rule for reading this table is one question: is there anything he would
- * DO about the line? He stopped a turn, a command was refused, the chat folded
- * itself up, the model would not answer, his allowance ran out — all of those
- * change what he does next. An allowance window merely being open, a memory
- * being recalled, a rule of his running, a plugin installing, an agent being
+ * The rule for reading this table is one question: is there anything they would
+ * DO about the line? They stopped a turn, a command was refused, the chat folded
+ * itself up, the model would not answer, their allowance ran out — all of those
+ * change what they do next. An allowance window merely being open, a memory
+ * being recalled, a rule of their running, a plugin installing, an agent being
  * dispatched and coming home again do not: they are the chat keeping its books,
- * and it keeps them whether he is watching or not.
+ * and it keeps them whether they are watching or not.
  *
  * Where the answer turns on WHAT happened rather than on which kind it is, it
  * is written as a pair and the driver carries the split in the rank — a subagent
@@ -225,7 +225,7 @@ export function familyOf(kind: string, rank: NoteRank): MachineFamily {
  * it is why the driver ranks by outcome rather than by kind.
  */
 const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
-  // He stopped it, or it stopped.
+  // They stopped it, or it stopped.
   'user/synthetic': 'you',
   'system/worker_shutting_down': 'you',
   'user/pasted_image': 'machine',
@@ -239,20 +239,20 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
   'kit/org_blocked': 'you',
   'kit/signed_out': 'you',
 
-  // The turn did not do what he asked.
+  // The turn did not do what they asked.
   result: 'you',
   'system/permission_denied': 'you',
   'system/model_refusal_no_fallback': 'you',
   'system/model_refusal_fallback': 'you',
-  // Signing in is his to fix; checking a sign-in that is fine is not.
+  // Signing in is their to fix; checking a sign-in that is fine is not.
   auth_status: { note: 'you', detail: 'machine' },
 
   // Why the chat is sitting there.
   'system/api_retry': 'you',
   'kit/service_failed': 'you',
   // Money: the allowance is gone and the work is being paid for by the token.
-  // Nothing has stopped, so this is not a stop — but what it costs him has
-  // changed, and stopping or switching models is his to do (bw-iiv6.12).
+  // Nothing has stopped, so this is not a stop — but what it costs them has
+  // changed, and stopping or switching models is their to do (bw-iiv6.12).
   'kit/paying_differently': 'you',
 
   // The allowance: nothing to do while the window is open, and the reason the
@@ -265,7 +265,7 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
   'system/status': { note: 'you', detail: 'machine' },
   'system/memory_recall': 'machine',
 
-  // What he set. A chat that has quietly stopped asking before it runs things
+  // What they set. A chat that has quietly stopped asking before it runs things
   // is a trap, so a real change speaks; the state a chat opened in is not a
   // change and the driver no longer reports one (bw-6jq5.2).
   mode: 'you',
@@ -290,22 +290,22 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
   'system/notification': 'machine',
   tool_use_summary: 'machine',
   'system/control_request_progress': 'machine',
-  // A window with room left in it changes nothing he would do — the same
+  // A window with room left in it changes nothing they would do — the same
   // ruling the allowance messages already carry — and a turn nobody wanted an
   // answer to is the app's own plumbing talking to itself.
   'kit/limit_near': 'machine',
   'kit/no_answer_wanted': 'machine',
   'system/elicitation_complete': 'machine',
 
-  // A chat that has stopped and is waiting on him is his; a chat going quiet or
-  // picking up again is not. An attachment that failed to store is his, because
-  // only he can send the file again (bw-iiv6).
+  // A chat that has stopped and is waiting on them is their; a chat going quiet or
+  // picking up again is not. An attachment that failed to store is their, because
+  // only they can send the file again (bw-iiv6).
   'system/session_state_changed': { note: 'you', detail: 'machine' },
   'system/files_persisted': { note: 'you', detail: 'machine' },
 
   // The four the SDK sends without declaring (bw-cx70), by the same question.
-  // A goal of his that has ended and a turn that is stopped waiting on him are
-  // both his; the goal still being chased, the history setting and the running
+  // A goal of their that has ended and a turn that is stopped waiting on them are
+  // both their; the goal still being chased, the history setting and the running
   // commentary are the chat keeping its books.
   active_goal: { note: 'you', detail: 'machine' },
   autocompact_state: 'machine',
@@ -317,7 +317,7 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
  * Every kind somebody has decided an audience for, for the test that walks the
  * driver. A kind the driver can emit and this list does not name is a kind
  * nobody has ruled on, and it falls to the machine's side unread — so the test
- * fails rather than the reader quietly losing it.
+ * fails rather than the user quietly losing it.
  */
 export const KINDS_WITH_AN_AUDIENCE: string[] = Object.keys(FOR);
 
@@ -326,8 +326,8 @@ export const KINDS_WITH_AN_AUDIENCE: string[] = Object.keys(FOR);
  *
  * A kind this build has never met is the machine's, whatever it says. That is
  * the opposite of the families' guess, and on purpose: a kind nobody has taught
- * the app is by definition one nobody has decided he needs, and the alternative
- * — every new thing the SDK invents landing in the middle of his conversation —
+ * the app is by definition one nobody has decided they need, and the alternative
+ * — every new thing the SDK invents landing in the middle of their conversation —
  * is the complaint this job began with. It is not lost, because the machine's
  * own group in the filter carries a count of what is in it (bw-6jq5).
  */
@@ -346,12 +346,12 @@ export function forWhom(kind: string, rank: NoteRank): Audience {
  * sentence — "the seven-day window is allowed_warning" — while the only thing
  * this file was given to sort on was how loud the line was. Loud meant "not
  * simply open", so a window merely filling up and a window that had actually
- * stopped his work were one thing to it, and both landed in front of him. That
+ * stopped their work were one thing to it, and both landed in front of them. That
  * is the manager's complaint of 2026-08-21, and thirty-four of these are
- * already in his record with their wording frozen (bw-x6hb).
+ * already in their record with their wording frozen (bw-x6hb).
  *
  * So the old sentence is READ rather than rewritten: only one that says the
- * work was turned away is his. Nothing else is inspected this way — every other
+ * work was turned away is their. Nothing else is inspected this way — every other
  * kind either has one reader whatever its state, or already told the two apart
  * by loudness. New lines never come here at all: the driver settles them at the
  * state and says so on the note (bw-iiv6).
@@ -365,7 +365,7 @@ function heldOver(kind: string, text: string): Audience | null {
  * A frozen sentence said again in English, for the one line that must be read.
  *
  * The same freezing (bw-x6hb) left thirty-seven "Permission mode is now
- * bypassPermissions." lines in the record, and this is not a line he can skip:
+ * bypassPermissions." lines in the record, and this is not a line they can skip:
  * it is the announcement that a chat has stopped asking before it runs things.
  * The driver writes the English one now; these are the ones already written, and
  * they are restated on the way to the screen rather than left in the setting's
@@ -413,7 +413,7 @@ function saidAgain(kind: string, text: string): string {
   if (kind === 'system/hook_started' || kind === 'system/hook_progress') {
     // "Hook SessionStart:startup (SessionStart)" — six hundred of these in the
     // record, and every word of them the wire's: the SDK's name for the hook,
-    // the SDK's name for the moment, and the SDK's own bracket telling him
+    // the SDK's name for the moment, and the SDK's own bracket telling them
     // which is which.
     const was = /^Hook (\S+) \((\w+)\)$/.exec(text);
     return was ? ruleIsRunning(was[1]!, was[2]!) : text;
@@ -436,7 +436,7 @@ function saidAgain(kind: string, text: string): string {
  *
  * An aside carries its audience from the sidecar, and one recorded before there
  * were audiences carries only a family. A family that means something stopped,
- * failed, is being waited on or has changed what the chat remembers is his; the
+ * failed, is being waited on or has changed what the chat remembers is their; the
  * app talking about itself is not.
  */
 const ASIDE_FOR: Record<MachineFamily, Audience> = {
@@ -500,7 +500,7 @@ export const opensOn = (row: MachineRow): boolean =>
  * (`fold.ts`) — but it can only do that when a source was named, and three
  * routes name none: a sentence spoken inside a delegated turn, a condition read
  * off a typed failure rather than off prose, and any message whose completion
- * the driver had already spent. So the pair survives, and the reader is told
+ * the driver had already spent. So the pair survives, and the user is told
  * the same thing twice in two different wordings.
  */
 const SAME_FACT: Record<string, string> = {
@@ -552,7 +552,7 @@ function saidBySignal(items: TranscriptItem[]): Set<string> {
  * Nothing is dropped here on grounds of verbosity. A quiet line used to be
  * hidden unless a second control was on, so the filter counted status lines the
  * reader could not reach and reported none where there were thirty-three
- * (bw-jkh2.13). What he does not want to see, he switches off by name.
+ * (bw-jkh2.13). What they do not want to see, they switch off by name.
  */
 export function drawnRows(
   items: TranscriptItem[],
@@ -597,15 +597,15 @@ export function drawnRows(
 }
 
 /**
- * A message standing in the reader's name that he did not type, drawn as what
- * it really is — or, where the SDK only wrapped his own words, unwrapped.
+ * A message standing in the user's name that they did not type, drawn as what
+ * it really is — or, where the SDK only wrapped their own words, unwrapped.
  *
  * Stopping a turn puts "[Request interrupted by user]" into the conversation as
- * a message FROM him, and that one shape was the whole of what this recognised.
+ * a message FROM them, and that one shape was the whole of what this recognised.
  * It is not the whole of what the SDK writes there: an automated background
  * event, a worker fork's briefing, a slash command, that command's output and
  * the note about an image the user pasted all arrive the same way, and all of them
- * were drawn in his colour, on his side of the page, as things he had said
+ * were drawn in their colour, on their side of the page, as things they had said
  * (bw-iiv6.18). The shapes and what each one means are settled once, beside
  * every other sentence the app writes (`sdk-message-text.ts`).
  *
@@ -672,12 +672,12 @@ function systemMessageLine(item: TranscriptItem): {
       };
     }
   }
-  // The SDK writing in HIS name. A shape with no kind is one where it only
-  // wrapped words he really typed, and that is his message, not a line about
+  // The SDK writing in the user's name. A shape with no kind is one where it only
+  // wrapped words they really typed, and that is their message, not a line about
   // the machine — `hisOwnWords` takes the wrapper off on the way past.
   //
   // Asked only of a message whose provenance is unknown. A message this app's
-  // own composer sent is his by construction, and guessing at it read his own
+  // own composer sent is their by construction, and guessing at it read their own
   // words back as the machine's: attaching an image before typing put the
   // composer's `[Image: name]` at the head of the text, the image shape below
   // matched on that prefix, and the whole message — the user's words and image

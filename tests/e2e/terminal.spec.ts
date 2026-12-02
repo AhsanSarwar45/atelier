@@ -628,7 +628,7 @@ test.describe('the terminal', () => {
    * last but one in the stack in src/workbench/terminal-pane.tsx), and this is
    * the case that says the whole arrangement is in place in a browser.
    *
-   * Three things, because any one of them alone would pass while the reader
+   * Three things, because any one of them alone would pass while the user
    * still saw boxes: the file is served, the browser has the face and has
    * loaded it, and the character it draws takes exactly one cell so a prompt
    * using it lines up with everything under it.

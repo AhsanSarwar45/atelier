@@ -10,7 +10,7 @@ test.use({ viewport: { width: 432, height: 1000 }, isMobile: true, hasTouch: tru
 /**
  * A running subagent's card stays inside its box on a phone.
  *
- * The owner's report: on a phone the subagent card's prompt line and its
+ * The user's report: on a phone the subagent card's prompt line and its
  * "Running · sed -n …" line ran past the card's right edge. Both are long
  * single lines, so this starts a real subagent with a long prompt and a long
  * command, and measures every piece of its card against the card's edge.
@@ -68,7 +68,7 @@ test('a running subagent card keeps its prompt and its status line inside the ca
     const card = row.getByTestId('agent-card');
     expect(await spill(card), 'every piece of the card ends inside it').toEqual([]);
 
-    // The owner's phone laid the card's pressable part out at its full text
+    // The user's phone laid the card's pressable part out at its full text
     // width, past the card's own width. Force that layout here: the card must
     // still show nothing past its border.
     await page.addStyleTag({ content: '[data-testid="subagent-open"] > * { width: max-content !important; max-width: none !important; }' });

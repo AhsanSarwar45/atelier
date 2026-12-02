@@ -334,7 +334,7 @@ pub fn port_is_free(host: &str, port: u16) -> bool {
 
 /// Whether a number is a port this program can be asked to take.
 ///
-/// Zero is "pick one for me", which would leave the reader with an address
+/// Zero is "pick one for me", which would leave the user with an address
 /// nobody wrote down. Below 1024 needs privileges this program does not ask
 /// for, and asking for them to serve a board is the wrong trade.
 pub fn usable_port(number: u16) -> bool {
@@ -657,7 +657,7 @@ mod tests {
         );
         assert!(!offered.contains("http://"), "a plain address was offered: {offered}");
         // Still printed, because the mesh can be down and the LAN is then all
-        // the reader has left to type.
+        // the user has left to type.
         assert!(said.contains("Network fallback   http://nobara.local:3008"), "{said}");
         assert!(said.contains("Network fallback   http://192.168.1.11:3008"), "{said}");
     }
@@ -732,7 +732,7 @@ mod tests {
     #[test]
     fn this_runs_answer_outranks_the_screens() {
         // A worktree, a test or an agent's own copy sets one of these for a
-        // single run. It must not be able to lose the reader's stored choice,
+        // single run. It must not be able to lose the user's stored choice,
         // and it must not be ignored either.
         assert_eq!(
             bind_host_from(Some("127.0.0.1".into()), Some("0.0.0.0".into())),
@@ -827,7 +827,7 @@ mod tests {
 
     #[test]
     fn a_service_started_copy_takes_the_port_the_screen_saved_since() {
-        // The registration handed it 5000 when the reader installed. They have
+        // The registration handed it 5000 when the user installed. They have
         // since asked for 4100 on the screen and pressed Restart. Coming back
         // on 5000 would land them on a dead address.
         assert_eq!(port_from_either(Some("5000".into()), Some("4100".into()), true), 4100);

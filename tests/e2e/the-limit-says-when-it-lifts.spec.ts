@@ -7,20 +7,20 @@ import { expect, test } from '@playwright/test';
 /**
  * A chat stopped by its own session limit, drawn as the manager found it.
  *
- * He sent two screenshots of the same condition on 2026-09-03: "this you've hit
+ * They sent two screenshots of the same condition on 2026-09-03: "this you've hit
  * your limit is werid all around. some places its hows the yello message box
  * with reset time, somplaces it doesnt". In one there was a single bordered
  * notice reading `You've hit your session limit` and nothing more; in the other
  * that notice AND, underneath it, the provider's own sentence — the same fact,
  * differently worded, and the only one of the two that said when it lifts.
  *
- * The events below are the shape his own record holds, taken from chat
+ * The events below are the shape their own record holds, taken from chat
  * `e6d3753d` at seq 5875-5896 (11 usage limits across that database, every one
  * of them with `retryAt` null). Written rather than driven: what is proved here
- * is how a stored turn READS, and the state that produced his second screenshot
+ * is how a stored turn READS, and the state that produced their second screenshot
  * is a message whose completion had not yet arrived — the driver files the
- * condition then, and there his lagged the words by eighteen events and a whole
- * turn of his own typing. A run against a live provider cannot be made to sit
+ * condition then, and there their lagged the words by eighteen events and a whole
+ * turn of their own typing. A run against a live provider cannot be made to sit
  * in that window on demand, and would need a real limit to be hit to get there.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/the-limit-says-when-it-lifts.spec.ts
@@ -31,7 +31,7 @@ const SAID = "You've hit your session limit · resets 9pm (Asia/Karachi)";
 
 /**
  * The wire string the failed turn wrote as well, and printed in red under all
- * of it. Kept in the record because his has it, though it is not what this case
+ * of it. Kept in the record because their has it, though it is not what this case
  * reads: a chat clears it as soon as an agent attaches, so it is only on screen
  * while the chat sits untouched. That the driver no longer WRITES it is tested in
  * `acp/normalize.rs`, where writing it was the fault.
@@ -61,7 +61,7 @@ function turnThatHitTheLimit(): { type: string; json: Record<string, unknown> }[
         signal: {
           id: 'usage:session', kind: 'usage_limit', phase: 'active', severity: 'blocking',
           // No instant: the provider named a wall clock in a zone, which is
-          // what all eleven of these in his own database did. `resets` is what
+          // what all eleven of these in their own database did. `resets` is what
           // the driver reads off that sentence at the boundary, so a record
           // written before this change carries a bare notice for ever.
           scope: 'session', detail: SAID, retryAt: null, action: null,
@@ -73,7 +73,7 @@ function turnThatHitTheLimit(): { type: string; json: Record<string, unknown> }[
     { type: 'error', json: { type: 'error', message: WIRE, fatal: false, source: 'acp' } },
     // The next attempt, still mid-flight: the words are recorded and the
     // completion that would file them as a condition has not arrived. This is
-    // the state of his second screenshot.
+    // the state of their second screenshot.
     ...spoke('acp-said-again', 'assistant', SAID),
   ];
 }
@@ -158,7 +158,7 @@ test('a chat stopped by its limit says so once, and says when it lifts', async (
     // the provider's own sentence is what the notice was written to replace.
     await expect(page.locator('[data-testid="note-row"][data-note-kind="kit/limit_reached"]')).toHaveCount(0);
 
-    // And it says when the limit lifts, which is the whole of what the reader
+    // And it says when the limit lifts, which is the whole of what the user
     // can act on.
     await expect(notice).toContainText('resets 9pm (Asia/Karachi)');
   } finally {

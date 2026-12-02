@@ -1,12 +1,12 @@
 /**
  * Root access for chats: turning it on, and the passkeys for other devices.
  *
- * An agent asks for root access in its chat, and the owner approves it there.
+ * An agent asks for root access in its chat, and the user approves it there.
  * On the computer Atelier runs on, they approve with their password in the
  * system's password window, so turning it on needs nothing else. From another
  * device, such as a phone, nobody sees that window, so they approve with a
  * passkey added on that device. Adding one takes a setup code that only root
- * can make; the server gets it through the password window, or the owner
+ * can make; the server gets it through the password window, or the user
  * types one made in a terminal. An agent running as this user has no password
  * to type.
  *

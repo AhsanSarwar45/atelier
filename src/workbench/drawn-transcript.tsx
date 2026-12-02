@@ -3,7 +3,7 @@
  *
  * Storage hands this component complete forty-item pages. The virtualizer is a
  * separate bound: only rows in or near the viewport are mounted, regardless of
- * how far through history the reader has travelled. Approaching the loaded
+ * how far through history the user has travelled. Approaching the loaded
  * head while scrolling upward asks for exactly one older page.
  */
 'use client';
@@ -141,10 +141,10 @@ export const DrawnTranscript = memo(function DrawnTranscript({
    * BEFORE the browser was given them.
    *
    * Read in the render body rather than when the page was asked for. A page
-   * takes a while to come back and the reader goes on scrolling the whole time;
-   * an anchor taken at the moment of asking says where he WAS, and putting the
-   * pane back to it throws away every pixel he has scrolled since — which is
-   * the jump he sees, and it is as big as the wait was long (bw-cdav.1).
+   * takes a while to come back and the user goes on scrolling the whole time;
+   * an anchor taken at the moment of asking says where they were, and putting the
+   * pane back to it throws away every pixel they have scrolled since — which is
+   * the jump they see, and it is as big as the wait was long (bw-cdav.1).
    */
   const standing = useRef<{ height: number; top: number } | null>(null);
   /**
@@ -197,10 +197,10 @@ export const DrawnTranscript = memo(function DrawnTranscript({
 
   // Read here, in the render body, because this runs BEFORE the browser is
   // given the added rows: `scrollHeight` is still the height without them and
-  // `scrollTop` is wherever the reader has scrolled to by now, including
-  // everything he did while the page was on its way. The layout effect below
+  // `scrollTop` is wherever the user has scrolled to by now, including
+  // everything they did while the page was on its way. The layout effect below
   // runs after they are in, and the difference between the two heights is
-  // exactly how much was put above him.
+  // exactly how much was put above them.
   if (awaiting.current && loadedItems !== previous.current.many && pane.current) {
     const box = pane.current;
     standing.current = { height: box.scrollHeight, top: box.scrollTop };
@@ -226,8 +226,8 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       const start = startOf(place.key);
       if (start === undefined) return undefined;
       // A whole position, not a distance from wherever the pane is now, so
-      // asking twice leaves him in the same place. Written down as where the
-      // pane last was, so the move is not read as him travelling upward,
+      // asking twice leaves them in the same place. Written down as where the
+      // pane last was, so the move is not read as them travelling upward,
       // which would ask for another page.
       lastTop.current = start - place.at;
       return lastTop.current;
@@ -273,7 +273,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadedItems, sessionId, pane]);
 
-  // Loading is caused only by the reader travelling or wheeling upward.
+  // Loading is caused only by the user travelling or wheeling upward.
   // A page already at scrollTop 0 cannot emit upward scroll movement, so its
   // wheel intent is the only signal available. Merely opening or laying out a
   // short page still never walks history automatically.
@@ -333,8 +333,8 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     };
   }, [sessionId, pane, onOlder]);
 
-  // Where the reader leaves the chat is where it opens next time: the row he
-  // is reading, or nowhere while he is watching the end. Laid out before the
+  // Where the user leaves the chat is where it opens next time: the row they
+  // is reading, or nowhere while they are watching the end. Laid out before the
   // next chat's first scroll, so this one never writes down that chat's place.
   useLayoutEffect(() => {
     const box = pane.current;

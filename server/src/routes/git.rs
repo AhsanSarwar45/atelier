@@ -507,7 +507,7 @@ fn askpass_for_one_call() -> std::io::Result<AskpassForOneCall> {
 /// awaiting goes with it. Awaited here, that took a `git push` down mid-send:
 /// the pipes it was writing its progress to closed underneath it, git died
 /// partway through, the shared copy never moved, and nothing anywhere said why
-/// (bw-8qrr.1). Detached, the push finishes whatever the reader does, and the
+/// (bw-8qrr.1). Detached, the push finishes whatever the user does, and the
 /// next look at the repository finds the work arrived.
 async fn run_git_remote(
     repo: &Path,
@@ -962,7 +962,7 @@ pub(super) const STATUS: &str = "status";
 /// one that was only written to (`git_watch.rs`); every window is then given
 /// this same answer rather than running git for itself.
 ///
-/// With it, whether the reader found it changed and told the windows itself.
+/// With it, whether the user found it changed and told the windows itself.
 pub(super) async fn status_now(repo: &Path) -> Result<(axum::body::Bytes, bool), Refused> {
     super::repository_reads::shared_bytes(repo, STATUS, true, || read_status(repo)).await
 }
@@ -1582,7 +1582,7 @@ pub async fn undo_commit(GitJson(body): GitJson<PathRequest>) -> Answer {
 pub struct PathRequest {
     /// Absolute working directory of the repository.
     pub path: String,
-    /// The passphrase for the SSH key, when the reader has just been asked for
+    /// The passphrase for the SSH key, when the user has just been asked for
     /// one. Used for this call and this call only — never stored, never
     /// logged, and gone with the askpass program that read it.
     #[serde(default)]
@@ -1706,7 +1706,7 @@ pub struct PushRequest {
     /// Give this branch a shared copy to follow, on `origin`.
     #[serde(default)]
     pub set_upstream: bool,
-    /// The passphrase for the SSH key, when the reader has just been asked for
+    /// The passphrase for the SSH key, when the user has just been asked for
     /// one. Used for this call and this call only — never stored, never
     /// logged, and gone with the askpass program that read it.
     #[serde(default)]
@@ -2096,7 +2096,7 @@ async fn read_log(repo: &Path, params: LogParams) -> Answer {
     }
     if let Some(words) = filled(&params.grep) {
         // Fixed strings, not expressions: a person searching for `foo(bar)`
-        // means those characters and would be told his own words are a bad
+        // means those characters and would be told their own words are a bad
         // regular expression otherwise.
         args.push("--fixed-strings".to_string());
         args.push("--regexp-ignore-case".to_string());
@@ -2830,7 +2830,7 @@ fn read_show_record(record: &str) -> Option<CommitDetail> {
 // `/api/git/worktree*` routes above answer only about a card — they build
 // a worktree from a card id where a name belongs — so a person
 // choosing where a chat will work could not be served by them at all. These
-// take the name the person typed, and the plain word for the thing was already
+// take the name the user typed, and the plain word for the thing was already
 // spoken for, which is why they are `trees` (bw-ov7a.1).
 
 /// One checkout of a project: the main one, or a worktree standing beside it.
@@ -2962,7 +2962,7 @@ fn name_of(path: &str) -> String {
 ///
 /// A checkout git still lists but whose directory has been deleted answers
 /// nothing rather than failing the whole listing: one worktree somebody moved
-/// out from under git must not cost the person the other nine.
+/// out from under git must not cost the user the other nine.
 async fn tree_is_dirty(at: &Path) -> bool {
     matches!(
         super::git_output(at, &["status", "--porcelain"]).await,
@@ -3009,7 +3009,7 @@ async fn tree_drift(at: &Path, landing: Option<&str>) -> (i32, i32) {
     (ahead, behind)
 }
 
-/// Measure one listed checkout. The main one is measured too, so the reader
+/// Measure one listed checkout. The main one is measured too, so the user
 /// sees the same three numbers for every row.
 async fn measure_tree(listed: ListedTree, is_main: bool, landing: Option<String>) -> TreeEntry {
     let at = PathBuf::from(&listed.path);
@@ -3419,7 +3419,7 @@ mod tests {
     }
 
     /// And the status route says the same, naming the branch it counted
-    /// against so the reader is not left to guess which `0` this is.
+    /// against so the user is not left to guess which `0` this is.
     #[tokio::test]
     async fn status_names_the_branch_a_push_would_go_to() {
         let dir = a_scratch_repository_under_home();
@@ -3552,7 +3552,7 @@ mod tests {
     }
 
     /// Everything else keeps the refusal it had. Offering to unlock a key for
-    /// a rejected push or an HTTPS password would send the reader looking for
+    /// a rejected push or an HTTPS password would send the user looking for
     /// a passphrase that was never the trouble.
     #[test]
     fn the_offer_is_not_made_for_refusals_a_key_cannot_clear() {
@@ -3801,7 +3801,7 @@ mod tests {
         assert!(!answered.status.success());
         assert!(
             String::from_utf8_lossy(&answered.stderr).contains("Permission denied (publickey)"),
-            "the reader should get ssh's own words back: {}",
+            "the user should get ssh's own words back: {}",
             String::from_utf8_lossy(&answered.stderr)
         );
     }

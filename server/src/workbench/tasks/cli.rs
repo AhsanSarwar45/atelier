@@ -20,8 +20,8 @@ usage: atelier task <command>
                                turn a type, or one of its default items, off or back on
   types undo                   put back the types as they were before the last change
                                (every types change takes --scope install|project; project is the default)
-  propose                      {type, title, why, decisions, plan, cells?} on stdin or --input FILE: ask the owner first
-  create                       {type, title, why, decisions, plan, cells?}; only when the owner's message says @task,
+  propose                      {type, title, why, decisions, plan, cells?} on stdin or --input FILE: ask the user first
+  create                       {type, title, why, decisions, plan, cells?}; only when the user's message says @task,
                                or when every cell is in an approved grid (`atelier grid next` prints one)
   start N
   check N ITEM                 the server runs the item's checks and ticks it when every one passes (no input);
@@ -29,7 +29,7 @@ usage: atelier task <command>
   block N --cause TEXT --needs TEXT
   unblock N
   amend N                      {plan, reason} on stdin or --input FILE: the whole new plan, and why a check is
-                               wrong or impossible as approved; it applies at once (the owner can undo it), and
+                               wrong or impossible as approved; it applies at once (the user can undo it), and
                                the reply says what it may weaken of the approved checks
   done N                       {summary, commits?, followups?, result?, cells?} on stdin or --input FILE; the server
                                re-runs every check and the project's test command first
@@ -228,7 +228,7 @@ async fn print_types(rest: &[String]) -> Result<i32, String> {
     let names: Vec<&str> = entries.iter().filter_map(|entry| entry["name"].as_str()).collect();
     match rest.first() {
         None => {
-            println!("Task types (code = done needs commits; review = the owner approves):");
+            println!("Task types (code = done needs commits; review = the user approves):");
             for entry in &entries {
                 let marks = [
                     entry["code"].as_bool().unwrap_or(false).then_some("code"),
@@ -375,7 +375,7 @@ async fn change_types(rest: &[String]) -> Result<i32, String> {
     }
     let card = value["widget"].as_str().unwrap_or_default();
     print!("{card}");
-    println!("{} The owner sees the change and can undo it.", value["summary"].as_str().unwrap_or_default());
+    println!("{} The user sees the change and can undo it.", value["summary"].as_str().unwrap_or_default());
     if !card.is_empty() {
         println!("{PRESENTED}");
     }

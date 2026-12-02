@@ -4,16 +4,16 @@
  * The manager's complaint, 2026-08-24: "whenever claude runs commands, it shows
  * as those raw commands and its difficult for reader to know what it is". Seven
  * of every ten rows in a chat was a shell command printed as itself and cut at
- * sixty characters, so the row he most wanted to skim was the one he had to
+ * sixty characters, so the row they most wanted to skim was the one they had to
  * parse.
  *
  * The rules are in tool-call-summary.ts and each one was written against a
- * number measured over his own record — 2,740 sessions, 68,827 shell commands.
+ * number measured over their own record — 2,740 sessions, 68,827 shell commands.
  * This holds every rule to the sentence it promised. Three of them are not
- * taste and would each have put a wrong sentence in front of him:
+ * taste and would each have put a wrong sentence in front of them:
  *
  *  - A folder change is where a command ran, never what it did. A quarter of
- *    his commands open with one, and naming it named nothing.
+ *    their commands open with one, and naming it named nothing.
  *  - Cutting output down — `| head -20` — is how a command is read, not a
  *    second thing it did, so it must not turn up as "and 1 more".
  *  - A delete, kill or force-push always reaches the sentence, whichever link
@@ -21,7 +21,7 @@
  *    right one, so a friendly line that hid an `rm` would be worse than the raw
  *    shell it replaced.
  *
- * What this cannot see is whether the table still covers his real record, and
+ * What this cannot see is whether the table still covers their real record, and
  * that is the replay check's job (scripts/chat-says-what-it-ran.mjs).
  */
 import { describe, expect, it } from 'vitest';
@@ -43,11 +43,11 @@ const OFF_THE_WIRE = /\b\w*(?:_\w+|[a-z][A-Z])\w*\b/g;
 /**
  * The wire-shaped words a sentence added of its own.
  *
- * A pattern or a path the reader typed himself is kept verbatim on purpose —
+ * A pattern or a path the user typed themselves is kept verbatim on purpose —
  * `Searched for toolTitle` has to say `toolTitle`, and the chip that turns a
  * path into a link needs it byte for byte. What must never happen is a rule
- * reaching into a flag or a subcommand for its wording and handing him back
- * `force_with_lease`. So a wire-shaped word is only allowed here if he wrote
+ * reaching into a flag or a subcommand for its wording and handing them back
+ * `force_with_lease`. So a wire-shaped word is only allowed here if they wrote
  * it in the first place.
  */
 const SPOKEN = ['GitHub', 'JavaScript', 'TypeScript', 'JSON', 'YouTube'];
@@ -59,7 +59,7 @@ const invented = (sentence: string, asked: string) =>
 /** What a command says it did. */
 const said = (command: string) => whatACommandDid(command)?.said ?? null;
 
-/** One command per rule, and the sentence that rule owes the reader. */
+/** One command per rule, and the sentence that rule owes the user. */
 const RULES: Array<[string, string]> = [
   ['const r = await tools.exec_command({"cmd":"git status --short"}); text(r.output)', 'Checked the working tree'],
   ['const a = await tools.exec_command({"cmd":"npm test"}); const b = await tools.exec_command({"cmd":"git status --short"})', 'Ran the tests, then checked the working tree'],
@@ -262,9 +262,9 @@ describe('one command, one sentence', () => {
     });
   }
 
-  it('speaks his words, not the wire\'s, in every one of them', () => {
+  it('speaks their words, not the wire\'s, in every one of them', () => {
     // A rule that leaked a flag or a subcommand into its sentence would print
-    // `force_with_lease` or `runInBand` at him. Only the object a rule keeps
+    // `force_with_lease` or `runInBand` at them. Only the object a rule keeps
     // verbatim — a path, a card id, a pattern — may carry the shape.
     const wired = RULES.flatMap(([command, sentence]) => invented(sentence, command));
     expect(wired).toEqual([]);
@@ -290,14 +290,14 @@ describe('a chain of commands', () => {
   });
 
   it('names three and counts the rest, whatever the chain does after that', () => {
-    // 42.1% of his commands run past two hundred characters. Writing every
+    // 42.1% of their commands run past two hundred characters. Writing every
     // stage of those out prints a title longer than the command it replaced.
     expect(said('npm run build && npm run typecheck && npm test && git add -A && git commit -m x'))
       .toBe('Built the app, then typechecked, then ran the tests, and 2 more');
   });
 
   it('reads a folder change as where it ran, never as a thing it did', () => {
-    // A quarter of his commands open with one.
+    // A quarter of their commands open with one.
     expect(said('cd server && cargo test')).toBe('Ran the Rust tests in server');
     expect(said('cd /home/ahsan/dev/beads-web/worktrees/bw-7ks.24 && npm test'))
       .toBe('Ran the tests in bw-7ks.24');
@@ -310,7 +310,7 @@ describe('a chain of commands', () => {
 
   it('does not count cutting the output down as a second thing done', () => {
     // `| head -20` is how a command is read, not another thing it did. Left
-    // alone it printed "Read the history, and 1 more" at him.
+    // alone it printed "Read the history, and 1 more" at them.
     expect(said('git log --oneline | head -20')).toBe('Read the history');
     expect(said('npm test 2>&1 | tail -30')).toBe('Ran the tests');
     expect(said('cargo test 2>&1 | grep -E "^test result" | head -5')).toBe('Ran the Rust tests');
@@ -336,7 +336,7 @@ describe('a chain of commands', () => {
     expect(said('timeout 60 npm test')).toBe('Ran the tests');
     expect(said('sudo systemctl restart nginx')).toBe('Restarted nginx');
     expect(said('setsid nohup npm run dev')).toBe('Started the app');
-    // His own proxy. 1,315 commands in the record go through it.
+    // Their own proxy. 1,315 commands in the record go through it.
     expect(said('rtk git status')).toBe('Checked the working tree');
     expect(said('rtk proxy git status')).toBe('Checked the working tree');
   });
@@ -416,7 +416,7 @@ describe('a delete is never hidden', () => {
   it('reaches the sentence from the third link of a chain', () => {
     // The rule that is about safety rather than reading. A reader cannot tell
     // a wrong sentence from a right one, so the sentence must never be the
-    // reason he did not know something was deleted.
+    // reason they did not know something was deleted.
     const ran = whatACommandDid('cd out && npm run build && rm -rf cache');
     expect(ran?.said).toBe('Built the app, then deleted cache in out');
     expect(ran?.grave).toBe(true);
@@ -508,7 +508,7 @@ describe('a delete is never hidden', () => {
   });
 
   it('says so when a script deletes by a flag rather than by a verb', () => {
-    // The one the replay over his own record turned up: a three-line script
+    // The one the replay over their own record turned up: a three-line script
     // opening with a `find … -delete`. The chain reader catches a bare `find` by
     // its head, but a script never reaches the chain reader, and the backstop
     // scans for four VERBS — none of which that flag holds (bw-7ks.24.7).
@@ -524,7 +524,7 @@ describe('a delete is never hidden', () => {
 
   it('leaves a flag alone that merely holds the word', () => {
     // `--delete-branch` throws no work away, and a sentence saying it did would
-    // cry wolf on every merge he does.
+    // cry wolf on every merge they do.
     expect(whatACommandDid('gh pr merge 12 --squash --delete-branch')?.grave).toBe(false);
   });
 
@@ -599,7 +599,7 @@ describe('a delete is never hidden', () => {
   });
 
   it('does not call a liveness check a kill', () => {
-    // `kill -0` sends no signal at all; 41 of his commands use it to wait for
+    // `kill -0` sends no signal at all; 41 of their commands use it to wait for
     // a process. Calling it a kill would cry wolf on every one of them.
     const ran = whatACommandDid('kill -0 12345');
     expect(ran?.said).toBe('Checked whether a process is still running');
@@ -729,10 +729,10 @@ describe('the tools that are not commands', () => {
     });
   });
 
-  it('never prints the SDK\'s own name for a tool at him', () => {
+  it('never prints the SDK\'s own name for a tool at them', () => {
     // `Grep`, `Glob`, `MultiEdit` and `BashOutput` are the SDK's words for
-    // these, and a row printing one is showing him the machine's name instead
-    // of his own — the same fault sdk-message-text.ts answers for the states.
+    // these, and a row printing one is showing them the machine's name instead
+    // of their own — the same fault sdk-message-text.ts answers for the states.
     for (const name of KNOWN_TOOLS) {
       const ran = whatItRan(name, {});
       expect(ran, name).not.toBeNull();
@@ -797,7 +797,7 @@ describe('both sides say it the same way', () => {
     // The one that is about safety. Every body on a row was cut at KEPT, and
     // the sentence is made of the same cut text — so a delete past it was
     // invisible to the row while the whole command sat in the record. 7 of the
-    // 497 commands in his own log that run past KEPT are exactly this
+    // 497 commands in their own log that run past KEPT are exactly this
     // (bw-7ks.24.6).
     const long = ['npm test', `echo ${'a'.repeat(5000)}`, 'rm -rf dist'].join(' && ');
     expect(long.length).toBeGreaterThan(KEPT);
@@ -812,7 +812,7 @@ describe('both sides say it the same way', () => {
   });
 
   it('still agrees about one longer than even a command is allowed', () => {
-    // Past COMMAND_KEPT the cut bites again, and one command in 69,017 of his
+    // Past COMMAND_KEPT the cut bites again, and one command in 69,017 of their
     // is that long. Both sides then read the SAME cut text, so they say the
     // same thing about it — which is all that can be promised there.
     const huge = ['npm test', `echo ${'a'.repeat(COMMAND_KEPT)}`, 'rm -rf dist'].join(' && ');

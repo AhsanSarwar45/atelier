@@ -5,13 +5,13 @@
  *
  * An icon button on the chat's own toolbar, beside the one that opens every row. It
  * goes loud the moment anything is switched off, because a reader who has
- * forgotten he filtered a conversation is reading a conversation with holes in
+ * forgotten they filtered a conversation is reading a conversation with holes in
  * it and no way of knowing (bw-qdim.5).
  *
  * Every line in the panel carries three things: a switch that reads on, off or
- * on-in-part, the kind's name in his words, and how many rows of THIS
- * conversation it matches — the count is what lets him see the cost of turning
- * something off before he turns it off, and what tells him a group is empty
+ * on-in-part, the kind's name in their words, and how many rows of THIS
+ * conversation it matches — the count is what lets them see the cost of turning
+ * something off before they turn it off, and what tells them a group is empty
  * here without opening it.
  */
 import { useMemo, useState, type ReactNode } from 'react';
@@ -45,8 +45,8 @@ interface TreeProps {
  * The tree itself. Commands arrives folded: it is the longest group and the one
  * a reader opens on purpose, and unfolded it pushes everything below it off the
  * panel. The machine's own side arrives folded for the same reason and one
- * more — it is switched off to begin with, so it is a drawer of things he has
- * already said he does not want to read (bw-6jq5).
+ * more — it is switched off to begin with, so it is a drawer of things they have
+ * already said they do not want to read (bw-6jq5).
  */
 export function KindTree({ items, off, onChange }: TreeProps) {
   const [folded, setFolded] = useState<ReadonlySet<KindId>>(
@@ -209,8 +209,8 @@ export function KindFilter({ items, off, onChange, open, onOpenChange, anchor }:
 /**
  * What the conversation says when the filter has left nothing standing.
  *
- * A reader who switches his last kind off is looking at an empty window, and
- * without this he has no way of telling a filtered conversation from a broken
+ * A reader who switches their last kind off is looking at an empty window, and
+ * without this they have no way of telling a filtered conversation from a broken
  * one — so it says which it is, and puts everything back in one click.
  */
 export function NothingShowing({ hidden, onShowAll }: { hidden: number; onShowAll: () => void }) {

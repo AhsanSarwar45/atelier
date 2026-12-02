@@ -112,7 +112,7 @@ describe('the Tasks tab', () => {
     expect(within(loose).getByText('Unassigned')).toBeInTheDocument();
   });
 
-  it('opens a detail panel with the card, its history and the owner actions', async () => {
+  it('opens a detail panel with the card, its history and the user actions', async () => {
     render(<TasksTab projectId="p1" />);
     fireEvent.click(await screen.findByText('Current work'));
     const detail = await screen.findByTestId('task-detail');
@@ -182,7 +182,7 @@ describe('the Tasks tab', () => {
     expect(within(detail).queryByRole('textbox', { name: 'Reason' })).toBeNull();
   });
 
-  it('marks a row whose plan change waits for the owner, and one finished with shortfalls', async () => {
+  it('marks a row whose plan change waits for the user, and one finished with shortfalls', async () => {
     list.mockResolvedValue([
       makeTask({ number: 1, title: 'Amended', status: 'in_progress', pendingAmend: { outcome: 'x', criteria: [] } }),
       makeTask({ number: 2, title: 'Short', status: 'done', shortfalls: true }),

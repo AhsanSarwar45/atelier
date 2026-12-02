@@ -26,7 +26,7 @@ use super::provider_settings::{backup_of, Scope};
 pub const SLOW_CLI: Duration = Duration::from_secs(120);
 /// How long enabling or disabling may take: a settings edit.
 pub const QUICK_CLI: Duration = Duration::from_secs(30);
-/// How much of a CLI's output is kept for the reader.
+/// How much of a CLI's output is kept for the user.
 const MAX_OUTPUT: usize = 16 * 1024;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -9,7 +9,7 @@
 //! A pseudo-terminal has two ends. The child gets the slave end; we keep the
 //! master. The kernel only reports the end of the output when *every* handle on
 //! the slave side is closed — and the moment `spawn_command` returns, the child
-//! has its own copy, so ours is pure ballast. Keep it and the reader blocks
+//! has its own copy, so ours is pure ballast. Keep it and the user blocks
 //! forever on a shell that exited minutes ago. So the slave is dropped the
 //! instant the child exists, and `open` is written so there is no path where it
 //! is not.
@@ -36,7 +36,7 @@
 //!
 //! ## Which shell, and how it is started
 //!
-//! The person's to decide; what this computer records is only the default. The
+//! The user's to decide; what this computer records is only the default. The
 //! app carries a setting for it (`settings.rs`), because the shell
 //! somebody actually uses and the shell `/etc/passwd` records for them are
 //! routinely not the same one — bash in the password file and fish in every
@@ -79,7 +79,7 @@ use std::path::{Path, PathBuf};
 /// What the shell is told this terminal is.
 ///
 /// The value a terminal emulator uses when it wants broad support without
-/// asking the person to install a description of a terminal they have never
+/// asking the user to install a description of a terminal they have never
 /// heard of. Anything richer buys nothing a browser can draw.
 const TERM: &str = "xterm-256color";
 
@@ -172,7 +172,7 @@ pub fn system_default() -> PathBuf {
 }
 
 /// The shell the password database records for whoever this process is running
-/// as, which on a desktop is the person at the keyboard.
+/// as, which on a desktop is the user at the keyboard.
 #[cfg(unix)]
 fn recorded_shell() -> Option<PathBuf> {
     use std::ffi::{CStr, OsStr};
@@ -251,7 +251,7 @@ pub struct Shell {
 impl Shell {
     /// Starts a shell in `cwd`, on a terminal of the given size.
     ///
-    /// `chosen` is the shell the person picked on the settings screen, and
+    /// `chosen` is the shell the user picked on the settings screen, and
     /// `None` is nobody having picked one — in which case this computer's own
     /// record decides, exactly as it did before there was a setting.
     pub fn open(
@@ -261,7 +261,7 @@ impl Shell {
         chosen: Option<&Path>,
     ) -> std::io::Result<Self> {
         // Before the pty is opened, so a chosen shell that is no longer there
-        // costs nothing and the person gets a sentence naming it rather than a
+        // costs nothing and the user gets a sentence naming it rather than a
         // silent bash.
         if let Some(chosen) = chosen {
             if !runnable(chosen) {
@@ -294,7 +294,7 @@ impl Shell {
         command.env("TERM", TERM);
         command.env("COLORTERM", "truecolor");
         command.env("TERM_PROGRAM", TERM_PROGRAM);
-        // Under test the shell is still the person's own login shell, running
+        // Under test the shell is still the user's own login shell, running
         // as them, so bash and fish would write everything a test typed into
         // the history file they read from every day. Neither name is anything
         // this module strips, so it is set rather than removed, and it is set
@@ -323,7 +323,7 @@ impl Shell {
             )),
             None => other(why),
         })?;
-        // The child has its own handle now. Ours is what would keep the reader
+        // The child has its own handle now. Ours is what would keep the user
         // waiting on a shell that has already gone.
         drop(pair.slave);
 
@@ -359,7 +359,7 @@ impl Shell {
     /// Tells the shell the window changed shape.
     ///
     /// Safe to call while a reader is blocked: it is one ioctl on the master,
-    /// touching nothing the reader holds. The kernel raises the window-change
+    /// touching nothing the user holds. The kernel raises the window-change
     /// signal on the shell's behalf.
     pub fn resize(&self, cols: u16, rows: u16) -> std::io::Result<()> {
         self.master
@@ -527,7 +527,7 @@ mod tests {
     /// Every chunk the shell prints, as it prints it.
     ///
     /// For a shell that is meant to still be running afterwards, so it cannot
-    /// wait for the output to end the way the reader above does. The thread
+    /// wait for the output to end the way the user above does. The thread
     /// ends by itself when the shell does, because that is when the read
     /// returns nothing.
     fn every_chunk(mut output: Box<dyn Read + Send>) -> std::sync::mpsc::Receiver<Vec<u8>> {

@@ -5,7 +5,7 @@ description: Track work as Atelier tasks with the atelier task CLI, test-first.
 
 # Tasks
 
-The owner tracks work as tasks, test-first: every plan item carries the
+The user tracks work as tasks, test-first: every plan item carries the
 checks that prove it, written before the work. A task belongs to the chat
 that holds it. Work in this chat's folder; never create worktrees or
 branches for a task.
@@ -15,12 +15,12 @@ branches for a task.
 - Questions, explanations and a small edit to one file need no task. Any
   other file change does: two or more files, or one file in several places
   for different reasons. If no task in this chat covers it, write only the
-  check files, run `atelier task propose`, and stop. The owner answers
+  check files, run `atelier task propose`, and stop. The user answers
   **Create task** (start it), **Just do it** (work without a task),
   **Cancel** (remove the check files) or **Request changes** with a note
   (revise and propose again). A new proposal replaces a waiting one.
 - `@task TEXT`: pick the type, draft the plan with checks and run `atelier
-  task create` without asking. `create` is refused unless the owner's latest
+  task create` without asking. `create` is refused unless the user's latest
   message has `@task`.
 - `@merge` comes with git's state and the merge steps; follow them exactly.
 - Never create a task to put work off; suggest it as a follow-up instead.
@@ -46,7 +46,7 @@ atelier task note N --text TEXT
 ```
 
 - Run each `atelier task` command on its own and leave its output alone: it
-  prints the card the owner sees. Never pipe it away or bundle it with work.
+  prints the card the user sees. Never pipe it away or bundle it with work.
 - `atelier task note N --text TEXT` leaves a note on any task for whoever
   works on it. `task show` prints the notes; read them first.
 
@@ -70,7 +70,7 @@ project. Use `general` only when nothing else fits.
   (broken layout, cut-off text, a dead control) on screen, `render_feature`,
   `render_change`, `render_bug` (wrong lighting, flicker, aliasing, missing
   geometry) in a 3D render; `bug` and `feature` have nothing to see. Checks
-  test behaviour; the owner judges the look from the result's `before`,
+  test behaviour; the user judges the look from the result's `before`,
   `after` (and `reference`) images. `done` on a `feature` or `bug` whose
   commits change visual files (`.tsx`, `.jsx`, `.css`, `.scss`, `.html`,
   `.vue`, `.svelte`, shaders or the project's list) needs
@@ -78,8 +78,8 @@ project. Use `general` only when nothing else fits.
 - **Skills**: a type may name `"skills"` to read first; `create` and
   `start` name them.
 - **Changing types**: only with the CLI below (`--scope install|project`,
-  default project); the owner can undo every change. Add a type or item only
-  when the owner asks or the project keeps repeating the same work. A new
+  default project); the user can undo every change. Add a type or item only
+  when the user asks or the project keeps repeating the same work. A new
   type is planned like `general`; built-in types change only their items.
 
 ```
@@ -134,12 +134,12 @@ approval.
 5. `atelier task done N` takes the summary, existing commit SHAs for types
    that change code, and the type's other fields (items' results are the
    checks' runs). It re-runs every check and the project's test command,
-   refuses while any fails, and shows the owner added skips and deleted
+   refuses while any fails, and shows the user added skips and deleted
    tests.
 
 - Change the plan or checks only with `amend`, its `reason` saying what you
   ran and what it printed; never change scope silently. It applies at once;
-  the owner can undo it. If the reply says it may weaken what the owner
+  the user can undo it. If the reply says it may weaken what the user
   approved, make sure it doesn't, or amend it back.
 - Block only for a cause you cannot remove, saying what resumes it. When
   work stops, finish, block or cancel the task.
@@ -158,14 +158,14 @@ approval.
 - Tick an item yourself, or claim a check passed you did not see pass.
 - Finish around an unmeetable item: amend it or block.
 
-## The owner's answers
+## The user's answers
 
 - **Owner approved task #N**: it is finished. Leave its commits and branch;
-  merging is the owner's call, with `@merge`.
+  merging is the user's call, with `@merge`.
 - **Owner reopened task #N** with a note: do it, then `done` again
   (starting the task first if the message says so).
 - **Owner undid the plan change**: continue with the earlier plan.
-- **The owner created task #N from a grid**: start it and work its cells.
+- **The user created task #N from a grid**: start it and work its cells.
 
 ## Grids
 
@@ -173,7 +173,7 @@ A coverage grid lists an area's features (rows) against what each must do
 (columns). A cell is proved, a gap or N/A; a proof goes stale when its
 covered code or its checks change. `@matrix AREA` and `@audit SLUG` come
 with their own steps, `@grid:…` with the cells it names. You may draft a
-grid without `@matrix`. Nothing in a grid waits for the owner: a draft,
+grid without `@matrix`. Nothing in a grid waits for the user: a draft,
 change, checks or N/A applies at once.
 
 ```

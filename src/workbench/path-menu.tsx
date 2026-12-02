@@ -90,7 +90,7 @@ export interface MenuPath {
   root: string | null;
   /** What is there. A folder is opened and shelled into, never viewed. */
   kind: 'file' | 'dir';
-  /** The first line the reader named, or null when they named none. */
+  /** The first line the user named, or null when they named none. */
   line: number | null;
   /** The last line of a range, when the words named one. */
   endLine: number | null;

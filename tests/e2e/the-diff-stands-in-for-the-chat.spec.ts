@@ -288,7 +288,7 @@ test.describe('the diff standing where the conversation stands', () => {
       // A plain click now opens the file in the Files tab, which is proved in
       // `chat-edit-links.spec.ts`; that would take this run off the diff it is
       // here to watch, so what is asked here is the way out that stays put —
-      // Alt-click, the escape hatch to the reader's own editor (bw-g3o3.9).
+      // Alt-click, the escape hatch to the user's own editor (bw-g3o3.9).
       const named = section('edited.txt').getByTestId('path-chip').first();
       await expect(named).toHaveAttribute('data-path-line', '1');
       await named.click({ modifiers: ['Alt'] });
@@ -332,7 +332,7 @@ test.describe('the diff standing where the conversation stands', () => {
       await page.getByTestId('git-diff-toggle').click();
       await expect(pane).toBeVisible({ timeout: 30_000 });
 
-      // ---- and the choice is the reader's, not the page's -------------------
+      // ---- and the choice is the user's, not the page's -------------------
       await page.reload();
       await page.getByTestId('chat-tab').waitFor({ timeout: WAY_IN_MS });
       await expect(page.getByTestId('transcript')).toBeVisible({ timeout: 60_000 });

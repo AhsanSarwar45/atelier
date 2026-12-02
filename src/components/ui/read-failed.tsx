@@ -2,14 +2,14 @@
  * What a screen draws when the thing it went to fetch never came back.
  *
  * A spinner says "wait". It is the right thing to draw for as long as waiting
- * is what the reader should do — and the wrong thing the moment the answer is
- * never coming, because it asks him to wait forever and gives him nothing to do
+ * is what the user should do — and the wrong thing the moment the answer is
+ * never coming, because it asks them to wait forever and gives them nothing to do
  * about it. That is what a stuck screen was (bw-zkh4): the read had already
  * failed, and the screen was still saying wait.
  *
  * So every screen that loads something ends a failed read here instead: what
- * could not be read, in his words; what the machine said, underneath, for when
- * he wants it; and the one button that matters, which asks again.
+ * could not be read, in their words; what the machine said, underneath, for when
+ * they want it; and the one button that matters, which asks again.
  */
 import * as React from 'react';
 
@@ -31,7 +31,7 @@ export function ReadFailed({
   why?: string | null;
   /** Asks again. */
   onRetry?: () => void;
-  /** Anything else the reader can do from here — a way back, usually. */
+  /** Anything else the user can do from here — a way back, usually. */
   children?: React.ReactNode;
 }) {
   return (

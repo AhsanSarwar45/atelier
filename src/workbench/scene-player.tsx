@@ -1,12 +1,17 @@
 'use client';
 
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+
 import { Pause, Play, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
+
 import { Button } from '@/components/ui/button';
-import { Slider } from '@/components/ui/slider';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import type { SceneArtifact, SceneElement } from './visual-artifacts';
+import { Slider } from '@/components/ui/slider';
+
 import { advanceScene, interpolatePose, sceneFrames, type Pose } from './scene-playback';
+
+import type { SceneArtifact, SceneElement } from './visual-artifacts';
+
 
 function routePosition(pose: Pose, paths: Map<string, SVGPathElement>) {
   const path = pose.along && paths.get(pose.along);
@@ -85,7 +90,7 @@ function ScenarioPlayer({ artifact, steps }: { artifact: SceneArtifact; steps: s
   const from = frames[Math.floor(position)]!;
   const to = frames[Math.ceil(position)]!;
   const fraction = position % 1;
-  // During travel the narration tells the reader what is happening next.
+  // During travel the narration tells the user what is happening next.
   const state = to.state;
   const play = () => {
     if (playing) { setPlaying(false); return; }

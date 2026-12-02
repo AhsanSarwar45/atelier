@@ -34,7 +34,7 @@ const SHOTS = 'tests/results';
 const TURN_MS = 600_000;
 const SETTLE_MS = 120_000;
 /**
- * The call in flight: what the reader wants named, and long enough to
+ * The call in flight: what the user wants named, and long enough to
  * photograph. Not a bare `sleep`, which the sandbox refuses — the agent said
  * so and stopped rather than run anything at all.
  */
@@ -127,7 +127,7 @@ test.describe('a working chat says what it is doing', () => {
       const line = page.getByTestId('working-line');
       await expect(line).toBeVisible({ timeout: SETTLE_MS });
       // The other half of what the manager named: the row in the rail, which is
-      // what he sees for the forty chats he does not have open.
+      // what they see for the forty chats they do not have open.
       const row = page.locator(`[data-testid="restore-row"][data-row-key="${sessionId}"]`);
       const pill = row.getByTestId('row-pill');
       await expect(pill).toBeVisible({ timeout: SETTLE_MS });

@@ -40,7 +40,7 @@ const SHOTS = join(__dirname, '..', 'results');
  *
  * `CLAUDE_CONFIG_DIR` is what the CLI itself reads, and the harness points it
  * at a directory inside the run so a case that starts a real `claude -p` writes
- * beside the run rather than into the owner's own history. Reading `~/.claude`
+ * beside the run rather than into the user's own history. Reading `~/.claude`
  * regardless looked at a machine this run never wrote to, so the case died on a
  * missing directory instead of on anything about the app (bw-t26l.20).
  */
@@ -66,7 +66,7 @@ const PROMPT =
 /**
  * A fixture project, made or reused, and marked `isTest` so it stays off the
  * owner's real dashboard and gets swept up by teardown rather than living on
- * his machine like the seven that got left behind before this ran through a
+ * their machine like the seven that got left behind before this ran through a
  * script that isolates its own settings DB.
  */
 async function projectAt(request: APIRequestContext, path: string, name?: string): Promise<{ id: string }> {
@@ -120,7 +120,7 @@ test.describe('workbench', () => {
    * plain project list client-side (`src/hooks/use-project.ts`,
    * `src/hooks/use-projects.ts`) — there is no per-ID lookup on the server. A
    * fixture project is marked `isTest` so a plain `GET /api/projects` leaves it
-   * off the owner's real dashboard (bw-6m6w.9), but with nothing else said that
+   * off the user's real dashboard (bw-6m6w.9), but with nothing else said that
    * same filtering makes it invisible to its OWN browser tab too: the project
    * page never resolves a name and the screen never mounts. So every request
    * this page makes for the plain list is asked for test projects as well — a
@@ -523,7 +523,7 @@ test.describe('workbench', () => {
       // Both kinds are listed, and the day headings are real.
       // By the conversation's own id, not by the row key: taking a terminal
       // session over gives it one of our session ids, and it is still the row
-      // the owner clicked.
+      // the user clicked.
       const terminalRow = page.locator(`[data-testid="restore-row"][data-external-id="${terminalId}"]`);
       await expect(terminalRow).toBeVisible({ timeout: 60_000 });
       await expect(terminalRow).toHaveAttribute('data-origin', 'terminal');
@@ -589,15 +589,15 @@ test.describe('workbench', () => {
    *
    * Two projects with a real turn running in each, seen from the project list —
    * a screen belonging to neither of them, which is the whole point: what is
-   * waiting on the owner follows him everywhere rather than living inside one
+   * waiting on the user follows them everywhere rather than living inside one
    * chat.
    *
    * The running half of that pair used to be here too: a `glance-strip` beside
-   * the tray, naming every chat working right now. The owner took it out of the
+   * the tray, naming every chat working right now. The user took it out of the
    * bar in 055a5c8, leaving the tray alone there, and this case kept asking for
    * it — so a live run failed for two minutes on an element deliberately
    * deleted, which says nothing about the app and hid the failures underneath
-   * it (bw-t26l.20). What follows him is now only the tray, and that is all
+   * it (bw-t26l.20). What follows them is now only the tray, and that is all
    * this asks about.
    */
   test('tray counts what waits on you across projects', async ({ page, request }) => {
@@ -657,9 +657,9 @@ test.describe('workbench', () => {
       await page.screenshot({ path: join(SHOTS, 'tray-landed.png'), fullPage: false });
 
       /*
-        Being done with them. Two chats are genuinely waiting on the owner here,
+        Being done with them. Two chats are genuinely waiting on the user here,
         so this is the real question the button answers: having read that they
-        are waiting, he can put the tray away without answering either one, and
+        are waiting, they can put the tray away without answering either one, and
         it stays away until one of them does something else (bw-k22y.1).
 
         Last in the case rather than in the middle of it, because clearing is

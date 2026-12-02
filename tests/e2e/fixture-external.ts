@@ -109,7 +109,7 @@ export interface ClaimOptions {
  * One file per conversation, not one per process: a case that claims a second
  * chat while its first claim still stands would otherwise write over the first
  * marker and quietly un-hold a chat the case is still asserting about. The pid
- * inside is ours either way, which is what the reader checks — it keys what it
+ * inside is ours either way, which is what the user checks — it keys what it
  * finds by conversation, so two markers naming one process is an ordinary
  * state and not a clash.
  */
@@ -310,7 +310,7 @@ export async function aProjectOfItsOwn(
  * its own.
  *
  * A stack built from a worktree starts with an empty settings database, so
- * borrowing "the first project" only ever worked against the owner's own
+ * borrowing "the first project" only ever worked against the user's own
  * running board — and every case that borrows one could not be run on the
  * checkout it was meant to be proving (bw-jaoz.8). Its own is marked `isTest`,
  * so it stays off the dashboard and the teardown sweeps it up.

@@ -3,7 +3,7 @@
 # One typed command, and the whole product is up.
 #
 # What this catches is the shape the product used to have: a server started as
-# one thing and a frontend started as another, with the reader expected to run
+# one thing and a frontend started as another, with the user expected to run
 # both and then work out which port to open. Everything needed to end that was
 # already true — the screens are embedded in the binary and the chat server is
 # a child of the same process — but there was no command that said so, no way
@@ -13,7 +13,7 @@
 # So the check takes the binary and NOTHING else, in a fresh folder outside
 # every checkout with a home directory made a second ago, types the one
 # command, and asks: does the board come up, is the chat behind it, is there
-# any second process the reader would have had to start, and did the browser
+# any second process the user would have had to start, and did the browser
 # get pointed at the port it is really serving on.
 #
 #   bash scripts/one-command-run.sh
@@ -22,7 +22,7 @@
 # KEEP            leave the fresh folder behind, to look at what was written
 #
 # The ports are picked free rather than fixed at 3008. A check that asked 3008
-# would be answered by whatever copy of the app the reader already has running
+# would be answered by whatever copy of the app the user already has running
 # there, and would pass without the binary under test ever starting. That the
 # reader is told 3008 when they set nothing is checked separately, off the help
 # screen, where it is a sentence rather than a running server.
@@ -50,7 +50,7 @@ for sock in socks:
 PY
 }
 
-# Every process started under one, however deep. What the reader would have
+# Every process started under one, however deep. What the user would have
 # had to start by hand shows up here or nowhere.
 descendants() {
   local parent=$1 kid
@@ -149,7 +149,7 @@ trap cleanup EXIT
 
 # `env -i` is the point of the whole check: every ATELIER_* and BEADS_* switch
 # and whatever else a build or a session left in the environment are gone. PATH
-# stays because node and Claude Code are the reader's own programs.
+# stays because node and Claude Code are the user's own programs.
 LOG="$WORK/said.txt"
 say "The one command"
 echo "  atelier run --no-browser"
@@ -221,7 +221,7 @@ else
   sed 's/^/      /' "$LOG"
 fi
 
-# ------------------------------------------- nothing the reader had to start
+# ------------------------------------------- nothing the user had to start
 
 say "What else is running"
 

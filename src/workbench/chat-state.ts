@@ -107,7 +107,7 @@ export function withoutActivity(session: ExternalSession | null | undefined): Ex
 /**
  * Which mark stands beside the word.
  *
- * A chat that is doing something and one waiting on the reader each had one;
+ * A chat that is doing something and one waiting on the user each had one;
  * every other standing had a bare word, on a line where every neighbour is a
  * chip with a mark of its own (bw-ja9l.12). The kind is decided here, with the
  * word, because it is the same reading — the chip only knows how to draw it.
@@ -188,7 +188,7 @@ export const DOING_MARK: Record<Doing, StateMark> = {
 /**
  * Whether seconds are counted beside the word.
  *
- * Everything happening counts, including the wait on the reader — a permission
+ * Everything happening counts, including the wait on the user — a permission
  * prompt that has been up for four minutes is the one number that says so.
  * Nothing at rest counts: a clock ticking beside "Idle" is a claim that
  * something is going on.
@@ -209,7 +209,7 @@ export const DOING_COUNTS: Record<Doing, boolean> = {
 /**
  * Which of them mean the chat owes an answer.
  *
- * The wait on the reader is deliberately not one: it is the chat asking rather
+ * The wait on the user is deliberately not one: it is the chat asking rather
  * than working, and it has always drawn its own mark for exactly that reason.
  */
 const DOING_WORKING: ReadonlySet<Doing> = new Set<Doing>([
@@ -231,7 +231,7 @@ export function isWorking(doing: Doing): boolean {
 export interface ChatState {
   /** Draw the moving mark: something is happening and the screen must not look still. */
   working: boolean;
-  /** It is not working because it is waiting on the reader — a different mark. */
+  /** It is not working because it is waiting on the user — a different mark. */
   waiting: boolean;
   /** Which of the vocabulary this is, for a screen that draws more than a word. */
   doing: Doing;
@@ -267,7 +267,7 @@ export interface ChatState {
    * Null when there is nothing more to say than the step already says, which
    * {@link turnWorthSaying} decides. The turn total is not deleted, only moved
    * off the loud number: how long this has been going on overall is worth
-   * knowing, and it is not what the reader is asking when they look at a
+   * knowing, and it is not what the user is asking when they look at a
    * spinner.
    */
   turnSince: number | null;
@@ -376,7 +376,7 @@ const OWN_WORKING: ReadonlySet<SessionState> = new Set<SessionState>([
 /**
  * Whether one of our own states counts seconds beside its word.
  *
- * Working, or waiting on him — the two things that are still going on while he
+ * Working, or waiting on them — the two things that are still going on while they
  * reads them. Exported because the live store stamps the moment they begin and
  * needs the same list the reading uses (live.ts).
  */
@@ -389,7 +389,7 @@ export function counting(state: SessionState): boolean {
  *
  * A chat at work moves between thinking, writing and running a tool many times
  * a second, and nothing read from the server about a chat (its row in a list,
- * what it owes the owner) changes between those steps. Anything that asks the
+ * what it owes the user) changes between those steps. Anything that asks the
  * server again when a chat's state changes keys on this, not on the state, or
  * it asks on every step, in every open window.
  */
@@ -663,7 +663,7 @@ export function whatItIsDoing(now: {
  * own record growing. Ten seconds is long enough to cover the gap between two
  * lines of one answer — a tool call that takes a while writes nothing while it
  * runs — and short enough that a chat somebody walked away from stops claiming
- * to be working while the reader watches it.
+ * to be working while the user watches it.
  */
 export const RECORD_QUIET_MS = 10_000;
 
@@ -723,7 +723,7 @@ export function externalDoing(args: {
   //
   // The last line written is where the current step began: a command is issued,
   // the record moves, and then it runs silently for as long as it runs. That is
-  // the number the reader is watching. The burst's own start is the turn behind
+  // the number the user is watching. The burst's own start is the turn behind
   // it, and it goes in the quiet second place rather than over the top of the
   // step (bw-jaoz.14.4).
   // What the last line SAID, before what its date implies. The two readings are
@@ -905,7 +905,7 @@ export interface TailState {
  * What the end of a record names outright, where it names one of those two.
  *
  * A chat blocked by a usage limit is doing nothing at all and is not idle: it
- * is waiting on a clock it will not miss, and the reader wants the time it comes
+ * is waiting on a clock it will not miss, and the user wants the time it comes
  * round. A chat blocked on a subagent is working, but not at anything of its own,
  * and six minutes of "Working" with no hint that the six minutes belong to
  * somebody else is the reading the manager complained about in its other form.
@@ -938,7 +938,7 @@ export function tailState(said: StoredLine | null): TailState | null {
  * and ` · progress saved` after it when the turn was kept.
  *
  * Only the reset survives into the detail. Which limit was hit does not change
- * what the reader does about it, and the time is the whole of what they want.
+ * what the user does about it, and the time is the whole of what they want.
  * The zone in brackets is dropped: the SDK prints this machine's own, and the
  * app is read on this machine.
  *
@@ -1041,7 +1041,7 @@ export function subagentCount(out: number): string {
  * Two places show this: the badge's tooltip on a row, and the line shown in
  * place of an external session's message input. They were typed out separately, so
  * a wording change had to be made twice and could drift apart between two
- * things the reader sees within a second of each other (bw-96is.13).
+ * things the user sees within a second of each other (bw-96is.13).
  *
  * Who has it, never what they are doing. The mark beside it is the only thing
  * that speaks for that, and a sentence claiming somebody was working

@@ -178,7 +178,7 @@ fn ledger_line(found: &[(Topic, Vec<Value>)]) -> String {
     format!("Ledger summary: {}", topics.join("; "))
 }
 
-/// Run the owner's background model once on `prompt`.
+/// Run the user's background model once on `prompt`.
 pub(super) async fn ask_model(state: &WorkbenchState, prompt: &str) -> Result<String, String> {
     let settings = match state.projects() {
         Some(projects) => crate::routes::commit_message::commit_message_settings(projects)?,
@@ -222,7 +222,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             Ok(Json(json!({"topics": topics})))
         }
         "topic.update" | "topic.merge" | "topic.delete" if !owner => {
-            Err("only the owner renames, merges or deletes a topic, in the project's settings".to_string().into())
+            Err("only the user renames, merges or deletes a topic, in the project's settings".to_string().into())
         }
         "topic.update" => {
             let project = place.project.clone();
@@ -285,7 +285,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "contest" | "reopen" => {
             if action == "reopen" && !owner {
-                return Err("only the owner reopens an entry; an agent contests it with evidence".to_string().into());
+                return Err("only the user reopens an entry; an agent contests it with evidence".to_string().into());
             }
             let topic = topic_of(&state, &place, needed(&ask, "topic")?).await?;
             let entry = number(&ask)?;

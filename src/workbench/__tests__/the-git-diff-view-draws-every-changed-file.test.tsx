@@ -156,7 +156,7 @@ describe('the diff draws every file the worktree has changed', () => {
     ).toHaveAttribute('data-open', 'true');
   });
 
-  it('still leaves for the editor when the reader holds Alt', async () => {
+  it('still leaves for the editor when the user holds Alt', async () => {
     draw([changed('src/one.ts', 3)]);
     await waitFor(() => expect(screen.getByTestId('path-chip')).toBeInTheDocument());
 

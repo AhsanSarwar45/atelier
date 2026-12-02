@@ -185,7 +185,7 @@ test('a folder of five thousand files opens, scrolls smoothly, and is drawn a sc
     /**
      * Scroll the whole folder and watch every frame while it happens. Jank is
      * not a slow average — it is the one frame that took a tenth of a second
-     * and showed the reader a blank strip — so it is the longest that is
+     * and showed the user a blank strip — so it is the longest that is
      * asserted on, not the mean.
      */
     const slowestFrame: number = await scroller.evaluate(

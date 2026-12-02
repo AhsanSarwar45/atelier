@@ -19,7 +19,7 @@
 use crate::identity::{DISPLAY, NAME, ORGANISATION, QUALIFIER};
 use std::path::PathBuf;
 
-/// What the reader asked of the service.
+/// What the user asked of the service.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Action {
     Install,
@@ -36,7 +36,7 @@ pub const STARTED_AS: [&str; 2] = ["run", "--no-browser"];
 /// What the registration is called wherever the machine keeps its list.
 ///
 /// `ATELIER_SERVICE_NAME` overrides it. That exists so a check can register a
-/// second, differently-named copy without touching the one the reader is
+/// second, differently-named copy without touching the one the user is
 /// actually using — every registrar keys on this name, so two names are two
 /// independent registrations.
 pub fn label() -> String {
@@ -101,7 +101,7 @@ pub fn running_host() -> String {
 /// The settings that have to travel into the definition, because the thing
 /// reading it has no shell.
 ///
-/// Whatever the reader had set when they registered it is what the machine
+/// Whatever the user had set when they registered it is what the machine
 /// will start for the rest of the computer's life. The port is always written
 /// down — left out, a copy registered on one port would silently come back on
 /// the default after a reboot. The rest go only when they were set.
@@ -114,8 +114,8 @@ pub fn carried_settings() -> Vec<(String, String)> {
 /// `PATH` is one of them because this program is a front onto command-line
 /// tools it does not carry: git and the providers are bare names looked up on
 /// a list of places.
-/// A service is started by something that never read the reader's shell, so
-/// with the list left behind the app comes up with a dead chat (bw-w5zs). It is carried exactly as the reader had it when they
+/// A service is started by something that never read the user's shell, so
+/// with the list left behind the app comes up with a dead chat (bw-w5zs). It is carried exactly as the user had it when they
 /// registered, because that is the list their own tools were found on.
 const CARRIED: [&str; 2] = ["ATELIER_DATA_DIR", "PATH"];
 
@@ -151,7 +151,7 @@ fn written_down(name: &str, value: &str) -> String {
 }
 
 /// Text put where systemd reads its own specifiers, written so it arrives as
-/// the reader typed it.
+/// the user typed it.
 ///
 /// `Environment=` values and `ExecStart=` both go through specifier expansion
 /// (systemd.exec(5), systemd.unit(5) "Specifiers"), where `%` opens one. A
@@ -167,8 +167,8 @@ fn as_typed(value: &str) -> String {
 /// Text put inside a tag, with the characters that would end it turned back
 /// into text.
 ///
-/// A folder or a list of places is the reader's, not ours: an ampersand in one
-/// writes a registration the machine refuses to read, and the reader is left
+/// A folder or a list of places is the user's, not ours: an ampersand in one
+/// writes a registration the machine refuses to read, and the user is left
 /// with nothing starting and no idea why.
 fn as_text(value: &str) -> String {
     value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
@@ -185,12 +185,12 @@ fn as_text(value: &str) -> String {
 /// It comes back however it stopped, not only when it died. A running copy
 /// stands down of its own accord the moment a newer build is installed over
 /// the program it was started from, and that is a clean exit — under
-/// `on-failure` the computer would take it at its word and leave the reader
+/// `on-failure` the computer would take it at its word and leave the user
 /// with nothing running at all (bw-8um.3.10.1).
 pub fn systemd_unit(exe: &str, carried: &[(String, String)]) -> String {
     let args = STARTED_AS.join(" ");
     let environment: String = carried.iter().map(|(name, value)| written_down(name, value)).collect();
-    // Where the program sits is the reader's choice too, and this line is read
+    // Where the program sits is the user's choice too, and this line is read
     // the same way a setting is: split on spaces, and its percent signs
     // expanded. Quoted and doubled, a folder with either in it still names one
     // program.
@@ -407,7 +407,7 @@ fn program_to_register() -> Result<String, String> {
     Ok(worth_registering(&exe, &named))
 }
 
-/// Carry out what the reader asked, printing what happened.
+/// Carry out what the user asked, printing what happened.
 pub fn run(action: Action) -> Result<(), String> {
     let exe = program_to_register()?;
     match action {
@@ -492,7 +492,7 @@ fn status() -> Result<(), String> {
     Ok(())
 }
 
-/// One command, run and reported on. Its own output is the reader's.
+/// One command, run and reported on. Its own output is the user's.
 fn say(step: &[String]) -> Result<(), String> {
     let (program, args) = step.split_first().ok_or("an empty command")?;
     let out = crate::launch::blocking(crate::launch::Purpose::Update, program)
@@ -640,7 +640,7 @@ mod tests {
     fn a_folder_the_reader_named_cannot_write_a_registration_the_machine_refuses() {
         // An ampersand or an angle bracket in a path is text, not a tag. Left
         // as it stands, the machine reads a broken registration, starts
-        // nothing, and says nothing the reader can act on.
+        // nothing, and says nothing the user can act on.
         let carried = settings_from(|name| match name {
             "ATELIER_DATA_DIR" => Some("/Users/me/R&D/<work>".to_string()),
             _ => None,
@@ -694,9 +694,9 @@ mod tests {
 
     #[test]
     fn a_percent_sign_in_a_folder_name_is_not_read_as_one_of_the_machine_s_own_words() {
-        // systemd reads `%h` as the reader's home directory and refuses the
+        // systemd reads `%h` as the user's home directory and refuses the
         // whole definition when the letter after a `%` names nothing it knows.
-        // Either way the reader gets no board back, over a folder they were
+        // Either way the user gets no board back, over a folder they were
         // free to call whatever they liked.
         let carried = vec![("ATELIER_DATA_DIR".to_string(), "/home/sam/100% mine/data".to_string())];
         let unit = systemd_unit("/usr/bin/atelier", &carried);
@@ -730,7 +730,7 @@ mod tests {
     fn the_unit_comes_back_by_itself_however_it_stopped() {
         // Not only when it died. A copy stands down on purpose the moment a
         // newer build is installed over it, and under `on-failure` the
-        // computer would take that clean exit at its word and leave the reader
+        // computer would take that clean exit at its word and leave the user
         // with nothing running (bw-8um.3.10.1).
         let unit = systemd_unit("/usr/bin/atelier", &at(3008));
         assert!(unit.contains("Restart=always"), "{unit}");

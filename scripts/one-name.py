@@ -38,8 +38,8 @@ Three halves, and all of them have to hold:
               spelled correctly and simply does not exist (bw-8um.3.15).
 
   ONE ACCOUNT   every address of this product's own two repositories is under
-              the one account it publishes from. The owner has more than one
-              account and only one of them is his to publish under; an address
+              the one account it publishes from. The user has more than one
+              account and only one of them is their to publish under; an address
               under the other is spelled perfectly, points at a real place, and
               is still the wrong place (bw-8um.3.21).
 
@@ -198,7 +198,7 @@ LANDED_ON = ("index.html", "project.html", "settings.html")
 
 
 def built_screen(display):
-    """What the reader's browser tab says, read off the pages really served."""
+    """What the user's browser tab says, read off the pages really served."""
     root = os.path.join(HERE, BUILT)
     if not os.path.isdir(root):
         return ["%s/ is not there, so what the browser tab says was never checked"

@@ -1,7 +1,7 @@
 /**
  * The panel that says which kinds of message show.
  *
- * What is guarded here is what the reader sees and clicks: the button going
+ * What is guarded here is what the user sees and clicks: the button going
  * loud once anything is hidden, a group's switch carrying its children, a group
  * whose children disagree drawing half, the counts beside every line, and
  * commands arriving folded (bw-qdim.5).

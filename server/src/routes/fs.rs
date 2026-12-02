@@ -36,7 +36,7 @@ pub(crate) fn valid_presentation_asset(asset: &str) -> bool {
 /// How an asset is handed to the browser, by the extension it is kept under.
 ///
 /// Only a type the browser can be trusted to render is served as itself. An
-/// attachment is a file the owner chose, not something this app wrote, and the
+/// attachment is a file the user chose, not something this app wrote, and the
 /// store answers on the app's own origin — so anything that could carry script
 /// where a page can see it (`.html`, `.svg`) is deliberately not on this list
 /// and goes down as a download instead. Source code and the rest of the plain
@@ -163,7 +163,7 @@ pub async fn media(
     response
 }
 
-/// The most a text read hands back in one answer: 2 MiB. Past that the reader
+/// The most a text read hands back in one answer: 2 MiB. Past that the user
 /// is told the text was cut rather than being made to wait on a file no
 /// editor would open anyway.
 pub const TEXT_READ_LIMIT: u64 = 2 * 1024 * 1024;
@@ -216,7 +216,7 @@ fn modified_millis(metadata: &std::fs::Metadata) -> i64 {
 fn one_level(dir: &std::path::Path, ignores: bool) -> Vec<PathBuf> {
     ignore::WalkBuilder::new(dir)
         .max_depth(Some(1))
-        // Hidden entries are the reader's business, not the walk's: `.env` and
+        // Hidden entries are the user's business, not the walk's: `.env` and
         // `.github` belong in the tree, flagged.
         .hidden(false)
         .ignore(ignores)
@@ -240,7 +240,7 @@ fn one_level(dir: &std::path::Path, ignores: bool) -> Vec<PathBuf> {
 ///
 /// One level of a directory, with git's ignore rules applied but not obeyed:
 /// an ignored entry is listed and flagged, so the tree can dim it or hide it
-/// on the reader's say-so rather than the server's. `.git` itself is never
+/// on the user's say-so rather than the server's. `.git` itself is never
 /// listed.
 pub async fn tree(Query(params): Query<FsTreeParams>) -> impl IntoResponse {
     let dir = PathBuf::from(&params.dir);
@@ -425,7 +425,7 @@ pub async fn read_file(Query(params): Query<FsExistsParams>) -> impl IntoRespons
 
 /// What a save is asked to do.
 ///
-/// `ifSha` is the digest the reader's copy was read at — the `sha256` the read
+/// `ifSha` is the digest the user's copy was read at — the `sha256` the read
 /// route handed over. It is what makes a save a replacement of a known text
 /// rather than a blind overwrite: a file that moved on disk in between no
 /// longer matches, and the save is refused instead of quietly throwing the
@@ -455,7 +455,7 @@ pub struct FileWritten {
 }
 
 /// The digest of a path's whole contents, read the same way [`read_file`] reads
-/// them — so what a save is checked against is exactly what the reader was
+/// them — so what a save is checked against is exactly what the user was
 /// given.
 fn digest_of(path: &std::path::Path) -> std::io::Result<String> {
     let bytes = std::fs::read(path)?;
@@ -494,7 +494,7 @@ fn written_atomically(path: &std::path::Path, bytes: &[u8], mode: Option<u32>) -
         file.write_all(bytes)?;
         // Before the rename, not after: the rename is what publishes the name,
         // and a name published over unflushed bytes is the crash that leaves an
-        // empty file where the reader's work was.
+        // empty file where the user's work was.
         file.sync_all()?;
         drop(file);
         std::fs::rename(&temp, path)
@@ -507,13 +507,13 @@ fn written_atomically(path: &std::path::Path, bytes: &[u8], mode: Option<u32>) -
 
 /// PUT /api/fs/write
 ///
-/// Replaces a file's whole text, refusing when it moved underneath the reader.
+/// Replaces a file's whole text, refusing when it moved underneath the user.
 ///
 /// Deliberately narrow (bw-g3o3.8). It writes over a file that is already there
 /// and is an ordinary file — never a directory, never a device, and never a
 /// symlink, which is the one shape that could otherwise carry a write out of
 /// the home jail after the path itself had been checked. It will not save a
-/// file bigger than the read route hands over whole, because the reader was
+/// file bigger than the read route hands over whole, because the user was
 /// only ever shown the first [`TEXT_READ_LIMIT`] bytes of one and saving that
 /// back would silently cut the rest off.
 pub async fn write_file(Json(body): Json<FsWriteBody>) -> Response {
@@ -559,7 +559,7 @@ pub async fn write_file(Json(body): Json<FsWriteBody>) -> Response {
     if let Some(asked) = body.if_sha.as_deref() {
         if !asked.eq_ignore_ascii_case(&current) {
             // The digest of what is actually there goes back with the refusal,
-            // so the reader can be offered the two texts without another call.
+            // so the user can be offered the two texts without another call.
             return (
                 StatusCode::CONFLICT,
                 Json(serde_json::json!({
@@ -613,7 +613,7 @@ pub async fn write_file(Json(body): Json<FsWriteBody>) -> Response {
 //   and every symlink in the way rather than this file doing it with string
 //   arithmetic, and the result has to be strictly inside that checkout;
 // - `.git` itself is out of bounds, because a file manager that can unlink
-//   `.git/HEAD` is one that can destroy the history the reader would otherwise
+//   `.git/HEAD` is one that can destroy the history the user would otherwise
 //   have restored a deleted file from.
 //
 // The precedents from [`write_file`] are kept: a refusal is a status and a JSON
@@ -686,7 +686,7 @@ fn confined(root: PathBuf, path: &std::path::Path) -> Result<Confined, Refused> 
     Ok(Confined { root, path: whole })
 }
 
-/// A name the reader typed, checked before it is joined onto anything.
+/// A name the user typed, checked before it is joined onto anything.
 ///
 /// One component and nothing else: no separator, no `.` or `..`, no NUL, and no
 /// surrounding blank. So a "rename" can never become a move into another
@@ -786,7 +786,7 @@ pub struct FsPathBody {
 /// back, but a file git never knew about, unlinked, is simply gone. Every
 /// machine the app runs on already has the place for "removed, but not yet
 /// destroyed" and a file manager that restores from it, and using it costs one
-/// call. The screen says "Move to Trash" for the same reason: the reader is
+/// call. The screen says "Move to Trash" for the same reason: the user is
 /// told which of the two this is BEFORE answering, not afterwards.
 ///
 /// A symlink goes as the link and never as what it points at — the same rule
@@ -938,7 +938,7 @@ fn copied_wholly(from: &std::path::Path, to: &std::path::Path) -> std::io::Resul
 ///
 /// Copies a file or folder beside itself, under the first free `… copy` name.
 ///
-/// The name is chosen by the server rather than asked of the reader, because
+/// The name is chosen by the server rather than asked of the user, because
 /// the alternative is a dialog for a decision nobody has: a duplicate is made
 /// to be edited, and its name is whatever the editing turns it into.
 ///
@@ -995,7 +995,7 @@ pub async fn presentation_asset(headers: HeaderMap, Path(asset): Path<String>) -
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to read presentation asset: {e}")).into_response(),
     };
     // A type the browser is trusted with is shown; anything else is a download,
-    // which is what keeps a file the owner attached from being a page on this
+    // which is what keeps a file the user attached from being a page on this
     // app's own origin.
     let served = served_as(asset.rsplit_once('.').map(|(_, extension)| extension).unwrap_or_default());
     let content_type = served.unwrap_or("application/octet-stream");
@@ -1219,7 +1219,7 @@ fn gvariant_string(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// The commands that raise the reader's file manager with `path` picked out.
+/// The commands that raise the user's file manager with `path` picked out.
 ///
 /// Revealing a file is its own verb on every desktop and has to be asked for
 /// by name. [`open::commands`] answers a different question — "hand this path
@@ -1232,7 +1232,7 @@ fn gvariant_string(text: &str) -> String {
 /// parent.
 ///
 /// The list ends with the launchers for the containing folder. On a desktop
-/// where nothing here can select a file, landing the reader in the right
+/// where nothing here can select a file, landing the user in the right
 /// folder is still the place they were trying to get to.
 fn reveal_commands(path: &std::path::Path) -> Vec<std::process::Command> {
     if path.is_dir() {
@@ -1251,7 +1251,7 @@ fn reveal_commands(path: &std::path::Path) -> Vec<std::process::Command> {
     #[cfg(target_os = "windows")]
     {
         // `/select,<path>` is a single argument: Explorer splits at the comma
-        // itself, and passing the two apart opens the reader's home instead.
+        // itself, and passing the two apart opens the user's home instead.
         let mut explorer = crate::launch::blocking(crate::launch::Purpose::Desktop, "explorer");
         explorer.arg(format!("/select,{}", path.display()));
         commands.push(explorer);
@@ -1261,7 +1261,7 @@ fn reveal_commands(path: &std::path::Path) -> Vec<std::process::Command> {
     {
         // The freedesktop interface that Dolphin, Nautilus, Nemo, Thunar and
         // PCManFM all answer. Asking over the session bus means whichever file
-        // manager the reader actually uses is the one that comes up, without
+        // manager the user actually uses is the one that comes up, without
         // this list having to know its name. `gdbus` and `dbus-send` ship with
         // glib and dbus respectively, and a machine usually has one or other.
         if let Ok(uri) = reqwest::Url::from_file_path(path) {
@@ -1552,14 +1552,14 @@ static REFRESHING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSe
 /// Everything under `root` a reference could name, obeying git's ignore rules.
 ///
 /// Unlike [`one_level`] this one OBEYS them rather than flagging what they
-/// cover: an ignored file is not a file the reader means to point an agent at,
+/// cover: an ignored file is not a file the user means to point an agent at,
 /// and `node_modules` alone would be most of the answer otherwise. `.git` is
 /// pruned whole, the way the tree drops it.
 fn walk_all(root: &std::path::Path, most: usize) -> Vec<Candidate> {
     let mut paths = Vec::new();
     let walk = ignore::WalkBuilder::new(root)
-        // Hidden files are the reader's business: `.github/workflows/ci.yml` is
-        // a file he points at. Git's rules are what take the noise out.
+        // Hidden files are the user's business: `.github/workflows/ci.yml` is
+        // a file they point at. Git's rules are what take the noise out.
         .hidden(false)
         .parents(true)
         .require_git(false)
@@ -1590,7 +1590,7 @@ fn walk_all(root: &std::path::Path, most: usize) -> Vec<Candidate> {
 ///
 /// A stale answer is the right answer to serve. The alternative is making
 /// somebody who typed one more character wait out a walk of the whole tree, and
-/// what he would wait for is a file that appeared in the last five seconds. So
+/// what they would wait for is a file that appeared in the last five seconds. So
 /// the search answers from what is in hand and the walk happens off to the
 /// side; the next keystroke gets the new listing.
 ///
@@ -1681,7 +1681,7 @@ const TIGHTNESS: i32 = 99;
 /// algorithm, and two-way pays a set-up cost per CALL to buy a better worst
 /// case per byte — the right trade for one search of a long text, and the wrong
 /// one here, where the needle is a few characters somebody typed and the call
-/// happens fifty thousand times before he sees anything. Scanning for the first
+/// happens fifty thousand times before they see anything. Scanning for the first
 /// byte and then comparing is what suits that shape, and on the 50,000-file
 /// case it is the difference between missing and meeting the card's 50 ms.
 fn inside(hay: &str, needle: &str) -> Option<usize> {
@@ -1744,7 +1744,7 @@ fn on_a_boundary(text: &str, at: usize) -> bool {
 /// This is the cheap half of the scoring, and it is deliberately separable —
 /// see [`best`] for why a page full of these means the other half never runs.
 fn firmly(candidate: &Candidate, wanted: &str, a_place: bool) -> Option<i32> {
-    // A `/` in what was typed means he is spelling out a place, not a name, so
+    // A `/` in what was typed means they are spelling out a place, not a name, so
     // the whole path is what gets matched. Decided once by the caller rather
     // than asked of the query again per candidate: this runs fifty thousand
     // times per keystroke, and the answer cannot change between two of them.
@@ -2136,7 +2136,7 @@ mod tests {
         assert_eq!(answer["kind"], "text");
     }
 
-    /// Three megabytes: two come back, the reader is told so, and the digest
+    /// Three megabytes: two come back, the user is told so, and the digest
     /// is of the two that came back and not of the file on disk.
     #[tokio::test]
     async fn a_file_past_the_cap_comes_back_cut_with_the_digest_of_what_was_read() {
@@ -2372,7 +2372,7 @@ mod tests {
         assert!(json.contains("\"isDirectory\":true"));
     }
 
-    /// A chip that named a line must land the reader on that line, and an
+    /// A chip that named a line must land the user on that line, and an
     /// editor only reads a line when it is told to with `-g` (bw-khe.13).
     #[test]
     fn open_external_hands_the_editor_the_line() {
@@ -2443,7 +2443,7 @@ mod tests {
     /// It used to be refused by name, which also refused it as something the
     /// owner might legitimately attach. The refusal that matters is the one
     /// that stops it being a page on this app's own origin, so it is made
-    /// where the bytes are handed over instead: an SVG is now a file he can
+    /// where the bytes are handed over instead: an SVG is now a file they can
     /// attach and download, and never a document the browser will run.
     #[test]
     fn a_file_that_could_carry_script_is_a_download_and_not_a_page() {
@@ -2529,7 +2529,7 @@ mod tests {
         assert_eq!(first_working_launcher(vec![absent, installed]), Ok(()));
     }
 
-    /// When nothing works the reader is told the whole list was tried, rather
+    /// When nothing works the user is told the whole list was tried, rather
     /// than being handed the name of whichever launcher happened to be first
     /// and left to assume it was the only one.
     #[cfg(unix)]
@@ -2864,7 +2864,7 @@ mod tests {
         assert_eq!(made, 50_000);
 
         let asked = asked_for("/api/fs/find", "root", root.path());
-        // The walk, which the reader never waits for twice.
+        // The walk, which the user never waits for twice.
         let (status, _) = json_of(format!("{asked}&q=")).await;
         assert_eq!(status, StatusCode::OK);
 

@@ -109,7 +109,7 @@ export function selectedCells(selection: Selection, rows: GridRow[], columns: Gr
   const out: SelectedCell[] = [];
   for (const row of rows) {
     if (!picks(selection.rows, row.id)) continue;
-    // A reference row has no cells of its own unless the owner grid's were read in.
+    // A reference row has no cells of its own unless the user grid's were read in.
     for (const column of columns) {
       if (!picks(selection.cols, column.id)) continue;
       const cell = at.get(`${row.id}\u0000${column.id}`);

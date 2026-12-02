@@ -136,7 +136,7 @@ const GROWS_PROJECT = join(GROWS_RUN, 'project');
 
 /**
  * A project of this run's own, marked as a test project so it stays off the
- * owner's dashboard and is swept up rather than living on his machine.
+ * owner's dashboard and is swept up rather than living on their machine.
  *
  * Asked for, not made: the cases in this file run at the same time and four of
  * them share one project, so two of them look, both find nothing, and both make
@@ -288,7 +288,7 @@ test.describe('the subagents a chat starts', () => {
 
     // And the subagent's own sentences are NOT in this transcript. They were,
     // once, and this case used to insist on it — then the manager ruled that
-    // his transcript is his own turn and a scout reading nine files must not
+    // their transcript is their own turn and a scout reading nine files must not
     // put nine rows in it (bw-pukk.1). So the line above is the whole of what
     // the conversation says about a subagent's work, and everything else it did
     // is one click away on its card.
@@ -521,10 +521,10 @@ test.describe('the subagents a chat starts', () => {
    * They used to be, and this case used to say so. Then the panel next to them
    * was built, and a line saying an agent went off, beside a row saying an
    * agent went off, is the same news twice: the manager ruled on 2026-08-20
-   * that the row is the one he wants and the lines belong on the machine's own
+   * that the row is the one they want and the lines belong on the machine's own
    * side, which starts switched off (bw-6jq5, bw-7ks.22.26). So what is checked
-   * here is both halves of that ruling — the reader sees the panel and no
-   * bookkeeping, and the record still holds the lines for the reader who asks
+   * here is both halves of that ruling — the user sees the panel and no
+   * bookkeeping, and the record still holds the lines for the user who asks
    * for them.
    *
    * Exactly one of each, still, because the subagent opened a piece of work of
@@ -558,7 +558,7 @@ test.describe('the subagents a chat starts', () => {
     // not repeat it.
     const subagent = page.locator('[data-testid="subagent-row"][data-kind="subagent"]');
     // Attached first, then shown: a subagent that has finished folds away behind
-    // its count the moment it does, and the rail opens shut. What the reader
+    // its count the moment it does, and the rail opens shut. What the user
     // asks for is one click away, which is what this waits out (bw-t26l.20).
     await expect(subagent.getByTestId('subagent-result')).toBeAttached({ timeout: DELEGATED_MS });
     const stopped = page.getByTestId('toggle-stopped-agents');
@@ -586,7 +586,7 @@ test.describe('the subagents a chat starts', () => {
     ).toEqual([]);
     await page.screenshot({ path: `${SHOTS}/chat-subagent-lines.png`, fullPage: false });
 
-    // And asked for, they are all there. One click, because the reader who
+    // And asked for, they are all there. One click, because the user who
     // wants the machine's side wants all of it.
     await page.getByTestId('open-kind-filter').click();
     await page.getByTestId('show-every-kind').click();
@@ -783,11 +783,11 @@ test.describe('the subagents a chat starts', () => {
       // The chat's own answer is the chat's own.
       const itsOwn = page.locator('[data-testid="assistant-message"]:not([data-sent-by])');
       await expect(itsOwn.filter({ hasText: CHAT_SAID })).toHaveCount(1, { timeout: HELLO_MS });
-      // And the subagent's sentence is nowhere in his transcript — neither
+      // And the subagent's sentence is nowhere in their transcript — neither
       // filed under the call that sent it nor, worse, drawn as the chat's own.
       // The reading has to keep the two apart to hide the right one: a chat
       // read back off the disk that mixed them would put a subagent's words in
-      // the manager's mouth (bw-7ks.22.7), and his transcript is his own turn
+      // the manager's mouth (bw-7ks.22.7), and their transcript is their own turn
       // (bw-pukk.1). The call that sent it stays, and so does the card.
       await expect(page.locator(`[data-testid="assistant-message"][data-sent-by="${SUBAGENT_CALL}"]`)).toHaveCount(0);
       expect(
@@ -814,7 +814,7 @@ test.describe('the subagents a chat starts', () => {
 
       // ---- and its own conversation, one click away ------------------------
       // The subagent has finished, so the rail keeps it folded behind its count:
-      // what it holds in front of the reader is what is still moving.
+      // what it holds in front of the user is what is still moving.
       const folded = page.getByTestId('toggle-stopped-agents');
       if (await folded.isVisible()) await folded.click();
       await row.click();
@@ -937,7 +937,7 @@ test.describe('the subagents a chat starts', () => {
       await expect(page.getByTestId('subagent-panel')).toHaveAttribute('data-rows', '3', { timeout: HELLO_MS });
 
       // All three have finished, so the rail opens with them folded away
-      // behind their count — what it keeps in front of the reader is what is
+      // behind their count — what it keeps in front of the user is what is
       // still moving. This chat has nothing moving, so open the fold before
       // asking to see a row or to click one (bw-t26l.20).
       const folded = page.getByTestId('toggle-stopped-agents');
@@ -968,7 +968,7 @@ test.describe('the subagents a chat starts', () => {
         await expect(row.getByTestId('subagent-what')).toHaveText(mine.brief);
         await expect(row.getByTestId('subagent-model')).toHaveText(mine.model);
         await expect(row.getByTestId('subagent-for')).toHaveText(mine.took);
-        // The exact figure, which the row carries for the reader who hovers it:
+        // The exact figure, which the row carries for the user who hovers it:
         // the short one beside the clock is rounded, and two rows apart by a
         // third can round to the same word.
         await expect(row.getByTestId('subagent-spend')).toHaveAttribute(
@@ -1006,7 +1006,7 @@ test.describe('the subagents a chat starts', () => {
    * the SDK files them beside it and puts nothing but the call and the answer in
    * the record itself. So a chat opened for reading grew rows for its own
    * commands and stayed silent about every subagent it started from then on — the
-   * row appeared only if the reader shut the chat and opened it again
+   * row appeared only if the user shut the chat and opened it again
    * (bw-7ks.22.19).
    *
    * Written rather than run, because what is being proved is a chat ANOTHER
@@ -1055,7 +1055,7 @@ test.describe('the subagents a chat starts', () => {
       );
 
       // Its own words, into its own file and nowhere near the record — and they
-      // arrive under its row without the reader touching anything.
+      // arrive under its row without the user touching anything.
       sent.says(SUBAGENT_SAID);
       await expect(row.getByTestId('subagent-model'), 'the row never learned which model it runs').toContainText(
         'fable',
@@ -1111,9 +1111,9 @@ test.describe('the subagents a chat starts', () => {
    *
    * Two of them are direct — the SDK is asked about that one piece of work, by
    * its own name — and the third is not: nothing can hand words to an agent
-   * that is already running, so what the reader types goes to the chat that
+   * that is already running, so what the user types goes to the chat that
    * sent it, naming which one it is for, and the pane says so. A box that
-   * looked like a chat with the agent would be a lie the reader only finds out
+   * looked like a chat with the agent would be a lie the user only finds out
    * about when the answer never comes.
    *
    * Run rather than written, for the reason the whole file is: the two direct
@@ -1212,7 +1212,7 @@ test.describe('the subagents a chat starts', () => {
    * The SDK asks the chat, not the user, and it names the CALL that asked —
    * so a subagent's question arrived looking exactly like the chat's own, in the
    * middle of a conversation the subagent is not part of, with nothing saying who
-   * wanted it. The reader was answering for somebody they could not see.
+   * wanted it. The user was answering for somebody they could not see.
    *
    * The one case in this file that runs in the asking mode, because a card is
    * what it is about. Whatever the chat itself asks is allowed on the way past;
@@ -1261,12 +1261,12 @@ test.describe('the subagents a chat starts', () => {
     await row.waitFor({ timeout: DELEGATED_MS });
 
     // The card names the agent by its brief — the same words its row carries —
-    // so the reader knows who they are answering for.
+    // so the user knows who they are answering for.
     const brief = ((await row.getByTestId('subagent-what').textContent()) ?? '').trim();
     expect(brief, 'the row for the agent that asked has no brief').not.toBe('');
     await expect(card.getByTestId('permission-asked-by')).toContainText(brief);
 
-    // And the row says it is not working: it is waiting on the reader.
+    // And the row says it is not working: it is waiting on the user.
     await expect
       .poll(async () => row.getAttribute('data-state'), {
         message: 'the row went on reading as working while it waited to be answered',

@@ -1,7 +1,7 @@
 /**
  * A picker you can type into (bw-ov7a.7).
  *
- * What matters here is that a name the reader already knows is reachable by
+ * What matters here is that a name the user already knows is reachable by
  * typing it: the filter narrows on every word, the arrow keys walk what is
  * left, and Enter takes the row they are on.
  */
@@ -75,7 +75,7 @@ describe('the picker on a screen', () => {
     expect(screen.queryByTestId('branch-search')).toBeNull();
   });
 
-  it('narrows the list as the reader types', () => {
+  it('narrows the list as the user types', () => {
     draw();
     fireEvent.click(screen.getByTestId('branch'));
     expect(screen.getAllByRole('option')).toHaveLength(4);
@@ -128,7 +128,7 @@ describe('the picker on a screen', () => {
     expect(onChange).toHaveBeenCalledWith('ours');
   });
 
-  it('marks the chosen row so the reader can see which one it is', () => {
+  it('marks the chosen row so the user can see which one it is', () => {
     draw('ours');
     fireEvent.click(screen.getByTestId('branch'));
     const chosen = screen.getAllByRole('option').filter((row) => row.getAttribute('aria-selected') === 'true');

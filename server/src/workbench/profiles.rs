@@ -13,7 +13,7 @@
 //!
 //! Every provider also has a *system* profile, which is not stored here: it is
 //! whatever directory the server itself resolved at boot, normally `~/.claude`
-//! and `~/.codex`. That is the account the owner already signed into from a
+//! and `~/.codex`. That is the account the user already signed into from a
 //! terminal, so a fresh install has a working profile without being asked to
 //! create one.
 
@@ -219,7 +219,7 @@ impl Profiles {
     ///
     /// Deliberately not `directory`: a read must never fall back to the
     /// directory the server booted with when a profile has been deleted,
-    /// because that would answer a work chat with the owner's own history. An
+    /// because that would answer a work chat with the user's own history. An
     /// unregistered profile simply names a path that is not there, and the
     /// read answers empty.
     pub fn chat_dir(&self, provider: &str, profile: Option<&str>) -> PathBuf {
@@ -412,7 +412,7 @@ fn slug(name: &str) -> String {
     }
 }
 
-/// A profile directory holds an OAuth token, so it is the owner's to read.
+/// A profile directory holds an OAuth token, so it is the user's to read.
 fn create_private_dir(path: &Path) -> Result<(), String> {
     fs::create_dir_all(path).map_err(|error| error.to_string())?;
     #[cfg(unix)]
@@ -573,7 +573,7 @@ mod tests {
         assert_eq!(profiles.list("claude").len(), 1);
     }
 
-    /// A deleted profile must not send a chat to the owner's own account.
+    /// A deleted profile must not send a chat to the user's own account.
     ///
     /// `directory` refuses an unregistered profile, which is right for a
     /// spawn: a chat pinned to a work login must not start spending the

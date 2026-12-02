@@ -7,7 +7,7 @@
 //! (`[chat_name]`), and every list that names a chat asks here, so the rail,
 //! the tray, a push and a search all call one chat the same thing.
 //!
-//! A name the owner typed by hand is theirs and is shown as typed. A project
+//! A name the user typed by hand is theirs and is shown as typed. A project
 //! with no template keeps the app's own rule (`notice::naming`).
 
 use crate::project_manifest::{ChatNamePart, ChatNameSettings, ChatNameSource};
@@ -317,7 +317,7 @@ pub fn template_for(project_path: &str) -> Option<Arc<Template>> {
     template
 }
 
-/// What to call this chat: the owner's own name, else the project's
+/// What to call this chat: the user's own name, else the project's
 /// template, else the app's own rule.
 pub fn name_of(chat: &Chat<'_>) -> String {
     if chat.named_by_owner {

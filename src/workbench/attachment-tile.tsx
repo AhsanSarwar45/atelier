@@ -1,7 +1,7 @@
 /**
  * One attached file, drawn the same way wherever it is shown.
  *
- * The writing box and a sent message show the reader the same thing — the files
+ * The writing box and a sent message show the user the same thing — the files
  * that travel with this message — so they draw it with the same component. Two
  * drawings of one idea is two chances for them to disagree about what a zip
  * looks like.
@@ -10,7 +10,7 @@
  * video's own first frame is drawn in it, and everything else gets its kind's
  * icon over its name. They were laid out per kind first — the image square,
  * the rest a wide pill of icon-then-name — and a row mixing the two did not
- * line up at all: the owner asked for one shape and he is right, a strip of
+ * line up at all: the user asked for one shape and they are right, a strip of
  * attachments reads as a set or it reads as a mess (bw-oamr.7).
  *
  * The icon and the colour are the kind's own, the ones it wears everywhere else
@@ -32,7 +32,7 @@ export interface AttachmentTileProps {
   file: ImagePayload & { id?: string };
   /** What a press does. Left off when there is nothing to open. */
   onOpen?: () => void;
-  /** Taking this file out of the message, when the reader may. */
+  /** Taking this file out of the message, when the user may. */
   onRemove?: () => void;
 }
 

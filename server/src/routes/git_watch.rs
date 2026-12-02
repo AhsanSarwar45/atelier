@@ -435,11 +435,11 @@ async fn run(
                     }
                 } else {
                     futile = 0;
-                    // A status the reader found changed has been told to
-                    // the windows by the reader. Anything else is told here:
+                    // A status the user found changed has been told to
+                    // the windows by the user. Anything else is told here:
                     // refs that moved on their own (a fetch, a branch made
                     // elsewhere), and the change that follows a write this
-                    // server made, which the reader takes as expected.
+                    // server made, which the user takes as expected.
                     last = now_says;
                     if !told_already {
                         super::repository_reads::moved_keeping(&repo, super::git::STATUS);
@@ -490,7 +490,7 @@ mod tests {
         String::from_utf8_lossy(&done.stdout).trim().to_string()
     }
 
-    /// A repository with one commit in it, with the person running the tests
+    /// A repository with one commit in it, with the user running the tests
     /// kept out of it: their name, their signing key and their hooks.
     fn a_repository(at: &Path) {
         git(at, &["init", "-b", "main", "."]);

@@ -1,4 +1,4 @@
-//! The owner can answer a proposal with Request changes and a note. The
+//! The user can answer a proposal with Request changes and a note. The
 //! proposal closes, and the chat's agent is told the note and to propose
 //! again.
 

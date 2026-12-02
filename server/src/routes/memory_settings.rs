@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
 pub const LIMIT_GB: &str = "workbench.memory.limit-gb";

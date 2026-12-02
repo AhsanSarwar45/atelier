@@ -14,20 +14,20 @@ const SHOTS = join(process.cwd(), 'tests', 'results');
 test.setTimeout(300_000);
 
 /**
- * A page that lands while the reader is standing still.
+ * A page that lands while the user is standing still.
  *
  * Every other case here has the page arriving in the middle of a gesture, which
- * is the common one but also the forgiving one: the reader is moving anyway, so
- * a few pixels of correction land inside his own travel. This holds the page
+ * is the common one but also the forgiving one: the user is moving anyway, so
+ * a few pixels of correction land inside their own travel. This holds the page
  * back until the wheel is spent and the pane has stopped, and then asks the
- * plainest question there is — is the line he was reading still where it was?
+ * plainest question there is — is the line they were reading still where it was?
  *
  * The row it follows is outlined in both shots, so the pair can be read at a
  * glance as well as counted.
  *
- * Run: scripts/workbench-e2e.sh tests/e2e/a-page-that-lands-while-he-waits.spec.ts
+ * Run: scripts/workbench-e2e.sh tests/e2e/a-page-that-lands-while-the-user-waits.spec.ts
  */
-test('the row he is reading is where it was, before the page and after it', async ({ page, request }) => {
+test('the row they are reading is where it was, before the page and after it', async ({ page, request }) => {
   const where = join(RUN, 'evidence');
   const project = join(where, 'project');
   discardFixture(where);

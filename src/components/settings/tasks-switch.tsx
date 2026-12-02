@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The owner's tasks settings (docs/tasks.md, "Turning tasks off" and
+ * The user's tasks settings (docs/tasks.md, "Turning tasks off" and
  * "Require approval"): Use tasks and Require approval, each on or off for
  * the whole app, and for a project either the app's choice or its own.
  * Where tasks are off, chats are told nothing of tasks or grids; where

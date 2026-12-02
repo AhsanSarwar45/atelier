@@ -98,12 +98,12 @@ pub struct Stage {
     pub max_attempts: Option<u32>,
     #[serde(default)]
     pub routes: Vec<Route>,
-    /// What an agent stage does without asking the owner.
+    /// What an agent stage does without asking the user.
     #[serde(default)]
     pub auto: StageAuto,
 }
 
-/// The approvals an agent stage gives without asking the owner. All off by default.
+/// The approvals an agent stage gives without asking the user. All off by default.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageAuto {
     /// Approve the task the stage proposes.
@@ -112,7 +112,7 @@ pub struct StageAuto {
     /// Approve the finished task once its checks pass.
     #[serde(default)]
     pub done: bool,
-    /// Answer the agent's questions instead of waiting for the owner.
+    /// Answer the agent's questions instead of waiting for the user.
     #[serde(default)]
     pub questions: bool,
 }

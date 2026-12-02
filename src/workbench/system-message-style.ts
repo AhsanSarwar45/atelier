@@ -26,7 +26,7 @@ export interface FamilyLook {
  * The look of each family. Spelled out, never interpolated — see the note above.
  *
  * `breathing` is the machine's own breathing and is the one family with no
- * tint: it is grey on purpose, because it is what the reader scrolls past
+ * tint: it is grey on purpose, because it is what the user scrolls past
  * rather than what stopped the work.
  */
 const LOOKS: Record<MachineFamily, FamilyLook> = {

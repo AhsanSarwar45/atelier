@@ -123,7 +123,7 @@ export interface QuestionField {
   secret: boolean;
 }
 
-/** What the owner supplied for one question. */
+/** What the user supplied for one question. */
 export interface QuestionAnswer {
   questionId: string;
   optionIds: string[];
@@ -171,9 +171,9 @@ export interface TodoItem {
 
 /** An attachment on a message: an image, or any other file it carries. */
 /**
- * A message the reader wrote while the agent was working and chose to hold.
+ * A message the user wrote while the agent was working and chose to hold.
  *
- * It is not part of the conversation yet: it belongs to the reader until it is
+ * It is not part of the conversation yet: it belongs to the user until it is
  * sent, which is why it is kept and drawn apart from the transcript and why it
  * survives a reload (bw-r54j.1).
  */
@@ -185,7 +185,7 @@ export interface QueuedMessage {
   parts: PromptPart[] | null;
   /** When it was queued, as an ISO timestamp. */
   queuedAt: string;
-  /** Sent now by the reader: the turn is ending for it, so it is drawn as sent, not as waiting. */
+  /** Sent now by the user: the turn is ending for it, so it is drawn as sent, not as waiting. */
   pushed?: boolean;
   /** Set when Atelier left it waiting on its own (a ledger summary, a report): who sent it. */
   from?: MessageFrom;
@@ -316,7 +316,7 @@ export interface ModelChoice {
   group?: 'alias' | 'version';
   /**
    * Why this model cannot be chosen on this install. A row that says so is
-   * still drawn — a reader looking for a model he remembers deserves to be told
+   * still drawn — a reader looking for a model they remember deserves to be told
    * what became of it rather than left to doubt the menu.
    */
   unavailable?: string;
@@ -496,10 +496,10 @@ export type WbpEvent = EventBase &
         providers?: ApiProvider[];
       }
     /**
-     * What the session is set to now — after the owner changed one of them from
+     * What the session is set to now — after the user changed one of them from
      * the picker, or after the tool changed one by itself (approving a plan
      * ends plan mode). A field that is `null` is one this message says nothing
-     * about, and the reader keeps what it had (bw-1u1.43).
+     * about, and the user keeps what it had (bw-1u1.43).
      */
     | { type: 'session.pinned'; permissionMode: string | null; autoApprove?: boolean; workers?: WorkersChoice | null; model: string | null; effort?: string | null; collaborationMode?: string | null; title?: string | null; titleSource?: 'user'; configOptions?: Array<{ id: string; currentValue: boolean | string }> }
     | { type: 'session.ended'; reason: string }
@@ -520,7 +520,7 @@ export type WbpEvent = EventBase &
         parentToolCallId?: string;
         /**
          * Set when this app's own composer wrote the message, so the transcript
-         * knows it is his words without having to guess from how they read.
+         * knows it is their words without having to guess from how they read.
          */
         composedHere?: boolean;
         /** Set when Atelier itself sent the message: what kind of sender, and a short label. */
@@ -661,7 +661,7 @@ export type WbpEvent = EventBase &
         result: string | null;
       }
     /**
-     * A word the owner typed for a running agent, and where it actually went.
+     * A word the user typed for a running agent, and where it actually went.
      *
      * Neither provider offers a private channel into a subagent that is already
      * running, so this event says what happened rather than what one would
@@ -777,7 +777,7 @@ export type WbpEvent = EventBase &
      * `/compact` answer (docs/agent-workbench.md §8.2.4).
      *
      * `rank` decides the drawing and nothing else: `note` is a grey line always
-     * on the page, `detail` is hidden until the reader asks for everything. Both
+     * on the page, `detail` is hidden until the user asks for everything. Both
      * are stored, because the log IS the transcript (§4).
      */
     | {
@@ -791,7 +791,7 @@ export type WbpEvent = EventBase &
          * Who this exact line is for, when the STATE decided it.
          *
          * `rank` cannot carry the answer: it has two values, and an allowance
-         * filling up and an allowance that has stopped his work are two states
+         * filling up and an allowance that has stopped their work are two states
          * of one kind that must land on different sides. The driver has the
          * state and settles it there; a note without this is one whose whole
          * kind has a single reader, and `system-messages.ts` says which
@@ -823,7 +823,7 @@ export type WbpEvent = EventBase &
 /**
  * One endpoint an agent can be pointed at.
  *
- * The reader's question is never "which of five API types exist" — it is "am I
+ * The user's question is never "which of five API types exist" — it is "am I
  * on the API I think I am". A chat run against Bedrock, a Vertex project, or a
  * proxy costs different money and answers to a different account, and until
  * this was read the screen said nothing about it at all (bw-t26l.20).
@@ -888,13 +888,13 @@ export type MachineFamily = 'stopped' | 'failed' | 'waiting' | 'memory' | 'backg
  * Who a system message is for.
  *
  * The families answer how bad a line is, and that is a different question from
- * whether the reader has anything to do about it: an allowance window opening
+ * whether the user has anything to do about it: an allowance window opening
  * is news of a sort, and it is the machine's own news. Sorting by loudness
- * alone put most of what a chat drew by default on the reader's screen for no
- * reason he could act on — the count and the run behind it are in
+ * alone put most of what a chat drew by default on the user's screen for no
+ * reason they could act on — the count and the run behind it are in
  * docs/agent-workbench.md §8.2.4, written down once (bw-6jq5).
  *
- * `you` is a line he would act on, chase, or has just caused. `machine` is the
+ * `you` is a line they would act on, chase, or has just caused. `machine` is the
  * chat keeping its own books. Which one a kind is, is
  * `src/workbench/system-messages.ts`; the name is here because the wire carries
  * it on the app's own asides.
@@ -973,7 +973,7 @@ export interface McpServer {
   plugin?: string;
   path: string;
   enabled: boolean;
-  /** Claude's answer on a project server: whether the reader has approved it. */
+  /** Claude's answer on a project server: whether the user has approved it. */
   approval?: 'approved' | 'pending' | 'rejected';
   transport: 'stdio' | 'http' | 'sse' | 'ws';
   /** Whether the CLI holds a usable sign-in for a remote server. Absent for stdio. */
@@ -1186,7 +1186,7 @@ export type WbpCommand =
   | ({ type: 'mcp.add-from-catalogue'; provider: Provider; source: McpSource; entry: McpCatalogueEntry; id?: string; env?: Record<string, string> } & SettingsScope)
   | ({ type: 'mcp.list'; provider: Provider } & SettingsScope)
   | { type: 'sudo.status'; id: string }
-  // With a challenge instead of an assertion, the owner approves with their
+  // With a challenge instead of an assertion, the user approves with their
   // password, in the password window of the computer Atelier runs on.
   | { type: 'sudo.approve'; id: string; assertion: RootGrantAssertion }
   | { type: 'sudo.approve'; id: string; challenge: string }
@@ -1369,16 +1369,16 @@ export interface RestoreRow {
   name: string;
   lastActiveAt: string;
   /**
-   * When the PERSON last said something here, which is a different question
+   * When the USER last said something here, which is a different question
    * from when anything last happened.
    *
    * `lastActiveAt` moves for everything an agent does — a reply, a line of
    * thinking, a question about a tool — so rows shuffle under the manager's
-   * cursor while three agents write, and the chat he is actually talking in
-   * slides away from him (bw-zhs9). This one moves only when he speaks.
+   * cursor while three agents write, and the chat they are actually talking in
+   * slides away from them (bw-zhs9). This one moves only when they speak.
    *
-   * When nothing can say — a chat he has never typed into, or one whose record
-   * holds nothing of his within reach of its end — the sidecar puts
+   * When nothing can say — a chat they have never typed into, or one whose record
+   * holds nothing of their within reach of its end — the sidecar puts
    * `lastActiveAt` here, so a row is always orderable and the ones nothing is
    * known about behave exactly as the list behaves today. Absent altogether on
    * a row the browser built for itself out of the live stream.
@@ -1455,7 +1455,7 @@ export interface RestoreRow {
   workers?: WorkersChoice | null;
 }
 
-/** The owner's choice of where an orchestrator chat's workers run. */
+/** The user's choice of where an orchestrator chat's workers run. */
 export interface WorkersChoice {
   provider: Provider;
   profileId?: string | null;
@@ -1529,7 +1529,7 @@ export type WatchFrame =
    * the stream opens and again whenever the set or what any of them is doing
    * changes. Unlike the other frames this is not about sessions this app
    * drives: a chat being typed at in a terminal has no row in our store to
-   * carry an event, and it is exactly the chat the reader is looking for
+   * carry an event, and it is exactly the chat the user is looking for
    * (bw-dmxj.5). The whole set each time, because it is small — one entry per
    * running chat on the machine — and a set is unambiguous where a
    * started/stopped pair after a missed frame is not.
@@ -1602,7 +1602,7 @@ export interface SessionSummary {
   collaborationMode?: string | null;
   title: string | null;
   /**
-   * What to call it, settled by the server's one rule: the owner's own name,
+   * What to call it, settled by the server's one rule: the user's own name,
    * else the project's chat name template, else the title or folder
    * (server, `chat_name`). Absent from an older server.
    */
@@ -1611,8 +1611,8 @@ export interface SessionSummary {
   createdAt: string;
   lastActiveAt: string;
   /**
-   * When the person last sent a message into this chat, as the sidecar's own
-   * store recorded it. Absent for a chat he has never sent into from here —
+   * When the user last sent a message into this chat, as the sidecar's own
+   * store recorded it. Absent for a chat they have never sent into from here —
    * one begun in a terminal, or one only ever read (bw-zhs9).
    */
   lastSpokeAt?: string | null;
@@ -1710,11 +1710,11 @@ export function laterOf(mine: string, theirs: string | null | undefined): string
 }
 
 /**
- * The clock the list runs on: when the person himself last spoke in a chat, or
+ * The clock the list runs on: when the user themselves last spoke in a chat, or
  * failing that when anything last happened in it.
  *
- * Every row has one. A chat he has never typed into, one whose record holds
- * nothing of his within reach, and a row an older sidecar built before the
+ * Every row has one. A chat they have never typed into, one whose record holds
+ * nothing of their within reach, and a row an older sidecar built before the
  * second clock existed all fall back to `lastActiveAt` and behave exactly as
  * the whole list behaved before (bw-zhs9).
  *
@@ -1724,8 +1724,8 @@ export function laterOf(mine: string, theirs: string | null | undefined): string
  *
  * The time printed on the row is deliberately not this clock. That one answers
  * "when did anything last happen here", which is what a reader wants of a chat
- * whose agent is working while he waits; where the row sits still answers "when
- * did he last speak", so that work does not shuffle the list under his cursor
+ * whose agent is working while they wait; where the row sits still answers "when
+ * did they last speak", so that work does not shuffle the list under their cursor
  * (bw-t26l.22).
  */
 export function whenHeSpoke(row: RestoreRow): string {
@@ -1733,7 +1733,7 @@ export function whenHeSpoke(row: RestoreRow): string {
 }
 
 /**
- * The later of two answers to "when did he last speak", either of which may be
+ * The later of two answers to "when did they last speak", either of which may be
  * silence.
  *
  * Silence is not a time and must not become one. A row whose clock is unknown
@@ -1748,20 +1748,20 @@ export function laterSpoke(ours: string | null | undefined, theirs: string | nul
 
 /**
  * The order of the restore list: chats somebody is working in right now, then
- * everything else, each half by the last time he spoke in it.
+ * everything else, each half by the last time they spoke in it.
  *
  * Date alone is the wrong order for this list. It answers "what happened most
- * recently", and the reader's question is "where is the work" — a chat that has
+ * recently", and the user's question is "where is the work" — a chat that has
  * been running for an hour writes no more often than one that was read a minute
  * ago, and the list draws only a screenful, so the running one was not merely
  * lower down, it was not drawn at all.
  *
  * "What happened last" is the wrong clock for the half below, too. Every reply,
  * every line of thinking, every question about a tool moved a row, so three
- * agents at work shuffled the list under the manager's cursor and the chat he
- * was talking in slid away from him mid-sentence. The rows go by when HE last
+ * agents at work shuffled the list under the manager's cursor and the chat they
+ * was talking in slid away from them mid-sentence. The rows go by when THEY last
  * spoke instead: a chat whose agent has been writing for ten minutes sits
- * exactly where it sat before the agent started, and only a message he sends
+ * exactly where it sat before the agent started, and only a message they send
  * carries a chat to the top (bw-zhs9).
  *
  * Both sides sort: the sidecar when it builds the list, the screen again after

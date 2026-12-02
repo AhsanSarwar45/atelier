@@ -3,7 +3,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 /**
  * The address is where you are: the chat you opened, and what Back means.
  *
- * Needs an instance with chats in it — the preview reading the owner's own
+ * Needs an instance with chats in it — the preview reading the user's own
  * server is enough (`PORT=3017 npm run dev:live`, then
  * `BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3008`).
  *

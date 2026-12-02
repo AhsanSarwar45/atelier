@@ -38,7 +38,7 @@ describe('a line drawn before the server has spoken it back', () => {
   });
 
   /** Older history prepended while a send is in flight names none of its lines. */
-  it('is not spoken for by other messages of the reader’s arriving', () => {
+  it('is not spoken for by other messages of the user’s arriving', () => {
     const history = [said('page-back-1', 'user'), said('page-back-2', 'user')];
     expect(linesInFlight(SENT, history, []).outstanding).toEqual(SENT);
   });
@@ -94,16 +94,16 @@ describe('a queued message', () => {
 
 /** The recorded row is built empty and filled a frame later (bw-w29l). */
 describe('the swap from the drawn line to the server’s own', () => {
-  const pending: PendingSend[] = [{ id: 'line-1', text: 'what the reader wrote', images: [] }];
+  const pending: PendingSend[] = [{ id: 'line-1', text: 'what the user wrote', images: [] }];
   const started: TranscriptItem = { kind: 'message', id: 'line-1', role: 'user', text: '', images: [], done: false, parentId: null };
-  const filled = { ...started, text: 'what the reader wrote' } as TranscriptItem;
+  const filled = { ...started, text: 'what the user wrote' } as TranscriptItem;
 
   it('never loses the words, on any frame of the sequence', () => {
     for (const frame of [[], [started], [filled], [{ ...filled, done: true } as TranscriptItem]]) {
       const lines = linesInFlight(pending, frame, []);
       const texts = [...frame.filter(worthDrawing), ...lines.sent]
         .map((item) => (item.kind === 'message' ? item.text : ''));
-      expect(texts).toEqual(['what the reader wrote']);
+      expect(texts).toEqual(['what the user wrote']);
     }
   });
 

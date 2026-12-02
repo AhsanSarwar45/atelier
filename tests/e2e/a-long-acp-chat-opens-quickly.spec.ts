@@ -26,7 +26,7 @@ const FIXTURE = join(__dirname, '..', '.workbench-run-acp-long');
 const LONG = { id: 'acp-session-long', title: 'A very long chat over ACP', last: 'and that is the last answer over ACP, 1000' };
 const BUDGET_MS = 10_000;
 
-test('a thousand-turn chat replayed over ACP opens without the reader waiting on it', async ({ page, request }) => {
+test('a thousand-turn chat replayed over ACP opens without the user waiting on it', async ({ page, request }) => {
   test.setTimeout(120_000);
   test.skip(
     !process.env.BEADS_E2E_ACP_ADAPTERS?.includes('tests/fixtures/acp-adapters'),

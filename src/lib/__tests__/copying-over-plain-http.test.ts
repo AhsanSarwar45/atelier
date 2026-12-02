@@ -39,7 +39,7 @@ describe('copying without the clipboard API', () => {
     expect(carried).toBe('@src/a.ts:12-40\n  second line');
   });
 
-  it('puts the reader’s own selection back', async () => {
+  it('puts the user’s own selection back', async () => {
     document.body.innerHTML = '<p id="mine">Selected words</p>';
     const range = document.createRange();
     range.selectNodeContents(document.getElementById('mine')!);

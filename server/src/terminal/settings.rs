@@ -27,7 +27,7 @@
 //!
 //! ## Why a refusal here is a sentence and not a code
 //!
-//! It is drawn straight under the field the person typed into. A `422` with a
+//! It is drawn straight under the field the user typed into. A `422` with a
 //! JSON body would have to be translated into English by the browser, in words
 //! that would then say what this file believes rather than what it checked. So
 //! this answers a plain sentence naming the path, the way the terminal's own
@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use crate::routes::projects::AppState;
 use crate::terminal::shell;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
 /// The terminal's shell setting, and everything the screen needs to draw it.
@@ -55,7 +55,7 @@ struct TerminalShell {
     /// What was chosen, or `null` for nobody having chosen.
     shell: Option<String>,
     /// What this computer would open with nothing chosen, so the field can say
-    /// what leaving it empty means instead of leaving the reader to guess.
+    /// what leaving it empty means instead of leaving the user to guess.
     default: String,
     /// What there is to choose from. A suggestion and not a limit: a shell that
     /// is installed but unlisted is still a shell, and typing its path works.
@@ -117,7 +117,7 @@ fn as_it_stands(db: &AppState) -> Result<TerminalShell, Refusal> {
     // The default belongs on the list whether or not this computer lists it.
     // `/etc/shells` is a package manager's file, and a shell built by hand or
     // installed into a home directory is missing from it — including, on the
-    // machine this was written on, the one the person actually uses.
+    // machine this was written on, the one the user actually uses.
     if !available.contains(&default) {
         available.push(default.clone());
     }
@@ -159,7 +159,7 @@ fn said(path: PathBuf) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// The database refusing to answer, which is not the person's doing and is not
+/// The database refusing to answer, which is not the user's doing and is not
 /// written as though it were.
 fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
     (

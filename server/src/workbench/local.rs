@@ -339,10 +339,10 @@ pub async fn catalog() -> Vec<LocalModel> {
 /// Why local cannot be started, in the words of the thing that is missing.
 ///
 /// "Unavailable" on its own is the least useful true sentence the picker can
-/// say: the reader cannot tell a runtime they forgot to start from an install
+/// say: the user cannot tell a runtime they forgot to start from an install
 /// that is broken, and those want opposite things done about them. Both are
 /// named here, and the addresses that were tried are part of the answer —
-/// they are the reader's own loopback ports, and knowing which one was asked
+/// they are the user's own loopback ports, and knowing which one was asked
 /// is most of knowing what to start. The API key is never part of it
 /// (bw-u6cl.9).
 fn unavailable_reason(models: &[LocalModel], adapter: Option<&std::path::PathBuf>) -> Option<String> {

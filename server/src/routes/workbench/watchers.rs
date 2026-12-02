@@ -14,7 +14,7 @@
 //! as abandoned.
 //!
 //! Each watcher runs in a side chat of its own, started on the watched chat's
-//! account, model and effort unless the owner picked others (`runsOn`). A
+//! account, model and effort unless the user picked others (`runsOn`). A
 //! run is a turn of that chat: the check goes in as its prompt and its reply
 //! is read back. The chat can be opened and stopped like any other, is never
 //! a worker, and is never watched itself.
@@ -169,7 +169,7 @@ pub(crate) struct Handle {
     /// Watchers running now, as (owner chat, watcher), with the chat each
     /// reads, why it runs and since when.
     checking: Arc<Mutex<HashMap<(String, String), Value>>>,
-    /// Runs the owner stopped, as (owner chat, watcher).
+    /// Runs the user stopped, as (owner chat, watcher).
     stopping: Arc<Mutex<HashSet<(String, String)>>>,
     /// One turn at a time in each watcher's own chat, as (owner chat,
     /// watcher). Runs on several chats start together, and a reply read off
@@ -222,7 +222,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
                 fields.remove("savedIn");
                 fields.remove("replaces");
             }
-            // It runs on the chat's own account and model until the owner picks others.
+            // It runs on the chat's own account and model until the user picks others.
             config["runsOn"] = runs_on_of(&session);
             if let Some(triggers) = ask.get("triggers").filter(|t| t.is_object()) {
                 for (key, value) in triggers.as_object().unwrap() {
@@ -333,7 +333,7 @@ async fn side_of(state: &WorkbenchState, owner: &str, id: &str) -> Option<String
     }).await.ok().flatten()
 }
 
-/// Close a watcher's side chat if it runs, then delete it as the owner's own delete does.
+/// Close a watcher's side chat if it runs, then delete it as the user's own delete does.
 async fn discard(state: &WorkbenchState, id: &str) {
     let named = || serde_json::Map::from_iter([("sessionId".into(), json!(id))]);
     if state.registry.has_driver(id).await {
@@ -669,7 +669,7 @@ impl Engine {
                         self.prompted_by.insert(chat.to_string(), key);
                         self.from_watchers.entry(chat.to_string()).or_default().insert(text("messageId"));
                     }
-                    // The owner or anyone else spoke after it: the turn is theirs too.
+                    // The user or anyone else spoke after it: the turn is theirs too.
                     None => {
                         self.prompted_by.remove(chat);
                     }
@@ -944,7 +944,7 @@ async fn side_chat(state: &WorkbenchState, watcher: &Watcher) -> Result<String, 
 }
 
 /// Ask `prompt` as a turn of the watcher's chat and read its reply; `None`
-/// when the owner stopped the turn.
+/// when the user stopped the turn.
 async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String) -> Result<Option<String>, String> {
     use crate::workbench::actor::SessionUpdate;
     use tokio::sync::broadcast::error::RecvError;
@@ -991,7 +991,7 @@ async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String
     state.database().last_reply(side).await?.map(Some).ok_or_else(|| "the watcher's chat did not reply".into())
 }
 
-/// One run; `false` when the owner stopped it.
+/// One run; `false` when the user stopped it.
 async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str, result: &mut Value) -> Result<bool, String> {
     let session = state.database().get_session(chat.to_string()).await?.ok_or_else(|| format!("{chat} is gone"))?;
     let found = sections(state, &session).await.map_err(|e| e.message)?;
@@ -1149,7 +1149,7 @@ mod fill_tests {
         let scribe = config("watcher", "config", "scribe");
         assert_eq!(scribe["returns"], json!(["entries", "asks"]));
         assert_eq!(scribe["triggers"]["cooldownSeconds"], 300);
-        assert_eq!(scribe["triggers"]["toolCalls"], 30, "the owner's own triggers changed");
+        assert_eq!(scribe["triggers"]["toolCalls"], 30, "the user's own triggers changed");
         let custom = config("watcher", "config", "api-guard");
         assert_eq!(custom["returns"], json!(KINDS));
         assert_eq!(custom["triggers"]["cooldownSeconds"], COOLDOWN);

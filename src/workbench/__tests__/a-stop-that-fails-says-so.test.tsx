@@ -1,15 +1,15 @@
 /**
- * A Stop that does not stop anything, and whether he is told (bw-sxzv.4).
+ * A Stop that does not stop anything, and whether they are told (bw-sxzv.4).
  *
  * The button sent its command and threw the answer away. When the command was
  * refused — which is what happens in a chat whose agent is already gone — the
  * rejection went nowhere at all: no line, no change to the button, and the chip
- * beside it still saying Thinking. He clicked it again, and again, because
+ * beside it still saying Thinking. They clicked it again, and again, because
  * there was nothing on the screen to suggest clicking it was pointless.
  *
  * That is worst exactly where it matters most. Stop is the last thing left to
  * try in a chat that has already broken, so a Stop that fails in silence turns
- * one broken chat into a screen he cannot read at all.
+ * one broken chat into a screen they cannot read at all.
  *
  * The chat around the button is stood in for down to the two things this is
  * about: that the chat is working, so the button is drawn, and what the server
@@ -106,7 +106,7 @@ afterEach(() => {
 });
 
 describe('Stop, refused', () => {
-  it('says so on his screen, in the server’s own words', async () => {
+  it('says so on their screen, in the server’s own words', async () => {
     stopping = () => Promise.reject(new Error('That chat is no longer running.'));
 
     fireEvent.click(await aWorkingChat());
@@ -115,7 +115,7 @@ describe('Stop, refused', () => {
     expect(said).toHaveTextContent('The chat could not be stopped.');
     // Why it failed, not only that it did: the two reasons a Stop is refused —
     // the agent is gone, or another program holds the chat — call for different
-    // things from him, and only the server knows which one this was.
+    // things from them, and only the server knows which one this was.
     expect(said).toHaveTextContent('That chat is no longer running.');
   });
 
@@ -128,8 +128,8 @@ describe('Stop, refused', () => {
     expect(answering).toHaveBeenCalledWith({ type: 'session.stop', sessionId: 's1' });
   });
 
-  it('and the line goes when he tries again', async () => {
-    // A stale complaint under a button he has just pressed reads as a fresh
+  it('and the line goes when they try again', async () => {
+    // A stale complaint under a button they have just pressed reads as a fresh
     // one. The second press clears it before it asks.
     stopping = () => Promise.reject(new Error('That chat is no longer running.'));
     const stop = await aWorkingChat();

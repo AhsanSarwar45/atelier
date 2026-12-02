@@ -1,5 +1,5 @@
 //! Root access for a chat. The agent asks for a grant that lists the packages,
-//! services and files it needs, the owner approves it once with a passkey, and
+//! services and files it needs, the user approves it once with a passkey, and
 //! a root helper does only what the grant lists, for as long as it lasts, and
 //! can undo it.
 //!

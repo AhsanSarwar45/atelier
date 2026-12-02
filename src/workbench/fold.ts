@@ -79,13 +79,13 @@ export interface TranscriptMessage {
    * Set when this app's own composer wrote the message. The transcript reads a
    * user row's provenance from here rather than guessing it from the words, so
    * a message that happens to open like one of the SDK's own notes is still
-   * drawn as his (bw-oamr.1).
+   * drawn as their (bw-oamr.1).
    */
   composedHere?: boolean;
   /**
    * Set when Atelier itself sent the message (a workflow stage, an answer to a
    * task or proposal, a worker's report): what kind of sender, and a short
-   * label for it. Drawn as one automated-message row, not as his message.
+   * label for it. Drawn as one automated-message row, not as their message.
    */
   from?: MessageFrom;
   /** Set on the row that draws a presenter call's widgets: that call's id (bw-yh4nu). */
@@ -175,7 +175,7 @@ export interface TranscriptTool {
  * A line about the chat's own machinery rather than the agent's words.
  *
  * `rank` decides how loudly: `note` is always on the page in grey, `detail`
- * waits until the reader asks for everything (docs/agent-workbench.md §8.2.4).
+ * waits until the user asks for everything (docs/agent-workbench.md §8.2.4).
  */
 export interface TranscriptNote {
   kind: 'note';
@@ -205,9 +205,9 @@ export interface TranscriptAsk {
   href?: string;
   chosen: string | null;
   /**
-   * Who pressed the button. Absent for every card the owner answered himself,
+   * Who pressed the button. Absent for every card the user answered themselves,
    * which is all of them outside the app's own permission mode. The card reads
-   * it so an answer the app gave is never drawn as one he gave
+   * it so an answer the app gave is never drawn as one they gave
    * (`ANSWERED_BY_APP`, bw-0z25.1).
    */
   chosenBy?: typeof ANSWERED_BY_APP;
@@ -233,7 +233,7 @@ export interface TranscriptQuestion {
   questions: QuestionField[];
   answers: QuestionAnswer[] | null;
   /**
-   * Closed with no answer: the reader sent a message instead, or the turn
+   * Closed with no answer: the user sent a message instead, or the turn
    * stopped. Without it a closed question read as one still open, and its
    * form stayed on screen asking for an answer nobody would take (bw-1duw.1).
    */
@@ -320,7 +320,7 @@ export interface SubagentRow {
   /** Its last word, kept once it is finished. */
   result: string | null;
   /**
-   * Words the owner typed FOR this agent, in the order they were typed.
+   * Words the user typed FOR this agent, in the order they were typed.
    *
    * They were not delivered to it — nothing can — they were said to the chat
    * that sent it, naming it. Kept so the row can say so (§8.2.7).
@@ -380,7 +380,7 @@ function waited(agents: SubagentRow[], sentBy: string | null, waiting: boolean):
  * background the SDK is the only thing that ever says so — so a chat that
  * ends while a command is out leaves that row saying "working" with no
  * process, no driver and nothing left that could ever contradict it. Measured
- * on the owner's own board, 2026-09-04: 57 of the 75 rows still claiming to
+ * on the user's own board, 2026-09-04: 57 of the 75 rows still claiming to
  * work belonged to chats that were asleep, the oldest by fifteen hours.
  *
  * Asleep is the only state this reads. `idle` is a turn that ended, and a
@@ -390,7 +390,7 @@ function waited(agents: SubagentRow[], sentBy: string | null, waiting: boolean):
  *
  * Said as `stopped`, never as `done`: nobody watched these finish, and a row
  * that claims success it did not see is worse than one that admits it lost
- * sight of the work. The reason rides on the row so the reader is not left
+ * sight of the work. The reason rides on the row so the user is not left
  * guessing why it settled.
  */
 const LOST_SIGHT = 'The chat it was running in went to sleep, so nothing reported how it ended.';
@@ -429,7 +429,7 @@ export interface SessionView {
   /** Finished rows omitted from the opening snapshot; fetched only on expansion. */
   finishedAgentCount?: number;
   /**
-   * What the reader wrote while the agent worked and chose to hold, oldest
+   * What the user wrote while the agent worked and chose to hold, oldest
    * first. Kept by the server, so it is the same list in every window and
    * after a reload (bw-r54j.1).
    */
@@ -792,7 +792,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
               // The last reading wins, and a ping that carried none leaves the
               // one already on the row: a terminal that has closed is still
               // the terminal that ran, and blanking it would take the output
-              // off the screen at the moment the reader goes to read it.
+              // off the screen at the moment the user goes to read it.
               ...(e.terminal ? { terminal: e.terminal } : {}),
             }
           : it,
@@ -919,11 +919,11 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
         a.id === e.agentId
           ? {
               ...a,
-              // He stopped it, and that stays said. The SDK ends a row twice
+              // They stopped it, and that stays said. The SDK ends a row twice
               // over — its own notification about the work, and the receipt of
               // the call that dispatched it — and an interrupted call's receipt
               // can land after the notification saying it was stopped. Taking
-              // the later one would quietly rewrite what he did into a clean
+              // the later one would quietly rewrite what they did into a clean
               // finish, with nothing on the screen to say otherwise
               // (bw-7ks.22.27).
               state: a.state === 'stopped' ? 'stopped' : e.state,
@@ -1439,7 +1439,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
         const at = agentAt.get(e.agentId);
         if (at !== undefined) {
           const row = agents[at]!;
-          // A stop he asked for is final here too, for the reason the live arm
+          // A stop they asked for is final here too, for the reason the live arm
           // gives above: the second ending is the dispatching call's receipt,
           // and it comes back clean whatever became of the work (bw-7ks.22.27).
           const stopped = row.state === 'stopped';

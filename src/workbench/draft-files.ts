@@ -5,7 +5,7 @@
  * drawings of ONE list — the files this message carries — and they were built
  * from two different readings of the draft. The tray read the attached
  * images; the badges read the attached images AND every `@path` typed in
- * the line. So a path the reader wrote had a badge and no tile, and the tray
+ * the line. So a path the user wrote had a badge and no tile, and the tray
  * and the box disagreed about what was going with the message (bw-oamr.8).
  *
  * This is the one reading. The tray draws it and the box draws it, so there is
@@ -23,7 +23,7 @@ import { findReferences } from '@/workbench/references';
 
 /** One file the draft names, and exactly the characters that name it. */
 export interface DraftFile {
-  /** Steady across redraws, so a tile is not rebuilt under the reader's hand. */
+  /** Steady across redraws, so a tile is not rebuilt under the user's hand. */
   key: string;
   /** What to draw: a name, and where its bytes are. */
   file: ImagePayload;

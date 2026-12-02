@@ -210,7 +210,7 @@ const WORKER_USAGE: &str = "usage:
   atelier tool worker read ID [--all]
   atelier tool worker stop ID
 
-Workers run on the provider and account the owner chose for this chat.
+Workers run on the provider and account the user chose for this chat.
 A message to a worker mid-turn interrupts that turn and goes next; --queue makes
 it wait until the turn ends instead. cancel takes back messages you queued.
 stop ends the worker's turn without a message.

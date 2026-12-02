@@ -48,7 +48,7 @@ const PROJECT_DIR = join(__dirname, '..', '.chat-state-run');
 /**
  * The project every case here works in.
  *
- * Marked `isTest`, so it stays off the owner's dashboard and is swept up by the
+ * Marked `isTest`, so it stays off the user's dashboard and is swept up by the
  * teardown if a run dies before its own cleanup.
  */
 async function aFixtureProject(request: APIRequestContext): Promise<Project> {
@@ -138,7 +138,7 @@ test.describe('a chat another program is in', () => {
       await expect(page.getByTestId('session-state')).toHaveCount(0);
 
       // With its seconds, counted from when that terminal said it was busy and
-      // growing while the reader watches — the difference between a mark that
+      // growing while the user watches — the difference between a mark that
       // is alive and a mark that is merely drawn.
       const first = await secondsOn(chip);
       expect(first, 'the moving mark counted nothing').not.toBeNull();
@@ -201,7 +201,7 @@ test.describe('a chat another program is in', () => {
     chat.forget();
   });
 
-  test('keeps its external mark visible on the row the reader has open', async ({
+  test('keeps its external mark visible on the row the user has open', async ({
     page,
     request,
   }) => {
@@ -237,7 +237,7 @@ test.describe('a chat another program is in', () => {
       await expect(page.getByTestId('transcript')).toBeVisible({ timeout: 30_000 });
       await expect(row, 'the row left the rail when it was opened').toBeVisible();
       const opened = await mark.boundingBox();
-      expect(opened, 'the mark vanished on the row the reader has open').not.toBeNull();
+      expect(opened, 'the mark vanished on the row the user has open').not.toBeNull();
       expect(opened!.width, 'the mark changed width when its row was selected').toBeCloseTo(alone!.width, 0);
       expect(opened!.height, 'the mark changed height when its row was selected').toBeCloseTo(alone!.height, 0);
 
@@ -305,7 +305,7 @@ test.describe('a chat another program is in', () => {
     chat.forget();
   });
 
-  test('keeps the mark itself whole on the row the reader has open', async ({ page, request }) => {
+  test('keeps the mark itself whole on the row the user has open', async ({ page, request }) => {
     test.setTimeout(180_000);
     const project = await aFixtureProject(request);
     const chat = aChatSomebodyElseIsIn(project.path, 'Read the mark on the open row');
@@ -324,14 +324,14 @@ test.describe('a chat another program is in', () => {
       await expect(row, 'the row left the rail when it was opened').toBeVisible();
 
       const box = await mark.boundingBox();
-      expect(box, 'the mark drew no box on the row the reader has open').not.toBeNull();
+      expect(box, 'the mark drew no box on the row the user has open').not.toBeNull();
       expect(box!.width, 'the mark drew nothing wide').toBeGreaterThan(0);
       expect(box!.height, 'the mark drew nothing tall').toBeGreaterThan(0);
 
       // The measured fault: an idle mark is filled with `secondary`, and in
       // every theme this app ships that is the same colour as `accent`, which
       // is what fills the selected row — so "Idle" lost its shape on exactly
-      // the row he is looking at and read as loose text (bw-96is.16). Read off
+      // the row they are looking at and read as loose text (bw-96is.16). Read off
       // the drawn pixels, not a class, and compared against the row BEHIND it
       // rather than against a token, because that is what the eye does.
       const apart = await page.evaluate((id: string) => {
@@ -377,7 +377,7 @@ test.describe('a chat another program is in', () => {
       await expect(page.getByTestId('transcript').getByText(opening)).toBeVisible({ timeout: 30_000 });
 
       // Not a box that refuses: no box. A door with a lock on it where there
-      // is no door invites the reader to try the handle, and a keystroke that
+      // is no door invites the user to try the handle, and a keystroke that
       // got through would wake a SECOND agent on the same record (bw-96is.6).
       await expect(page.getByTestId('composer')).toHaveCount(0);
       await expect(page.getByTestId('send-button')).toHaveCount(0);
@@ -448,7 +448,7 @@ test.describe('a chat another program is in', () => {
       expect(nudged, `the row word is nudged ${nudged / 2}px down, not the one pixel the chip means`)
         .toBeLessThanOrEqual(3);
 
-      // The mark beside the name is the other half of what he compared, and it
+      // The mark beside the name is the other half of what they compared, and it
       // sits on the name's line rather than the chip's, so what is asked of it
       // is that it be drawn at all — the badge that used to be measured here
       // against the chip's height is gone (bw-68kf.1).

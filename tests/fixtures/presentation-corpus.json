@@ -1,5 +1,5 @@
 {
-  "note": "One corpus for the presentation contract. The presenter (server/src/workbench/media.rs) and the reader (src/workbench/chat-widgets.ts) both answer every case here, and both must return the verdict recorded against it. Add a case here before changing either validator.",
+  "note": "One corpus for the presentation contract. The presenter (server/src/workbench/media.rs) and the user (src/workbench/chat-widgets.ts) both answer every case here, and both must return the verdict recorded against it. Add a case here before changing either validator.",
   "widgets": [
     {
       "name": "no type at all",

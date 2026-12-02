@@ -13,7 +13,7 @@
  * and its socket in an effect and destroys both in that effect's cleanup, on
  * purpose and for good reasons of its own — so unmounting a pane to hide it
  * would drop the socket, throw away everything the shell had printed and put
- * the reader back at the bottom of a screen they had scrolled up from. Hiding
+ * the user back at the bottom of a screen they had scrolled up from. Hiding
  * costs a box with no size, which is a state the pane is built to sit in
  * quietly: it measures nothing until it has a size again.
  *

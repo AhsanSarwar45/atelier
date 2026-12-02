@@ -121,7 +121,7 @@ describe('what the chat is running, on its own line', () => {
   it('names the long-context build the way the terminal names it', async () => {
     // The chip said `Claude opus 5[1m]` and the picker an inch below it said
     // `claude-opus-5[1m]`: two spellings of one build, neither of them the name
-    // the reader's own terminal prints (bw-ja9l.11).
+    // the user's own terminal prints (bw-ja9l.11).
     draw('claude-opus-5[1m]', 'bypassPermissions', NO_MENU);
 
     expect(modelChip()?.textContent).toBe('Opus 5 (1M context)');

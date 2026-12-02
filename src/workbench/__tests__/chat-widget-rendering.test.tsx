@@ -45,7 +45,7 @@ describe('chat widget rendering', () => {
     expect(document.querySelector('video')).toHaveAttribute('src', '');
   });
 
-  it('lets the reader move through an explainer and exposes its evidence', () => {
+  it('lets the user move through an explainer and exposes its evidence', () => {
     render(<ChatWidgetView widget={widgets[9]!} />);
     expect(screen.getByRole('img', { name: 'Session recovery flow diagram, step 1 of 3' })).toBeVisible();
     expect(screen.getByText('Connection drops')).toBeVisible();

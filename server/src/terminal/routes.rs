@@ -21,7 +21,7 @@
 //! The browser sends the folder it is showing. Nothing here looks a project up,
 //! because the app already knows which one is on screen and this server would
 //! only be guessing at the same answer from further away. With no folder named,
-//! the shell starts in the person's home directory, which is where a shell
+//! the shell starts in the user's home directory, which is where a shell
 //! opened from anywhere else on this machine would start.
 //!
 //! It also sends the folder of the project on screen, kept as given and handed
@@ -32,7 +32,7 @@
 //!
 //! A path that is not there, or is there and is not a folder, is refused before
 //! a shell is started. The alternative is a spawn that fails somewhere inside
-//! the pty crate and reaches the person as a sentence about an error number.
+//! the pty crate and reaches the user as a sentence about an error number.
 //!
 //! Nothing narrower is checked. A shell can `cd` anywhere its owner can the
 //! moment it opens, so confining where it begins would keep out nobody who got
@@ -40,7 +40,7 @@
 //!
 //! ## Which shell is started
 //!
-//! Whichever one the person chose on the settings screen, and this computer's
+//! Whichever one the user chose on the settings screen, and this computer's
 //! own record when they have chosen none (`settings.rs`, `shell.rs`).
 //! The setting is read on every open rather than remembered, which is what
 //! makes the promise on the settings screen true: tabs already open keep the
@@ -67,7 +67,7 @@ use uuid::Uuid;
 /// are the same string as the server's.
 pub const MOUNTED_AT: &str = "/api/terminal";
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
 /// Every way to a shell, behind the guard that decides who may reach one.

@@ -135,7 +135,7 @@ async function offscreen(page: Page): Promise<Offender[]> {
 /**
  * Words cut off with nothing to say they were cut.
  *
- * A name trimmed with an ellipsis is a decision somebody made and the reader
+ * A name trimmed with an ellipsis is a decision somebody made and the user
  * can see it happened. A name that simply stops at the edge of its box reads
  * as the whole name, and is the fault this looks for.
  */
@@ -181,7 +181,7 @@ async function tooSmall(page: Page, floor: number): Promise<string[]> {
       // question to ask it: a chip keeps its own height and grows an INVISIBLE
       // target around it, exactly as the amend tick does (globals.css, the
       // coarse-pointer block). Asked here it read 44px only while it was being
-      // painted 44px tall, which is the fault the owner reported and
+      // painted 44px tall, which is the fault the user reported and
       // bw-e3dw.16 fixed. The honest measurement — the painted pill and the
       // area a thumb actually lands on, probed with `elementFromPoint` — is
       // made in tests/e2e/a-chip-stays-a-chip.spec.ts.
@@ -833,7 +833,7 @@ test.describe('overlays and dialogs', () => {
       // for it than it took, so on a phone — where the heading wraps and the
       // second line runs the full width — it sat on the version number. It
       // was inside the screen, inside its box and not cut off, so all four
-      // judgements above passed it and the owner had to report it by eye.
+      // judgements above passed it and the user had to report it by eye.
       //
       // On the project list rather than a chat, because the notice draws on
       // every screen and this asks nothing of the project behind it.

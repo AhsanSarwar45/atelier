@@ -41,7 +41,7 @@ interface SectionDef {
   label: string;
   /** One word for what it does to the target, shown as a badge. */
   effect: 'Replaces' | 'Merges';
-  /** The badge's tooltip, for the reader who wants the detail. */
+  /** The badge's tooltip, for the user who wants the detail. */
   hint: string;
 }
 

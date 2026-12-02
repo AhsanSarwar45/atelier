@@ -154,7 +154,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
    * The column on the other edge, which is the chat's own — the same switch,
    * the same width, the same remembered diff (bw-rpgh.5). Only the Git tab is
    * offered here: there is no chat behind this tab to have sent anything away,
-   * so an Agents tab would be a tab onto an empty panel. What the reader has
+   * so an Agents tab would be a tab onto an empty panel. What the user has
    * open is one thing about the app rather than one thing about a tab, so
    * crossing from the chat to the files does not shut it.
    */
@@ -175,7 +175,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
   const showDiff = diffTab !== null;
   const openCommit = diffTab?.commit ?? null;
   // The file the tab was opened on, read once: putting `file` in the effect
-  // below would throw the sheet open again on every file the reader picks.
+  // below would throw the sheet open again on every file the user picks.
   const openedOn = useRef(file);
 
   useEffect(() => {
@@ -294,10 +294,10 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
 
   // The strip's own way of naming a file, beside `openFile` above: the tree
   // pushes, because clicking through a tree is a journey Back should be able
-  // to walk; a tab is where the reader already is, so it replaces.
+  // to walk; a tab is where the user already is, so it replaces.
   //
   // `tab` is written every time: dropping the last file from an address that
-  // never spelled the tab out would otherwise send the reader to the board.
+  // never spelled the tab out would otherwise send the user to the board.
   const show = useCallback(
     (path: string | null) => router.replace(addressWith(params, { tab: 'files', file: path, line: null })),
     [router, params],
@@ -309,7 +309,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
    *
    * A folder is reported as itself, so what was open INSIDE it has to be worked
    * out here, which is right: this is the part that knows what is open. The
-   * address is replaced rather than pushed, because the reader did not travel
+   * address is replaced rather than pushed, because the user did not travel
    * anywhere — the file they were already looking at is now called something
    * else, and a Back that returned to a name with nothing behind it would be a
    * dead end.
@@ -444,7 +444,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
 
   // Read once when the file is named, and again whenever its folder moves. Each
   // fresh read is handed to the viewer, which decides what it means: nothing
-  // typed yet and the text takes; something typed and the reader is asked
+  // typed yet and the text takes; something typed and the user is asked
   // (`use-file-edits.ts`). This is what makes a file written from a terminal
   // show up here without a reload, and what makes a save settle.
   const folder = file ? file.slice(0, file.lastIndexOf('/')) : null;

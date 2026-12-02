@@ -54,7 +54,7 @@ describe('how long ago a command was run', () => {
   const secondsAgo = (seconds: number) => Math.round(now / 1000) - seconds;
 
   it('says nothing at all when the shell did not write a time down', () => {
-    // bash only records times if the person asked for them, so this is the
+    // bash only records times if the user asked for them, so this is the
     // common case and not the odd one.
     expect(whenAgo(null, now)).toBeNull();
   });

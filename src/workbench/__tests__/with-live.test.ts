@@ -219,10 +219,10 @@ describe('the working mark keeps up', () => {
 });
 
 /**
- * The list is ordered by when the person himself last spoke, and the live
+ * The list is ordered by when the user themselves last spoke, and the live
  * stream must not drag a row up it. The complaint: rows jumped around under
- * the manager's cursor while agents worked, and the chat he was talking in
- * slid away from him mid-sentence (bw-zhs9).
+ * the manager's cursor while agents worked, and the chat they were talking in
+ * slid away from them mid-sentence (bw-zhs9).
  */
 describe('what the stream may move a row for', () => {
   const spoke = '2026-08-16T09:00:00.000Z';
@@ -243,7 +243,7 @@ describe('what the stream may move a row for', () => {
     expect(withLive(rows, [working]).map((r) => r.sessionId)).toEqual(['talking', 'busy']);
   });
 
-  it('a message he sends carries its chat to the top', () => {
+  it('a message they send carries its chat to the top', () => {
     const rows = [
       row({ sessionId: 'talking', lastActiveAt: spoke, lastSpokeAt: spoke }),
       row({ sessionId: 'busy', lastActiveAt: '2026-08-16T08:00:00.000Z', lastSpokeAt: '2026-08-16T08:00:00.000Z' }),
@@ -253,7 +253,7 @@ describe('what the stream may move a row for', () => {
   });
 
   it('never backwards: the row keeps a later time read from the chat’s own record', () => {
-    // He typed in a terminal, which our driver never saw; the record did.
+    // They typed in a terminal, which our driver never saw; the record did.
     const known = row({ sessionId: 's1', lastSpokeAt: '2026-08-16T12:00:00.000Z' });
     const stale = session({ id: 's1', lastSpokeAt: '2026-08-16T09:00:00.000Z' });
     expect(withLive([known], [stale])[0]!.lastSpokeAt).toBe('2026-08-16T12:00:00.000Z');

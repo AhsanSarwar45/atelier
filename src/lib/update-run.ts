@@ -72,7 +72,7 @@ const CALLED: Record<UpdatePhase, string> = {
  * we published, and that sentence is the whole message: it is the difference
  * between "try again later" and "something answered for the download host".
  * `API error: 502` in front of it reads as a hiccup and buries the reason, and
- * the number is the app's business, not the reader's (bw-167m.2).
+ * the number is the app's business, not the user's (bw-167m.2).
  */
 export function whatTheServerSaid(trouble: unknown): string {
   const said = trouble instanceof Error ? trouble.message : "";

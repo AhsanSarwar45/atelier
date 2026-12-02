@@ -48,7 +48,7 @@ lines at a time.
 3. Read the promising files before you choose, around the lines found. A
    matching line is a hint, not proof.
 4. Stop when you are confident, or when new searches stop finding anything new.
-   Be quick: the person is waiting.
+   Be quick: the user is waiting.
 
 ## Answer
 

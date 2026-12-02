@@ -37,7 +37,7 @@ export function attachmentSrc(image: Pick<ImagePayload, 'dataUrl'> & { asset?: s
  * Where the bytes of a file already on this machine are served from.
  *
  * A path typed into the writing box is not an attachment yet — nothing was
- * read and nothing was kept — but it is still a file the reader wants to see,
+ * read and nothing was kept — but it is still a file the user wants to see,
  * and this is the door the Files tab and the transcript's own previews already
  * go through (bw-oamr.8).
  */

@@ -152,7 +152,7 @@ fn a_template_change_applies_at_once() {
     apply(&store, &set).unwrap();
     let template = grids::get_template(store.connection(), "p", "renderer").unwrap().unwrap();
     assert_eq!(template.columns.len(), 1, "the template's columns are live");
-    assert!(template.pending.is_none(), "nothing waits for the owner");
+    assert!(template.pending.is_none(), "nothing waits for the user");
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn a_task_with_cells_needs_the_owners_task_like_any_task() {
     let payload = json!({"type": "chore", "title": "Glare", "why": "Coverage",
         "plan": {"steps": [{"id": "a", "text": "Work on glare", "checks": [shell_check("unit", "cargo test glare", "FAILED", &[])]}]},
         "cells": [{"grid": "camera", "row": "glare", "col": "gpu"}]});
-    assert!(refused(ask(&store, "create", None, payload, None)).contains("@task"), "only tasks need the owner's approval");
+    assert!(refused(ask(&store, "create", None, payload, None)).contains("@task"), "only tasks need the user's approval");
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn next_hands_out_cells_with_no_task_payload() {
     assert_eq!(cell.next.as_deref(), Some("atelier grid prove camera glare gpu"), "a reviewed cell's next command proves it");
 }
 
-/// A database from before: a grid draft waiting for the owner, a cell a task
+/// A database from before: a grid draft waiting for the user, a cell a task
 /// claimed, and a cell waiting for an N/A answer. Opening it brings each over.
 #[test]
 fn a_database_from_before_is_brought_over() {
@@ -274,9 +274,9 @@ fn a_database_from_before_is_brought_over() {
     let _reopened = Store::open(&path).unwrap();
     let connection = rusqlite::Connection::open(&path).unwrap();
     let lens = get_cell(&connection, "p", "lens", "iris", "gpu").unwrap();
-    assert!(lens.is_some_and(|cell| cell.state == "unchecked"), "a draft that waited for the owner is a live grid");
+    assert!(lens.is_some_and(|cell| cell.state == "unchecked"), "a draft that waited for the user is a live grid");
     let glare = get_cell(&connection, "p", "camera", "glare", "gpu").unwrap().unwrap();
     assert_eq!(glare.state, "gap", "a claimed cell is back to the state it had before the claim");
     let sunstar = get_cell(&connection, "p", "camera", "sunstar", "perf").unwrap().unwrap();
-    assert_eq!(sunstar.state, "na", "an N/A that waited for the owner is N/A");
+    assert_eq!(sunstar.state, "na", "an N/A that waited for the user is N/A");
 }

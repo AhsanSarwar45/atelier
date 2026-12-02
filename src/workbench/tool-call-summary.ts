@@ -1,14 +1,14 @@
 /**
  * What a tool call DID, in the words the manager would use for it.
  *
- * The complaint this answers is his, 2026-08-24: "whenever claude runs
+ * The complaint this answers is their, 2026-08-24: "whenever claude runs
  * commands, it shows as those raw commands and its difficult for reader to know
  * what it is… it will say that in plain language, for example 'Closed bead
  * efd-dfd'". Seven of every ten calls a chat makes is a shell command, and
  * every one of them drew as its own shell, cut at sixty characters — so the row
- * a reader most wants to skim was the one he had to parse.
+ * a reader most wants to skim was the one they had to parse.
  *
- * Three things were measured over his own record before any rule was written
+ * Three things were measured over their own record before any rule was written
  * here — 2,740 sessions, 110,373 shell commands — and each one decided a rule:
  *
  *  - 81.6% of commands are a chain rather than a command, so naming the first
@@ -358,7 +358,7 @@ function words(link: string): string[] {
  *
  * Done a word at a time rather than by a regex over the string, because the
  * regex that did it — a setting repeated one-or-more times, each ending in a
- * run of non-space — backtracked its way to 3.6 of the 17 microseconds his
+ * run of non-space — backtracked its way to 3.6 of the 17 microseconds their
  * longest command cost.
  */
 function stripped(argv: string[]): string[] {
@@ -478,7 +478,7 @@ const GRAVE: Record<string, { verb: string; alone: string }> = {
  * A grave verb anywhere in a command, however deeply it is nested.
  *
  * Reading the chain link by link finds most of them. This finds the rest, and
- * measuring his record is what said it was needed: 306 commands that delete or
+ * measuring their record is what said it was needed: 306 commands that delete or
  * kill hid the verb from a proper read — inside `sh -c 'cd x && rm -f y'`,
  * behind an `xargs`, as `git rm`, or in the body of a here-document, where the
  * body is not shell at all and a stray apostrophe in it swallows everything
@@ -486,9 +486,9 @@ const GRAVE: Record<string, { verb: string; alone: string }> = {
  * than parsing.
  *
  * It is deliberately eager. A sentence that says "deletes files" about a line
- * that did not is a small annoyance the reader can settle by opening the row.
+ * that did not is a small annoyance the user can settle by opening the row.
  * One that stays quiet about a line that did is the fault this whole file
- * exists to prevent, and he would have no way of catching it.
+ * exists to prevent, and they would have no way of catching it.
  */
 const GRAVE_ANYWHERE =
   /(?:^|[\n;&|(`"']|--\s|-exec(?:dir)?\s|\b(?:then|do|else)\s)\s*(?:(?:sudo|nohup|setsid|time|git|xargs|timeout|nice|docker|kubectl)\s+(?:-\S+\s+|\d+\s+)*){0,3}(rm|rmdir|shred|mkfs|killall|pkill|kill)\s+(?!-0\b)/;
@@ -512,7 +512,7 @@ const GRAVE_BACKSTOP: Record<string, { did: string; does: string }> = {
 /** A grave stage, or null when this link is ordinary. */
 function graveStage(head: string, argv: string[]): Stage | null {
   // `kill -0` sends no signal at all — it asks whether a process is still
-  // there, and 41 of his commands use it to wait for one. It is not a kill.
+  // there, and 41 of their commands use it to wait for one. It is not a kill.
   if ((head === 'kill' || head === 'pkill') && has(argv, '-0')) return null;
   const heavy = GRAVE[head];
   if (heavy) {
@@ -579,7 +579,7 @@ function graveStage(head: string, argv: string[]): Stage | null {
  * Neither holds any of the four words below. The chain reader catches a plain
  * `find … -delete` by its head, but a `find` on the first line of a five-line
  * script never reaches it, and that is exactly the shape the replay found in
- * his own record: `find data/leaves -type d -empty -delete` opening a script,
+ * their own record: `find data/leaves -type d -empty -delete` opening a script,
  * said as "Ran a shell script (3 lines)" and nothing more (bw-7ks.24.7).
  *
  * `-delete-branch` and `--delete-label` are flags that hold the word and throw
@@ -700,7 +700,7 @@ const GIT: Record<string, (argv: string[]) => string> = {
   worktree: (a) => {
     const how = a[2] ?? '';
     // "Cut a worktree" was the trade's word for it and nobody else's. The
-    // manager, reading it on his own screen: "wtf does cutting a wotkree
+    // manager, reading it on their own screen: "wtf does cutting a wotkree
     // mean?" — git's own verb is `add`, and the sentence is for a reader, not
     // for git (bw-gci9).
     if (how === 'add') return `Made a worktree${object(a, 3) ? ` at ${leaf(object(a, 3))}` : ''}`;
@@ -1208,7 +1208,7 @@ const HEADS: Record<string, Rule> = {
   },
   ln: { kind: 'edit', say: (a) => `Linked ${brief(place(objects(a, 1)[objects(a, 1).length - 1] ?? '')) || 'a path'}` },
   chmod: { kind: 'edit', say: (a) => `Changed the permissions on ${brief(place(objects(a, 1)[1] ?? '')) || 'a path'}` },
-  chown: { kind: 'edit', say: (a) => `Changed the owner of ${brief(place(objects(a, 1)[1] ?? '')) || 'a path'}` },
+  chown: { kind: 'edit', say: (a) => `Changed the user of ${brief(place(objects(a, 1)[1] ?? '')) || 'a path'}` },
   tar: { kind: 'edit', say: (a) => (has(a, '-x') ? 'Unpacked an archive' : 'Packed an archive') },
   zip: { kind: 'edit', say: () => 'Packed an archive' },
   unzip: { kind: 'edit', say: () => 'Unpacked an archive' },
@@ -1914,7 +1914,7 @@ export function whatACommandDid(command: string, shellDepth = 0): Ran | null {
       }
       const argv = headOf(stripped(words(link.text)));
       // A folder change is WHERE a command ran and never WHAT it did. A quarter
-      // of his commands open with one, and naming it as a stage named nothing.
+      // of their commands open with one, and naming it as a stage named nothing.
       if (argv.length && named(argv[0]!) === 'cd') {
         if (!where) where = folder(argv);
         continue;
@@ -1941,7 +1941,7 @@ export function whatACommandDid(command: string, shellDepth = 0): Ran | null {
   }
 
   // Grave stages go in first, so one can never be pushed off the end by three
-  // harmless ones in front of it — then the order the reader saw is put back.
+  // harmless ones in front of it — then the order the user saw is put back.
   const shown = visibleStages(stages);
   const left = stages.length - shown.length + missed;
 
@@ -2038,7 +2038,7 @@ function mcpSaid(name: string, input: Record<string, unknown>): Ran | null {
  * Every tool the chat can call that is not a shell command.
  *
  * `Grep`, `Glob` and `WebFetch` are the SDK's own names for these, and a row
- * that prints one is showing the reader the machine's word rather than his —
+ * that prints one is showing the user the machine's word rather than their —
  * the same fault `sdk-message-text.ts` answers for the machine's states.
  */
 const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
@@ -2151,7 +2151,7 @@ const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
 
 /**
  * Every command word the table has a sentence for, and every tool that is not
- * a command. Handed out so the check that replays his whole record
+ * a command. Handed out so the check that replays their whole record
  * (scripts/chat-says-what-it-ran.mjs) can report what is covered against the
  * real table rather than against a second copy of it that goes stale.
  */

@@ -1,4 +1,4 @@
-//! Clearing old chats by the owner's rules.
+//! Clearing old chats by the user's rules.
 //!
 //! A rule names an age, what to do with chats older than that — delete the
 //! whole chat, archive it, remove only its images or only its other files,
@@ -13,7 +13,7 @@
 //! back; a rule that deletes chats deletes archives of that age too. Images
 //! and files are marked removed in the storage index and their stored file is
 //! deleted once no chat still shows it. Chats linked to a card that is still
-//! open are left alone unless the owner turns that off.
+//! open are left alone unless the user turns that off.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -879,7 +879,7 @@ impl Cleaner {
     }
 
     /// Hand the chat record's unused pages back to the disk, a step at a
-    /// time, after a cleanup the owner asked for. Does nothing until the
+    /// time, after a cleanup the user asked for. Does nothing until the
     /// record has been shrunk once (`compact`).
     pub async fn reclaim(&self, registry: &WorkbenchRegistry) {
         loop {
@@ -1092,7 +1092,7 @@ pub(crate) fn read_chats(path: &Path) -> Result<Vec<Chat>, String> {
 }
 
 /// The maintenance job that keeps the storage index caught up, hands freed space
-/// back and follows the owner's rules about once a day. With no rule on it
+/// back and follows the user's rules about once a day. With no rule on it
 /// removes nothing.
 ///
 /// `runtime` is where the parts that go through the registry run; the job

@@ -9,7 +9,7 @@
  * y=832 with only y<508 left to look at (bw-e3dw.1).
  *
  * `window.visualViewport` is the one thing that does say: it is the part of the
- * page the reader can actually see, and the keyboard is the difference between
+ * page the user can actually see, and the keyboard is the difference between
  * it and the window. So the inset is published once, as a custom property on
  * the document, and anything that has to stay out from under the keyboard —
  * the shell's own height, the `@` menu's placement — reads that instead of

@@ -97,7 +97,7 @@ pub fn set_tool_override(name: &str, path: Option<PathBuf>) {
 /// afresh.
 ///
 /// This is what makes a tool installed after startup findable without one:
-/// the reader is told what to install, and the attempt after they have done it
+/// the user is told what to install, and the attempt after they have done it
 /// must go and look rather than repeat what we knew before.
 pub fn forget_tools() {
     if let Some(tools) = TOOLS.get() {
@@ -143,7 +143,7 @@ fn remembered(name: &str, look: impl FnOnce() -> Option<PathBuf>) -> Option<Path
 /// The endings a name may be worn with here, as this computer's PATHEXT gives
 /// them.
 ///
-/// Windows keeps what counts as runnable in that one variable and the reader
+/// Windows keeps what counts as runnable in that one variable and the user
 /// never types the ending: `npm` means `npm.cmd`, `node` means `node.exe`.
 /// The text is handed in rather than read here so the rule can be put to a
 /// list of our own, and a computer that hands us no PATHEXT at all — which is
@@ -193,7 +193,7 @@ fn here_endings() -> Vec<String> {
     }
 }
 
-/// The places the reader's own list names, as the PATH text spells them.
+/// The places the user's own list names, as the PATH text spells them.
 ///
 /// This used to be a `which`/`where` we started, which is the one thing a
 /// search on a computer with no list of places cannot do: `which` is itself
@@ -214,7 +214,7 @@ fn places_on(path: Option<&OsStr>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The places a tool is looked for beyond the reader's own PATH.
+/// The places a tool is looked for beyond the user's own PATH.
 ///
 /// Two kinds sit here. The first is where an installer puts a program without
 /// asking anybody to touch a shell profile, which is the case a service
@@ -235,7 +235,7 @@ fn tool_dirs() -> Vec<PathBuf> {
 
 /// The places a tool is looked for on Windows.
 ///
-/// The reader's home and the environment are handed in rather than read here,
+/// The user's home and the environment are handed in rather than read here,
 /// because none of this had ever been run: every folder below was written from
 /// documentation on a Linux machine, and a rule only Windows reaches is a rule
 /// nobody has read back (bw-dwxw). `told` is what the computer says a variable
@@ -350,7 +350,7 @@ fn search_in(endings: &[String], dirs: &[PathBuf], spellings: &[&str]) -> Option
 /// Every folder a tool may be installed in, given the user's own list as text: their
 /// places first, the usual install and system folders after them.
 ///
-/// The text is handed in so the whole list can be built with the reader's
+/// The text is handed in so the whole list can be built with the user's
 /// places emptied — the case this search exists for — without emptying the
 /// PATH that every other test in this process shares.
 fn places_from(path: Option<&OsStr>) -> Vec<PathBuf> {
@@ -367,7 +367,7 @@ fn every_place() -> Vec<PathBuf> {
 /// Where a named tool is on this computer, if it is here at all.
 ///
 /// `name` is what we call the tool and what its answer is remembered under;
-/// `others` are the other spellings the same tool wears. The reader's own list
+/// `others` are the other spellings the same tool wears. The user's own list
 /// of places is walked first, then the usual install and system folders — one
 /// walk over one list, so that nothing in the search needs a tool to find a
 /// tool.
@@ -796,7 +796,7 @@ mod tests {
         assert_eq!(
             endings(Some(OsStr::new(".COM;.EXE;.CMD"))),
             vec![".com", ".exe", ".cmd"],
-            "the reader's own answer, spelt the way a file name is"
+            "the user's own answer, spelt the way a file name is"
         );
         for silent in [None, Some(OsStr::new("")), Some(OsStr::new("   "))] {
             let shipped = endings(silent);
@@ -855,7 +855,7 @@ mod tests {
         assert!(
             dirs.iter().position(|d| d.starts_with(&home))
                 < dirs.iter().position(|d| d == &windows.join("System32")),
-            "the reader's own folders are looked in before the system's"
+            "the user's own folders are looked in before the system's"
         );
     }
 
@@ -874,7 +874,7 @@ mod tests {
     }
 
     /// Asking for `git` on a Windows computer has to find the file `git.exe`,
-    /// in the folder Git for Windows installs into. The reader never types the
+    /// in the folder Git for Windows installs into. The user never types the
     /// ending, and no minimal PATH names that folder.
     #[test]
     fn git_is_found_as_an_exe_in_the_folder_git_installs_into() {
@@ -922,7 +922,7 @@ mod tests {
         assert!(
             apple.iter().position(|d| d == &PathBuf::from("/opt/homebrew/bin"))
                 < apple.iter().position(|d| d == &PathBuf::from("/usr/bin")),
-            "what the reader installed is preferred to what the system shipped"
+            "what the user installed is preferred to what the system shipped"
         );
 
         let other = unix_dirs(None, false);

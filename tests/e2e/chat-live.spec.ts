@@ -34,7 +34,7 @@ import {
  */
 
 /**
- * What the rail draws before the reader scrolls — the number that turned "low
+ * What the rail draws before the user scrolls — the number that turned "low
  * down" into "absent" (src/workbench/chat-sidebar.tsx, SCREENFUL).
  */
 const SCREENFUL = 40;
@@ -63,7 +63,7 @@ function keyOf(row: RestoreRow): string {
  * side, and a shared one puts another case's chats on the list this case
  * counts — rows it is asserting about while their owner deletes them.
  *
- * An instance that already has a chat being worked in — the owner's own board,
+ * An instance that already has a chat being worked in — the user's own board,
  * pointed at with BEADS_E2E_PROJECT — is taken as it stands, because that is
  * the machine the complaint came from.
  */
@@ -74,7 +74,7 @@ async function withAWorkingChat(request: APIRequestContext): Promise<{ project: 
     return (await (await request.get(`${api}/api/workbench/restore?${q}`)).json()) as RestoreRow[];
   };
 
-  // The owner's own board, pointed at with BEADS_E2E_PROJECT, is taken as it
+  // The user's own board, pointed at with BEADS_E2E_PROJECT, is taken as it
   // stands when it already has a chat being worked in: that is the machine the
   // complaint came from and its list is the thing under suspicion.
   if (process.env.BEADS_E2E_PROJECT) {
@@ -109,7 +109,7 @@ async function withAWorkingChat(request: APIRequestContext): Promise<{ project: 
  * What a case stood up, put away when it ends however it ends.
  *
  * A marker left behind says a chat is being worked in for every run after this
- * one, and a project left behind is a row on the reader's own list. Both go.
+ * one, and a project left behind is a row on the user's own list. Both go.
  *
  * The RECORDS stay where they are, on purpose. The sidecar watches the whole
  * of the config folder and says one word when it moves; a folder it cannot
@@ -298,7 +298,7 @@ test.describe('a chat that is working', () => {
 
 test.describe('the door into a conversation somebody else is in', () => {
   /**
-   * The lock the reader sees is drawn by the browser, from a stream that can
+   * The lock the user sees is drawn by the browser, from a stream that can
    * drop — and it did drop on the manager's machine, after which a chat the
    * server itself called running opened with an ordinary writing box. So the
    * refusal is asked of the server directly here, the way a browser with a dead
@@ -342,7 +342,7 @@ test.describe('the door into a conversation somebody else is in', () => {
       release();
     }
 
-    // That program has stopped, so the chat is the reader's to take up.
+    // That program has stopped, so the chat is the user's to take up.
     const facts = await request.get(`${backend()}/api/workbench/session/${sessionId}`);
     expect(((await facts.json()) as { runningElsewhere?: boolean }).runningElsewhere).toBe(false);
 
@@ -420,7 +420,7 @@ test.describe('a chat another program is running', () => {
       release();
     }
 
-    // That program has stopped: the chat is the reader's to take up, and the
+    // That program has stopped: the chat is the user's to take up, and the
     // box is back by itself because the stream it went away on says so.
     await expect(page.getByTestId('composer')).toBeEnabled({ timeout: 30_000 });
     await expect(page.getByTestId('open-elsewhere')).toHaveCount(0);
@@ -430,7 +430,7 @@ test.describe('a chat another program is running', () => {
   /**
    * A chat another program is working in is read while nobody here is looking.
    *
-   * The reading used to start when the chat was opened and stop when the reader
+   * The reading used to start when the chat was opened and stop when the user
    * looked away, so a terminal chat went on working with this app knowing
    * nothing about it, and switching back paid for the whole silent stretch at
    * once — a quiet chat that suddenly produced everything it had said, and a
@@ -444,7 +444,7 @@ test.describe('a chat another program is running', () => {
    * face value: a chat mid-command drawn as Idle. The record has spoken since,
    * so the record answers.
    */
-  test('keeps reading a chat another program runs while the reader is elsewhere', async ({ page, request }) => {
+  test('keeps reading a chat another program runs while the user is elsewhere', async ({ page, request }) => {
     test.setTimeout(180_000);
     const project = await aProjectOfItsOwn(request, 'unwatched');
     putAwayAfter(() => project.remove());
@@ -537,7 +537,7 @@ test.describe('a chat another program is running', () => {
       });
       await expect(page.locator('[data-testid="tool-row"]')).toHaveAttribute('data-tool-status', 'running');
 
-      // He looks at something else, and what was in the air lands while nobody
+      // They look at something else, and what was in the air lands while nobody
       // is watching that chat.
       await page.goto(`/project?id=${project.id}&tab=tasks`);
       await expect(page.getByTestId('transcript')).toHaveCount(0, { timeout: 30_000 });

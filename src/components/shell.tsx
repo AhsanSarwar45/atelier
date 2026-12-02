@@ -144,7 +144,7 @@ export function Shell({
   activeTab,
   children,
 }: {
-  /** The project bar's contents: back, the name, its menu, and what follows the owner. */
+  /** The project bar's contents: back, the name, its menu, and what follows the user. */
   bar: ReactNode;
   /** What a theme adds to the project bar, and nothing else. */
   barClassName?: string;

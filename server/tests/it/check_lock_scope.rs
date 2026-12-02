@@ -1,7 +1,7 @@
 //! Approval records what a check depends on, not only the files it names:
 //! the whole test folder its files live in (shared test helpers, fixtures,
 //! tolerances). Nothing is locked, but done flags each of those that
-//! changed for the owner. And a check that runs fewer tests than it did at
+//! changed for the user. And a check that runs fewer tests than it did at
 //! start fails.
 
 

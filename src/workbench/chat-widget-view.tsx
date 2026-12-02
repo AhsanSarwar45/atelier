@@ -353,7 +353,7 @@ export function ChatWidgetView({ widget }: { widget: ChatWidget }) {
   // `w-max` is what makes the frame's scroller work at all: a table told to
   // fill its box shrinks to fit instead of overflowing, so the scroll bar never
   // appeared and the columns crushed together on a phone. Sized to its content
-  // it overflows and the reader pushes it along, the same shape the sequence
+  // it overflows and the user pushes it along, the same shape the sequence
   // diagram above already uses (bw-343e.2).
   return (
     <WidgetFrame kind="table" title={widget.title} className="overflow-x-auto"><table className="w-max min-w-full text-left text-xs"><thead className="border-b bg-muted/40"><tr>{widget.columns.map((column) => <th key={column} className="px-3 py-2 font-medium">{column}</th>)}</tr></thead><tbody>{widget.rows.map((row, index) => <tr key={index} className="border-b last:border-0">{row.map((cell, cellIndex) => <td key={cellIndex} className="px-3 py-2 text-muted-foreground">{cell}</td>)}</tr>)}</tbody></table></WidgetFrame>

@@ -98,7 +98,7 @@ Use an artifact when no widget can carry the idea. Pick the smallest kind:
 - `mermaid` (Mermaid): standard diagrams such as flowchart, sequence, state,
   class, entity, architecture, timeline, journey, Gantt or mind map. Fastest and
   most compact.
-- `flow` (React Flow, laid out by ELK): a large graph the reader pans, zooms or
+- `flow` (React Flow, laid out by ELK): a large graph the user pans, zooms or
   rearranges, such as dependencies, service maps or pipelines.
 - `scene` (SVG playback with reduced-motion support): a vector illustration
   with named scenarios, narrated steps, and objects following paths. Use it when

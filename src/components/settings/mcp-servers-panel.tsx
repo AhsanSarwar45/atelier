@@ -85,7 +85,7 @@ function launchOf(s: McpServer): string {
  * This used to be the raw launch command, because a settings file holds
  * nothing else — no name, no description, no icon. Where the catalogue knows
  * the server, the line about what it is for goes here instead and the command
- * becomes a detail the reader can open. Where it does not, the command stays:
+ * becomes a detail the user can open. Where it does not, the command stays:
  * something true is better than nothing.
  */
 export function Subtitle({ server }: { server: McpServer }) {

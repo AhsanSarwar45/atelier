@@ -91,7 +91,7 @@ export function pinning(state: OpenFiles, path: string): OpenFiles {
 /**
  * Closed by its × or by a middle click.
  *
- * When the file being read is the one closed, the reader is left looking at the
+ * When the file being read is the one closed, the user is left looking at the
  * tab that slid into its place, and at the one before it when it was the last —
  * the same landing every editor makes, so the strip never closes down to a file
  * still being open but nothing on screen.

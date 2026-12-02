@@ -175,7 +175,7 @@ export function launch(server, image, pass = []) {
   if (remote?.url) return { transport: 'http', url: remote.url };
   if (image) {
     // `-e NAME` with no value forwards the variable the client already set on
-    // the docker process, which is how the reader's answers reach the server.
+    // the docker process, which is how the user's answers reach the server.
     const forward = pass.flatMap((name) => ['-e', name]);
     return { transport: 'stdio', command: 'docker', args: ['run', '-i', '--rm', ...forward, image.split('@')[0]], container: true };
   }
@@ -234,7 +234,7 @@ async function main() {
       it.icon = it.icon ?? also.icon;
       it.image = it.image ?? also.image;
       const server = found[n];
-      // What the reader has to supply: the registry's required variables when
+      // What the user has to supply: the registry's required variables when
       // it knows the server, and Docker's declared secrets when it does not.
       const wanted = server
         ? needs(server)

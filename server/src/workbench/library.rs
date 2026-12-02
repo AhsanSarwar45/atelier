@@ -182,7 +182,7 @@ pub struct Resolved {
 pub struct Snapshot {
     pub revision: String,
     pub items: Vec<Resolved>,
-    /// The owner turned tasks off here (tasks::switch): the chat is told
+    /// The user turned tasks off here (tasks::switch): the chat is told
     /// nothing of tasks or grids.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tasks_off: bool,
@@ -661,14 +661,14 @@ pub fn write_with_source(
 /// and waiting (docs/tasks.md, "Require approval").
 fn without_approval(rules: &str) -> String {
     const ASK: &str = "write only the
-  check files, run `atelier task propose`, and stop. The owner answers
+  check files, run `atelier task propose`, and stop. The user answers
   **Create task** (start it), **Just do it** (work without a task),
   **Cancel** (remove the check files) or **Request changes** with a note
   (revise and propose again). A new proposal replaces a waiting one.";
     const CREATE: &str = "write the
-  check files, run `atelier task create`, then start it. The owner has
+  check files, run `atelier task create`, then start it. The user has
   turned approval off, so do not propose and wait.";
-    const REFUSED: &str = " `create` is refused unless the owner's latest
+    const REFUSED: &str = " `create` is refused unless the user's latest
   message has `@task`.";
     debug_assert!(rules.contains(ASK) && rules.contains(REFUSED), "the Tasks rules no longer say what without_approval replaces");
     rules.replace(ASK, CREATE).replace(REFUSED, "")
@@ -1026,7 +1026,7 @@ impl Snapshot {
     /// The block that tells the agent to run `/skill:<id>`, for a message that
     /// starts with one; nothing for any other message.
     ///
-    /// A block of its own, sent after everything the person sent, rather than
+    /// A block of its own, sent after everything the user sent, rather than
     /// the message's text rewritten: a message with an attachment is sent as
     /// its parts, and rewriting the text alone lost the instructions on the way
     /// (bw-mi3s.2).
@@ -1035,7 +1035,7 @@ impl Snapshot {
             return Ok(None);
         };
         let (id, arguments) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-        // The block says outright that this is a command the person ran, so the
+        // The block says outright that this is a command the user ran, so the
         // provider carries it out the way it would one of its own slash
         // commands rather than reading a pasted skill as background (bw-zldt.1).
         let arguments = arguments.trim();
@@ -1047,7 +1047,7 @@ impl Snapshot {
         );
         Ok(Some(super::metadata::added_by_atelier(super::metadata::COMMAND, &body)))
     }
-    /// A `/skill:` line and its block together, as one text: what the person
+    /// A `/skill:` line and its block together, as one text: what the user
     /// typed stays first and stays theirs, and the instructions ride in a block
     /// Atelier added, which the chat's title and transcript leave out.
     pub fn expand(&self, text: &str) -> Result<Option<String>, String> {
@@ -1465,7 +1465,7 @@ mod tests {
         let expanded = snap.expand("/skill:manual `literal`\nsecond line").unwrap().unwrap();
         assert!(expanded.contains("{{two}} $(touch should-not-exist) {{unknown}}"));
         assert!(expanded.contains("`literal`\nsecond line"));
-        // The line is what the person typed; the instructions are Atelier's,
+        // The line is what the user typed; the instructions are Atelier's,
         // told as a command to carry out, and left out of their words
         // (bw-zldt.1).
         assert!(expanded.starts_with("/skill:manual `literal`\nsecond line\n\n<atelier_command>"));

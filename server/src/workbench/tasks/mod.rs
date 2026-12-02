@@ -99,7 +99,7 @@ CREATE INDEX IF NOT EXISTS task_proposal_by_session ON task_proposal(session_id,
 
 pub const AGENT_ACTIONS: &[&str] = &["create", "propose", "start", "check", "block", "unblock", "amend", "done", "cancel", "take", "note"];
 pub const OWNER_ACTIONS: &[&str] = &["approve", "reopen", "undo_amend", "cancel", "release", "answer_proposal", "create", "note"];
-/// The owner's answers to a proposal (`propose`); `changes` (Request
+/// The user's answers to a proposal (`propose`); `changes` (Request
 /// changes, with a note) is answered by `request_changes`.
 pub const PROPOSAL_CHOICES: &[&str] = &["create", "just_do_it", "cancel"];
 pub const STATUSES: &[&str] = &["todo", "in_progress", "blocked", "review", "done", "cancelled"];
@@ -122,7 +122,7 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
     for (table, column) in [
         ("task", "check_state"), ("task_proposal", "flags"),
         ("task", "decisions"), ("task", "type_def"), ("task_proposal", "decisions"), ("task_proposal", "type_def"),
-        // The owner's note when they ask for changes to a proposal.
+        // The user's note when they ask for changes to a proposal.
         ("task_proposal", "note"),
     ] {
         let has = connection
@@ -161,7 +161,7 @@ pub fn release_session(connection: &Connection, session_id: &str, now: i64) -> r
             &json!({"from": session_id, "reason": "session deleted"}))?;
     }
     // A proposal waits on the chat that made it; with the chat gone nobody
-    // would hear the owner's answer.
+    // would hear the user's answer.
     connection.execute(
         "UPDATE task_proposal SET status = 'cancelled', decided_at = ?2 WHERE session_id = ?1 AND status = 'pending'",
         params![session_id, now],
@@ -243,7 +243,7 @@ pub struct TaskRow {
     /// {ITEM: {CHECK: {p50, samples}}}}`. None for a task made before checks.
     pub check_state: Option<Value>,
     /// `{TYPE: reason}`: why the agent chose the task's type and declined
-    /// each other one (Null for a task made before, or by the owner).
+    /// each other one (Null for a task made before, or by the user).
     pub decisions: Value,
     /// A custom type's `{name, description, code, review}` as it was when
     /// the task was made; None for a built-in type.
@@ -446,7 +446,7 @@ pub struct Request {
     pub check_results: Option<checks::CheckResults>,
     /// The types the project offers (catalog.rs), read by the route.
     pub types: catalog::Catalog,
-    /// The owner turned Require approval off (`switch::approval`): an
+    /// The user turned Require approval off (`switch::approval`): an
     /// agent's create needs no `@task`.
     pub approval_off: bool,
     pub now: i64,
@@ -700,14 +700,14 @@ pub struct Draft {
     pub plan: Value,
     /// Grid cells the task works on; it references them, and they do not depend on it.
     pub cells: Vec<super::grids::CellRef>,
-    /// `{TYPE: reason}` (Null when the owner made the task).
+    /// `{TYPE: reason}` (Null when the user made the task).
     pub decisions: Value,
     /// A custom type's definition (Task.type_def).
     pub type_def: Option<Value>,
 }
 
 /// Who wrote a draft: an agent gives a reason for every type and answers
-/// every default item of its type; the server, building the owner's task
+/// every default item of its type; the server, building the user's task
 /// from grid cells, adds the default items for the agent to answer at start.
 #[derive(Clone, Copy, PartialEq)]
 enum Author {
@@ -888,7 +888,7 @@ fn insert_task(
     Ok(task)
 }
 
-/// Whether the owner's latest message in this chat asks for a task with a
+/// Whether the user's latest message in this chat asks for a task with a
 /// bare `@task`. Only then may an agent create one; otherwise it proposes.
 pub fn owner_asked_for_a_task(connection: &Connection, session: &str) -> rusqlite::Result<bool> {
     let latest: Option<String> = connection
@@ -909,8 +909,8 @@ pub fn owner_asked_for_a_task(connection: &Connection, session: &str) -> rusqlit
 
 /* ------------------------------------------------------------------ proposals */
 
-/// A task an agent asked the owner about (`atelier task propose`). It is not a
-/// task: it has no number and is in no list until the owner says Create task.
+/// A task an agent asked the user about (`atelier task propose`). It is not a
+/// task: it has no number and is in no list until the user says Create task.
 #[derive(Clone, Debug)]
 pub struct ProposalRow {
     pub project_id: String,
@@ -921,8 +921,8 @@ pub struct ProposalRow {
     pub why: String,
     pub plan: Value,
     /// `pending`, then `created`, `just_do_it`, `cancelled`,
-    /// `changes_requested` (the owner sent it back with a note) or
-    /// `superseded` (the chat proposed again before the owner answered).
+    /// `changes_requested` (the user sent it back with a note) or
+    /// `superseded` (the chat proposed again before the user answered).
     pub status: String,
     pub task_number: Option<i64>,
     pub created_at: i64,
@@ -935,7 +935,7 @@ pub struct ProposalRow {
     pub decisions: Value,
     /// A custom type's definition (Task.type_def).
     pub type_def: Option<Value>,
-    /// What the owner asked to change (`changes_requested`).
+    /// What the user asked to change (`changes_requested`).
     pub note: Option<String>,
 }
 
@@ -977,7 +977,7 @@ pub fn get_proposal(connection: &Connection, project: &str, id: i64) -> rusqlite
         .optional()
 }
 
-/// A chat's proposals still waiting for the owner, oldest first.
+/// A chat's proposals still waiting for the user, oldest first.
 pub fn pending_proposals(connection: &Connection, session: &str) -> rusqlite::Result<Vec<ProposalRow>> {
     let mut statement = connection.prepare(&format!(
         "SELECT {PROPOSAL_READ} FROM task_proposal WHERE session_id = ?1 AND status = 'pending' ORDER BY id"
@@ -998,7 +998,7 @@ pub fn proposal_json(proposal: &ProposalRow) -> Value {
     })
 }
 
-/// The card `atelier task propose` prints: the draft and the owner's three buttons.
+/// The card `atelier task propose` prints: the draft and the user's three buttons.
 pub fn proposal_widget(proposal: &Value) -> Result<String, String> {
     super::media::widget_block(&json!({"type": "task", "event": "propose", "proposal": proposal}))
 }
@@ -1046,7 +1046,7 @@ pub fn propose(
         note: None,
     };
     // A chat proposing again replaces its proposal still waiting: the newest
-    // plan is the one the owner answers.
+    // plan is the one the user answers.
     connection.execute(
         "UPDATE task_proposal SET status = 'superseded', decided_at = ?3
          WHERE project_id = ?1 AND session_id = ?2 AND status = 'pending'",
@@ -1067,13 +1067,13 @@ pub fn propose(
             proposal.type_def.as_ref().map(Value::to_string),
         ],
     )?;
-    let summary = "Proposed a task; it replaces any proposal of this chat still waiting. The owner answers on the card \
-        with Create task, Just do it, Cancel or Request changes. Stop here and end your turn without starting the work. The owner's answer arrives as your next message."
+    let summary = "Proposed a task; it replaces any proposal of this chat still waiting. The user answers on the card \
+        with Create task, Just do it, Cancel or Request changes. Stop here and end your turn without starting the work. The user's answer arrives as your next message."
         .to_string();
     Ok((proposal, summary))
 }
 
-/// The owner's answer to a proposal. `create` makes it a todo task in the
+/// The user's answer to a proposal. `create` makes it a todo task in the
 /// chat that proposed it; `just_do_it` and `cancel` discard it.
 pub fn answer_proposal(
     store: &Store,
@@ -1133,7 +1133,7 @@ pub fn answer_proposal(
     Ok((proposal, task, grids))
 }
 
-/// The owner's Request changes: the proposal closes with their note, and
+/// The user's Request changes: the proposal closes with their note, and
 /// the chat's agent is told to propose again.
 pub fn request_changes(store: &Store, project: &str, id: i64, note: &str, now: i64) -> Result<ProposalRow, TaskError> {
     let note = note.trim();
@@ -1156,7 +1156,7 @@ pub fn request_changes(store: &Store, project: &str, id: i64, note: &str, now: i
     Ok(proposal)
 }
 
-/// What the proposing chat's agent is told of the owner's answer.
+/// What the proposing chat's agent is told of the user's answer.
 pub fn answer_prompt(proposal: &ProposalRow) -> String {
     match (proposal.status.as_str(), proposal.task_number) {
         ("changes_requested", _) => format!(
@@ -1176,7 +1176,7 @@ pub fn answer_prompt(proposal: &ProposalRow) -> String {
     }
 }
 
-/// The owner's Create task on the Grids screen: a todo task, assigned to
+/// The user's Create task on the Grids screen: a todo task, assigned to
 /// `session`, for the cells of `pick` that need work, which it references. The
 /// task, the grids touched, and what the chat is told.
 pub fn create_from_pick(
@@ -1206,7 +1206,7 @@ pub fn create_from_pick(
     transaction.commit()?;
     let number = task.number;
     let prompt = format!(
-        "The owner created task #{number} from the {} grid ({}). Start it with `atelier task start {number}` and work \
+        "The user created task #{number} from the {} grid ({}). Start it with `atelier task start {number}` and work \
          through its cells: prove each with `atelier grid prove`, and mark N/A with `atelier grid na` where a requirement \
          does not apply.",
         pick.slug,
@@ -1215,7 +1215,7 @@ pub fn create_from_pick(
     Ok((task, grids, prompt))
 }
 
-/// The owner actions the assigned chat's agent is told of (`owner_prompt`).
+/// The user actions the assigned chat's agent is told of (`owner_prompt`).
 pub const TOLD_ACTIONS: &[&str] = &["approve", "reopen", "undo_amend"];
 
 /// The chat to tell of an action that succeeded: the assigned chat, when the
@@ -1232,15 +1232,15 @@ fn sentence(note: &str) -> String {
 }
 
 /// What the assigned chat is told when the workflow approves its task. Like
-/// the owner's approval, it says nothing about merging or branches: merging
-/// is the owner's own call (`@merge`) or a workflow stage's.
+/// the user's approval, it says nothing about merging or branches: merging
+/// is the user's own call (`@merge`) or a workflow stage's.
 pub fn workflow_approval(task: &TaskRow) -> String {
     format!("The workflow approved task #{} \"{}\".", task.number, task.title)
 }
 
-/// What the assigned chat's agent is told when the owner approves or reopens
+/// What the assigned chat's agent is told when the user approves or reopens
 /// its task, or answers its plan change. `task` is the task after the action;
-/// `note` is the owner's, if any. An approval says only that: nothing about
+/// `note` is the user's, if any. An approval says only that: nothing about
 /// merging, branches or a base branch, which git can only guess. None for any
 /// other action.
 pub fn owner_prompt(action: &str, task: &TaskRow, note: &str) -> Option<String> {
@@ -1282,7 +1282,7 @@ pub fn open_section(connection: &Connection, session: &str) -> rusqlite::Result<
         }
     }
     for proposal in pending_proposals(connection, session)? {
-        lines.push(format!("proposal [awaiting the owner's answer] {}: {}", proposal.kind, proposal.title));
+        lines.push(format!("proposal [awaiting the user's answer] {}: {}", proposal.kind, proposal.title));
     }
     let grid_lines = super::grids::open_lines(connection, session)?;
     let mut sections = Vec::new();
@@ -1346,13 +1346,13 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
 
     if action == "create" {
         if owner {
-            return refuse("the owner creates a task from grid cells with {grid, chat}, on its own route");
+            return refuse("the user creates a task from grid cells with {grid, chat}, on its own route");
         }
         let draft = check_draft(&request.payload, "create", &request.types, Author::Agent)?;
         if !request.approval_off && !owner_asked_for_a_task(connection, caller.unwrap())? {
             return refuse(
-                "the owner has not asked for a task: their latest message has no @task. Do not create one yourself. \
-                 Run `atelier task propose` with this same payload and stop; the owner answers Create task, Just do it or \
+                "the user has not asked for a task: their latest message has no @task. Do not create one yourself. \
+                 Run `atelier task propose` with this same payload and stop; the user answers Create task, Just do it or \
                  Cancel, and the answer comes back to you as a message.",
             );
         }
@@ -1548,11 +1548,11 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
                 return refuse(format!("the proposed plan is the same as #{number}'s current plan"));
             }
             let reason = request.payload.get("reason").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty());
-            // What the change replaces, so the owner can undo it.
+            // What the change replaces, so the user can undo it.
             let previous = json!({"plan": task.plan, "checkState": task.check_state, "checks": task.checks});
             let weakens = checks::may_weaken(&task.kind, &task.plan, plan);
             if check_state::has_checks(&task) {
-                // A check is changed only for a reason the owner reads.
+                // A check is changed only for a reason the user reads.
                 if reason.is_none() {
                     return refuse("reason is required: amend takes {plan, reason}, with why a check is wrong or impossible as approved");
                 }
@@ -1571,7 +1571,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             if !weakens.is_empty() {
                 payload["weakens"] = json!(weakens);
                 summary.push_str(&format!(
-                    " It may weaken what the owner approved: {}. Make sure it doesn't: the approved checks are the proof the work is done. If it does, amend it back.",
+                    " It may weaken what the user approved: {}. Make sure it doesn't: the approved checks are the proof the work is done. If it does, amend it back.",
                     weakens.join("; ")
                 ));
             }
@@ -1598,7 +1598,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             }
             if review {
                 task.status = "review".into();
-                ("submitted", payload, format!("#{number} is submitted for review; the owner approves it or reopens it with a note, and their answer arrives as your next message.{}", check_state::edited_warning(&edited)))
+                ("submitted", payload, format!("#{number} is submitted for review; the user approves it or reopens it with a note, and their answer arrives as your next message.{}", check_state::edited_warning(&edited)))
             } else {
                 task.status = "done".into();
                 task.finished_at = Some(now);
@@ -1797,7 +1797,7 @@ mod tests {
         }
     }
 
-    /// The owner sends a message in a chat.
+    /// The user sends a message in a chat.
     fn owner_says(store: &Store, session: &str, text: &str) {
         let count: i64 = store.connection().query_row("SELECT COUNT(*) FROM message", [], |row| row.get(0)).unwrap();
         let id = format!("m{count}");
@@ -1983,7 +1983,7 @@ mod tests {
     }
 
     /// An approval never brings up merging or names a base branch, in any
-    /// chat and whatever git says: merging is the owner's own call (`@merge`),
+    /// chat and whatever git says: merging is the user's own call (`@merge`),
     /// and a guessed base such as `main` can be the wrong one.
     #[test]
     fn an_approval_never_talks_about_merging() {
@@ -2008,7 +2008,7 @@ mod tests {
         let one = create(&store, "s1", "plan");
         agent(&store, "s1", "start", Some(one), json!({})).unwrap();
         let done = agent(&store, "s1", "done", Some(one), done_payload("plan")).unwrap();
-        assert_eq!(told_chat("agent", "done", &done.task), None, "only the owner's answers are told");
+        assert_eq!(told_chat("agent", "done", &done.task), None, "only the user's answers are told");
 
         let reopened = owner(&store, "reopen", one, json!({"note": "more detail"})).unwrap();
         assert_eq!(told_chat("owner", "reopen", &reopened.task), Some("s1"));
@@ -2120,9 +2120,9 @@ mod tests {
         assert!(refused(agent(&store, "s2", "create", None, draft("chore"))).contains("atelier task propose"));
         owner_says(&store, "s1", "thanks, now the other thing");
         assert!(refused(agent(&store, "s1", "create", None, draft("chore"))).contains("atelier task propose"));
-        // What Atelier added after the owner's words is not the owner asking.
+        // What Atelier added after the user's words is not the user asking.
         owner_says(&store, "s1", &format!("hello{}", crate::workbench::metadata::added_by_atelier(
-            crate::workbench::metadata::REFERENCES, "@task — The owner asks you to create a task")));
+            crate::workbench::metadata::REFERENCES, "@task — The user asks you to create a task")));
         assert!(refused(agent(&store, "s1", "create", None, draft("chore"))).contains("atelier task propose"));
     }
 
@@ -2278,7 +2278,7 @@ mod tests {
         let section = open_section(store.connection(), "s1").unwrap();
         assert_eq!(
             section,
-            format!("Your open tasks in this chat:\n#{one} [todo] chore: T\n#{two} [in_progress] bug: T\nproposal [awaiting the owner's answer] docs: T")
+            format!("Your open tasks in this chat:\n#{one} [todo] chore: T\n#{two} [in_progress] bug: T\nproposal [awaiting the user's answer] docs: T")
         );
         let guidance = crate::workbench::session_policy::with_open_tasks("RULES".into(), &section);
         assert!(guidance.starts_with("RULES\n\nYour open tasks in this chat:"), "{guidance}");

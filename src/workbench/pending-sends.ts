@@ -32,7 +32,7 @@ export interface PendingSend {
   images: ImagePayload[];
 }
 
-/** Where the reader's unrecorded lines are drawn. */
+/** Where the user's unrecorded lines are drawn. */
 export interface LinesInFlight {
   /** Drawn as sent, after the transcript's own rows, in the order they were sent. */
   sent: TranscriptMessage[];
@@ -42,7 +42,7 @@ export interface LinesInFlight {
   outstanding: PendingSend[];
 }
 
-/** Places every line the reader has written that the transcript does not yet show. */
+/** Places every line the user has written that the transcript does not yet show. */
 export function linesInFlight(
   pending: readonly PendingSend[],
   items: readonly TranscriptItem[],
@@ -84,7 +84,7 @@ function drawnAsSent(line: Pick<PendingSend, 'id' | 'text' | 'images'>): Transcr
  * A user message is built from `message.started` before the frame carrying its
  * words arrives, so for a moment the transcript holds a row that says nothing.
  * Drawn, that is an empty bubble that fills a beat later (bw-w29l), and worth
- * nothing to the reader even where no line was drawn ahead of it, as in a chat
+ * nothing to the user even where no line was drawn ahead of it, as in a chat
  * this browser did not send into. Until it says something, the line drawn for
  * it stands in its place.
  *

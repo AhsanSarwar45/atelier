@@ -184,7 +184,7 @@ export function resyncScrollbar(term: Terminal): void {
 /**
  * The clipboard as a program in the shell may use it (OSC 52): to set, never to read.
  *
- * xterm's own provider answers a read too, which hands whatever the person last
+ * xterm's own provider answers a read too, which hands whatever the user last
  * copied — a password, a token — to any program that asks, including one on a
  * machine at the other end of an ssh. Desktop terminals refuse that by default,
  * and so does this one. A write still needs the secure page the clipboard API

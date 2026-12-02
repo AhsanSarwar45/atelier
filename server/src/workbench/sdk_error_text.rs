@@ -40,7 +40,7 @@ fn found(haystack: &str, needle: &str) -> Option<usize> {
 /// The provider's own words for when the condition lifts, quoted as it wrote
 /// them.
 ///
-/// Its literal, over every one of these in the owner's own record: `You've hit
+/// Its literal, over every one of these in the user's own record: `You've hit
 /// your session limit · resets 9pm (Asia/Karachi)`, with a date in front of the
 /// time when the wait needs one and ` · progress saved` after it when the turn
 /// was kept. Codex writes the other opening: `… or try again at Sep 3rd, 2036
@@ -56,7 +56,7 @@ fn found(haystack: &str, needle: &str) -> Option<usize> {
 /// The openings each kit writes in front of that time.
 ///
 /// A kit nobody has read yet gets both, because neither turns up in ordinary
-/// prose and a missing clause costs the reader more than a stray one.
+/// prose and a missing clause costs the user more than a stray one.
 fn openings(provider: &str) -> &'static [&'static str] {
     match provider {
         "claude" => &["resets"],
@@ -250,7 +250,7 @@ mod tests {
         }
     }
 
-    /// Every usage limit in the owner's own record arrived as prose naming a
+    /// Every usage limit in the user's own record arrived as prose naming a
     /// wall clock and none of them carried an instant, so prose is the only
     /// place the time is written down (bw-gao7).
     #[test]

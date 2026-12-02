@@ -146,7 +146,7 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
   const sentBy = row.toolCallId ?? row.id;
   // A command has no conversation, and never had one. What it has is a
   // terminal, and this pane draws that instead: no transcript is read for it,
-  // no older pages are fetched, and no box invites the reader to talk to a
+  // no older pages are fetched, and no box invites the user to talk to a
   // shell (command-run.ts).
   const isShell = row.kind === 'command';
   const live = useMemo(() => saidBy(items, row), [items, row]);
@@ -395,7 +395,7 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
           </div>
         )}
 
-        {/* Words the reader typed FOR it, and where they actually went. Drawn
+        {/* Words the user typed FOR it, and where they actually went. Drawn
             as relayed, never as said to it: it never heard them. */}
         {row.relayed.length > 0 && (
           <div className="border-t border-border/60 px-4 py-3" data-testid="agent-view-relayed" data-count={row.relayed.length}>

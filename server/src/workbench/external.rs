@@ -1923,7 +1923,7 @@ mod tests {
      * The marker is written when a turn ends; the record is written on every
      * line of the next one. So for most of a working turn the marker's word is
      * the older of the two, and taking it at face value drew a busy terminal
-     * chat as Idle on the list — which is what the owner reported seeing "in a
+     * chat as Idle on the list — which is what the user reported seeing "in a
      * lot of situations".
      */
     #[test]

@@ -10,11 +10,11 @@ import { ruledPng } from './fixture-png';
  * An image of any size can be zoomed out until the whole of it is in the room
  * (bw-e3dw.17).
  *
- * The owner, from the running app: "for images we arent able to zoom out below
+ * The user, from the running app: "for images we arent able to zoom out below
  * 25%, large images cant be fit into view as such, we need much more zoom out".
  * The floor was `ZOOMS[0]`, a constant — and a constant is an absolute answer
  * to a relative question. A 4000px image on a 390px phone stage needs 0.0975
- * to fit, so 25% was not a floor the reader could stop at, it was a wall they
+ * to fit, so 25% was not a floor the user could stop at, it was a wall they
  * stopped against.
  *
  * The claim is therefore not "the number went lower". It is that after asking,
@@ -99,7 +99,7 @@ function say(what: string, m: Awaited<ReturnType<typeof measured>>): string {
 /**
  * Zoom out by pressing zoom-out, until pressing it stops changing anything.
  *
- * This is the reader's own route to the floor and it works whichever floor the
+ * This is the user's own route to the floor and it works whichever floor the
  * app has, which is what makes it the measurement that can be taken before the
  * change as well as after. Twenty presses is far more than the ladder is long.
  */
@@ -154,7 +154,7 @@ for (const screen of [
       await openTheBigImage(page, request, join(__dirname, '..', `.image-fits-${screen.dir}-judge`));
       const opened = await measured(page);
 
-      // 1. Zooming out on its own reaches a fit. This is the owner's own route
+      // 1. Zooming out on its own reaches a fit. This is the user's own route
       //    — press the minus until it stops — and it is the one that failed.
       const out = await zoomedAllTheWayOut(page);
       expect(out.drawn.width, say('zoomed out, the image is still wider than its room', out))

@@ -80,7 +80,7 @@ describe('what the open-files strip holds', () => {
     const three = pinning(pinning(pinning(NOTHING_OPEN, A), B), C);
     const middle = { ...three, current: B };
     expect(closing(middle, B).current).toBe(C);
-    // The last one has nothing to its right, so the reader lands to the left.
+    // The last one has nothing to its right, so the user lands to the left.
     expect(closing(three, C).current).toBe(B);
     expect(closing(pinning(NOTHING_OPEN, A), A)).toEqual(NOTHING_OPEN);
   });

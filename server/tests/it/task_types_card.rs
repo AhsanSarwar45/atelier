@@ -1,4 +1,4 @@
-//! A task types change is shown to the owner as a card in the chat, with an
+//! A task types change is shown to the user as a card in the chat, with an
 //! Undo that undoes that change only: once a later change is made, the card's
 //! Undo is refused instead of undoing the later one.
 

@@ -83,7 +83,7 @@ describe('a chat of ours', () => {
     expect(chatState({ state: 'dormant', label: null }).word).toBe('Asleep');
   });
 
-  it('waiting on the reader is its own mark, not working', () => {
+  it('waiting on the user is its own mark, not working', () => {
     const read = chatState({ state: 'waiting_permission', since: 9 });
     expect([read.working, read.waiting, read.since]).toEqual([false, true, 9]);
   });
@@ -188,7 +188,7 @@ describe('what an external session is doing, from the two available signals', ()
 
   it('counts the step from the last line written and the turn from where it began', () => {
     // Two numbers, because they answer two questions. The record's newest write
-    // is where the step the reader is watching started; the burst's own start is
+    // is where the step the user is watching started; the burst's own start is
     // how long the whole answer has run. One clock reported the second and was
     // read as the first (bw-jaoz.14.4).
     const begun = now - 30_000;
@@ -241,11 +241,11 @@ describe('what an external session is doing, from the two available signals', ()
 describe('what the end of a record says about the turn', () => {
   const call = { type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} };
 
-  it('owes an answer after anything the person said', () => {
+  it('owes an answer after anything the user said', () => {
     expect(answerOwed({ type: 'user', message: { role: 'user', content: 'run the tests' } })).toBe(true);
   });
 
-  it('owes one after a command’s output comes back, which is written as his line', () => {
+  it('owes one after a command’s output comes back, which is written as their line', () => {
     expect(
       answerOwed({
         type: 'user',
@@ -594,7 +594,7 @@ describe('what the end of a record names outright', () => {
     expect(tailState(JSON.parse(LIMIT))).toEqual({ doing: 'retrying', detail: 'resets 4:40pm' });
   });
 
-  it('keeps the time and drops what the reader already knows', () => {
+  it('keeps the time and drops what the user already knows', () => {
     // All three wordings are on this disk. The zone is this machine's own — the
     // SDK prints the local one — and "progress saved" is reassurance rather than
     // a time. The date survives, because it is the only sign of a long wait.

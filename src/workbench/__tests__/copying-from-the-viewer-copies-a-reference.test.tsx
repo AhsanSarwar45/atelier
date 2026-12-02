@@ -63,7 +63,7 @@ const ROOT = '/home/reader/project';
 /** Ten numbered lines, so a line's number can be read off its text. */
 const SOURCE = `${Array.from({ length: 10 }, (_, at) => `const line${at + 1} = ${at + 1};`).join('\n')}\n`;
 
-/** What the reader's clipboard was last handed. */
+/** What the user's clipboard was last handed. */
 let clipboard = '';
 
 beforeAll(() => {
@@ -128,7 +128,7 @@ describe('a selection in the viewer copies a reference', () => {
 
   it('does not count a line the selection only reached the start of', () => {
     // Dragging to the end of line 7 and on to the newline lands on the start of
-    // line 8, which the reader did not select and must not be named.
+    // line 8, which the user did not select and must not be named.
     const state = stateOf(SOURCE);
     const copied = copiedSelection(state, { from: state.doc.line(4).from, to: state.doc.line(8).from });
 

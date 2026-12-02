@@ -115,7 +115,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Its own data folder and its own home: this must not touch the reader's
+# Its own data folder and its own home: this must not touch the user's
 # projects, their settings or their reports.
 start() {
   local host="$1" port="$2" workbench_port="$3" said="$4"
@@ -249,7 +249,7 @@ if [ -n "$PRINTED_NAME" ]; then
     fail "nothing of this app answered at $PRINTED_NAME"
   fi
 elif [ -n "$OWN_NAME" ] && [ -n "$(addresses_of "$OWN_NAME")" ]; then
-  fail "this computer answers to $OWN_NAME and it was never offered — the reader is left with a number that moves"
+  fail "this computer answers to $OWN_NAME and it was never offered — the user is left with a number that moves"
 else
   skip "this computer is not found under a name on its own network"
   if grep -q '\.local' "$SAID"; then

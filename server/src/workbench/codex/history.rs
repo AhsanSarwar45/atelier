@@ -57,7 +57,7 @@ fn human_message(row: &Value) -> bool {
 
 /// When something last happened in the chat, as the rollout itself says.
 ///
-/// Not the file's modification time, and not the reader's index. A rollout is
+/// Not the file's modification time, and not the user's index. A rollout is
 /// rewritten for reasons that are not the conversation, and a chat nobody has
 /// worked in since March then reports the moment this app happened to look at
 /// it. The rows carry the truth (bw-t26l.22).
@@ -277,15 +277,15 @@ fn last_row_timestamp(path: &Path, floor: u64, accept: impl Fn(&Value) -> bool) 
 /// Codex writes the answer into the first line of the rollout, `session_meta`:
 /// `source` is `"cli"` or `"vscode"` for a person's own thread and
 /// an object naming the subagent kind for one another thread started —
-/// `{"subagent":{"other":"guardian"}}` is what every one of the owner's 144
+/// `{"subagent":{"other":"guardian"}}` is what every one of the user's 144
 /// guardian review threads carried. The index's `thread/list` answers the
 /// same field on the thread when it has it, and is asked first (bw-p61.17).
 ///
 /// `"exec"` is a non-interactive `codex exec` run, and a program begins
 /// those: the app for every external review (bw-s7cd), and scripts and skills
-/// by the thousand — 4,733 of the owner's threads were one image-generation
+/// by the thousand — 4,733 of the user's threads were one image-generation
 /// script's runs, every one `"exec"` with `thread_source` `"user"`, and they
-/// buried the person's own chats in the sidebar (bw-6usxb). Nothing in the
+/// buried the user's own chats in the sidebar (bw-6usxb). Nothing in the
 /// record tells a run typed by hand from one a script started, so every
 /// `"exec"` thread is the agents' own; the switch that shows every chat still
 /// shows them.
@@ -379,7 +379,7 @@ fn read_session_source(path: &Path) -> Option<Value> {
 /// rollout still on disk. A missing column is an error, not an empty list.
 ///
 /// The listing is asked for every few seconds while a project is open. Read
-/// afresh it cost the whole database, 80 MB on the owner's account, since
+/// afresh it cost the whole database, 80 MB on the user's account, since
 /// each row carries its thread's first message twice; and, because the rows
 /// were sorted by SQLite with those messages, 70 MB more written to a
 /// temporary file and read back. So the rows are kept:
@@ -1295,7 +1295,7 @@ mod tests {
      * against codex-cli 0.153.4 on 2026-09-20, where
      * `codex exec --thread-source subAgentReview` wrote
      * `"source":"exec","thread_source":"subAgentReview"`. Reading `source`
-     * alone made every external review the owner's own chat and drew eight of
+     * alone made every external review the user's own chat and drew eight of
      * them in the sidebar with the switch off (bw-s7cd).
      */
     #[test]
@@ -1323,7 +1323,7 @@ mod tests {
         assert_eq!(begun_by(&json!({"path": worker, "source": "exec"})), "agent");
         assert_eq!(begun_by(&json!({"path": by_hand, "source": "exec"})), "agent");
         assert_eq!(begun_by(&json!({"source": "exec"})), "agent");
-        // An interactive thread is still the person's.
+        // An interactive thread is still the user's.
         assert_eq!(begun_by(&json!({"source": "cli"})), "person");
     }
 

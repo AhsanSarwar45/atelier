@@ -54,7 +54,7 @@ fn run_anyway(at: &Path, args: &[&str]) {
     let _ = Command::new("git").args(args).current_dir(at).output();
 }
 
-/// Pin down everything the person running the tests might have set globally,
+/// Pin down everything the user running the tests might have set globally,
 /// so what these cases assert comes from the repository and not from them.
 fn settle(at: &Path) {
     for (key, value) in [
@@ -1200,7 +1200,7 @@ async fn words_typed_into_the_search_narrow_the_log_to_the_commits_that_hold_the
     assert_eq!(code, StatusCode::OK);
     assert_eq!(subjects(&found), vec!["second: a fix for toasts"]);
 
-    // Case is not something a person searching his own history should have to
+    // Case is not something a person searching their own history should have to
     // get right.
     let (_, shouting) = filtered_log(
         &repo,
@@ -1829,7 +1829,7 @@ async fn the_routes_answer_over_http_in_the_shape_the_contract_promises() {
 ///
 /// The panel reads `error` out of the body and only falls back to the status
 /// line when there is nothing there, so plain text from the framework showed
-/// the reader "Unprocessable Entity" and nothing about what was wrong.
+/// the user "Unprocessable Entity" and nothing about what was wrong.
 async fn a_reason_in_json(answer: reqwest::Response, about: &str) -> String {
     let code = answer.status();
     assert!(!code.is_success(), "{about} was accepted");
@@ -1854,7 +1854,7 @@ async fn a_reason_in_json(answer: reqwest::Response, about: &str) -> String {
         .to_string();
 
     assert!(!said.is_empty(), "{about} gave an empty reason");
-    // The whole point: what reaches the reader is the reason, not the bare
+    // The whole point: what reaches the user is the reason, not the bare
     // status line they were being shown instead of one.
     assert_ne!(
         said,
@@ -2733,7 +2733,7 @@ async fn a_directory_that_is_not_there_is_refused_the_way_every_other_read_is() 
 /// The panel now moves the checkout itself, so the one refusal that matters is
 /// the one that would cost somebody their afternoon: git will not carry an
 /// unsaved change onto a branch whose copy of that file is different, and what
-/// it says about it is what the reader has to be shown.
+/// it says about it is what the user has to be shown.
 #[tokio::test]
 async fn a_move_that_would_lose_unsaved_work_is_refused_in_gits_own_words() {
     let repo = a_repo();
@@ -2806,7 +2806,7 @@ async fn a_folder_with_no_repository_is_told_apart_from_every_other_refusal() {
 
 /// The new-chat dialog reads worktrees and branches of whatever folder the
 /// project is, and leaves the worktree choice out when this mark says there
-/// is no repository — rather than printing git's complaint at the reader.
+/// is no repository — rather than printing git's complaint at the user.
 #[tokio::test]
 async fn worktrees_and_branches_of_a_plain_folder_carry_the_mark() {
     let dir = a_plain_folder();

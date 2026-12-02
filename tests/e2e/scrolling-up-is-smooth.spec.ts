@@ -20,7 +20,7 @@ import {
  * the height of every row it has not drawn yet. A guess is wrong by however far
  * the row it stands for is from an average one — and the moment the real row is
  * drawn and measured, everything below it moves by the difference. If nobody
- * puts the pane back, the reader's own line jumps.
+ * puts the pane back, the user's own line jumps.
  *
  * Every case here asserts the same invariant: THE ROW THE USER IS LOOKING AT
  * MOVES BY THE WHEEL DELTA AND NOT A PIXEL MORE — while the user is scrolling,
@@ -28,10 +28,10 @@ import {
  * rather than the page, because a pane put back by the app moves under a row
  * that does not, and that is the fix working rather than the fault.
  *
- * "Once he has stopped" is counted from the frame the last turn was delivered
+ * "Once they have stopped" is counted from the frame the last turn was delivered
  * in, not from the first still frame. Turns arrive 40ms apart and a frame is
  * 16ms, so the gap between two turns is three still frames — and a watch that
- * calls that rest reports the whole rest of the reader's own gesture as a jump
+ * calls that rest reports the whole rest of the user's own gesture as a jump
  * of a hundred pixels and more, on a chat that is behaving perfectly (bw-cdav.2).
  *
  * The conversation is deliberately ragged: a one-line answer above a forty-line
@@ -47,7 +47,7 @@ const HELLO_MS = 120_000;
 /** How far the row being read may drift while nobody is scrolling. */
 const STILL = 4;
 
-/** How far the reader wheels in one go, and how far the row must therefore move. */
+/** How far the user wheels in one go, and how far the row must therefore move. */
 const WHEEL = 200;
 
 /** How many messages the chat contains. Several pages of forty. */
@@ -203,7 +203,7 @@ async function stopWatch(page: Page): Promise<Watched> {
     // Where the row came to rest once the wheel was spent: the first still frame
     // after the last turn was delivered. Counting from the start instead finds
     // the 40ms gap BETWEEN two turns — three frames at 60Hz, every one of them
-    // still — and calls the rest of the reader's own gesture a jump.
+    // still — and calls the rest of the user's own gesture a jump.
     let rest = -1;
     for (let i = Math.max(3, state.spent); i < frames.length; i += 1) {
       const still =
@@ -215,8 +215,8 @@ async function stopWatch(page: Page): Promise<Watched> {
         break;
       }
     }
-    // From there on nothing the reader did can move that row. Whatever moves it
-    // is the chat moving the words under him, which is the whole fault.
+    // From there on nothing the user did can move that row. Whatever moves it
+    // is the chat moving the words under them, which is the whole fault.
     let drift = 0;
     if (rest >= 0) {
       const settled = frames[rest]!.row!;
@@ -226,12 +226,12 @@ async function stopWatch(page: Page): Promise<Watched> {
         drift = Math.max(drift, Math.abs(row - settled));
       }
     }
-    // What the reader actually got for his wheel. He asked for so many pixels
-    // of conversation; the row he was reading must be exactly that far down the
+    // What the user actually got for their wheel. They asked for so many pixels
+    // of conversation; the row they were reading must be exactly that far down the
     // pane afterwards, whatever the chat did to its own offset in between —
-    // loading a page above him, measuring a row it had only guessed at, or
+    // loading a page above them, measuring a row it had only guessed at, or
     // putting the pane back after either. Anything else is the words moving
-    // under him, and the difference IS the jump.
+    // under them, and the difference IS the jump.
     const first = frames.find((f) => f.row !== null)?.row ?? null;
     let last: number | null = null;
     for (let i = frames.length - 1; i >= 0; i -= 1) {
@@ -243,11 +243,11 @@ async function stopWatch(page: Page): Promise<Watched> {
 }
 
 /**
- * The reader wheels up and then reads, without touching anything else.
+ * The user wheels up and then reads, without touching anything else.
  *
  * `steps` is how the wheel is delivered. One shove lands between two frames and
  * is over before anything can be asked for; a real reader turns the wheel a
- * dozen times a second, so the page he asked for arrives WHILE he is still
+ * dozen times a second, so the page they asked for arrives WHILE they are still
  * turning it — and a pane put back underneath a scroll that is still running is
  * a different thing from one put back under a pane standing still.
  */
@@ -272,7 +272,7 @@ async function wheelsUpAndReads(
 }
 
 /**
- * Puts the reader just short of the point where wheeling upward asks for an
+ * Puts the user just short of the point where wheeling upward asks for an
  * older page — so the wheel that IS measured is the one that asks for it.
  *
  * Set outright rather than wheeled there: every row above the fold is measured
@@ -285,7 +285,7 @@ async function justAboveTheMark(page: Page): Promise<void> {
     const box = document.querySelector('[data-testid="transcript"]') as HTMLElement;
     // A page is asked for when an upward move leaves the pane within one
     // screenful of the top (drawn-transcript.tsx, `requestOlder`). Stop a
-    // little above that, so nothing is asked for until the reader wheels.
+    // little above that, so nothing is asked for until the user wheels.
     box.scrollTop = box.clientHeight + 40;
   });
   await page.waitForTimeout(400);
@@ -310,7 +310,7 @@ test.describe('scrolling up through a long chat', () => {
   }
 
   /**
-   * Walks the reader up the chat until three older pages have been loaded,
+   * Walks the user up the chat until three older pages have been loaded,
    * reading what moved at every step.
    *
    * The wheel is delivered in eight turns on one step and one shove on the next,
@@ -361,12 +361,12 @@ test.describe('scrolling up through a long chat', () => {
       const jumped = worst.filter((w) => w.moved === null || Math.abs(w.moved - WHEEL) > STILL);
       expect(
         jumped,
-        `the reader wheeled ${WHEEL}px and the words did not follow: ${JSON.stringify(worst)}`,
+        `the user wheeled ${WHEEL}px and the words did not follow: ${JSON.stringify(worst)}`,
       ).toEqual([]);
       const shoved = worst.filter((w) => w.drift > STILL);
       expect(
         shoved,
-        `the reader stopped and the words kept moving: ${JSON.stringify(worst)}`,
+        `the user stopped and the words kept moving: ${JSON.stringify(worst)}`,
       ).toEqual([]);
       await page.screenshot({ path: join(SHOTS, 'bw-cdav-scrolled-up.png') });
     } finally {
@@ -378,13 +378,13 @@ test.describe('scrolling up through a long chat', () => {
    * The same walk with nothing in the chat but words.
    *
    * Every pixel of every row is therefore known the moment the row is drawn, so
-   * anything that moves the reader here is the chat measuring a row it had only
+   * anything that moves the user here is the chat measuring a row it had only
    * guessed at — not an image arriving late, which is a different fault on a
    * different card (bw-cdav.3). The rows are as ragged as before: a one-line
    * answer above a forty-line one, so the guesses are wrong by hundreds of
    * pixels and the correction has something to correct.
    */
-  test('a row measured for the first time does not shove the reader', async ({ page, request }) => {
+  test('a row measured for the first time does not shove the user', async ({ page, request }) => {
     const ground = await makeGround(request, 'words', raggedChatSaid);
     try {
       const worst = await walksUp(page, ground);
@@ -393,12 +393,12 @@ test.describe('scrolling up through a long chat', () => {
       const shoved = worst.filter((w) => w.drift > STILL);
       expect(
         shoved,
-        `the reader was not scrolling and the words moved anyway: ${JSON.stringify(worst)}`,
+        `the user was not scrolling and the words moved anyway: ${JSON.stringify(worst)}`,
       ).toEqual([]);
       const jumped = worst.filter((w) => w.moved === null || Math.abs(w.moved - WHEEL) > STILL);
       expect(
         jumped,
-        `the reader wheeled ${WHEEL}px and the words did not follow: ${JSON.stringify(worst)}`,
+        `the user wheeled ${WHEEL}px and the words did not follow: ${JSON.stringify(worst)}`,
       ).toEqual([]);
       await page.screenshot({ path: join(SHOTS, 'bw-cdav-words-only.png') });
     } finally {
@@ -412,7 +412,7 @@ test.describe('scrolling up through a long chat', () => {
    * The walk above teleports the pane to the edge of the load and then wheels a
    * screenful, so it says what happens AROUND a page arriving. This says what
    * happens without one: the chat opens on its last page, so every row above the
-   * fold is a guess, and the reader wheels up through a thousand pixels of them.
+   * fold is a guess, and the user wheels up through a thousand pixels of them.
    * Each is measured for the first time as it is drawn, most of them far from
    * the 112px the chat guessed — a forty-line answer is off by five hundred. If
    * the pane is not adjusted by exactly what the row gained, the text the user
@@ -465,11 +465,11 @@ test.describe('scrolling up through a long chat', () => {
       ).toEqual([]);
       expect(
         seen.filter((t) => t.moved === null || Math.abs(t.moved - FAR) > STILL),
-        `the reader wheeled ${FAR}px through rows the chat had only guessed at and the words did not follow: ${JSON.stringify(seen)}`,
+        `the user wheeled ${FAR}px through rows the chat had only guessed at and the words did not follow: ${JSON.stringify(seen)}`,
       ).toEqual([]);
       expect(
         seen.filter((t) => t.drift > STILL),
-        `the reader stopped and the words kept moving: ${JSON.stringify(seen)}`,
+        `the user stopped and the words kept moving: ${JSON.stringify(seen)}`,
       ).toEqual([]);
       await page.screenshot({ path: join(SHOTS, 'bw-cdav-virgin-rows.png') });
     } finally {

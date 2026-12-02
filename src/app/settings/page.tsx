@@ -127,7 +127,7 @@ function Settings() {
       title="Settings"
       backHref="/"
       // Every section and tab pushed an entry; the arrow steps over all of
-      // them to the page the reader opened settings from.
+      // them to the page the user opened settings from.
       backSteps={() => stepsOut((url) => url.pathname !== '/settings' && !url.pathname.startsWith('/settings/'), 1)}
       sections={SECTIONS}
       section={known}

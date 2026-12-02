@@ -32,7 +32,7 @@ struct Chats {
     projects: Option<Arc<crate::db::Database>>,
     /// The project the panel was opened on: its id, and its name for the agent.
     here: Option<(String, String)>,
-    /// The filters the person set, added to every search the agent makes.
+    /// The filters the user set, added to every search the agent makes.
     fixed: String,
 }
 
@@ -203,7 +203,7 @@ pub(super) struct Asking {
     /// The project the panel was opened on, if it was opened on one.
     #[serde(default)]
     project: Option<String>,
-    /// The filters the person set in the box: `project:web after:7d`.
+    /// The filters the user set in the box: `project:web after:7d`.
     #[serde(default)]
     filters: String,
 }

@@ -6,21 +6,21 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import { PROVIDER_DEFAULT_MODEL } from '../../src/workbench/protocol';
 
 /**
- * A chat opens on the settings the owner already keeps, and a picker he touches
+ * A chat opens on the settings the user already keeps, and a picker they touch
  * changes them for good rather than for that one chat (bw-7ks.23).
  *
  * The fault: every chat the app started was handed the literal `default` — ask
  * before every tool — and handing it over explicitly beat `permissions.
- * defaultMode` in his own settings, so a machine configured once still opened
+ * defaultMode` in their own settings, so a machine configured once still opened
  * every new chat asking about everything (bw-b1o1). The unit cases under
  * workbench/src/__tests__ prove which file wins and where a change lands; this
  * one proves the two ends are joined through the real server, the real sidecar
  * and the real agent — that what the header shows is what the settings say.
  *
  * The settings under test are the FIXTURE PROJECT's own `.claude/settings.json`,
- * which is a layer above the owner's and below nothing: the case can say what a
- * chat must open on without touching a file on his machine, and the write-back
- * lands in the fixture rather than in his home.
+ * which is a layer above the user's and below nothing: the case can say what a
+ * chat must open on without touching a file on their machine, and the write-back
+ * lands in the fixture rather than in their home.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/chat-settings.spec.ts
  */
@@ -37,7 +37,7 @@ const FIXTURE = join(__dirname, '..', '.workbench-run-settings');
 /** The file this case writes, and the app reads back. */
 const SETTINGS = join(FIXTURE, '.claude', 'settings.json');
 
-/** What the owner has already set, in the SDK's own spelling: plan only, on Sonnet. */
+/** What the user has already set, in the SDK's own spelling: plan only, on Sonnet. */
 const SET = { model: 'sonnet', permissions: { defaultMode: 'plan' } };
 
 /** The width this is looked at, with both columns open. */
@@ -48,7 +48,7 @@ const settings = () =>
 
 /**
  * A project of this run's own, marked as a test project so it stays off the
- * owner's dashboard and is swept up rather than living on his machine.
+ * owner's dashboard and is swept up rather than living on their machine.
  */
 async function fixtureProject(request: APIRequestContext): Promise<{ id: string; path: string }> {
   const listed = (await (await request.get('/api/projects?include_test=true')).json()) as {
@@ -92,7 +92,7 @@ test.describe('a chat the app starts', () => {
     });
   });
 
-  test('opens on the settings he already keeps, and keeps what he picks', async ({ page, request }) => {
+  test('opens on the settings they already keep, and keeps what they pick', async ({ page, request }) => {
     const project = await fixtureProject(request);
     // No mode and no model are named here: the whole point is that nobody has
     // to name them, and that the app no longer invents one when nobody does.
@@ -121,10 +121,10 @@ test.describe('a chat the app starts', () => {
     await expect(model).not.toHaveText('Model');
 
     // The whole writing box, not the two chips alone: what the screenshot has to
-    // show is a chat nobody has touched, already standing in his own settings.
+    // show is a chat nobody has touched, already standing in their own settings.
     const frame = (await page.getByTestId('composer-frame').boundingBox())!;
     await page.screenshot({
-      path: `${SHOTS}/chat-opens-on-his-settings.png`,
+      path: `${SHOTS}/chat-opens-on-their-settings.png`,
       clip: { x: frame.x - 8, y: frame.y - 8, width: frame.width + 16, height: frame.height + 16 },
     });
 

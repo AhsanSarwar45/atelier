@@ -94,12 +94,12 @@ const rails = await page.evaluate(() =>
     })
     .filter((r) => r.across > 0 || r.down > 0),
 );
-console.log(JSON.stringify(rails.map(({ box, thumbLength, ...rest }) => rest), null, 2));
+console.log(JSON.stringify(rails.map(({ box: _box, thumbLength: _thumbLength, ...rest }) => rest), null, 2));
 
 await page.screenshot({ path: OUT });
 
 // The colour, read back out of the screenshot rather than off the rules: the rules
-// say what was asked for, the pixels say what the reader sees.
+// say what was asked for, the pixels say what the user sees.
 // The pane with the longest thumb, out of the ones wholly on screen: a close-up
 // of a twenty-pixel thumb shows nothing, a rail past the edge of the window is
 // not in the screenshot at all, and every pane's rail is drawn the same way.

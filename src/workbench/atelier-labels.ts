@@ -188,7 +188,7 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'workflow show': { say: (a) => (a.words[0] ? `Read workflow ${nth(a, 0)}` : "Read this run's workflow") },
   'workflow done': { kind: 'board', say: (a) => `Finished the stage: ${brief(a.words.join(' '))}` },
   'workflow wait': { kind: 'wait', say: (a) => `Waited for ${brief(a.flag('--for') ?? 'a check')}` },
-  'workflow block': fixed('Stopped the run for the owner', 'board'),
+  'workflow block': fixed('Stopped the run for your review', 'board'),
   'workflow list': fixed('Listed workflows'),
   'workflow save': fixed('Saved a workflow'),
   'workflow delete': { say: (a) => `Deleted workflow ${nth(a, 0)}` },

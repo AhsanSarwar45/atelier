@@ -86,7 +86,7 @@ fn apply_totals(row: &mut AgentRow, event: &mut Value) -> bool {
 ///
 /// Not an option id: no agent offers one by this name, and the card reads it
 /// as "Stopped" precisely because it matches nothing the agent asked. Shared
-/// with the cancel path in `acp::client` so a card the owner never answered
+/// with the cancel path in `acp::client` so a card the user never answered
 /// says the same thing however the turn ended (bw-t26l.20).
 pub const NOBODY_ANSWERED: &str = "provider_stopped";
 

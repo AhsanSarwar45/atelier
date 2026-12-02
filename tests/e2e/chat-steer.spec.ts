@@ -35,11 +35,11 @@ const PROJECT_PATH = process.cwd();
 /**
  * A command of this spec's own, planted in the throwaway settings this run uses.
  *
- * The slash menu must prove it read his settings and not just the tool's
+ * The slash menu must prove it read their settings and not just the tool's
  * built-ins. It used to prove that by demanding a namespaced command, which
- * only a plugin supplies — and the harness copies the owner's credentials at
- * most, never his settings, so a run had no plugins and the case could not pass
- * on any machine but his. It now plants its own command and looks for that, so
+ * only a plugin supplies — and the harness copies the user's credentials at
+ * most, never their settings, so a run had no plugins and the case could not pass
+ * on any machine but their. It now plants its own command and looks for that, so
  * what is proved is the settings directory being read, on any machine
  * (bw-f7tu.3).
  */
@@ -209,7 +209,7 @@ test.describe('steering the chat you are in', () => {
     await expect.poll(async () => picker.getAttribute('data-current'), { timeout: 60_000 }).toBe(target);
   });
 
-  test('a slash opens his own commands and skills, and picking one writes it', async ({ page, request }) => {
+  test('a slash opens their own commands and skills, and picking one writes it', async ({ page, request }) => {
     await freshChat(request, page);
     // The menu is only as good as what the session announced, so wait for it.
     await page.getByTestId('mode-picker').waitFor({ timeout: HELLO_MS });
@@ -225,13 +225,13 @@ test.describe('steering the chat you are in', () => {
     // A command whose whole point is the terminal cannot work from a browser.
     expect(names, 'a terminal-only command is offered').not.toContain('login');
     expect(names, 'a terminal-only command is offered').not.toContain('exit');
-    // His OWN commands, not merely the ones the tool ships with: the one this
+    // Their OWN commands, not merely the ones the tool ships with: the one this
     // spec planted in the settings directory the run was given. Its presence is
     // the settings being read; its absence is them being skipped (bw-f1q,
     // bw-f7tu.3).
     expect(
       names,
-      'the menu holds only the tool’s own commands — his settings were not loaded',
+      'the menu holds only the tool’s own commands — their settings were not loaded',
     ).toContain(PLANTED_COMMAND);
 
     const wanted = PLANTED_COMMAND;
@@ -351,7 +351,7 @@ test.describe('steering the chat you are in', () => {
     await page.waitForTimeout(3000);
 
     // The mode and the model belong to a running agent; on a chat with none they
-    // would fail silently, so they are not offered until he writes (bw-f1q.12).
+    // would fail silently, so they are not offered until they write (bw-f1q.12).
     const mode = page.getByTestId('mode-picker');
     if (await mode.isVisible().catch(() => false)) {
       await expect(mode).toBeDisabled();

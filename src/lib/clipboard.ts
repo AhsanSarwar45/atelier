@@ -7,8 +7,8 @@
  * clipboard API is tried where it exists, and otherwise the older copy command
  * carries the text, which every browser still honours inside a click.
  *
- * The command route selects nothing the reader can see and never takes focus,
- * so a dialog's focus trap cannot undo it and the reader's own selection is
+ * The command route selects nothing the user can see and never takes focus,
+ * so a dialog's focus trap cannot undo it and the user's own selection is
  * put back afterwards.
  */
 
@@ -18,7 +18,7 @@ import { toast } from '@/hooks/use-toast';
 export async function copyText(text: string): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   // Where the API is missing the command runs before any await, while the
-  // click that asked for it still counts as the reader's gesture.
+  // click that asked for it still counts as the user's gesture.
   if (!navigator.clipboard?.writeText) return copyByCommand(text);
   try {
     await navigator.clipboard.writeText(text);

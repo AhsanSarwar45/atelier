@@ -23,7 +23,7 @@
  * Because output is not text. It is bytes with escape sequences in them: a
  * build that paints its errors red, a test runner that rewrites its own
  * progress line, a `\r` that means "start this line again". Put that in a
- * `<pre>` and the reader gets `[0;31m` sprayed through it and every rewritten
+ * `<pre>` and the user gets `[0;31m` sprayed through it and every rewritten
  * line stacked one under the next. The app already has the parser that gets
  * this right and already ships the font that draws it (terminal-pane.tsx);
  * this is the same grid with nobody typing into it.
@@ -68,7 +68,7 @@ export function howItEnded(run: TerminalRun): Outcome | null {
  *
  * Output arrives as the whole tail every time, because that is what the client
  * holds — so writing all of it on each update would repaint the command from
- * the top a few times a second, and the reader would never see the bottom of
+ * the top a few times a second, and the user would never see the bottom of
  * a build. Only the new suffix is written.
  *
  * When the new text is NOT an extension of what was drawn, the head has been
@@ -156,7 +156,7 @@ export function RanTerminal({
       className={cn('overflow-hidden', className)}
     >
       {/* The command, on a prompt, because that is the one line that says what
-          the reader is looking at. Selectable: the commonest thing anybody
+          the user is looking at. Selectable: the commonest thing anybody
           wants from a command an agent ran is to run it again themselves. */}
       <div className="flex items-start gap-2 border-b border-border/60 px-2 py-1.5">
         <span aria-hidden="true" className="shrink-0 select-none pt-px font-mono text-xs text-success">

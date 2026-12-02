@@ -120,7 +120,7 @@ describe("the one-library check", () => {
     expect(failed).toBe(false);
   });
 
-  it("leaves a picker the reader can never see alone", () => {
+  it("leaves a picker the user can never see alone", () => {
     const path = screen(
       "unseen-picker.tsx",
       `export const A = () => <input type="file" className="hidden" onChange={take} />;`,
@@ -130,7 +130,7 @@ describe("the one-library check", () => {
     expect(failed).toBe(false);
   });
 
-  it("still names a picker the reader can see", () => {
+  it("still names a picker the user can see", () => {
     const path = screen(
       "seen-picker.tsx",
       `export const A = () => <input value={q} className="w-full" onChange={set} />;`,

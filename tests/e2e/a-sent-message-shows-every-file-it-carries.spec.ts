@@ -36,7 +36,7 @@ const CARRIED = [
   { name: 'bundle.zip', look: 'nothing' },
 ];
 
-test('his message shows every file it carries; the agent’s shows only what can be looked at', async ({ page, request }) => {
+test('their message shows every file it carries; the agent’s shows only what can be looked at', async ({ page, request }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1100, height: 900 });
   const run = join(process.cwd(), 'tests', `.workbench-run-${CHAT}`);
@@ -100,7 +100,7 @@ test('his message shows every file it carries; the agent’s shows only what can
   await page.getByTestId('restore-row').filter({ hasText: 'Every file it carries' }).getByTestId('row-name').click();
   await expect(page.getByText('Everything I am sending you')).toBeVisible();
 
-  // His own: one cell per file, in writing order, each knowing what it holds.
+  // Their own: one cell per file, in writing order, each knowing what it holds.
   const mine = page.locator('[data-testid="user-message"]');
   await expect(mine.locator('[data-testid="message-image"]')).toHaveCount(1);
   await expect(mine.locator('[data-testid="message-attachment"]')).toHaveCount(5);

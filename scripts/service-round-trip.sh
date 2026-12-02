@@ -84,12 +84,12 @@ mkdir -p "$WORK/data"
 cp "$BINARY" "$WORK/atelier"
 chmod +x "$WORK/atelier"
 
-# A folder of our own on the reader's list of places, put in front of it.
+# A folder of our own on the user's list of places, put in front of it.
 #
 # The chat server is started with `node` and its packages fetched once with `npm`,
 # and both are bare names looked up on that list. The login manager has a list
 # of its own, and on this machine it happens to hold node too — so a check that
-# only asked whether the chat came up would pass whether or not the reader's
+# only asked whether the chat came up would pass whether or not the user's
 # list travelled. These stand-ins are reachable ONLY through the folder below,
 # and each writes down that it was reached before handing on to the real one.
 # Their marks are therefore proof that the copy the machine started looked on
@@ -183,7 +183,7 @@ else
   sed 's/^/      /' "$UNIT_FILE"
 fi
 
-# A service inherits no shell. Anything the reader had set when they registered
+# A service inherits no shell. Anything the user had set when they registered
 # it has to be written down here or it silently reverts at the next reboot.
 # The assignment is quoted, so a folder with a space in its name arrives as one
 # setting rather than two.
@@ -195,14 +195,14 @@ for setting in "ATELIER_PORT=$PORT" "ATELIER_DATA_DIR=$WORK/data" "BEADS_WORKBEN
   fi
 done
 
-# The list of places the reader's own tools were found on. Without it the
+# The list of places the user's own tools were found on. Without it the
 # machine starts Atelier with a dead chat, because
 # `node`, `npm` and `git` are all bare names looked up on a list a
 # service is handed none of (bw-w5zs).
 if grep -qF "Environment=\"PATH=$PLACES\"" "$UNIT_FILE"; then
-  pass "it carried the places the reader's own tools were found on"
+  pass "it carried the places the user's own tools were found on"
 else
-  fail "the reader's list of places was not carried into the definition:"
+  fail "the user's list of places was not carried into the definition:"
   grep -F 'Environment=' "$UNIT_FILE" | sed 's/^/      /'
 fi
 
@@ -215,7 +215,7 @@ fi
 if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" = "yes" ]; then
   pass "and it survives logging out, so a rebooted machine comes back with it"
 else
-  fail "lingering is off, so this stops the moment the reader logs out"
+  fail "lingering is off, so this stops the moment the user logs out"
 fi
 
 # ------------------------------------------- started by the machine, not us
@@ -267,19 +267,19 @@ else
 fi
 
 if [ -d "$WORK/data" ] && [ -n "$(ls -A "$WORK/data" 2>/dev/null)" ]; then
-  pass "and it is using the data folder it was registered with, not the reader's"
+  pass "and it is using the data folder it was registered with, not the user's"
 else
   fail "nothing was written to the data folder it was registered with"
 fi
 
-# ------------------------- the tools the reader has, found by what it started
+# ------------------------- the tools the user has, found by what it started
 
-say "Finding the reader's own tools"
+say "Finding the user's own tools"
 
 if [ -n "$MAIN_PID" ] && [ "$MAIN_PID" != "0" ] && [ -r "/proc/$MAIN_PID/environ" ]; then
   RUNNING_PLACES="$(tr '\0' '\n' < "/proc/$MAIN_PID/environ" | sed -n 's/^PATH=//p')"
   if [ "$RUNNING_PLACES" = "$PLACES" ]; then
-    pass "the copy the machine started is looking exactly where the reader's tools are"
+    pass "the copy the machine started is looking exactly where the user's tools are"
   else
     fail "the copy the machine started is looking somewhere else:"
     printf '      wanted: %s\n      got:    %s\n' "$PLACES" "$RUNNING_PLACES"

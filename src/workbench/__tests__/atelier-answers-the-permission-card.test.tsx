@@ -9,8 +9,8 @@
  * It used to be a permission mode of its own, so turning it on took the chat
  * out of plan mode. It is now a setting beside the mode (bw-q8ehk.1).
  *
- * What is proved here is the half the reader sees: the setting is its own
- * switch, and a card the app answered never reads as one he answered. The
+ * What is proved here is the half the user sees: the setting is its own
+ * switch, and a card the app answered never reads as one they answered. The
  * server half — that the once-only option is the one pressed — is in
  * `server/src/workbench/answering.rs` and in the permission handler's own
  * tests (bw-0z25.1).
@@ -104,7 +104,7 @@ describe('auto-approve is its own setting, beside the permission mode', () => {
 });
 
 describe('a card the app answered', () => {
-  it('says the app approved it, and never that he did', () => {
+  it('says the app approved it, and never that they did', () => {
     render(
       <PermissionCard
         sessionId="chat-1"
@@ -121,7 +121,7 @@ describe('a card the app answered', () => {
     expect(resolved.textContent).not.toContain('Allowed');
   });
 
-  it('still reads as his own when he was the one who pressed it', () => {
+  it('still reads as their own when they were the one who pressed it', () => {
     render(
       <PermissionCard
         sessionId="chat-1"
@@ -144,7 +144,7 @@ describe('a card the app answered', () => {
   it('carries it through a chat opened after the fact', () => {
     // The transcript is rebuilt from the record on every reload, down a second
     // path. A mark that survived only the live fold would vanish on refresh,
-    // and the same card would then read as his (bw-0z25.1).
+    // and the same card would then read as their (bw-0z25.1).
     const view = foldAll([asked, answeredByTheApp]);
     expect(onlyAsk(view).chosenBy).toBe('atelier');
   });
@@ -170,7 +170,7 @@ describe('a card the app answered', () => {
     expect(onlyAsk(view).chosenBy).toBe('atelier');
   });
 
-  it('leaves a card he answered himself unmarked down both paths', () => {
+  it('leaves a card they answered themselves unmarked down both paths', () => {
     const byHim = { ...answeredByTheApp, by: undefined } as WbpEvent;
     expect(onlyAsk([asked, byHim].reduce(reduce, EMPTY)).chosenBy).toBeUndefined();
     expect(onlyAsk(foldAll([asked, byHim])).chosenBy).toBeUndefined();

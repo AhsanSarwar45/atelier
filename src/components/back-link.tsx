@@ -1,5 +1,5 @@
 /**
- * The arrow in a screen's bar: back where the reader came from, not back to
+ * The arrow in a screen's bar: back where the user came from, not back to
  * the front door.
  *
  * Written as a link to `href` and turned into a step back through the history
@@ -36,7 +36,7 @@ export function BackLink({
   /** Where the link goes when there is nothing of ours behind this screen. */
   href: string;
   /**
-   * How many entries back "where the reader came from" is. A screen that
+   * How many entries back "where the user came from" is. A screen that
    * pushed an entry for each of its own sections steps over all of them;
    * zero means nothing of ours was pushed and the link is simply followed.
    */

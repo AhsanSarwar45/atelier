@@ -1,5 +1,5 @@
 //! Running a root step from Settings: through the system's password window
-//! (`pkexec`), so the owner types their password there and never a command.
+//! (`pkexec`), so the user types their password there and never a command.
 //!
 //! `ATELIER_SUDO_ELEVATE` replaces `pkexec` (tests use a stand-in), and
 //! `ATELIER_SUDO_PROGRAM` the program that makes a setup code.
@@ -55,7 +55,7 @@ pub fn setup() -> Result<String, String> {
 }
 
 /// The program that talks to the root helper as root: the root helper's own
-/// root-owned copy, so the password window names a program the owner cannot
+/// root-owned copy, so the password window names a program the user cannot
 /// have changed.
 fn helper_program() -> Result<String, String> {
     match std::env::var("ATELIER_SUDO_PROGRAM") {
@@ -70,7 +70,7 @@ pub fn enroll_code() -> Result<String, String> {
     code_from(&[helper_program()?, "sudo".into(), "enroll-code".into(), "--json".into()])
 }
 
-/// Approves grant `id` as it was shown (`challenge`), once the owner types
+/// Approves grant `id` as it was shown (`challenge`), once the user types
 /// their password into the password window.
 pub fn approve(id: &str, challenge: &str) -> Result<(), String> {
     as_root(&[helper_program()?, "sudo".into(), "approve".into(), id.into(), "--challenge".into(), challenge.into()]).map(drop)

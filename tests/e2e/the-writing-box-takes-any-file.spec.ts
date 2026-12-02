@@ -14,7 +14,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * extensions — one of images, one of things it could unroll into the draft as
  * words — and anything in neither was announced as having nowhere to go in a
  * message and dropped. A video, a recording, a PDF, an archive, a spreadsheet:
- * every one of them was refused, which is what the owner found when he asked
+ * every one of them was refused, which is what the user found when they asked
  * whether this app could take anything but images.
  *
  * So the case is the matrix. Five files of five kinds go in at once, and each
@@ -132,7 +132,7 @@ test('a video, a recording, a PDF, an archive and a spreadsheet each go in weari
 
   // Every tile is the same square. A strip that mixed an image's thumbnail
   // with a wide name-shaped pill for everything else did not line up at all,
-  // which is what the owner sent back (bw-oamr.7).
+  // which is what the user sent back (bw-oamr.7).
   const shapes = await tiles.evaluateAll((els) =>
     els.map((el) => {
       const box = el.getBoundingClientRect();

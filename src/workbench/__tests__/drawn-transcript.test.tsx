@@ -1,7 +1,7 @@
 /**
  * The transcript is two independent windows: storage retains every loaded
  * forty-item page, while the DOM contains only what is on screen plus
- * overscan. History moves only when the reader moves upward near its head.
+ * overscan. History moves only when the user moves upward near its head.
  */
 import { createRef } from 'react';
 
@@ -256,20 +256,20 @@ describe('the virtual transcript window', () => {
       finish({ added: SCREENFUL, hasOlder: true });
     });
 
-    // Down by exactly what was put above him, which is what leaves the words
-    // he was reading where they were.
+    // Down by exactly what was put above them, which is what leaves the words
+    // they were reading where they were.
     expect(pane.current!.scrollTop).toBe(500 + (pane.current!.scrollHeight - before));
   });
 
   /**
-   * The reader does not stop scrolling while he waits.
+   * The user does not stop scrolling while they wait.
    *
    * A page takes a while to come back, and the wheel goes on turning the whole
-   * time. What is put back afterwards has to be measured from where he is by
-   * then — measured from where he was when he asked, it throws away every pixel
-   * he travelled in between, and that is the jump he sees (bw-cdav.1).
+   * time. What is put back afterwards has to be measured from where they are by
+   * then — measured from where they were when they asked, it throws away every pixel
+   * they travelled in between, and that is the jump they see (bw-cdav.1).
    */
-  it('keeps the scrolling the reader did while the page was on its way', async () => {
+  it('keeps the scrolling the user did while the page was on its way', async () => {
     let finish!: (page: { added: number; hasOlder: boolean }) => void;
     const older = vi.fn(() => new Promise<{ added: number; hasOlder: boolean }>((resolve) => { finish = resolve; }));
     const initial = rows(80, 'new');
@@ -288,7 +288,7 @@ describe('the virtual transcript window', () => {
       finish({ added: SCREENFUL, hasOlder: true });
     });
 
-    // From 300, where he had got to — not from the 500 he was at when he asked.
+    // From 300, where they had got to — not from the 500 they were at when they asked.
     expect(pane.current!.scrollTop).toBe(300 + (pane.current!.scrollHeight - before));
   });
 

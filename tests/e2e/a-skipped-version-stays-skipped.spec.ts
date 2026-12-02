@@ -74,7 +74,7 @@ test('a version skipped in About stays skipped after a reload, and can be taken 
   await page.reload();
   const skipped = page.getByTestId('about-skipped');
   await expect(skipped).toContainText('v0.16.0');
-  // Still offered here. The reader said "stop telling me", not "never".
+  // Still offered here. The user said "stop telling me", not "never".
   await expect(page.getByTestId('about-update-now')).toBeVisible();
   await page.screenshot({ path: join(results, 'after.png') });
 

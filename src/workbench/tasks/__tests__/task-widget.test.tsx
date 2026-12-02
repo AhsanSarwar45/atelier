@@ -251,7 +251,7 @@ describe('task card rendering', () => {
   it('asks for a note before reopening a task in review', async () => {
     act.mockResolvedValue({ task: makeTask({ ...uiChange.task, status: 'in_progress', updatedAt: 5 }), widget: null });
     render(<ChatWidgetView widget={{ type: 'task', event: 'done', task: uiChange.task! }} />);
-    // Waiting on the owner's review: the summary starts open, with the buttons on the line.
+    // Waiting on the user's review: the summary starts open, with the buttons on the line.
     expect(screen.getByTestId('task-event-more')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
     const submit = screen.getByRole('button', { name: 'Reopen' });

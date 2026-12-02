@@ -63,7 +63,7 @@ async function fixtureProject(request: APIRequestContext, name: string, path: st
   return (await made.json()) as { id: string; path: string };
 }
 
-/** The file the viewer is showing, whatever route the reader took to it. */
+/** The file the viewer is showing, whatever route the user took to it. */
 async function showing(page: Page, file: string): Promise<void> {
   await expect
     .poll(() => page.getByTestId('files-viewer').getAttribute('data-file'), { timeout: WAIT })

@@ -71,11 +71,11 @@ export function firstAvailableProvider(providers: ProviderAvailability[]): Provi
 }
 
 /**
- * Why a provider cannot be started, in one line the reader can act on.
+ * Why a provider cannot be started, in one line the user can act on.
  *
  * "Install Local models: <url>" is the wrong sentence for the commonest way
  * local is unavailable — the adapter is installed and the runtime simply is
- * not running — and it sends the reader to a download page for software they
+ * not running — and it sends the user to a download page for software they
  * already have. When the server said what is actually missing, that is what is
  * shown; the install line is the fallback for a provider that has none
  * (bw-u6cl.9).

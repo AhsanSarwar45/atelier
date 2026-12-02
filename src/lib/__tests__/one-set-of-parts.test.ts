@@ -77,7 +77,7 @@ function classNames(source: string): { line: number; cls: string; tag: string }[
   return found;
 }
 
-/** A field the reader types into, which is `Input` or `Textarea` and nothing else. */
+/** A field the user types into, which is `Input` or `Textarea` and nothing else. */
 function looksLikeField(cls: string): boolean {
   return /\bborder\b/.test(cls) && /\bbg-/.test(cls) && /\bpx-\d/.test(cls);
 }

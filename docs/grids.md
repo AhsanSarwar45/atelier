@@ -18,13 +18,13 @@ feature at a time they leave gaps. A grid shows the gaps.
 ## Principles
 
 - The app owns grids. The only ways to change one are the `atelier grid` CLI
-  (agents) and the Grids view (the owner). Both post to the same route.
+  (agents) and the Grids view (the user). Both post to the same route.
 - Rows come from the code. Each grid saves a **row search**: a command that
   lists the area's features. The app runs it again when the area changes, so
   a new feature shows up as a new row without anyone adding it.
-- Nothing about a grid waits for the owner. A grid is live as soon as an
+- Nothing about a grid waits for the user. A grid is live as soon as an
   agent drafts it. An edit, a check change, a template change or an N/A
-  applies at once. The owner can still reopen any cell, and any agent can
+  applies at once. The user can still reopen any cell, and any agent can
   reopen a cell that no longer meets its requirement.
 - **Proved** means there is proof the app can run again. The proof is the
   cell's checks (docs/tasks.md, Checks): column templates written when the
@@ -39,7 +39,7 @@ feature at a time they leave gaps. A grid shows the gaps.
 - Tasks and cells are one-way. A task may reference cells, and its plan
   lists them, but no cell depends on a task. A cell is never claimed: any chat
   may prove a ready cell, and many tasks may reference one cell.
-- Cases are reviewed by a fresh agent, not by the owner. Reviewing proved
+- Cases are reviewed by a fresh agent, not by the user. Reviewing proved
   cells (audit) is done by a different chat from the one that proved them.
 - Grid data (checks, cases, cell states)
   belong to the project, not to a branch. See Branches.
@@ -330,7 +330,7 @@ atelier grid review SLUG ROW COL
   gaps), and returns the scenarios that are missing as gaps (`r1g1`, …). A
   review is refused while a gap is unanswered. The cell is **reviewed**
   when a review returns no gaps, or once the gaps of its 3rd round are
-  answered (no 4th review runs). No one approves cases: the owner has no
+  answered (no 4th review runs). No one approves cases: the user has no
   step here, and agents never wait for one.
 - No cell of a row is handed out (`grid next`) or proved until every cell
   of the row is reviewed. Such a cell shows **Needs cases**; `grid next`
@@ -420,7 +420,7 @@ CLI waits for them, so `prove` uses a 1-hour HTTP timeout.
 
 ## Drafting (`@matrix AREA`)
 
-`@matrix` is a bare word reference, like `@task`. The rest of the owner's
+`@matrix` is a bare word reference, like `@task`. The rest of the user's
 message describes the area. The server adds an entry that tells the agent to:
 
 1. Read the area's code. Write (and commit) a row-search script that prints
@@ -525,8 +525,8 @@ atelier grid template set NAME   {columns: [{id, name, proof_rule, checks}]}
   and names the cell. The task records them in `grid_task_cell`, and its
   plan lists them, one `done_when` item per cell with id `ROW.COL`. The
   cells do not change, and many tasks may reference one cell. A task with
-  `cells` still needs the owner's `@task` like any task (or a proposal, or
-  the owner's grid pick below).
+  `cells` still needs the user's `@task` like any task (or a proposal, or
+  the user's grid pick below).
 - **Next cell.** `atelier grid next SLUG [--row ROW | --col COL] [--batch N]`
   (`GET /grids/:project/:slug/next[?row=|?col=][&batch=N]`) hands out one cell at a time:
   the first ready cell in the grid's order, over the whole grid or the row
@@ -577,13 +577,13 @@ atelier grid template set NAME   {columns: [{id, name, proof_rule, checks}]}
   out, which runs its checks → `grid next` again, until no gaps are left.
   A task is optional: when one references the cell, tick its item with
   `atelier task check N ROW.COL` after the proof.
-- **Owner's grid pick.** On the Grids screen the owner selects cells and
+- **Owner's grid pick.** On the Grids screen the user selects cells and
   presses Create task, choosing an existing chat or a new one. The server
   keeps the selected cells that need work (with **Only gaps**, only
   unchecked and gap cells, not stale proofs), refuses when none is left,
   creates a todo task assigned to that chat that references the cells, and
-  tells the chat: `The owner created task #N from the camera grid (Glare
-  row, 5 cells). …`. This is the owner's yes, so no `@task` is needed. A
+  tells the chat: `The user created task #N from the camera grid (Glare
+  row, 5 cells). …`. This is the user's yes, so no `@task` is needed. A
   new chat is started in the project's folder on the provider of the
   project's latest chat, titled like the task: `camera: Glare row` for a
   whole row (a whole column or grid is named the same way), or a count,
@@ -609,7 +609,7 @@ reason is required, ≤ 600 chars. An N/A cell is no longer counted.
 
 Anyone can leave a note on a grid, a row, a column or one cell, at any time
 and in any state: `atelier grid note SLUG [--row ROW] [--col COL] --text
-TEXT` from any agent, or **Add note** in the cell panel from the owner.
+TEXT` from any agent, or **Add note** in the cell panel from the user.
 Naming neither row nor column notes the whole grid; a row alone notes every
 cell in the row, a column alone every cell in the column. The text is
 required, at most 4000 characters, and the row or column must exist.
@@ -704,7 +704,7 @@ JSON is camelCase.
   auditedAt, lastCheck: {at, passed}|null, proofSummary, checks: Check[],
   needsCheck?: true}]}` (`checks` are the resolved checks; `needsCheck` is
   set when they are empty). Columns also carry their `checks` templates. A
-  reference row's cells are the owner grid's cells for columns with the
+  reference row's cells are the user grid's cells for columns with the
   same id, marked `ref: true`. Columns that do not match are left out.
 - `GET /api/workbench/grids/:project/:slug/cells/:row/:col` → `{cell (with
   full proof and lastCheck), row, column, events: GridEvent[]}`. When the
@@ -804,7 +804,7 @@ When the app opens a database from an older build, `bring_over` in
   badge logic), evidence inline; history from the cell's events; buttons:
   **Re-check**, and **Reopen** (with a reason) when proved or N/A.
 - **Cards** (widget `grid`): draft, template, N/A, prove, audit and discover
-  cards are read-only summaries; none carries a button for the owner. Every
+  cards are read-only summaries; none carries a button for the user. Every
   card rereads on `grids.changed`. Draft cards start open. Others start
   folded (as in `opensByDefault`).
 - **`@` menu.** Adds "Draft a coverage grid" (`@matrix `), "Audit a grid"
@@ -818,7 +818,7 @@ When the app opens a database from an older build, `bring_over` in
 The tasks builtin (`machinery/skills/tasks/SKILL.md`, id `atelier-tasks`,
 always on) gets a short **Grids** section: what a grid and a cell are, that
 a grid may be drafted without `@matrix` and is live at once, that nothing
-about a grid waits for the owner, that every column needs check templates
+about a grid waits for the user, that every column needs check templates
 with `{row}` (a cell may add or override) and a cell without one shows
 "Needs a check" and cannot be proved, the command list above, the
 work-through loop (`grid next` → `grid prove` each cell → repeat; a task
@@ -891,7 +891,7 @@ tests), among them:
 
 Integration tests (`server/tests/it/`): `grid_without_approvals.rs` (a
 drafted grid, a change, new checks, N/A and a template change all apply at
-once; the owner approval actions are gone; any chat proves a cell a task
+once; the user approval actions are gone; any chat proves a cell a task
 references; two tasks may reference one cell; `next` hands out cells with
 no task payload; a database from before is brought over) and
 `grid_branches.rs` (a cell proved on a branch is fresh from main, stays
@@ -904,7 +904,7 @@ the composer; the cell detail shows proof and history; the list orders and
 counts; the deep link `grid=…&cell=…` opens the cell.
 
 E2E (`tests/e2e/`, against a test project with a scratch git repo and a
-throwaway grid; never the owner's app on port 3008):
+throwaway grid; never the user's app on port 3008):
 
 - `grid-without-approvals.spec.ts`: a grid is live, changed and marked N/A
   with no owner step.
@@ -923,7 +923,7 @@ throwaway grid; never the owner's app on port 3008):
 3. Front end: Grids view, heatmap, selection to task, cell detail, cards,
    `@` menu entries. Vitest and E2E.
 4. Guidance: the tasks skill's Grids section. Changelog entry.
-5. Operational, not code: the owner opens a Corsetta chat and asks
+5. Operational, not code: the user opens a Corsetta chat and asks
    `@matrix renderer camera: lens properties, glare, sunstars, ghosts,
    exposure, colour transforms, camera presets`. A `physics` template is set
    first (ground-truth tests, no CPU/GPU duplication, on the GPU where it

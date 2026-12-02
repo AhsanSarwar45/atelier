@@ -43,7 +43,7 @@ export interface Mentions {
   /** The text, split into plain words and the things in it that open. */
   split: (text: string) => Piece[];
   /**
-   * A file named in the words, drawn as the reader wrote it (bw-khe.13).
+   * A file named in the words, drawn as the user wrote it (bw-khe.13).
    *
    * Everything a message names is a file the same way, fenced blocks and inline
    * code included (bw-1e2e.1) — but one named inside code is told so, because
@@ -158,14 +158,14 @@ const PROSE_CLASSES =
   // "tables arr too cramped cureently on mobile ... the columns should be
   // horizontally scrollable inside the table". Making the table a block gives
   // it a scroll box of its own; keeping cells on one line puts the columns at
-  // the width they were written at and lets the reader push them along
+  // the width they were written at and lets the user push them along
   // sideways. The scrolling stays INSIDE the table, so the message around it
   // and the page behind it do not move (bw-343e.2).
   "[&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto " +
   "[&_th]:whitespace-nowrap [&_td]:whitespace-nowrap";
 
 /**
- * The words inside a marked span — what the reader actually wrote, which is
+ * The words inside a marked span — what the user actually wrote, which is
  * what a chip draws and what a copied command must still contain.
  */
 function textOf(children: ReactNode): string {

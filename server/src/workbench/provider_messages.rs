@@ -1,7 +1,7 @@
 //! The conditions this app knows how to draw, and nobody's words for them.
 //!
 //! What belongs here is provider-neutral by construction: the shape of a
-//! condition, the standing it puts a chat in, the word the reader sees. What
+//! condition, the standing it puts a chat in, the word the user sees. What
 //! does not is any reading of a particular kit's prose or of the free-form
 //! `data` it hangs off an ACP error — that lives in `sdk_error_text.rs`, which
 //! takes a provider, and the test at the foot of this file keeps the two apart
@@ -33,14 +33,14 @@ pub fn needs_signing_in(detail: &str) -> Value {
 /// then the whole of `data`, pretty-printed, which is how a chat came to draw
 /// `Resource not found: a22f34ef-...: { "uri": "a22f34ef-..." }` in red at the
 /// foot of the screen — a sentence, an id nobody can use, and a JSON object,
-/// none of it telling the reader what happened or what to do (bw-m15v.3).
+/// none of it telling the user what happened or what to do (bw-m15v.3).
 ///
 /// So structure stays out. `data` is shown to the user only when it is itself a
 /// sentence, which is what a provider puts there when it has more to say than
 /// fits in the message, or a `details` sentence inside an object, which is where
 /// a bare `Internal error` can keep its whole account. Any other structure is
 /// for whatever reads structure. And
-/// the one condition the protocol names in a way the reader cares about gets
+/// the one condition the protocol names in a way the user cares about gets
 /// the app's own words rather than the wire's, because the wire's are the
 /// code's name with an id after them.
 pub fn in_plain_words(code: i32, message: &str, data: Option<&Value>) -> String {
@@ -68,7 +68,7 @@ pub const NO_SUCH_CONVERSATION: &str =
      never written down.";
 
 /// The same condition, survived rather than suffered: the chat is carrying on
-/// somewhere the provider does not remember, and the reader should know its
+/// somewhere the provider does not remember, and the user should know its
 /// memory starts here even though the screen still holds everything said.
 pub const CONVERSATION_IS_GONE: &str =
     "The provider no longer has this conversation, so it carries on in a fresh \

@@ -9,9 +9,9 @@
  * A patched prompt is made of characters in the private use area — the arrow
  * between two powerline segments, a branch, a folder, a distribution's logo —
  * and no system font draws any of them. Without a face that does, the terminal
- * shows a row of hollow boxes where the reader's prompt should be.
+ * shows a row of hollow boxes where the user's prompt should be.
  *
- * Served by the app rather than asked of the reader. The point of the terminal
+ * Served by the app rather than asked of the user. The point of the terminal
  * in this app is that it is opened from whatever is to hand — a laptop in
  * another room, a phone — and the fonts on those machines are not ours to
  * arrange, so the only place this can come from is here.
@@ -23,7 +23,7 @@
  * only for characters the monospace ahead of it cannot draw, which is why it
  * sits last but one in the stack (src/workbench/terminal-pane.tsx).
  *
- * `block` rather than `swap`: what the reader would see in the swap period is
+ * `block` rather than `swap`: what the user would see in the swap period is
  * the hollow box this exists to remove, so a moment of nothing is the better
  * of the two. The pane redraws the grid when the face lands.
  */
@@ -621,7 +621,7 @@
      over the corner of a forty-eight pixel image, and both the floor above
      and a band here would have it answer for the whole thumbnail — so the one
      press a reader has would remove the image instead of opening it, and the
-     cross itself came out bigger than the corner it sits in. The owner's words
+     cross itself came out bigger than the corner it sits in. The user's words
      off the running app were that it is "far too big" (bw-e9p5.2). Twenty
      pixels beside a forty-eight pixel target is WCAG 2.2 §2.5.8's own
      exception again: what the user is aiming at is the image, and the
@@ -660,7 +660,7 @@
      the end of the name's line was floored to 44, so the name sat with twelve
      pixels of nothing above it and the time had eight below, and the same
      twelve pixels opened a seam between the two lines wide enough to read as
-     the gap BETWEEN two rows. His words off the running rail: 'the padding on
+     the gap BETWEEN two rows. Their words off the running rail: 'the padding on
      top and on bottom of each card is very different. the visual gap between
      the name row and the time row is also too much. gives it a weird rough
      look' (bw-2fhj).

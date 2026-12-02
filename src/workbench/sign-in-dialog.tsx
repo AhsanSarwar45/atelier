@@ -61,7 +61,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [code, setCode] = useState('');
-  /** Whether the person said their page handed them a code. */
+  /** Whether the user said their page handed them a code. */
   const [typing, setTyping] = useState(false);
 
   /** Start a sign-in and watch it. */
@@ -268,7 +268,7 @@ function SignInSteps({ progress }: { progress: SignInProgress }) {
     );
   }
   // The address itself is a hundred characters of query string. Printed in
-  // full it filled the dialog and told the reader nothing; what they need is
+  // full it filled the dialog and told the user nothing; what they need is
   // somewhere to click, and somewhere to copy from when the browser they want
   // is on a different machine.
   const url = progress.url ?? '';

@@ -7,7 +7,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 /**
  * An SVG is an image, and zooms and pans like one (bw-e3dw.15).
  *
- * The owner met this in the running app — "svg doesnt seem zoombable" — and it
+ * The user met this in the running app — "svg doesnt seem zoombable" — and it
  * was worse than a touch gap: `file-preview.tsx` drew the `image` kind through
  * `ImagePreview`, which holds `useZoomPan`, and drew the `svg` kind a few lines
  * below as a second hand-rolled stage, a plain `<img className="max-h-full

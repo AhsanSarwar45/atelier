@@ -1,7 +1,7 @@
 /**
  * What the chat's right rail draws, and in what order (bw-pl2v).
  *
- * The agents section lists only what is still going until the reader asks for
+ * The agents section lists only what is still going until the user asks for
  * the rest. The agents are the part of the rail that grows without a ceiling,
  * so a long session drew a wall of finished subagents; the finished ones go
  * behind one control that names how many there are.
@@ -13,7 +13,7 @@
  * moved the way the SDK moves them, so the running row is a row whose answer
  * genuinely has not arrived yet, not one a mock declared to be running.
  *
- * "Stopped" here is the reader's word for *no longer running*. The split the
+ * "Stopped" here is the user's word for *no longer running*. The split the
  * rail makes is `isOver` (protocol.ts) — `done`, `failed` and `stopped` alike —
  * and the written record ends a subagent as `done`, which is one of the three.
  *

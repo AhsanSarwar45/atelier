@@ -57,7 +57,7 @@ impl OutputTail {
 
 /// One command this client is running on an agent's behalf.
 ///
-/// What it was asked to run is kept beside what it has printed. The reader
+/// What it was asked to run is kept beside what it has printed. The user
 /// needs the command line and where it ran as much as the output — a pane of
 /// text with no command above it says nothing about what produced it — and
 /// only this side knows them: the agent sends `terminal/create` and then only
@@ -101,7 +101,7 @@ impl TerminalRun {
 ///
 /// ACP hands over a program and its arguments separately, because this client
 /// never runs anything through a shell. Drawing that as a JSON array would be
-/// showing the reader the wire rather than the command, so the pieces are put
+/// showing the user the wire rather than the command, so the pieces are put
 /// back together — and any piece carrying a space or a quote is quoted, so
 /// what is drawn is a line that would run.
 fn command_line(command: &str, args: &[String]) -> String {
@@ -305,7 +305,7 @@ impl ClientIo {
             .ok_or_else(|| Error::invalid_params().data("unknown ACP terminal"))
     }
 
-    /// One of this client's terminals as the reader needs it: no session
+    /// One of this client's terminals as the user needs it: no session
     /// check, because nobody asked — this is the client reading its own
     /// terminal to draw it.
     pub async fn terminal_snapshot(&self, terminal_id: &str) -> Option<TerminalRun> {

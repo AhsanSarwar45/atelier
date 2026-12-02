@@ -15,7 +15,7 @@ import {
  * a cost that is linear in the record is invisible on a chat with one line in
  * it and is the whole of the complaint on a chat with a thousand.
  *
- * What is measured is what he is waiting for: the click, and the LAST thing
+ * What is measured is what they are waiting for: the click, and the LAST thing
  * said in the chat on screen. Not the first message, which a reader cannot
  * tell from an empty transcript scrolled to the top.
  *
@@ -24,7 +24,7 @@ import {
 const TURNS = 2_000;
 const BUDGET_MS = 6_000;
 
-test('a chat of two thousand turns opens without the reader waiting on it', async ({ page, request }) => {
+test('a chat of two thousand turns opens without the user waiting on it', async ({ page, request }) => {
   test.setTimeout(180_000);
   const project = await aProjectOfItsOwn(request, 'long');
   const chat = aChatSomebodyElseIsIn(project.path, 'Start of a long conversation');

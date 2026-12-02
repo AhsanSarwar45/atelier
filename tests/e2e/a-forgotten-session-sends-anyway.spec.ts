@@ -118,7 +118,7 @@ test.describe('a chat whose provider forgot its session', () => {
       });
       await page.screenshot({ path: `${SHOTS}/${SHOT}.png` });
 
-      // Nothing of the wire reaches the reader: not the code's name, not the
+      // Nothing of the wire reaches the user: not the code's name, not the
       // id, not the object it was hung off.
       await expect(page.getByText('Resource not found')).toHaveCount(0);
       await expect(page.getByText('"uri"')).toHaveCount(0);

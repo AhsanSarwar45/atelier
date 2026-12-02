@@ -188,7 +188,7 @@ export function FileViewer({
   const edits = useFileEdits(editableFile ? path : null, read);
 
   /**
-   * Markdown is read one way and written another, and the reader says which.
+   * Markdown is read one way and written another, and the user says which.
    *
    * It opens rendered, because that is what a `.md` file is usually opened FOR
    * and it is what this file used to do before it could be edited at all. The
@@ -329,7 +329,7 @@ export function FileViewer({
         <PaneMessage testId="file-viewer-error">{error}</PaneMessage>
       ) : loading || !file ? (
         // Quiet on purpose: a spinner on every click through a tree is a flicker
-        // the reader has to look past, and most reads answer inside one frame.
+        // the user has to look past, and most reads answer inside one frame.
         <PaneMessage testId="file-viewer-loading">{loading ? 'Reading…' : 'No file open'}</PaneMessage>
       ) : file.kind === 'binary' ? (
         <PaneMessage testId="file-viewer-binary">Binary file, {humaneSize(file.size)}</PaneMessage>

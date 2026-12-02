@@ -8,8 +8,8 @@ import { configDir, projectSlug } from './fixture-record';
 /**
  * An answer that talks about a condition is drawn as an answer.
  *
- * The manager sent three screenshots of his own chats on 2026-09-04. In each
- * one his answer was gone from the page, replaced by a bordered notice naming
+ * The manager sent three screenshots of their own chats on 2026-09-04. In each
+ * one their answer was gone from the page, replaced by a bordered notice naming
  * something that had not happened: `Sign in to continue` over an answer about a
  * sidebar chip, `This model is unavailable` over one about a local model
  * server, `This conversation is out of context space` over one about a search
@@ -26,7 +26,7 @@ import { configDir, projectSlug } from './fixture-record';
  * whose events were seeded already normalised would prove nothing about it.
  * This one arrives as a record the SDK wrote, is replayed through this build's
  * own normalizer on the way in, and is read back off the screen — the same
- * journey his own three took, and the reason they came back wrong every time he
+ * journey their own three took, and the reason they came back wrong every time they
  * opened them.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/an-answer-is-not-a-condition.spec.ts
@@ -49,7 +49,7 @@ const CHAT = '7fbca210-8c31-4f0e-9a5b-3a4d2e1c9b70';
 const LIMIT = "You've hit your session limit · resets 9pm (Asia/Karachi)";
 
 /**
- * Three answers of his, each one shortened to the sentence that was read as a
+ * Three answers of their, each one shortened to the sentence that was read as a
  * condition. Every one of them still matches the prose reading — that is the
  * point of the case: what changed is WHERE that reading is allowed to run.
  */
@@ -175,7 +175,7 @@ test('an answer that mentions a condition is drawn as an answer, and only an err
   });
 
   for (const answer of ANSWERS) {
-    // His words, on the page, in his agent's own voice.
+    // Their words, on the page, in their agent's own voice.
     await expect(
       transcript.getByTestId('assistant-message').filter({ hasText: answer.text.slice(0, 60) }),
       `the answer was taken off the page: ${answer.banner}`,

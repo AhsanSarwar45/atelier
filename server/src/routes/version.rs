@@ -67,7 +67,7 @@ pub struct VersionCheckResponse {
     /// how big its download is, so this is the denominator the Homebrew path
     /// measures its progress against.
     pub asset_size: Option<u64>,
-    /// The version the person asked not to be told about again, if any.
+    /// The version the user asked not to be told about again, if any.
     ///
     /// Read from the settings table on every answer rather than kept with the
     /// cached release, because a skip takes effect the moment it is made and

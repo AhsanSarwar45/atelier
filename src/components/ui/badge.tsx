@@ -12,7 +12,7 @@
  * `<Badge asChild><Button>` for a card and `<Badge asChild><a href>` for a file
  * or a site, and the coarse-pointer floor in `globals.css` names exactly those
  * elements. So the same chip came out at 19px where it was a `span` and 44px
- * where it was a button or a link, which is the complaint the owner made off
+ * where it was a button or a link, which is the complaint the user made off
  * the running app — "badges are far too tall on mobile" (bw-e3dw.16). The chip
  * is excluded from that floor by its own `data-slot` and given an invisible
  * 44px-tall target instead; the reasoning, and why the target grows only up and
@@ -51,7 +51,7 @@ const badgeVariants = cva(
   // On `focus`, not `focus-visible`: the browser's visible-focus rule is defined
   // to stay OFF for a pointer click on a button — hiding the ring for the mouse
   // is the whole reason it exists — so a chip hung on it brightened for the
-  // keyboard alone and did nothing at all for the click he described
+  // keyboard alone and did nothing at all for the click they described
   // (bw-4wcd.12). The ring stays suppressed either way, so the keyboard reader
   // loses nothing: the same brightened border is what marks it.
   //
@@ -102,7 +102,7 @@ const badgeVariants = cva(
   // important so a caller's `font-mono`, or a label's own, cannot bring it back.
   //
   // Inside a chip, a quoted word is drawn by the chip and not by the page. A
-  // chip in a message is built from what the reader wrote, and if the label was
+  // chip in a message is built from what the user wrote, and if the label was
   // written in backticks — `board-actor.py` — the markdown leaves a `<code>`
   // inside the chip, which the typography preset then gives a grey fill, its
   // own padding and its own corners (`prose-code:*` in markdown-body.tsx). That
@@ -480,7 +480,7 @@ const BadgeDot = React.forwardRef<HTMLSpanElement, BadgeDotOwnProps>(function Ba
  * file kind's colour, and, worst, without the `data-slot` below. The floor in
  * `globals.css` exempts chips from the 44px touch minimum BY that attribute,
  * so the chip stood 20px under a mouse and 44px under a thumb, which is the
- * complaint the owner made off the running app (bw-e9p5.1).
+ * complaint the user made off the running app (bw-e9p5.1).
  *
  * So the seam is closed here instead of being re-spelled there: this is the
  * component, in the one shape the writing box can accept. `one-set-of-parts`

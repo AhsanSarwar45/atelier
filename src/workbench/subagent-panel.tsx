@@ -182,7 +182,7 @@ export function steerable(row: SubagentRow, controls: AgentControl[]): boolean {
  *
  * A click that does not land says so. The button coming back to life is what
  * success looks like, so a refused stop that only re-enabled the button would
- * be indistinguishable from a stop that worked — and the reader would walk away
+ * be indistinguishable from a stop that worked — and the user would walk away
  * believing an agent had been stopped that is still running (bw-7ks.22.34).
  */
 export function AgentSteering({
@@ -388,7 +388,7 @@ export interface SubagentPanelProps {
 /**
  * What the control under the running rows says.
  *
- * It carries its own count, because the reader's question before opening it is
+ * It carries its own count, because the user's question before opening it is
  * how many there are, and a bare chevron answers that with nothing. It says
  * *finished* rather than naming one of the three states behind it: `done`,
  * `failed` and `stopped` all live in there, and every row still wears its own

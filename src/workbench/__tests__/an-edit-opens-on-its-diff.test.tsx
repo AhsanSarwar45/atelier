@@ -39,7 +39,7 @@ describe('an edit row opens on its diff', () => {
     expect(screen.getByTestId('diff-view')).toBeInTheDocument();
   });
 
-  it('puts the diff away when the reader shuts the row', () => {
+  it('puts the diff away when the user shuts the row', () => {
     render(<ToolRow item={edit} nested={false} />);
     fireEvent.click(screen.getByTestId('tool-toggle'));
     expect(screen.getByTestId('tool-row')).toHaveAttribute('data-open', 'false');

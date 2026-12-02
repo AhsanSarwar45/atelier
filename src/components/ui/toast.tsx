@@ -34,13 +34,13 @@ const toastVariants = cva(
         destructive:
           "destructive group border-destructive bg-destructive text-destructive-foreground",
         /* The three an operation reports itself with. All opaque and lifted:
-           a toast is drawn over whatever the reader was looking at, so a
+           a toast is drawn over whatever the user was looking at, so a
            translucent fill would print the page through its own words. The
            tone lives in the edge and in the icon beside it, never in the
            fill — a solid block of the danger colour behind a sentence of
            git's is unreadable, and a solid block of the success colour
            shouts louder than anything the panel itself draws. */
-        /** Under way, and not finished; the reader is waiting on it. */
+        /** Under way, and not finished; the user is waiting on it. */
         running: "border-border/60 bg-surface-raised text-t-primary",
         /** It did what it said. */
         success: "border-success/40 bg-surface-raised text-t-primary",

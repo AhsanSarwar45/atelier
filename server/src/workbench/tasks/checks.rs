@@ -1,7 +1,7 @@
 //! Test-first checks (docs/tasks.md, "Checks").
 //!
 //! Every plan item of a task made under these rules carries `checks`: shell
-//! commands written before the work, approved by the owner, run by the
+//! commands written before the work, approved by the user, run by the
 //! server. This module reads and validates them, lints weak ones, runs them
 //! (benchmarks repeated and timed), judges red and green, hashes the files
 //! they rely on, and scans the diff at `done` for added skips and deleted
@@ -405,10 +405,10 @@ pub fn check_files(kind: &str, plan: &Value) -> Vec<String> {
 
 /* ------------------------------------------------------------------ lint */
 
-/// A flag for the owner: an approved check file, a test helper beside it or the
-/// harness changed during the task. Not a refusal; the owner reviews it.
+/// A flag for the user: an approved check file, a test helper beside it or the
+/// harness changed during the task. Not a refusal; the user reviews it.
 pub fn changed_file_flag(path: &str) -> Value {
-    let mut value = flag(None, None, "check-file-changed", format!("{path} changed since the owner approved the checks"));
+    let mut value = flag(None, None, "check-file-changed", format!("{path} changed since the user approved the checks"));
     value["path"] = json!(path);
     value
 }
@@ -451,7 +451,7 @@ fn mock_only(text: &str) -> bool {
     !assertions.is_empty() && assertions.iter().all(|line| MOCK_CALLS.iter().any(|mock| line.contains(mock)))
 }
 
-/// The weak-check lint run at propose and create: flags for the owner's
+/// The weak-check lint run at propose and create: flags for the user's
 /// card, not refusals. `task_kind` is the task's type; `files` holds the
 /// text of the check files the route could read.
 pub fn lint(task_kind: &str, items: &[(String, Vec<Check>)], files: &BTreeMap<String, String>) -> Vec<Value> {
@@ -917,7 +917,7 @@ pub enum Measure {
     Amend { plan: Value },
 }
 
-/// What a plan change may weaken of the checks the owner approved, in
+/// What a plan change may weaken of the checks the user approved, in
 /// words: an item or check removed, or an approved check changed. Added
 /// items and checks weaken nothing. A hint for the agent, not a verdict.
 pub fn may_weaken(kind: &str, old: &Value, new: &Value) -> Vec<String> {

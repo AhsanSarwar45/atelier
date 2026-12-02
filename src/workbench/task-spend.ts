@@ -190,7 +190,7 @@ export interface SubagentSpend {
  * `forgettings` counts the compaction summaries the SDK writes: the
  * moments the conversation started again from a paragraph about itself. It is
  * the one thing that makes the gauge and this number disagree, so it is said
- * rather than left for the reader to infer from a small gauge and a large bill.
+ * rather than left for the user to infer from a small gauge and a large bill.
  */
 export function taskSpend(lines: readonly Recorded[], subagents: readonly SubagentSpend[] = []): TaskSpend {
   const byModel = new Map<string, ModelShare>();

@@ -19,7 +19,7 @@ in their area's topic. An agent attaches to the topic of its area and makes
 one only when none covers it. Naming a topic that does not exist points the
 agent at the topic list, not at making it.
 
-The owner manages topics in the project's settings, under Topics: each
+The user manages topics in the project's settings, under Topics: each
 topic with its entry and chat counts, and one open to change its name, ID
 and summary, merge it into another, delete it, or read its ledger. Only the
 owner renames, merges or deletes (`topic.update`, `topic.merge`,
@@ -60,7 +60,7 @@ that does not. Numbers count within a topic (#1, #2 …).
   database writer.
 - A contest needs a reason and evidence. A contested attempt goes back to
   unexplained; other entries become contested. The history keeps what was
-  argued with, the reason and the evidence. Only the owner reopens a
+  argued with, the reason and the evidence. Only the user reopens a
   decision whose decided_by is owner.
 
 ## What a chat was asked to do
@@ -68,7 +68,7 @@ that does not. Numbers count within a topic (#1, #2 …).
 Drift is judged against what the chat was asked to do, read from what
 already exists rather than a form someone fills in:
 
-- the owner's own messages to the chat;
+- the user's own messages to the chat;
 - an orchestrator's brief to a worker and its later messages;
 - a workflow stage's prompt;
 - the chat's open tasks (todo, in progress, blocked, in review).
@@ -150,9 +150,9 @@ seconds across an orchestrator and two workers.
 The model gets the watcher's prompt, the reply shape, what the chat was
 asked to do, its ledger and its new activity, and answers with the kinds its
 preset returns, out of `{"entries", "warnings", "drift", "concerns",
-"asks"}`. A preset's `returns` lists them, and the owner picks them under
+"asks"}`. A preset's `returns` lists them, and the user picks them under
 Sends back in the preset's editor. A built-in returns only what its job
-covers; a new preset returns every kind until the owner turns some off.
+covers; a new preset returns every kind until the user turns some off.
 A kind the watcher does not return is dropped from its reply, so the scribe
 records and asks but never sends a review note. The new activity is
 the chat's words, the tools it called, and the last 600 characters each tool
@@ -209,7 +209,7 @@ once, when the app started: a copy of a built-in got the built-in's, any
 other every kind and 180 seconds. A watcher keeps the
 copy it was added with, so a change reaches only watchers added afterwards.
 Each watcher runs in a side chat of its own. It starts on the watched
-chat's account, model and effort; the owner can pick others on the card,
+chat's account, model and effort; the user can pick others on the card,
 and the next run then starts a new chat on them. A run is one turn of that
 chat: the check is its prompt and the reply is read as JSON. Stop ends the
 turn and records the run as stopped; the watcher stays on. Deleting a
@@ -242,4 +242,4 @@ no watcher reads it.
 
 `POST /api/workbench/ledger` and `POST /api/workbench/watchers`, with an
 `action`; `atelier tool ledger` and `atelier tool watcher` post to them as
-the chat they run in. The owner's screens add `actor: owner`.
+the chat they run in. The user's screens add `actor: owner`.

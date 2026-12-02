@@ -301,7 +301,7 @@ pub(crate) fn project_roots<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec
 
 /// Where a chat the app starts is allowed to work.
 ///
-/// The browser sends the directory the person picked, and it has to be the
+/// The browser sends the directory the user picked, and it has to be the
 /// project or one of its worktrees — or somewhere inside one of them, since a
 /// chat that opens in a worktree's `server/` is still working in that
 /// worktree. Anything else is refused rather than started: this is the one
@@ -365,7 +365,7 @@ pub(super) fn new_session(
         external_id,
         project_id: required(command, "projectId")?.to_string(),
         project_path: project_path.clone(),
-        // A chat the app starts works where the person said, once that place
+        // A chat the app starts works where the user said, once that place
         // has been shown to be this project's (`a_place_to_work`). A chat
         // being imported keeps the directory recorded in the provider's own
         // transcript. That records what already happened, not a choice being
@@ -1026,7 +1026,7 @@ pub(super) async fn record_user_for_transport(
     let at = now();
     let mut started = json!({"type":"message.started","sessionId":session.id,"seq":0,"at":at,"messageId":id,"role":"user","composedHere":true});
     // A line Atelier sent on its own (`tell_chat`) says where it came from, so
-    // the chat draws it as an automated message, not as one the owner typed.
+    // the chat draws it as an automated message, not as one the user typed.
     if let Some(from) = from.filter(|from| from.is_object()) {
         started["from"] = from.clone();
     }
@@ -1481,7 +1481,7 @@ mod tests {
         session.external_id = Some(external.into());
         session.permission_mode = "bypassPermissions".into();
         session.effort = Some("high".into());
-        session.model = Some("a-model-he-picked".into());
+        session.model = Some("a-model-the-user-picked".into());
         database.create_session(session.clone()).await.unwrap();
 
         import_claude_history(&database, config.path(), &session)

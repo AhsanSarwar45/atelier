@@ -110,14 +110,14 @@ describe('an attachment with a place', () => {
 
   it('leaves the image in the grid above, chip or no chip', () => {
     // The chip says where it was attached; the image is still the image.
-    // Drawing one instead of the other is what made the owner ask twice.
+    // Drawing one instead of the other is what made the user ask twice.
     const { container } = draw(sent('look at this', [shot('shot.png', 0)]));
     const grid = container.querySelector('[data-testid="attachment-grid"]')!;
     expect(within(grid as HTMLElement).getByAltText('shot.png')).toBeTruthy();
     expect(screen.getAllByTestId('message-attachment-badge')).toHaveLength(1);
   });
 
-  it('writes no bracketed prose into his words', () => {
+  it('writes no bracketed prose into their words', () => {
     const { container } = draw(sent('look at this', [shot('shot.png', 0)]));
     expect(container.textContent).not.toContain('[Image:');
   });

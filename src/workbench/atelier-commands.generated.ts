@@ -196,7 +196,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "sudo request",
     "args": "[--json]",
-    "summary": "Ask the owner for root access from JSON on stdin",
+    "summary": "Ask the user for root access from JSON on stdin",
     "example": "atelier sudo request < grant.json",
     "effect": "write",
     "audience": "agent",
@@ -205,7 +205,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "sudo wait",
     "args": "ID [--timeout SECONDS]",
-    "summary": "Wait for the owner to answer a grant",
+    "summary": "Wait for the user to answer a grant",
     "example": "atelier sudo wait g1a2b3c4d",
     "effect": "read",
     "audience": "agent",
@@ -817,7 +817,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "task propose",
     "args": "[--input FILE]",
-    "summary": "Propose a task to the owner from JSON on stdin",
+    "summary": "Propose a task to the user from JSON on stdin",
     "example": "atelier task propose < task.json",
     "effect": "write",
     "audience": "agent",
@@ -1132,7 +1132,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "workflow block",
     "args": "--needs TEXT",
-    "summary": "Stop the run for the owner",
+    "summary": "Stop the run for the user",
     "example": "atelier workflow block --needs A token",
     "effect": "write",
     "audience": "agent",

@@ -10,19 +10,13 @@
 'use client';
 
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+
+import { EditorView } from '@codemirror/view';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { EditorView } from '@codemirror/view';
 import { ArrowDown, ArrowLeft, ArrowRight, Bot, ChevronRight, GripVertical, Hourglass, Play, Plus, Save, SquareTerminal, Trash2, UserCheck, X } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
-import { Panel } from '@/components/ui/panel';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,13 +26,20 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { Panel } from '@/components/ui/panel';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import { ComposerEditor, ComposerFrame } from '@/workbench/composer-editor';
 import { commandFeed, mentionCompletions } from '@/workbench/composer-files';
 import type { CommandInfo } from '@/workbench/protocol';
 import { useDescribeReference } from '@/workbench/reference-names';
 
-import { DetailHeader, Label, MoreMenu, StateDot } from './library-list';
+import { DetailHeader, MoreMenu, StateDot } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
 import { AgentFields } from './workflow-agent';
 import { RunDialog, RunsList, useWorkflowRuns } from './workflow-runs';
@@ -52,7 +53,7 @@ const KINDS: { value: StageKind; label: string; icon: typeof Bot; prompt: string
 ];
 const kindOf = (kind: StageKind) => KINDS.find((k) => k.value === kind)!;
 
-/** What an agent stage can do without waiting for the owner. */
+/** What an agent stage can do without waiting for the user. */
 const AUTO: { key: keyof StageAuto; label: string }[] = [
   { key: 'plan', label: 'Approve plan' },
   { key: 'done', label: 'Approve finished work' },

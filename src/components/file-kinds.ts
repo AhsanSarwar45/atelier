@@ -3,7 +3,7 @@
  *
  * A file badge is built in two places — a markdown link that points at a file
  * (`markdown-body.tsx`) and a bare path an agent wrote in its own words
- * (`workbench/path-chip.tsx`) — and the two must be the same badge. The reader
+ * (`workbench/path-chip.tsx`) — and the two must be the same badge. The user
  * is not being shown two kinds of file; they are being shown a file, and where
  * the words came from is not their problem (bw-un8y.1).
  *

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 /// The craft a past release linked one item at a time from the rules' `.claude/`
 /// into the Claude home, and the SHA-256 of each source when it was retired.
 /// A broken symlink to one of these is Atelier's; a byte-identical copy of one
-/// is Atelier's; anything else at the same name is the reader's own. Mirrors
+/// is Atelier's; anything else at the same name is the user's own. Mirrors
 /// `LEGACY_SHARED`/`LEGACY_FILE_HASHES` in `machinery/join`.
 const LEGACY_SHARED: &[(&str, &str, &str)] = &[
     ("agents", "general-purpose.md", "d63abf84950747f2a2b1365a9c95d1a53ac847d836b88371d1a47d7f502dbb27"),
@@ -90,7 +90,7 @@ pub fn install(rules_dir: &Path, homes: &Homes) -> Result<(), String> {
 
 /// The `for kind, names in LEGACY_SHARED` loop: a symlink back to the retired
 /// craft is removed; a byte-identical copy of it is removed (and an emptied
-/// skill folder taken away with it); anything else at the name is the reader's.
+/// skill folder taken away with it); anything else at the name is the user's.
 fn remove_legacy_shared(craft: &Path, claude: &Path) -> Result<(), String> {
     for &(kind, name, hash) in LEGACY_SHARED {
         let where_ = claude.join(kind);

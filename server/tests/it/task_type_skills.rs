@@ -1,6 +1,6 @@
 //! A task type can name the skills an agent should read before it works a
 //! task of that type, like `standard-wording` for the UI types. The install sets them,
-//! a project can change them, the owner can undo the change, and creating a
+//! a project can change them, the user can undo the change, and creating a
 //! task tells the agent which skills to read.
 
 use std::path::Path;

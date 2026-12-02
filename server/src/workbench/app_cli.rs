@@ -527,7 +527,7 @@ const SETTINGS: &[(&str, &str)] = &[
 
 fn setting(name: &str) -> Result<&'static str, String> {
     if name == "remote" {
-        return Err("Remote access is the owner's to change, in Settings > Remote access".into());
+        return Err("Remote access is the user's to change, in Settings > Remote access".into());
     }
     SETTINGS
         .iter()
@@ -617,13 +617,13 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
                 for action in one["actions"].as_array().into_iter().flatten() {
                     let who = match action["actor"].as_str() {
                         Some("agent") => "you may run",
-                        Some("confirm") => "the person confirms",
-                        _ => "the person does",
+                        Some("confirm") => "the user confirms",
+                        _ => "the user does",
                     };
                     println!("    {}: {} ({who})", action["label"].as_str().unwrap_or_default(), action["command"].as_str().unwrap_or_default());
                 }
             }
-            println!("Hand the person a control with `atelier app show CONTROL NAME=VALUE`.");
+            println!("Hand the user a control with `atelier app show CONTROL NAME=VALUE`.");
             Ok(0)
         }
         Some("show") => {
@@ -635,7 +635,7 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
     }
 }
 
-/// `atelier mcp list|login|logout`. Signing in and out are the person's:
+/// `atelier mcp list|login|logout`. Signing in and out are the user's:
 /// both hand them the server's control rather than act.
 pub async fn mcp(rest: &[String]) -> Result<i32, String> {
     let provider = provider(rest)?;
@@ -663,9 +663,9 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
             params.insert("provider".into(), json!(provider));
             params.insert("id".into(), json!(id));
             let why = if action == "login" {
-                format!("Signing in to {id} needs the person: the sign-in is shown in the chat.")
+                format!("Signing in to {id} needs the user: the sign-in is shown in the chat.")
             } else {
-                format!("Signing out of {id} needs the person's OK: the sign-out is shown in the chat.")
+                format!("Signing out of {id} needs the user's OK: the sign-out is shown in the chat.")
             };
             print!("{}", crate::workbench::controls::handed_over("mcp.server", &params, &why)?);
             Ok(0)

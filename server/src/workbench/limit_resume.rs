@@ -80,7 +80,7 @@ pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry
     });
 }
 
-/// Say in the chat when it will resume. The reader's to know, so drawn by
+/// Say in the chat when it will resume. The user's to know, so drawn by
 /// default: an aside with no audience is the app talking about itself and
 /// starts hidden.
 async fn announce(registry: &WorkbenchRegistry, session_id: &str, at: DateTime<Utc>) {

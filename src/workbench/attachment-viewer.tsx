@@ -7,7 +7,7 @@
  * the wheel zoom and the drag (`image-viewer.tsx`). Everything else had
  * nothing, so this grew a `<video>`, an `<audio>`, an `<iframe>` and a `<pre>`
  * of its own — a second, worse answer to a question the Files tab had already
- * answered properly. The owner asked why: "we already have the whole Files
+ * answered properly. The user asked why: "we already have the whole Files
  * functionality where we can show syntax highlighted text files. why didn't you
  * use that?" (bw-p4r3.2).
  *
@@ -38,7 +38,7 @@ import { ImageViewer } from '@/workbench/image-viewer';
 import type { ImagePayload, LookableImage } from '@/workbench/protocol';
 
 /**
- * The file's own words, read from the store when the reader opens it.
+ * The file's own words, read from the store when the user opens it.
  *
  * Only the head of it. A log is the one attachment that is routinely enormous,
  * and a reader opening one wants to see what it is, not to hand the browser

@@ -31,7 +31,7 @@
  * A rename is not only a call: the file may be open in the viewer, named in the
  * address and sitting in the strip of open files. `onMoved` is how the screen
  * that owns those is told, so a file open under one name stays open under the
- * next one rather than the reader being dropped onto "Pick a file".
+ * next one rather than the user being dropped onto "Pick a file".
  */
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -91,7 +91,7 @@ export function nameOf(path: string): string {
  * extension.
  *
  * Renaming a file almost always means keeping the extension, and a box that
- * selects the whole of `survivor-concept.png` makes the reader put `.png` back
+ * selects the whole of `survivor-concept.png` makes the user put `.png` back
  * by hand every time. A dotfile is all name (`.gitignore`), which is why a dot
  * at position zero is not an extension.
  */
@@ -245,7 +245,7 @@ export function useFileActions(onMoved?: PathMoved, onMade?: (path: string) => v
       }
       const { root, path } = asked.target;
       // An unsaved edit lives in the viewer, keyed by the path it was typed
-      // into. Renaming underneath it would leave the reader looking at a file
+      // into. Renaming underneath it would leave the user looking at a file
       // whose changes belong to a name that no longer exists, so the rename is
       // refused rather than the work being quietly dropped.
       if (isUnsaved(path)) {
@@ -325,7 +325,7 @@ export function useFileActions(onMoved?: PathMoved, onMade?: (path: string) => v
         >
           <AlertDialogHeader>
             <AlertDialogTitle>Move to Trash?</AlertDialogTitle>
-            {/* Where it goes, in the sentence the reader answers — not in a
+            {/* Where it goes, in the sentence the user answers — not in a
                 toast afterwards. This is the only call in the app that cannot
                 be undone from inside it, so what "delete" means here is said
                 out loud: the desktop's trash, restorable from the file manager,

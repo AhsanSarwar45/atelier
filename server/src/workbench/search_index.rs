@@ -379,7 +379,7 @@ pub struct ChatMatch {
     pub provider: String,
     pub origin: String,
     pub last_active_at: String,
-    /// Where the chat works, and whether the owner named it by hand: what
+    /// Where the chat works, and whether the user named it by hand: what
     /// its project's name template needs (workbench::chat_name).
     pub cwd: String,
     pub named_by_owner: bool,
@@ -399,7 +399,7 @@ pub struct ChatPage {
 /// The places shown under each chat.
 const SNIPPETS: usize = 3;
 
-/// A title match counts for more than a word in passing, and what the person
+/// A title match counts for more than a word in passing, and what the user
 /// said for a little more than what the agent said: people search for what
 /// they asked. bm25 is negative, better when lower, so a weight above one
 /// raises a match.
@@ -2417,7 +2417,7 @@ mod tests {
             row.cwd = worktree.to_string_lossy().into_owned();
             store.create_session(&row).unwrap();
         }
-        // A name the owner typed is shown as typed, so it is searched as typed.
+        // A name the user typed is shown as typed, so it is searched as typed.
         Connection::open(&place.chats)
             .unwrap()
             .execute("UPDATE session SET named_by_owner = 1 WHERE id = 'renamed'", [])

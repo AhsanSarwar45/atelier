@@ -198,7 +198,7 @@ drawing but use library parts for any ordinary control inside them.
 - Hand-drawn switch → `Switch`: the shared library's "On for this project" is the library `Switch` beside its words.
 - `<details>` disclosures → Collapsible: a card's Design and Notes, the guidance diagnostics, every fold in the shared library (Supporting material and Advanced settings keep their panel heading as the trigger), an option's preview, and an MCP server's launch command, which was a button flipping its own state.
 - Split buttons → button group: New Chat and its options in the sidebar; `chat-tab.tsx` already used `ButtonGroup`.
-- Native `<datalist>` → `Picker`: the landing branch is a `Picker` when the folder has branches, and stays a typed `Input` when it has none. `terminal-settings.tsx:138` keeps its datalist: a shell is any path the reader types, and the library has no free-text combobox yet.
+- Native `<datalist>` → `Picker`: the landing branch is a `Picker` when the folder has branches, and stays a typed `Input` when it has none. `terminal-settings.tsx:138` keeps its datalist: a shell is any path the user types, and the library has no free-text combobox yet.
 - Native `title=` hover text → `Tooltip`: workspace-picker's project folder is a `Tooltip`.
 
 ### Buttons restyled by class (done in bw-weih.8)

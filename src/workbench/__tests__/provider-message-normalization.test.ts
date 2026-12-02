@@ -36,7 +36,7 @@ describe('provider message normalization', () => {
    *
    * Both screenshots are the same condition. The notice never carried the time,
    * because every one of these arrives as prose naming a wall clock and not one
-   * of them carries an instant — over the owner's own event log, 11 usage limits
+   * of them carries an instant — over the user's own event log, 11 usage limits
    * and 11 nulls. So the only place the time was ever written was the provider's
    * own sentence beside it, which is there sometimes and not others (bw-gao7).
    */
@@ -48,7 +48,7 @@ describe('provider message normalization', () => {
     };
     expect(providerMessageReads(prose)).toBe("You've hit your session limit · resets 9pm (Asia/Karachi)");
 
-    // An instant is still preferred, and still drawn in the reader's own zone.
+    // An instant is still preferred, and still drawn in the user's own zone.
     expect(providerMessageReads({ ...prose, retryAt: '2036-09-03T16:25:00+05:00' }, 'Asia/Karachi'))
       .toBe("You've hit your session limit · resets 4:25 PM (Asia/Karachi)");
 
@@ -60,9 +60,9 @@ describe('provider message normalization', () => {
    * The second screenshot, exactly: the notice AND the sentence it stands for,
    * one above the other, saying the same thing in two wordings.
    *
-   * From the owner's log (chat e6d3753d, seq 5894-5915): the driver files the
+   * From the user's log (chat e6d3753d, seq 5894-5915): the driver files the
    * condition when the message COMPLETES, and that completion trailed the words
-   * by eighteen events and a whole turn of his own. The projection removes the
+   * by eighteen events and a whole turn of their own. The projection removes the
    * sentence the signal names — but only then, and only when a name was given.
    */
   it('draws one condition once, however the provider said it', () => {

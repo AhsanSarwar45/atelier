@@ -89,7 +89,7 @@ export interface FsEntry {
  *
  * A symlink is never followed, so it is a `link` whatever it points at. An
  * entry git ignores is still listed, flagged: the tree dims it or hides it on
- * the reader's say-so, which it could not do for something it was never told
+ * the user's say-so, which it could not do for something it was never told
  * about.
  */
 export interface FsTreeEntry {
@@ -166,7 +166,7 @@ export interface FsPathMoved {
  *
  * A screen is built from many parts and several of them ask for the same thing
  * as it opens — the project list four times over, the memory twice. Each of those was a separate journey to
- * the server, so the reader waited for the same answer several times over
+ * the server, so the user waited for the same answer several times over
  * (bw-uiyz.9). Now the first asker's journey is the one everybody waits on.
  *
  * Only reads share, and only while one is actually in the air: nothing is kept
@@ -220,7 +220,7 @@ function eitherOf(theirs: AbortSignal | null | undefined, deadline: AbortSignal)
  * time fails in words a screen can draw, rather than as an abort nobody prints.
  *
  * It is also where nothing is kept. Everything asked for here is a snapshot of
- * work that changes while the reader is looking at it, and its address is the
+ * work that changes while the user is looking at it, and its address is the
  * same after anything moves as it was before — so there is no name a stale copy
  * could ever be asked about by. The server says so on every answer it gives;
  * this is the same thing said on the way out, so a browser that never saw the
@@ -400,7 +400,7 @@ export interface MentionOffer {
 }
 
 /** Where the `@` is being typed, which decides what it offers. */
-/** The owner's Use tasks switch: the app's choice, a project's own, and what applies. */
+/** The user's Use tasks switch: the app's choice, a project's own, and what applies. */
 /** One tasks setting: the app's choice, the project's own (`null` follows the app) and what applies. */
 export interface TasksSetting {
   install: boolean;
@@ -423,7 +423,7 @@ export interface MentionPlace {
   projectId: string | null;
   /** The chat asking, which is not offered to itself. */
   session: string | null;
-  /** The owner turned tasks off here: the menu offers no tasks or grids. */
+  /** The user turned tasks off here: the menu offers no tasks or grids. */
   tasksOff?: boolean;
 }
 
@@ -752,7 +752,7 @@ export interface GitDiffResponse {
  * server, which had the push inside the request, killed it on the way out
  * (bw-8qrr.1). The server no longer does that; this is the other half. Fifteen
  * minutes is not a wait anybody sits through, and it does not have to be: the
- * toast says what is happening and the reader can go and do something else.
+ * toast says what is happening and the user can go and do something else.
  * It exists only so that a call which will never answer eventually stops.
  */
 const REMOTE_DEADLINE_MS = 15 * 60_000;
@@ -1201,7 +1201,7 @@ export interface VersionCheckResponse {
   asset_url: string | null;
   checksums_url: string | null;
   /**
-   * The version the person asked not to be told about again.
+   * The version the user asked not to be told about again.
    *
    * `update_available` is left true by a skip — the update still exists, and
    * About goes on offering it. Only the notice reads this, and only to decide
@@ -1251,7 +1251,7 @@ export const update = {
   perform: () => fetchApi<UpdateResponse>('/api/update', { method: 'POST' }),
 };
 
-/** What the person has said about updates (server/src/routes/update_settings.rs). */
+/** What the user has said about updates (server/src/routes/update_settings.rs). */
 export interface UpdateSettings {
   /** The version they asked not to be told about again, or null for none. */
   skippedVersion: string | null;
@@ -1299,7 +1299,7 @@ export interface TerminalShell {
  *
  * Through `request` rather than `fetchApi`, for the sake of the refusal: the
  * server answers a path it cannot run with one sentence naming that path
- * (server/src/terminal/settings.rs), written for the person who typed it, and
+ * (server/src/terminal/settings.rs), written for the user who typed it, and
  * the form under the field draws it as it stands. Anything that reworded it
  * here would be showing what this file guessed instead of what the server
  * looked at.
@@ -1645,7 +1645,7 @@ export const storage = {
 };
 
 /**
- * Tasks (docs/tasks.md, "HTTP"). The screens act as the owner; agents change
+ * Tasks (docs/tasks.md, "HTTP"). The screens act as the user; agents change
  * tasks through `atelier task`, never through here.
  */
 export const tasks = {
@@ -1695,7 +1695,7 @@ export const tasks = {
     return TaskActionResponseSchema.parse(answer);
   },
   /**
-   * The owner's Create task for grid cells: a task claiming the cells picked
+   * The user's Create task for grid cells: a task claiming the cells picked
    * (only the gaps among them with `onlyGaps`), in an existing chat or a new
    * one, whose agent is told to start. Answers with the task and its chat.
    */
@@ -1713,7 +1713,7 @@ export const tasks = {
     );
     return ProposalResponseSchema.parse(answer).proposal;
   },
-  /** The owner's answer to a proposal; the chat that made it is told. */
+  /** The user's answer to a proposal; the chat that made it is told. */
   answerProposal: async (projectId: string, id: number, choice: ProposalChoice, note?: string) => {
     const payload = note === undefined ? { choice } : { choice, note };
     const answer = await fetchApi<{ proposal: TaskProposal; task: Task | null; summary?: string }>('/api/workbench/task', {
@@ -1744,7 +1744,7 @@ export interface GridActionTarget {
 }
 
 /**
- * Coverage grids (docs/grids.md, "HTTP"). The screens act as the owner; agents
+ * Coverage grids (docs/grids.md, "HTTP"). The screens act as the user; agents
  * change grids through `atelier grid`, never through here.
  */
 export const grids = {

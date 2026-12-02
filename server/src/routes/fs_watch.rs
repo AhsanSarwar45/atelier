@@ -82,7 +82,7 @@ const MOST_FOLDERS: usize = 4_096;
 /// The directory names never watched and never reported.
 ///
 /// Not a matter of taste: every one of these is either not part of the project
-/// (`.git`, `worktrees`) or is written by the hundred by a tool the reader
+/// (`.git`, `worktrees`) or is written by the hundred by a tool the user
 /// started on purpose, and a tree redrawn for each write of a build is worse
 /// than a tree that waits.
 const NEVER: [&str; 8] = [

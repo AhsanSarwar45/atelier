@@ -8,7 +8,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 /**
  * The chat draws everything the agent does.
  *
- * The manager's fault, 2026-08-17: `/compact` answered and he saw nothing, the
+ * The manager's fault, 2026-08-17: `/compact` answered and they saw nothing, the
  * commands the agent ran had no output on them, and picking bypass in the mode
  * menu came back as a 500. What must hold now is that nothing the SDK sends is
  * dropped, that a command opens onto what it ran and printed, and that one
@@ -241,7 +241,7 @@ test.describe('the chat draws everything the agent does', () => {
     await ensureProject(request, 'no-blink');
     await freshChat(request, page);
 
-    // Every mutation anywhere in the chat, as the list of what the reader's own
+    // Every mutation anywhere in the chat, as the list of what the user's own
     // rows said at that moment.
     await page.evaluate(() => {
       const seen: string[][] = [];
@@ -391,13 +391,13 @@ test.describe('the chat draws everything the agent does', () => {
     await say(page, `Create a file called ${written} here containing the word hello. Say nothing else.`);
 
     // The card is answered, and marked as answered by the app rather than by
-    // him. Waiting on the resolved card first: an open card that is answered a
+    // them. Waiting on the resolved card first: an open card that is answered a
     // moment later would still satisfy an assertion made the other way round.
     const answered = page.locator('[data-testid="permission-card"][data-answered-by="atelier"]').first();
     await answered.waitFor({ timeout: TURN_MS });
     await expect(answered).toContainText('Approved automatically');
     await answered.screenshot({ path: 'tests/results/auto-approve-card-answered.png' });
-    // And nothing was ever put to him.
+    // And nothing was ever put to them.
     await expect(page.locator('[data-testid="permission-card"][data-ask-state="open"]')).toHaveCount(0);
 
     // The tool actually ran. A card that says "Approved automatically" over a
@@ -409,7 +409,7 @@ test.describe('the chat draws everything the agent does', () => {
     // opened again. A reopened chat is not replayed in the browser: the server
     // folds the record and sends the finished transcript, and that fold was
     // dropping the mark — the same card came back reading "Allowed", which is
-    // what it says when he pressed it himself (bw-0z25.1).
+    // what it says when they pressed it themselves (bw-0z25.1).
     await page.reload();
     const reopened = page.locator('[data-testid="permission-card"][data-answered-by="atelier"]').first();
     await reopened.waitFor({ timeout: 60_000 });
@@ -449,7 +449,7 @@ test.describe('the chat draws everything the agent does', () => {
       .evaluate((el) => (el.textContent ?? '').match(/not enough messages to compact/gi)?.length ?? 0);
     expect(drawn, 'the compact answer was not drawn exactly once').toBe(1);
 
-    // And it is the machine speaking, not an echo of what he typed.
+    // And it is the machine speaking, not an echo of what they typed.
     await expect(answer).toHaveCount(1);
     await expect(page.getByTestId('user-message').filter({ hasText: '/compact' })).toHaveCount(1);
   });
@@ -481,7 +481,7 @@ test.describe('the chat draws everything the agent does', () => {
     await row.waitFor({ timeout: TURN_MS });
     await expect(row).toHaveAttribute('data-open', 'false');
 
-    // Ctrl+O, because that is the key that does it in his terminal.
+    // Ctrl+O, because that is the key that does it in their terminal.
     await page.keyboard.press('Control+o');
     await expect(row).toHaveAttribute('data-open', 'true');
     await expect(page.getByTestId('toggle-open-all')).toHaveAttribute('data-open-all', 'true');
@@ -497,7 +497,7 @@ test.describe('the chat draws everything the agent does', () => {
     await expect(page.getByTestId('toggle-open-all')).toHaveAttribute('data-open-all', 'false');
   });
 
-  test('the one control shuts a command the reader opened by hand', async ({ page, request }) => {
+  test('the one control shuts a command the user opened by hand', async ({ page, request }) => {
     await freshChat(request, page);
     await letItRun(page);
     await say(page, 'Run exactly this in the shell and say nothing else: echo shut-by-one-key');
@@ -523,7 +523,7 @@ test.describe('the chat draws everything the agent does', () => {
     await expect(row).toHaveAttribute('data-open', 'false');
   });
 
-  test('putting the command list away keeps what he typed', async ({ page, request }) => {
+  test('putting the command list away keeps what they typed', async ({ page, request }) => {
     await freshChat(request, page);
 
     await page.getByTestId('composer').fill('/compact');
@@ -531,7 +531,7 @@ test.describe('the chat draws everything the agent does', () => {
     await page.getByTestId('composer').press('Escape');
 
     // The list goes; the line stays. Escape used to empty the box, so a command
-    // he meant to send exactly as typed could not be sent at all (bw-1u1.14).
+    // they meant to send exactly as typed could not be sent at all (bw-1u1.14).
     await expect(page.getByTestId('command-menu')).toBeHidden();
     await expect(page.getByTestId('composer')).toHaveValue('/compact');
   });
@@ -593,7 +593,7 @@ test.describe('the chat draws everything the agent does', () => {
       await page.goto(`/project?id=${project.id}&tab=chat&chat=${opened.id}`);
       await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
 
-      // The manager's screenshot: the same chat drawn in his terminal showed
+      // The manager's screenshot: the same chat drawn in their terminal showed
       // every command and its output, and drawn here showed sentences alone
       // (§6.3.2).
       const found = await page

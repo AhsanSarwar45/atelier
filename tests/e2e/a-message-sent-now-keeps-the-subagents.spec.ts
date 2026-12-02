@@ -4,7 +4,7 @@
  *
  * Sending now ended the turn with the protocol's cancel, and in Claude that
  * cancel stops every task the session started. The manager: "when i send a
- * message in a runing chat, the subagents stop". What the reader should get:
+ * message in a runing chat, the subagents stop". What the user should get:
  * the main agent's running command is stopped and it reads the message at once,
  * while a subagent it started carries on and finishes its work.
  *

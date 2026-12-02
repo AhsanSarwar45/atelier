@@ -49,8 +49,8 @@ export function acrossFor(count: number): number {
 /**
  * What a message from the agent shows above its words.
  *
- * His own message shows everything it carries, because he put it there and the
- * strip is the one he wrote it with. The agent's shows only what there is
+ * Their own message shows everything it carries, because they put it there and the
+ * strip is the one they wrote it with. The agent's shows only what there is
  * something to look at: an image, a video, a recording. A row of icons for
  * every file an agent mentioned would be a second, worse copy of what it
  * already said in words — the manager asked for exactly this split.

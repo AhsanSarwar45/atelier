@@ -10,7 +10,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 /**
  * The attachment's chip is the app's one chip, at one height (bw-e9p5).
  *
- * The owner photographed the writing box on a phone: the chip naming an
+ * The user photographed the writing box on a phone: the chip naming an
  * attached image stood roughly twice the height of the same chip on a
  * desktop, and the cross on the thumbnail beside it was bigger than the corner
  * of the image it sat on. Both had one cause. The chip was built manually in

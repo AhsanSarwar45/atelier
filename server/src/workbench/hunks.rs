@@ -9,7 +9,7 @@
 //! So the diff is taken here, on the full text, and what is kept is the change
 //! rather than a prefix of the file. A one-line edit to a large file now costs
 //! a few hundred characters instead of eight thousand, and the few hundred are
-//! the ones the reader wanted. The shape written out is the one the app
+//! the ones the user wanted. The shape written out is the one the app
 //! already reads from `/api/git/diff`, so both ends of the app draw a diff
 //! through the same table.
 
@@ -283,7 +283,7 @@ fn hunk(ops: &[Op]) -> Value {
 /// and the card can say so rather than imply it showed everything.
 /// `start` is the line both sides begin at in the file they were cut from — a
 /// provider hands over the changed fragment and says where it sits, and a hunk
-/// numbered from one would point the reader at the top of the file instead.
+/// numbered from one would point the user at the top of the file instead.
 pub fn summarize(before: &str, after: &str, start: usize) -> Map<String, Value> {
     let a = split_lines(before);
     let b = split_lines(after);

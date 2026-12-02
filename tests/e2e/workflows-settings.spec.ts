@@ -206,7 +206,7 @@ test('agent stages switch automatic approval on and off per stage', async ({ pag
   const plan = implement.getByRole('switch', { name: 'Approve plan', exact: true });
   const done = implement.getByRole('switch', { name: 'Approve finished work', exact: true });
   const questions = implement.getByRole('switch', { name: 'Answer questions', exact: true });
-  // Off until the owner turns each one on.
+  // Off until the user turns each one on.
   for (const control of [plan, done, questions]) await expect(control).not.toBeChecked();
   await plan.click();
   await questions.click();
@@ -218,7 +218,7 @@ test('agent stages switch automatic approval on and off per stage', async ({ pag
   await expect(done).not.toBeChecked();
   await expect(questions).toBeChecked();
   await implement.screenshot({ path: join(results, 'stage-automatic.png') });
-  // An approval stage is the owner's own step, so it has no automatic switches.
+  // An approval stage is the user's own step, so it has no automatic switches.
   await implement.getByRole('radio', { name: 'Approval', exact: true }).click();
   await expect(implement.getByRole('switch', { name: 'Approve plan', exact: true })).toHaveCount(0);
 });

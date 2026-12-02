@@ -81,7 +81,7 @@ function copyChat(chat: (typeof CHATS)[number], project: { id: string; path: str
       0, session.last_spoke_at, null, null,
     );
     // Seed no normalized events. Restore must exercise this build's Rust
-    // reader against the copied provider record; reusing the owner's already
+    // reader against the copied provider record; reusing the user's already
     // normalized event rows would only prove the pager and could hide a
     // provider-parser regression that reduces a long chat to one message.
     target.exec('COMMIT');

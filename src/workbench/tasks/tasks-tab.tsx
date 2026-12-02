@@ -84,7 +84,7 @@ const CHAT_EVENT: Record<string, string> = {
 /** The changes a chat row has no words for, or words that only fit inside the chat. */
 const OWN_LABEL: Record<string, string> = {
   created: 'Created', taken: 'Moved to another chat',
-  // Plan changes once waited for the owner; older histories still hold these.
+  // Plan changes once waited for the user; older histories still hold these.
   amend_approved: 'Plan change approved', amend_rejected: 'Plan change rejected',
 };
 
@@ -196,7 +196,7 @@ function History({ events, task }: { events: TaskEvent[] | null; task: Task }) {
 
 const failure = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^API error: \d+\s*/, '');
 
-/** The owner's cancel, with its reason: in the detail, and on a stale row. */
+/** The user's cancel, with its reason: in the detail, and on a stale row. */
 function CancelForm({ task, initial = '', onDone, onBack }: {
   task: Task;
   initial?: string;
@@ -338,7 +338,7 @@ function TaskDetail({ task, onClose, onOpenChat }: {
 /**
  * The New task button: pick one of this project's chats, or a new one, and it
  * opens with `@task ` waiting in its composer. The agent makes the task from
- * what the owner writes after it (docs/tasks.md, "Principles").
+ * what the user writes after it (docs/tasks.md, "Principles").
  *
  * A grid's selection has Create task instead, which makes the task itself
  * (grids/create-task.tsx).
@@ -409,7 +409,7 @@ export function NewTaskButton({ projectId, onOpenChat, onNewChat, line = NEW_TAS
 
 /**
  * Cancel for a stale row: one click opens the reason, already written, and one
- * more sends the owner's cancel.
+ * more sends the user's cancel.
  */
 function StaleCancel({ task }: { task: Task }) {
   const [open, setOpen] = useState(false);
@@ -526,7 +526,7 @@ function WaitingRow({ item, chat, onShowGrid }: { item: Waiting; chat?: LiveSess
 }
 
 /**
- * What in the project waits on the owner, split the way the list draws it: the
+ * What in the project waits on the user, split the way the list draws it: the
  * tasks (in review, or with a plan change) by number, and the rest as lines.
  */
 export function waitingSection(items: Waiting[], filter: SessionFilter): { tasks: Set<number>; others: Waiting[] } {
@@ -576,7 +576,7 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
     for (const task of tasks) if (task.sessionId && !seen.has(task.sessionId)) seen.set(task.sessionId, sessionName(task, sessions));
     return [...seen].sort((a, b) => a[1].localeCompare(b[1]));
   }, [tasks, sessions]);
-  // What waits on the owner comes first, under its own heading, and leaves the
+  // What waits on the user comes first, under its own heading, and leaves the
   // status group it would otherwise sit in, so a task is listed once.
   const waiting = useMemo(() => waitingSection(waitingInProject(allWaiting, projectId), filter), [allWaiting, projectId, filter]);
   const waitingTasks = useMemo(

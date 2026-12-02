@@ -16,7 +16,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * the right characters. Only a browser can say that a reader who types `@git-v`
  * SEES a menu — with the file's own icon, its name, and the folder it lives in
  * written dimly beside it — and that picking the top line leaves a badge in the
- * writing box rather than a path he has to read.
+ * writing box rather than a path they have to read.
  *
  * The tree is real: a fixture project with real files on disk and a real
  * `.gitignore`, searched through the real `/api/workbench/mention`. Only the chat is a
@@ -109,12 +109,12 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
       await settled;
       // And then past CodeMirror's `interactionDelay` (75 ms), which ignores
       // Enter on a menu that has only just appeared so that a fast typist
-      // cannot accept a suggestion he has not had time to read. A reader clears
+      // cannot accept a suggestion they have not had time to read. A reader clears
       // it without noticing; a test that types at machine speed does not.
       await page.waitForTimeout(200);
     };
 
-    // Typed the way he types it, into the line he sees.
+    // Typed the way they type it, into the line they see.
     const writing = page.getByTestId('composer-frame').locator('.cm-content');
     await writing.click();
     await typeAndSettle('Look at @git-v', 'git-v');
@@ -144,7 +144,7 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
     await page.keyboard.press('Enter');
     await expect(menu).toBeHidden();
     await expect(page.getByTestId('composer')).toHaveValue('Look at @src/workbench/git-view.tsx ');
-    // And what he is left looking at is a badge, not a path (bw-gr8y.6).
+    // And what they are left looking at is a badge, not a path (bw-gr8y.6).
     const badge = page.getByTestId('composer-reference');
     await expect(badge).toHaveCount(1);
     await expect(badge).toHaveAttribute('data-reference', 'src/workbench/git-view.tsx');

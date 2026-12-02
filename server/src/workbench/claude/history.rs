@@ -180,9 +180,9 @@ fn human_spoke_at(row: &Value) -> Option<String> {
         .flatten()
 }
 
-/// The newest thing the person said, read backwards in complete JSONL rows.
+/// The newest thing the user said, read backwards in complete JSONL rows.
 /// Long command output can put that row megabytes behind the file's end; a
-/// fixed tail window silently turns the agent's last write into the person's
+/// fixed tail window silently turns the agent's last write into the user's
 /// clock. Blocks are joined across their boundary and reading stops at the
 /// first matching row, so the common case remains one bounded tail read.
 ///
@@ -951,7 +951,7 @@ fn summary(path: PathBuf, known: Option<(u64, Option<String>)>) -> Option<Claude
         git_branch: branch,
         last_spoke_at: last_spoke_at(&path, &tail, known),
         // Agent-SDK child sessions are sidechains throughout, and that was the
-        // whole rule until it was measured: on the owner's own data it caught
+        // whole rule until it was measured: on the user's own data it caught
         // none of the 512 review and harness chats filling Corsetta's list,
         // because a chat an agent drives is a top-level session with ordinary
         // primary messages. Authorship is the question, and the first prompt
@@ -1630,7 +1630,7 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
         // Every row of a Claude record says when it happened. Say it, or the
         // events read out of a record are dated by the moment this app got
         // round to reading them, and a chat worked in this morning and noticed
-        // this afternoon reads as if the person had just spoken (bw-t26l.22).
+        // this afternoon reads as if the user had just spoken (bw-t26l.22).
         if let Some(at) = row["timestamp"].as_str() {
             for event in &mut events[from..] {
                 if let Some(object) = event.as_object_mut() {
@@ -2456,7 +2456,7 @@ mod tests {
         assert_eq!(events[0]["at"], json!("2026-10-13T12:00:45Z"));
     }
 
-    /// A record that only grew is searched back for the person's last words
+    /// A record that only grew is searched back for the user's last words
     /// only as far as the last search reached; one rewritten is searched whole
     /// (bw-xeeqg.9).
     #[test]
@@ -2491,7 +2491,7 @@ mod tests {
         fs::write(&record, text.replacen("2026-09-27T00:00:00Z", "2026-09-27T00:00:09Z", 1)).unwrap();
         assert_eq!(spoke(&record).as_deref(), Some("2026-09-27T00:00:00Z"));
 
-        // New words from the person are found in what was added.
+        // New words from the user are found in what was added.
         let mut file = fs::OpenOptions::new().append(true).open(&record).unwrap();
         std::io::Write::write_all(&mut file, (said("2026-09-27T00:05:00Z", "Now ship it") + &working(40)).as_bytes()).unwrap();
         drop(file);
@@ -2791,11 +2791,11 @@ mod tests {
     /**
      * A chat an agent drove is out of the list until the switch is turned on.
      *
-     * The sidechain rule was the whole test of authorship, and on the owner's
+     * The sidechain rule was the whole test of authorship, and on the user's
      * own data it caught none of the 512 review and harness chats filling
      * Corsetta's list: a chat Atelier's own review machinery starts is a
      * top-level session whose messages are all primary, indistinguishable from
-     * his own by that reading. Claude marks the first prompt with who sent it,
+     * their own by that reading. Claude marks the first prompt with who sent it,
      * and that is the reading now (bw-p61.16).
      */
     #[test]
@@ -2808,7 +2808,7 @@ mod tests {
             (CHAT, json!({"type":"user","isSidechain":false,"promptSource":"sdk",
                 "entrypoint":"sdk-cli","cwd":"/work/repo","timestamp":"2026-08-30T00:00:00Z",
                 "message":{"content":"You are reviewing a change you did not write"}})),
-            // What he starts himself.
+            // What they start themselves.
             ("11111111-2222-3333-4444-555555555555",
                 json!({"type":"user","isSidechain":false,"origin":{"kind":"human"},
                 "promptSource":"typed","cwd":"/work/repo","timestamp":"2026-08-30T00:00:00Z",
@@ -2839,7 +2839,7 @@ mod tests {
     /**
      * The first prompt decides authorship however far into the record it is.
      *
-     * The owner's review chats open with an 80 KB attachment row and a first
+     * The user's review chats open with an 80 KB attachment row and a first
      * prompt of 80 KB more, past the 128 KB head window; the window ended
      * inside the prompt, the row was dropped, and the first prompt the rule
      * saw was a tool result with no authorship on it, so 75 of them read as a
@@ -3162,7 +3162,7 @@ mod tests {
     ///
     /// A chat followed in the background is read minutes or hours after the
     /// work in it was done. Stamping those events with the reading time makes
-    /// the list say the person just spoke in a chat they left this morning
+    /// the list say the user just spoke in a chat they left this morning
     /// (bw-t26l.22).
     #[test]
     fn replayed_claude_rows_keep_the_moment_the_record_says_they_happened() {
@@ -3178,7 +3178,7 @@ mod tests {
         let spoke = events
             .iter()
             .find(|event| event["type"] == "message.started" && event["role"] == "user")
-            .expect("the person's turn never made it out of the record");
+            .expect("the user's turn never made it out of the record");
         assert_eq!(spoke["at"], "2026-09-02T05:00:01.100Z");
         let answered = events
             .iter()
@@ -3753,7 +3753,7 @@ mod tests {
 
     /// A chat reads the transcript belonging to its own account.
     ///
-    /// Both accounts can hold a record under the same id, and the owner's own
+    /// Both accounts can hold a record under the same id, and the user's own
     /// directory is the one a wrong answer would reach for. Resolving through
     /// the chat's profile is what keeps a work chat off the personal history.
     #[test]

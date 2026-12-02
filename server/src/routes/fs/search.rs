@@ -367,7 +367,7 @@ pub async fn search_files(Query(params): Query<SearchParams>) -> Response {
 
 struct Files {
     root: PathBuf,
-    /// The filters the person set, added to every search the agent makes.
+    /// The filters the user set, added to every search the agent makes.
     fixed: String,
 }
 
@@ -505,7 +505,7 @@ impl Source for Files {
 pub struct Asking {
     root: String,
     question: String,
-    /// The filters the person set in the box: `ext:rs path:server`.
+    /// The filters the user set in the box: `ext:rs path:server`.
     #[serde(default)]
     filters: String,
 }

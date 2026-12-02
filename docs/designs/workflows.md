@@ -2,7 +2,7 @@
 
 Tasks #35, #38, #39, #43, #45, #46, #48 and #52. A workflow takes an item, such as a Linear ticket,
 through a fixed set of stages. Each item gets its own worktree and chat, and
-the server moves it from stage to stage. The owner steps in only where the
+the server moves it from stage to stage. The user steps in only where the
 workflow says so.
 
 ## Where it lives
@@ -42,24 +42,24 @@ workflow says so.
 | Agent | Sends the stage's prompt to the run's chat and waits for the turn to end. |
 | Command | Runs the prompt as a shell command in the worktree. Success reports `done`, failure reports `failed`. |
 | Wait | Runs the prompt as a check now and on every tick. The run moves on when a line of output equals one of the routes' outcomes. |
-| Approval | Stops with status **Needs you** until the owner clicks **Continue**. |
+| Approval | Stops with status **Needs you** until the user clicks **Continue**. |
 
 - **Routes:** each route maps an outcome to the next stage. A stage with no
   routes finishes the run.
 - **Max attempts:** if a stage is entered more than this many times, the run
-  stops for the owner. This catches a loop such as QA failing again and
+  stops for the user. This catches a loop such as QA failing again and
   again.
 
 ## How a run goes
 
-1. **Start.** The owner clicks **Run**, picks items and clicks **Start**. The
+1. **Start.** The user clicks **Run**, picks items and clicks **Start**. The
    dialog starts from the workflow's agent and may pick another for these
    runs only. A schedule can also start runs on its own (see below). Every
    new run is **Queued** first. While fewer than **Runs at once** runs hold a
    slot, the server starts the oldest queued run. Only a working agent holds
    a slot: a run that has a chat and is **Running**. A run that **Needs you**,
    a run on a Wait stage, and a run that finishes or is stopped hold none.
-   When the owner continues a run and every slot is taken, the run is
+   When the user continues a run and every slot is taken, the run is
    **Queued** again and takes the next free slot before any new item. For each
    started item, the server finds the worktree already on the item's branch, or makes one. A
    branch that exists neither locally nor on `origin` is created from the
@@ -75,7 +75,7 @@ workflow says so.
    When this stage is finished, run one of these commands, then end your reply:
    atelier workflow done pass
    atelier workflow done fail
-   If you cannot finish without the owner, run
+   If you cannot finish without the user, run
    `atelier workflow block --needs "what you need"` and end your reply.
    ```
 
@@ -97,8 +97,8 @@ workflow says so.
    agent reported before it stopped. Otherwise it enters the stage again:
    the prompt is sent to the chat, which starts its agent, or the command
    runs again. That counts as an attempt, so a stage that keeps dying stops
-   for the owner. A chat whose agent is still there but whose turn ended on
-   an error or a stop waits for the owner. When the owner stops a run's chat
+   for the user. A chat whose agent is still there but whose turn ended on
+   an error or a stop waits for the user. When the user stops a run's chat
    by hand, the run waits for them with "You stopped the chat" and is not
    started again.
 
@@ -109,7 +109,7 @@ it names the workflow and the step, such as "Ticket flow workflow, stage 2 of
 done or stopped.
 
 Statuses: **Queued**, **Running**, **Waiting** (a Wait stage), **Needs you**, **Done**
-and **Stopped**. A run that needs the owner shows why. **Continue** passes
+and **Stopped**. A run that needs the user shows why. **Continue** passes
 an Approval stage, or sends any other stage's prompt again with its attempt
 count reset.
 
@@ -133,7 +133,7 @@ names the chat with `ATELIER_CHAT_SESSION_ID` and talks to the running app.
   sent its stage again. A longer wait is refused: something that takes
   hours, such as QA testing the ticket, is outside the stage. The agent
   reports `done`, and a Wait stage after it checks for it.
-- `atelier workflow block --needs TEXT` stops the run for the owner at once.
+- `atelier workflow block --needs TEXT` stops the run for the user at once.
   The run shows **Needs you** with that text and gives up its slot.
 
 Only these commands move a run. Nothing is read from the agent's reply.
@@ -173,10 +173,10 @@ to go back to fixing.
 ## Automatic switches
 
 Each agent stage has three switches. All are off by default. With a switch
-off, the run stops for the owner at that point.
+off, the run stops for the user at that point.
 
 - **Approve plan:** when the agent proposes a task, the server answers
-  **Create task** for the owner, exactly as the owner's own click would.
+  **Create task** for the user, exactly as the user's own click would.
 - **Approve finished work:** when the stage's task is waiting for review,
   the server approves it. The chat is told only "The workflow approved task
   #N", with nothing about merging: what happens next is up to the
@@ -184,7 +184,7 @@ off, the run stops for the owner at that point.
 - **Answer questions:** the reminder for a turn that ends with no report,
   which usually means the agent asked something, also tells the agent to use
   its best judgment, say what it chose and carry on. With the switch off,
-  the reminder says to ask the owner with `atelier workflow block`.
+  the reminder says to ask the user with `atelier workflow block`.
 
 These checks run in that order whenever a turn ends: a `block` first, then a
 waiting proposal, then a task in review, then a wait, then the outcome, then

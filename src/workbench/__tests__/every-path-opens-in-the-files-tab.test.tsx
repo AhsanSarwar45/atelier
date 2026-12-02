@@ -106,7 +106,7 @@ describe('clicking a path', () => {
     );
   });
 
-  it('leaves for the editor when the reader holds Alt', async () => {
+  it('leaves for the editor when the user holds Alt', async () => {
     draw(`${PROJECT}/src/a.ts`, 12);
     fireEvent.click(await readyChip(), { altKey: true });
 

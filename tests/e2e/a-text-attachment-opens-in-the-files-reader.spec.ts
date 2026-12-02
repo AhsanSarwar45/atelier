@@ -83,7 +83,7 @@ async function openTheBox(page: Page, request: { post: Function; get: Function }
 
 test.use({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
 
-test('an attached source file opens highlighted, in the reader the Files tab uses', async ({ page, request }) => {
+test('an attached source file opens highlighted, in the user the Files tab uses', async ({ page, request }) => {
   test.setTimeout(180_000);
   await openTheBox(page, request);
 

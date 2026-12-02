@@ -32,7 +32,7 @@ const draw = (item: TranscriptItem) =>
   render(<TranscriptRow item={item} sessionId="s" mentions={MENTIONS} onLook={LOOK} />);
 
 describe('a message says who said it', () => {
-  it('holds his own words to the right and gives the answer the column', () => {
+  it('holds their own words to the right and gives the answer the column', () => {
     draw(said('user', 'do the thing'));
     draw(said('assistant', 'done'));
     const mine = screen.getByTestId('user-message').className;
@@ -53,7 +53,7 @@ describe('a message says who said it', () => {
     draw(said('assistant', 'done'));
     const mine = screen.getByTestId('user-message').className;
     const its = screen.getByTestId('assistant-message').className;
-    // His on the left, the agent's on the right (bw-jkh2.18).
+    // Their on the left, the agent's on the right (bw-jkh2.18).
     expect(mine).toContain('border-l-2');
     expect(its).toContain('border-r-2');
     // Each edge in its own colour, and neither of them the subagent's violet.

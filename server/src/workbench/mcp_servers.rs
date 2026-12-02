@@ -158,7 +158,7 @@ pub struct Server {
     /// What the catalogue knows about this server, matched by what starts it
     /// (bw-6ecp.16). A settings file holds a command line and nothing else, so
     /// without this a row can only say `npx -y @modelcontextprotocol/…`, which
-    /// tells the reader nothing about what the server is for.
+    /// tells the user nothing about what the server is for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

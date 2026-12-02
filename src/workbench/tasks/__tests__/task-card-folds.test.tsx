@@ -183,11 +183,11 @@ describe('a later change is one line', () => {
   });
 });
 
-describe('whether a line still waits on the owner', () => {
+describe('whether a line still waits on the user', () => {
   const amend = { outcome: 'o', criteria: criteria.slice(0, 2) };
   const printed = feature({ status: 'in_progress', plan: amend });
 
-  it('a plan change never waits, and says Undone once the owner undid it', () => {
+  it('a plan change never waits, and says Undone once the user undid it', () => {
     expect(waitsOnOwner('amend', printed, printed)).toBe(false);
     expect(answer('amend', printed, printed, { previous: plan })).toBe('');
     expect(answer('amend', printed, { ...printed, plan }, { previous: plan })).toBe('Undone');

@@ -11,7 +11,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 /**
  * Typing stays smooth, whatever the chat is doing (bw-zez4).
  *
- * The owner reported it off the running app: "when chat is updating, writing in
+ * The user reported it off the running app: "when chat is updating, writing in
  * the chatbox becomes stuttery" — and then, which is the sharper half of it,
  * that it is slow with the chat sitting still too, and worst on a phone. A
  * writing box is the one part of a screen that may never wait. Whatever else
@@ -57,7 +57,7 @@ const EVERY_MS = Number(process.env.TYPING_EVERY_MS ?? 5);
  *
  * This is the axis the complaint is really on. A growing message is re-read
  * from its first character on every frame, so what a keystroke costs depends
- * on how much the agent has ALREADY said — and the owner types into a chat
+ * on how much the agent has ALREADY said — and the user types into a chat
  * mid-answer, not at the first word of one.
  */
 const WARMUP_MS = Number(process.env.TYPING_WARMUP_MS ?? 8_000);
@@ -157,7 +157,7 @@ function conversation(): WbpEvent[] {
 /**
  * How many other chats the app knows about while this one is being typed in.
  *
- * The owner runs many agents at once, so his list is long; the fixture's was
+ * The user runs many agents at once, so their list is long; the fixture's was
  * empty, and an empty list is the one case where redrawing it on every arriving
  * word costs nothing. The complaint comes from a full one.
  */
@@ -184,7 +184,7 @@ function everySession(projectId: string, projectPath: string) {
   });
   const all = [one(CHAT, 'Typing while the agent talks', 'idle')];
   for (let i = 0; i < OTHERS; i += 1) {
-    // Some of them working, as his really are: a row that is working draws a
+    // Some of them working, as their really are: a row that is working draws a
     // counting chip, and that is the row that costs something to redraw.
     all.push(one(`other-${i}`, `Another chat about thing ${i}`, i % 3 === 0 ? 'streaming' : 'idle'));
   }
@@ -418,7 +418,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
   // say how much room was left. This can: the browser's own accounting of the
   // thread, over a fixed run of the stream with the box left alone. It is the
   // number the complaint is really about, because the room left over is what a
-  // keystroke has to fit into — and on the owner's machine there is less of it.
+  // keystroke has to fit into — and on the user's machine there is less of it.
   const thread = async (): Promise<Record<string, number>> => {
     const { metrics } = await cdp.send('Performance.getMetrics');
     return Object.fromEntries(metrics.map((m) => [m.name, m.value]));
@@ -521,7 +521,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
 
   // And now the complaint.
   await page.evaluate((everyMs) => (window as unknown as { __stream: { start(ms: number): void } }).__stream.start(everyMs), EVERY_MS);
-  // Let the answer get as long as the one he was actually typing into.
+  // Let the answer get as long as the one they were actually typing into.
   await page.waitForTimeout(WARMUP_MS);
   const talking: Run = { ...(await type()), deltasArrived: 0, answerChars: 0 };
   const streamed = await page.evaluate(

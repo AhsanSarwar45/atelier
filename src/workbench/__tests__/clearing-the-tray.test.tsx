@@ -28,7 +28,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 /**
  * The chats, as the server holds them, and what it has been told was read.
  *
- * `read` is the state a chat was in when the owner last read it — which is how
+ * `read` is the state a chat was in when the user last read it — which is how
  * a cleared chat comes back the moment it goes on to do something else, and
  * stays away as long as it does not.
  */

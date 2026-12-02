@@ -234,7 +234,7 @@ const TRAIT_LABELS: Record<string, string> = {
 
 const RANK: Record<Severity, number> = { normal: 0, warning: 1, critical: 2 };
 
-/** Past this much of a window, the reader is being warned; past the second, stopped soon. */
+/** Past this much of a window, the user is being warned; past the second, stopped soon. */
 export const WARN_AT = 80;
 export const CRITICAL_AT = 95;
 
@@ -376,10 +376,10 @@ export function moneyReads(amount: number, currency: string | null): string {
 }
 
 /**
- * The clock time a window comes back, in the reader's own zone: `14:50`.
+ * The clock time a window comes back, in the user's own zone: `14:50`.
  *
  * `timeZone` exists for the tests, which cannot assert a local time without
- * naming one. Left off everywhere else, so the reader sees his own clock.
+ * naming one. Left off everywhere else, so the user sees their own clock.
  */
 export function clockReads(iso: string | null, timeZone?: string): string | null {
   if (!iso) return null;
@@ -450,7 +450,7 @@ export function clearsReads(clears: string[]): string {
 }
 
 /**
- * When a reset expires, as a date and time in the reader's own zone:
+ * When a reset expires, as a date and time in the user's own zone:
  * `22 Oct, 16:00`. Null when it never expires.
  */
 export function expiryReads(iso: string | null, timeZone?: string): string | null {

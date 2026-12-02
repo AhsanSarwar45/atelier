@@ -145,7 +145,7 @@ function seedRepository(): void {
 
 /**
  * A project of this case's own, pointed at that repository and marked as a
- * test project so it stays off the owner's dashboard and is swept up after.
+ * test project so it stays off the user's dashboard and is swept up after.
  */
 async function fixtureProject(request: APIRequestContext): Promise<{ id: string; path: string }> {
   const listed = (await (await request.get('/api/projects?include_test=true')).json()) as {

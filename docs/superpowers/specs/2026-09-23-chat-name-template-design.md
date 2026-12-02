@@ -37,7 +37,7 @@ kind = "title"
 
 ## Rules
 
-1. A name the owner typed by hand is shown exactly as typed, and the template
+1. A name the user typed by hand is shown exactly as typed, and the template
    is skipped. A new `session.named_by_owner` column records this, and it is
    backfilled from the `session.pinned` events marked `titleSource: "user"`.
 2. A part with no value (no title yet, no match) is empty.

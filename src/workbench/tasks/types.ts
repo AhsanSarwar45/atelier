@@ -116,7 +116,7 @@ export interface Task {
   /**
    * The agent's reason for each type it could have picked, its own type's
    * first among them (docs/tasks.md, "Task types"). Absent on tasks made
-   * before reasons were asked for, or by the owner.
+   * before reasons were asked for, or by the user.
    */
   decisions?: Record<string, string> | null;
   /**
@@ -155,7 +155,7 @@ export interface Task {
    * grid (`Glare row · 5 cells`). Null or absent when they are not.
    */
   claimShape?: ClaimShape | null;
-  /** Notes the owner or any agent left on the task, oldest first. */
+  /** Notes the user or any agent left on the task, oldest first. */
   notes?: Note[];
   /** Whether the plan carries checks the server runs (docs/tasks.md, "Checks"). */
   checked?: boolean;
@@ -163,7 +163,7 @@ export interface Task {
   checkRuns?: Record<string, Record<string, Record<string, unknown>>> | null;
   /** Which items their checks tick. */
   checkMet?: Record<string, boolean> | null;
-  /** What the server found worth the owner's eye: weak checks, checks that prove nothing, skips. */
+  /** What the server found worth the user's eye: weak checks, checks that prove nothing, skips. */
   checkFlags?: CheckFlag[] | null;
   /** Each benchmark's start-of-task numbers: `{ITEM: {CHECK: {p50, samples}}}`. */
   checkBaseline?: Record<string, Record<string, { p50: number; samples?: number[] }>> | null;
@@ -191,15 +191,15 @@ export interface TaskCell {
   reason: string | null;
 }
 
-/** Where a proposal stands: waiting, or the owner's answer. */
+/** Where a proposal stands: waiting, or the user's answer. */
 export type ProposalStatus = 'pending' | 'created' | 'just_do_it' | 'cancelled' | 'changes_requested' | 'superseded';
 
-/** The owner's answers to a proposal; `changes` carries a note. */
+/** The user's answers to a proposal; `changes` carries a note. */
 export type ProposalChoice = 'create' | 'just_do_it' | 'cancel' | 'changes';
 
 /**
- * A task an agent asked the owner about (`atelier task propose`). Not a task:
- * it has no number until the owner says Create task.
+ * A task an agent asked the user about (`atelier task propose`). Not a task:
+ * it has no number until the user says Create task.
  */
 export interface TaskProposal {
   projectId: string;
@@ -212,7 +212,7 @@ export interface TaskProposal {
   /**
    * The agent's reason for each type it could have picked, its own type's
    * first among them (docs/tasks.md, "Task types"). Absent on tasks made
-   * before reasons were asked for, or by the owner.
+   * before reasons were asked for, or by the user.
    */
   decisions?: Record<string, string> | null;
   /**
@@ -221,9 +221,9 @@ export interface TaskProposal {
    */
   shape?: TaskType | string;
   status: ProposalStatus;
-  /** What the owner asked to change, once they said Request changes. */
+  /** What the user asked to change, once they said Request changes. */
   note?: string | null;
-  /** The task it became, once the owner said Create task. */
+  /** The task it became, once the user said Create task. */
   taskNumber: number | null;
   createdAt: number;
   decidedAt: number | null;
@@ -278,7 +278,7 @@ export interface TaskTypesListing {
 
 export interface LibrarySkill { id: string; name: string; description: string }
 
-/** A change to a scope's task types (catalog.rs `change`), or the owner's undo. */
+/** A change to a scope's task types (catalog.rs `change`), or the user's undo. */
 export type TaskTypesChange =
   | { action: 'disable' | 'enable'; scope: 'install' | 'project'; name: string; item?: string }
   | { action: 'edit'; scope: 'install' | 'project'; name: string; skills: string[] }
@@ -286,7 +286,7 @@ export type TaskTypesChange =
 
 /**
  * The `taskTypes` chat widget: the card a types change prints, with the
- * change's id for the owner's Undo.
+ * change's id for the user's Undo.
  */
 export interface TaskTypesWidget {
   type: 'taskTypes';
@@ -309,7 +309,7 @@ export type OwnerAction = 'approve' | 'reopen' | 'undo_amend' | 'cancel' | 'rele
 
 /**
  * The `task` chat widget: the card printed by every `atelier task` change, or
- * by `atelier task propose` the draft with the owner's three buttons.
+ * by `atelier task propose` the draft with the user's three buttons.
  */
 export type TaskWidget =
   | { type: 'task'; title?: string; event: string; task: Task; proposal?: undefined; detail?: TaskEventDetail }

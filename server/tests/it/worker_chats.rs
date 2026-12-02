@@ -1,5 +1,5 @@
 //! Worker chats: an orchestrator chat starts and steers ordinary chats on the
-//! provider, account and model the owner chose for it
+//! provider, account and model the user chose for it
 //! (docs/designs/orchestrator-workers.md).
 //!
 //! The provider is the only thing faked: a factory that writes the chat's row
@@ -113,12 +113,12 @@ fn chat(id: &str, folder: &str, extra: Value) -> Session {
     serde_json::from_value(row).unwrap()
 }
 
-/// The owner's choice for orchestrator chats in these tests.
+/// The user's choice for orchestrator chats in these tests.
 fn choice() -> Value {
     json!({"workers": {"provider": "codex", "profileId": "work-account", "model": "gpt-test"}})
 }
 
-/// Two orchestrators (`orch-a`, `orch-b`) with the owner's choice, and a plain
+/// Two orchestrators (`orch-a`, `orch-b`) with the user's choice, and a plain
 /// chat (`plain`) without it, all in one folder.
 async fn fixture() -> Fixture {
     let directory = tempfile::tempdir().unwrap();
@@ -618,7 +618,7 @@ async fn cancel_leaves_the_owners_queued_messages_alone() {
     let worker = started(&fixture, "orch-a", "login form").await;
     mid_turn(&fixture, &worker).await;
     let (status, answer) = command(&fixture, json!({"type": "prompt.queue", "sessionId": worker, "text": "Owner's note", "images": []})).await;
-    assert_eq!(status, 200, "the owner's message was not queued: {status} {answer}");
+    assert_eq!(status, 200, "the user's message was not queued: {status} {answer}");
     ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Also add a test.", "queue": true})).await;
     let (status, answer) = ask(&fixture, json!({"action": "cancel", "session": "orch-a", "worker": worker})).await;
     assert_eq!(status, 200, "cancel answered {status}: {answer}");

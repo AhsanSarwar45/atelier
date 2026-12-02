@@ -36,7 +36,7 @@ const shell = (command: string) => {
 };
 
 describe('the row says it in English', () => {
-  it('holds no shell text on the line the reader sees', () => {
+  it('holds no shell text on the line the user sees', () => {
     // One per family, so this is not one command's good luck.
     const named: [string, string][] = [
       ['git commit -m "fix the thing"', 'Committed'],
@@ -54,7 +54,7 @@ describe('the row says it in English', () => {
     }
   });
 
-  it('gives the reader the command itself the moment he opens the row', () => {
+  it('gives the user the command itself the moment they open the row', () => {
     const { line } = shell('npm test');
     expect(screen.queryByTestId('tool-input')).toBeNull();
     fireEvent.click(line);
@@ -62,7 +62,7 @@ describe('the row says it in English', () => {
   });
 
   it('leaves a command no rule knows in the words it was typed in', () => {
-    // His ruling: a row nobody can name reads exactly as it does today
+    // Their ruling: a row nobody can name reads exactly as it does today
     // rather than as a worse guess.
     const { line } = shell('frobnicate --sideways');
     expect(line.textContent).toContain('frobnicate --sideways');

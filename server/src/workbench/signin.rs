@@ -5,7 +5,7 @@
 //! provider's own program against that directory — this never sees a password,
 //! never holds a token, and never copies one between directories. What it does
 //! is start the official command with the profile's directory named in the
-//! environment, read what the command prints, and show the person the link and
+//! environment, read what the command prints, and show the user the link and
 //! the code it printed.
 //!
 //! ## Why a terminal and not a pipe
@@ -30,7 +30,7 @@
 //! Whether a sign-in worked is not a thing to read out of the words that
 //! scrolled past. Both programs answer the question directly — `claude auth
 //! status --json` and `codex login status` — so when the command ends, that is
-//! what decides, and the output is only ever shown to the person.
+//! what decides, and the output is only ever shown to the user.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -95,7 +95,7 @@ pub struct Progress {
     pub url: Option<String>,
     /// The one-time code to type into that page, for the flow that uses one.
     pub code: Option<String>,
-    /// The last of what the program printed, plainly, for the person to read
+    /// The last of what the program printed, plainly, for the user to read
     /// when the state above is not enough to explain itself.
     pub said: String,
     /// What the provider says about the account, once the sign-in has ended.
@@ -137,7 +137,7 @@ fn asking(provider: &str) -> &'static [&'static str] {
 /// different question: Claude keeps the account's address beside the config
 /// directory rather than inside it, so pointing at `~/.claude` by hand made it
 /// look for `~/.claude/.claude.json`, find nothing, and answer with a `null`
-/// where the owner's own email belongs.
+/// where the user's own email belongs.
 pub async fn standing(provider: &str, directory: Option<&Path>) -> Standing {
     let Some(variable) = super::profiles::variable(provider) else {
         return Standing::unknown(format!("{provider} does not sign in."));
@@ -328,7 +328,7 @@ struct Attempt {
     child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
     /// What the provider said when the program ended, read once and kept.
     ended: Mutex<Option<Standing>>,
-    /// Kept so the reader and the writer above stay attached to a terminal.
+    /// Kept so the user and the writer above stay attached to a terminal.
     /// Behind a lock because a terminal is `Send` and not `Sync`, and this
     /// whole registry is shared across tasks.
     _terminal: Mutex<Box<dyn MasterPty + Send>>,
@@ -680,7 +680,7 @@ mod tests {
         assert_eq!(
             address_in(&said).as_deref(),
             Some("https://claude.com/cai/oauth/authorize?code=true"),
-            "the address the person has to open was lost, and what is left is {said:?}"
+            "the address the user has to open was lost, and what is left is {said:?}"
         );
     }
 

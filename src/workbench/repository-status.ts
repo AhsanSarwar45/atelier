@@ -115,7 +115,7 @@ export async function readRepositoryStatus(
  * The repository changed, so the cached status is no longer valid.
  *
  * Only the cached result is removed: a read already on its way was started for this
- * same news, and the reader behind it should join that one rather than start a
+ * same news, and the user behind it should join that one rather than start a
  * second run over the same repository.
  */
 export function repositoryMayHaveMoved(path: string, { askAnew = false }: { askAnew?: boolean } = {}): void {

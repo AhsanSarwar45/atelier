@@ -25,7 +25,7 @@ import type { WorkflowAgent } from './workflow-agent';
 
 export type StageKind = 'agent' | 'command' | 'wait' | 'approval';
 export interface Route { outcome: string; to: string }
-/** The approvals an agent stage gives without asking the owner. */
+/** The approvals an agent stage gives without asking the user. */
 export interface StageAuto { plan: boolean; done: boolean; questions: boolean }
 export interface Stage { id: string; name: string; kind: StageKind; prompt: string; max_attempts?: number; routes: Route[]; auto?: StageAuto }
 export interface Workflow {

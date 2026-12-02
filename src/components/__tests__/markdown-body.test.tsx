@@ -141,7 +141,7 @@ describe('Markdown file links', () => {
     expect(screen.getByTestId('markdown-link')).toHaveAttribute('href', './notes.md');
   });
 
-  it('refuses a relative link that climbs out of the reader\'s home', () => {
+  it('refuses a relative link that climbs out of the user\'s home', () => {
     render(<MarkdownBody base="/home/me/project/docs">{'[secrets](../../../../etc/passwd)'}</MarkdownBody>);
     expect(screen.queryByTestId('markdown-file-link')).toBeNull();
     expect(screen.getByTestId('markdown-link')).toHaveAttribute('href', '../../../../etc/passwd');
@@ -179,7 +179,7 @@ describe('Markdown file links', () => {
     expect(screen.queryByTestId('markdown-file-link')).toBeNull();
   });
 
-  it('tells the reader when the system opener refuses the file', async () => {
+  it('tells the user when the system opener refuses the file', async () => {
     openExternal.mockRejectedValue(new Error('permission denied'));
     render(<MarkdownBody>{'[proof](</home/me/proof.webm>)'}</MarkdownBody>);
     fireEvent.click(screen.getByTestId('markdown-file-link'));

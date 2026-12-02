@@ -558,7 +558,7 @@ fn argued(row: &Row) -> Value {
 }
 
 /// Dispute an entry with evidence. An attempt goes back to unexplained; any
-/// other entry is contested. Only the owner reopens the owner's decision.
+/// other entry is contested. Only the user reopens the user's decision.
 pub fn contest(db: &Connection, topic: &Topic, number: i64, by: &str, owner: bool, reason: &str, evidence: &str) -> Result<Row, String> {
     if reason.trim().is_empty() {
         return Err("say why the entry is wrong".into());
@@ -568,7 +568,7 @@ pub fn contest(db: &Connection, topic: &Topic, number: i64, by: &str, owner: boo
     }
     let mut row = stored(db, topic, number)?;
     if row.kind == "decided" && text(&row.data, "decided_by") == "owner" && !owner {
-        return Err("this decision is the owner's; only the owner can reopen it. Ask the owner".into());
+        return Err("this decision is the user's; only the user can reopen it. Ask the user".into());
     }
     let before = argued(&row);
     row.status = if row.kind == "tried" && !owner { "unexplained".into() } else { "contested".into() };

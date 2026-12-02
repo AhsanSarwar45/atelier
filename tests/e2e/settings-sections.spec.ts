@@ -9,7 +9,7 @@ import { expect, test } from '@playwright/test';
  * A wide screen keeps the list beside the section; a phone shows the list,
  * then the section over it with its own way back. Pressing a section pushes
  * `?section=`, so the browser's Back steps out of it. The bar's arrow gives
- * back the page the reader came from rather than reloading the front door
+ * back the page the user came from rather than reloading the front door
  * (bw-2t1c.1, bw-2t1c.2).
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/settings-sections.spec.ts
@@ -56,7 +56,7 @@ test('a phone shows the list, then the section over it, with a way back to the l
   await expect(page.getByTestId('settings-nav')).toBeVisible();
 });
 
-test('the arrow gives back the page the reader came from, however many sections were opened', async ({ page }) => {
+test('the arrow gives back the page the user came from, however many sections were opened', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Settings' }).click();
   await expect(page).toHaveURL(/\/settings/);

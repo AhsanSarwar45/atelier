@@ -1,5 +1,5 @@
 /**
- * A question the reader has answered stops claiming it is still waiting for
+ * A question the user has answered stops claiming it is still waiting for
  * them (bw-qrgl.1).
  *
  * The manager answered a question card, watched the card flip to "Answered",
@@ -98,11 +98,11 @@ test('the waiting line goes when the answer is given, not when the agent next sp
     // Answered, and the agent has said nothing since — it is away working, the
     // way a real one is. This is the window the complaint lives in.
     await expect(card).toHaveAttribute('data-question-state', 'resolved', { timeout: 30_000 });
-    await expect(page.getByTestId('assistant-message').filter({ hasText: 'the reader answered' })).toHaveCount(0);
+    await expect(page.getByTestId('assistant-message').filter({ hasText: 'the user answered' })).toHaveCount(0);
 
     if (LINGERS) {
       // The build before the fix: the card says answered and the line, an inch
-      // below it, still says the reader has not answered.
+      // below it, still says the user has not answered.
       await expect(line).toHaveAttribute('data-waiting', 'true');
       await expect(line).toContainText('Waiting for you');
     } else {

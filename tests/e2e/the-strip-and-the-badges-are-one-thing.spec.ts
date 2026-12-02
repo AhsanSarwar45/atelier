@@ -12,7 +12,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * (bw-oamr.8).
  *
  * They were two readings of the draft: the strip read the attached files, the
- * badges read those AND every path typed in the line. So a path the reader
+ * badges read those AND every path typed in the line. So a path the user
  * wrote had a badge and no tile, and there was no way to take it back out
  * except by finding the characters and deleting them.
  *

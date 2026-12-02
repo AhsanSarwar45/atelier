@@ -258,5 +258,5 @@ async fn an_agent_reads_and_writes_settings_but_not_remote_access() {
     let again: Value = serde_json::from_str(&app.ok(&["settings", "get", "search"], None)).unwrap();
     assert_eq!(again, search);
     assert!(app.refused(&["settings", "get", "nope"], None).contains("nope"));
-    assert!(app.refused(&["settings", "set", "remote"], Some("{}")).contains("owner"));
+    assert!(app.refused(&["settings", "set", "remote"], Some("{}")).contains("the user"));
 }

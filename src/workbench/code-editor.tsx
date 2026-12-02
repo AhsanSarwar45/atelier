@@ -42,7 +42,7 @@ import type { Extension } from '@codemirror/state';
 import type { DecorationSet } from '@codemirror/view';
 
 /**
- * Marks a change the reader did not make, so the update listener can tell a
+ * Marks a change the user did not make, so the update listener can tell a
  * fresh file apart from a keystroke and not report the reload as an edit.
  */
 export const ExternalChange = Annotation.define<boolean>();
@@ -91,7 +91,7 @@ export interface CodeEditorProps {
   editable?: boolean;
   /** One-based line to scroll to and mark, or nothing. */
   line?: number | null;
-  /** Called for every edit the reader makes; never for a reload. */
+  /** Called for every edit the user makes; never for a reload. */
   onChange?: (text: string) => void;
   /**
    * Called when somebody types into a file that is not editable yet. The
@@ -170,7 +170,7 @@ const lineAt = (state: EditorState, position: number) => state.doc.lineAt(positi
  * The last line is the last one a reader would say they selected, which is not
  * always the line the end position sits on: dragging to the end of line 14
  * lands on the start of line 15, and answering `12-15` for three selected lines
- * would name a line the reader never touched.
+ * would name a line the user never touched.
  */
 export function copiedSelection(state: EditorState, range: { from: number; to: number }): CopiedSelection {
   const end = state.doc.lineAt(range.to);
@@ -348,7 +348,7 @@ export function CodeEditor({
     if (!editor) return;
     editor.dispatch({ effects: writing.current.reconfigure(editable ? writable : readOnly) });
     // The keystroke that asked for this, applied now that it can be. Same tick
-    // as the flip, so what the reader sees is a character appearing where they
+    // as the flip, so what the user sees is a character appearing where they
     // typed it rather than one being swallowed.
     const character = pendingChar.current;
     pendingChar.current = null;

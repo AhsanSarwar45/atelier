@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 /**
- * A settings sheet directs the reader with labels, not paragraphs (bw-ocyd.1),
+ * A settings sheet directs the user with labels, not paragraphs (bw-ocyd.1),
  * and on a phone its pages are a picker rather than a cramped row of tabs
  * (bw-ocyd.2).
  *
  * The sheets used to open with a sentence or two explaining themselves, which
- * is a reading assignment in front of the control the reader came for. What is
+ * is a reading assignment in front of the control the user came for. What is
  * asserted here is the shape of the heading: a short title, and either no
  * visible description at all or a phrase. The long form is kept for screen
  * readers, where a sentence costs nothing.

@@ -142,9 +142,9 @@ fn a_command_that_is_not_listed_is_refused() {
 #[test]
 fn owner_decisions_have_no_command() {
     // `sudo approve` is the one exception: the root helper accepts it only
-    // with an assertion signed by the owner's passkey, which an agent cannot make.
+    // with an assertion signed by the user's passkey, which an agent cannot make.
     for path in paths(&listed()) {
-        assert!(!path.contains("approve") || path == "sudo approve", "{path}: approving is the owner's");
+        assert!(!path.contains("approve") || path == "sudo approve", "{path}: approving is the user's");
     }
 }
 

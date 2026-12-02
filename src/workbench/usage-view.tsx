@@ -314,7 +314,7 @@ function ConfirmReset({
         shape="sheet"
         className="sm:max-w-md"
         data-testid="usage-reset-confirmation"
-        // The yes is where the reader lands, as it was: they pressed a reset on
+        // The yes is where the user lands, as it was: they pressed a reset on
         // purpose, and the window only makes sure they meant it.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -379,7 +379,7 @@ export function Resets({
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<ResetOutcome | null>(null);
-  // One id per attempt the reader confirmed, kept when the answer was
+  // One id per attempt the user confirmed, kept when the answer was
   // unconfirmed, so trying again cannot use a second reset for the same yes.
   const attempt = useRef<{ reset: string; id: string } | null>(null);
 
@@ -570,7 +570,7 @@ export function UsageView({ provider = 'claude', profile, onClose }: { provider?
  * read aloud is not a sentence.
  *
  * Draws nothing at all when there is no plan behind the account: a chip
- * reading "—%" beside the cost would be a limit the reader does not have.
+ * reading "—%" beside the cost would be a limit the user does not have.
  */
 export function PlanChip({ usage, onOpen }: { usage: PlanUsage; onOpen: () => void }) {
   const five = usage.session;

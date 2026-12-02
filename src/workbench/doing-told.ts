@@ -43,7 +43,7 @@ export const TOLD_SUMMARY_LIFE_MS = 900_000;
 /**
  * A permission prompt has no life at all: it stands until a person answers it,
  * and people go to lunch. What ends it is the conversation writing its next
- * line — the tool result, or whatever he typed instead — which the reader
+ * line — the tool result, or whatever they typed instead — which the user
  * checks before believing any claim at all.
  */
 const NO_LIFE: ReadonlySet<Doing> = new Set<Doing>(['waiting']);

@@ -11,7 +11,7 @@
  * is the only place in the app that offers to make one.
  *
  * The decisions are separated from the drawing on purpose. What makes a choice
- * unstartable is a sentence the reader has to be shown, and it is the same
+ * unstartable is a sentence the user has to be shown, and it is the same
  * sentence the server would refuse with, so it is stated once and proved
  * without a screen.
  */
@@ -28,7 +28,7 @@ import type { GitBranch as Branch, GitTree } from '@/lib/api';
 import * as api from '@/lib/api';
 import { SectionHeading } from '@/workbench/section-heading';
 
-/** The place a chat is to be started in, as the person has said it so far. */
+/** The place a chat is to be started in, as the user has said it so far. */
 export type Where =
   /** The project's own checkout, which is where every chat used to go. */
   | { kind: 'project' }
@@ -43,7 +43,7 @@ export type Where =
 
 /**
  * The folder a typed name is made in — the same rule the server holds the
- * name to, said here so the reader sees the answer while they type.
+ * name to, said here so the user sees the answer while they type.
  *
  * What a person types here is a name, not a path. Branches are named
  * `feat/login` all day, and the name a worktree is given usually follows the
@@ -68,7 +68,7 @@ export function isBranchName(name: string): boolean {
 }
 
 /**
- * What stops this choice from being started, in words for the reader — and
+ * What stops this choice from being started, in words for the user — and
  * `null` when nothing does.
  */
 export function whatIsMissing(where: Where, trees: GitTree[]): string | null {
@@ -91,7 +91,7 @@ export function whatIsMissing(where: Where, trees: GitTree[]): string | null {
 }
 
 /**
- * The branch a new worktree gets when the person has not said otherwise: the
+ * The branch a new worktree gets when the user has not said otherwise: the
  * worktree's own name, which is how a worktree per piece of work is kept
  * straight — and it is only a suggestion, replaced the moment they type.
  */
@@ -193,7 +193,7 @@ export function WorkspacePicker({
       // Not "Main", which reads as the main branch when the control beneath it
       // is about branches. This is the folder the project was added as, and
       // the folder itself is the tooltip: a project checked out as
-      // `.workbench-run-…` or `app` tells the reader nothing as a label, and
+      // `.workbench-run-…` or `app` tells the user nothing as a label, and
       // truncated it tells them less.
       label: 'Project root',
       title: project?.path ?? projectPath,
@@ -270,7 +270,7 @@ export function WorkspacePicker({
             value={value.name}
             disabled={disabled}
             data-testid="where-new-name"
-            // The branch follows the name until the person says otherwise, so
+            // The branch follows the name until the user says otherwise, so
             // the ordinary case — one worktree, one branch, one name — is
             // typed once rather than twice.
             onChange={(event) => {

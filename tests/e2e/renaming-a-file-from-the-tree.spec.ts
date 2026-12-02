@@ -11,7 +11,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * the operations that do, and the one with something to carry: a file being
  * renamed is very often the file being read, so it is named in the address, it
  * is in the strip of open files, and its text is in the viewer. A rename that
- * left the reader on "Pick a file" would be a rename nobody used twice.
+ * left the user on "Pick a file" would be a rename nobody used twice.
  *
  * So this proves three things a unit test cannot: the DISK changed (the old
  * name is gone and the new one holds the same bytes), the TREE noticed without
@@ -94,7 +94,7 @@ test('a file renamed from the tree keeps the viewer and the address on it', asyn
     await expect(viewer.locator('.cm-content')).toContainText('these bytes', { timeout: WAIT });
     await page.screenshot({ path: `${SHOTS}/bw-5gax2-before.png`, animations: 'disabled' });
 
-    // ── The file the reader is looking at, renamed ────────────────────────
+    // ── The file the user is looking at, renamed ────────────────────────
     await renameTo('src/notes.ts', 'kept.ts');
 
     // The disk, which is the only thing that actually matters.
@@ -110,7 +110,7 @@ test('a file renamed from the tree keeps the viewer and the address on it', asyn
     await expect.poll(() => new URL(page.url()).searchParams.get('file'), { timeout: WAIT })
       .toBe(`${fixture}/src/kept.ts`);
     await expect(viewer.locator('.cm-content')).toContainText('these bytes', { timeout: WAIT });
-    // The strip is the reader's list of what is open; a stale name in it is a
+    // The strip is the user's list of what is open; a stale name in it is a
     // tab that opens nothing.
     await expect(page.getByTestId('open-file').filter({ hasText: 'kept.ts' })).toHaveCount(1);
     await page.screenshot({ path: `${SHOTS}/bw-5gax2-after.png`, animations: 'disabled' });

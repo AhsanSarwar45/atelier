@@ -63,7 +63,7 @@ export function readImage(file: File): Promise<ImagePayload> {
  * behaves exactly as it did before there was a store, which is worse but is not
  * nothing. Nothing else gets that fallback. An image is small and is drawn
  * from what it carries; a refused archive or video would be a hundred megabytes
- * of base64 riding in the record for a file the reader cannot even see, which
+ * of base64 riding in the record for a file the user cannot even see, which
  * is the thing bw-oamr.5 took out of it. So it is refused out loud instead.
  */
 export async function readAndKeep(file: File): Promise<ImagePayload> {
@@ -82,7 +82,7 @@ export async function readAndKeep(file: File): Promise<ImagePayload> {
 }
 
 /**
- * What to put in front of the reader when the sidecar says no.
+ * What to put in front of the user when the sidecar says no.
  *
  * A refusal is often a rule rather than a fault — the chat belongs to another
  * program for the moment (an external session) — and those are written
@@ -102,7 +102,7 @@ async function refusal(res: Response, command: string): Promise<string> {
   // Failed to buffer the request body: length limit exceeded' — the web
   // server's own words for a rule this app never set, naming an internal
   // command, with nothing in it to act on (bw-ad3r.4). Those are said again
-  // here in the reader's terms; anything else keeps the status line, which is
+  // here in the user's terms; anything else keeps the status line, which is
   // better than silence.
   const plainly = PLAINLY[res.status];
   if (plainly) return plainly;
@@ -381,15 +381,15 @@ export function cacheSessionEvent(event: WbpEvent): void {
 }
 
 /**
- * A fresh snapshot, with the older pages the reader had already pulled in.
+ * A fresh snapshot, with the older pages the user had already pulled in.
  *
  * The snapshot is the newest window the sidecar holds, and publishing it as-is
- * threw away every older page the reader had scrolled back through: the
+ * threw away every older page the user had scrolled back through: the
  * transcript jumped forwards under them and what they were reading was gone
  * (bw-ad3r.12). The snapshot's own first row says where the two meet — what
  * sits above it here is history this browser fetched and the snapshot simply
  * does not reach back to, so it is kept, along with the cursor saying how far
- * back the reader had got.
+ * back the user had got.
  *
  * Where the two do not meet — a disconnection long enough that the new window
  * starts after everything already loaded — there is nothing to join and the snapshot
@@ -479,7 +479,7 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
       since: () => entry.ready ? entry.view.lastSeq : 0,
 
       // The newest conversation window as the sidecar built it. Older windows
-      // are fetched only when the reader reaches the top.
+      // are fetched only when the user reaches the top.
       snapshot: (data) => {
         try {
           // Filled against a blank chat rather than trusted: the sidecar is a
@@ -494,9 +494,9 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
           publishCached(sessionId, keepingHistoryAlreadyRead(entry.view, complete), true, true);
           // The snapshot is the newest server-built window. Loading farther
           // back here makes an opened chat grow through its older history
-          // before the reader has asked for it, which reads as the transcript
+          // before the user has asked for it, which reads as the transcript
           // replaying from the top. `DrawnTranscript` calls `loadOlder` only
-          // after the reader reaches its head.
+          // after the user reaches its head.
         } catch {
           // A frame this page cannot read leaves the transcript as it stands.
         }

@@ -195,7 +195,7 @@ test('a message typed while only a background task is running is sent, not queue
       // something to send, which a value set from outside does not report.
       const writing = page.getByTestId('composer-frame').locator('.cm-content');
       await writing.click();
-      // An unsent line is kept for the reader between visits, so the second
+      // An unsent line is kept for the user between visits, so the second
       // state would otherwise be appended to the first one's unsent text.
       await page.keyboard.press('ControlOrMeta+A');
       await page.keyboard.press('Backspace');

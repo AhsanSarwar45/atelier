@@ -9,7 +9,7 @@ import { command, openChatTab } from './fixture-external';
 /**
  * The word a chat wears in the list when the provider refused its turn.
  *
- * The manager, with the chat open and the notice on its own page saying he had
+ * The manager, with the chat open and the notice on its own page saying they had
  * hit a session limit and naming the hour it lifts: "in the sidebar, it doesn't
  * show 'limit reached status' and isntead shows 'failed'". Two readings of one
  * chat, disagreeing on the same screen, because every failed turn published

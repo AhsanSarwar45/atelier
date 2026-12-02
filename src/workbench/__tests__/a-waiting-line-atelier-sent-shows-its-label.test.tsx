@@ -14,7 +14,7 @@ function waiting(text: string, from?: QueuedMessage['from']): QueuedMessage {
 }
 
 describe('the queue', () => {
-  it('shows a line Atelier sent by its label and the reader’s own by its text', () => {
+  it('shows a line Atelier sent by its label and the user’s own by its text', () => {
     const ledger = waiting('Ledger summary: tiles, 2 entries\n\n<atelier_ledger>\n## Ledger: Tiles\n</atelier_ledger>', {
       kind: 'ledger',
       label: 'Ledger summary: tiles, 2 entries',

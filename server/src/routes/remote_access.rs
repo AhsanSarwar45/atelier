@@ -15,7 +15,7 @@
 //! ## Why the standing is seven things and not two
 //!
 //! Installed, daemon running, signed in, named, serving: a screen that only
-//! said "not working" would leave the reader to find out which. Each one has
+//! said "not working" would leave the user to find out which. Each one has
 //! its own sentence naming the one thing to do next.
 //!
 //! ## Why the guard is on these routes
@@ -33,7 +33,7 @@ use crate::reachable::{BIND_HOST_SETTING, PORT_SETTING};
 use crate::remote::{self, Standing, SERVING_SETTING};
 use crate::routes::projects::AppState;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, Json<Trouble>);
 
 /// What a refused call answers with.
@@ -46,7 +46,7 @@ type Refusal = (StatusCode, Json<Trouble>);
 /// beside the sentence instead of inside it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Trouble {
-    /// What went wrong, in the reader's words. Named `error` because that is
+    /// What went wrong, in the user's words. Named `error` because that is
     /// the field every refusal in this app already answers with, and the
     /// browser reads the sentence out of it without being taught this one.
     pub error: String,
@@ -317,7 +317,7 @@ fn store(db: &AppState, key: &str, value: Option<&str>) -> Result<(), Refusal> {
         .map_err(|why| unreadable("The remote access settings could not be saved", why))
 }
 
-/// The database refusing to answer, which is not the person's doing and is not
+/// The database refusing to answer, which is not the user's doing and is not
 /// written as though it were.
 fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
     refused(StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))
@@ -358,7 +358,7 @@ mod tests {
         assert_eq!(words.len(), counted, "two standings answer to the same word");
     }
 
-    /// A refusal the reader can act on keeps the thing to act on.
+    /// A refusal the user can act on keeps the thing to act on.
     ///
     /// The sentence alone would have the link buried in the middle of it,
     /// where a browser cannot make it clickable and a reader has to select a

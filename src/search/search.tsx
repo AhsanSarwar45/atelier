@@ -2,7 +2,7 @@
  * One search box, for whatever is being searched (bw-21a2.6).
  *
  * The box is the query: `title:loader -codex after:7d`. The controls under it
- * write those same words, and are drawn from them, so the owner can type,
+ * write those same words, and are drawn from them, so the user can type,
  * click, or both. A source — the chats, the board, the files — says what its
  * keys are, finds a page of matches and draws each with the places in it that
  * matched (source.ts); this draws the box, the controls, the list and the keys

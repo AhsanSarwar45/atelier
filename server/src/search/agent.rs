@@ -40,7 +40,7 @@ pub type Steps = mpsc::UnboundedSender<String>;
 /// A tool's answer, or a JSON-RPC error code and message.
 pub type Called = Result<Value, (i64, String)>;
 
-/// A refusal in the words the person should see.
+/// A refusal in the words the user should see.
 pub type Refusal = (StatusCode, String);
 
 /// One thing that can be searched: the chats, the board, the files.
@@ -118,7 +118,7 @@ pub fn prompt(skill: &str, question: &str, fixed: &str) -> String {
         )
     };
     format!(
-        "{body}\n## The request\n\nToday is {}. The person is looking for:\n\n{question}\n{filters}",
+        "{body}\n## The request\n\nToday is {}. The user is looking for:\n\n{question}\n{filters}",
         chrono::Local::now().format("%Y-%m-%d")
     )
 }
@@ -342,7 +342,7 @@ async fn say(out: &mpsc::Sender<String>, event: Value) -> bool {
 }
 
 enum Stop {
-    /// The person closed the request; there is nobody to tell.
+    /// The user closed the request; there is nobody to tell.
     Stopped,
     Failed(String),
 }

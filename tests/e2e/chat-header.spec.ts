@@ -107,7 +107,7 @@ type Piece = { name: string; left: number; right: number; wants: number; has: nu
 
 /**
  * A project of this run's own, marked as a test project so it stays off the
- * owner's dashboard and is swept up rather than living on his machine.
+ * owner's dashboard and is swept up rather than living on their machine.
  */
 async function fixtureProject(
   request: APIRequestContext,
@@ -269,7 +269,7 @@ test.describe('the line above a conversation', () => {
    * which is the point: every word on the line has to have come off the file.
    *
    * The model is the proof that it did. The row this app stores for such a
-   * chat holds no model at all and a mode copied from the owner's own settings
+   * chat holds no model at all and a mode copied from the user's own settings
    * — a guess about this machine, not about the terminal that chat ran in — and
    * nothing publishes either. A model on the line can only have been read.
    */
@@ -305,7 +305,7 @@ test.describe('the line above a conversation', () => {
       const mode = page.getByTestId('chat-mode-chip');
       await expect(mode).toHaveText(RUNNING_SAID, { timeout: HELLO_MS });
       // Read off that record and no other: the mode it was last put in, not
-      // the one it opened in, and not the owner's own setting.
+      // the one it opened in, and not the user's own setting.
       await expect(mode).toHaveAttribute('data-mode', RUNNING_MODE);
       // And said loudly, because this is the mode that stops asking.
       await expect(mode).toHaveAttribute('data-tone', 'destructive');

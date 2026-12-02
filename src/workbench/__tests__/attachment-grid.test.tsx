@@ -146,7 +146,7 @@ const CARRIED: ImagePayload[] = [
 describe('what a message shows above its words', () => {
   // bw-oamr.9: the strip rendered images only, so sending a message with a
   // video or a zip in it hid the attachments the message input had just shown.
-  it('draws a cell for every file his own message carries', () => {
+  it('draws a cell for every file their own message carries', () => {
     cleanup();
     render(<AttachmentGrid files={shownFrom('user', CARRIED)} onLook={vi.fn()} />);
     expect(screen.getAllByTestId('message-image')).toHaveLength(1);

@@ -30,8 +30,8 @@ export function imageIds(text: string): string[] {
  *
  * The marker comes out and nothing is written in its place. It used to be
  * replaced by the words `[Image: name]`, which put the app's own prose into the
- * middle of his sentence and then left the transcript to work out, by matching
- * regexes against that prose, which parts of the message he had actually
+ * middle of their sentence and then left the transcript to work out, by matching
+ * regexes against that prose, which parts of the message they had actually
  * written. An image attached before the first word put that prose at position
  * zero and the whole message was read as one of the SDK's notes and hidden
  * (bw-oamr.1). Structure the composer already has should not have to be guessed

@@ -49,7 +49,7 @@ const base = {
 
 const WHY = 'Opening a long chat replays every settings and status update it ever saved (0.3–14.5 s here); an idle app starts git ~120 times a minute and rereads lists on every working step, in every window.';
 
-/** Finished and waiting for the owner, with four check files changed since they approved. */
+/** Finished and waiting for the user, with four check files changed since they approved. */
 export const review: Task = {
   ...base,
   number: 82,
@@ -74,7 +74,7 @@ export const review: Task = {
   merged: true,
   checkRuns: runs,
   checkMet: Object.fromEntries(Object.keys(runs).map((id) => [id, true])),
-  checkFlags: files.map((path) => ({ kind: 'check-file-changed', text: `${path} changed since the owner approved the checks`, path })),
+  checkFlags: files.map((path) => ({ kind: 'check-file-changed', text: `${path} changed since the user approved the checks`, path })),
 };
 
 /** Half way: three items met, one being worked on. */
@@ -104,7 +104,7 @@ export const blocked: Task = {
   plan: { ...plan, targets: [{ ...plan.targets[0]!, name: `Pages read for ${LONG_PATH}` }, ...plan.targets.slice(1)] },
   result: null,
   blocked: { cause: `The bench machine is busy running ${LONG_PATH}`, needed_to_resume: 'A free bench machine' },
-  checkFlags: [{ kind: 'check-file-changed', text: `${LONG_PATH} changed since the owner approved the checks`, path: LONG_PATH }],
+  checkFlags: [{ kind: 'check-file-changed', text: `${LONG_PATH} changed since the user approved the checks`, path: LONG_PATH }],
 };
 
 export const cancelled: Task = { ...base, number: 85, type: 'optimization', title: 'An old idea', why: 'Not needed now', status: 'cancelled', decisions, plan, result: null, cancelReason: 'Done another way' };

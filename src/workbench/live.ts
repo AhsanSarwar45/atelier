@@ -56,7 +56,7 @@ export interface LiveSession {
   activityDetail?: string;
   /** The call in flight, for the row to say in the words its card says it. */
   activityCall?: RanCall | null;
-  /** What it is waiting for, when it is waiting on the owner. */
+  /** What it is waiting for, when it is waiting on the user. */
   waitingFor: string | null;
   lastActiveAt: string;
   /**
@@ -71,10 +71,10 @@ export interface LiveSession {
    */
   busySince: string | null;
   /**
-   * When the person himself last spoke in this chat, or `null` if nothing here
-   * has ever heard him.
+   * When the user themselves last spoke in this chat, or `null` if nothing here
+   * has ever heard them.
    *
-   * The clock the chat list is ordered by, so it moves on his own message and
+   * The clock the chat list is ordered by, so it moves on their own message and
    * on nothing the agent then does — that is the whole of what keeps a row
    * still while an agent writes in it (protocol.ts, whenHeSpoke; bw-zhs9).
    */
@@ -402,7 +402,7 @@ export function countingFrom(
   had: { state: SessionState; activity: string; busySince: string | null } | undefined,
   now: { state: SessionState; label: string; at: string },
 ): string | null {
-  // Not working, so nothing to count; a chat waiting on the reader counts too,
+  // Not working, so nothing to count; a chat waiting on the user counts too,
   // which is what `counting` decides.
   if (!counting(now.state)) return null;
   const same = had && had.state === now.state && had.activity === now.label;
@@ -522,7 +522,7 @@ function absorb(frame: WatchFrame): void {
         waitingFor: null,
         busySince: e.at,
         // A chat that has just come into being has not been spoken in yet; the
-        // message he sends it arrives on its own event, below.
+        // message they send it arrives on its own event, below.
         lastSpokeAt: null,
         startedAt: e.at,
         lastActiveAt: e.at,
@@ -537,7 +537,7 @@ function absorb(frame: WatchFrame): void {
     // the order the manager is reading (bw-zhs9).
     case 'message.started':
       if (e.role !== 'user') return;
-      // A chat being read replays his old messages onto this stream, each one
+      // A chat being read replays their old messages onto this stream, each one
       // stamped with the moment it was read. A sleeping chat did nothing,
       // whatever is coming down its log (movesTheClock, bw-4wcd.9).
       if (!moves(e.sessionId)) return;

@@ -80,7 +80,7 @@ function AddOne({
   testid,
   onAdd,
 }: {
-  /** The sheet's heading, so the reader knows what they have opened. */
+  /** The sheet's heading, so the user knows what they have opened. */
   title: string;
   /** What to type, in words: the placeholder alone was an incantation. */
   what: string;

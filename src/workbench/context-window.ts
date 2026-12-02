@@ -115,7 +115,7 @@ function turnOf(message: unknown): Turn | null {
  * How full a conversation stood at the end of a record.
  *
  * Read backwards, because only the turns the model itself answered carry a
- * usage and the tail of a record is usually the reader's own words. Null when
+ * usage and the tail of a record is usually the user's own words. Null when
  * no turn in it says — a chat that has never been answered has no figure, and
  * drawing a zero there would read as an empty conversation rather than an
  * unknown one.

@@ -1,6 +1,6 @@
 //! A grid's approved check files are not locked either (docs/grids.md,
 //! "Proof"): a cell whose check file changed since approval still proves,
-//! and its proof names the changed file for the owner.
+//! and its proof names the changed file for the user.
 
 use super::tests::{draft_payload, found, on, owner_says, passing, proof_payload, request, state, store};
 use super::*;
@@ -31,5 +31,5 @@ fn a_changed_check_file_does_not_refuse_prove_and_the_proof_names_it() {
     let cell = state(&store, "camera", "glare", "gpu");
     assert_eq!(cell.state, "proved");
     let changed = cell.proof.unwrap()["changedCheckFiles"].clone();
-    assert_eq!(changed, json!(["tests/glare_gpu.rs", "tests/common.rs"]), "the proof names the changed files for the owner");
+    assert_eq!(changed, json!(["tests/glare_gpu.rs", "tests/common.rs"]), "the proof names the changed files for the user");
 }

@@ -12,7 +12,7 @@
  * turn that thought drew no thinking at all.
  *
  * Wants a screen serving this checkout and an instance with its own data — never
- * the one serving the owner's board:
+ * the one serving the user's board:
  *
  *   PORT=3017 NEXT_PUBLIC_BACKEND_URL=http://127.0.0.1:3018 npx next dev -p 3017
  *   BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
@@ -87,12 +87,12 @@ for (let i = 0; i < SECONDS; i++) {
     '| at the foot:', seen.working ?? '—',
   );
 
-  // Answer a permission card the way he would, so the turn actually runs.
+  // Answer a permission card the way they would, so the turn actually runs.
   const ask = page.getByTestId('permission-allow_once');
   if (await ask.first().isVisible().catch(() => false)) await ask.first().click();
 
   // The screenshot is of a chat at work: the first second the foot has something to
-  // say and the agent is not merely waiting on him.
+  // say and the agent is not merely waiting on them.
   if (!shot && seen.working && seen.state !== 'waiting_permission') {
     await page.screenshot({ path: SHOT });
     shot = true;

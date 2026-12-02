@@ -141,7 +141,7 @@ test.describe('a previous chat opened again', () => {
       await expect.poll(() => offered(page, 'effort-picker'), { timeout: HELLO_MS }).toEqual(EFFORTS);
       await command({ type: 'session.close', sessionId: awake.id });
 
-      // The previous chat is opened from the list, the way he opens it.
+      // The previous chat is opened from the list, the way they open it.
       await page.goto(`/project?id=${project.id}&tab=chat`);
       const listed = page.locator(`[data-testid="restore-row"][data-external-id="${written.sessionId}"]`);
       await listed.waitFor({ timeout: HELLO_MS });

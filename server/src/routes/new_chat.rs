@@ -47,7 +47,7 @@ use std::collections::BTreeMap;
 use crate::routes::projects::AppState;
 use crate::workbench::profiles;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
 /// Which agent the dialog opens on.
@@ -280,7 +280,7 @@ fn unknown_provider(named: &str) -> Refusal {
     )
 }
 
-/// The database refusing to answer, which is not the person's doing and is not
+/// The database refusing to answer, which is not the user's doing and is not
 /// written as though it were.
 fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
     (StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))

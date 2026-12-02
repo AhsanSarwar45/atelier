@@ -303,7 +303,7 @@ const ContainedSheetContent = React.forwardRef<HTMLDivElement, SheetContentProps
     }, [up, heard, rootId, id])
 
     // Focus in on the way up, and back where it was on the way down — unless
-    // the reader has already put it somewhere else.
+    // the user has already put it somewhere else.
     React.useEffect(() => {
       if (!up) return
       const before = document.activeElement instanceof HTMLElement ? document.activeElement : null

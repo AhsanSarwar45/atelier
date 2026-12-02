@@ -24,7 +24,7 @@ describe('every file a draft names', () => {
   });
 
   // The whole of bw-oamr.8: a path had a badge in the box and no tile above it.
-  it('finds a path the reader typed, and points at it on disk', () => {
+  it('finds a path the user typed, and points at it on disk', () => {
     const found = draftFiles('compare @src/a.ts:4-9 with it', [], WHERE, REAL);
     expect(found.map((f) => f.file.alt)).toEqual(['a.ts']);
     expect(found[0]!.file.path).toBe('/home/me/project/src/a.ts');

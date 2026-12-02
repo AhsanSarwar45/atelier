@@ -156,7 +156,7 @@ impl Register {
     /// the route's question, asked there because the answer to a bad one is an
     /// HTTP refusal and not an error out of a pty.
     ///
-    /// `chosen` is the shell the person picked on the settings screen, carried
+    /// `chosen` is the shell the user picked on the settings screen, carried
     /// through rather than read here: the register knows nothing about where
     /// settings live, and a shell already open is never restarted, so a choice
     /// changed today reaches only the tabs opened after it.
@@ -233,7 +233,7 @@ impl Register {
         // Killed outright rather than left to whatever drops the session last.
         // A socket still streaming this shell holds a share of it, and without
         // this the shell would go on running — and go on printing — behind a
-        // tab the person has already closed.
+        // tab the user has already closed.
         let _ = session
             .shell
             .lock()

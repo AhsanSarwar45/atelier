@@ -151,7 +151,7 @@ test.describe('what a chat is set to survives sending a message', () => {
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${chat}`);
     await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
 
-    // Set from the chat, the way he does it.
+    // Set from the chat, the way they do it.
     await command({ type: 'session.mode', sessionId: chat, mode: MODE });
     await command({ type: 'session.effort', sessionId: chat, effort: EFFORT });
 

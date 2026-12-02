@@ -322,7 +322,7 @@ describe('the panel', () => {
 
   /**
    * The whole row is the way into that agent's own conversation, not a mark on
-   * it: a target the size of one word beside the words is a target the reader
+   * it: a target the size of one word beside the words is a target the user
    * misses, and there is nothing else on the row to click (bw-7ks.22.4).
    */
   it('hands back which one was clicked, wherever on the row the click landed', () => {
@@ -342,7 +342,7 @@ describe('the panel', () => {
 });
 
 /**
- * What is still going, and only that, until the reader asks for the rest
+ * What is still going, and only that, until the user asks for the rest
  * (bw-pl2v.2).
  *
  * A session that starts forty subagents drew forty rows, and the two still
@@ -394,7 +394,7 @@ describe('the running ones on top, the finished ones behind a control', () => {
     expect(running.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('carries the count in the words, so the reader knows before opening it', () => {
+  it('carries the count in the words, so the user knows before opening it', () => {
     draw(ended('stopped'));
     expect(control()).toHaveTextContent('Show 1 completed');
   });
@@ -453,7 +453,7 @@ describe('the running ones on top, the finished ones behind a control', () => {
  * notification, the receipt of the call that dispatched it, and the routine
  * status pings that go on arriving for a moment afterwards. The endings were
  * already settled between themselves; the pings were not, and a 'still running'
- * landing a beat after a stop put the row back to running — his stop undone,
+ * landing a beat after a stop put the row back to running — their stop undone,
  * with nothing on the screen to say it ever happened.
  */
 describe.each(bothWays)('a row that is over, down %s', (_name, build) => {
@@ -499,7 +499,7 @@ describe.each(bothWays)('a row that is over, down %s', (_name, build) => {
     }),
   ];
 
-  it('is not put back to running by a status that arrives after he stopped it', () => {
+  it('is not put back to running by a status that arrives after they stopped it', () => {
     const view = after(stopped, { type: 'agent.progress', agentId: 'late-1', seconds: 31, tokens: 9_400, calls: 5, state: 'running' });
     expect(view.agents[0]).toMatchObject({ state: 'stopped', seconds: 30, tokens: 9_000, calls: 4 });
   });

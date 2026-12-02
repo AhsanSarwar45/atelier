@@ -1,5 +1,5 @@
 /**
- * The owner's switch for the whole tasks system (tasks, proposals, grids):
+ * The user's switch for the whole tasks system (tasks, proposals, grids):
  * on or off for the app, and per project either the app's choice or its own.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';

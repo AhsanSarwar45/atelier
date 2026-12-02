@@ -12,7 +12,7 @@ usage: atelier workflow <command>
   show                         the workflow this chat runs: every stage, where each outcome leads, and the current stage
   done OUTCOME                 finish the current stage with one of its outcomes, also while the run waits; the run moves on when your reply ends
   wait --minutes N --for TEXT  wait up to 60 minutes inside the stage (a review bot, CI); you are told to check again when the time is up
-  block --needs TEXT           stop for the owner, saying what you need";
+  block --needs TEXT           stop for the user, saying what you need";
 
 fn session() -> Result<String, String> {
     std::env::var("ATELIER_CHAT_SESSION_ID")

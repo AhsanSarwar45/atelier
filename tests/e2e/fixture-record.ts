@@ -300,7 +300,7 @@ export function writeChatWithSubagent(opts: {
     const sidechain = (extra: Record<string, unknown>, seconds: number): Record<string, unknown> =>
       stamp({ isSidechain: true, agentId, ...extra }, seconds);
     // Each subagent's rows carry ids of their own. A record's uuid is unique
-    // across the whole chat — the reader keys a message by it — so three
+    // across the whole chat — the user keys a message by it — so three
     // subagents written from one template with one set of ids are not three
     // conversations: the second and third are read as the first one repeated,
     // and a pane opened on either drew no words at all (bw-t26l.20).
@@ -525,7 +525,7 @@ export function writeChatWithSubagent(opts: {
  * while somebody is looking at the list.
  *
  * What a case about the DAYS over the list needs: a conversation whose clock is
- * yesterday's — both clocks, what he said in it and the file's own, because a
+ * yesterday's — both clocks, what they said in it and the file's own, because a
  * row is dated by whichever of the two the sidecar can read — and then one
  * message said into it this morning, from outside the app, exactly as a chat
  * resumed in a terminal is (bw-hgd2).
@@ -537,9 +537,9 @@ export interface DatedChat {
   path: string;
   /** What the row is named, so a case can read it off the screen. */
   name: string;
-  /** He speaks in it again, now. The record grows; nothing is reloaded. */
+  /** They speak in it again, now. The record grows; nothing is reloaded. */
   saysAgain(text?: string): void;
-  /** And the agent answers him, which is the next thing to reach the record. */
+  /** And the agent answers them, which is the next thing to reach the record. */
   agentAnswers(text?: string): void;
   /** Everything written, so a run can take it away again. */
   remove: () => void;
@@ -548,7 +548,7 @@ export interface DatedChat {
 export function writeChatSpokenAt(opts: {
   cwd: string;
   sessionId: string;
-  /** When he last spoke in it, which is the clock the list runs on. */
+  /** When they last spoke in it, which is the clock the list runs on. */
   at: Date;
   /** What the row is called. Written as the SDK writes a chat's own name. */
   name: string;
@@ -587,7 +587,7 @@ export function writeChatSpokenAt(opts: {
     }),
   ];
   writeFileSync(path, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  // The file's own clock too: a row is dated by what he said in it where that
+  // The file's own clock too: a row is dated by what they said in it where that
   // can be read, and by when the record last moved where it cannot.
   utimesSync(path, at, at);
 

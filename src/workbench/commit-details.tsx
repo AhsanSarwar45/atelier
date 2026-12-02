@@ -6,7 +6,7 @@
  *
  * Three quiet lines and then the message, rather than everything git knows.
  * A header that lists every field a commit carries is a header nobody reads,
- * and the diff below it is what the reader came for. So the committer appears
+ * and the diff below it is what the user came for. So the committer appears
  * only when it is not the author, which is the one case where the difference
  * means something — a rebase, a cherry-pick, a patch applied from a mailing
  * list — and is silence the rest of the time.
@@ -71,8 +71,8 @@ export function CommitDetails({ commit, files, onOpen, onLeave }: CommitDetailsP
   const made = whenMade(commit.date);
   const committed = whenMade(commit.committerDate);
   // git records the two separately and they differ on the byte, not just on
-  // the person: a commit rebased an hour later has the same author to the
-  // letter and a committer date an hour on. Only the person is worth a line.
+  // the user: a commit rebased an hour later has the same author to the
+  // letter and a committer date an hour on. Only the user is worth a line.
   const carried = commit.committer !== commit.author || commit.committerEmail !== commit.email;
 
   const added = files.reduce((sum, file) => sum + file.additions, 0);

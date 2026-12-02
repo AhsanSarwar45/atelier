@@ -4,7 +4,7 @@
  * git's answer is several lines long and its first one is regularly the least
  * useful: a failed push opens with where it was going and says what actually
  * went wrong underneath. A toast has room for one line, so picking the wrong
- * one means a toast that says "Push failed" and then tells the reader the
+ * one means a toast that says "Push failed" and then tells the user the
  * address they already knew.
  */
 import { describe, expect, it } from 'vitest';

@@ -75,7 +75,7 @@ const CUT = join(__dirname, '..', '.workbench-figure-cut');
 
 /**
  * A project of this run's own, marked as a test project so it stays off the
- * owner's dashboard and is swept up rather than living on his machine.
+ * owner's dashboard and is swept up rather than living on their machine.
  */
 async function fixtureProject(
   request: APIRequestContext,
@@ -114,7 +114,7 @@ function saysTheFigure(message: string | Buffer): boolean {
 
 /** What the case can do to the page's own connection, and what it has seen on it. */
 interface Tap {
-  /** Sockets the page has opened. It re-opens when the reader moves, never on its own. */
+  /** Sockets the page has opened. It re-opens when the user moves, never on its own. */
   opened: number;
   /** Readings the sidecar sent that this proxy refused to pass on. */
   withheld: number;
@@ -224,7 +224,7 @@ test.describe('the plan figure goes quiet', () => {
       const said = await theFigureOnScreen(page);
       await page.screenshot({ path: `${SHOTS}/plan-figure-standing.png` });
 
-      // How many sockets it took to get here. It moves as the reader moves —
+      // How many sockets it took to get here. It moves as the user moves —
       // asking for a chat asks the connection for a new shape — so it is read
       // now and must not move again: a page that re-opened is a page whose
       // socket dropped, which is the other case entirely.

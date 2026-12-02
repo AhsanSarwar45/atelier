@@ -97,7 +97,7 @@ describe('what the list puts first', () => {
  * at a prompt overnight was filed as working (bw-96is.15) — the same swap of
  * occupancy for activity this job removed from the row, the pane and the badge.
  *
- * Written in local time, because a heading is a day as the reader's own clock
+ * Written in local time, because a heading is a day as the user's own clock
  * counts it and the run may be anywhere.
  */
 describe('the blocks the list is drawn in', () => {
@@ -189,15 +189,15 @@ describe('the clock the list runs on', () => {
   const now = new Date(2026, 7, 19, 12, 0, 0);
   const at = (day: number, hour: number) => new Date(2026, 7, day, hour, 0, 0).toISOString();
 
-  it('a chat whose agent is working sits where he left it, not at the top', () => {
+  it('a chat whose agent is working sits where they left it, not at the top', () => {
     const talking = row({ sessionId: 'talking', lastActiveAt: at(19, 9), lastSpokeAt: at(19, 9) });
     // Ten minutes of an agent writing: the newest thing on the list, and not
-    // his own.
+    // their own.
     const busy = row({ sessionId: 'busy', lastActiveAt: at(19, 11), lastSpokeAt: at(19, 8) });
     expect([busy, talking].sort(byWhatIsWorking).map((r) => r.sessionId)).toEqual(['talking', 'busy']);
   });
 
-  it('and the message he sends carries it back to the top', () => {
+  it('and the message they send carries it back to the top', () => {
     const talking = row({ sessionId: 'talking', lastActiveAt: at(19, 9), lastSpokeAt: at(19, 9) });
     const answered = row({ sessionId: 'busy', lastActiveAt: at(19, 11), lastSpokeAt: at(19, 11) });
     expect([talking, answered].sort(byWhatIsWorking).map((r) => r.sessionId)).toEqual(['busy', 'talking']);
@@ -210,7 +210,7 @@ describe('the clock the list runs on', () => {
   });
 
   it('the day over a row is the same clock as the order', () => {
-    // He spoke yesterday; the agent answered this morning. The row belongs
+    // They spoke yesterday; the agent answered this morning. The row belongs
     // under yesterday, where its own order puts it.
     const row_ = row({ sessionId: 'yesterday', lastActiveAt: at(19, 11), lastSpokeAt: at(18, 16) });
     const today = row({ sessionId: 'today', lastActiveAt: at(19, 10), lastSpokeAt: at(19, 10) });
@@ -221,10 +221,10 @@ describe('the clock the list runs on', () => {
   });
 
   it('but the time printed on it is when the agent last did something', () => {
-    // He spoke yesterday at four; the agent has been answering since eleven
-    // this morning. The row keeps yesterday's place — his place — and reports
+    // They spoke yesterday at four; the agent has been answering since eleven
+    // this morning. The row keeps yesterday's place — their place — and reports
     // eleven, because a reader asking "is this chat still moving" is asking
-    // about the agent, not about himself (bw-t26l.22).
+    // about the agent, not about themselves (bw-t26l.22).
     const row_ = row({ sessionId: 'yesterday', lastActiveAt: at(19, 11), lastSpokeAt: at(18, 16) });
     expect(clockTime(row_.lastActiveAt)).toBe(clockTime(at(19, 11)));
     expect(clockTime(whenHeSpoke(row_))).not.toBe(clockTime(row_.lastActiveAt));

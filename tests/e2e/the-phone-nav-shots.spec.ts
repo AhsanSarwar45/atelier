@@ -245,7 +245,7 @@ test.describe('the navigation on a phone', () => {
   });
 
   /**
-   * The bell, which needs a chat that is really waiting on the reader.
+   * The bell, which needs a chat that is really waiting on the user.
    *
    * There is no way to fixture that off the disk the way a dormant row is
    * fixtured: what waits on you is a live state, so this drives the scripted
@@ -295,7 +295,7 @@ test.describe('the navigation on a phone', () => {
       await expect(bell).toHaveAttribute('data-open', 'true');
       await shoot(page, '12-bell-panel-phone');
 
-      // The tray puts itself away when the reader looks somewhere else. It
+      // The tray puts itself away when the user looks somewhere else. It
       // used to sit there: the press went to the page underneath and the only
       // way out was to find the bell a second time (bw-l6hd.1). The press
       // lands on the conversation behind the tray, which is the thing a thumb

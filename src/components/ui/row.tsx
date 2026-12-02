@@ -1,5 +1,5 @@
 /**
- * A line in a list that the reader can click: a search hit, a chat in a tray, a
+ * A line in a list that the user can click: a search hit, a chat in a tray, a
  * command in a menu.
  *
  * The library had a button and it had a panel, and neither of them is this. A
@@ -12,7 +12,7 @@
  * so a list never ends in a line with nothing under it. `selected` is the row
  * the keyboard is on, which is a different thing from the one the mouse is
  * over: both light up, and a menu being arrowed through with the pointer
- * resting on it shows the reader both answers at once, on purpose.
+ * resting on it shows the user both answers at once, on purpose.
  *
  * `gap` lays a row out as a line of pieces — an icon, a name, a count at the
  * far end — which is what most rows are; without it the row is a plain block

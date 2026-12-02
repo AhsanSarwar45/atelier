@@ -38,18 +38,18 @@ const ORDER = 'workbench.unsent-order';
 /**
  * How many chats' lines are kept at once, the oldest written thrown out first.
  *
- * A line he abandoned in a chat he later deleted would otherwise sit in the
+ * A line they abandoned in a chat they later deleted would otherwise sit in the
  * browser for the life of the machine. Bounded rather than swept against the
  * chats that still exist, and both halves of that are worth writing down. The
  * only list this app is ever handed is one project's, and it leaves out the
- * chats an agent started unless he has asked for them — so a sweep by that list
- * would read every one of those as a chat that is gone and throw away what he
+ * chats an agent started unless they have asked for them — so a sweep by that list
+ * would read every one of those as a chat that is gone and throw away what they
  * wrote in it. And a fuller list means asking the server a second time on every
  * visit to the chat tab, which is the cost `chats-from-outside` pins at one.
  *
  * Fifty is far past the number of conversations anybody has half-written lines
- * in at once, and the line he is typing is by definition the newest, so the cap
- * can never reach the one in front of him.
+ * in at once, and the line they are typing is by definition the newest, so the cap
+ * can never reach the one in front of them.
  */
 const KEEP = 50;
 
@@ -131,7 +131,7 @@ async function writeImages(sessionId: string, images: DraftImage[]): Promise<voi
 function store(): Storage | null {
   try {
     // No browser at all while the page is being built into a file, and a
-    // browser told to allow no storage throws on the getter itself. A line he
+    // browser told to allow no storage throws on the getter itself. A line they
     // cannot keep is worth less than a chat that will not draw.
     return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {
@@ -235,7 +235,7 @@ export function writeUnsentLine(sessionId: string, next: SetStateAction<string>)
   // Written where it CHANGES, never mirrored back from an effect: an effect
   // that writes the state out runs once with the value the screen opened on,
   // and overwrites what was remembered before the effect that reads it has
-  // run. That is the fault that lost the reader's kind filter on every reload
+  // run. That is the fault that lost the user's kind filter on every reload
   // (bw-qdim, chat-right-rail.tsx).
   rememberUnsentLine(sessionId, now);
   for (const told of WATCHERS.get(sessionId) ?? []) told();
@@ -252,7 +252,7 @@ function watchUnsentLine(sessionId: string, told: () => void): () => void {
 }
 
 /**
- * The line he has typed into this chat and not sent.
+ * The line they have typed into this chat and not sent.
  *
  * Whoever calls this follows every character. Anything that only needs to know
  * whether there is a line at all should ask `useTypedSomething` instead, which

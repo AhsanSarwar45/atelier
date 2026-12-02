@@ -163,7 +163,7 @@ function endsOfRange(table: HTMLTableElement, range: Range): { from: number; to:
 /**
  * The line a node is part of, or null when the node is not in a drawn row.
  *
- * Used on the selection's anchor — the row the reader pressed in — which is
+ * Used on the selection's anchor — the row the user pressed in — which is
  * the one end of a drag that does not move while the other one does.
  */
 function rowOf(table: HTMLTableElement, node: Node | null): number | null {
@@ -375,7 +375,7 @@ export function DiffTable({
    */
   const began = useRef<{ anchor: Node | null; at: number | null; row: number } | null>(null);
 
-  /** What the reader has selected inside this table right now, if anything. */
+  /** What the user has selected inside this table right now, if anything. */
   const selected = useCallback((): { range: Range; copied: CopiedDiff } | null => {
     if (!path || !table.current) return null;
     const range = rangeInside(table.current);
@@ -399,7 +399,7 @@ export function DiffTable({
     const from = start === null ? ends.from : Math.min(start, ends.from);
     const to = start === null ? ends.to : Math.max(start, ends.to);
     // Sliced out of `rows` and not out of the tbody: the lines between the two
-    // ends are owed to the reader whether they are drawn at this moment or not.
+    // ends are owed to the user whether they are drawn at this moment or not.
     const copied = copiedFromRows(rows.slice(from, to + 1), path, commit);
     return copied ? { range, copied } : null;
   }, [path, rows, commit]);

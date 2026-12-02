@@ -21,7 +21,7 @@ describe('what an attachment can be shown as', () => {
 
   // An image out of a chat's own record is called `Image 1` and has no
   // ending at all, so a look worked out from the name alone called it
-  // unopenable and clicking it showed the reader nothing.
+  // unopenable and clicking it showed the user nothing.
   it('takes the type the record carried over the name it was given', () => {
     expect(lookOf({ alt: 'Image 1', mime: 'image/png' })).toBe('image');
     expect(lookOf({ alt: 'Attachment 2', mime: 'video/webm' })).toBe('video');
@@ -35,7 +35,7 @@ describe('what an attachment can be shown as', () => {
     expect(lookOf({ alt: 'holiday.jpeg', mime: '' })).toBe('image');
   });
 
-  it('says what opening would show the reader something', () => {
+  it('says what opening would show the user something', () => {
     expect(opens('shot.png')).toBe(true);
     expect(opens('bundle.zip')).toBe(false);
     expect(opens({ alt: 'Image 1', mime: 'image/png' })).toBe(true);

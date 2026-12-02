@@ -38,7 +38,7 @@ function said(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** `code-review` is a directory name; the reader is shown a shelf. */
+/** `code-review` is a directory name; the user is shown a shelf. */
 export function shelfName(id: string): string {
   return id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ');
 }

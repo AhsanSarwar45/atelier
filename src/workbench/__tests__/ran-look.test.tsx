@@ -7,7 +7,7 @@
  * built, which is how the board's own state colours went grey (bw-ufso.2). And
  * a skin can quietly give two of the eight bands the same value — `--status-open`
  * already IS `--info` in all ten of them, and `--blocked-accent` IS `--danger`
- * in three — which would leave two bands the reader cannot tell apart while
+ * in three — which would leave two bands the user cannot tell apart while
  * every other check stayed green.
  */
 import { readFileSync } from 'node:fs';

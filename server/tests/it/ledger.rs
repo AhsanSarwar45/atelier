@@ -483,15 +483,15 @@ async fn only_the_owner_reopens_the_owners_decision() {
     topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
     let decision = add(&fixture, "plain", "tiles", json!({
         "type": "decided", "question": "Which index?", "options": [{"option": "HashMap", "rejected": "slower"}],
-        "choice": "sorted Vec", "reason": "the owner prefers it", "relies_on": [], "revisit_if": "never", "decided_by": "owner",
+        "choice": "sorted Vec", "reason": "the user prefers it", "relies_on": [], "revisit_if": "never", "decided_by": "owner",
     })).await;
     let error = refused(&fixture, json!({"action": "contest", "session": "plain", "topic": "tiles", "entry": decision["id"],
         "reason": "HashMap is simpler", "evidence": "bench: equal speed"})).await;
-    assert!(error.contains("owner"), "an agent reopened the owner's decision: {error}");
+    assert!(error.contains("only the user"), "an agent reopened the user's decision: {error}");
     ledger(&fixture, json!({"action": "reopen", "actor": "owner", "topic": "tiles", "entry": decision["id"], "reason": "Try again"})).await;
     let list = entries(&fixture, "tiles").await;
     let now = list.iter().find(|e| e["id"] == decision["id"]).unwrap();
-    assert_eq!(now["status"], "contested", "the owner could not reopen their decision: {now}");
+    assert_eq!(now["status"], "contested", "the user could not reopen their decision: {now}");
 }
 
 #[tokio::test]
@@ -579,7 +579,7 @@ async fn an_agent_cannot_rename_merge_or_delete_a_topic() {
     topic(&fixture, "tiles", "Tiles", "plain").await;
     for action in ["topic.update", "topic.merge", "topic.delete"] {
         let error = refused(&fixture, json!({"action": action, "session": "plain", "topic": "tiles", "name": "X", "into": "tiles"})).await;
-        assert!(error.contains("only the owner"), "{action}: {error}");
+        assert!(error.contains("only the user"), "{action}: {error}");
     }
 }
 
@@ -909,7 +909,7 @@ async fn the_drift_guard_reads_what_the_chat_was_asked_and_cites_it() {
         .filter_map(|p| p.split("What the chat was asked to do:").nth(1)?.split("\n\nLedger (topics").next().map(str::to_string))
         .collect::<Vec<_>>()
         .join("\n----\n");
-    assert!(prompt.contains("Get tile lookup below 2 ms"), "the drift guard was not given the owner's words: {prompt}");
+    assert!(prompt.contains("Get tile lookup below 2 ms"), "the drift guard was not given the user's words: {prompt}");
     assert!(prompt.contains("Keep the tile API stable"), "the drift guard was not given the main chat's request: {prompt}");
     assert!(!prompt.contains("tiles-automated"), "the drift guard read the ledger summary as a request: {prompt}");
 }

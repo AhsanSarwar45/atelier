@@ -15,7 +15,7 @@ export function toBase64Url(value: ArrayBuffer): string {
 }
 
 /**
- * Sign a challenge with one of the owner's passkeys. The browser asks for the
+ * Sign a challenge with one of the user's passkeys. The browser asks for the
  * owner's fingerprint, face or PIN; the root helper checks the signature.
  */
 export async function signChallenge(challenge: string): Promise<RootGrantAssertion> {
@@ -61,7 +61,7 @@ export async function createPasskey(): Promise<{ credentialId: string; publicKey
 
 /**
  * Whether the page was opened on the computer Atelier runs on. There the
- * system's password window is in front of the owner, so it approves instead of
+ * system's password window is in front of the user, so it approves instead of
  * a passkey: a desktop browser often has no passkey store of its own, and a
  * password manager extension may take the prompt over.
  */

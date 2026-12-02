@@ -15,7 +15,7 @@
  * ## Why the standing is drawn as a named step and not as on or off
  *
  * Installed, daemon running, signed in, named, serving — a screen that only
- * said "not working" would leave the reader to find out which of the five it
+ * said "not working" would leave the user to find out which of the five it
  * was. The server tells them apart (server/src/remote.rs) and each answers
  * with the one thing to do next, which is what is drawn.
  *
@@ -157,7 +157,7 @@ const DOORS = [
  * The address the next start will answer on, for the line offering a restart.
  *
  * The home address with the saved port swapped into it when that is what
- * changed, so the reader is told the thing they are waiting for rather than
+ * changed, so the user is told the thing they are waiting for rather than
  * that something, somewhere, is pending.
  */
 function nextAddress(access: RemoteAccess): string | null {

@@ -139,7 +139,7 @@ describe('a diff of thousands of lines', () => {
     expect(referenceFrom(table)).toBe(`@diff:src/a.ts:+${first}-${last}`);
   }, 60_000);
 
-  it('names the lines a selection covered after the reader has scrolled', () => {
+  it('names the lines a selection covered after the user has scrolled', () => {
     render(<DiffTable rows={fileOf(10_000)} language="typescript" path="src/a.ts" />);
     const table = screen.getByTestId('diff-table');
     scrollTo(screen.getByTestId('diff-pane'), 4_000_000);

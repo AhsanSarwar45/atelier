@@ -8,12 +8,12 @@
  * cannot tell a usage limit that is filling up from one that has blocked the
  * user's work, so both were shown to the user.
  *
- * So the words and the reader are settled together, once, in a table read off
+ * So the words and the user are settled together, once, in a table read off
  * the SDK's own types (sdk-message-text.ts), the driver carries the answer on the
  * note, and the lines already written are restated on the way to the screen.
  * This holds all three. What it cannot see — a kind the SDK declares that the
  * table has never heard of — is the screen check's job
- * (scripts/chat-shows-what-is-yours.mjs), which reads the SDK's types and his
+ * (scripts/chat-shows-what-is-yours.mjs), which reads the SDK's types and their
  * real record.
  */
 import { describe, expect, it } from 'vitest';
@@ -66,7 +66,7 @@ describe('what a system message says', () => {
         expect(whoFor(kind, state), `${kind}.${state}`).not.toBeNull();
       }
     }
-    // The row from his screenshot. Nothing to do while it merely fills up;
+    // The row from their screenshot. Nothing to do while it merely fills up;
     // everything to do once it has actually turned work away.
     expect(whoFor('rate_limit_event', 'allowed')).toBe('machine');
     expect(whoFor('rate_limit_event', 'allowed_warning')).toBe('machine');
@@ -87,7 +87,7 @@ describe('what a system message says', () => {
 
 describe('who the line is drawn for', () => {
   it('takes the driver\'s ruling over anything the screen would have guessed', () => {
-    // Loudness would have made this his; the state says otherwise, and the
+    // Loudness would have made this their; the state says otherwise, and the
     // state is what the driver put on the note.
     expect(drawn(note('rate_limit_event', 'Your weekly allowance is running low.', 'note', 'machine'))?.audience).toBe('machine');
     expect(drawn(note('rate_limit_event', 'Your weekly allowance has run out.', 'note', 'you'))?.audience).toBe('you');
@@ -95,7 +95,7 @@ describe('who the line is drawn for', () => {
 
   it('reads an older allowance line off its own frozen wording', () => {
     // Written before the driver ruled, and never rewritten in the record
-    // (bw-x6hb). Only one of these turned his work away.
+    // (bw-x6hb). Only one of these turned their work away.
     expect(drawn(note('rate_limit_event', 'Allowance: the seven-day window is allowed_warning until 12:00 PM'))?.audience).toBe('machine');
     expect(drawn(note('rate_limit_event', 'Allowance: the five-hour window is rejected until 03:20 AM'))?.audience).toBe('you');
   });
@@ -120,8 +120,8 @@ describe('lines already in the record', () => {
       .toMatch(/ — nothing more runs until 12:00 PM\.$/);
   });
 
-  it('says the one line he MUST read in English, however it was written', () => {
-    // Thirty-seven of these are in his record, every one drawn to him, every
+  it('says the one line they MUST read in English, however it was written', () => {
+    // Thirty-seven of these are in their record, every one drawn to them, every
     // one announcing that a chat has stopped asking before it runs things.
     expect(drawn(note('mode', 'Permission mode is now bypassPermissions.'))?.lines[0].text)
       .toBe(`This chat will now ${PERMISSION_MODE.bypassPermissions.said}.`);
@@ -133,9 +133,9 @@ describe('lines already in the record', () => {
   });
 
   it('says an old rule line without the SDK\u2019s name for the rule in it', () => {
-    // Six hundred of these are in his record and every word of them was the
+    // Six hundred of these are in their record and every word of them was the
     // wire's: the SDK names a rule by the moment it runs at and what it
-    // matches, so `SessionStart:startup` handed him the moment twice \u2014 once
+    // matches, so `SessionStart:startup` handed them the moment twice \u2014 once
     // inside the name and once in the English after it (bw-iiv6.9).
     expect(drawn(note('system/hook_started', 'Hook SessionStart:startup (SessionStart)'))?.lines[0].text)
       .toBe('Your startup rule is running, when the chat opens.');

@@ -67,7 +67,7 @@ const PROVIDER_DEFAULT_LABEL = 'Default model';
  * The one distance between two chips on the chat's status line.
  *
  * Exported because this group sits inside that line and must not space its own
- * two chips differently: it is a shrinking device, not a grouping the reader is
+ * two chips differently: it is a shrinking device, not a grouping the user is
  * meant to see. Written once so the two cannot drift (bw-ja9l.10).
  *
  * Four pixels, which is what the two limit chips at the right-hand end had
@@ -232,7 +232,7 @@ export function ModeMark({ mode, className }: { mode: string | null; className?:
  *
  * Nothing at all when neither is known: a chat whose record says neither draws
  * an empty line rather than a badge guessing on its behalf, because the guess
- * available — the owner's own settings — is about this machine and not about
+ * available — the user's own settings — is about this machine and not about
  * the terminal that chat is running in (bw-ja9l.2).
  */
 export function ModelModeChips({

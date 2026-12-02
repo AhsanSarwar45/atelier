@@ -1,7 +1,7 @@
 /**
- * What waits on the owner besides a chat's permission question — a task in
+ * What waits on the user besides a chat's permission question — a task in
  * review, a proposal, a plan change; nothing in a grid — said where
- * he looks: a bar above the composer with the card's own buttons, a badge on
+ * they look: a bar above the composer with the card's own buttons, a badge on
  * the chat's row, a count on the project and the Tasks tab, and a section at
  * the head of the Tasks list.
  */

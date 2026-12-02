@@ -1,19 +1,19 @@
 /**
- * What a chat puts on the manager's screen before he touches a switch.
+ * What a chat puts on the manager's screen before they touch a switch.
  *
- * The complaint this answers is his, 2026-08-20: "only display the status
+ * The complaint this answers is their, 2026-08-20: "only display the status
  * messages that are relevant to the user... this rate limit event seems to be
  * for the agent. why am i being shown it." Sorting by how BAD a line is had put
- * the machine's own bookkeeping in front of him — an allowance window opening,
+ * the machine's own bookkeeping in front of them — an allowance window opening,
  * the mode a chat started in, a subagent started and finished — and no unit
  * test could see it, because every one of those lines is correct on its own.
- * What was wrong was the set of them, over his own three days of chats.
+ * What was wrong was the set of them, over their own three days of chats.
  *
- * So this reads his real record and answers three questions, using the real
+ * So this reads their real record and answers three questions, using the real
  * sorting and the real driver rather than a copy of either:
  *
  *  1. Of every system message ever written here, which kinds are they, who is
- *     each for, and how many reach his screen unasked?
+ *     each for, and how many reach their screen unasked?
  *  2. Does any kind draw its own wire name where its sentence should be?
  *  3. Does a chat that has only just opened announce a mode or a model it has
  *     not changed?
@@ -63,7 +63,7 @@ const say = console.log;
 if (printing) console.log = () => {};
 
 /* ------------------------------------------------------------------ *
- * 1. His own record: every system message, who it is for, what he sees.
+ * 1. Their own record: every system message, who it is for, what they see.
  * ------------------------------------------------------------------ */
 
 /**
@@ -76,7 +76,7 @@ if (printing) console.log = () => {};
  */
 function linesInTheRecord() {
   // A record that is not there is not a pass. Every verdict below is counted
-  // over his real chats, so an empty store makes all eleven of them true and
+  // over their real chats, so an empty store makes all eleven of them true and
   // the run comes back green having looked at nothing — which is what it did
   // on this machine for as long as its default path was wrong (bw-cx70.4).
   if (!existsSync(STORE)) {
@@ -127,7 +127,7 @@ if (chats.size === 0) {
 
 /**
  * One entry per kind AND audience, because several kinds are split by outcome:
- * an allowance window closing is his and the same window opening is not, and a
+ * an allowance window closing is their and the same window opening is not, and a
  * table that collapsed the pair would report the loud half's audience over the
  * quiet half's count.
  */
@@ -176,26 +176,26 @@ for (const seen of [...tally.values()].sort((a, b) => b.lines - a.lines || a.kin
 
 const share = rowsAll === 0 ? 0 : Math.round((rowsDrawn / rowsAll) * 100);
 console.log(
-  `\n  Drawn before he touches a switch: ${rowsDrawn} of ${rowsAll} rows (${share}%). Sorted by loudness alone it was ${rowsBefore}.`,
+  `\n  Drawn before they touch a switch: ${rowsDrawn} of ${rowsAll} rows (${share}%). Sorted by loudness alone it was ${rowsBefore}.`,
 );
 
 /**
- * The first verdict, and the one his complaint was about.
+ * The first verdict, and the one their complaint was about.
  *
- * Written as the six things he pointed at on 2026-08-20 rather than as a sum
+ * Written as the six things they pointed at on 2026-08-20 rather than as a sum
  * over the audience table, because a check that reads the same table the screen
- * reads can only ever agree with it. This is the ruling itself, in his terms: a
+ * reads can only ever agree with it. This is the ruling itself, in their terms: a
  * window that is merely open, an agent going and coming home unharmed, a rule
- * of his own firing, the app saying it woke a chat up. Re-rule any of them and
+ * of their own firing, the app saying it woke a chat up. Re-rule any of them and
  * this goes red.
  */
 const HIS_COMPLAINT = [
   ['rate_limit_event', 'detail', 'an allowance window that is merely open'],
   ['system/task_started', 'detail', 'a subagent being started'],
   ['system/task_notification', 'detail', 'a subagent finishing without error'],
-  ['system/hook_started', 'detail', 'a rule of his own starting'],
-  ['system/hook_progress', 'detail', 'a rule of his own working'],
-  ['system/hook_response', 'note', 'a rule of his own complaining'],
+  ['system/hook_started', 'detail', 'a rule of their own starting'],
+  ['system/hook_progress', 'detail', 'a rule of their own working'],
+  ['system/hook_response', 'note', 'a rule of their own complaining'],
   ['system/status', 'detail', 'the status ping on every request'],
   ['system/memory_recall', 'detail', 'memory being recalled'],
 ];
@@ -223,7 +223,7 @@ function bodyOf(source, declaration, ends) {
  * Three places know of one, and all three are asked. The sorting function names
  * the kinds somebody has written a sentence for. The one that follows subagent
  * work names more, and the ones it does not finish with fall through to a line.
- * And his own record names whatever the SDK has actually sent this machine,
+ * And their own record names whatever the SDK has actually sent this machine,
  * including kinds nobody here has ever heard of — which is the only place the
  * two nameless ones showed up.
  */
@@ -552,7 +552,7 @@ function fieldsOfSample(sample) {
  */
 const DRAWN_ELSEWHERE = {
   assistant: "the agent's own words, drawn as the reply",
-  user: 'what he typed, drawn as his own message',
+  user: 'what they typed, drawn as their own message',
   result: 'the end of a turn, drawn on the chip that says what the chat is doing',
   stream_event: 'the reply arriving a word at a time',
   tool_progress: 'how long a call has been running, drawn on the call',
@@ -576,7 +576,7 @@ const unwritten = undeclared.filter((kind) => !kindsTheKitNamesAnywhere().includ
  * program that writes them — and until this check, nothing said so twice. The
  * fixtures under them use the same names as the code they exercise, so a name
  * read wrong would pass every test, pass this check, and quietly send every
- * real message of that kind to the fallback line: the reader would see "the
+ * real message of that kind to the fallback line: the user would see "the
  * machine said something this build has no words for" forever and no run would
  * ever go red (bw-cx70.8).
  *
@@ -644,7 +644,7 @@ const wordless = kindsThatAskTheTable().filter((kind) => !(kind in WORDS));
  * a line lands in is read off `BY_KIND` as it is drawn, and its reader off
  * `FOR` or off the state's own word — so a kind with a sentence and neither
  * entry draws into whichever heap the default happens to be, which is how a
- * line nobody chose ends up in front of him (bw-cx70).
+ * line nobody chose ends up in front of them (bw-cx70).
  */
 const unruled = known.filter((kind) => {
   if (kind in SAID_NOTHING || kind in DRAWN_ELSEWHERE) return false;
@@ -683,7 +683,7 @@ for (const [kind, words] of Object.entries(WORDS)) {
  * English a sentence is entitled to — a subagent really did fail, a rule really
  * did run. What no sentence ever wants is a word SHAPED like an identifier:
  * one with an underscore inside it, or a capital letter inside it. That is
- * exactly the class that reached his screen — `allowed_warning`, `PreToolUse`,
+ * exactly the class that reached their screen — `allowed_warning`, `PreToolUse`,
  * `error_max_turns`, `api_retry` — and no English word is ever mistaken for it.
  */
 const OFF_THE_WIRE = /\b[a-z]+(?:_[a-z]+)+\b|\b[a-z]+[A-Z]\w*\b|\b[A-Z][a-z]+[A-Z]\w*\b/;
@@ -702,7 +702,7 @@ for (const { kind, state, words } of everyState) {
 }
 
 /**
- * A field the message never carried, printed at him anyway.
+ * A field the message never carried, printed at them anyway.
  *
  * `Retrying (undefined of undefined)` — the same fault as a wire word by
  * another road: a sentence built by pasting a field in, and no answer for the
@@ -736,7 +736,7 @@ const misfiled = spoke.filter(
 /**
  * And the same question of the record: every row it draws, in whose words.
  *
- * Every row, not only the ones switched on, because the switch is his and the
+ * Every row, not only the ones switched on, because the switch is their and the
  * English is not conditional on it. A sentence is written down when the line is
  * written, so a fixed wording never reaches a chat that already holds one
  * (bw-x6hb) — which is why old lines are restated as they are drawn, and why
@@ -906,16 +906,16 @@ for (const spoken of SDK_TEXT_MESSAGES) {
 }
 
 /**
- * The same question of his own record: how many of these he has been sent, and
+ * The same question of their own record: how many of these they have been sent, and
  * how many of them a chat now draws as what they are.
  *
  * Read from the chat's own messages rather than from the machine's, because
  * that is the whole of the fault — they arrive on the side of the record that
- * holds his answers.
+ * holds their answers.
  */
 let recorded = null;
 
-/** Every chat in his record, as the messages a chat would draw. Read once. */
+/** Every chat in their record, as the messages a chat would draw. Read once. */
 function theRecord() {
   if (recorded !== null) return recorded;
   const db = new DatabaseSync(STORE, { readOnly: true });
@@ -942,7 +942,7 @@ function spokenInTheRecord() {
   const chats = theRecord();
   let lines = 0;
   let rows_ = 0;
-  let his = 0;
+  let their = 0;
   const chatsHolding = new Set();
   const byKind = new Map();
   for (const [id, items] of chats) {
@@ -951,17 +951,17 @@ function spokenInTheRecord() {
       lines += row.lines.length;
       rows_ += 1;
       chatsHolding.add(id);
-      if (!hidden.has(row.audience)) his += 1;
+      if (!hidden.has(row.audience)) their += 1;
       byKind.set(row.kind, (byKind.get(row.kind) ?? 0) + row.lines.length);
     }
   }
-  return { lines, rows: rows_, his, chats: chatsHolding.size, byKind };
+  return { lines, rows: rows_, their, chats: chatsHolding.size, byKind };
 }
 
 const spokenHere = spokenInTheRecord();
 
 console.log(
-  `\n  The SDK talking in a chat's own voice: ${spokenHere.lines} sentences in ${spokenHere.chats} chats, folded to ${spokenHere.rows} rows, ${spokenHere.his} of them his.`,
+  `\n  The SDK talking in a chat's own voice: ${spokenHere.lines} sentences in ${spokenHere.chats} chats, folded to ${spokenHere.rows} rows, ${spokenHere.their} of them their.`,
 );
 for (const [kind, count] of [...spokenHere.byKind.entries()].sort((a, b) => b[1] - a[1])) {
   console.log(`  ${wide(kind, 34)}${wide(forWhom(kind, 'note'), 9)}${num(count, 6)}`);
@@ -969,7 +969,7 @@ for (const [kind, count] of [...spokenHere.byKind.entries()].sort((a, b) => b[1]
 
 
 /* ------------------------------------------------------------------ *
- * 6b. What the SDK writes in HIS name.
+ * 6b. What the SDK writes in the user's name.
  * ------------------------------------------------------------------ */
 
 /**
@@ -977,13 +977,13 @@ for (const [kind, count] of [...spokenHere.byKind.entries()].sort((a, b) => b[1]
  *
  * Deliberately NOT the table's own list of shapes: a check that asked
  * `notHisWords` whether a line was the SDK's could only ever agree with it.
- * These are six structural tells instead, each one read off his own record
+ * These are six structural tells instead, each one read off their own record
  * and not one of them a wording — a message that IS one tagged block, one
- * that OPENS with a tagged block and carries his own line after it, a message
+ * that OPENS with a tagged block and carries their own line after it, a message
  * that is one bracketed marker, a shouted disclaimer in capitals, a
- * terminal's own colour codes, and prose that writes about him in the third
- * person while standing in his name. A person sending one of these as an
- * entire message is rare enough to cost him one grey chip; the SDK sends 63
+ * terminal's own colour codes, and prose that writes about them in the third
+ * person while standing in their name. A person sending one of these as an
+ * entire message is rare enough to cost them one grey chip; the SDK sends 63
  * of them.
  */
 const NOT_TYPED = [
@@ -992,16 +992,16 @@ const NOT_TYPED = [
   ['one bracketed marker', /^\[[^\n\]]+\]$/],
   ['a disclaimer in capitals', /^\[[A-Z][A-Z –-]{6,}\]/],
   ['a terminal colour code', /\u001B\[/],
-  ['him written about in the third person', /^The user /],
+  ['them written about in the third person', /^The user /],
 ];
 
 /**
- * The same question of his record, on the third door: how many messages
- * standing in his name did he never write, and how many of those does a chat
- * now draw as something other than words he typed.
+ * The same question of their record, on the third door: how many messages
+ * standing in their name did they never write, and how many of those does a chat
+ * now draw as something other than words they typed.
  *
- * A message the SDK only WRAPPED — a slash command, something he sent
- * mid-turn — is his, and passes by having the wrapper taken off. So the
+ * A message the SDK only WRAPPED — a slash command, something they sent
+ * mid-turn — is their, and passes by having the wrapper taken off. So the
  * question asked here is whether the drawn text is still the stored text, not
  * whether a system message came back.
  *
@@ -1009,7 +1009,7 @@ const NOT_TYPED = [
  * this is about the line.
  */
 function inHisNameInTheRecord() {
-  let his = 0;
+  let their = 0;
   let notHis = 0;
   let filed = 0;
   let unwrapped = 0;
@@ -1021,7 +1021,7 @@ function inHisNameInTheRecord() {
       const said = item.text.trim();
       const tell = NOT_TYPED.find(([, shape]) => shape.test(said));
       if (!tell) {
-        his += 1;
+        their += 1;
         continue;
       }
       notHis += 1;
@@ -1037,13 +1037,13 @@ function inHisNameInTheRecord() {
       }
     }
   }
-  return { his, notHis, filed, unwrapped, byKind, stillDrawnAsHis };
+  return { their, notHis, filed, unwrapped, byKind, stillDrawnAsHis };
 }
 
 const hisName = inHisNameInTheRecord();
 
 console.log(
-  `\n  Messages standing in his name: ${hisName.his + hisName.notHis}, and ${hisName.notHis} of them are the SDK's — ${hisName.filed} drawn as system messages, ${hisName.unwrapped} unwrapped back to what he typed.`,
+  `\n  Messages standing in their name: ${hisName.their + hisName.notHis}, and ${hisName.notHis} of them are the SDK's — ${hisName.filed} drawn as system messages, ${hisName.unwrapped} unwrapped back to what they typed.`,
 );
 for (const [at, count] of [...hisName.byKind.entries()].sort((a, b) => b[1] - a[1])) {
   const [kind, who] = at.split(' ');
@@ -1091,7 +1091,7 @@ if (wireNamed.size > 0) {
   faults.push(`${[...wireNamed.values()].reduce((n, c) => n + c, 0)} rows of the record draw their own wire name`);
 }
 if (hisName.stillDrawnAsHis.length > 0)
-  faults.push(`${hisName.stillDrawnAsHis.length} messages the SDK wrote in his name are drawn as words he typed`);
+  faults.push(`${hisName.stillDrawnAsHis.length} messages the SDK wrote in their name are drawn as words they typed`);
 if (pasted.length > 0)
   faults.push(`${pasted.length} lines paste in a field the SDK itself spells out as a code word`);
 if (guessed.length > 0)
@@ -1105,7 +1105,7 @@ if (afterSwitch !== 1) faults.push(`switching the mode said so ${afterSwitch} ti
 
 console.log('');
 console.log(
-  `  ${mark(leaked.length === 0)} Nothing on the machine's own side reaches his screen unasked.${
+  `  ${mark(leaked.length === 0)} Nothing on the machine's own side reaches their screen unasked.${
     leaked.length === 0 ? '' : ` — ${leaked.map((s) => s.kind).join(', ')}`
   }`,
 );
@@ -1143,7 +1143,7 @@ console.log(
   }`,
 );
 console.log(
-  `  ${mark(misfiled.length === 0)} Every state lands in front of the reader it was ruled for.${
+  `  ${mark(misfiled.length === 0)} Every state lands in front of the user it was ruled for.${
     misfiled.length === 0 ? '' : ` — ${misfiled.map((s) => `${s.kind}.${s.state}`).join(', ')}`
   }`,
 );
@@ -1156,7 +1156,7 @@ console.log(
   }`,
 );
 console.log(
-  `  ${mark(drawnWired.length === 0 && wireNamed.size === 0)} No row of his real record draws a wire word, however old the line is — all ${rowsAll} of them.${
+  `  ${mark(drawnWired.length === 0 && wireNamed.size === 0)} No row of their real record draws a wire word, however old the line is — all ${rowsAll} of them.${
     drawnWired.length === 0 && wireNamed.size === 0
       ? ''
       : ` — ${[...wiredKinds, ...wireNamed.keys()].join(', ')}`
@@ -1168,7 +1168,7 @@ console.log(
   }`,
 );
 console.log(
-  `  ${mark(hisName.stillDrawnAsHis.length === 0)} Nothing the SDK writes in his name is drawn as words he typed — ${hisName.notHis} of his ${hisName.his + hisName.notHis} messages are the SDK's.${
+  `  ${mark(hisName.stillDrawnAsHis.length === 0)} Nothing the SDK writes in their name is drawn as words they typed — ${hisName.notHis} of their ${hisName.their + hisName.notHis} messages are the SDK's.${
     hisName.stillDrawnAsHis.length === 0 ? '' : ` — ${hisName.stillDrawnAsHis.slice(0, 3).join('; ')}`
   }`,
 );

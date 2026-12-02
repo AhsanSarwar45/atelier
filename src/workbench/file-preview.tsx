@@ -8,7 +8,7 @@
  * So the kind decides the view: an image on a checkerboard with its real pixel
  * size and a zoom, a video and a sound in the elements the browser already
  * knows how to scrub, a PDF in a frame, and SVG and Markdown in whichever of
- * the two ways the reader wants them — because both are files you sometimes
+ * the two ways the user wants them — because both are files you sometimes
  * need to read and sometimes need to edit.
  *
  * The kinds themselves come from `file-kinds.ts`, the one table the badges and
@@ -115,7 +115,7 @@ const MAX_ZOOM = ZOOMS[ZOOMS.length - 1];
  * Derived rather than written down: at MOST the smallest rung of the ladder, so
  * an ordinary image still stops where it always did, and at LEAST the scale
  * that fits the whole image in the stage, so an image of any size can be
- * made to fit. The owner's report was a 25% floor met while zooming out of a
+ * made to fit. The user's report was a 25% floor met while zooming out of a
  * large image: "large images cant be fit into view as such" (bw-e3dw.17).
  *
  * It moves when either half of it moves — a new image, or a stage that has
@@ -132,7 +132,7 @@ function zoomFloor(stage: Size | null, image: Size | null): number {
  * never blown up past its own pixels.
  *
  * The app decided deliberately that an image OPENS at its real pixel size
- * rather than fitted (bw-e3dw.5, bw-e3dw.15), so fit is something the reader
+ * rather than fitted (bw-e3dw.5, bw-e3dw.15), so fit is something the user
  * asks for, and asking for it must never enlarge a 32px icon to fill the room —
  * that is the thing the opening decision exists to prevent.
  */

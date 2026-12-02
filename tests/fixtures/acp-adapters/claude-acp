@@ -269,7 +269,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     void turn(id, params);
     return;
   }
-  // A line the reader sends while a turn is running is steered into it, the
+  // A line the user sends while a turn is running is steered into it, the
   // way the real adapter takes one. The agent answers at once and reads the
   // line out after the turn's own reply, so the screen shows it arrived.
   if (method === '_session/steering') {
@@ -326,7 +326,7 @@ async function load(id, params) {
 }
 
 /**
- * The one turn this agent takes: it asks the reader a question, and then it
+ * The one turn this agent takes: it asks the user a question, and then it
  * thinks.
  *
  * The silence after the answer is the whole of it. An agent that speaks the
@@ -692,7 +692,7 @@ async function turn(id, params) {
       sessionId: params?.sessionId,
       update: {
         sessionUpdate: 'agent_message_chunk',
-        content: { type: 'text', text: `the reader answered the question with ${chosen}` },
+        content: { type: 'text', text: `the user answered the question with ${chosen}` },
       },
     },
   });

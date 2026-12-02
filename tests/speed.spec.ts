@@ -10,11 +10,11 @@ import { expect, test, type APIRequestContext, type Page, type Request } from '@
  *
  * Two numbers, one per screen the manager waits on: the list of projects and
  * a chat. Every case prints its number and goes red when it is over budget, so a change that
- * makes a screen slower is caught here rather than in his afternoon.
+ * makes a screen slower is caught here rather than in their afternoon.
  *
  * Run it against a BUILT instance, never `next dev`: the development server
  * compiles a route the first time it is asked for and ships the screen
- * unminified, which is a different product from the one he runs.
+ * unminified, which is a different product from the one they run.
  *
  *   npm run build                                    # the static screen
  *   BEADS_E2E_URL=http://127.0.0.1:3018 \

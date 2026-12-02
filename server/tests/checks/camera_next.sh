@@ -1,5 +1,5 @@
 #!/bin/sh
-# On the owner's real `camera` grid (Corsetta), `grid next` hands out a task.
+# On the user's real `camera` grid (Corsetta), `grid next` hands out a task.
 # Read-only: one GET to the running app.
 url="http://127.0.0.1:${ATELIER_PORT:-3008}/api/workbench/grids/a4233238-a3a9-4210-a0d1-c347c11168b6/camera/next"
 curl -fsS "$url" | python3 -c '

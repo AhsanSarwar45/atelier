@@ -1,9 +1,9 @@
 //! The root helper: a small service that runs as root and does what an
 //! approved grant lists, and nothing else.
 //!
-//! It listens on a local socket. Anything running as the owner's user can
+//! It listens on a local socket. Anything running as the user's user can
 //! reach that socket, including an agent, so the socket itself proves
-//! nothing: a grant does nothing until the owner's passkey signs it
+//! nothing: a grant does nothing until the user's passkey signs it
 //! (`passkey.rs`), and each action is checked against what was signed.
 //! Adding a passkey needs a setup code that only root can ask for.
 
@@ -340,7 +340,7 @@ fn request_grant(shared: &Shared, request: &Value) -> Result<Value, String> {
     Ok(reply)
 }
 
-/// How the owner said yes: a passkey signature, or their password, typed into
+/// How the user said yes: a passkey signature, or their password, typed into
 /// the system's password window, which is what made the caller root.
 enum Proof {
     Passkey(Assertion),
@@ -445,7 +445,7 @@ fn items_of(request: &Value) -> Result<Items, String> {
     Ok(items)
 }
 
-/// A waiting grant made smaller before it is approved: the owner unticked
+/// A waiting grant made smaller before it is approved: the user unticked
 /// something. It can only lose items, and it gets a new challenge.
 fn narrow(shared: &Shared, request: &Value) -> Result<Value, String> {
     let id = field(request, "id")?;

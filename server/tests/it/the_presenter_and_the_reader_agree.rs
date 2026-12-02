@@ -1,7 +1,7 @@
 //! The presenter's half of the shared contract.
 //!
 //! `src/workbench/__tests__/presentation-corpus.test.ts` answers the same
-//! corpus from the reader's side. A payload the presenter accepts and the
+//! corpus from the user's side. A payload the presenter accepts and the
 //! reader refuses reaches the transcript as a fence that cannot be drawn, and
 //! the agent that produced it is given no way to notice — so the two answers
 //! are checked against one recorded verdict here rather than to each other.
@@ -92,9 +92,9 @@ fn what_the_presenter_accepts_it_returns_as_a_block_it_can_read_back() {
 }
 
 /// An artifact the presenter accepts is written to durable storage before
-/// anything draws it, so a payload it lets through and the reader refuses is
+/// anything draws it, so a payload it lets through and the user refuses is
 /// stored evidence that cannot be shown. `src/workbench/visual-artifacts.ts`
-/// answers this same list from the reader's side.
+/// answers this same list from the user's side.
 #[test]
 fn the_presenter_answers_every_artifact_the_way_the_corpus_records_it() {
     let cases = section("artifacts");

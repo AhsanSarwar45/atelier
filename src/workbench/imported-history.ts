@@ -85,7 +85,7 @@ export interface ReadSoFarState {
 /**
  * What to do with a chat's past when it is opened.
  *
- * A chat read in under an older reading has to be read again, or the reader
+ * A chat read in under an older reading has to be read again, or the user
  * goes on seeing the transcript the old rules made — harness lines and all —
  * with no way to ask for the new one short of deleting the chat. But a chat
  * that was ALSO driven here holds turns that exist in no record, and reading
@@ -99,7 +99,7 @@ export function howToRead(was: ReadSoFarState): ReadingChoice {
   return 'read-it';
 }
 
-/** Where a chat's record had been read up to when the reader last looked away. */
+/** Where a chat's record had been read up to when the user last looked away. */
 export interface ReadUpTo {
   /** A line boundary in the record. */
   at: number;
@@ -124,10 +124,10 @@ export interface ReadUpToState {
  * through every "already read" test and was read from its first byte on every
  * single click — the whole record parsed, the drawing thrown away, the
  * conversation published again. That is the several seconds the manager waits
- * on exactly the chats he watches most (bw-uiyz.19).
+ * on exactly the chats they watch most (bw-uiyz.19).
  *
  * Three things have to hold to skip it: this build's own reading is what drew
- * what is on the screen, its follower left a mark before the reader looked
+ * what is on the screen, its follower left a mark before the user looked
  * away, and the record is still at least that long — one that came back SHORTER
  * has been compacted under us, and the byte means nothing in the new one.
  */
@@ -232,7 +232,7 @@ function withoutMarkers(said: string): string {
  * at (bw-uu9x). So the two are read together: each image is carried and drawn
  * where the message begins, and the markers come out of the words because the
  * images themselves now stand there. An image too big to carry is named and
- * measured under the words instead, so the reader is never quietly short of one.
+ * measured under the words instead, so the user is never quietly short of one.
  */
 export function saidWithImages(message: unknown): { text: string; images: ImagePayload[] } {
   const said = textOf(message);
@@ -470,7 +470,7 @@ function resultsByCall(messages: RecordedMessage[]): Map<string, { output: strin
  *
  * The commands are here because an earlier build imported the words alone, and
  * the manager photographed the result — the same session showing every command
- * and its output in his terminal, and sentences only here
+ * and its output in their terminal, and sentences only here
  * (docs/agent-workbench.md §6.3.2).
  */
 export function pastTranscript(messages: RecordedMessage[]): PastEntry[] {
@@ -538,7 +538,7 @@ export function settledUpTo(entries: PastEntry[]): number {
 }
 
 /**
- * A message the reader should not be shown, judged from the event that opened
+ * A message the user should not be shown, judged from the event that opened
  * it. Applied where the log is read rather than where it is written, so a chat
  * read in by an older build stops showing harness lines without being read
  * again — reading it again would say everything twice (§4).

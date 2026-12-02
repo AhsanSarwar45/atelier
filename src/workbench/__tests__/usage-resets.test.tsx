@@ -48,7 +48,7 @@ describe('usage resets', () => {
     expect(screen.getByText('Refills your session and weekly limits')).toBeInTheDocument();
   });
 
-  it('uses a reset only after the reader confirms', async () => {
+  it('uses a reset only after the user confirms', async () => {
     request.mockResolvedValue({ ok: true, json: async () => ({ outcome: 'reset', message: 'Usage limits reset.' }) });
     render(<Resets resets={resets} windows={windows} provider="codex" profile="work" now={now} />);
 

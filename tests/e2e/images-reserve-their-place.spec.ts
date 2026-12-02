@@ -15,7 +15,7 @@ import { raggedChatSaidWithImages, writeLongChat, type LongChat } from './fixtur
  * `<img>` with no size on it is a row of no height at all. The row is measured
  * in that state, the chat believes the number, and a frame or two later the
  * image appears and shoves everything under it down by a full screen. When
- * the row is above the reader, what it shoves is him.
+ * the row is above the user, what it shoves is them.
  *
  * This is read at the one moment it cannot be raced: an image is caught the
  * instant it enters the page, before any decoding can have happened, and what

@@ -159,7 +159,7 @@ struct Agent {
 pub struct CodexNormalizer {
     messages: HashSet<String>,
     completed_messages: HashSet<String>,
-    /// One Codex turn can record the person's prompt as `user_message`,
+    /// One Codex turn can record the user's prompt as `user_message`,
     /// `response_item`, and `item_completed`. Those are delivery shapes for
     /// one logical message, not three transcript rows.
     turn_user_payloads: HashSet<String>,
@@ -1101,7 +1101,7 @@ impl CodexNormalizer {
         // Every line of a rollout says when it happened. Say it, or the events
         // read out of a record are dated by the moment this app got round to
         // reading them: a chat worked in at ten this morning, noticed at two,
-        // sorts above one that is genuinely newer and reads as if the person
+        // sorts above one that is genuinely newer and reads as if the user
         // had just spoken in it (bw-t26l.22).
         if let Some(at) = row["timestamp"].as_str() {
             for event in &mut events {

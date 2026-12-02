@@ -40,7 +40,7 @@ export function describeJob(job: Job): string {
 /**
  * A directory inside the home directory, because every filesystem route is
  * jailed to it and the system temp directory is outside. Taken away again
- * afterwards: these are real files in the owner's home, not a temp tree the
+ * afterwards: these are real files in the user's home, not a temp tree the
  * machine sweeps up on its own.
  *
  * One per worker. The two cases here land in different workers as soon as the
@@ -200,7 +200,7 @@ test('catches up with a file edited from a shell, and asks when there is work in
   await expect(page.locator('.cm-content')).toContainText('written from a shell', { timeout: 20_000 });
   await page.screenshot({ path: join(RESULTS, 'file-editing-reloaded.png') });
 
-  // Now with work in hand: the two texts are both real, so the reader chooses.
+  // Now with work in hand: the two texts are both real, so the user chooses.
   await typeIntoTheFile(page, 'z', 'z = 1;\n');
   await expect(page.getByTestId('file-viewer-dirty')).toBeVisible();
   execFileSync('sh', ['-c', `printf '%s\\n' "// and again from the shell" >> ${JSON.stringify(file)}`]);

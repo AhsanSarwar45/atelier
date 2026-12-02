@@ -13,7 +13,7 @@
  * - **Only the rows on screen exist.** A folder of five thousand files is an
  *   ordinary thing, and five thousand DOM rows is a tab that stutters when it
  *   scrolls. The flattening below turns the open folders into one list and
- *   `@tanstack/react-virtual` mounts the slice of it the reader is looking at.
+ *   `@tanstack/react-virtual` mounts the slice of it the user is looking at.
  * - **The drawing follows the disk.** A file written from a terminal, by an
  *   agent or by a build shows up without a click, through `useFolderReads`
  *   (bw-g3o3.3), which re-reads only the directories that actually moved.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs one test of workflows-settings.spec.ts on its own stack: two free
-# ports and a run folder of its own, so checks never share the owner's app.
+# ports and a run folder of its own, so checks never share the user's app.
 #   tests/e2e/workflows-settings.sh 'test name'
 set -euo pipefail
 # Linuxbrew's OpenSSL 4 is too new for openssl-sys; the system one builds.

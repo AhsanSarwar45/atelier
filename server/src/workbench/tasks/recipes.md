@@ -35,7 +35,7 @@ lost).
 [
   {"name": "csv-download", "kind": "test",
    "command": "npx playwright test tests/e2e/csv-export.spec.ts -g 'downloads a CSV'",
-   "given": "a project with 3 chats", "when": "the owner presses Export CSV", "then": "a file with a header row and 3 data rows downloads",
+   "given": "a project with 3 chats", "when": "the user presses Export CSV", "then": "a file with a header row and 3 data rows downloads",
    "red": "downloads a CSV.*(failed|Timed out)|getByRole.*Export CSV", "files": ["tests/e2e/csv-export.spec.ts"]},
   {"name": "csv-round-trip", "kind": "test",
    "command": "npx vitest run src/export/__tests__/csv.property.test.ts",
@@ -106,8 +106,8 @@ the file exists is flagged as weak.
 
 Playwright locator assertions for the behaviour (roles, text, state), not
 pixel positions. Compare a screenshot only against an approved baseline the
-plan names (a mock or a capture the owner accepted); otherwise the look is
-the owner's call on the before and after images at review.
+plan names (a mock or a capture the user accepted); otherwise the look is
+the user's call on the before and after images at review.
 
 ```json
 [
@@ -128,7 +128,7 @@ only against an approved baseline listed in `files`.
 [
   {"name": "panel-opens", "kind": "test",
    "command": "npx playwright test tests/e2e/waiting-bar.spec.ts -g 'opens the card'",
-   "given": "one proposal waiting", "when": "the owner clicks the waiting bar", "then": "the proposal card opens with Create task enabled",
+   "given": "one proposal waiting", "when": "the user clicks the waiting bar", "then": "the proposal card opens with Create task enabled",
    "red": "opens the card.*(failed|Timed out)", "files": ["tests/e2e/waiting-bar.spec.ts"]},
   {"name": "panel-look", "kind": "test",
    "command": "npx playwright test tests/e2e/waiting-bar.spec.ts -g 'matches the mock'",
@@ -203,7 +203,7 @@ determinism folded into the same run when the scene is new.
 ## investigation
 
 A report file with the sections the questions need, checked by a script;
-the owner accepts the answers. Each question gets its own section.
+the user accepts the answers. Each question gets its own section.
 
 ```json
 [
@@ -217,7 +217,7 @@ the owner accepts the answers. Each question gets its own section.
 ## plan
 
 As investigation: the plan document with its required sections, checked
-by script. The owner judges it at review.
+by script. The user judges it at review.
 
 ```json
 [

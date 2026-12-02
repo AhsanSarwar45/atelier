@@ -26,7 +26,7 @@ import { backend, command, openChatTab, processesOf } from './fixture-external';
  * things out.
  *
  * Every case works in a project of its own and takes it away again, so it never
- * closes a chat of the owner's.
+ * closes a chat of the user's.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/chat-close.spec.ts
  */
@@ -126,7 +126,7 @@ test.describe('closing a chat', () => {
       const id = await aChatToClose(request, page, project);
 
       const row = await theRowFor(page, project, id);
-      // Kept off the rail until the reader is on the row, the same as the pill.
+      // Kept off the rail until the user is on the row, the same as the pill.
       await row.hover();
       await row.getByTestId('row-close').click();
       await page.getByTestId('close-chat-confirm').click();

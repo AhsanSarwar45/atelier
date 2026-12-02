@@ -1,7 +1,7 @@
-//! What is waiting on the owner besides a chat's own permission question.
+//! What is waiting on the user besides a chat's own permission question.
 //!
 //! A task in review, a task proposal, a plan change, a grid draft and an N/A
-//! request each stop an agent until the owner answers, and each used to be
+//! request each stop an agent until the user answers, and each used to be
 //! visible only on its own card, scrolled somewhere in a transcript or behind
 //! the Tasks tab. This is the one list of them, read from the task and grid
 //! tables as they stand, so the composer bar, the rail, the tray, the Tasks tab
@@ -9,7 +9,7 @@
 //!
 //! Each item has a key that names one occurrence of it, not the thing it is
 //! about: a task sent back and handed in again is a new review, and a grid
-//! drafted again is a new draft. What the owner has read and what a device
+//! drafted again is a new draft. What the user has read and what a device
 //! has been told are written against that key (`waiting_notice`), so a second
 //! occurrence is news again while the first is said once.
 
@@ -30,7 +30,7 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(SCHEMA)
 }
 
-/// One thing waiting on the owner.
+/// One thing waiting on the user.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Waiting {
@@ -75,7 +75,7 @@ fn latest_event(connection: &Connection, project: &str, number: i64, kinds: &[&s
         .optional()
 }
 
-/// Everything waiting on the owner, in one project or all of them, oldest
+/// Everything waiting on the user, in one project or all of them, oldest
 /// first so a list reads in the order things were asked.
 pub fn list(connection: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<Waiting>> {
     let mut found = Vec::new();
@@ -171,7 +171,7 @@ pub fn noticed(connection: &Connection) -> rusqlite::Result<HashMap<String, Noti
     Ok(rows)
 }
 
-/// The owner has read these items in the tray.
+/// The user has read these items in the tray.
 pub fn mark_read(connection: &Connection, keys: &[String], at: &str) -> rusqlite::Result<()> {
     for key in keys {
         connection.execute(

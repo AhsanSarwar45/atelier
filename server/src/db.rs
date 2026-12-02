@@ -407,7 +407,7 @@ impl Database {
     }
 
     /// Which shell the terminal opens, or `None` for whatever this computer
-    /// records for the person (`terminal/shell.rs`).
+    /// records for the user (`terminal/shell.rs`).
     ///
     /// Absent and empty are the same answer, and only one of them is ever
     /// written: clearing the setting deletes the row rather than storing a

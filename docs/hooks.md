@@ -24,4 +24,4 @@ in `server/src/workbench/store/legacy_names.rs`.
 
 Change the decision in `server/src/doing.rs` and its regression test together,
 and check the binary actually on the provider's PATH, not just the source.
-Never test against the owner's app or data.
+Never test against the user's app or data.

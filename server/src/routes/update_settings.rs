@@ -1,4 +1,4 @@
-//! What the person has said about updates.
+//! What the user has said about updates.
 //!
 //! One thing, for now: the version they asked not to be told about again.
 //!
@@ -17,10 +17,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
-/// The version the person asked not to be told about again.
+/// The version the user asked not to be told about again.
 pub const SKIPPED: &str = "workbench.update.skipped-version";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

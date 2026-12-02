@@ -403,7 +403,7 @@ pub async fn tool(name: &str, rest: &[String]) -> Result<i32, String> {
         }
         return crate::workbench::workflow_cli::run(rest).await;
     }
-    // Where the owner turned tasks off, both refuse before reaching the app.
+    // Where the user turned tasks off, both refuse before reaching the app.
     if (name == "task" || name == "grid") && !crate::workbench::tasks::switch::here() {
         return Err(crate::workbench::tasks::switch::off_here());
     }

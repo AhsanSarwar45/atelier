@@ -4,8 +4,8 @@
  * The application's radio group: one answer out of a few, all of them visible.
  *
  * `Select` is the library's answer when the choices are interchangeable names —
- * a branch, a provider tab — and the reader already knows which one they want.
- * This is the answer when the choices are consequences and the reader is
+ * a branch, a provider tab — and the user already knows which one they want.
+ * This is the answer when the choices are consequences and the user is
  * deciding between them, because a menu that has to be opened shows one at a
  * time and hides what picking the other would cost.
  *
@@ -59,7 +59,7 @@ RadioGroupItem.displayName = RadioGroupPrimitive.Item.displayName;
 /**
  * One choice, drawn as a row the whole of which is clickable.
  *
- * `means` is what taking this one does, in the reader's terms. It is not
+ * `means` is what taking this one does, in the user's terms. It is not
  * decoration: a choice worth drawing this way is one whose consequence is the
  * thing being chosen between.
  */

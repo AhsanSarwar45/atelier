@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState }
  * Which rows of a long list are worth putting on the screen.
  *
  * A column of a hundred and fifty cards costs a hundred and fifty cards' worth
- * of screen even though five of them are in front of the reader, and the
+ * of screen even though five of them are in front of the user, and the
  * browser pays for every one of them on every pass. This hands back the handful
  * that fall inside the scrolling pane — plus a band above and below, so
  * scrolling never shows a hole — and how tall the whole list would be, which is
@@ -53,7 +53,7 @@ export interface DrawnRowsOptions {
   /** How far past the pane's edges to keep drawing. */
   overscan?: number;
   /**
-   * A row that must be on the screen, whether or not the reader scrolled to it.
+   * A row that must be on the screen, whether or not the user scrolled to it.
    *
    * Keyboard navigation walks a whole column and scrolls to whatever it lands
    * on, and a row that is not drawn cannot be scrolled to — so the pane is
@@ -152,7 +152,7 @@ export function useDrawnRows(
   const height = at > 0 ? at - gap : 0;
 
   // A row asked for by name is brought onto the screen once, when it is asked
-  // for: doing it on every pass would fight the reader's own scrolling.
+  // for: doing it on every pass would fight the user's own scrolling.
   const shown = useRef<string | null>(null);
   useEffect(() => {
     if (!show || !pane) {

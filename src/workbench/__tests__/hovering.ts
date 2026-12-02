@@ -5,7 +5,7 @@
  * A `title` was in the markup whether or not anybody was pointing at it, so a
  * case could read it straight off the element. The app's own label does not
  * exist until the pointer is on the control and the delay has passed, so
- * reading it means doing what the reader does.
+ * reading it means doing what the user does.
  */
 import { fireEvent, screen } from '@testing-library/react';
 

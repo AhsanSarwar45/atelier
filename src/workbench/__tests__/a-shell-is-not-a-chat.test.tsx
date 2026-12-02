@@ -272,7 +272,7 @@ describe('the pane a command opens', () => {
 });
 
 /**
- * What the reader is handed in the rail, before anything is opened.
+ * What the user is handed in the rail, before anything is opened.
  *
  * A command spends nothing — this machine runs it, not a model — so the coins
  * beside it always read `0`, and what it "answered" is the tail of its own
@@ -292,7 +292,7 @@ describe('the row a command gets in the rail', () => {
     railFor(ranACommand(ourTerminal()));
 
     expect(screen.getByTestId('subagent-row').getAttribute('data-kind')).toBe('command');
-    // The word on the row is the thing the reader is looking at. The CSS
+    // The word on the row is the thing the user is looking at. The CSS
     // uppercases it; the word underneath is what is asserted.
     expect(screen.getByTestId('subagent-kind').textContent).toBe('shell');
     expect(screen.queryByTestId('subagent-spend')).toBeNull();

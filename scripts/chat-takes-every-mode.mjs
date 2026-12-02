@@ -46,7 +46,7 @@ for (const mode of CLAUDE_PERMISSION_MODES) {
 }
 
 // The same decision, taken twice. A rule meant to stop the SDK saying one thing
-// in two shapes used to swallow the second of these, so a mode he had just
+// in two shapes used to swallow the second of these, so a mode they had just
 // picked changed in silence (bw-1u1.32).
 const beforeTwice = said.length;
 try {

@@ -11,7 +11,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 /**
  * A chip stays a chip on a phone (bw-e3dw.16).
  *
- * The owner reported it off the running app — "badges are far too tall on
+ * The user reported it off the running app — "badges are far too tall on
  * mobile" — and it is ours: bw-e3dw.6 raised the coarse-pointer floor to 44px
  * on `button`, on `a[href]` and on the `role=` list, and a chip that is
  * clickable is drawn as exactly those elements (`<Badge asChild><a href>` for a
@@ -291,7 +291,7 @@ test('a chip keeps its own height on a phone and still answers a thumb', async (
     await expect(page.getByTestId('transcript')).toBeVisible({ timeout: WAIT });
     await page.waitForTimeout(2000);
 
-    // The composer's file-reference badges are the ones the owner is looking
+    // The composer's file-reference badges are the ones the user is looking
     // at, so they are on screen for the same reading.
     const writing = page.getByTestId('composer-frame').locator('.cm-content');
     await writing.click();
@@ -308,7 +308,7 @@ test('a chip keeps its own height on a phone and still answers a thumb', async (
 
     const seen = inTheChat;
 
-    // ---- The question the owner asked. A chip is one height, whatever it is
+    // ---- The question the user asked. A chip is one height, whatever it is
     // made of. The chips that are not clickable are the app's own answer for
     // how tall a chip is, so the clickable ones are compared against them
     // rather than against a hard-coded number.

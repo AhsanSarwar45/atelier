@@ -11,7 +11,7 @@
  * "Copy image" and "Save image as" live.
  *
  * What it offers is decided when it opens rather than when it is drawn: text
- * the reader had selected inside this message is read at the press, because
+ * the user had selected inside this message is read at the press, because
  * the menu taking focus is free to clear the selection before an item is
  * chosen.
  *

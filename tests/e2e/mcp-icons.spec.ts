@@ -11,7 +11,7 @@ import { expect, test } from '@playwright/test';
  * @modelcontextprotocol/server-memory` — which is all a settings file holds and
  * tells a reader nothing about what the server is. Now a server already on an
  * account is matched back to the catalogue by what starts it, and wears that
- * record's name, line and icon; the command is a detail the reader can open.
+ * record's name, line and icon; the command is a detail the user can open.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/mcp-icons.spec.ts
  */

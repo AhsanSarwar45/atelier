@@ -35,7 +35,7 @@ export function TagsSettings() {
     getTags()
       .then((loaded) => live && setTags(loaded))
       .catch((e: unknown) => {
-        // Told to the reader, not only to a console he will never open.
+        // Told to the user, not only to a console they will never open.
         if (live) {
           setTags([]);
           setError(e instanceof Error ? e.message : String(e));

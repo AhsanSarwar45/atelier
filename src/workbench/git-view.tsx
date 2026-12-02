@@ -108,7 +108,7 @@ export function under(root: string, file: string): string {
  *
  * The server answers a failed call with git's stderr whole, and the fetch
  * wrapper puts its own `API error: 500` in front of it. The number is the app's
- * business and not the reader's, so it comes off and git's sentence leads.
+ * business and not the user's, so it comes off and git's sentence leads.
  */
 export function gitSaid(trouble: unknown): string {
   const said = trouble instanceof Error ? trouble.message : String(trouble);
@@ -123,7 +123,7 @@ export function gitSaid(trouble: unknown): string {
  * a key is locked, missing or simply not accepted, so no amount of reading its
  * text would tell them apart. Anything else is left alone: a rejected push and
  * an HTTPS password are not a locked key, and offering to unlock one would
- * send the reader hunting for a passphrase that was never the trouble.
+ * send the user hunting for a passphrase that was never the trouble.
  */
 function wantsAKey(trouble: unknown): boolean {
   return (
@@ -687,7 +687,7 @@ export function GitView({
   const [named, setNamed] = useState('');
   /**
    * The call that came back wanting an unlocked key, kept so that answering
-   * the prompt runs the very thing the reader asked for rather than a guess at
+   * the prompt runs the very thing the user asked for rather than a guess at
    * it — a push that was setting an upstream is still setting one on the
    * second go. How it is to be reported travels with it, so the retry raises
    * the same toast the first go would have.
@@ -702,7 +702,7 @@ export function GitView({
   const [passphrase, setPassphrase] = useState('');
   /**
    * Whether a passphrase was already tried and did not open the key. Kept
-   * apart from `fault` because it is not a failure of the action — the reader
+   * apart from `fault` because it is not a failure of the action — the user
    * is still in the middle of doing it — so it is said quietly inside the
    * prompt rather than as the panel's red word on the call (bw-8nwh.1).
    */
@@ -712,13 +712,13 @@ export function GitView({
    *
    * The panel re-reads itself every few seconds, and a read that works used to
    * clear the panel — including the words a push had just failed with, five
-   * seconds after the reader pressed the button (bw-8qrr.1). A push also moves
+   * seconds after the user pressed the button (bw-8qrr.1). A push also moves
    * the git directory, so the watcher fired a read at once and the failure was
    * regularly gone before it could be read at all: pressing Push and being
    * told nothing was the everyday result.
    *
    * So a read clears only what a read put there. What an operation failed with
-   * stays until the reader does something else, which is the next time it
+   * stays until the user does something else, which is the next time it
    * could possibly be out of date.
    */
   const faultFrom = useRef<'a read' | 'an operation' | null>(null);
@@ -753,7 +753,7 @@ export function GitView({
         // The status goes through the shared reader so that the file tree
         // beside this rail, drawn from the same answer on the same rule,
         // does not run git a second time a few milliseconds later
-        // (bw-o5i3.4). A read the reader asked for — a refresh, or the read
+        // (bw-o5i3.4). A read the user asked for — a refresh, or the read
         // after a stage or a commit — asks for a fresh one, because the
         // point of reading again after a write is to see the write.
         const state = await readRepositoryStatus(path, { fresh: !quietly });
@@ -889,7 +889,7 @@ export function GitView({
           // Nothing has gone wrong yet: the call is waiting on a key, and the
           // way on is the prompt. So no fault is set — see the form below —
           // and the toast is let go rather than left spinning behind a dialog
-          // that is now the thing the reader is being asked about.
+          // that is now the thing the user is being asked about.
           telling.letGo();
           setLocked({ told, run });
           // Only the second and later goes are a refusal of what was typed;
@@ -918,7 +918,7 @@ export function GitView({
    * Cancel, Escape and a press on the dim behind the dialog are one word, so
    * they are one function: the call is let go of, what was typed is dropped,
    * and the refusal sentence goes with it. Nothing is reported, because
-   * nothing went wrong — the reader simply decided not to.
+   * nothing went wrong — the user simply decided not to.
    */
   const waveOffTheKey = useCallback(() => {
     setLocked(null);
@@ -1436,7 +1436,7 @@ export function GitView({
 
           It is still drawn in place of git's words, not above them (bw-8nwh.1):
           a locked key is not
-          a failure the reader has to read about, it is a question, and the
+          a failure the user has to read about, it is a question, and the
           panel used to answer a press of Push with a red block of ssh's stderr
           — the same three lines whether the key is locked, missing or refused
           — sitting over a box asking for a passphrase. Nothing has gone wrong
@@ -1604,7 +1604,7 @@ export function GitView({
           back, and now the app's own modal dialog rather than a red strip in
           the panel (bw-ahf2.1). A strip could be scrolled past, and sat in the
           same column as the rows it was about — a question about throwing work
-          away should stop the reader, which is what a modal is for. It says
+          away should stop the user, which is what a modal is for. It says
           what would go, in the words of the thing itself, and the button that
           agrees is the only red one in it. Keep is the way out and does nothing
           at all; so is Escape. It is the library's confirmation window, so a

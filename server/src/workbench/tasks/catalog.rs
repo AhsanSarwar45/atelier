@@ -11,7 +11,7 @@
 //! of its tasks; a project's list replaces the install's.
 //!
 //! Agents change types with `atelier task types create|edit|disable|enable`;
-//! each change keeps the file as it was, so the owner can undo it. A task
+//! each change keeps the file as it was, so the user can undo it. A task
 //! keeps the items it was created with: changing a type never touches one.
 
 use crate::workbench::store::legacy_names;
@@ -485,7 +485,7 @@ pub fn undone(global: &Path, project: Option<&Path>, scope: &str) -> Result<Vec<
     Ok(read(&dir.join(HISTORY))?["undone"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_string)).collect())
 }
 
-/// The owner's undo: put the scope's file back as it was before its last
+/// The user's undo: put the scope's file back as it was before its last
 /// change. Returns what was undone.
 pub fn undo(global: &Path, project: Option<&Path>, scope: &str) -> Result<String, String> {
     undo_change(global, project, scope, None)
@@ -532,7 +532,7 @@ pub fn undo_change(global: &Path, project: Option<&Path>, scope: &str, id: Optio
     Ok(format!("Undid: {}", last["summary"].as_str().unwrap_or("the last change")))
 }
 
-/// The chat card for a change: what changed and its id, for the owner's Undo.
+/// The chat card for a change: what changed and its id, for the user's Undo.
 pub fn widget(project: &str, scope: &str, summary: &str, id: &str) -> Result<String, String> {
     crate::workbench::media::widget_block(&json!({
         "type": "taskTypes", "projectId": project, "scope": scope, "summary": summary, "change": id,

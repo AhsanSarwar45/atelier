@@ -4,7 +4,7 @@
  * Opening a conversation replays the whole of it onto the app's one live
  * stream, every message stamped with the moment it was read. The list took each
  * of those for activity, so reading a chat from March carried it to the top
- * under today's time — and the manager lost his place in the list every time he
+ * under today's time — and the manager lost their place in the list every time they
  * looked at anything (bw-4wcd.9).
  */
 import { act, renderHook } from '@testing-library/react';
@@ -297,7 +297,7 @@ describe('a chat opened, and opened again after the stream drops', () => {
     expect(result.current.items.at(-1)).toMatchObject({ kind: 'notice', text: 'arrived early' });
   });
 
-  it('leaves older history unread until the reader reaches the transcript head', () => {
+  it('leaves older history unread until the user reaches the transcript head', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     renderHook(() => useSession('chat-1'));

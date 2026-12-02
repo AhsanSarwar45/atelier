@@ -5,7 +5,7 @@
  * command left running in the background the SDK is the only thing that ever
  * says so. So a chat that ends while a command is out leaves that row saying
  * "working" forever: no process, no driver, and nothing left that could
- * contradict it. Measured on the owner's own board, 2026-09-04: 75 rows still
+ * contradict it. Measured on the user's own board, 2026-09-04: 75 rows still
  * claiming to work, 57 of them in chats that were asleep, the oldest by
  * fifteen hours (bw-t26l.20).
  *

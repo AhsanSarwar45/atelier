@@ -748,7 +748,7 @@ const PING_EVERY: Duration = Duration::from_secs(30);
 /// connections to one address — six, across every window it has — and an event
 /// stream holds one of those six for as long as it is open. A WebSocket is not
 /// counted against that ration at all, so a reader can have as many windows of
-/// this app open as he likes and an ordinary read still goes out at once
+/// this app open as they like and an ordinary read still goes out at once
 /// (bw-zkh4.10).
 async fn carry(socket: WebSocket, mut rx: mpsc::Receiver<Tagged>, gzip: bool) {
     let (mut writing, mut reading) = socket.split();

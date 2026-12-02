@@ -2,7 +2,7 @@
  * What every message the SDK can send actually SAYS, and who it is for.
  *
  * The complaint this answers is the manager's, 2026-08-21, about a line drawn
- * in his own half of a chat: "Allowance: the seven-day window is
+ * in their own half of a chat: "Allowance: the seven-day window is
  * allowed_warning until 12:00 PM" — "this message and others like it are not
  * for me… it makes no sense for a human. go through all statuses and actually
  * read them, and then properly categorise them."
@@ -11,15 +11,15 @@
  *
  * The first is the wording. A line like that is built by dropping the SDK's own
  * word for a state into an English sentence, which is how `allowed_warning`,
- * `PreToolUse`, `error_max_turns` and `sticky` all reached his screen. Nobody
- * decided to show him those words; each one is simply what was to hand where a
+ * `PreToolUse`, `error_max_turns` and `sticky` all reached their screen. Nobody
+ * decided to show them those words; each one is simply what was to hand where a
  * sentence needed a verb. So every state the SDK declares is written out here
  * in English, once, and the driver has no other way to name one.
  *
  * The second is who each line is for. The screen used to work that out from the
  * kind plus its loudness, and loudness is two values — so an allowance that was
- * merely getting full and an allowance that had actually stopped his work were
- * the same thing to it, and both landed in front of him. The state is the thing
+ * merely getting full and an allowance that had actually stopped their work were
+ * the same thing to it, and both landed in front of them. The state is the thing
  * that decides, the driver is the only part of the app that has it, so the
  * audience is settled HERE, at the state, and rides on the note
  * (docs/agent-workbench.md §8.2.4).
@@ -52,7 +52,7 @@ export interface StateWord {
 
 /** Every state one kind can be in, and how to put a message into one. */
 export interface KindWords {
-  /** Where on the SDK's message the state is read from. Prose, for the reader. */
+  /** Where on the SDK's message the state is read from. Prose, for the user. */
   from: string;
   /**
    * Where the SDK DECLARES these states, so the check can hold this table to
@@ -93,15 +93,15 @@ export const ALLOWANCE_WINDOW: Record<string, string> = {
  * it is.
  *
  * The SDK carries a second, sibling status beside the allowance: whether paid
- * overflow can carry him past a full window, and when it cannot, which of
+ * overflow can carry them past a full window, and when it cannot, which of
  * thirteen reasons it is. Every one of them is identifier-shaped —
  * `out_of_credits`, `org_level_disabled` — so this is the same wire-word fault
  * as the state itself, one field over, and it was never read at all: a chat
  * whose window was fine but whose overflow was switched off read "Your weekly
  * allowance is fine." and nothing more (bw-iiv6.16).
  *
- * The split that matters is who can do something: the first three are his own
- * account and he can act on them; the rest are somebody else's switch, and the
+ * The split that matters is who can do something: the first three are their own
+ * account and they can act on them; the rest are somebody else's switch, and the
  * only honest thing to say is who holds it.
  */
 export const OVERAGE_BLOCKED: Record<string, string> = {
@@ -144,7 +144,7 @@ export function extraUsage(status: string, why: string, onIt: boolean): string {
  * code word by the SDK's own description, pasted straight into the line, and a
  * bare "Shutting down: " on the day it arrived empty (bw-iiv6.19). The list is
  * open, so a reason nobody here has met is put into words rather than quoted:
- * it is the host's wording, not anything he ever typed.
+ * it is the host's wording, not anything they ever typed.
  */
 export const WORKER_STOPPED: Record<string, string> = {
   host_exit: 'the app it was running under closed',
@@ -158,7 +158,7 @@ export function workerStopped(reason: string): string {
 }
 
 /**
- * When a rule of his runs. The SDK's `hook_event` is an open string, so this is
+ * When a rule of their runs. The SDK's `hook_event` is an open string, so this is
  * every moment it declares today and an unnamed one simply goes unsaid rather
  * than printing itself.
  */
@@ -201,7 +201,7 @@ export const HOOK_MOMENT: Record<string, string> = {
  *
  * The chip used to wear the SDK's own subtype — `error_max_turns` sat where
  * "Ready" sits, in the one place on the screen a reader looks to know whether
- * he can type (bw-iiv6).
+ * they can type (bw-iiv6).
  */
 export const TURN_ENDED: Record<string, string> = {
   success: 'Ready',
@@ -225,7 +225,7 @@ export type ModeTone = 'secondary' | 'info' | 'warning' | 'destructive';
  *
  * The line announcing a change said `bypassPermissions` — the setting's own
  * spelling — and so did every option in the picker beside it. Thirty-seven of
- * those lines are in the manager's record, all of them drawn to him, and it is
+ * those lines are in the manager's record, all of them drawn to them, and it is
  * the one line here that MUST be read: a chat that has quietly stopped asking
  * before it runs things is a trap (§8.2.4). `said` finishes "This chat will
  * now…"; `label` names the setting on the picker; `tone` is how loudly the chip
@@ -293,7 +293,7 @@ export function effortInWords(wire: string): string {
 }
 
 const machine = (said: string | null): StateWord => ({ said, who: 'machine' });
-const his = (said: string | null): StateWord => ({ said, who: 'you' });
+const their = (said: string | null): StateWord => ({ said, who: 'you' });
 
 /**
  * Every kind that has states, every state it can be in, and both answers.
@@ -306,14 +306,14 @@ const his = (said: string | null): StateWord => ({ said, who: 'you' });
  */
 export const WORDS: Record<string, KindWords> = {
   /**
-   * His allowance.
+   * Their allowance.
    *
    * A window that is fine, and a window filling up, are both the machine
    * keeping its books: the token gauge already draws exactly this, continuously
    * and in one place, and a grey line repeating it every few minutes is
-   * something he can do nothing about (bw-3ug7, and the manager's own words
-   * above). A window that has actually turned work away is the reason his work
-   * stopped, so that one is his and says the time it comes back.
+   * something they can do nothing about (bw-3ug7, and the manager's own words
+   * above). A window that has actually turned work away is the reason their work
+   * stopped, so that one is their and says the time it comes back.
    */
   rate_limit_event: {
     from: 'rate_limit_info.status, errorCode when it says credits are needed, and overageStatus when the window itself is fine',
@@ -343,11 +343,11 @@ export const WORDS: Record<string, KindWords> = {
     states: {
       allowed: machine('is fine'),
       allowed_warning: machine('is running low'),
-      rejected: his('has run out'),
-      credits_required: his('has run out, and buying credits is the way on'),
+      rejected: their('has run out'),
+      credits_required: their('has run out, and buying credits is the way on'),
       // The window still has room, so nothing has stopped and neither of these
-      // is his to act on today; both say what happens when the room runs out,
-      // and that clause rides along on the line that DOES stop his work.
+      // is their to act on today; both say what happens when the room runs out,
+      // and that clause rides along on the line that DOES stop their work.
       overage_low: machine('is fine'),
       overage_blocked: machine('is fine'),
     },
@@ -358,7 +358,7 @@ export const WORDS: Record<string, KindWords> = {
    *
    * `requesting` fires on every single request and `compacting` while the work
    * happens; both are the machine breathing. The answer to /compact is the one
-   * thing here he asked a question and is owed an answer to.
+   * thing here they asked a question and is owed an answer to.
    */
   'system/status': {
     from: 'status, and compact_result when compaction has just finished',
@@ -378,8 +378,8 @@ export const WORDS: Record<string, KindWords> = {
       requesting: machine('Asking the model'),
       compacting: machine('Compacting this chat'),
       idle: machine('Sitting idle'),
-      compacted: his('Compacted this chat.'),
-      compact_failed: his('Could not compact this chat'),
+      compacted: their('Compacted this chat.'),
+      compact_failed: their('Could not compact this chat'),
     },
   },
 
@@ -394,15 +394,15 @@ export const WORDS: Record<string, KindWords> = {
       compact_metadata: { trigger: state, pre_tokens: 120000, post_tokens: 30000 },
     }),
     states: {
-      manual: his('Conversation compacted (manual)'),
-      auto: his('Conversation auto-compacted'),
+      manual: their('Conversation compacted (manual)'),
+      auto: their('Conversation auto-compacted'),
     },
   },
 
   /**
-   * A rule of his finishing. All three outcomes are the machine's: a rule that
+   * A rule of their finishing. All three outcomes are the machine's: a rule that
    * REFUSED a turn does not arrive here — it arrives as a refusal of its own,
-   * under its own kind, and that one is his.
+   * under its own kind, and that one is their.
    */
   'system/hook_response': {
     from: 'outcome',
@@ -443,8 +443,8 @@ export const WORDS: Record<string, KindWords> = {
    * A subagent finishing.
    *
    * The panel is the list of agents, so the chat says nothing about one unless
-   * it FAILED — the manager's ruling of 2026-08-20. One he stopped himself is
-   * not news to him either.
+   * it FAILED — the manager's ruling of 2026-08-20. One they stopped themselves is
+   * not news to them either.
    */
   'system/task_notification': {
     from: 'status',
@@ -460,7 +460,7 @@ export const WORDS: Record<string, KindWords> = {
     }),
     states: {
       completed: machine('finished'),
-      failed: his('failed'),
+      failed: their('failed'),
       stopped: machine('was stopped'),
     },
   },
@@ -494,9 +494,9 @@ export const WORDS: Record<string, KindWords> = {
       fallback_model: 'another model',
     }),
     states: {
-      retry: his('so the same question went to'),
-      revert: his('so the chat went back to'),
-      sticky: his('so the rest of this chat is answered by'),
+      retry: their('so the same question went to'),
+      revert: their('so the chat went back to'),
+      sticky: their('so the rest of this chat is answered by'),
     },
   },
 
@@ -544,11 +544,11 @@ export const WORDS: Record<string, KindWords> = {
   },
 
   /**
-   * The chat changing state under him.
+   * The chat changing state under them.
    *
    * Idle and working are the machine's own business — the chat's own chip says
-   * both, continuously. One that is WAITING on him is his: nothing moves until
-   * he answers, and nothing else on the screen says so.
+   * both, continuously. One that is WAITING on them is their: nothing moves until
+   * they answer, and nothing else on the screen says so.
    */
   'system/session_state_changed': {
     from: 'state',
@@ -558,7 +558,7 @@ export const WORDS: Record<string, KindWords> = {
     states: {
       idle: machine('This chat is idle.'),
       running: machine('This chat is working.'),
-      requires_action: his('This chat is waiting on you.'),
+      requires_action: their('This chat is waiting on you.'),
     },
   },
 
@@ -575,8 +575,8 @@ export const WORDS: Record<string, KindWords> = {
   },
 
   /**
-   * Files he attached being put away. Only a failure is his — a file that did
-   * not arrive is a file the agent will not see, and he is the one who can
+   * Files they attached being put away. Only a failure is their — a file that did
+   * not arrive is a file the agent will not see, and they are the one who can
    * send it again.
    */
   'system/files_persisted': {
@@ -595,7 +595,7 @@ export const WORDS: Record<string, KindWords> = {
     }),
     states: {
       stored: machine('Stored'),
-      some_failed: his('Could not store'),
+      some_failed: their('Could not store'),
     },
   },
 
@@ -626,10 +626,10 @@ export const WORDS: Record<string, KindWords> = {
    */
 
   /**
-   * A standing goal he set, checked every time the run tries to stop.
+   * A standing goal they set, checked every time the run tries to stop.
    *
-   * One still being worked towards is the machine doing what he already asked
-   * for. One that has gone is the end of a loop nobody but him started, and
+   * One still being worked towards is the machine doing what they already asked
+   * for. One that has gone is the end of a loop nobody but them started, and
    * nothing else on the screen says it ended.
    */
   active_goal: {
@@ -650,7 +650,7 @@ export const WORDS: Record<string, KindWords> = {
     }),
     states: {
       chasing: machine('Still working towards the goal you set'),
-      cleared: his('The goal you set is no longer running.'),
+      cleared: their('The goal you set is no longer running.'),
     },
   },
 
@@ -658,12 +658,12 @@ export const WORDS: Record<string, KindWords> = {
    * Whether auto-compact is on for this chat.
    *
    * A setting and not an event: it arrives when the run starts and again when
-   * somebody changes it, and there is nothing in it for him to do. The fold
-   * actually happening is `system/compact_boundary`, and that one is his.
+   * somebody changes it, and there is nothing in it for them to do. The fold
+   * actually happening is `system/compact_boundary`, and that one is their.
    *
    * The message carries four more fields — how big the window is, the point it
    * folds at, whether the setting was imposed and where it came from. The line
-   * reads none of them because none of them is his business, not because they
+   * reads none of them because none of them is their business, not because they
    * are unreadable: the program that writes them declares all four, each with
    * its own sentence (§9.3).
    */
@@ -693,8 +693,8 @@ export const WORDS: Record<string, KindWords> = {
    * Where the turn ended, in the SDK's own reading of it.
    *
    * The SDK classifies its own turn and says whether it is stopped waiting on
-   * him, ready to be looked at, or failed. The stopped one is why this is
-   * worth a line at all: nothing moves until he answers, and the message
+   * them, ready to be looked at, or failed. The stopped one is why this is
+   * worth a line at all: nothing moves until they answer, and the message
    * carries the reason in English, which is the part the chat's own chip
    * cannot say.
    */
@@ -716,10 +716,10 @@ export const WORDS: Record<string, KindWords> = {
       needs_action: state === 'review_ready' ? '' : 'answer the question',
     }),
     states: {
-      blocked: his('This turn is stopped, waiting on you'),
-      need_input: his('This turn is stopped, waiting on you'),
+      blocked: their('This turn is stopped, waiting on you'),
+      need_input: their('This turn is stopped, waiting on you'),
       review_ready: machine('This turn is done and there is something to look at'),
-      failed: his('This turn failed'),
+      failed: their('This turn failed'),
     },
   },
 
@@ -763,15 +763,15 @@ export const SAID_NOTHING: Record<string, string> = {
   'system/local_command_output': 'the command answers in the chat itself, as an ordinary reply',
   'system/thinking_tokens': 'an estimate twice a second, drawn as the thinking counter',
   'system/commands_changed': 'the list of commands, drawn as the list of commands',
-  prompt_suggestion: 'a guess at what he might type next; it belongs in the writing box, never in the record',
+  prompt_suggestion: 'a guess at what they might type next; it belongs in the writing box, never in the record',
 };
 
 /**
- * What to call one of his own rules, with the SDK's naming taken off it.
+ * What to call one of their own rules, with the SDK's naming taken off it.
  *
  * The SDK names a rule by the moment it runs at and what it matches —
  * `PreToolUse:Bash`, `SessionStart:startup`, or just `Stop` — so "Your
- * PreToolUse:Bash rule is running" hands him the wire's word for the moment
+ * PreToolUse:Bash rule is running" hands them the wire's word for the moment
  * twice: once inside the name and once again in the English after it. The
  * moment is already said in English at the end of the line, so what is worth
  * keeping is only the half that says WHICH rule (bw-iiv6.9).
@@ -802,7 +802,7 @@ export function ruleFinished(name: string, said: string, trouble: string): strin
 /**
  * How an allowance line ends, which is the whole of its tone.
  *
- * The time means two different things on the two sides: to him it is when his
+ * The time means two different things on the two sides: to them it is when their
  * work starts again, to the machine's own books it is when a counter turns
  * over. The live driver had this rule and the restatement of an old line did
  * not, so a frozen line saying the work had been turned away came back reading
@@ -825,7 +825,7 @@ export function saidOf(kind: string, state: string): string | null {
  *
  * Null rather than a guess: the caller falls back to the ruling for the whole
  * kind, and the check turns a null into a failure, so a state the SDK adds is
- * caught here instead of quietly landing in front of him.
+ * caught here instead of quietly landing in front of them.
  */
 export function whoFor(kind: string, state: string): Audience | null {
   return WORDS[kind]?.states[state]?.who ?? null;
@@ -837,7 +837,7 @@ export function whoFor(kind: string, state: string): Audience | null {
  * The manager, 2026-08-21, on "You've hit your session limit · resets 3:50pm
  * (Asia/Karachi)" drawn as an ordinary grey paragraph: "this you hit your
  * session limit, which is the actual status that matters, shows as regular
- * message". He is right, and it is a different fault from the one above.
+ * message". They are right, and it is a different fault from the one above.
  *
  * Everything in `WORDS` arrives as a message ABOUT the run — a kind, a state,
  * a shape the driver can read. These arrive as the run's own answer: the SDK
@@ -848,14 +848,14 @@ export function whoFor(kind: string, state: string): Audience | null {
  *
  * The sentence itself is the only reliable signal. The status that ought to
  * carry it appears once in the manager's entire record against forty of these,
- * so waiting for the tidy one means the fault stays on his screen.
+ * so waiting for the tidy one means the fault stays on their screen.
  *
  * Not guessed at: the SDK declares four lists of these openings in `sdk.d.ts`
  * — under `USAGE_LIMIT_ERROR_PREFIXES` and its three neighbours — for exactly
  * this, telling a consumer to "route these to org-disabled presentation, never
  * the usage-limit card". This app is a consumer and routed none of them. The
  * check re-reads those lists on every run, so an opening a new SDK version
- * adds fails here rather than landing in front of him unsorted.
+ * adds fails here rather than landing in front of them unsorted.
  *
  * The SDK's own sentences are QUOTED, never rewritten. They are already
  * written for a person, and they carry a time, a number or a link this app
@@ -916,7 +916,7 @@ export const SDK_TEXT_MESSAGES: SpokenWords[] = [
   {
     kind: 'kit/paying_differently',
     kit: 'USAGE_TRANSITION_PREFIXES',
-    means: 'the allowance is spent and the work is now being paid for by the token. Nothing stops, but what it costs him changes, and he can stop it or switch models',
+    means: 'the allowance is spent and the work is now being paid for by the token. Nothing stops, but what it costs them changes, and they can stop it or switch models',
     opens: [
       "You're now using usage credits",
       "You're now using your usage allocation",
@@ -935,13 +935,13 @@ export const SDK_TEXT_MESSAGES: SpokenWords[] = [
   {
     kind: 'kit/service_failed',
     kit: null,
-    means: 'the turn died on the service rather than on anything he asked for. Six of these in his record, all of them drawn as ordinary answers',
+    means: 'the turn died on the service rather than on anything they asked for. Six of these in their record, all of them drawn as ordinary answers',
     opens: ['API Error'],
   },
   {
     kind: 'kit/no_answer_wanted',
     kit: null,
-    means: 'the chat was handed something nobody wanted a reply to. Eleven in his record, and none of them worth a line of his attention',
+    means: 'the chat was handed something nobody wanted a reply to. Eleven in their record, and none of them worth a line of their attention',
     opens: ['No response requested.'],
   },
 ];
@@ -959,7 +959,7 @@ const SPOKEN_AT_MOST = 240;
 
 /**
  * The kind a line of the chat's own text belongs to, or null when it is the
- * chat actually answering him.
+ * chat actually answering them.
  */
 export function sdkMessageKind(text: string): string | null {
   const line = text.trim();
@@ -974,43 +974,43 @@ export function sdkMessageKind(text: string): string | null {
 export const SPOKEN_KINDS: string[] = SDK_TEXT_MESSAGES.map((spoken) => spoken.kind);
 
 /* ------------------------------------------------------------------ *
- * The third door: what the SDK writes in HIS name.
+ * The third door: what the SDK writes in the user's name.
  * ------------------------------------------------------------------ */
 
 /**
- * A message that stands in the conversation as HIS, and that he never typed.
+ * A message that stands in the conversation as THEIRS, and that they never typed.
  *
  * Two doors were shut before this one. A message ABOUT the run arrives with a
  * kind and a state on it, and the table above sorts it. A run's own answer that
  * is really one of the SDK's own sentences is caught by `SDK_TEXT_MESSAGES`. This is
- * the third: the SDK opens a message with the role `user` — his side of the
- * page, his colour — and writes something itself.
+ * the third: the SDK opens a message with the role `user` — their side of the
+ * page, their colour — and writes something itself.
  *
  * Sixty-four of the 525 messages standing in the manager's name are these, and
  * one shape of them was recognised: a single line in square brackets. So a
  * whole automated background-task event, five paragraphs long and opening "NOT
- * A MESSAGE FROM THE USER", was drawn as five paragraphs he had typed —
+ * A MESSAGE FROM THE USER", was drawn as five paragraphs they had typed —
  * twenty-one times. A worker fork's briefing, the same. The SDK's note about
  * the size of an image the user pasted was drawn as an interrupt, seven times, each
- * one telling him to multiply coordinates by 1.76.
+ * one telling them to multiply coordinates by 1.76.
  *
  * Recognised by SHAPE and never by wording, for the reason the bracket rule
  * already gave: the wordings are the SDK's and change without us.
  *
- * Two of these are his after all, and the only thing wrong with them is the
- * wrapper: a slash command he ran, and a message he typed mid-turn that the SDK
+ * Two of these are their after all, and the only thing wrong with them is the
+ * wrapper: a slash command they ran, and a message they typed mid-turn that the SDK
  * re-sent inside an explanation of how it re-sends things. Those come back as
- * his own words with the wrapper taken off, which is what `kind: null` means
+ * their own words with the wrapper taken off, which is what `kind: null` means
  * below.
  */
 export interface HisNameLine {
-  /** What the app files it under; `null` when what is left is his own words. */
+  /** What the app files it under; `null` when what is left is their own words. */
   kind: string | null;
-  /** How loud, which is what the family and the reader are settled from. */
+  /** How loud, which is what the family and the user are settled from. */
   rank: NoteRank;
   /** Who it is for, when the shape itself settles that; `null` leaves it to the kind. */
   audience: Audience | null;
-  /** The English the chat draws, or his own words unwrapped. */
+  /** The English the chat draws, or their own words unwrapped. */
   text: string;
   /** Everything the wrapper carried, behind the line. */
   body: string | null;
@@ -1041,7 +1041,7 @@ const ended = (said: string): string => (/[.!?:]$/.test(said) ? said : `${said}.
  * The two stop markers the SDK writes, in English.
  *
  * The bracket rule underneath catches any marker at all and quotes it. These
- * two are 30 of the 37 in his record, and both read better said than quoted.
+ * two are 30 of the 37 in their record, and both read better said than quoted.
  */
 const STOP_SAID: Record<string, string> = {
   '[Request interrupted by user]': 'You stopped this run.',
@@ -1084,7 +1084,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: ['user/synthetic'],
     means:
-      'a marker the SDK writes where something of his interrupted the run. Recognised by shape, so a marker this build has never met is still not drawn as words he typed',
+      'a marker the SDK writes where something of their interrupted the run. Recognised by shape, so a marker this build has never met is still not drawn as words they typed',
     knownBy: /^\[[^\n\]]+\]$/,
     read: (text) => ({
       kind: 'user/synthetic',
@@ -1097,7 +1097,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: [],
     means:
-      'a slash command he ran, wrapped in the SDK’s own tags. He typed it, so the tags come off and the command stands as his message',
+      'a slash command they ran, wrapped in the SDK’s own tags. They typed it, so the tags come off and the command stands as their message',
     knownBy: /^<command-name>/,
     read: (text) => {
       const name = inside(text, 'command-name');
@@ -1129,7 +1129,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: ['user/fork_brief'],
     means:
-      'the briefing handed to a worker carrying this chat on: pages of standing orders to the machine, and then the one line he actually asked for. That line is his, so the briefing comes off and his own words stand. Should a later kit stop marking where the briefing ends, the whole thing files as a system message rather than reaching him as pages of orders in his own colour',
+      'the briefing handed to a worker carrying this chat on: pages of standing orders to the machine, and then the one line they actually asked for. That line is their, so the briefing comes off and their own words stand. Should a later kit stop marking where the briefing ends, the whole thing files as a system message rather than reaching them as pages of orders in their own colour',
     knownBy: /^<fork-boilerplate>/,
     read: (text) => {
       const asked = /\n\s*Your directive:[ \t]*([\s\S]+)$/.exec(text)?.[1]?.trim() ?? '';
@@ -1146,7 +1146,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: [],
     means:
-      'something he typed while the run was working, which the SDK re-sends wrapped in an explanation of how it re-sends things. The explanation is the machine’s; the words in the middle are his',
+      'something they typed while the run was working, which the SDK re-sends wrapped in an explanation of how it re-sends things. The explanation is the machine’s; the words in the middle are their',
     knownBy: /^The user sent a new message while you were working:\n/,
     read: (text) => {
       const said = text
@@ -1159,7 +1159,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: ['user/note'],
     means:
-      'any other message that is nothing but one of the SDK’s own tagged blocks. The net under the six above, so a wrapper a new SDK version invents arrives as a system message rather than as markup in his own colour',
+      'any other message that is nothing but one of the SDK’s own tagged blocks. The net under the six above, so a wrapper a new SDK version invents arrives as a system message rather than as markup in their own colour',
     knownBy: /^<([a-z][\w-]*)(?:\s[^>]*)?>[\s\S]*<\/\1>$/,
     read: (text) => ({
       kind: 'user/note',
@@ -1172,7 +1172,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
 ];
 
 /**
- * A message standing in his name, read — or `null` when he really did type it.
+ * A message standing in their name, read — or `null` when they really did type it.
  *
  * Order is the rule: the image note and the agent report are both bracketed
  * and the bracket rule would swallow either, so the shapes that say something
@@ -1187,5 +1187,5 @@ export function notHisWords(text: string): HisNameLine | null {
   return null;
 }
 
-/** Every kind the SDK writes in his name, for the check and the tests. */
+/** Every kind the SDK writes in their name, for the check and the tests. */
 export const HIS_NAME_KINDS: string[] = Array.from(new Set(IN_HIS_NAME.flatMap((shape) => shape.kinds)));

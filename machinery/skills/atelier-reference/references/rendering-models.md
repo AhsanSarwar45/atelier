@@ -1,6 +1,6 @@
 # Computed rendering models
 
-Use `kind: "render"` when the reader needs to change a numerical parameter and
+Use `kind: "render"` when the user needs to change a numerical parameter and
 inspect its effect on actual image buffers. Use `scene` for a narrated geometric
 illustration. A render artifact evaluates a bounded numerical model; it is not
 a game engine, a GPU benchmark, or an arbitrary shader host.

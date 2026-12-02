@@ -53,5 +53,5 @@ history and writes a report). Native originals have not been retired.
 
 The installed owner app cannot discover these folders until it runs the new
 binary. Do not switch off native sources before that cutover, and do not restart
-the owner's app under the isolated-test workflow. Provider-managed system skills
+the user's app under the isolated-test workflow. Provider-managed system skills
 may be recreated by provider upgrades; moving them is not a durable disablement.

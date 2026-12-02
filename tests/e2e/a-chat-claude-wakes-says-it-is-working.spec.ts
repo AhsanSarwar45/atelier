@@ -18,7 +18,7 @@ import { expect, test } from '@playwright/test';
 const run = process.env.WORKBENCH_E2E_RUN;
 const baseline = process.env.CLAUDE_WAKE_BASELINE === '1';
 const testUrl = process.env.BEADS_E2E_URL ? new URL(process.env.BEADS_E2E_URL) : null;
-test.skip(!testUrl || !['localhost', '127.0.0.1'].includes(testUrl.hostname) || !testUrl.port || testUrl.port === '3008', 'requires an explicitly addressed disposable app, never the owner app');
+test.skip(!testUrl || !['localhost', '127.0.0.1'].includes(testUrl.hostname) || !testUrl.port || testUrl.port === '3008', 'requires an explicitly addressed disposable app, never the user app');
 test.skip(!run || !process.env.CLAUDE_ACP_TEST_SOURCE, 'requires the compiled pinned adapter and isolated fake Query');
 
 test('a turn Claude starts by itself reads as working until it ends', async ({ page, request }) => {

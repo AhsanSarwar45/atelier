@@ -1,7 +1,7 @@
 /**
  * The list-and-detail frame the agent guidance tabs share.
  *
- * A library is a set of documents the reader browses and then reads one of, so
+ * A library is a set of documents the user browses and then reads one of, so
  * each tab is a narrow list of names on the left and the chosen document on
  * the right. The list stays in view while the document scrolls. On a phone the
  * two are one screen at a time: the list, then the document with a way back.
@@ -9,15 +9,16 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+
 import { ArrowLeft, MoreHorizontal, Search } from 'lucide-react';
 
+import { MarkdownBody } from '@/components/markdown-body';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { Row } from '@/components/ui/row';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { MarkdownBody } from '@/components/markdown-body';
 import { cn } from '@/lib/utils';
 
 export type Tone = 'good' | 'quiet' | 'warn' | 'bad';

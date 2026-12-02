@@ -16,7 +16,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * substitution at the head of the message text. The transcript worked out who
  * wrote a message by reading it — one of the shapes it matches on is the prefix
  * `[Image: ` — so an image-first message was filed as a line the SDK had
- * written in his name, given the machine audience, and hidden by the default
+ * written in their name, given the machine audience, and hidden by the default
  * filters. The user's words and image both disappeared, with nothing on screen
  * to say a message had been sent at all.
  *
@@ -45,7 +45,7 @@ const IMAGE =
 const IMAGE_FIRST = 'the attachment badges do not show in the sent message';
 const WORDS_FIRST = 'and here is the same thing the other way round';
 
-test('a message whose image comes first is still drawn as his', async ({ page, request }) => {
+test('a message whose image comes first is still drawn as their', async ({ page, request }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   const run = join(process.cwd(), 'tests', '.workbench-run-opens-with-an-image');
   const projectPath = makeFixtureProject(join(run, 'project'), join(run, 'reporting'));
@@ -59,19 +59,19 @@ test('a message whose image comes first is still drawn as his', async ({ page, r
   // Before this change nothing carried provenance, so the "before" run simply
   // leaves it off — the same code, reading the same words, with nothing else to
   // go on. That is precisely the state the bug was reported in.
-  const his = process.env.OPENS_WITH_IMAGE_BEFORE ? {} : { composedHere: true };
+  const their = process.env.OPENS_WITH_IMAGE_BEFORE ? {} : { composedHere: true };
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
     { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
-    { ...base, seq: 2, type: 'message.started', messageId: 'first', role: 'user', ...his },
+    { ...base, seq: 2, type: 'message.started', messageId: 'first', role: 'user', ...their },
     { ...base, seq: 3, type: 'image', messageId: 'first', image: shot },
     { ...base, seq: 4, type: 'text.delta', messageId: 'first', text: opensWithImage },
     { ...base, seq: 5, type: 'message.completed', messageId: 'first' },
     { ...base, seq: 6, type: 'message.started', messageId: 'reply', role: 'assistant' },
     { ...base, seq: 7, type: 'text.delta', messageId: 'reply', text: 'Looking at it now.' },
     { ...base, seq: 8, type: 'message.completed', messageId: 'reply' },
-    { ...base, seq: 9, type: 'message.started', messageId: 'second', role: 'user', ...his },
+    { ...base, seq: 9, type: 'message.started', messageId: 'second', role: 'user', ...their },
     { ...base, seq: 10, type: 'image', messageId: 'second', image: shot },
     { ...base, seq: 11, type: 'text.delta', messageId: 'second', text: endsWithImage },
     { ...base, seq: 12, type: 'message.completed', messageId: 'second' },

@@ -6,8 +6,8 @@
  * (5 or something) where we can quick switch between projects" (bw-r8dg).
  *
  * The name was a heading, so moving between two projects was the house, the
- * list, and then the card — three presses to go where the reader was ten
- * minutes ago. The list of where he was is already kept: every visit touches
+ * list, and then the card — three presses to go where the user was ten
+ * minutes ago. The list of where they were is already kept: every visit touches
  * the project and the server orders the list by `last_opened DESC`, so what is
  * offered here costs one call and no new bookkeeping.
  *
@@ -55,7 +55,7 @@ export function ProjectSwitcher({
 
   // Asked each time it is opened rather than once: the list is an ordering by
   // when each project was last visited, and visiting is exactly what the
-  // reader has been doing since the last time he looked. The previous answer
+  // reader has been doing since the last time they looked. The previous answer
   // stays on screen while the new one is fetched, so a second opening does not
   // blink.
   useEffect(() => {

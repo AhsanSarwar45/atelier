@@ -52,9 +52,9 @@ describe('where the seconds on a working chat count from', () => {
     }
   });
 
-  it('counts while the chat is waiting on the reader, which is its own kind of waiting', () => {
+  it('counts while the chat is waiting on the user, which is its own kind of waiting', () => {
     // A question about a tool is not working, but how long it has been asked is
-    // exactly what the reader wants: the chip wears a hand and the same seconds.
+    // exactly what the user wants: the chip wears a hand and the same seconds.
     expect(countingFrom(undefined, { state: 'waiting_permission', label: 'Edit', at: LATER })).toBe(LATER);
   });
 

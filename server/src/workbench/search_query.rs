@@ -97,7 +97,7 @@ pub fn widens(key: &str) -> Option<&'static str> {
     }
 }
 
-/// Read the box. `now` is the reader's own clock, which decides what
+/// Read the box. `now` is the user's own clock, which decides what
 /// `yesterday` means.
 pub fn parse(input: &str, now: DateTime<Local>) -> Query {
     let mut query = Query::default();
@@ -300,10 +300,10 @@ mod tests {
         assert_eq!(query.providers, ["claude"]);
         assert_eq!(query.origins, ["app"]);
         assert_eq!(query.all.len(), 1);
-        // The person's `in:` aims the agent's words, and the agent's own is dropped.
+        // The user's `in:` aims the agent's words, and the agent's own is dropped.
         let query = narrowed("in:agent loader", "in:title");
         assert_eq!(query.all[0][0].fields, [Field::Title]);
-        // Dates only narrow, so the agent's are kept beside the person's.
+        // Dates only narrow, so the agent's are kept beside the user's.
         let query = narrowed("before:2026-01-01 loader", "after:2025-12-01");
         assert!(query.after.is_some() && query.before.is_some());
     }

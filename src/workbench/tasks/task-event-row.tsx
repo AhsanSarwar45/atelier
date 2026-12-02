@@ -5,7 +5,7 @@
  * (docs/tasks.md, "Front end"): an icon, the task's number and what happened,
  * e.g. `Checked “Button works” — met`. Only the create card shows the plan.
  *
- * While a finished task waits for the owner's review, its buttons sit on the
+ * While a finished task waits for the user's review, its buttons sit on the
  * line, and once the line is unfolded, after what they decide on. A plan
  * change applies at once: it unfolds to its diff and what it may weaken, with
  * Undo change while it is still the latest. A finished task unfolds to what
@@ -25,8 +25,8 @@ import { Panel } from '@/components/ui/panel';
 import { tasks as tasksApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useLiveSessions } from '@/workbench/live';
-import { openTaskDetail } from '@/workbench/tasks/open-task';
 import { tallyLine } from '@/workbench/tasks/checks';
+import { openTaskDetail } from '@/workbench/tasks/open-task';
 import { diffLine, planDiff, same, type PlanDiff } from '@/workbench/tasks/plan-diff';
 import { ITEM_LISTS, VISUAL_TYPES, entryOutcome, itemProgress, itemText, recordedEntries, shapeOf } from '@/workbench/tasks/progress';
 import { AmendDiff, DoneSummary, ShotPair, TaskOwnerActions, countsLine } from '@/workbench/tasks/task-card';
@@ -39,7 +39,7 @@ const list = (value: unknown): Loose[] => (Array.isArray(value) ? value.map(rec)
 const str = (value: unknown): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '');
 
 /**
- * Whether the change this row tells of still waits on the owner, read from
+ * Whether the change this row tells of still waits on the user, read from
  * the task now: the same result still in review. Once answered, here or
  * anywhere, the buttons go.
  */
@@ -49,7 +49,7 @@ export function waitsOnOwner(event: string, printed: Task, now: Task): boolean {
 }
 
 /**
- * Whether the owner can still undo the plan change this row tells of: the
+ * Whether the user can still undo the plan change this row tells of: the
  * task's plan is still the one it made, and the task is not finished.
  */
 export function undoable(event: string, printed: Task, now: Task, detail: TaskEventDetail): boolean {
@@ -57,7 +57,7 @@ export function undoable(event: string, printed: Task, now: Task, detail: TaskEv
     && !['done', 'cancelled', 'review'].includes(now.status);
 }
 
-/** How a change was answered by the owner, once it was. */
+/** How a change was answered by the user, once it was. */
 export function answer(event: string, printed: Task, now: Task, detail: TaskEventDetail = {}): string {
   if (waitsOnOwner(event, printed, now)) return '';
   if (event === 'amend' && detail.previous !== undefined && !same(now.plan, printed.plan) && same(now.plan, detail.previous)) {
@@ -155,7 +155,7 @@ export function eventText(event: string, task: Task, detail: TaskEventDetail = {
   }
 }
 
-/** Whether the row starts unfolded: only a finished task waiting on the owner's review. */
+/** Whether the row starts unfolded: only a finished task waiting on the user's review. */
 export function rowOpensByDefault(event: string, waiting: boolean): boolean {
   return event === 'done' && waiting;
 }
@@ -201,7 +201,7 @@ export function TaskEventRow({ task: printed, event, detail = {} }: { task: Task
   // A bare label (Started, Approved) sits on the task's own line rather than on a line of its own.
   const short = !more && !waiting && text.length <= 28;
   const only: OwnerAction[] = event === 'done' ? ['approve', 'reopen'] : [];
-  // The owner's buttons: after what they decide on when it is open, on the line when it is folded.
+  // The user's buttons: after what they decide on when it is open, on the line when it is folded.
   const buttons = waiting && only.length > 0
     ? <TaskOwnerActions task={now} only={only} onChanged={setActed} className="flex justify-end" />
     : undoable(event, printed, now, detail) ? <UndoChange task={now} onChanged={setActed} /> : null;

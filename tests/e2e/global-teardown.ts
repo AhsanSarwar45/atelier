@@ -6,8 +6,8 @@
  * (a killed process, a crashed browser) leaves the row behind. This runs once,
  * after the whole suite, and sweeps up anything still marked.
  *
- * `npx playwright test` with no env set drives the OWNER'S live instance on
- * port 3008 — that is how seven junk cards ended up on his dashboard before
+ * `npx playwright test` with no env set drives the USER'S live instance on
+ * port 3008 — that is how seven junk cards ended up on their dashboard before
  * this existed — so this must work on that default path, not only under a
  * script that isolates its own settings DB. And because it runs unconditionally
  * after every invocation, including ones where nothing is listening on that

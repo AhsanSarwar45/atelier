@@ -11,7 +11,7 @@
  * The server is what spawns the shell, and the app is opened from more than
  * one machine on the house network - a laptop, a phone. A choice kept in this
  * browser's storage would be a choice the server never hears about, and one
- * that stopped applying the moment the person picked up a different device. So
+ * that stopped applying the moment the user picked up a different device. So
  * it is read and written over the API, and the server holds it.
  *
  * ## Why a path is typed rather than picked from a menu
@@ -70,7 +70,7 @@ export function TerminalSettings() {
   /**
    * Sends the choice and redraws from what came back, so what is on the screen
    * is what the server has rather than what this screen hoped it would take.
-   * A refusal leaves the field alone: the person is about to correct what they
+   * A refusal leaves the field alone: the user is about to correct what they
    * typed, and having it vanish under them would mean typing it again.
    */
   const choose = useCallback(async (shell: string | null) => {

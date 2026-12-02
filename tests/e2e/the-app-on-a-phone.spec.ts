@@ -313,7 +313,7 @@ async function wideness(page: Page, exempt: { what: string; because: string }[])
       over.push({ what: name(el), width: Math.round(box.width), right: Math.round(box.right), exempt: excused(el) });
     }
 
-    // A pane the reader has to SWIPE to finish reading. A box that merely
+    // A pane the user has to SWIPE to finish reading. A box that merely
     // clips — a name with an ellipsis, a path cut off at the end of its line —
     // is not one of these: it holds more than it shows on purpose and the
     // reader loses nothing they can act on. What the epic is looking for is a
@@ -527,7 +527,7 @@ async function tree(page: Page, want: 'open' | 'shut'): Promise<void> {
  * Every row that was given a reach band answers for its own middle.
  *
  * A target grown bigger is worth nothing if it grew over its neighbour: the
- * press that used to open the row below now opens this one, and the reader
+ * press that used to open the row below now opens this one, and the user
  * has no way of knowing why. So each marked row is asked what a press at the
  * exact centre of its own painted box would land on (bw-e3dw.18).
  */
@@ -603,7 +603,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
   // paragraph would walk past all of them (bw-e3dw.18).
   const events: WbpEvent[] = [
     { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
-    { ...base, seq: 2, type: 'thinking.delta', messageId: 'thought', text: 'Reading the file the reader asked about, and then the change beside it.' },
+    { ...base, seq: 2, type: 'thinking.delta', messageId: 'thought', text: 'Reading the file the user asked about, and then the change beside it.' },
     { ...base, seq: 3, type: 'message.completed', messageId: 'thought' },
     { ...base, seq: 4, type: 'tool.started', toolCallId: 'ran', name: 'Bash', input: { command: `sed -n 7p ${deep}` }, title: `Read a file in ${fixture}`, parentToolCallId: null },
     { ...base, seq: 5, type: 'tool.completed', toolCallId: 'ran', ok: true, output: 'const aRatherLongIdentifierOnLine7 = 7;' },

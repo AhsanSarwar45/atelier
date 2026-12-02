@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 /**
- * An external chat that goes on being written while the person is reading a
+ * An external chat that goes on being written while the user is reading a
  * different one.
  *
  * The manager reported external chats that stop streaming and then arrive all

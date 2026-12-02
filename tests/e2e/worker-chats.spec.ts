@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * Orchestrator chats and the worker chats they start, as the owner sees them
+ * Orchestrator chats and the worker chats they start, as the user sees them
  * (docs/designs/orchestrator-workers.md, How it looks).
  *
- * The owner picks Workers in the chat bar, like the chat's other settings:
+ * The user picks Workers in the chat bar, like the chat's other settings:
  * None, or the provider and account the workers run on. The orchestrator's details list its workers, like subagents,
  * rather than the chat list, and each worker links back.
  *

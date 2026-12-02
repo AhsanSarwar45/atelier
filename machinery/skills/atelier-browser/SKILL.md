@@ -30,7 +30,7 @@ If there is no `chrome` server, `atelier tools` shows why (it needs Node's
 | Do | Run |
 |---|---|
 | Start without a window (the default for agent work) | `atelier tool chrome up --headless` |
-| Start headed on the person's display, only when they ask to watch | `atelier tool chrome up` |
+| Start headed on the user's display, only when they ask to watch | `atelier tool chrome up` |
 | Put the port into the shell | `eval "$(atelier tool chrome env)"` |
 | Check it | `atelier tool chrome status` |
 | Stop, or stop and delete the profile | `atelier tool chrome down`, `atelier tool chrome down --wipe` |

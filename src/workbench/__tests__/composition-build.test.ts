@@ -1,14 +1,17 @@
-import {afterEach, describe, expect, it} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
+
+import {afterEach, describe, expect, it} from 'vitest';
+
 import {compositionArtifact} from '../composition-artifact';
+
 const dirs:string[]=[];
 afterEach(()=>{for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:true});});
 const temp=()=>{const dir=mkdtempSync(join(tmpdir(),'atelier-composition-'));dirs.push(dir);return dir;};
 describe('composition authoring command',()=>{
- it('builds a portable real Remotion composition accepted by the reader',()=>{
+ it('builds a portable real Remotion composition accepted by the user',()=>{
    const out=join(temp(),'cache.json');
    execFileSync(process.execPath,['scripts/compositions/build.mjs','examples/compositions/cache.tsx',out],{cwd:resolve('.'),stdio:'pipe'});
    const raw=readFileSync(out,'utf8');

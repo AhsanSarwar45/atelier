@@ -93,7 +93,7 @@ function installRollout(): void {
   );
 }
 
-test('the Rust Codex importer restores one ordered copy of the person and agent messages', async ({ page, request }) => {
+test('the Rust Codex importer restores one ordered copy of the user and agent messages', async ({ page, request }) => {
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(FIXTURE, { recursive: true });
   installRollout();

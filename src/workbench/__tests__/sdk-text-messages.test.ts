@@ -35,14 +35,14 @@ const said = (text: string, id = text): Extract<TranscriptItem, { kind: 'message
   parentId: null,
 });
 
-/** The line he sent, verbatim. */
+/** The line they sent, verbatim. */
 const STOPPED = "You've hit your session limit · resets 3:50pm (Asia/Karachi)";
 
-/** What is drawn before he touches a switch. */
+/** What is drawn before they touch a switch. */
 const readerSees = (items: TranscriptItem[]) => showing(items, QUIET);
 
 describe('the SDK talking in the chat’s own voice', () => {
-  it('draws the line he sent as the stop it is, in his own half of the screen', () => {
+  it('draws the line they sent as the stop it is, in their own half of the screen', () => {
     const rows = drawnRows([said(STOPPED)]);
     expect(rows).toHaveLength(1);
     const row = rows[0]!;
@@ -54,7 +54,7 @@ describe('the SDK talking in the chat’s own voice', () => {
     expect(saidBy(row)).toBe(STOPPED);
   });
 
-  it('reaches him with nothing switched on, and is not something he has to go and find', () => {
+  it('reaches them with nothing switched on, and is not something they have to go and find', () => {
     expect(readerSees([said(STOPPED)])).toHaveLength(1);
     // And it is still the machine's line, so the one switch that hides the
     // machine's own bookkeeping does not take it with it.
@@ -71,15 +71,15 @@ describe('the SDK talking in the chat’s own voice', () => {
     expect(row.lines).toHaveLength(2);
   });
 
-  it('keeps a window merely filling up out of his way', () => {
+  it('keeps a window merely filling up out of their way', () => {
     // The same ruling the allowance messages carry: nothing has stopped, so
-    // there is nothing for him to do about it (bw-iiv6.3).
+    // there is nothing for them to do about it (bw-iiv6.3).
     const filling = said("You've used 80% of your weekly limit");
     expect(readerSees([filling])).toEqual([]);
     expect(showing([filling], EVERYTHING)).toHaveLength(1);
   });
 
-  it('tells him when the work starts costing money, because that is his to stop', () => {
+  it('tells them when the work starts costing money, because that is their to stop', () => {
     const rows = drawnRows([said("You're now using usage credits")]);
     const row = rows[0]!;
     if (row.row !== 'machine') throw new Error('the switch to credits was drawn as an answer');
@@ -87,7 +87,7 @@ describe('the SDK talking in the chat’s own voice', () => {
   });
 
   it('leaves the chat’s own answer alone, however it opens', () => {
-    // The price of reading too much is his own words vanishing into a chip, so
+    // The price of reading too much is their own words vanishing into a chip, so
     // the guard is deliberately narrow: one short line, or it is an answer.
     const answer = said("You've used up most of the weekly window, so I stopped\nthe long checks and did the cheap ones first.");
     expect(sdkMessageKind(answer.text)).toBeNull();

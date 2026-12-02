@@ -63,7 +63,7 @@ export function clampScale(scale: number, min: number, max: number): number {
  * enough out depends entirely on the image's own size against the stage it is
  * drawn on. A 1200px image on a 390px phone stage needs 0.325 and 25% happens
  * to clear it; a 4000px one needs 0.0975 and a 12000px one 0.0325, so with a
- * fixed floor those two simply cannot be made to fit, however far the reader
+ * fixed floor those two simply cannot be made to fit, however far the user
  * zooms out (bw-e3dw.17).
  *
  * A box or an image that has not been measured yet answers 1 rather than 0, so

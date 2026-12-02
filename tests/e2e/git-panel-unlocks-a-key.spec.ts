@@ -128,7 +128,7 @@ if [ "$given" != "${PASSPHRASE}" ]; then
 fi
 
 # Long enough that the panel can be caught in the middle of the push, which
-# is the whole of what bw-8qrr.2 is about: the reader must be told something
+# is the whole of what bw-8qrr.2 is about: the user must be told something
 # is happening while a push runs, not left looking at a frozen dialog. Real
 # pushes take far longer than this; three seconds is only enough for a test to
 # see the same thing a reader sees for a minute.

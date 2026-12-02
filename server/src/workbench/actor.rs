@@ -18,7 +18,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 type Reply<T> = oneshot::Sender<Result<T, String>>;
 type LiveMenus = Arc<Mutex<HashMap<String, Event>>>;
-/// One read for the reader pool, given that reader's own connection and the
+/// One read for the user pool, given that reader's own connection and the
 /// menus the provider named live.
 type ReadJob = Box<dyn FnOnce(&Store, &LiveMenus) + Send>;
 
@@ -183,7 +183,7 @@ impl ChatDb {
                         let job = queue.lock().unwrap().recv();
                         let Ok(job) = job else { break };
                         // A read that panics answers nothing and its caller is
-                        // told so; the reader stays for the next one.
+                        // told so; the user stays for the next one.
                         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             job(&reader, &menus)
                         }));
@@ -223,7 +223,7 @@ impl ChatDb {
         })
     }
 
-    /// Run a read on the reader pool, never queued behind the writer.
+    /// Run a read on the user pool, never queued behind the writer.
     async fn read<T, W>(&self, work: W) -> Result<T, String>
     where
         T: Send + 'static,
@@ -303,7 +303,7 @@ impl ChatDb {
             .map_err(|_| "the task write stopped before replying".to_string())
     }
 
-    /// Read tasks on the reader pool.
+    /// Read tasks on the user pool.
     pub async fn read_tasks<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Store) -> rusqlite::Result<T> + Send + 'static,
@@ -316,7 +316,7 @@ impl ChatDb {
         self.request(Command::Notices).await
     }
 
-    /// Write down that the owner has read these chats, in the states given.
+    /// Write down that the user has read these chats, in the states given.
     pub async fn mark_read(&self, states: Vec<(String, String)>, at: String) -> Result<(), String> {
         self.request(|reply| Command::MarkRead(states, at, reply))
             .await
@@ -665,7 +665,7 @@ impl ChatDb {
             .await
     }
 
-    /// Hold one message the reader wrote but has not sent (bw-r54j.1).
+    /// Hold one message the user wrote but has not sent (bw-r54j.1).
     pub async fn queue_message(
         &self,
         session_id: String,
@@ -867,7 +867,7 @@ fn apply_session_fact(store: &Store, session_id: &str, event: &Event) -> rusqlit
                 said_at = Some(updated);
             }
             if let Some(title) = string(event, "title") {
-                // Provider titles remain useful until the person names the
+                // Provider titles remain useful until the user names the
                 // chat. Once they do, later session-info refreshes cannot take
                 // ownership of that choice back.
                 let chosen = store.explicit_title(session_id)?;
@@ -1244,7 +1244,7 @@ fn provider_menu(
         matches!(field.as_str(), "type" | "sessionId" | "seq" | "at")
             || super::store::PROVIDER_CATALOGUE_FIELDS.contains(&field.as_str())
     });
-    // What the person could type is listed too, so a slash in a stopped chat is not
+    // What the user could type is listed too, so a slash in a stopped chat is not
     // an empty menu. Shown only: the command is accepted or refused by the
     // chat's own session once the prompt wakes it (bw-zldt.2).
     if !commands.is_empty() {
@@ -2031,7 +2031,7 @@ mod tests {
         // shows what its own agent will start at.
         assert_eq!(offered.fields["configOptions"][0]["currentValue"], false);
         assert_eq!(offered.fields["configOptions"][1]["currentValue"], "reviewer");
-        // What the person could type is still listed after a restart (bw-zldt.2).
+        // What the user could type is still listed after a restart (bw-zldt.2).
         assert_eq!(offered.fields["commands"], json!([{"name":"project-only"}]));
         // A later menu sent before the adapter named its commands changes the
         // choices and keeps the commands already written.

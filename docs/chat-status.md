@@ -200,7 +200,7 @@ permission/question answers, natural Idle, Stop/process exit, and a new turn.
 
 Before/after browser evidence: `tests/results/bw-b0m4-subagent-before.png` and
 `tests/results/bw-b0m4-subagent-after.png`. These use the real adapter with a fake
-provider stream; they do not claim to be captures of the owner's running chat.
+provider stream; they do not claim to be captures of the user's running chat.
 
 ## Architectural regression
 

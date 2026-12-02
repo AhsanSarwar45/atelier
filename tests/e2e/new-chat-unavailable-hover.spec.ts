@@ -7,7 +7,7 @@ const FIXTURE = join(__dirname, '..', '.workbench-run-new-chat-hover');
 
 /**
  * Why an agent cannot be started belongs to the button that is grey, and only
- * while the reader is asking about it. A standing block of red-flag text under
+ * while the user is asking about it. A standing block of red-flag text under
  * the choices made the chooser read as an error report before anybody had
  * done anything (bw-uyk2.1).
  */

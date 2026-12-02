@@ -1,7 +1,7 @@
 /**
  * A tool call's line in a chat is as tall as its words on a phone.
  *
- * The owner's report, off a phone: "command boxes in chats are now taller on
+ * The user's report, off a phone: "command boxes in chats are now taller on
  * mobile. i want them back in previous height" (bw-4cqv). The line that heads
  * each tool's box became the library's Row, and a Row is a `<button>`, so the
  * touch screen's 44px floor landed on it; the Button it replaced was

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * How many things in a project wait on the owner (`waiting.ts`), drawn beside
+ * How many things in a project wait on the user (`waiting.ts`), drawn beside
  * the project's name wherever a project is listed and on the Tasks tab, in the
  * colour a permission question is drawn in. Nothing when nothing waits.
  */

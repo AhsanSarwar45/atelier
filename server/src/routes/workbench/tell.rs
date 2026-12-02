@@ -1,4 +1,4 @@
-//! Telling a chat something as the owner's next message: a proposal's
+//! Telling a chat something as the user's next message: a proposal's
 //! answer (tasks), a grid draft's or an N/A request's (grids), a worker's
 //! message or report, a watcher's warning, the ledger.
 
@@ -25,7 +25,7 @@ pub(crate) fn asking(kind: &str, label: impl Into<String>) -> serde_json::Value 
 /// When a line goes into a chat that is in a turn.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum When {
-    /// Into the running turn at once, as the owner's Send now is: the turn
+    /// Into the running turn at once, as the user's Send now is: the turn
     /// is interrupted and the line is read next. For what the chat must know
     /// before it goes on (a warning, the ledger after a compaction, the
     /// orchestrator's message to its worker).
@@ -35,7 +35,7 @@ pub(super) enum When {
     TurnEnd,
 }
 
-/// Send a line into a chat as the owner's next message. A chat between turns
+/// Send a line into a chat as the user's next message. A chat between turns
 /// gets it now (woken if it sleeps); a chat in a turn gets it as `when` says.
 /// A send the chat refuses is queued instead, so the message is never lost. Every
 /// line Atelier sends into a chat on its own goes through here. Says what
@@ -81,7 +81,7 @@ pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: Strin
 }
 
 /// Take back the lines Atelier left waiting for chat `session` that `which`
-/// picks; the owner's own waiting messages carry no `from` and are never
+/// picks; the user's own waiting messages carry no `from` and are never
 /// offered to it. One already on its way is not taken. Says how many were.
 pub(super) async fn take_back(state: &WorkbenchState, session: &str, which: impl Fn(&serde_json::Value) -> bool) -> usize {
     use crate::workbench::protocol::{Command, CommandKind};

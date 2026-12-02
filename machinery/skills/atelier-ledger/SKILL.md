@@ -40,7 +40,7 @@ area's topic.
    which later chats read to choose.
 3. Work that spans two areas attaches to both.
 
-The owner renames, merges and deletes topics in the project's settings,
+The user renames, merges and deletes topics in the project's settings,
 under Topics.
 
 ## Entries
@@ -85,8 +85,8 @@ The ledger gives each entry a status from what it gives.
 
 An explanation is technical: what a profile, a measurement or a log showed,
 not a guess. A contest needs evidence too; a contested attempt goes back to
-unexplained and keeps the old explanation in its history. Only the owner
-reopens the owner's decision.
+unexplained and keeps the old explanation in its history. Only the user
+reopens the user's decision.
 
 ## Guards and watchers
 
@@ -100,7 +100,7 @@ reopens the owner's decision.
   of tool calls, only when there is something new to read, and no more often
   than their cooldown. Answering a watcher's question does not run it again. `scribe` records
   entries, `redundancy` warns of repeats, `drift` warns of work against what the
-  chat was asked to do: the owner's messages, the brief and messages from
+  chat was asked to do: the user's messages, the brief and messages from
   the main chat, a workflow stage's prompt and the chat's open tasks.
   `performance` raises a cost out of proportion to the work's share, such as
   one effect taking most of a frame. `verification` raises a result its
@@ -108,5 +108,5 @@ reopens the owner's decision.
   not hold the change. A warning cites the entry, the words of
   the request or the number; answer it with evidence, or change course.
 - Each watcher runs in a side chat of its own, on this chat's account and
-  model unless the owner picked others. That chat is not one of your
+  model unless the user picked others. That chat is not one of your
   workers.

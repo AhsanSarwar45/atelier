@@ -166,10 +166,10 @@ pub async fn watch(
     upgrade.on_upgrade(move |socket| carry(socket, session))
 }
 
-/// Everything the shell prints, out; everything the person does, in.
+/// Everything the shell prints, out; everything the user does, in.
 ///
 /// Both halves are one task on purpose. The socket is dropped when this
-/// returns, and the receiver with it, so there is no way for the owner of
+/// returns, and the receiver with it, so there is no way for the user of
 /// a share of the pump to outlive the thing it was feeding.
 async fn carry(socket: WebSocket, session: Arc<Session>) {
     let (mut to_browser, mut from_browser) = socket.split();

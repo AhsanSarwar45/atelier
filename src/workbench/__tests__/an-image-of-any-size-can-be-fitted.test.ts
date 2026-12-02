@@ -7,7 +7,7 @@ import { fitScale } from '@/workbench/zoom-pan';
  * A zoom floor is a relative number wearing an absolute one's clothes
  * (bw-e3dw.17).
  *
- * The owner met it in the running app: "for images we arent able to zoom out
+ * The user met it in the running app: "for images we arent able to zoom out
  * below 25%, large images cant be fit into view as such". The floor was
  * `ZOOMS[0]`, a constant, and whether a constant is far enough out depends on
  * the image's size against the stage — which is exactly the thing a constant
@@ -29,7 +29,7 @@ describe('how far out an image may be zoomed', () => {
     expect(fitScale(PHONE, { width: 1200, height: 900 })).toBeCloseTo(0.325, 3);
     expect(floor(PHONE, { width: 1200, height: 900 })).toBe(0.25);
 
-    // 4000 and 12000 wide: the two the owner could not fit at all.
+    // 4000 and 12000 wide: the two the user could not fit at all.
     expect(fitScale(PHONE, { width: 4000, height: 3000 })).toBeCloseTo(0.0975, 4);
     expect(floor(PHONE, { width: 4000, height: 3000 })).toBeCloseTo(0.0975, 4);
     expect(floor(PHONE, { width: 12000, height: 9000 })).toBeCloseTo(0.0325, 4);

@@ -4,17 +4,17 @@
 //! This file used to prove the opposite. A first start wrote this program's
 //! chat status hook into `<CLAUDE_CONFIG_DIR>/settings.json` and said so
 //! (bw-14ij.4) — one file shared by every project on the computer, edited by a
-//! program the person had only started, and outliving the app that wrote it.
+//! program the user had only started, and outliving the app that wrote it.
 //! That was taken out: the registration belongs to the PROJECT, written by
 //! `atelier init` beside every other hook, and `atelier init` also takes the
 //! old global ones back out (bw-t26l.20).
 //!
 //! The rule behind that removal is proved at a function, against a folder handed
 //! to it (`doing::unwire`). What no such test can see is a start of the program
-//! itself reaching for the reader's file again — put a write back into
+//! itself reaching for the user's file again — put a write back into
 //! `serve()` and every one of those tests stays green. So: a real start
 //! against a home folder that has never seen this program, and a second
-//! against one that already holds settings of the reader's own, both read off
+//! against one that already holds settings of the user's own, both read off
 //! disk afterwards.
 
 use std::io::{BufRead, BufReader};
@@ -147,13 +147,13 @@ fn a_start_writes_nothing_into_a_home_folder_that_has_never_seen_it() {
 
     assert!(
         !std::path::Path::new(&settings).exists(),
-        "a start made {}, which belongs to the reader: {}",
+        "a start made {}, which belongs to the user: {}",
         settings.display(),
         std::fs::read_to_string(&settings).unwrap_or_default()
     );
     assert!(
         !heard.iter().any(|line| line.contains(&settings.display().to_string())),
-        "a start announced itself into the reader's settings: {heard:?}"
+        "a start announced itself into the user's settings: {heard:?}"
     );
 }
 
@@ -176,7 +176,7 @@ fn a_start_leaves_settings_the_reader_already_had_exactly_as_they_were() {
     everything_said(home.path(), data.path());
 
     let after = std::fs::read_to_string(&settings).expect("the settings still there");
-    assert_eq!(after, theirs, "a start rewrote settings of the reader's own");
+    assert_eq!(after, theirs, "a start rewrote settings of the user's own");
     assert!(
         !after.contains(OURS),
         "a start wrote this program's hook into the user's own file: {after}"

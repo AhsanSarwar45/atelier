@@ -1,5 +1,5 @@
 /**
- * The task card's layout: a summary strip and the owner's buttons first, then
+ * The task card's layout: a summary strip and the user's buttons first, then
  * what to look at, the result, one checklist and the commits. The same card is
  * folded in a chat and open in the Tasks tab.
  */
@@ -106,7 +106,7 @@ describe('the open card', () => {
 });
 
 describe('the card in a chat', () => {
-  it('chat review: folded card shows the strip and the owner buttons', () => {
+  it('chat review: folded card shows the strip and the user buttons', () => {
     render(<ChatWidgetView widget={{ type: 'task', event: 'create', task: review }} />);
     const card = screen.getByTestId('task-card');
     expect(card).toHaveAttribute('data-compact', 'yes');

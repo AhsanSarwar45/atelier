@@ -65,7 +65,7 @@ async function open(page: Page, project: Project, chat: string): Promise<void> {
   await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
 }
 
-/** Type into the line he sees and wait for the menu's answer to exactly that. */
+/** Type into the line they see and wait for the menu's answer to exactly that. */
 async function typeAndSettle(page: Page, text: string, asking: string): Promise<void> {
   const settled = page.waitForResponse(
     (answer) => answer.url().includes('/api/workbench/mention?') && answer.url().includes(`q=${encodeURIComponent(asking)}&`),
@@ -247,7 +247,7 @@ test.describe('referencing Atelier things from the composer', () => {
     await expect(rows).toContainText(MARKER, { timeout: 180_000 });
     await expect(rows).toContainText(`atelier tool chat read ${other}`);
 
-    // The sent message: the person's words, with the same badges the composer drew.
+    // The sent message: the user's words, with the same badges the composer drew.
     await expect(rows.getByTestId('mention-chat').first()).toHaveAttribute('data-provider', 'claude');
     await expect(rows.getByTestId('mention-skill').first()).toHaveText('Reference proof');
     await expect(rows).not.toContainText('atelier_references');

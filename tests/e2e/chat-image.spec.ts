@@ -10,7 +10,7 @@ import { quadrantPng } from './fixture-png';
 /**
  * An image in a chat's own record is an image on the screen.
  *
- * What the manager was looking at on 2026-08-20 was his own message coming back
+ * What the manager was looking at on 2026-08-20 was their own message coming back
  * as the bare words `[Image #1]` — the marker the harness writes where a
  * image was pasted — with nothing behind it and nothing to click. The record
  * contained the image the whole time, in a separate content block beside the text;
@@ -103,7 +103,7 @@ function aChatWithImagesIn(projectPath: string, count = 1) {
   return { ...chat, forget: () => rmSync(file, { force: true }) };
 }
 
-/** A fixture project, marked `isTest` so it stays off the owner's dashboard. */
+/** A fixture project, marked `isTest` so it stays off the user's dashboard. */
 async function projectAt(request: APIRequestContext, path: string): Promise<{ id: string }> {
   const existing = (await (await request.get('/api/projects?include_test=true')).json()) as {
     id: string;
@@ -120,7 +120,7 @@ async function projectAt(request: APIRequestContext, path: string): Promise<{ id
 
 test.describe('an image in a chat that already happened', () => {
   /**
-   * A fixture project is `isTest`, which keeps it off the owner's dashboard —
+   * A fixture project is `isTest`, which keeps it off the user's dashboard —
    * and, with nothing else said, off its own browser tab as well, because the
    * page resolves a project by filtering the plain list. So this page asks for
    * test projects too (as tests/e2e/workbench.spec.ts does).

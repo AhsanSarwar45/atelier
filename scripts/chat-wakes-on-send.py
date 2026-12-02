@@ -8,7 +8,7 @@ dormant and has not moved up the list, and after one `prompt.send` it is awake
 and has.
 
 It starts a real chat and spends one small turn on it, twice. Point it at a
-sidecar with its own data, never the one serving the owner's board:
+sidecar with its own data, never the one serving the user's board:
 
   XDG_DATA_HOME=<a copy> BEADS_WORKBENCH_PORT=3019 \
     node --experimental-strip-types workbench/src/server.ts &
@@ -70,7 +70,7 @@ before = row(sid)
 print("external id:", before["externalId"], "last active:", before["lastActiveAt"])
 
 # Nothing survives a restart: the row goes dormant, which is the state a chat is
-# in when the owner clicks it days later.
+# in when the user clicks it days later.
 print("restarting the sidecar…")
 subprocess.run(["bash", "-c", "kill $(ss -lntpH 'sport = :3019' | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)"], check=False)
 time.sleep(2)

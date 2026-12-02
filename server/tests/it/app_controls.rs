@@ -1,7 +1,7 @@
 //! The app's controls are written down once, in the list `atelier app
 //! controls --json` prints. An agent finds the control for a question with
 //! `atelier app find`, does what it may do itself on the command line, and
-//! hands the person the control for anything that needs them: a sign-in, or
+//! hands the user the control for anything that needs them: a sign-in, or
 //! a change they must confirm. The chat draws the control as a widget, and
 //! the front end's copy of the list is checked against the program's.
 use serde_json::Value;
@@ -92,8 +92,8 @@ fn every_control_says_where_it_lives_and_who_may_do_each_action() {
     let mcp = control(&all, "mcp.server");
     let actor = |name: &str| mcp["actions"].as_array().unwrap().iter()
         .find(|a| a["id"] == name).map(|a| a["actor"].clone()).unwrap_or(Value::Null);
-    assert_eq!(actor("login"), "user", "signing in to an MCP server needs the person");
-    assert_eq!(actor("logout"), "confirm", "signing out of an MCP server needs the person's OK");
+    assert_eq!(actor("login"), "user", "signing in to an MCP server needs the user");
+    assert_eq!(actor("logout"), "confirm", "signing out of an MCP server needs the user's OK");
 }
 
 #[test]

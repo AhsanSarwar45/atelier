@@ -9,7 +9,7 @@
  *   BEADS_E2E_URL=http://127.0.0.1:3018 node scripts/shoot-plan-usage.mjs
  *
  * Wants an instance built from THIS worktree with its own settings DB, never
- * the owner's board — `scripts/workbench-e2e.sh` sets exactly that up.
+ * the user's board — `scripts/workbench-e2e.sh` sets exactly that up.
  */
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -29,7 +29,7 @@ if (!usage.available) {
   process.exit(1);
 }
 
-/** A project of our own, marked as a test one so it stays off the owner's dashboard. */
+/** A project of our own, marked as a test one so it stays off the user's dashboard. */
 const here = process.cwd();
 const existing = await (await fetch(`${api}/api/projects?include_test=true`)).json();
 const project =
@@ -72,7 +72,7 @@ const said = (await chip.textContent())?.trim() ?? '';
 const saidWeek = (await week.textContent())?.trim() ?? '';
 console.log(`usage: ${said} | ${saidWeek}`);
 // Both figures, drawn: the week was once in a hover tooltip only, which is a
-// figure the reader does not have and a screenshot cannot show (bw-malh.5).
+// figure the user does not have and a screenshot cannot show (bw-malh.5).
 if (!/\d+%/.test(said) || !/\d+%/.test(saidWeek)) {
   console.log('missing session or weekly percentage');
   process.exit(1);
@@ -103,7 +103,7 @@ await panel.screenshot({ path: panelOut });
 
 await browser.close();
 // The chat this opened is closed again: a run that leaves chats behind puts
-// them on the owner's list (bw-6m6w).
+// them on the user's list (bw-6m6w).
 await fetch(`${api}/api/workbench/command`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },

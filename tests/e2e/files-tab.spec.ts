@@ -181,7 +181,7 @@ test('the tree walks a real project and opens each kind of file from the rail', 
     );
     expect(seconds, 'the browser never read the video header').toBeGreaterThan(0);
 
-    // Five files opened one after another, and the strip kept the reader's
+    // Five files opened one after another, and the strip kept the user's
     // place in each: only one slot is the replaceable preview.
     const strip = page.getByTestId('open-file');
     await expect(strip).toHaveCount(1);
@@ -305,7 +305,7 @@ test('a path in a message opens the file at its line, and lines copied there go 
       })
       .toBe('@src/lib/deep.ts:4-7');
 
-    // ── Back to the chat, and pasted into the line he writes in ───────────
+    // ── Back to the chat, and pasted into the line they write in ───────────
     await page.getByTestId('tab-chat').click();
     const writing = page.getByTestId('composer-frame').locator('.cm-content');
     await writing.click();

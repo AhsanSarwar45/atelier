@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 const run = process.env.WORKBENCH_E2E_RUN;
 const baseline = process.env.CHAT_RECONCILE_BASELINE === '1';
 const testUrl = process.env.BEADS_E2E_URL ? new URL(process.env.BEADS_E2E_URL) : null;
-test.skip(!testUrl || !['localhost', '127.0.0.1'].includes(testUrl.hostname) || !testUrl.port || testUrl.port === '3008', 'requires an explicitly addressed disposable app, never the owner app');
+test.skip(!testUrl || !['localhost', '127.0.0.1'].includes(testUrl.hostname) || !testUrl.port || testUrl.port === '3008', 'requires an explicitly addressed disposable app, never the user app');
 test.skip(!run || !process.env.CLAUDE_ACP_TEST_SOURCE, 'requires the isolated actual-adapter fixture');
 
 test('runtime reconciliation repairs missed status updates on open, send and a periodic sweep', async ({ page, request }) => {

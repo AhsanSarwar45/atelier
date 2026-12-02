@@ -143,7 +143,7 @@ test('a project that is not a git repository is offered no worktree choice', asy
     expect((await read).status()).toBe(422);
 
     // Worktrees are a git idea: with no repository there is nothing to pick
-    // and git's own complaint is not the reader's business.
+    // and git's own complaint is not the user's business.
     await expect(dialog.getByTestId('workspace-picker')).toHaveCount(0);
     await expect(dialog.getByTestId('where-unreadable')).toHaveCount(0);
     await expect(dialog).not.toContainText('not a git repository');

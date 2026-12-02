@@ -65,7 +65,7 @@ export function lookOf(file: Attached | string): Look {
   return 'nothing';
 }
 
-/** Whether opening this attachment would show the reader anything. */
+/** Whether opening this attachment would show the user anything. */
 export function opens(file: Attached | string): boolean {
   return lookOf(file) !== 'nothing';
 }

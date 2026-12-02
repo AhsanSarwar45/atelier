@@ -4,7 +4,7 @@
 //! the outcome the agent reports with `atelier workflow done` (or, failing
 //! that, an `Outcome:` line ending its turn) picks the next stage by the
 //! workflow's routes. Wait stages rerun their check on each tick, and the
-//! stage's Automatic switches answer what the owner would otherwise answer.
+//! stage's Automatic switches answer what the user would otherwise answer.
 
 use super::tell::{tell_chat, When};
 use super::{ApiError, WorkbenchState};
@@ -32,7 +32,7 @@ const TICK: Duration = Duration::from_secs(60);
 const MAX_WAIT_MINUTES: i64 = 60;
 
 /// Reminders a stage's agent gets in a row for turns that end without a
-/// report before the run goes to the owner.
+/// report before the run goes to the user.
 const REMINDERS: i64 = 2;
 
 /// When each schedule last asked for items, by project folder and workflow.
@@ -264,7 +264,7 @@ fn how_to_report(workflow: &Workflow, stage: &Stage) -> String {
         "This chat is running the workflow \"{}\", stage \"{}\" ({at} of {}). Run `atelier workflow show` to see every stage and where each outcome leads.\n\
          Every turn must end with one of these commands. When this stage is finished, run one of these, then end your reply:\n{}\n\
          To wait for something that takes minutes, such as a review bot or CI, run `atelier workflow wait --minutes N --for \"what you wait for\"` (at most {MAX_WAIT_MINUTES}) and end your reply; you are told to check again when the time is up.\n\
-         If you cannot finish without the owner, run `atelier workflow block --needs \"what you need\"` and end your reply.{}",
+         If you cannot finish without the user, run `atelier workflow block --needs \"what you need\"` and end your reply.{}",
         workflow.name, stage.name, workflow.stages.len(), lines.join("\n"), while_waiting(workflow)
     )
 }
@@ -391,7 +391,7 @@ async fn queue(state: &WorkbenchState, project_id: &str, project_path: &str, flo
 }
 
 /// Runs that hold one of the workflow's slots: they have a chat and are
-/// working. A run waiting for the owner or on a check holds none.
+/// working. A run waiting for the user or on a check holds none.
 fn holds_a_slot(run: &Run) -> bool {
     run.session.is_some() && run.status == "running"
 }
@@ -422,7 +422,7 @@ async fn promote(state: &WorkbenchState, project_path: &str, workflow_id: &str) 
             continue;
         }
         // Newest first from the table; the queue goes oldest first, and a run
-        // the owner continued (it has its chat already) goes before new items.
+        // the user continued (it has its chat already) goes before new items.
         let queued: Vec<Run> = runs.into_iter().rev().filter(|run| run.status == "queued").collect();
         let Some(mut next) = queued.iter().find(|run| run.session.is_some()).or_else(|| queued.first()).cloned() else { return };
         if next.session.is_some() {
@@ -606,7 +606,7 @@ fn enter<'a>(
     })
 }
 
-/// Stop for the owner, saying why.
+/// Stop for the user, saying why.
 async fn hold(state: &WorkbenchState, run: &mut Run, why: String) -> Result<(), String> {
     run.status = "needs_owner".into();
     run.note = Some(why);
@@ -700,7 +700,7 @@ async fn waiting_task_work(state: &WorkbenchState, project: &str, session: &str)
         .unwrap_or((None, None))
 }
 
-/// Answer for the owner through the task route, as the owner's own click does.
+/// Answer for the user through the task route, as the user's own click does.
 async fn as_owner(state: &WorkbenchState, project: &str, action: &str, number: i64, payload: Value) -> Result<(), String> {
     let request = json!({"action": action, "actor": "owner", "project": project, "number": number, "payload": payload, "by_workflow": true});
     let request = serde_json::from_value(request).map_err(|error| error.to_string())?;
@@ -711,7 +711,7 @@ async fn as_owner(state: &WorkbenchState, project: &str, action: &str, number: i
 }
 
 /// A run's chat ended a turn: answer what the stage's switches allow, follow
-/// the outcome it reported, or stop for the owner.
+/// the outcome it reported, or stop for the user.
 async fn turn_ended(state: &WorkbenchState, session: &str, ended_in: &str) {
     let runs = match runs_where(state, "session_id = ?1", session.to_string()).await {
         Ok(runs) => runs,
@@ -741,7 +741,7 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
     }
     // A turn cut off, as when the app shuts down and stops its agents, is
     // left to the next tick: it starts a stage whose agent is gone again and
-    // hands one whose agent is still there to the owner. The owner's own Stop
+    // hands one whose agent is still there to the user. The user's own Stop
     // has already handed the run to them. An agent waiting on its own
     // subagents is still working: its turn ends for real later.
     if ["errored", "stopped", "waiting_for_agents"].contains(&ended_in) {
@@ -751,8 +751,8 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
     // nothing is read from its reply.
     let mut report = run.report.take();
     let (proposal, review) = waiting_task_work(state, &run.project_id, session).await;
-    // An agent often blocks on the owner's answer to its proposal or review.
-    // When the stage's switches answer it for the owner, that block waits
+    // An agent often blocks on the user's answer to its proposal or review.
+    // When the stage's switches answer it for the user, that block waits
     // for nothing.
     if (proposal.is_some() && stage.auto.plan) || (review.is_some() && stage.auto.done) {
         if let Some(Value::Object(fields)) = report.as_mut() {
@@ -807,9 +807,9 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
     run.note = None;
     save(state, run).await?;
     let decide = if stage.auto.questions {
-        "The owner is not answering questions in this stage. Use your best judgment: pick the answer that fits the ticket and the codebase, say what you chose and why, and continue.\n\n"
+        "The user is not answering questions in this stage. Use your best judgment: pick the answer that fits the ticket and the codebase, say what you chose and why, and continue.\n\n"
     } else {
-        "If you need the owner to answer a question, ask it with `atelier workflow block --needs`.\n\n"
+        "If you need the user to answer a question, ask it with `atelier workflow block --needs`.\n\n"
     };
     let text = format!(
         "This chat ended its turn without reporting stage \"{}\" (reminder {} of {REMINDERS}). {decide}{}",
@@ -822,7 +822,7 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
 
 /// The turn of a waiting run's chat ended: follow the outcome its agent
 /// reported, or start the new wait it asked for. Anything else leaves the
-/// run as it is; a block already holds it for the owner.
+/// run as it is; a block already holds it for the user.
 async fn reported_while_waiting(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Result<(), String> {
     if let Some(outcome) = reported_outcome(run) {
         run.reminders = 0;
@@ -851,7 +851,7 @@ async fn wait(state: &WorkbenchState, run: &mut Run, waits: Value) -> Result<(),
 /// A run that says it is working on a stage whose agent or command is gone,
 /// as after the app or the computer restarts. It follows an outcome the agent
 /// reported before it stopped, or enters the stage again, which counts as an
-/// attempt, so a stage that keeps dying goes to the owner.
+/// attempt, so a stage that keeps dying goes to the user.
 async fn resume(state: &WorkbenchState, run: &mut Run) -> Result<(), String> {
     // One at a time, reading the run afresh: two ticks at once would both
     // find the agent gone while the first one's chat is still starting.
@@ -867,7 +867,7 @@ async fn resume(state: &WorkbenchState, run: &mut Run) -> Result<(), String> {
             let Some(session) = run.session.clone() else { return Ok(()) };
             if state.registry.has_driver(&session).await {
                 // The agent is there; a turn it ended on an error or a stop
-                // waits for the owner.
+                // waits for the user.
                 let ended = state.database().get_session(session).await?.map(|chat| chat.state).unwrap_or_default();
                 return match ended.as_str() {
                     "errored" => hold(state, run, "The chat stopped with an error".into()).await,
@@ -890,7 +890,7 @@ async fn resume(state: &WorkbenchState, run: &mut Run) -> Result<(), String> {
     enter(state, &flow, run, &at).await
 }
 
-/// The owner stopped chat `session` by hand: a run working in it waits for
+/// The user stopped chat `session` by hand: a run working in it waits for
 /// them instead of being started again.
 pub(super) async fn stopped_by_owner(state: &WorkbenchState, session: &str) {
     let Ok(runs) = runs_where(state, "session_id = ?1", session.to_string()).await else { return };
@@ -1077,7 +1077,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Ask
                 match stage.map(|stage| stage.kind) {
                     Some(StageKind::Approval) => follow(&state, &flow, &mut run, "done").await?,
                     // Any other stage starts again from its prompt, once a slot
-                    // is free: a run waiting for the owner gave its slot up.
+                    // is free: a run waiting for the user gave its slot up.
                     _ => {
                         let at = run.stage.clone();
                         if let Some(tries) = run.attempts.get_mut(&at) {
@@ -1152,7 +1152,7 @@ async fn task_in_progress(state: &WorkbenchState, project: &str, session: &str) 
 
 /// POST /api/workbench/workflow-run — what `atelier workflow` sends from a
 /// run's chat: `show` the workflow, `done` with an outcome, `wait` some
-/// minutes inside the stage, or `block` for the owner. `done` and `wait` are
+/// minutes inside the stage, or `block` for the user. `done` and `wait` are
 /// acted on when the chat's turn ends.
 pub(super) async fn report(State(state): State<WorkbenchState>, Json(ask): Json<Report>) -> Result<Json<Value>, ApiError> {
     let runs = runs_where(&state, "session_id = ?1", ask.session.clone()).await.map_err(ApiError::from)?;
@@ -1220,7 +1220,7 @@ pub(super) async fn report(State(state): State<WorkbenchState>, Json(ask): Json<
                     format!(
                         "Wait between 1 and {MAX_WAIT_MINUTES} minutes. For something that takes longer, such as QA testing the ticket, \
                          finish the stage with `atelier workflow done …`; a Wait stage after it checks for it. \
-                         If you cannot go on without the owner, run `atelier workflow block --needs \"…\"`."
+                         If you cannot go on without the user, run `atelier workflow block --needs \"…\"`."
                     ),
                 ));
             }
@@ -1238,7 +1238,7 @@ pub(super) async fn report(State(state): State<WorkbenchState>, Json(ask): Json<
             run.note = Some(why);
             save(&state, &run).await?;
             promote(&state, &run.project_path, &run.workflow).await;
-            Ok(Json(json!({"summary": "The run waits for the owner. End your reply."})))
+            Ok(Json(json!({"summary": "The run waits for the user. End your reply."})))
         }
         other => Err(format!("Unknown action {other}").into()),
     }

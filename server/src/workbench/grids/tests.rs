@@ -262,7 +262,7 @@ fn a_feature_belongs_to_one_grid_and_a_reference_reads_the_owners_cells() {
     // The reference row has no cells of its own and does not count.
     assert!(lens.cells.iter().all(|cell| cell.row == "bokeh"));
     assert_eq!(counts(&lens, &Prints::new())["counted"], 2);
-    // Its cells are the owner's; working on them goes to the owner's grid.
+    // Its cells are the user's; working on them goes to the user's grid.
     let refusal = refused(apply(store.connection(), &on(request("na", "agent", Some("s2"), "lens"), "glare", "gpu")));
     assert!(refusal.contains("reference row") && refusal.contains("camera.glare"), "{refusal}");
 }
@@ -536,7 +536,7 @@ fn na_applies_at_once_and_reopen_undoes_it() {
     assert_eq!(outcome.widget, Some("na"));
     let cell = state(&store, "camera", "glare", "perf");
     assert_eq!((cell.state.as_str(), cell.reason.as_deref()), ("na", Some("glare has no perf budget")));
-    // The owner, or any agent, may reopen an N/A cell.
+    // The user, or any agent, may reopen an N/A cell.
     let mut reopen = on(request("reopen", "owner", None, "camera"), "glare", "perf");
     reopen.payload = json!({"reason": "it applies after all"});
     apply(store.connection(), &reopen).unwrap();
@@ -704,7 +704,7 @@ fn the_owner_creates_a_task_from_a_selection() {
     assert_eq!((task.status.as_str(), task.session_id.as_deref(), task.kind.as_str()), ("todo", Some("s2"), "general"));
     assert_eq!(task.title, "camera: GLARE × Runs on the GPU");
     assert_eq!(state(&store, "camera", "glare", "gpu").state, "unchecked");
-    assert!(prompt.starts_with(&format!("The owner created task #{} from the camera grid (GLARE × Runs on the GPU).", task.number)), "{prompt}");
+    assert!(prompt.starts_with(&format!("The user created task #{} from the camera grid (GLARE × Runs on the GPU).", task.number)), "{prompt}");
     assert!(prompt.contains(&format!("`atelier task start {}`", task.number)), "{prompt}");
     // The card's shape: the whole glare row, since its other cell is proved.
     let json = tasks::to_json(&store, &task);
@@ -831,7 +831,7 @@ fn a_cell_without_checks_needs_one_and_is_listed_apart() {
     assert_eq!(needing, ["sunstar.perf"]);
     assert_eq!(next["needsCheckInGrid"], 1);
     assert!(next["cells"].as_array().unwrap().iter().all(|c| !(c["row"] == "sunstar" && c["col"] == "perf")));
-    // The owner's pick of only that cell is refused.
+    // The user's pick of only that cell is refused.
     let pick = Pick::parse(&json!({"slug": "camera", "rows": ["sunstar"], "cols": ["perf"], "onlyGaps": false})).unwrap();
     let refusal = task_refused(tasks::create_from_pick(&store, "p", "s2", &pick, &Prints::new(), None, 5, &Default::default()));
     assert!(refusal.contains("camera.sunstar.perf has no check"), "{refusal}");

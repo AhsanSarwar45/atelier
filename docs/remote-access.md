@@ -8,7 +8,7 @@ anywhere that is not your house.
 ## Read this part first
 
 **Atelier has no password.** There is no sign-in, no session, no token, no
-account. Whoever can reach the port is the owner of this computer as far as the
+account. Whoever can reach the port is the user of this computer as far as the
 program is concerned. That is a deliberate shape for something answering your
 own network, and it is the whole of the danger the moment the port is not on
 your own network.

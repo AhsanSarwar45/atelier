@@ -100,7 +100,7 @@ describe('where a written address actually points', () => {
     expect(resolvePath('src/lib/api.ts', WHERE)).toBe('/home/someone/project/src/lib/api.ts');
   });
 
-  it('reads ~ as the reader’s home', () => {
+  it('reads ~ as the user’s home', () => {
     expect(resolvePath('~/dev/x.md', WHERE)).toBe('/home/someone/dev/x.md');
   });
 
@@ -139,7 +139,7 @@ describe('what becomes a chip', () => {
     ]);
   });
 
-  it('draws the reader’s own words, line and all, not the resolved address', () => {
+  it('draws the user’s own words, line and all, not the resolved address', () => {
     const [, chip] = pathsIn('see src/lib/api.ts:42 there', WHERE, ALL);
     expect(chip).toEqual({
       kind: 'path',

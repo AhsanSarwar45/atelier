@@ -44,7 +44,7 @@ For the offending chat, in order:
 1. Take the invoice: the chat's total, and the largest processes under it.
 2. `session.close` through the registry, which removes the driver and tears
    down the adapter's process group — provider, subagents and shells with it.
-3. Append a `notice` to the transcript, so the person reading it later sees
+3. Append a `notice` to the transcript, so the user reading it later sees
    why the chat stopped.
 4. Send the invoice into the chat as a message. The chat has no driver, so the
    existing dormant branch of `prompt.send` launches a fresh one and delivers

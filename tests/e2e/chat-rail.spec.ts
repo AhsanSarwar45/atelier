@@ -78,7 +78,7 @@ test.describe('the right rail', () => {
     expect(transcriptShut, 'shutting the rail gave the conversation nothing back').toBeGreaterThan(transcriptOpen);
     await page.screenshot({ path: `${SHOTS}/chat-right-rail-shut.png` });
 
-    // And the choice is the reader's, not the page's: it survives a reload.
+    // And the choice is the user's, not the page's: it survives a reload.
     await page.reload();
     await page.getByTestId('chat-tab').waitFor({ timeout: WAY_IN_MS });
     await expect(rail, 'the rail came back open after being shut').toHaveAttribute('data-open', 'false');

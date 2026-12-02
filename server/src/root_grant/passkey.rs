@@ -1,6 +1,6 @@
-//! Checking that the owner, and not an agent, approved a grant.
+//! Checking that the user, and not an agent, approved a grant.
 //!
-//! An approval is a WebAuthn assertion: the owner's passkey signs the grant's
+//! An approval is a WebAuthn assertion: the user's passkey signs the grant's
 //! challenge, and the root helper checks the signature against a public key it was
 //! given when the passkey was added. An agent runs as the same user as the
 //! app, so it can reach the root helper and read the app's data, but it cannot make
@@ -57,7 +57,7 @@ fn origin_under(origin: &str, rp_id: &str) -> bool {
 }
 
 /// Check `assertion` signs `challenge` with one of `trusted`, made for one of
-/// `rp_ids` with the person present and verified.
+/// `rp_ids` with the user present and verified.
 pub fn verify(assertion: &Assertion, challenge: &str, trusted: &[Trusted], rp_ids: &[String]) -> Result<(), String> {
     let key = trusted
         .iter()

@@ -25,7 +25,7 @@ pub const CHECKSUMS_ASSET: &str = "SHA256SUMS.txt";
 
 /// Why a download did not end as a proved file on disk.
 ///
-/// Every variant carries the sentence to show the person who asked for it: a
+/// Every variant carries the sentence to show the user who asked for it: a
 /// download that is refused says so and says why, rather than stopping quietly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unproved {
@@ -39,7 +39,7 @@ pub enum Unproved {
 }
 
 impl Unproved {
-    /// The sentence to show the reader.
+    /// The sentence to show the user.
     pub fn reason(&self) -> &str {
         match self {
             Unproved::NotPublished(r) | Unproved::DoesNotMatch(r) | Unproved::Interrupted(r) => r,

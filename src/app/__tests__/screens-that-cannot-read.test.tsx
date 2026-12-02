@@ -2,7 +2,7 @@
  * The screens with an address of their own, when the thing they went to fetch
  * never came back.
  *
- * Each one of them used to end a failed read somewhere the reader could do
+ * Each one of them used to end a failed read somewhere the user could do
  * nothing with: a spinner that never stopped, a coloured line with no way to
  * ask again, an empty list where the truth was that nobody had answered, or —
  * on the project screen — a set of tabs sitting over a blank body. All of them
@@ -63,7 +63,7 @@ function tryAgain(): HTMLElement {
   return screen.getByRole('button', { name: /try again/i });
 }
 
-/** Nothing anywhere on the screen is still telling the reader to wait. */
+/** Nothing anywhere on the screen is still telling the user to wait. */
 function nothingIsStillSpinning(): void {
   expect(document.querySelectorAll('.animate-spin')).toHaveLength(0);
   expect(screen.queryByText(/loading/i)).not.toBeInTheDocument();

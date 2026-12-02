@@ -40,7 +40,7 @@ pub async fn run(rest: &[String]) -> Result<i32, String> {
     }
     let refused = || USAGE.trim_end().to_string();
     let mut cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    // A chat's browser opens no window unless the person asked to watch.
+    // A chat's browser opens no window unless the user asked to watch.
     let mut headless = command == "mcp";
     let mut wipe = false;
     let mut at = 0;
@@ -343,7 +343,7 @@ async fn ensure_up(state: &State, headless: bool) -> Result<(i32, u16, bool), St
     ))
 }
 
-/// A headed browser needs the person's display even when the agent's shell
+/// A headed browser needs the user's display even when the agent's shell
 /// was started without one.
 fn headed_display(command: &mut std::process::Command) {
     if !cfg!(target_os = "linux") {
@@ -644,7 +644,7 @@ mod tests {
             "`background: true`",
             "Close each page with `close_page`",
             "Chrome starts headless on the first browser tool call",
-            "When the person asks to watch, run `atelier tool chrome up` first",
+            "When the user asks to watch, run `atelier tool chrome up` first",
             "run `atelier tool chrome down` when the browser work is finished",
         ] {
             assert!(text.contains(want), "guidance lacks {want:?}");

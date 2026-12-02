@@ -49,13 +49,13 @@ describe('Agent files browser', () => {
     fireEvent.click(screen.getByRole('button', { name: /reveal in file manager/i }));
     // The editor button asked for the file manager before bw-31sl.2, and the
     // reveal button asked for the folder because the server could not pick a
-    // file out of it. Both now name what the reader was promised.
+    // file out of it. Both now name what the user was promised.
     await waitFor(() => expect(openExternal).toHaveBeenCalledWith(row.path, 'vscode'));
     expect(openExternal).toHaveBeenCalledWith(row.path, 'finder');
     expect(openExternal).not.toHaveBeenCalledWith('/home/me/.claude', expect.anything());
   });
 
-  it('filters files by the words the reader types', async () => {
+  it('filters files by the words the user types', async () => {
     render(<AgentFilesBrowser />);
     await screen.findByText('CLAUDE.md');
     fireEvent.change(screen.getByLabelText('Search agent files'), { target: { value: 'nothing-here' } });

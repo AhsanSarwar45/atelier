@@ -26,7 +26,7 @@
 //! `HISTTIMEFORMAT` is set. `zsh` writes `: <seconds>:<elapsed>;<command>` when
 //! extended history is on and a plain line when it is not, and continues a
 //! command over a newline with a trailing backslash. `fish` writes a small
-//! subset of YAML. Each is read by the reader for the shell that wrote it, and
+//! subset of YAML. Each is read by the user for the shell that wrote it, and
 //! a shell nothing here recognises is answered with an empty list rather than
 //! with a guess: a wrong parse puts half a command on somebody's prompt, and
 //! half a command is worse than none.
@@ -48,7 +48,7 @@ pub struct Ran {
     /// The command, exactly as it was typed.
     pub command: String,
     /// When it was run, in seconds since the epoch, when the file says. `bash`
-    /// only records it if the person asked for it, so this is absent far more
+    /// only records it if the user asked for it, so this is absent far more
     /// often than it is present and the panel must read without it.
     pub at: Option<i64>,
 }
@@ -225,7 +225,7 @@ fn unescape_fish(written: &str) -> String {
 ///
 /// Asked separately from `recent` so that the panel can tell the two empty
 /// lists apart: a shell nothing here parses, and a shell whose file is simply
-/// empty. They look the same in a list and they are not the same to the reader
+/// empty. They look the same in a list and they are not the same to the user
 /// — one is worth a sentence explaining itself, the other is worth nothing.
 pub fn readable(path: &Path) -> bool {
     family(path).is_some()

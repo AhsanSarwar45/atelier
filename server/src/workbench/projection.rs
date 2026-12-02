@@ -693,10 +693,10 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
             EventKind::AskResolved => {
                 if let Some(at) = find(&items, "ask", &string(event, "askId")) {
                     items[at]["chosen"] = value(event, "chosen");
-                    // Who pressed it, when it was not the owner. A chat is
+                    // Who pressed it, when it was not the user. A chat is
                     // redrawn from this projection on every reload, so a card
                     // the app answered would come back reading "Allowed" —
-                    // indistinguishable from the ones he pressed himself,
+                    // indistinguishable from the ones they pressed themselves,
                     // which is the record the mode stands on (bw-0z25.1).
                     if let Some(by) = event.fields.get("by") {
                         items[at]["chosenBy"] = by.clone();
@@ -981,7 +981,7 @@ mod tests {
     /// was gone from every subsequent read of the record — and when the next
     /// clean turn resolved the condition, the notice went too and left a gap.
     ///
-    /// The events below are the shape one of the manager's own chats holds. He
+    /// The events below are the shape one of the manager's own chats holds. They
     /// found it after installing the fix that stopped new ones being written:
     /// "now that i have reloaded the page, that message isn't even visible,
     /// neither as normal message nor as the wrong categorized mesage". Nothing
@@ -1152,8 +1152,8 @@ mod tests {
     ///
     /// This projection is what a chat is redrawn from on every reload. It kept
     /// only which option was chosen, so a card auto-approve pressed
-    /// came back reading "Allowed" — the same words as one the owner pressed
-    /// himself. A record of approvals he cannot tell apart from his own is the
+    /// came back reading "Allowed" — the same words as one the user pressed
+    /// themselves. A record of approvals they cannot tell apart from their own is the
     /// thing that would make the mode untrustworthy (bw-0z25.1).
     #[test]
     fn a_card_the_app_answered_still_says_so_when_the_chat_is_reopened() {
@@ -1172,7 +1172,7 @@ mod tests {
         assert_eq!(by_the_app.items()[0]["chosen"], json!("allow-once"));
         assert_eq!(by_the_app.items()[0]["chosenBy"], json!("atelier"));
 
-        // A card he pressed himself carries no mark at all, rather than a mark
+        // A card they pressed themselves carries no mark at all, rather than a mark
         // saying nobody: the screen reads the field's absence.
         let by_the_owner = fold_all(&told(Value::Null));
         assert!(by_the_owner.items()[0].get("chosenBy").is_none_or(Value::is_null));
