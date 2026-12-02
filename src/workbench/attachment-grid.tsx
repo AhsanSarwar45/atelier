@@ -95,7 +95,7 @@ export function AttachmentGrid({ files, onLook }: AttachmentGridProps): JSX.Elem
       className={`mb-2 grid gap-1 ${BLOCK}`}
       // The column count is a number, not one of a handful of names, so it is
       // set here rather than as a class: Tailwind only ships the classes it can
-      // read in the source, and `grid-cols-${across}` is not one of them.
+      // read in the source, and `grid-cols-${across}` is not among them.
       style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }}
     >
       {files.map((file, i) => {

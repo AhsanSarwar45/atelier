@@ -41,7 +41,7 @@ export function NewChatSettings() {
 
   return (
     <SettingsGroup title="New chats" data-testid="new-chat-settings">
-      <SettingRow label="Agent" description="The agent a new chat opens on">
+      <SettingRow label="Agent" description="Default agent for new chats">
         <Select
           value={defaults?.provider ?? NONE}
           disabled={!defaults}
@@ -51,7 +51,7 @@ export function NewChatSettings() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NONE}>Not chosen</SelectItem>
+            <SelectItem value={NONE}>Not set</SelectItem>
             <SelectItem value="claude">{providerName('claude')}</SelectItem>
             <SelectItem value="codex">{providerName('codex')}</SelectItem>
           </SelectContent>

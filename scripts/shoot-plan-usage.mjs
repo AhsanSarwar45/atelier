@@ -1,6 +1,6 @@
 /**
  * The two screenshots this job is judged on: the chat's top line saying how much of
- * the five-hour plan window is gone, when it comes back, and how much of the
+ * the five-hour plan window has run out, when it comes back, and how much of the
  * week has gone beside it — and the panel either chip opens.
  *
  * Costs nothing to run: the figure comes from the SDK's own usage channel, not

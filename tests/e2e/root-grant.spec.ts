@@ -173,3 +173,81 @@ for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', 
     await page.screenshot({ path: join(results, `card-${name}.png`) });
   });
 }
+
+/*
+ * The grant pinned above the transcript. A chat's live grant (waiting or
+ * approved) sits in a bar under the chat's top bar, beside the Tasks bar, so it
+ * stays in view while the agent works and its changed commands pile up. The
+ * transcript keeps one line where the agent asked.
+ */
+const bar = (page: Page) => page.getByTestId('root-access-bar');
+const barToggle = (page: Page) => bar(page).getByRole('button', { name: /^Root access/ });
+
+function ask(title: string, scope: 'listed' | 'anything' = 'listed'): { id: string } {
+  return JSON.parse(sudo(['request', '--json'], JSON.stringify({
+    title, why: 'wireplumber crashes on the new kernel', minutes: 60, scope,
+    packages: { install: ['pipewire'], reinstall: [], remove: [] }, services: [], files: [],
+  }))) as { id: string };
+}
+
+test('a waiting grant is pinned above the transcript, which shows one line for it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const grant = ask('Pinned: fix audio');
+  await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+  await expect(bar(page).getByRole('button', { name: 'Approve' })).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.getByTestId('root-grant-line')).toContainText('Pinned: fix audio');
+  await page.screenshot({ path: join(results, 'bar-waiting.png') });
+});
+
+test('once approved, the bar folds to one line with the time left and stays in view', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const grant = ask('Pinned: approve and fold');
+  await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+  await bar(page).getByRole('button', { name: 'Approve' }).click();
+  await expect(barToggle(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(barToggle(page)).toContainText(/min left/);
+  await expect(bar(page).getByRole('button', { name: 'Revoke' })).toBeHidden();
+  await expect(bar(page)).toBeInViewport();
+  await page.screenshot({ path: join(results, 'bar-approved.png') });
+});
+
+test('the bar opens and shuts from the keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const grant = ask('Pinned: keyboard');
+  sudo(['approve', grant.id, '--challenge', (JSON.parse(sudo(['status', grant.id, '--json'])) as { challenge: string }).challenge]);
+  await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+  await expect(barToggle(page)).toHaveAttribute('aria-expanded', 'false');
+  await barToggle(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(barToggle(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(bar(page).getByRole('button', { name: 'Revoke' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(barToggle(page)).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('a grant for any command shows its warning with no box inside the bar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const grant = ask('Pinned: any command', 'anything');
+  await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+  await expect(bar(page).getByText('Any command as root')).toBeVisible();
+  const boxes = await bar(page).evaluate((root) => [...root.querySelectorAll('*')].filter((el) => {
+    const s = getComputedStyle(el);
+    return ['Top', 'Right', 'Bottom', 'Left'].every((side) => parseFloat(s.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0);
+  }).filter((el) => !el.matches('button, input, [role="checkbox"], [data-slot="badge"]')).length);
+  expect(boxes, 'boxes drawn inside the root access bar').toBe(0);
+});
+
+for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]] as const) {
+  test(`the bar fits on a ${name}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const grant = ask('Reinstall the graphics driver and rebuild the initramfs after a failed kernel update that left the NVIDIA module unbuilt');
+    await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+    await expect(bar(page).getByRole('button', { name: 'Approve' })).toBeVisible();
+    const overflow = await bar(page).evaluate((el) => [...el.querySelectorAll('*')].some((child) => child.scrollWidth > child.clientWidth + 1 && getComputedStyle(child).overflowX === 'visible'));
+    expect(overflow).toBe(false);
+    const sticksOut = await bar(page).evaluate((el) => el.getBoundingClientRect().right > window.innerWidth + 1);
+    expect(sticksOut).toBe(false);
+    await page.screenshot({ path: join(results, `bar-${name}.png`) });
+  });
+}

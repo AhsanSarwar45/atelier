@@ -10,7 +10,7 @@ use crate::workbench::cli::server_url;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-/// What the app answered, or why it refused.
+/// What the app responded, or why it refused.
 async fn answered(request: reqwest::RequestBuilder) -> Result<Value, String> {
     let response = request.send().await.map_err(|error| format!("Could not reach Atelier: {error}"))?;
     let status = response.status();
@@ -18,7 +18,7 @@ async fn answered(request: reqwest::RequestBuilder) -> Result<Value, String> {
     let value = serde_json::from_str::<Value>(&body).unwrap_or(Value::String(body.clone()));
     if !status.is_success() {
         let reason = value["error"].as_str().map(str::to_string).unwrap_or(body);
-        return Err(if reason.trim().is_empty() { format!("Atelier refused the request ({status})") } else { reason });
+        return Err(if reason.trim().is_empty() { format!("Atelier rejected the request ({status})") } else { reason });
     }
     Ok(value)
 }
@@ -519,7 +519,7 @@ pub async fn library(rest: &[String]) -> Result<i32, String> {
 const SETTINGS: &[(&str, &str)] = &[
     ("new-chat", "the provider, model and options a new chat starts with"),
     ("search", "the agent that answers AI chat search"),
-    ("memory", "how much memory the app may use"),
+    ("memory", "the app's memory limit"),
     ("update", "how the app updates itself"),
     ("commit-message", "the agent that writes commit messages"),
     ("limits", "resuming chats after a usage limit"),
@@ -663,7 +663,7 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
             params.insert("provider".into(), json!(provider));
             params.insert("id".into(), json!(id));
             let why = if action == "login" {
-                format!("Signing in to {id} needs the user: the sign-in is shown in the chat.")
+                format!("Sign-in to {id} requires the user: the sign-in is shown in the chat.")
             } else {
                 format!("Signing out of {id} needs the user's OK: the sign-out is shown in the chat.")
             };

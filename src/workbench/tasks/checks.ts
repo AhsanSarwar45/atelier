@@ -214,7 +214,7 @@ export function flagsFor(flags: readonly CheckFlag[], itemId: string | undefined
 
 const FLAG_LABEL: Record<string, string> = {
   'weak': 'Weak check',
-  'proves-nothing': 'Proves nothing',
+  'proves-nothing': 'Trivial assertion',
   'skip-added': 'Skip added',
   'exit-in-test': 'Exit call in a test',
   'test-deleted': 'Test deleted',
@@ -222,7 +222,7 @@ const FLAG_LABEL: Record<string, string> = {
   'check-file-changed': 'Check file changed',
 };
 
-/** A flag's short name: "Proves nothing: export/b", "Skip added". */
+/** A flag's short name: "Trivial assertion: export/b", "Skip added". */
 export function flagTitle(flag: CheckFlag): string {
   const label = FLAG_LABEL[flag.kind] ?? (flag.kind || 'Flag');
   const where = flagWhere(flag);
@@ -295,7 +295,7 @@ export interface ItemCheckDiff {
 }
 
 const FIELD_NAME: Record<string, string> = {
-  command: 'command', kind: 'kind', given: 'given', when: 'when', then: 'then', red: 'red pattern',
+  command: 'command', kind: 'kind', given: 'given', when: 'when', then: 'then', red: 'expected failure pattern',
   files: 'files', timeout_s: 'timeout', bench: 'benchmark',
 };
 

@@ -187,14 +187,14 @@ pub fn limit_refusal(provider: &str, said: &str) -> Option<Value> {
     condition(provider, &said).filter(|signal| signal["kind"] == "usage_limit")
 }
 
-/// A Claude allowance packet, read as the condition it reports.
+/// A Claude usage limit packet, read as the condition it reports.
 ///
 /// The one path that could ever set a real `retryAt`: this SDK sends the reset
 /// as an epoch second, where the sentence beside it names a wall clock. It is
 /// unreached — nothing calls it but its own test — and it is kept rather than
 /// deleted because the SDK still sends this message and this is still the
 /// correct way to parse it (bw-d516).
-pub fn allowance(message: &Value) -> Value {
+pub fn usage_limit(message: &Value) -> Value {
     let info = &message["rate_limit_info"];
     let state = if info["errorCode"] == "credits_required" {
         "credits_required"
@@ -285,7 +285,7 @@ mod tests {
     ///
     /// Codex ends its sentence with `try again at …`; Claude never writes that
     /// opening, and a reading that accepts it from anybody is a reading that
-    /// can pick the clause out of an answer merely discussing one (bw-d516).
+    /// can extract the clause from an answer merely discussing one (bw-d516).
     #[test]
     fn native_workbench_services_each_kit_is_read_in_its_own_words() {
         let said = "You've hit your session limit · try again at 9pm";
@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn native_workbench_services_open_allowance_resolves_the_stable_condition() {
         let signal =
-            allowance(&json!({"rate_limit_info":{"status":"allowed","rateLimitType":"weekly"}}));
+            usage_limit(&json!({"rate_limit_info":{"status":"allowed","rateLimitType":"weekly"}}));
         assert_eq!(signal["id"], "usage:weekly");
         assert_eq!(signal["phase"], "resolved");
     }

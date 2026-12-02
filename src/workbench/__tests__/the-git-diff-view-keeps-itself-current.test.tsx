@@ -4,9 +4,9 @@
  * The rail worked this out first and the diff needs the same thing, so the rule
  * lives in `useRepositoryReads` and neither of them owns it. Two things are
  * asserted here: the rule itself, on its own, away from anything it draws — one
- * read at a time, a hidden tab reading nothing, and letting go on the way out —
+ * read at a time, a hidden tab reading nothing, and releasing on the way out —
  * and then the diff obeying it, which is the part a reader would notice, since
- * a re-read that threw away the sections they had shut would be worse than no
+ * a re-read that discarded the sections they had shut would be worse than no
  * re-read at all.
  */
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
@@ -90,7 +90,7 @@ afterEach(() => {
 });
 
 describe('the rule for keeping a drawing of a repository current', () => {
-  it('asks to be told about the repository it was pointed at, and lets go on the way out', () => {
+  it('asks to be told about the repository it was pointed at, and releases on the way out', () => {
     const read = vi.fn().mockResolvedValue(undefined);
     const drawn = renderHook(() => useRepositoryReads(REPO, read));
 

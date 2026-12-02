@@ -23,7 +23,7 @@ export type Piece =
 /**
  * Where an attachment sat in the sentence it was attached to.
  *
- * The writing box shows an attachment as a chip standing in the words; this is
+ * The message input shows an attachment as a chip standing in the words; this is
  * how that chip survives sending. The sender writes one of these markers into
  * the message text at the offset the attachment was dropped at, and the same
  * rewriting step that turns a reference into a chip turns this into the same

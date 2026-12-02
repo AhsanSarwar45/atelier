@@ -11,7 +11,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 /**
  * A sent message wears its attachment's chip in place (bw-oamr.2, bw-oamr.4).
  *
- * The writing box shows an attachment as a small badge chip sitting in the
+ * The message input shows an attachment as a small badge chip sitting in the
  * sentence. Sending used to throw that chip away and leave the app's own
  * `[Image: name]` prose in its place, so what they read back was not what they
  * wrote.
@@ -108,7 +108,7 @@ test('a sent message wears its attachment chip where the badge sat', async ({ pa
       await expect(chips).toHaveCount(0);
       await expect(message).toContainText('[Image: board.png]');
     } else {
-      // The same chip the writing box gives it, named and in order, with not a
+      // The same chip the message input gives it, named and in order, with not a
       // bracket anywhere in what they wrote.
       await expect(chips).toHaveCount(2);
       await expect(chips.nth(0)).toHaveText('board.png');
@@ -116,7 +116,7 @@ test('a sent message wears its attachment chip where the badge sat', async ({ pa
       await expect(message).not.toContainText('[Image:');
 
       // Proven by position, not just by order: each chip sits on the same line
-      // as the words it was attached between, which is what the writing box
+      // as the words it was attached between, which is what the message input
       // shows and what breaking the prose into blocks either side would lose.
       const words = await message.locator('p').first().boundingBox();
       const first = await chips.nth(0).boundingBox();

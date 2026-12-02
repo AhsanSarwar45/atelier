@@ -541,7 +541,7 @@ test.describe('how a chat scrolls', () => {
       // as them scrolling away is how the chat quietly stopped following.
       await expect(
         page.getByTestId('back-to-now'),
-        'the window resizing made the chat let go of its own end',
+        'the window resizing made the chat release its own end',
       ).toHaveAttribute('data-shown', 'no');
       expect(
         await inView(page, longChatSaid(chat.count - 1)),
@@ -638,7 +638,7 @@ test.describe('how a chat scrolls', () => {
       await settled(page);
 
       // Reaching the head repeatedly eventually reaches the first turn; no
-      // invisible zero-height sentinel or one-shot latch may impose a ceiling.
+      // invisible zero-height sentinel or one-shot latch may impose a limit.
       for (let n = 0; n < 12 && (await page.getByText(longChatSaid(0), { exact: true }).count()) === 0; n += 1) {
         await page.mouse.wheel(0, -1500);
         await page.waitForTimeout(250);

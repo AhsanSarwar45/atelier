@@ -141,7 +141,7 @@ fn remove_provider_skills(machinery: &Path, homes: &Homes) -> Result<(), String>
     Ok(())
 }
 
-/// Take back the external-review runner from the personal bin, if the link there
+/// Remove the external-review runner from the personal bin, if the link there
 /// still resolves to the machinery's own script.
 fn remove_external_review(machinery: &Path, homes: &Homes) -> Result<(), String> {
     let link = homes.personal_bin.join("external-review");
@@ -522,7 +522,7 @@ mod tests {
             );
         }
 
-        // Every owned artifact is gone from our tree.
+        // Every owned artifact has been removed from our tree.
         for owned in [
             "claude/agents/researcher.md",
             "claude/skills/spec",

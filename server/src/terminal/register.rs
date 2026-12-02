@@ -30,7 +30,7 @@
 //!
 //! ## What becomes of a shell that has ended
 //!
-//! Someone types `exit` and the shell is gone, but the session is not finished
+//! Someone types `exit` and the shell has exited, but the session is not finished
 //! being useful: the browser watching it still has the last of what it printed
 //! to draw, and a page reloaded a second later still wants the tab back so it
 //! can show that and close it. So an ended shell is kept a few minutes and then
@@ -44,7 +44,7 @@
 //! cost is that the last few ended shells of a session stay in memory until the
 //! next call, which is one file descriptor and up to a quarter of a megabyte of
 //! remembered output each. A thread that woke every minute to find nothing to do
-//! would cost more than that and buy a bound that is already there.
+//! would cost more than that and buy a bound that already exists.
 
 use crate::terminal::pump::Pump;
 use crate::terminal::shell::Shell;
@@ -245,7 +245,7 @@ impl Register {
 
 /// Drops every session whose shell ended longer ago than `after`.
 ///
-/// Letting go of the last share of a session is what kills the child, waits for
+/// Releasing the last share of a session is what kills the child, waits for
 /// it, and closes the master, which is in turn what ends the pump's thread. So
 /// this is the whole of the cleaning up, and there is nothing else to remember
 /// to do.

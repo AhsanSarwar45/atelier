@@ -174,8 +174,8 @@ for (const provider of ['claude', 'codex'] as const) test(`${provider} chat guid
   await page.screenshot({ path: join(results, `guidance-badge-${provider}.png`), animations: 'disabled' });
   await badge.click();
   const guidance = page.getByTestId('guidance-popover');
-  await expect(guidance.getByText('Included in this connection · 2')).toBeVisible();
-  await expect(guidance.getByText('Available on demand · 2')).toBeVisible();
+  await expect(guidance.getByText('Loaded in this session · 2')).toBeVisible();
+  await expect(guidance.getByText('Available when needed · 2')).toBeVisible();
   await expect(guidance.getByText('Revision diagnostic-revision-only')).not.toBeVisible();
   await expect(guidance.getByText(/Command · Project/)).toBeVisible();
   await page.screenshot({ path: join(results, `active-guidance-after-${provider}.png`), animations: 'disabled' });

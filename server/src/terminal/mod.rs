@@ -1,7 +1,7 @@
 //! The terminal: a real shell, reachable from the app.
 //!
 //! `shell` is one shell on a pseudo-terminal and the order its pieces have to
-//! be let go in. `pump` is the one thread that drains it, gathering what it
+//! be released in. `pump` is the one thread that drains it, gathering what it
 //! prints into a few large messages, keeping the last of it for someone who
 //! comes back, and waiting rather than growing when a viewer falls behind.
 //! `register` is every shell this server has open, owned by the process so a

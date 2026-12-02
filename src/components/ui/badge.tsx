@@ -335,7 +335,7 @@ type BadgeOwnProps = React.ComponentProps<'span'> &
      * A colour the DATA carries as a hex string — a tag's own `#rrggbb`. The
      * chip is washed in it, lettered and edged in it; `colorFill` says how
      * hard. It overrides `variant`, and it is the one place in the app a tag's
-     * hex becomes a style, so the screens that show tags write none of their
+     * hex becomes a style, so the screens that show tags write none of theirs
      * own.
      */
     color?: string;
@@ -472,7 +472,7 @@ const BadgeDot = React.forwardRef<HTMLSpanElement, BadgeDotOwnProps>(function Ba
 /**
  * The same chip, built as a DOM node rather than rendered.
  *
- * CodeMirror draws the writing box's contents itself: a badge standing in for
+ * CodeMirror draws the message input's contents itself: a badge standing in for
  * an attachment or a path is a `WidgetType`, whose `toDOM` hands back an
  * element, so there is no React there to render `<Badge>` into. That one seam
  * is how the composer's image chip came to be a SECOND chip — it borrowed
@@ -483,7 +483,7 @@ const BadgeDot = React.forwardRef<HTMLSpanElement, BadgeDotOwnProps>(function Ba
  * complaint the user made off the running app (bw-e9p5.1).
  *
  * So the seam is closed here instead of being re-spelled there: this is the
- * component, in the one shape the writing box can accept. `one-set-of-parts`
+ * component, in the one shape the message input can accept. `one-set-of-parts`
  * cannot catch a chip built this way — it reads JSX class strings, and these
  * are assignments — so the only thing keeping the two honest is that there is
  * nowhere else to get a chip from.

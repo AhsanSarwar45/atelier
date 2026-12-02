@@ -266,7 +266,7 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
 
       <SettingsGroup title="Agent">
         <AgentFields agent={draft.agent} onChange={(agent) => edit((w) => ({ ...w, agent }))} projectId={projectId} projectPath={projectPath} idPrefix="workflow" />
-        <SettingRow label="Runs at once" description="More runs wait in a queue" htmlFor="workflow-max-concurrent">
+        <SettingRow label="Max concurrent runs" description="Additional runs are queued" htmlFor="workflow-max-concurrent">
           <Input
             id="workflow-max-concurrent"
             type="number"

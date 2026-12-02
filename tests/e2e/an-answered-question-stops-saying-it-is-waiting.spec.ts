@@ -90,7 +90,7 @@ test('the waiting line goes when the answer is given, not when the agent next sp
     await expect(card).toContainText(HEADER);
     const line = page.getByTestId('working-line');
     await expect(line).toHaveAttribute('data-waiting', 'true');
-    await expect(line).toContainText('Waiting for you');
+    await expect(line).toContainText('Needs input');
 
     await card.getByLabel(CHOSEN).click();
     await card.getByRole('button', { name: 'Answer' }).click();
@@ -104,10 +104,10 @@ test('the waiting line goes when the answer is given, not when the agent next sp
       // The build before the fix: the card says answered and the line, an inch
       // below it, still says the user has not answered.
       await expect(line).toHaveAttribute('data-waiting', 'true');
-      await expect(line).toContainText('Waiting for you');
+      await expect(line).toContainText('Needs input');
     } else {
       await expect(line).toHaveAttribute('data-waiting', 'false', { timeout: 15_000 });
-      await expect(line).not.toContainText('Waiting for you');
+      await expect(line).not.toContainText('Needs input');
       await expect(line).toContainText('Working');
     }
     await page.screenshot({

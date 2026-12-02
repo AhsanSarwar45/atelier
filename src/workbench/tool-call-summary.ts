@@ -1,7 +1,7 @@
 /**
  * What a tool call DID, in the words the manager would use for it.
  *
- * The complaint this answers is their, 2026-08-24: "whenever claude runs
+ * The complaint this answers is theirs, 2026-08-24: "whenever claude runs
  * commands, it shows as those raw commands and its difficult for reader to know
  * what it is… it will say that in plain language, for example 'Closed bead
  * efd-dfd'". Seven of every ten calls a chat makes is a shell command, and
@@ -276,7 +276,7 @@ const PASSES_THROUGH: Record<string, number> = {
 const RTK_OWN = ['gain', 'discover'];
 
 /**
- * Words that shape what came before them rather than doing something of their
+ * Words that shape what came before them rather than doing something of theirs
  * own. After a real stage they are dropped; on their own they still count.
  */
 const TRIMMERS = [
@@ -531,8 +531,8 @@ function graveStage(head: string, argv: string[]): Stage | null {
       return { text: 'Force-pushed', kind: 'grave', grave: true };
     }
     if (sub === 'rm') return { text: `Deleted ${brief(place(object(git, 2))) || 'a tracked file'}`, kind: 'grave', grave: true };
-    if (sub === 'clean' && !has(git, '-n', '--dry-run')) return { text: 'Threw away untracked files', kind: 'grave', grave: true };
-    if (sub === 'reset' && has(git, '--hard')) return { text: 'Threw away every change', kind: 'grave', grave: true };
+    if (sub === 'clean' && !has(git, '-n', '--dry-run')) return { text: 'Removed untracked files', kind: 'grave', grave: true };
+    if (sub === 'reset' && has(git, '--hard')) return { text: 'Discarded every change', kind: 'grave', grave: true };
     if (sub === 'branch' && has(git, '-d', '-D', '--delete')) return { text: 'Deleted a branch', kind: 'grave', grave: true };
     if (sub === 'tag' && has(git, '-d', '--delete')) return { text: 'Deleted a tag', kind: 'grave', grave: true };
     if (sub === 'worktree' && git[2] === 'remove') return { text: 'Removed a worktree', kind: 'grave', grave: true };
@@ -564,7 +564,7 @@ function graveStage(head: string, argv: string[]): Stage | null {
     const nameAt = argv.indexOf('-name');
     const pattern = nameAt >= 0 ? argv[nameAt + 1] : '';
     return {
-      text: pattern ? `Deleted every ${brief(pattern, 32)}` : 'Deleted what it found',
+      text: pattern ? `Deleted every ${brief(pattern, 32)}` : 'Deleted matching files',
       kind: 'grave',
       grave: true,
     };
@@ -667,10 +667,10 @@ const GIT: Record<string, (argv: string[]) => string> = {
   fetch: () => 'Fetched',
   checkout: (a) => `Checked out ${brief(object(a, 2)) || 'a branch'}`,
   switch: (a) => `Switched to ${brief(object(a, 2)) || 'a branch'}`,
-  branch: (a) => (has(a, '-b', '-c') ? 'Made a branch' : 'Listed the branches'),
+  branch: (a) => (has(a, '-b', '-c') ? 'Created a branch' : 'Listed the branches'),
   merge: (a) => has(a, '--abort') ? 'Aborted the merge' : has(a, '--continue') ? 'Continued the merge' : `Merged ${brief(object(a, 2)) || 'a branch'}`,
   rebase: (a) => has(a, '--abort') ? 'Aborted the rebase' : has(a, '--continue') ? 'Continued the rebase' : has(a, '--skip') ? 'Skipped a rebase commit' : `Rebased onto ${brief(object(a, 2)) || 'main'}`,
-  stash: (a) => (a[2] === 'pop' || a[2] === 'apply' ? 'Took the stash back' : 'Stashed the changes'),
+  stash: (a) => (a[2] === 'pop' || a[2] === 'apply' ? 'Popped the stash' : 'Stashed the changes'),
   reset: () => 'Unstaged the changes',
   restore: (a) => `Restored ${brief(place(object(a, 2))) || 'a file'}`,
   grep: (a) => `Searched the history for ${brief(object(a, 2))}`,
@@ -690,12 +690,12 @@ const GIT: Record<string, (argv: string[]) => string> = {
     return 'Listed the remotes';
   },
   clone: (a) => `Cloned ${address(object(a, 2)) || 'a repository'}`,
-  init: () => 'Started a repository',
+  init: () => 'Initialized a repository',
   apply: (a) => has(a, '--check') ? 'Checked whether a patch applies' : 'Applied a patch',
   am: () => 'Applied a patch',
   cherry: () => 'Compared the branches',
   'cherry-pick': (a) => has(a, '--abort') ? 'Aborted the cherry-pick' : has(a, '--continue') ? 'Continued the cherry-pick' : `Cherry-picked ${brief(object(a, 2))}`,
-  describe: () => 'Named the current commit',
+  describe: () => 'Described the current commit',
   shortlog: () => 'Read the history',
   worktree: (a) => {
     const how = a[2] ?? '';
@@ -703,7 +703,7 @@ const GIT: Record<string, (argv: string[]) => string> = {
     // manager, reading it on their own screen: "wtf does cutting a wotkree
     // mean?" — git's own verb is `add`, and the sentence is for a reader, not
     // for git (bw-gci9).
-    if (how === 'add') return `Made a worktree${object(a, 3) ? ` at ${leaf(object(a, 3))}` : ''}`;
+    if (how === 'add') return `Created a worktree${object(a, 3) ? ` at ${leaf(object(a, 3))}` : ''}`;
     if (how === 'remove') return 'Removed a worktree';
     if (how === 'prune') return 'Pruned the worktrees';
     return 'Listed the worktrees';
@@ -748,7 +748,7 @@ const CARGO: Record<string, string> = {
   doc: 'Built the Rust docs',
   add: 'Added a Rust dependency',
   update: 'Updated the Rust dependencies',
-  tree: 'Read the Rust dependency tree',
+  tree: 'Showed the dependency tree',
 };
 
 /** Which kind a Rust subcommand belongs to. */
@@ -866,10 +866,10 @@ function nodePackage(argv: string[]): { kind: RanKind; said: string } {
   }
   if (sub === 'uninstall' || sub === 'remove' || sub === 'rm') return { kind: 'grave', said: 'Removed dependencies' };
   if (sub === 'list' || sub === 'ls' || sub === 'outdated' || sub === 'view' || sub === 'why') {
-    return { kind: 'read', said: 'Read the dependencies' };
+    return { kind: 'read', said: 'Listed dependencies' };
   }
   if (sub === 'audit') return { kind: 'read', said: 'Audited the dependencies' };
-  if (sub === 'pack') return { kind: 'build', said: 'Packed the package' };
+  if (sub === 'pack') return { kind: 'build', said: 'Created a package' };
   if (sub === 'test') return { kind: 'test', said: 'Ran the tests' };
   if (sub === 'run' || sub === 'run-script') {
     const name = object(argv, 2);
@@ -909,7 +909,7 @@ function address(url: string): string {
 
 function dependencySaid(argv: string[]): string {
   const sub = argv.find((word, at) => at > 0 && !word.startsWith('-')) ?? '';
-  if (['list', 'show', 'freeze', 'outdated', 'check', 'tree'].includes(sub)) return 'Read the dependencies';
+  if (['list', 'show', 'freeze', 'outdated', 'check', 'tree'].includes(sub)) return 'Listed dependencies';
   if (['uninstall', 'remove'].includes(sub)) return 'Removed dependencies';
   if (['update', 'sync', 'lock'].includes(sub)) return 'Updated the dependencies';
   return 'Installed the dependencies';
@@ -1055,8 +1055,8 @@ const HEADS: Record<string, Rule> = {
       }
       if (sub === 'issue') return 'Worked on an issue';
       if (sub === 'run') return 'Checked a workflow run';
-      if (sub === 'api') return 'Asked the GitHub API';
-      return sub ? `Asked GitHub for ${sub}` : 'Asked GitHub';
+      if (sub === 'api') return 'Queried the GitHub API';
+      return sub ? `Queried GitHub for ${sub}` : 'Queried GitHub';
     },
   },
 
@@ -1104,21 +1104,21 @@ const HEADS: Record<string, Rule> = {
       return what.length > 1 ? `Read ${what.length} files` : `Read ${brief(place(what[0]!))}`;
     },
   },
-  head: { kind: 'read', say: (a) => (object(a, 1) ? `Read the top of ${brief(place(object(a, 1)))}` : null) },
+  head: { kind: 'read', say: (a) => (object(a, 1) ? `Read the first lines of ${brief(place(object(a, 1)))}` : null) },
   tail: {
     kind: 'read',
     say: (a) => {
       const target = objects(a, 1).filter((word) => !/^\+?\d+$/.test(word)).at(-1) ?? '';
-      return target ? `Read the end of ${brief(place(target))}` : 'Read the end of the output';
+      return target ? `Read the last lines of ${brief(place(target))}` : 'Read the last lines of the output';
     },
   },
   tee: { kind: 'edit', say: (a) => `Wrote ${brief(place(object(a, 1))) || 'the output'}` },
   ls: { kind: 'read', say: (a) => `Listed ${worthNaming(object(a, 1)) ? brief(place(object(a, 1))) : 'this folder'}` },
   wc: { kind: 'read', say: (a) => (object(a, 1) ? `Counted ${brief(place(object(a, 1)))}` : 'Counted the lines') },
   stat: { kind: 'read', say: (a) => `Checked ${brief(place(object(a, 1))) || 'a file'}` },
-  du: { kind: 'read', say: () => 'Measured what is on disk' },
+  du: { kind: 'read', say: () => 'Checked disk usage' },
   df: { kind: 'system', say: () => 'Checked the free space' },
-  strings: { kind: 'read', say: (a) => `Read the text out of ${brief(place(object(a, 1))) || 'a file'}` },
+  strings: { kind: 'read', say: (a) => `Extracted text from ${brief(place(object(a, 1))) || 'a file'}` },
   pdftotext: { kind: 'read', say: (a) => objects(a, 1).at(-1) && objects(a, 1).at(-1) !== '-' ? 'Extracted text from a PDF' : 'Read text from a PDF' },
   pdfinfo: { kind: 'read', say: () => 'Read PDF information' },
   readlink: { kind: 'read', say: (a) => `Resolved ${brief(place(object(a, 1))) || 'a path'}` },
@@ -1186,10 +1186,10 @@ const HEADS: Record<string, Rule> = {
       if (has(a, '-i')) return `Rewrote ${brief(place(target)) || 'a file'}`;
       // `sed -n '120,180p' file` is how a range of a file gets read.
       if (has(a, '-n') && target) return `Read part of ${brief(place(target))}`;
-      return target ? `Picked lines out of ${brief(place(target))}` : 'Processed text';
+      return target ? `Extracted lines from ${brief(place(target))}` : 'Processed text';
     },
   },
-  awk: { kind: 'data', say: (a) => (objects(a, 1).length > 1 ? 'Picked fields out of a file' : 'Picked fields out of input') },
+  awk: { kind: 'data', say: (a) => (objects(a, 1).length > 1 ? 'Extracted fields from a file' : 'Extracted fields from input') },
   mkdir: { kind: 'edit', say: (a) => `Made ${brief(place(object(a, 1))) || 'a folder'}` },
   touch: { kind: 'edit', say: (a) => `Made ${brief(place(object(a, 1))) || 'a file'}` },
   cp: {
@@ -1209,17 +1209,17 @@ const HEADS: Record<string, Rule> = {
   ln: { kind: 'edit', say: (a) => `Linked ${brief(place(objects(a, 1)[objects(a, 1).length - 1] ?? '')) || 'a path'}` },
   chmod: { kind: 'edit', say: (a) => `Changed the permissions on ${brief(place(objects(a, 1)[1] ?? '')) || 'a path'}` },
   chown: { kind: 'edit', say: (a) => `Changed the user of ${brief(place(objects(a, 1)[1] ?? '')) || 'a path'}` },
-  tar: { kind: 'edit', say: (a) => (has(a, '-x') ? 'Unpacked an archive' : 'Packed an archive') },
-  zip: { kind: 'edit', say: () => 'Packed an archive' },
+  tar: { kind: 'edit', say: (a) => (has(a, '-x') ? 'Unpacked an archive' : 'Created an archive') },
+  zip: { kind: 'edit', say: () => 'Created an archive' },
   unzip: { kind: 'edit', say: () => 'Unpacked an archive' },
   gzip: { kind: 'edit', say: () => 'Compressed a file' },
-  '7z': { kind: 'edit', say: (a) => ['x', 'e'].includes(a[1] ?? '') ? 'Unpacked an archive' : 'Packed an archive' },
+  '7z': { kind: 'edit', say: (a) => ['x', 'e'].includes(a[1] ?? '') ? 'Unpacked an archive' : 'Created an archive' },
   'rsvg-convert': { kind: 'edit', say: () => 'Converted an SVG' },
   pdftoppm: { kind: 'edit', say: () => 'Rendered pages from a PDF' },
   patch: { kind: 'edit', say: () => 'Applied a patch' },
   apply_patch: { kind: 'edit', say: () => 'Changed files' },
   install: { kind: 'edit', say: () => 'Installed files' },
-  mktemp: { kind: 'edit', say: (a) => has(a, '-d') ? 'Made a temporary folder' : 'Made a temporary file' },
+  mktemp: { kind: 'edit', say: (a) => has(a, '-d') ? 'Created a temporary folder' : 'Created a temporary file' },
 
   // Running things.
   node: { kind: 'run', say: (a) => runSaid(a, 'Node') },
@@ -1257,15 +1257,15 @@ const HEADS: Record<string, Rule> = {
   wget: { kind: 'net', say: (a) => `Downloaded ${address(object(a, 1)) || 'a page'}` },
   ssh: { kind: 'net', say: (a) => `Ran a command on ${brief(object(a, 1)) || 'another machine'}` },
   scp: { kind: 'net', say: () => 'Copied files to another machine' },
-  rsync: { kind: 'net', say: () => 'Copied files across' },
+  rsync: { kind: 'net', say: () => 'Synced files' },
   cloudflared: { kind: 'net', say: () => 'Ran a Cloudflare tunnel' },
 
   // The machine.
-  ps: { kind: 'system', say: () => 'Listed what is running' },
+  ps: { kind: 'system', say: () => 'Listed processes' },
   pgrep: { kind: 'system', say: (a) => `Looked for ${brief(object(a, 1)) || 'a running program'}` },
-  ss: { kind: 'system', say: () => 'Checked what is listening' },
-  lsof: { kind: 'system', say: () => 'Checked what is listening' },
-  netstat: { kind: 'system', say: () => 'Checked what is listening' },
+  ss: { kind: 'system', say: () => 'Checked listening ports' },
+  lsof: { kind: 'system', say: () => 'Checked listening ports' },
+  netstat: { kind: 'system', say: () => 'Checked listening ports' },
   systemctl: {
     kind: 'system',
     say: (a) => {
@@ -1278,7 +1278,7 @@ const HEADS: Record<string, Rule> = {
       if (how === 'cat') return `Read ${service}`;
       const did = SYSTEMD[how];
       if (did) return `${did} ${service}`;
-      return `Asked systemd for ${how || 'a service'}`;
+      return `Queried systemd for ${how || 'a service'}`;
     },
   },
   docker: {
@@ -1305,7 +1305,7 @@ const HEADS: Record<string, Rule> = {
         return 'Worked on the containers';
       }
       if (sub === 'run') return 'Started a container';
-      return sub ? `Asked Docker to ${sub}` : 'Asked Docker';
+      return sub ? `Queried Docker to ${sub}` : 'Queried Docker';
     },
   },
   kubectl: {
@@ -1317,7 +1317,7 @@ const HEADS: Record<string, Rule> = {
       if (sub === 'exec') return 'Ran a command in a pod';
       if (sub === 'describe') return `Described ${object(a, 2) || 'a resource'}`;
       if (sub === 'apply') return 'Applied a manifest';
-      return sub ? `Asked the cluster to ${sub}` : 'Asked the cluster';
+      return sub ? `Queried the cluster to ${sub}` : 'Queried the cluster';
     },
   },
   date: { kind: 'system', say: () => 'Checked the time' },
@@ -1345,10 +1345,10 @@ const HEADS: Record<string, Rule> = {
   psql: { kind: 'data', say: () => 'Queried the database' },
   mysql: { kind: 'data', say: () => 'Queried the database' },
   mongosh: { kind: 'data', say: () => 'Queried MongoDB' },
-  jq: { kind: 'data', say: () => 'Picked fields out of some JSON' },
+  jq: { kind: 'data', say: () => 'Extracted fields from some JSON' },
   sort: { kind: 'data', say: () => 'Sorted lines' },
   uniq: { kind: 'data', say: () => 'Removed duplicate lines' },
-  cut: { kind: 'data', say: () => 'Picked columns out of text' },
+  cut: { kind: 'data', say: () => 'Extracted columns from text' },
   paste: { kind: 'data', say: () => 'Joined columns of text' },
   comm: { kind: 'data', say: () => 'Compared sorted text' },
   column: { kind: 'data', say: () => 'Aligned columns of text' },
@@ -1357,9 +1357,9 @@ const HEADS: Record<string, Rule> = {
   od: { kind: 'data', say: () => 'Read binary data' },
   shuf: { kind: 'data', say: () => 'Shuffled lines' },
   html2text: { kind: 'data', say: () => 'Read text from HTML' },
-  dirname: { kind: 'data', say: () => 'Picked a folder out of a path' },
+  dirname: { kind: 'data', say: () => 'Extracted a folder from a path' },
   base64: { kind: 'data', say: () => 'Converted base64 data' },
-  basename: { kind: 'data', say: () => 'Picked a file name out of a path' },
+  basename: { kind: 'data', say: () => 'Extracted a file name from a path' },
   tr: { kind: 'data', say: () => 'Translated text' },
   codegraph: { kind: 'search', say: () => 'Searched Codegraph' },
 
@@ -1372,7 +1372,7 @@ const HEADS: Record<string, Rule> = {
   free: { kind: 'system', say: () => 'Checked memory use' },
   journalctl: { kind: 'system', say: () => 'Read the system log' },
   pstree: { kind: 'system', say: () => 'Listed the process tree' },
-  uptime: { kind: 'system', say: () => 'Checked how long the system has run' },
+  uptime: { kind: 'system', say: () => 'Checked uptime' },
   nproc: { kind: 'system', say: () => 'Counted the processors' },
   findmnt: { kind: 'system', say: () => 'Listed the mounted filesystems' },
   whoami: { kind: 'system', say: () => 'Checked the current user' },
@@ -1987,18 +1987,18 @@ function file(input: Record<string, unknown>, ...names: string[]): string {
 
 /** The browser calls that actually turn up, in the words a reader would use. */
 const BROWSER: Record<string, string> = {
-  take_screenshot: 'Looked at the screen',
+  take_screenshot: 'Took a screenshot',
   take_snapshot: 'Read the page',
   navigate_page: 'Opened a page',
   new_page: 'Opened a page',
   close_page: 'Closed a page',
   list_pages: 'Listed the open pages',
   select_page: 'Switched pages',
-  click: 'Clicked something on the page',
+  click: 'Clicked an element',
   fill: 'Typed into the page',
   fill_form: 'Filled in a form',
   upload_file: 'Uploaded a file to the page',
-  hover: 'Hovered over something',
+  hover: 'Hovered over an element',
   press_key: 'Pressed a key',
   type_text: 'Typed into the page',
   resize_page: 'Resized the window',
@@ -2006,10 +2006,10 @@ const BROWSER: Record<string, string> = {
   evaluate_script: 'Ran a script in the page',
   list_console_messages: 'Read the console',
   get_console_message: 'Read the console',
-  list_network_requests: 'Read the network traffic',
+  list_network_requests: 'Listed network requests',
   get_network_request: 'Read a network request',
-  performance_start_trace: 'Started measuring the page',
-  performance_stop_trace: 'Stopped measuring the page',
+  performance_start_trace: 'Started a performance trace',
+  performance_stop_trace: 'Stopped a performance trace',
   lighthouse_audit: 'Audited the page',
   emulate: 'Emulated a device',
 };
@@ -2080,10 +2080,10 @@ const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
       grave: false,
     };
   },
-  BashOutput: () => ({ said: 'Checked on a command left running', kind: 'system', grave: false }),
+  BashOutput: () => ({ said: 'Checked a background command', kind: 'system', grave: false }),
   Wait: () => ({ said: 'Waited for a running command', kind: 'wait', grave: false }),
   wait: () => ({ said: 'Waited for a running command', kind: 'wait', grave: false }),
-  KillShell: () => ({ said: 'Stopped a command left running', kind: 'grave', grave: true }),
+  KillShell: () => ({ said: 'Stopped a background command', kind: 'grave', grave: true }),
   Agent: (i) => {
     const what = arg(i, 'description', 'prompt', 'message');
     const who = arg(i, 'subagent_type', 'task_name');
@@ -2107,20 +2107,20 @@ const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
   }),
   TaskCreate: (i) => {
     const what = arg(i, 'description', 'title');
-    return { said: what ? `Started work on ${brief(what, 48)}` : 'Started a piece of work', kind: 'agent', grave: false };
+    return { said: what ? `Started work on ${brief(what, 48)}` : 'Started a task', kind: 'agent', grave: false };
   },
-  TaskUpdate: () => ({ said: 'Moved a piece of work on', kind: 'agent', grave: false }),
-  TaskGet: () => ({ said: 'Read a piece of work', kind: 'agent', grave: false }),
+  TaskUpdate: () => ({ said: 'Moved a task on', kind: 'agent', grave: false }),
+  TaskGet: () => ({ said: 'Showed a task', kind: 'agent', grave: false }),
   TaskOutput: () => ({ said: "Read a subagent's output", kind: 'agent', grave: false }),
   TaskStop: () => ({ said: 'Stopped a subagent', kind: 'grave', grave: true }),
-  TaskList: () => ({ said: 'Listed the work in flight', kind: 'agent', grave: false }),
+  TaskList: () => ({ said: 'Listed the work in progress', kind: 'agent', grave: false }),
   TeamCreate: () => ({ said: 'Created an agent team', kind: 'agent', grave: false }),
   TeamDelete: () => ({ said: 'Deleted an agent team', kind: 'grave', grave: true }),
   Skill: (i) => {
     const named2 = arg(i, 'skill');
     return { said: named2 ? `Ran the ${brief(named2)} skill` : 'Ran a skill', kind: 'agent', grave: false };
   },
-  ToolSearch: () => ({ said: 'Looked for a tool it could use', kind: 'agent', grave: false }),
+  ToolSearch: () => ({ said: 'Searched for tools', kind: 'agent', grave: false }),
   Workflow: () => ({ said: 'Ran a workflow', kind: 'agent', grave: false }),
   WebFetch: (i) => ({ said: `Fetched ${address(arg(i, 'url')) || 'a page'}`, kind: 'web', grave: false }),
   WebSearch: (i) => {
@@ -2137,13 +2137,13 @@ const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
   AskUserQuestion: () => ({ said: 'Asked you a question', kind: 'agent', grave: false }),
   request_user_input: () => ({ said: 'Asked you a question', kind: 'agent', grave: false }),
   SendFeedback: () => ({ said: 'Sent feedback', kind: 'net', grave: false }),
-  ExitPlanMode: () => ({ said: 'Put a plan up for you', kind: 'agent', grave: false }),
+  ExitPlanMode: () => ({ said: 'Proposed a plan', kind: 'agent', grave: false }),
   EnterPlanMode: () => ({ said: 'Started planning', kind: 'agent', grave: false }),
   EnterWorktree: () => ({ said: 'Moved into a worktree', kind: 'vcs', grave: false }),
   ExitWorktree: () => ({ said: 'Left the worktree', kind: 'vcs', grave: false }),
-  Monitor: () => ({ said: 'Watched for something to happen', kind: 'system', grave: false }),
-  ScheduleWakeup: () => ({ said: 'Set when to look again', kind: 'system', grave: false }),
-  ReportFindings: () => ({ said: 'Reported what the review found', kind: 'agent', grave: false }),
+  Monitor: () => ({ said: 'Started a monitor', kind: 'system', grave: false }),
+  ScheduleWakeup: () => ({ said: 'Scheduled a wake-up', kind: 'system', grave: false }),
+  ReportFindings: () => ({ said: 'Reported review findings', kind: 'agent', grave: false }),
   CronCreate: () => ({ said: 'Scheduled a job', kind: 'system', grave: false }),
   CronList: () => ({ said: 'Listed the scheduled jobs', kind: 'system', grave: false }),
   CronDelete: () => ({ said: 'Removed a scheduled job', kind: 'grave', grave: true }),
@@ -2170,7 +2170,7 @@ export const KNOWN_TOOLS: string[] = Object.keys(CALLS);
  *
  * The name still wins where it is known: it says what the call DID, in a
  * sentence, and `execute` says only that something ran. This is the floor, not
- * the ceiling.
+ * the limit.
  *
  * `think` and `other` have no honest translation here -- there is no kind for
  * an agent's private reasoning, and `other` is the protocol's own word for "no
@@ -2262,23 +2262,23 @@ export function rawTitle(name: string, input: Record<string, unknown>): string {
  */
 const UNDER_WAY: Record<string, string> = {
   Aborted: 'Aborting', Added: 'Adding', Asked: 'Asking', Blamed: 'Blaming', Built: 'Building',
-  Changed: 'Changing', Checked: 'Checking', Claimed: 'Claiming', Cloned: 'Cloning', Created: 'Creating',
+  Changed: 'Changing', Checked: 'Checking', Claimed: 'Claiming', Clicked: 'Clicking', Cloned: 'Cloning', Created: 'Creating',
   Closed: 'Closing', Commented: 'Commenting', Committed: 'Committing', Continued: 'Continuing',
   Compared: 'Comparing', Copied: 'Copying', Counted: 'Counting',
-  Deleted: 'Deleting', Diffed: 'Diffing', Downloaded: 'Downloading',
+  Deleted: 'Deleting', Disabled: 'Disabling', Described: 'Describing', Diffed: 'Diffing', Discarded: 'Discarding', Downloaded: 'Downloading', Enabled: 'Enabling', Extracted: 'Extracting',
   Fetched: 'Fetching', 'Force-pushed': 'Force-pushing', Formatted: 'Formatting',
-  Found: 'Finding', Gave: 'Giving', Installed: 'Installing', Joined: 'Joining', Killed: 'Killing',
+  Found: 'Finding', Gave: 'Giving', Hovered: 'Hovering', Initialized: 'Initializing', Installed: 'Installing', Joined: 'Joining', Killed: 'Killing',
   Labeled: 'Labeling', Landed: 'Landing', Left: 'Leaving', Linked: 'Linking', Linted: 'Linting',
   Listed: 'Listing', Looked: 'Looking', Made: 'Making', Measured: 'Measuring',
   Merged: 'Merging', Messaged: 'Messaging', Moved: 'Moving', Opened: 'Opening',
-  Picked: 'Picking', Presented: 'Presenting', Published: 'Publishing', Pulled: 'Pulling', Pushed: 'Pushing',
+  Popped: 'Popping', Presented: 'Presenting', Proposed: 'Proposing', Published: 'Publishing', Pulled: 'Pulling', Pushed: 'Pushing',
   Put: 'Putting', Queried: 'Querying', Ran: 'Running', Read: 'Reading',
   Rebased: 'Rebasing', Released: 'Releasing', Removed: 'Removing', Reported: 'Reporting',
-  Resolved: 'Resolving', Restarted: 'Restarting', Restored: 'Restoring',
+  Resolved: 'Resolving', Restarted: 'Restarting', Restored: 'Restoring', Reverted: 'Reverting', Requested: 'Requesting',
   Reviewed: 'Reviewing', Rewrote: 'Rewriting', Scheduled: 'Scheduling',
   Searched: 'Searching', Sent: 'Sending', Set: 'Setting', Showed: 'Showing', Skipped: 'Skipping',
   Staged: 'Staging', Started: 'Starting', Stashed: 'Stashing', Stopped: 'Stopping',
-  Superseded: 'Superseding', Switched: 'Switching', Threw: 'Throwing', Took: 'Taking', Typechecked: 'Typechecking',
+  Superseded: 'Superseding', Switched: 'Switching', Synced: 'Syncing', Took: 'Taking', Typechecked: 'Typechecking',
   Unpacked: 'Unpacking', Unstaged: 'Unstaging', Waited: 'Waiting',
   Watched: 'Watching', Wrote: 'Writing',
 };

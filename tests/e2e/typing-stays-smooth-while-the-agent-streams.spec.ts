@@ -14,7 +14,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * The user reported it off the running app: "when chat is updating, writing in
  * the chatbox becomes stuttery" — and then, which is the sharper half of it,
  * that it is slow with the chat sitting still too, and worst on a phone. A
- * writing box is the one part of a screen that may never wait. Whatever else
+ * message input is the one part of a screen that may never wait. Whatever else
  * the app is doing, the character belongs on the screen on the next frame.
  *
  * Both halves were the same fault. The line being typed was a piece of the chat
@@ -32,7 +32,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * It types the same sentence twice into the same chat — once with the chat
  * idle, once while an answer streams into it. The idle run carries a budget of
  * its own, and the streaming run is measured against the idle one: an arriving
- * word costs the transcript a redraw, and it must cost the writing box nothing.
+ * word costs the transcript a redraw, and it must cost the message input nothing.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/typing-stays-smooth-while-the-agent-streams.spec.ts
  */
@@ -461,7 +461,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
     await cdp.send('Tracing.end');
     await tracingDone;
     const main = new Set(traced.filter((e) => e.name === 'thread_name' && e.args?.name === 'CrRendererMain').map((e) => e.tid));
-    // Self time: each piece of work less the pieces nested inside it.
+    // Self time: each task less the pieces nested inside it.
     const spent = new Map<string, number>();
     const work = traced
       .filter((e) => e.ph === 'X' && main.has(e.tid) && e.dur)

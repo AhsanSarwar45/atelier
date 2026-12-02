@@ -31,7 +31,7 @@ pub struct ProjectManifest {
 
 /// Older manifests also carry `use_beads`, `[git]`, `[beads]`,
 /// `[verification]`, `[review]` and `[cross_project]` — the board, landing,
-/// checks and external review settings. Those are gone; serde ignores the keys,
+/// checks and external review settings. Those have been removed; serde ignores the keys,
 /// so such a manifest still reads, and the next save leaves them out.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ProjectSettings {
@@ -242,7 +242,7 @@ pub fn migrate_legacy(root: &Path, data_dir: &Path) -> Result<Option<PathBuf>, S
 
 pub fn read(path: &Path) -> Result<ProjectManifest, String> {
     let text = fs::read_to_string(path)
-        .map_err(|error| format!("{} could not be read: {error}", path.display()))?;
+        .map_err(|error| format!("{} could not be loaded: {error}", path.display()))?;
     let manifest: ProjectManifest = toml::from_str(&text)
         .map_err(|error| format!("{} is not a valid project manifest: {error}", path.display()))?;
     validate(&manifest)?;
@@ -529,7 +529,7 @@ mod tests {
     }
 
     /// A chat name template is written as a list of tables the manager could
-    /// read and edit by hand, and reads back as it was arranged (bw-mv45).
+    /// read and edit manually, and reads back as it was arranged (bw-mv45).
     /// A manifest without one writes no `[chat_name]` at all.
     #[test]
     fn a_chat_name_template_round_trips_through_the_file() {

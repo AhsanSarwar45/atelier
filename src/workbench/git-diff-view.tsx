@@ -139,7 +139,7 @@ function FileDiff({
             wondering why it is shut. */}
         {!open && rows.length > LONG_ENOUGH_TO_WAIT && (
           <span data-testid="git-diff-long" className="shrink-0 text-[11px] text-t-faint">
-            long, click to read
+            long, click to expand
           </span>
         )}
         <span data-testid="git-diff-counts" className="ml-auto shrink-0 tabular-nums font-mono text-[11px]">
@@ -233,7 +233,7 @@ function sameAgain(before: GitDiffFile[] | null, now: GitDiffFile[]): GitDiffFil
   });
 }
 
-/** Which files a reader has shut, and which ones started shut. */
+/** The files the user has collapsed, and the ones collapsed by default. */
 function firstShape(files: GitDiffFile[]): Record<string, boolean> {
   const shape: Record<string, boolean> = {};
   files.forEach((file, at) => {
@@ -295,7 +295,7 @@ export function GitDiffView({
   const [made, setMade] = useState<GitCommitDetail | null>(null);
   /**
    * Which sections are open, kept by path so that a re-read — and there is one
-   * every five seconds — does not throw away what the user opened or shut.
+   * every five seconds — does not discard what the user opened or shut.
    * A file the user has said nothing about is not in here at all, and takes
    * the answer `firstShape` gives it.
    */

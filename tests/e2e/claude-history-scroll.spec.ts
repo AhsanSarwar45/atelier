@@ -360,7 +360,7 @@ test('an isolated external Claude chat pages upward without moving the visible m
       );
       return Math.abs(after - anchor!.top);
     }).toBeLessThanOrEqual(2);
-    await page.getByRole('button', { name: 'Back to the newest message' }).click();
+    await page.getByRole('button', { name: 'Jump to latest' }).click();
     await expect(page.getByTestId('user-message').filter({ hasText: 'Prompt 44' })).toHaveCount(1);
     await expect(page.getByTestId('assistant-message').filter({ hasText: 'Answer 44' })).toHaveCount(1);
   } finally {

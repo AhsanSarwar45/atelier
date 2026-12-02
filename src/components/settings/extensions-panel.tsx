@@ -180,10 +180,10 @@ export function ExtensionsPanel({
       try {
         const r = await run();
         setKinds(r.kinds);
-        if (r.ok === false) toast({ title: 'Not done', description: r.output, variant: 'destructive' });
+        if (r.ok === false) toast({ title: "Couldn't finish", description: r.output, variant: 'destructive' });
         else if (done) toast({ title: done });
       } catch (e) {
-        toast({ title: 'Not done', description: said(e), variant: 'destructive' });
+        toast({ title: "Couldn't finish", description: said(e), variant: 'destructive' });
       } finally {
         setBusy(null);
       }
@@ -195,7 +195,7 @@ export function ExtensionsPanel({
   if (!kinds) {
     return (
       <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary">
-        <Spinner /> Reading…
+        <Spinner /> Loading…
       </p>
     );
   }

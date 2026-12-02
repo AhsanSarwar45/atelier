@@ -6,7 +6,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 /**
  * Project settings > Topics: the project's ledger topics with their entry and
  * chat counts. Two task-sized topics, as agents made them in Corsetta, are
- * fixed by hand: one is renamed to its area, the other merged into it, and
+ * fixed manually: one is renamed to its area, the other merged into it, and
  * the merged ledger is read there; an entry's chat link leaves for that chat;
  * a topic is deleted.
  *

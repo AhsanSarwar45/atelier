@@ -22,7 +22,7 @@
  * - The slow look, for whatever no watcher could see — a folder over a network
  *   mount, a change while the watch was being re-established. It names nothing,
  *   which is how a caller is asked to re-read what it already draws.
- * - Coming back to the window, which is when a reader who has been away in a
+ * - Returning to the window, which is when a reader who has been away in a
  *   terminal wants the answer, and which is also the moment a hidden tab starts
  *   reading again: while it is hidden it reads nothing at all.
  *
@@ -70,7 +70,7 @@ export function useFolderReads(
     return fs.watch(root, (paths) => void readAgain(paths));
   }, [root, readAgain]);
 
-  // Coming back to the window, and the slow look while it is here.
+  // Returning to the window, and the slow look while it is here.
   useEffect(() => {
     if (!root) return;
     const lookAgain = () => {

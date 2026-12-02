@@ -1,5 +1,5 @@
 /**
- * What the restore list puts first, and which date a row carries.
+ * What the restore list puts first, and which date a row shows.
  *
  * Both are the same complaint: a chat that was genuinely being worked on sat
  * 54th of 55 rows and the list draws 40, so it was not merely low down, it was
@@ -35,7 +35,7 @@ function row(over: Partial<RestoreRow> = {}): RestoreRow {
   };
 }
 
-describe('the date a row carries', () => {
+describe('the date a row shows', () => {
   // The measured case: our log said 15:11 on the 17th, the conversation was
   // written at 16:02 the same day, and the row sorted on ours.
   it('takes the tool’s date when the chat moved on without us', () => {

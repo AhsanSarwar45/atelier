@@ -39,7 +39,7 @@ test('a starred provider is what the dialog opens on, and never a way past it', 
 
     const dialog = page.getByTestId('new-chat-provider-dialog');
     await expect(dialog).toBeVisible();
-    // The checkbox that spoke for whatever was selected is gone.
+    // The checkbox that spoke for whatever was selected has been removed.
     await expect(page.getByTestId('new-chat-default')).toHaveCount(0);
 
     const star = page.getByTestId('new-chat-provider-default-codex');

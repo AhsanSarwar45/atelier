@@ -390,9 +390,9 @@ pub async fn stop(id: &str, grace: u32) -> Result<(), String> {
     };
     match tokio::time::timeout(std::time::Duration::from_secs(u64::from(grace) + 10), stopped).await {
         Ok(Ok(status)) if status.is_success() || status == StatusCode::NOT_MODIFIED => Ok(()),
-        Ok(Ok(status)) => Err(format!("Docker answered {status}")),
+        Ok(Ok(status)) => Err(format!("Docker returned {status}")),
         Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err("Docker did not answer in time".into()),
+        Err(_) => Err("Docker did not respond in time".into()),
     }
 }
 
@@ -405,7 +405,7 @@ async fn get(upstream: &Path, path: &str) -> Result<Value, Box<dyn std::error::E
         .body(Full::new(Bytes::new()))?;
     let response = sender.send_request(request).await?;
     if !response.status().is_success() {
-        return Err(format!("Docker answered {path} with {}", response.status()).into());
+        return Err(format!("Docker returned {} for {path}", response.status()).into());
     }
     let body = response.into_body().collect().await?.to_bytes();
     Ok(serde_json::from_slice(&body)?)

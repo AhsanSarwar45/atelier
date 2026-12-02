@@ -29,7 +29,7 @@
 //! this being read, and the registry that knows which profiles exist is not
 //! this database. Rather than have the two disagree, the id is stored as
 //! written and the dialog reconciles it against the list it has just fetched:
-//! a default naming a profile that is gone simply is not among the profiles
+//! a default naming a profile that has been removed simply is not among the profiles
 //! offered, and the dialog opens on the system account. The alternative —
 //! checking here — would refuse a save for a profile that was deleted a moment
 //! later anyway, and would still have to be reconciled on the way out.
@@ -157,7 +157,7 @@ async fn write(
             if profiles::variable(provider).is_none() {
                 return Err((
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    format!("{provider} does not sign in, so there is no account to start it on."),
+                    format!("{provider} doesn't use accounts."),
                 ));
             }
             save(&db, &profile_key(provider), trimmed(profile.as_deref()))?;
@@ -192,7 +192,7 @@ async fn migrate(
 ) -> Result<Json<NewChatDefaults>, Refusal> {
     let already = db
         .setting(MIGRATED)
-        .map_err(|why| unreadable("The new-chat defaults could not be read", why))?
+        .map_err(|why| unreadable("The new-chat defaults could not be loaded", why))?
         .is_some();
 
     if !already {
@@ -216,7 +216,7 @@ async fn migrate(
 fn as_it_stands(db: &AppState) -> Result<NewChatDefaults, Refusal> {
     let read = |key: &str| {
         db.setting(key)
-            .map_err(|why| unreadable("The new-chat defaults could not be read", why))
+            .map_err(|why| unreadable("The new-chat defaults could not be loaded", why))
     };
 
     let mut profiles_chosen = BTreeMap::new();

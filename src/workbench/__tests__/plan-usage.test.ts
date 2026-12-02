@@ -1,7 +1,7 @@
 /**
  * Reading the SDK's own `/usage` answer.
  *
- * The fixture beside this file is not written by hand: it is the answer this
+ * The fixture beside this file is not written manually: it is the answer this
  * machine's SDK actually gave on 2026-08-20, saved verbatim. That matters,
  * because the published type for that answer is not what comes back — the
  * windows arrive twice (named fields AND a `limits[]` array), there are
@@ -241,7 +241,7 @@ describe('how long until it comes back', () => {
   });
 
   it('never says 0m, which reads as a stuck clock', () => {
-    expect(untilReads('2026-08-20T08:00:30Z', now)).toBe('any moment');
-    expect(untilReads('2026-08-20T07:00:00Z', now)).toBe('any moment');
+    expect(untilReads('2026-08-20T08:00:30Z', now)).toBe('soon');
+    expect(untilReads('2026-08-20T07:00:00Z', now)).toBe('soon');
   });
 });

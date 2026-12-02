@@ -23,7 +23,7 @@ test('installed Claude and Codex providers behind bundled ACP adapters are selec
   mkdirSync(FIXTURE, { recursive: true });
   // Not marked `isTest`: such a project is left out of `GET /api/projects`,
   // which is the only list the project screen reads, so the screen it is opened
-  // on draws "This project could not be read" instead of a chat (bw-1cqk). The
+  // on draws "This project could not be loaded" instead of a chat (bw-1cqk). The
   // folder is under the run's own tests directory, so the sweep still finds it.
   const made = await request.post('/api/projects', {
     data: { name: 'provider-availability', path: FIXTURE },

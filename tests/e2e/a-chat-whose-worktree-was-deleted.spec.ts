@@ -98,7 +98,7 @@ test('a chat whose worktree was deleted offers to recreate it or move the chat',
       title: 'Gone chat',
       lastActiveAt: new Date().toISOString(),
     });
-    // Deleted by hand, so git still lists it.
+    // Deleted manually, so git still lists it.
     rmSync(tree, { recursive: true, force: true });
 
     await openChat(page, project.id, sessionId);

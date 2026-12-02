@@ -26,7 +26,7 @@ pub struct Machine {
     pub path: Vec<PathBuf>,
 }
 
-/// What a command printed and whether it succeeded.
+/// A command's output and whether it succeeded.
 #[derive(Debug)]
 pub struct Ran {
     pub ok: bool,

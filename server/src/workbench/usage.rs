@@ -1,4 +1,4 @@
-//! Account-wide provider allowance normalization.
+//! Account-wide provider usage limit normalization.
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -22,7 +22,7 @@ pub struct PlanUsage {
 /// The usage resets an account holds, in one shape for every provider.
 ///
 /// Claude calls them grants and Codex calls them reset credits. Both are
-/// earned or granted allowances that refill the current limit windows early,
+/// earned or granted usage limits that refill the current limit windows early,
 /// and both expire, so the panel draws them the same way.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,7 +50,7 @@ pub struct PlanReset {
     pub usable: bool,
     /// Uses left in this reset, when one reset can be used more than once.
     pub left: Option<i64>,
-    /// The windows it refills, as `PlanWindow::key` values. Empty when the
+    /// The windows it resets, as `PlanWindow::key` values. Empty when the
     /// provider does not say.
     pub clears: Vec<String>,
 }
@@ -75,7 +75,7 @@ impl ResetOutcome {
             "already_used" => "This reset was already used.",
             "cooldown" => "A reset was used recently. Try again later.",
             "unconfirmed" => "Could not confirm the reset. Check your usage in a moment before trying again.",
-            _ => "Could not reset your limits. Nothing was used.",
+            _ => "Couldn't reset your limits. Your reset wasn't used.",
         };
         Self { outcome, message: message.into() }
     }
@@ -723,7 +723,7 @@ pub async fn read_claude_resets(directory: &std::path::Path) -> Result<Option<Pl
     Ok(claude_resets(&raw["cedar_ember"], chrono::Utc::now()))
 }
 
-/// Why a Claude account's plan could not be read over the account API.
+/// Why a Claude account's plan could not be loaded over the account API.
 #[derive(Debug, PartialEq)]
 pub enum ClaudeMiss {
     /// The login has run out. Only Claude may renew it, since a renewal
@@ -912,7 +912,7 @@ pub async fn use_codex_reset(
     }
 }
 
-/// Why a Codex account's plan could not be read over the ChatGPT API.
+/// Why a Codex account's plan could not be loaded over the ChatGPT API.
 #[derive(Debug, PartialEq)]
 pub enum CodexMiss {
     /// The login has run out or was refused. Codex renews it itself, so the
@@ -1147,7 +1147,7 @@ pub fn window_now(raw: &Value) -> Option<Value> {
     )
 }
 
-/// Read Claude's account allowance over the same native control channel as a
+/// Read Claude's account usage limit over the same native control channel as a
 /// chat; no SDK process is needed.
 ///
 /// Without `breakdown` Claude is told to skip its "what is driving your
@@ -1175,7 +1175,7 @@ pub(crate) fn claude_usage_request(breakdown: bool) -> Value {
     }
 }
 
-/// Read Codex's account allowance from its native app-server transport.
+/// Read Codex's account usage limit from its native app-server transport.
 pub async fn read_codex(
     transport: &crate::workbench::codex::transport::CodexTransport,
     at: impl Into<String>,

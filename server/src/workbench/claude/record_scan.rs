@@ -34,7 +34,7 @@ const SAVED_EVERY: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Scan {
-    /// Which file this was (its inode), and the byte just past the last
+    /// The file's identity (its inode), and the byte just past the last
     /// whole line read.
     file: u64,
     to: u64,

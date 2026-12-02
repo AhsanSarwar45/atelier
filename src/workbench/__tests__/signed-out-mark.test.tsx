@@ -9,7 +9,7 @@ vi.mock('@/workbench/use-session', () => ({ sendCommand: (...args: unknown[]) =>
 
 const out: ProfileStanding = { signedIn: false, account: null, plan: null, how: null, unknown: null };
 const inn: ProfileStanding = { ...out, signedIn: true };
-const unsure: ProfileStanding = { ...out, unknown: 'claude did not answer in time.' };
+const unsure: ProfileStanding = { ...out, unknown: 'claude did not respond in time.' };
 
 function Row({ id }: { id: string }) {
   const standing = useStanding('claude');

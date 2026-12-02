@@ -58,7 +58,7 @@ export type ReadingChoice =
   | 'leave-it'
   /**
    * Read once by an older reading AND spoken to here since. Those live turns
-   * exist nowhere but the log, so reading the record again would throw away the
+   * exist nowhere but the log, so reading the record again would discard the
    * only copy; the chat keeps its older drawing and is written off as current.
    */
   | 'keep-what-it-has';
@@ -420,7 +420,7 @@ export function trimInput(input: Record<string, unknown>, depth = 4): Record<str
 }
 
 /**
- * What a command printed, in a form a reader can read.
+ * A command's output, in readable form.
  *
  * A result comes back as a string or as the SDK's blocks, and a block that is
  * not text — a screenshot, an image the agent read — carries its bytes encoded

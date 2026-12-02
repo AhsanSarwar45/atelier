@@ -69,7 +69,7 @@ export const KINDS: Record<AgentKind, { label: string; Icon: typeof Bot }> = {
 /** What each state is called, and how loudly it is drawn. Exported for the same reason as the kinds above. */
 export const STATES: Record<AgentState, { label: string; variant: 'secondary' | 'warning' | 'destructive' | 'success' }> = {
   running: { label: 'running', variant: 'secondary' },
-  waiting: { label: 'waiting on you', variant: 'warning' },
+  waiting: { label: 'needs input', variant: 'warning' },
   parked: { label: 'background', variant: 'secondary' },
   done: { label: 'done', variant: 'success' },
   failed: { label: 'failed', variant: 'destructive' },
@@ -177,7 +177,7 @@ export function steerable(row: SubagentRow, controls: AgentControl[]): boolean {
  * is the truth: there is nothing there to steer with.
  *
  * Nothing is drawn once the work is over, and the background control goes once
- * it is already there: there is no backgrounding a thing that is already in
+ * it is already in the background: there is no backgrounding a thing that is already in
  * the background.
  *
  * A click that does not land says so. The button coming back to life is what
@@ -216,7 +216,7 @@ export function AgentSteering({
     void sendCommand({ type: what === 'stop' ? 'agent.stop' : 'agent.park', sessionId, agentId: row.id })
       .catch((e: unknown) =>
         setRefused(
-          `${what === 'stop' ? 'Not stopped' : 'Not sent to the background'}. ${e instanceof Error ? e.message : String(e)}`,
+          `${what === 'stop' ? "Couldn't stop" : "Couldn't send to the background"}. ${e instanceof Error ? e.message : String(e)}`,
         ),
       )
       .finally(() => setBusy(null));

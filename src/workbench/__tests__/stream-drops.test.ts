@@ -3,7 +3,7 @@
  *
  * The complaint: with the shared status stream dead — the browser console said
  * net::ERR_INCOMPLETE_CHUNKED_ENCODING — a chat the server itself reported as
- * being worked in opened with an ordinary writing box, and typing into it would
+ * being worked in opened with an ordinary message input, and typing into it would
  * have started a second agent on somebody else's conversation. The stream never
  * came back either, so it stayed that way until the page was reloaded
  * (bw-dmxj.12).
@@ -75,7 +75,7 @@ describe('when the live stream drops', () => {
 
     // The stream dies. What it said is now a memory, not an answer: a chat that
     // started being worked in after this would be missing from it, and the
-    // writing box reads it to decide whether to lock.
+    // message input reads it to decide whether to lock.
     act(() => opened[0].dies());
     expect(result.current, 'the screen kept a dead stream’s answer').toBeNull();
     expect(opened[0].closed).toBe(true);

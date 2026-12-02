@@ -182,19 +182,19 @@ describe('the Tasks tab', () => {
     expect(within(detail).queryByRole('textbox', { name: 'Reason' })).toBeNull();
   });
 
-  it('marks a row whose plan change waits for the user, and one finished with shortfalls', async () => {
+  it('marks a row whose plan change waits for the user, and one finished with unmet criteria', async () => {
     list.mockResolvedValue([
       makeTask({ number: 1, title: 'Amended', status: 'in_progress', pendingAmend: { outcome: 'x', criteria: [] } }),
-      makeTask({ number: 2, title: 'Short', status: 'done', shortfalls: true }),
+      makeTask({ number: 2, title: 'Short', status: 'done', unmetCriteria: true }),
     ]);
     render(<TasksTab projectId="p1" />);
     const amended = (await screen.findByText('Amended')).closest('[data-testid="task-row"]') as HTMLElement;
     expect(within(amended).getByTestId('task-row-amend')).toHaveTextContent('Plan change');
-    expect(within(amended).queryByTestId('task-row-shortfalls')).toBeNull();
+    expect(within(amended).queryByTestId('task-row-unmet-criteria')).toBeNull();
     const group = screen.getAllByTestId('task-group').find((g) => g.getAttribute('data-status') === 'done')!;
     fireEvent.click(within(group).getByRole('button', { name: /Done/ }));
     const short = within(group).getByText('Short').closest('[data-testid="task-row"]') as HTMLElement;
-    expect(within(short).getByRole('img', { name: 'Finished with shortfalls' })).toBeInTheDocument();
+    expect(within(short).getByRole('img', { name: 'Finished with unmet criteria' })).toBeInTheDocument();
   });
 
   it('reads the list again when the feed says the tasks changed', async () => {

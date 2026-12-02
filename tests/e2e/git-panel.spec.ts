@@ -76,7 +76,7 @@ function git(cwd: string, ...args: string[]): string {
  * Written into the repository's OWN config rather than the environment,
  * because the commit under test is made by the server: it shells out to git in
  * this directory with its own environment, so anything the test exports is
- * gone by then. `commit.gpgsign` is turned off for the same reason — a machine
+ * gone by then. `commit.gpgsign` is disabled for the same reason — a machine
  * whose global config signs every commit has no terminal here to ask for the
  * passphrase, and the commit would hang rather than fail.
  */

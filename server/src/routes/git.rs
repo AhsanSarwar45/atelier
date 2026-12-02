@@ -170,7 +170,7 @@ pub struct Refused {
     /// Set only when the folder has no repository at all. The panel reads it
     /// to offer to make one instead of drawing controls that cannot work.
     not_a_repository: bool,
-    /// Set only when the folder itself is gone, as a chat's worktree is once
+    /// Set only when the folder itself has been removed, as a chat's worktree is once
     /// it is deleted. The panel offers to bring it back instead.
     folder_missing: bool,
 }
@@ -388,7 +388,7 @@ pub(crate) async fn run_git(repo: &Path, args: &[&str]) -> Result<Output, Refuse
     super::git_output(repo, args).await.map_err(could_not_run)
 }
 
-/// The ssh a remote call is made through, with its asking turned off.
+/// The ssh a remote call is made through, with its asking disabled.
 ///
 /// `GIT_TERMINAL_PROMPT=0` covers the asking git does itself — an HTTPS
 /// username and password — and nothing else. The passphrase for an SSH key is
@@ -403,7 +403,7 @@ pub(crate) async fn run_git(repo: &Path, args: &[&str]) -> Result<Output, Refuse
 ///
 /// The user's own ssh command is kept underneath it. `GIT_SSH_COMMAND` beats
 /// `core.sshCommand` in git's own order of precedence, so setting the variable
-/// blind would quietly throw away a `core.sshCommand` somebody is relying on;
+/// blind would quietly discard a `core.sshCommand` somebody is relying on;
 /// whichever of the two the setup already carries becomes the thing
 /// `BatchMode` is added to, and plain `ssh` only when it carries neither.
 async fn ssh_that_cannot_ask(repo: &Path) -> String {
@@ -489,7 +489,7 @@ fn askpass_for_one_call() -> std::io::Result<AskpassForOneCall> {
 ///   (`BatchMode=yes`), and a locked key comes back as a refusal.
 /// * With one, ssh is given an askpass program to ask instead of a terminal, forced with
 ///   `SSH_ASKPASS_REQUIRE=force` so that a terminal is never preferred to it.
-///   `BatchMode` must *not* be set here: it turns off the asking altogether,
+///   `BatchMode` must *not* be set here: it disables the asking altogether,
 ///   askpass program included, and the passphrase would never be reached for.
 ///
 /// Neither can hang. The askpass program answers the moment it is asked, and a wrong
@@ -498,7 +498,7 @@ fn askpass_for_one_call() -> std::io::Result<AskpassForOneCall> {
 /// Everything else — the SSH keys, ssh-agent, the credential helper, the whole
 /// gitconfig — is inherited untouched, which is the entire reason this shells
 /// out to git. Nothing about the passphrase outlives the call: it is never
-/// written down, never logged, and the askpass program it was read by is gone as soon
+/// written down, never logged, and the askpass program it was read by has been removed as soon
 /// as git returns.
 ///
 /// The call runs on a task of its own rather than inside the request that
@@ -560,7 +560,7 @@ fn askpass_when_one_is_supplied() -> Result<AskpassForOneCall, Refused> {
     askpass_for_one_call().map_err(|e| {
         Refused::new(
             StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Could not make somewhere for ssh to ask for the passphrase: {}", e),
+            format!("Could not create the SSH askpass helper: {}", e),
         )
     })
 }
@@ -807,7 +807,7 @@ fn status_word(letter: u8) -> Option<&'static str> {
         b'T' => Some("typechange"),
         b'A' => Some("added"),
         b'D' => Some("deleted"),
-        // Copy detection is off in `git status` unless the user turns it on,
+        // Copy detection is off in `git status` unless the user enables it,
         // and a copy carries an original path exactly as a rename does, so it
         // is reported with the same word rather than inventing a new one.
         b'R' | b'C' => Some("renamed"),
@@ -1042,7 +1042,7 @@ pub struct ResolveRequest {
     pub path: String,
     /// Conflicted paths relative to the repository root.
     pub files: Vec<String>,
-    /// `ours` or `theirs`.
+    /// `ours` or `their`.
     pub side: String,
 }
 
@@ -1330,13 +1330,13 @@ async fn the_tracked_ones(repo: &Path, files: &[String]) -> Result<Vec<String>, 
         .collect())
 }
 
-/// Throw away what has been changed and not saved.
+/// Discard what has been changed and not saved.
 ///
 /// # Endpoint
 ///
 /// `POST /api/git/discard` — `{ path, files?, all? }`
 ///
-/// The destructive one. What it undoes is gone: git keeps no copy of a working
+/// The destructive one. What it undoes is lost: git does not store a working
 /// tree edit that was never staged, so the panel asks before it calls this and
 /// this does exactly what it was asked and no more.
 ///
@@ -1345,7 +1345,7 @@ async fn the_tracked_ones(repo: &Path, files: &[String]) -> Result<Vec<String>, 
 /// the index is left alone: a file that was changed, picked up, and then
 /// changed again is in both groups at once, and the row being discarded is the
 /// one in "Not staged", so only that half may go. `--source=HEAD` here would
-/// quietly throw away the picked-up half as well. For a file that is not
+/// quietly discard the picked-up half as well. For a file that is not
 /// picked up the index holds HEAD's copy anyway, so the ordinary case is the
 /// same either way. An untracked file is deleted.
 ///
@@ -2172,7 +2172,7 @@ fn filled(value: &Option<String>) -> Option<&str> {
 /// One commit by name or by a prefix of it, or `None` when git does not know
 /// that name.
 async fn one_commit(repo: &Path, named: &str) -> Result<Option<CommitEntry>, Refused> {
-    not_a_switch("A commit name", named)?;
+    not_a_switch("A commit ref", named)?;
     let read = run_git(repo, &["log", "-1", "-z", LOG_FORMAT, named, "--"]).await?;
     if !read.status.success() {
         return Ok(None);
@@ -2745,13 +2745,13 @@ pub async fn show(GitQuery(params): GitQuery<ShowParams>) -> Answer {
             "No commit was named".to_string(),
         ));
     }
-    not_a_switch("A commit name", named)?;
+    not_a_switch("A commit ref", named)?;
 
     let read = run_git(&repo, &["log", "-1", "-z", SHOW_FORMAT, named, "--"]).await?;
     if !read.status.success() {
         return Err(Refused::new(
             StatusCode::NOT_FOUND,
-            format!("No commit named {named} in this repository"),
+            format!("Commit {named} not found"),
         ));
     }
     let text = String::from_utf8_lossy(&read.stdout);
@@ -2761,14 +2761,14 @@ pub async fn show(GitQuery(params): GitQuery<ShowParams>) -> Answer {
         .ok_or_else(|| {
             Refused::new(
                 StatusCode::NOT_FOUND,
-                format!("No commit named {named} in this repository"),
+                format!("Commit {named} not found"),
             )
         })?;
 
     let commit = read_show_record(record).ok_or_else(|| {
         Refused::new(
             StatusCode::BAD_GATEWAY,
-            "git described that commit in a shape this server does not know".to_string(),
+            "Unexpected git output for that commit".to_string(),
         )
     })?;
 
@@ -3119,7 +3119,7 @@ fn folder_name(name: &str) -> Result<String, Refused> {
     if folder.is_empty() {
         return Err(Refused::new(
             StatusCode::BAD_REQUEST,
-            format!("A worktree needs a name; {name:?} is not one"),
+            format!("Invalid worktree name: {name:?}"),
         ));
     }
     Ok(folder)
@@ -3132,7 +3132,7 @@ fn plain_name(name: &str) -> Result<&str, Refused> {
     let refuse = || {
         Refused::new(
             StatusCode::BAD_REQUEST,
-            format!("A worktree's name is one plain folder name: {name:?} is not"),
+            format!("Worktree name can't contain path separators: {name:?}"),
         )
     };
     if name.is_empty() || name == "." || name == ".." {
@@ -3195,7 +3195,7 @@ pub(crate) async fn add_tree(repo: &Path, body: &NewTreeRequest) -> Result<TreeE
     if branch.is_empty() {
         return Err(Refused::new(
             StatusCode::BAD_REQUEST,
-            "A worktree is checked out on a branch; none was named",
+            "Branch is required",
         ));
     }
 
@@ -3226,7 +3226,7 @@ pub(crate) async fn add_tree(repo: &Path, body: &NewTreeRequest) -> Result<TreeE
     if let Err(e) = std::fs::create_dir_all(&place) {
         return Err(Refused::new(
             StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Cannot make {}: {e}", place.display()),
+            format!("Cannot create {}: {e}", place.display()),
         ));
     }
     ignore_the_place(&repo, &place).await;
@@ -3486,7 +3486,7 @@ mod tests {
     }
 
     /// A user who has told git which key to use, or which ssh to run, keeps
-    /// it. Turning off the asking must not turn off their setup with it.
+    /// it. Disabling the asking must not disable their setup with it.
     #[test]
     fn an_ssh_command_the_setup_carries_is_kept_underneath_the_switch() {
         assert_eq!(
@@ -3655,7 +3655,7 @@ mod tests {
         assert_eq!(mode(askpass.program.parent().unwrap()), 0o700);
     }
 
-    /// Letting go of the askpass program takes it off disk, which is what makes it last
+    /// Releasing the askpass program takes it off disk, which is what makes it last
     /// exactly one call.
     #[cfg(unix)]
     #[test]
@@ -3669,7 +3669,7 @@ mod tests {
     }
 
     /// The whole chain, through git and the ssh git runs: a passphrase handed
-    /// to the route reaches ssh, and the askpass program it came through is gone by the
+    /// to the route reaches ssh, and the askpass program it came through has been removed by the
     /// time the call answers — even though this call fails, which is the way
     /// round that would leave it behind if it were only removed on success.
     #[cfg(unix)]
@@ -3730,7 +3730,7 @@ mod tests {
     }
 
     /// The two ways of running ssh are exclusive, and this is why: `BatchMode`
-    /// turns off the asking altogether, the askpass program included, so a call that
+    /// disables the asking altogether, the askpass program included, so a call that
     /// means to answer a passphrase must not carry it. The no-passphrase call
     /// sets it; the passphrase call leaves the ssh command alone.
     #[cfg(unix)]
@@ -3806,7 +3806,7 @@ mod tests {
         );
     }
 
-    /// A chat's worktree deleted from under it is a folder that is gone, not
+    /// A chat's worktree deleted from under it is a folder that has been removed, not
     /// an error to print: the panel is told so by a flag, the way it is told
     /// about a folder that is no repository, and offers to bring it back.
     #[tokio::test]
@@ -4061,7 +4061,7 @@ index 0000000..422c2b7
         assert_eq!(files[0].hunks[0].old_lines, 0);
     }
 
-    /// A file that is gone. `+++ /dev/null` names nothing, so the name has to
+    /// A file that has been removed. `+++ /dev/null` names nothing, so the name has to
     /// come off the `diff --git` line above it.
     #[test]
     fn a_pure_delete_is_still_named_though_the_new_side_is_nothing() {

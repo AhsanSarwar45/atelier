@@ -4,7 +4,7 @@
 //! landing and review hooks into `.claude/settings.json` and
 //! `.codex/hooks.json` as `atelier hook <name>`, put a Goose plugin carrying the
 //! same hooks under its own Goose home, and installed a Git
-//! `reference-transaction` guard. Beads is gone, so all of that is taken out
+//! `reference-transaction` guard. Beads has been removed, so all of that is taken out
 //! again — and only that: an entry is removed only when it runs one of the
 //! names Atelier itself wrote, or Beads' own `bd` program, so the project's own hooks, and every other key
 //! in those files, are left exactly as they were.
@@ -188,7 +188,7 @@ pub fn tidy_registered(db: std::sync::Arc<crate::db::Database>) {
                 continue;
             }
             if let Err(error) = tidy(root) {
-                tracing::warn!(project = %project.name, %error, "could not take retired board hooks out");
+                tracing::warn!(project = %project.name, %error, "could not remove legacy board hooks");
             }
         }
         if let Some(goose) = crate::identity::data_dir().map(|dir| dir.join("goose")) {

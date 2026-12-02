@@ -125,7 +125,7 @@ pub fn resolve(
     match runtime {
         Some(facts) if facts.connected => {
             if facts.pending_answer {
-                return json!({"state":"waiting_permission","label":"Waiting for your answer"});
+                return json!({"state":"waiting_permission","label":"Needs input"});
             }
             let turn_open = facts.turn_open && !reply_is_over(facts, evidence, now);
             if !turn_open && evidence.background {
@@ -629,7 +629,7 @@ mod tests {
         assert!(settle_background(&db, &outside, false, Some(&record), Utc::now()).await.unwrap());
         assert_eq!(states(db.projected_agents("chat".into()).await.unwrap())["subagent"], "running");
 
-        // The chat's process is gone: what cannot be shown alive has stopped,
+        // The chat's process has been removed: what cannot be shown alive has stopped,
         // and a command still writing its file is still running.
         assert!(settle_background(&db, &session, false, Some(&record), Utc::now()).await.unwrap());
         let now = states(db.projected_agents("chat".into()).await.unwrap());

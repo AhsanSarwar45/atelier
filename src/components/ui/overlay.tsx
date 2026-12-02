@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
  *
  * So: on a wide screen, unchanged — a rounded box on a dimmed page. On a phone
  * the screen IS the panel. No inset, no rounding against an edge it is already
- * flush with, and a ceiling on its height so the body scrolls inside it rather
+ * flush with, and a limit on its height so the body scrolls inside it rather
  * than running off the bottom.
  *
  * The dim, closing on Escape, the scroll-locked page underneath and the focus that

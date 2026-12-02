@@ -18,7 +18,7 @@ closing it by disconnecting — is what makes a terminal that loses your build
 when the wifi drops.
 
 The server half lives in `server/src/terminal/`: `shell` is one shell on a
-pseudo-terminal and the order its pieces have to be let go in, `pump` is the one
+pseudo-terminal and the order its pieces have to be released in, `pump` is the one
 thread that drains it, `register` is every shell this process has open, `routes`
 is the three HTTP calls, `stream` is the socket. `server/src/local_host.rs`
 decides who is allowed to ask at all. The browser half is `terminal-pane.tsx`
@@ -149,7 +149,7 @@ literal simply is not an address and falls through to the name branch where it
 matches nothing; and `to_canonical()` folds a four-part address written inside a
 six-part one back down before the predicates run.
 
-## 4. The pty, and the order the pieces are let go in
+## 4. The pty, and the order the pieces are released in
 
 `shell.rs` has a deadlock in it if its pieces are dropped in the wrong order, so
 the order is the point of the module.
@@ -166,7 +166,7 @@ written against `Shell` can only watch the output end, and it passes just as
 happily with the drop removed, because the slave goes out of scope either way.
 So the test keeps a slave handle deliberately — the output does not end for a
 full two seconds after the shell has exited and been waited for, and ends the
-moment the handle is let go. Parking the slave in a field for later would now
+moment the handle is released. Parking the slave in a field for later would now
 fail loudly.
 
 **The master goes the other way**: retained until the child has been waited for. The
@@ -202,7 +202,7 @@ into their shell — a worktree's port or log level leaking into an interactive
 shell is the kind of thing that is discovered a month later, in something
 unrelated.
 
-**And when the shell is let go, nothing it started stays behind.** Closing a
+**And when the shell is released, nothing it started stays behind.** Closing a
 tab hangs the shell up (the crate's `kill` is a `SIGHUP` on Unix) and waits for
 it. That was assumed to be enough, because a hung-up shell passes the hangup to
 its jobs — and fish does, every time. Bash does only when it is idle at its
@@ -314,7 +314,7 @@ line and puts the colours back to normal. It does not restore a cursor position,
 an alternate screen, or a character set chosen before the trim, so a full-screen
 program that was running when the page was reloaded still comes back looking
 wrong. Getting that right means keeping a parsed screen rather than bytes, which
-is a different piece of work. The worst case of the rule is in §13.
+is a different task. The worst case of the rule is in §13.
 
 ### 5.3 Too much in flight
 
@@ -329,7 +329,7 @@ What happens when a queue fills is the whole decision.
 
 **Broadcast was rejected.** `tokio::sync::broadcast` is the obvious shape for
 one writer and several readers, and it is the wrong one: a receiver that falls
-behind is handed `Lagged` and the bytes it missed are gone. A terminal that
+behind is handed `Lagged` and the bytes it missed are lost. A terminal that
 quietly loses a run of bytes is not a slow terminal, it is a broken one, because
 the missing run is as likely to be half an escape sequence as it is to be text,
 and the screen never recovers on its own — nothing later says what the missing
@@ -345,7 +345,7 @@ stops reading stops the socket, which stops the pump, which stops the master,
 which stops the shell.
 
 The cost is written down here and paid in §6: one wedged viewer holds up all the
-others, which means whatever streams this has to let go of its receiver the
+others, which means whatever streams this has to release its receiver the
 moment its socket dies rather than leaving it lying about.
 
 ## 6. The wire
@@ -406,11 +406,11 @@ stall the pump, and a stalled pump eventually blocks the shell's own writes. A
 half-open socket, a phone that went into a tunnel, a tab closed with no close
 frame: none of those may cost the other people watching that shell, or the
 shell. So the waiting is bounded here rather than there. A send that has not
-moved at all for `WEDGED_AFTER` is taken as a viewer that is gone and the socket
+moved at all for `WEDGED_AFTER` is taken as a viewer that has disconnected and the socket
 is dropped, which drops the receiver, which fails the pump's pending send
-immediately and lets every other viewer carry on.
+immediately and lets every other viewer continue.
 
-That the cut is cheap is what makes it the right answer: a viewer let go of
+That the cut is cheap is what makes it the right answer: a viewer released
 reconnects and is handed a replay, so the cost of being wrong about a slow link
 is a reload, while the cost of being wrong the other way is everybody else's
 terminal freezing.
@@ -578,7 +578,7 @@ close the circle.
 as long as its tab exists, and switching tabs only changes which one is
 displayed. §7 is the reason: the pane builds its terminal and its socket in an
 effect and destroys both in that effect's cleanup, so unmounting a pane to hide
-it would drop the socket, throw away everything the shell had printed, and put
+it would drop the socket, discard everything the shell had printed, and put
 the user back at the bottom of a screen they had scrolled up from. Hiding
 costs a box with no size, which is a state the pane is built to sit in quietly
 — it measures nothing until it has a size again.
@@ -666,7 +666,7 @@ shell chosen on the settings screen is the shell the next tab opens, and the
 system's own comes back when the choice is cleared; and the icon face the app
 bundles is served, loaded by the browser, and drawn at one cell.
 
-**The shell case turns on `-sh` rather than `sh`.** The login shell recorded for
+**The shell case enables `-sh` rather than `sh`.** The login shell recorded for
 whoever runs it is bash, so `$0` reading `-sh` cannot be the system agreeing by
 accident, and the dash in front is only there if the shell was started the way
 §4.1 describes. The second half is the negative control: with the choice

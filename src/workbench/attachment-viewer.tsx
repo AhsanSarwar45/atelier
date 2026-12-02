@@ -154,7 +154,7 @@ function OneAttachment({ image, onClose, children }: { image: LookableImage; onC
         {kind === 'text' ? (
           <div data-testid="attachment-words" className="flex h-full w-full min-h-0 flex-col overflow-hidden rounded">
             {failed ? (
-              <p className="text-sm text-white">{single.alt} could not be read. {failed}</p>
+              <p className="text-sm text-white">{single.alt} could not be loaded. {failed}</p>
             ) : said === null ? (
               <p className="text-sm text-white">Reading {single.alt}…</p>
             ) : (

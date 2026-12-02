@@ -48,7 +48,7 @@ interface SectionDef {
 /** Everything of an account that can be copied, in the order the tabs have them. */
 export function copyableSections(provider: Provider): SectionDef[] {
   return [
-    ...pagesFor(provider).map((p) => ({ id: p.id, label: p.label, effect: 'Replaces' as const, hint: 'Settings unset here are cleared there' })),
+    ...pagesFor(provider).map((p) => ({ id: p.id, label: p.label, effect: 'Replaces' as const, hint: 'Settings not set here are removed from the target' })),
     { id: 'mcp', label: 'MCP servers', effect: 'Merges' as const, hint: 'Added; nothing is removed' },
     { id: 'plugins', label: 'Plugins', effect: 'Merges' as const, hint: 'Marketplaces and plugins added; nothing is removed' },
   ];
@@ -140,7 +140,7 @@ export function CopyToAccounts({ provider, from, profiles, page }: { provider: P
       setOpen(false);
       setAccounts(new Set());
     } catch (e) {
-      toast({ title: 'Not copied', description: said(e), variant: 'destructive' });
+      toast({ title: "Couldn't copy", description: said(e), variant: 'destructive' });
     } finally {
       setBusy(false);
     }

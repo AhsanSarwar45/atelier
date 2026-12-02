@@ -13,7 +13,7 @@
 /// How long the browser may keep this file without asking again.
 ///
 /// A file under `_next/static/` is named after the build that made it, so its
-/// name changes whenever its contents do: keeping it for a year costs nothing
+/// name changes whenever its contents do: caching it for a year costs nothing
 /// and can never be wrong. Everything else — every page, every icon, every
 /// file served under a name that stays the same from one build to the next —
 /// must be checked with us on each visit. `no-cache` does not mean "do not

@@ -169,7 +169,7 @@ describe('the controls on a row', () => {
     // The one thing that must never look like success. The button comes back to
     // life either way, so without this line a refused stop reads exactly like a
     // stop that worked and the user walks off believing it is over.
-    refusing('the chat is not answering');
+    refusing('the chat is not responding');
     render(<SubagentPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
 
     await act(async () => {
@@ -177,20 +177,20 @@ describe('the controls on a row', () => {
     });
 
     const said = screen.getByTestId('subagent-steer-error').textContent ?? '';
-    expect(said).toContain('Not stopped');
-    expect(said).toContain('the chat is not answering');
+    expect(said).toContain("Couldn't stop");
+    expect(said).toContain('the chat is not responding');
     // And the controls are still there to try again.
     expect(screen.getByTestId('subagent-stop')).toBeEnabled();
   });
 
   it('says which one did not land, and forgets it on the next try', async () => {
-    refusing('the chat is not answering');
+    refusing('the chat is not responding');
     render(<SubagentPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('subagent-park'));
     });
-    expect(screen.getByTestId('subagent-steer-error').textContent).toContain('Not sent to the background');
+    expect(screen.getByTestId('subagent-steer-error').textContent).toContain("Couldn't send to the background");
 
     // A second attempt that works clears it, rather than leaving a complaint
     // about something that has since happened.
@@ -251,7 +251,7 @@ describe('typing something for a running agent', () => {
   it('says so when the words never left, and keeps them in the box', async () => {
     // Clearing the box is how this pane says the words went. On a refusal it
     // keeps them, so the user can send them again without retyping.
-    refusing('the chat is not answering');
+    refusing('the chat is not responding');
     pane(aChatWith(), ['say']);
 
     fireEvent.change(screen.getByTestId('agent-view-relay-text'), { target: { value: 'only the first column' } });
@@ -260,8 +260,8 @@ describe('typing something for a running agent', () => {
     });
 
     const said = screen.getByTestId('agent-view-relay-error').textContent ?? '';
-    expect(said).toContain('Not sent');
-    expect(said).toContain('the chat is not answering');
+    expect(said).toContain("Couldn't send");
+    expect(said).toContain('the chat is not responding');
     expect(screen.getByTestId('agent-view-relay-text')).toHaveValue('only the first column');
   });
 
@@ -310,7 +310,7 @@ describe('a question the agent raised for itself', () => {
       />,
     );
 
-  it('says which agent is asking, so the user is not answering for the chat', () => {
+  it('says which agent is asking, so the user is not responding for the chat', () => {
     card({ sentBy: 'call-1', askedBy: 'count the rows' });
 
     expect(screen.getByTestId('permission-asked-by')).toHaveTextContent('Asked by count the rows');

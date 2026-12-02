@@ -168,7 +168,7 @@ test('a tap on a line of the @ menu inserts it and presses nothing behind the me
 test('a tap on a menu item picks it and presses nothing behind the menu', async ({ page }) => {
   await openChat(page);
   await page.getByTestId('chat-more-tools').tap();
-  const item = page.getByRole('menuitem', { name: 'Message kinds' });
+  const item = page.getByRole('menuitem', { name: 'Message types' });
   await expect(item).toBeVisible();
   await strays(page);
 
@@ -180,7 +180,7 @@ test('a tap on a menu item picks it and presses nothing behind the menu', async 
 test('the panel a menu item opens stays open', async ({ page }) => {
   await openChat(page);
   await page.getByTestId('chat-more-tools').tap();
-  await page.getByRole('menuitem', { name: 'Message kinds' }).tap();
+  await page.getByRole('menuitem', { name: 'Message types' }).tap();
   await page.waitForTimeout(600);
   await expect(page.getByTestId('kind-filter-panel'), 'the panel the item opened closed by itself').toBeVisible();
 });

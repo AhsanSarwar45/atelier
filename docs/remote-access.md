@@ -125,7 +125,7 @@ something you would not put on a postcard.
 it is a thing that can be off, and when it is off Atelier is not there.
 
 **Certificates last 90 days.** `tailscale serve` renews its own. A certificate
-you fetched by hand with `tailscale cert` does not renew itself.
+you fetched manually with `tailscale cert` does not renew itself.
 
 **On your own Wi-Fi it stays fast.** Tailscale connects your phone and this
 computer directly over your own network whenever it can, so the traffic does

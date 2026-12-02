@@ -8,13 +8,13 @@ import { cn } from "@/lib/utils"
 
 /**
  * The application's on/off switch, for a setting that takes effect the moment
- * it is flipped. The shared library drew one by hand inside a `Button` given
+ * it is flipped. The shared library drew one manually inside a `Button` given
  * `role="switch"`; this is the same track and thumb on the primitive, so the
  * keyboard, `aria-checked` and the form value come with it.
  *
  * Like `Checkbox`, the painted track keeps its size on every screen and a
  * thumb's forty-four pixels come from the invisible pseudo-element instead
- * (bw-e3dw.6), which is why the coarse-pointer floor is turned off here.
+ * (bw-e3dw.6), which is why the coarse-pointer floor is disabled here.
  */
 const Switch = React.forwardRef<
   React.ElementRef<typeof SwitchPrimitive.Root>,

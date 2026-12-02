@@ -54,7 +54,7 @@ export function readImage(file: File): Promise<ImagePayload> {
 /**
  * The same file, read and then handed to the store to keep.
  *
- * The bytes stay on the payload as well, so the writing box can draw the file
+ * The bytes stay on the payload as well, so the message input can draw the file
  * the instant it is chosen without waiting for a round trip. They are dropped
  * on the way out — what is sent, and so what the log keeps, is the name alone
  * (`promptFromDraft`).
@@ -112,16 +112,16 @@ async function refusal(res: Response, command: string): Promise<string> {
 /** What the statuses that arrive without readable words of their own mean. */
 const PLAINLY: Record<number, string> = {
   // The body limit is off for the routes that carry attachments, so this should
-  // no longer be reachable from the writing box. It stays because the thing it
+  // no longer be reachable from the message input. It stays because the thing it
   // guards against — a request too large for something between here and the
   // server — is not ours to promise away.
   413: 'That was too large to send. Try it with fewer images attached.',
-  401: 'This app no longer recognises you. Reload the page.',
-  403: 'This chat is not yours to write to at the moment.',
-  404: 'That chat is no longer there.',
-  502: 'The server is not answering. It may still be starting up.',
-  503: 'The server is not answering. It may still be starting up.',
-  504: 'The server took too long to answer.',
+  401: 'Session expired. Reload the page.',
+  403: "You don't have permission to send messages in this chat.",
+  404: 'Chat not found.',
+  502: 'The server is not responding. It may still be starting up.',
+  503: 'The server is not responding. It may still be starting up.',
+  504: 'Request timed out.',
 };
 
 export async function sendCommand<T = unknown>(cmd: WbpCommand): Promise<T> {
@@ -154,7 +154,7 @@ export function useSessionFacts(sessionId: string | null): SessionFacts | null {
 
 /**
  * The same facts, with the moment they were read. The moment matters to one
- * reader: the writing box, which weighs them against a running set the stream
+ * reader: the message input, which weighs them against a running set the stream
  * may have taken before them (running.ts, streamStillAnswers).
  */
 /** `again` reads the facts afresh when it changes, as after the chat moved. */
@@ -384,8 +384,8 @@ export function cacheSessionEvent(event: WbpEvent): void {
  * A fresh snapshot, with the older pages the user had already pulled in.
  *
  * The snapshot is the newest window the sidecar holds, and publishing it as-is
- * threw away every older page the user had scrolled back through: the
- * transcript jumped forwards under them and what they were reading was gone
+ * discarded every older page the user had scrolled back through: the
+ * transcript jumped forwards under them and what they were reading had been removed
  * (bw-ad3r.12). The snapshot's own first row says where the two meet — what
  * sits above it here is history this browser fetched and the snapshot simply
  * does not reach back to, so it is kept, along with the cursor saying how far
@@ -547,7 +547,7 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
 }
 
 /**
- * True while the reply itself is still being written — the writing box's
+ * True while the reply itself is still being written — the message input's
  * condition.
  *
  * This is the narrower of the two: it is the states in which a message typed
@@ -558,7 +558,7 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
  * chat takes the message straight away (bw-ekpt.1).
  *
  * A chat that is compacting is mid-turn: compaction happens inside a turn the
- * agent will carry on with afterwards.
+ * agent will continue with afterwards.
  */
 export function isMidTurn(state: SessionState): boolean {
   return state === 'thinking' || state === 'streaming' || state === 'running_tool' || state === 'waiting_permission' || state === 'compacting';

@@ -52,7 +52,7 @@ export function Picker({
   onChange,
   placeholder = 'Select',
   searchPlaceholder = 'Search',
-  empty = 'Nothing matches',
+  empty = 'No results',
   label,
   disabled,
   appearance = 'field',

@@ -149,7 +149,7 @@ pub struct Database {
 /// is already serving should meet the bind failure, not a page of healthy
 /// startup lines followed by one. But the address to bind is now a stored
 /// answer, so something has to read the file before the door is opened —
-/// without running a migration, without keeping it open, and without turning
+/// without running a migration, without leaving it open, and without turning
 /// a missing or half-written file into a reason not to start.
 ///
 /// Read-only, and every failure is `None`: no file yet on a first run, no
@@ -327,7 +327,7 @@ impl Database {
             (6, "ALTER TABLE projects ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0"),
             (7, "ALTER TABLE projects ADD COLUMN uses_beads INTEGER NOT NULL DEFAULT 1"),
             (8, "ALTER TABLE projects DROP COLUMN uses_beads"),
-            // The board is gone, and with it the counts the home screen drew.
+            // The board has been removed, and with it the counts the home screen drew.
             (9, "DROP TABLE IF EXISTS project_bead_counts"),
         ];
 

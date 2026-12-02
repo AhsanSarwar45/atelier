@@ -139,7 +139,7 @@ test('an MCP server that needs sign-in is signed in from the chat, and the contr
   await mcp.getByRole('button', { name: 'Sign in' }).click();
   // The app's own sign-in ran: either the provider's page opened, or the app said why it could not.
   const popup = await opened;
-  if (!popup) await expect(page.getByText(/Sign-in opened in the browser|Not done/)).toBeVisible();
+  if (!popup) await expect(page.getByText(/Sign-in opened in the browser|Couldn't finish/)).toBeVisible();
   await popup?.close();
 
   // The provider finishes the sign-in by writing its token; the control reads it back.

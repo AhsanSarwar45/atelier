@@ -21,7 +21,7 @@ remains falls into three kinds:
 
 1. **Library parts reshaped by `className`.** A `Button` forced into a list
    row, recoloured instead of given a variant, or sized with `h-5` instead of
-   a size. A `Badge` padded by hand. A `Panel` repainted.
+   a size. A `Badge` padded manually. A `Panel` repainted.
 2. **Hand-built pieces.** Popups and drawers with their own portal, backdrop
    and Escape handling; tab strips made of `role="tab"` divs; dividers drawn
    as `h-px` divs; progress bars; status dots; chips; raw `<a>` links;
@@ -107,7 +107,7 @@ drawing but use library parts for any ordinary control inside them.
 
 `Row` gained `gap` (a row laid out as a line of pieces), `inset="xs"` and `look="quiet"` (a row heading a box of its own, which lifts its words instead of filling).
 
-- `agent-files-browser.tsx` file list and "Available to create" → `Row gap="lg"`, the open file `selected`
+- `agent-files-browser.tsx` file list and "Not created" → `Row gap="lg"`, the open file `selected`
 - `folder-browser.tsx` folder options → `Row role="option"`, the chosen folder `selected`; the bar on its edge stays
 - `tag-picker.tsx` tag list and "Create new tag" → `Row gap="md"`
 - `subtask-list.tsx` sub-tasks → `Row gap="md"`, top-aligned

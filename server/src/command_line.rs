@@ -14,7 +14,7 @@
 //! for that, and a browser pointed at the right port so the user does not
 //! have to know one.
 //!
-//! Parsing is by hand rather than with an argument library. There are five
+//! Parsing is manually rather than with an argument library. There are five
 //! things to say and a library would be a dependency, a build, and a help
 //! screen written in somebody else's voice.
 
@@ -171,7 +171,7 @@ pub fn help() -> String {
 
 Usage:
   atelier run                 Start Atelier and open it
-  atelier run --no-browser    Start without opening a browser
+  atelier run --no-browser    Run without opening a browser
   atelier                     Same as `run --no-browser`
   atelier init [folder]       Configure a project
   atelier tool <name> [...]   Run an Atelier tool
@@ -179,7 +179,7 @@ Usage:
   atelier grid <command>      Draft, prove and audit coverage grids from a chat session
   atelier case ID -- CMD      Run a grid case's command and print its CASE line
   atelier commands            List every command (--json for the whole list)
-  atelier where               Show app addresses
+  atelier where               Show the app's URLs
   atelier tools               Show dependencies
   atelier remote install      Install private remote access
   atelier remote              Show remote access status

@@ -8,7 +8,7 @@
  * failed, and the screen was still saying wait.
  *
  * So every screen that loads something ends a failed read here instead: what
- * could not be read, in their words; what the machine said, underneath, for when
+ * could not be loaded, in their words; what the machine said, underneath, for when
  * they want it; and the one button that matters, which asks again.
  */
 import * as React from 'react';
@@ -25,7 +25,7 @@ export function ReadFailed({
   className,
   ...props
 }: Omit<React.ComponentProps<'div'>, 'children'> & {
-  /** What could not be read, said as a sentence: "The board could not be read." */
+  /** What could not be loaded, said as a sentence: "The board could not be loaded." */
   what: string;
   /** What the machine said about it, if it said anything worth showing. */
   why?: string | null;

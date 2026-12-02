@@ -159,7 +159,7 @@ test('a long checklist opens folded and scrolls when it is opened', async ({ pag
     await expect(panel).toHaveAttribute('data-expanded', 'no');
     await page.screenshot({ path: join(SHOT, 'opened.png') });
 
-    // Unfolded by hand: every row is reachable, inside a box with a ceiling.
+    // Unfolded manually: every row is reachable, inside a box with a limit.
     await page.getByRole('button', { name: /checklist/i }).click();
     await expect(panel).toHaveAttribute('data-expanded', 'yes');
     await expect(page.locator('[data-testid="todo-item"]')).toHaveCount(TITLES.length);

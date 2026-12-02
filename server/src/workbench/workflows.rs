@@ -157,10 +157,10 @@ pub fn validate(file: &WorkflowsFile) -> Result<(), String> {
             return Err("Workflow name is required".into());
         }
         if workflow.max_concurrent == Some(0) {
-            return Err(format!("{}: runs at once must be at least 1", workflow.name));
+            return Err(format!("{}: max concurrent runs must be at least 1", workflow.name));
         }
         if workflow.trigger.kind == TriggerKind::Schedule && workflow.trigger.every_minutes.unwrap_or(0) == 0 {
-            return Err(format!("{}: a schedule needs a number of minutes", workflow.name));
+            return Err(format!("{}: schedule interval (minutes) is required", workflow.name));
         }
         let mut stages = HashSet::new();
         for stage in &workflow.stages {

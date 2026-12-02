@@ -77,7 +77,7 @@ test('a provider left behind by a dropped driver is recovered as ours', async ({
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${sessionId}`);
     await expect(page.getByTestId('composer')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('composer')).toBeEnabled();
-    await expect(page.getByText('Another program has this chat open')).toHaveCount(0);
+    await expect(page.getByText('This chat is open in another app')).toHaveCount(0);
     await page.screenshot({
       path: 'tests/results/bw-8lbp-owned-orphan-recovered.png',
       animations: 'disabled',

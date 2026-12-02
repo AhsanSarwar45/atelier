@@ -82,7 +82,7 @@ describe('the switch that puts the diff in the conversation’s place', () => {
     expect(result.current.diffOpen).toBe(false);
   });
 
-  it('remembers being turned on, for the browser and not for one chat', () => {
+  it('remembers being enabled, for the browser and not for one chat', () => {
     const first = renderHook(() => useGitDiff());
     act(() => first.result.current.flipDiff());
 
@@ -93,7 +93,7 @@ describe('the switch that puts the diff in the conversation’s place', () => {
     expect(later.result.current.diffOpen).toBe(true);
   });
 
-  it('remembers being turned off again', () => {
+  it('remembers being disabled again', () => {
     localStorage.setItem('workbench.git-diff', '1');
     const { result, rerender } = renderHook(() => useGitDiff());
     expect(result.current.diffOpen).toBe(true);

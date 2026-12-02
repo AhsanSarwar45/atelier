@@ -1,7 +1,7 @@
 /**
  * Plan usage details, behind the chip on the chat's top line.
  *
- * The chip answers one question — how much of the five-hour window is gone —
+ * The chip answers one question — how much of the five-hour window has been removed —
  * because that is the one that decides whether to start another agent in the
  * next minute. Everything else a reader eventually wants (the week, the model
  * the week is scoped to, credits, and what the spending is going ON) lives
@@ -242,7 +242,7 @@ function ResetRow({
   const expires = expiryReads(reset.expiresAt);
   const until = untilReads(reset.expiresAt, now);
   const granted = expiryReads(reset.grantedAt);
-  const refills = clearsReads(reset.clears);
+  const resets = clearsReads(reset.clears);
   return (
     <Panel
       asChild
@@ -262,7 +262,7 @@ function ResetRow({
               {granted ? ` · Granted ${granted}` : ''}
               {reset.left !== null && reset.left > 1 ? ` · ${reset.left} uses left` : ''}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">Refills your {refills}</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Resets your {resets}</p>
           </div>
           <Button
             size="xs"
@@ -326,7 +326,7 @@ function ConfirmReset({
             <AlertDialogHeader>
               <AlertDialogTitle>Use this reset now?</AlertDialogTitle>
               <AlertDialogDescription>
-                {reset.title} refills your {clearsReads(reset.clears)} straight away. This cannot be undone.
+                {reset.title} resets your {clearsReads(reset.clears)} straight away. This cannot be undone.
                 {spent ? ` ${spent}` : ''}
               </AlertDialogDescription>
             </AlertDialogHeader>
@@ -396,7 +396,7 @@ export function Resets({
       });
       const outcome = res.ok
         ? ((await res.json()) as ResetOutcome)
-        : { outcome: 'unavailable' as const, message: 'Could not reset your limits. Nothing was used.' };
+        : { outcome: 'unavailable' as const, message: "Couldn't reset your limits. Your reset wasn't used." };
       setSaid(outcome);
       if (outcome.outcome !== 'unconfirmed') attempt.current = null;
     } catch {

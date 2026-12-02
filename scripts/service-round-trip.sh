@@ -12,7 +12,7 @@
 # So the check registers a copy for real, has the platform's own service
 # manager start it — not this script, which is the whole point — asks it for a
 # page, then takes it back off and proves both the definition and the running
-# copy are gone.
+# copy have been removed.
 #
 #   bash scripts/service-round-trip.sh
 #
@@ -378,7 +378,7 @@ fi
 if [ -f "$UNIT_FILE" ]; then
   fail "the definition is still at $UNIT_FILE"
 else
-  pass "the definition is gone"
+  pass "the definition has been removed"
 fi
 
 if systemctl --user list-unit-files 2>/dev/null | grep -q "^$UNIT"; then
@@ -408,7 +408,7 @@ STATUS="$(registered status)"
 if printf '%s' "$STATUS" | grep -q 'not registered'; then
   pass "asking after it says it is not registered"
 else
-  fail "'service status' does not say it is gone:"
+  fail "'service status' does not say it has been removed:"
   printf '%s\n' "$STATUS" | sed 's/^/      /'
 fi
 

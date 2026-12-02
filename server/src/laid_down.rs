@@ -192,9 +192,9 @@ mod tests {
 
         // Somebody edits the laid-down copy. Nothing about the build changed,
         // so starting again must not cost the write.
-        std::fs::write(dir.path().join("src/server.ts"), b"edited by hand").unwrap();
+        std::fs::write(dir.path().join("src/server.ts"), b"edited manually").unwrap();
         install(dir.path(), &files).expect("a second run");
-        assert_eq!(std::fs::read(dir.path().join("src/server.ts")).unwrap(), b"edited by hand");
+        assert_eq!(std::fs::read(dir.path().join("src/server.ts")).unwrap(), b"edited manually");
     }
 
     #[test]

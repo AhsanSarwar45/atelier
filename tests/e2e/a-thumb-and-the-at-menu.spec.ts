@@ -348,7 +348,7 @@ test('a thumb reaches every control, and the @ menu stays out from under the key
     expect(where.menu!.height, 'the menu has no room left to draw in').toBeGreaterThan(24);
     expect(where.menu!.bottom, `the menu's bottom is behind the keyboard (visible band ends at y=${band})`).toBeLessThanOrEqual(band);
     expect(where.menu!.top, 'the menu is drawn above the top of the screen').toBeGreaterThanOrEqual(0);
-    // A menu you can see and a writing box you cannot is not an answer.
+    // A menu you can see and a message input you cannot is not an answer.
     expect(where.composer!.bottom, 'the composer itself is behind the keyboard').toBeLessThanOrEqual(band + 1);
 
     // A row of it is a target too, and the same floor applies with the menu up.

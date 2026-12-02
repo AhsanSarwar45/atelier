@@ -206,7 +206,7 @@ export function ItemPage({
           {!wide && side}
           {readmeLoading ? (
             <p className="flex items-center gap-2 text-sm text-t-tertiary">
-              <Spinner /> Reading README…
+              <Spinner /> Loading README…
             </p>
           ) : readme ? (
             <Panel inset="none" className="min-w-0 overflow-hidden p-5" data-testid={`${testId}-readme`}>

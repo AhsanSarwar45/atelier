@@ -649,7 +649,7 @@ mod tests {
         ] {
             assert!(text.contains(want), "guidance lacks {want:?}");
         }
-        // Managing Chrome by hand is read only when the server is missing.
+        // Managing Chrome manually is read only when the server is missing.
         let reference = flat(include_str!("../../../machinery/skills/atelier-browser/SKILL.md"));
         for want in ["atelier tool chrome up --headless", "atelier tool chrome down --wipe"] {
             assert!(reference.contains(want), "reference lacks {want:?}");

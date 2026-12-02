@@ -166,7 +166,7 @@ describe('building a conversation out of its log', () => {
 
   it('keeps nothing from before the record was read again', () => {
     const view = foldAll(aWholeChat(2));
-    // The turn published before the reset is gone.
+    // The turn published before the reset has been removed.
     expect(view.items.filter((it) => it.kind === 'note')).toHaveLength(0);
   });
 

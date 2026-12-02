@@ -101,7 +101,7 @@ test('the Files tab opens on a checkout the user chose, and remembers it', async
       { timeout: WAIT },
     ).toBe(worktree);
 
-    // Dragged wider by hand, from the same handle the chat's rails use.
+    // Dragged wider manually, from the same handle the chat's rails use.
     const handle = page.getByTestId('left-panel-resizer');
     const before = (await page.getByTestId('files-rail').boundingBox())!.width;
     const grip = (await handle.boundingBox())!;

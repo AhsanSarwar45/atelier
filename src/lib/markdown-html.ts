@@ -41,7 +41,7 @@ export function markdownToHtml(markdown: string): string {
 
 /**
  * The words as a reader sees them, laid out the way the browser copies a
- * selection, with each list item keeping its bullet or number.
+ * selection, with each list item retaining its bullet or number.
  */
 export function markdownToPlain(markdown: string): string {
   const tree = drawn(markdown);

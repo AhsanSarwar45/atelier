@@ -28,7 +28,7 @@ const TWO = 'chat-two';
 /** An image, small enough to read in a failure message. */
 const SNAP: DraftImage = { id: 'snap', mime: 'image/png', dataUrl: 'data:image/png;base64,AAA', alt: 'a snap' };
 
-/** The writing box of one chat, opened. */
+/** The message input of one chat, opened. */
 function box(sessionId: string) {
   return renderHook(() => useUnsentLine(sessionId));
 }
@@ -110,7 +110,7 @@ describe('a line they typed and did not send', () => {
     expect(back.result.current[0], 'the line did not outlive the window').toBe('written last night');
   });
 
-  it('is gone once it has been sent', () => {
+  it('has been removed once it has been sent', () => {
     const typing = box(ONE);
     act(() => typing.result.current[1]('off it goes'));
     act(() => typing.result.current[1]('')); // what `submit` does

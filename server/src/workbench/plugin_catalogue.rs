@@ -77,7 +77,7 @@ pub struct Shelf {
 }
 
 /// What the screen is shown: the plugins, the shelves, the marketplaces they
-/// came from, and any that could not be read.
+/// came from, and any that could not be loaded.
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Listing {
@@ -240,7 +240,7 @@ pub async fn browse(account_dir: &Path) -> Listing {
         match manifest {
             Some(manifest) => entries.extend(from_manifest(&manifest, origin, true, &installed)),
             // Added but never fetched, or fetched somewhere this cannot see.
-            None => unreachable.push(format!("{name} has no copy on this computer yet")),
+            None => unreachable.push(format!("{name} hasn't been downloaded yet")),
         }
     }
 
@@ -253,7 +253,7 @@ pub async fn browse(account_dir: &Path) -> Listing {
     for (repo, got) in wanted.into_iter().zip(fetched) {
         match got {
             Ok(manifest) => entries.extend(from_manifest(&manifest, repo, false, &installed)),
-            Err(why) => unreachable.push(format!("{repo} could not be read: {why}")),
+            Err(why) => unreachable.push(format!("{repo} could not be loaded: {why}")),
         }
     }
 

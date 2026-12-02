@@ -32,7 +32,7 @@ pub const NEEDED: &[Need] = &[
     Need {
         name: "git",
         also: &[],
-        carries: "reading and writing your project",
+        carries: "version control",
         from: "https://git-scm.com/downloads",
     },
     Need {

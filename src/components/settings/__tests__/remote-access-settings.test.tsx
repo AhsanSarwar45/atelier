@@ -2,7 +2,7 @@
  * What the Remote access section promises.
  *
  * The API is stood in for, because what these cases are about is the section:
- * that the switch cannot be turned on while something is missing, that the one
+ * that the switch cannot be enabled while something is missing, that the one
  * step needing a password is offered to copy rather than half-done, that a
  * refusal is drawn as the server wrote it, that a refusal with somewhere to go
  * is drawn as a step rather than as a fault, that the wait is visible while it
@@ -78,7 +78,7 @@ describe('the Remote access section', () => {
     render(<RemoteAccessSettings />);
 
     expect(await screen.findByText('atelier remote install')).toBeInTheDocument();
-    // Turning it on now would leave the switch saying on over a board nobody
+    // Enabling it now would leave the switch saying on over a board nobody
     // can reach, which is worse than saying what is missing.
     expect(screen.getByTestId('remote-serving')).toBeDisabled();
   });
@@ -180,7 +180,7 @@ describe('the Remote access section', () => {
     expect(screen.getByTestId('remote-port-input')).toBeInTheDocument();
   });
 
-  it('shows the command for the half of the address it cannot change itself', async () => {
+  it('shows the command for the half of the address it cannot set itself', async () => {
     // The port is this app's. The name is the computer's, and renaming it
     // needs root, so the box hands over the command rather than the job.
     read.mockResolvedValue(ready);
@@ -216,7 +216,7 @@ describe('the Remote access section', () => {
   });
 
   it('says what to do instead when nothing would start it again', async () => {
-    // Started by hand in a terminal: stopping is not restarting, and a button
+    // Started manually in a terminal: stopping is not restarting, and a button
     // saying otherwise would take the board away.
     read.mockResolvedValue({ ...ready, nextPort: 4000, needsRestart: true, canRestart: false });
 
@@ -262,10 +262,10 @@ describe('the Remote access section', () => {
     const button = await screen.findByTestId('remote-serving');
     fireEvent.click(button);
 
-    // Turning this on starts processes and waits on a daemon, so there is a
+    // Enabling this starts processes and waits on a daemon, so there is a
     // real wait here. A reader sitting through it in front of a dead grey
     // button cannot tell working from broken (bw-ar1o).
-    await waitFor(() => expect(button).toHaveTextContent('Turning it on…'));
+    await waitFor(() => expect(button).toHaveTextContent('Enabling…'));
     expect(screen.getByTestId('remote-working')).toHaveTextContent('Contacting Tailscale');
 
     answer({ ...ready, serving: true });
@@ -279,7 +279,7 @@ describe('the Remote access section', () => {
     read.mockResolvedValue(ready);
     save.mockRejectedValue(
       new RemoteAccessRefused(
-        `Your Tailscale network has not turned on Serve yet. Open ${link}, allow it, then turn this on again.`,
+        `Your Tailscale network has not enabled Serve yet. Open ${link}, allow it, then enable this again.`,
         link,
       ),
     );
@@ -290,7 +290,7 @@ describe('the Remote access section', () => {
     // Somewhere to go is not a fault to report in red: it is the next thing to
     // do, and the address is a link rather than something to retype.
     const step = await screen.findByTestId('remote-next-step');
-    expect(step).toHaveTextContent('has not turned on Serve yet');
+    expect(step).toHaveTextContent('has not enabled Serve yet');
     expect(screen.getByTestId('remote-next-step-link')).toHaveAttribute('href', link);
     expect(screen.queryByTestId('remote-refused')).not.toBeInTheDocument();
   });

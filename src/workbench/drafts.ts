@@ -43,7 +43,7 @@ const ORDER = 'workbench.unsent-order';
  * chats that still exist, and both halves of that are worth writing down. The
  * only list this app is ever handed is one project's, and it leaves out the
  * chats an agent started unless they have asked for them — so a sweep by that list
- * would read every one of those as a chat that is gone and throw away what they
+ * would read every one of those as a chat that has been removed and discard what they
  * wrote in it. And a fuller list means asking the server a second time on every
  * visit to the chat tab, which is the cost `chats-from-outside` pins at one.
  *
@@ -127,7 +127,7 @@ async function writeImages(sessionId: string, images: DraftImage[]): Promise<voi
   else draftStore.delete(sessionId);
 }
 
-/** The browser's store, or nothing where there is not one to have. */
+/** The browser's storage, or null where none is available. */
 function store(): Storage | null {
   try {
     // No browser at all while the page is being built into a file, and a
@@ -203,7 +203,7 @@ const OURS = new Map<string, string>();
  *
  * But only while the browser still has something stored under that key. The
  * cap above throws the oldest lines out from under everybody, and a store that
- * has been emptied has been emptied; either way the key is gone, and so is what
+ * has been emptied has been emptied; either way the key has been removed, and so is what
  * this window remembers about it. That is the difference between "somebody else
  * wrote here" and "this is no longer kept", and it is the only question asked.
  */

@@ -125,7 +125,7 @@ async fn ask_provider_to_load(
     external_session: bool,
 ) -> Result<(), String> {
     if super::acp::client::adapter_refused_recently(&session.provider).await {
-        return Err(format!("{} refused this app a moment ago", session.provider));
+        return Err(format!("{} rejected the connection. Try again in a moment.", session.provider));
     }
     let loaded = super::acp::client::load_history(database, session, times, external_session).await;
     super::acp::client::note_adapter_answer(&session.provider, loaded.is_err()).await;
@@ -314,9 +314,9 @@ pub(crate) fn project_roots<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec
 fn a_place_to_work(project_path: &str, asked: &str) -> Result<String, String> {
     let real = Path::new(asked)
         .canonicalize()
-        .map_err(|_| format!("there is no folder at {asked}"))?;
+        .map_err(|_| format!("directory not found: {asked}"))?;
     if !real.is_dir() {
-        return Err(format!("{asked} is not a folder"));
+        return Err(format!("{asked} is not a directory"));
     }
     for checkout in checkouts_of(Path::new(project_path)) {
         if real.starts_with(&checkout) {
@@ -1245,11 +1245,11 @@ mod tests {
 
         let missing = started_at(&project, &project.join("no-such-tree").display().to_string())
             .unwrap_err();
-        assert!(missing.contains("no folder"), "{missing}");
+        assert!(missing.contains("directory not found"), "{missing}");
 
         let a_file = started_at(&project, &project.join("kept.txt").display().to_string())
             .unwrap_err();
-        assert!(a_file.contains("not a folder"), "{a_file}");
+        assert!(a_file.contains("is not a directory"), "{a_file}");
     }
 
     /// A chat being read back out of a tool's own record is not somebody

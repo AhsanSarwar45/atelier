@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 
 /**
  * The turning ring that says "still working". About forty screens drew their
- * own `Loader2 animate-spin`, each picking a size by hand; the sizes here are
+ * own `Loader2 animate-spin`, each picking a size manually; the sizes here are
  * the ones `Button` gives an icon at the same size, so a spinner standing in
  * for a button's icon is exactly as big as the icon it replaces.
  *

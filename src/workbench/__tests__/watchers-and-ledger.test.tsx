@@ -109,7 +109,7 @@ it('says it is loading, not that there are none, until the watchers are read', (
   expect(screen.queryByText('No watchers')).toBeNull();
 });
 
-it('offers a retry when the watchers could not be read', () => {
+it('offers a retry when the watchers could not be loaded', () => {
   const onRetry = vi.fn();
   watchers({ watchers: [], failed: true, onRetry });
   expect(screen.getByRole('alert').textContent).toBe("Couldn't load watchers");
@@ -123,7 +123,7 @@ it('says the ledger is loading, not that it is empty, until it is read', () => {
   expect(screen.queryByText('No entries')).toBeNull();
 });
 
-it('offers a retry when the ledger could not be read', () => {
+it('offers a retry when the ledger could not be loaded', () => {
   const onRetry = vi.fn();
   render(<LedgerView entries={[]} onOpenChat={vi.fn()} failed onRetry={onRetry} />);
   expect(screen.getByRole('alert').textContent).toBe("Couldn't load the ledger");

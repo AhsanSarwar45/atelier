@@ -1,8 +1,8 @@
 /**
- * The way out of the tray of chats waiting on you.
+ * The way out of the tray of chats that need input.
  *
  * It is a panel that drops out of a button on the shell's bar, and it was the
- * one such panel in the app built by hand rather than on the popover every
+ * one such panel in the app built manually rather than on the popover every
  * other one wears: a bare flag over an absolutely placed box. So it opened, and
  * then it stayed. A press anywhere else went to the page underneath and the
  * tray hung there over it — 384px of panel on a phone, and the only way to be
@@ -26,7 +26,7 @@ const ASKING = {
   projectId: 'project-1',
   projectName: 'Keystone',
   state: 'waiting_permission',
-  says: 'It is waiting on you',
+  says: 'Needs input',
   href: '/projects/project-1?chat=chat-1',
   needsAction: true,
   at: '2026-09-22T08:15:00.000Z',
@@ -37,7 +37,7 @@ const FINISHED = {
   key: 'chat-2',
   name: 'Finished chat',
   state: 'idle',
-  says: 'Ready to read',
+  says: 'Response ready',
   href: '/projects/project-1?chat=chat-2',
   needsAction: false,
 };
@@ -68,7 +68,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('the tray of chats waiting on you', () => {
+describe('the tray of chats that need input', () => {
   it('closes when the page behind it is pressed', async () => {
     await openTheTray();
 

@@ -3,7 +3,7 @@
  * the band under selected text — in the live theme's colours.
  *
  * Neither editor uses the browser's own caret or the browser's own selection,
- * and neither can. Both turn on `drawSelection()`, and the first thing that
+ * and neither can. Both enable `drawSelection()`, and the first thing that
  * extension does is cover the native pair: it installs a `Prec.highest` theme
  * setting `caret-color: transparent !important` on `.cm-content` and
  * `.cm-line`, and paints a `.cm-cursor` element and a `.cm-selectionBackground`
@@ -35,8 +35,9 @@
  * reader hunts for, and half a pixel of it lands between two device pixels and
  * is drawn grey.
  */
-import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+
+import type { Extension } from '@codemirror/state';
 
 /**
  * The band, at the same strength as every other wash of `--info` in the app

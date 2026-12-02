@@ -29,7 +29,7 @@
  *
  * It used to read On or Off, which is a label for a state and not for what
  * pressing it does, and while the save was in flight it went grey and said
- * nothing at all. Turning this on starts processes and waits on a daemon, so
+ * nothing at all. Enabling this starts processes and waits on a daemon, so
  * there is a real wait to sit through, and a reader sitting through it in
  * front of a dead grey button has no way to tell working from broken — which
  * is exactly how it was read (bw-ar1o). So the button names the action, and
@@ -68,7 +68,7 @@
  * everybody on that Wi-Fi can open it — but almost nobody can answer it in
  * that language, and the two answers that exist are 127.0.0.1 and nothing.
  * Worse, a box that takes any address is a box that can lock a reader out:
- * type it while reading this on your phone, restart, and the board is gone
+ * type it while reading this on your phone, restart, and the board is unreachable
  * until you find a terminal. So it asks who, in words, and offers the two
  * answers there are (bw-t2m2.3).
  *
@@ -272,7 +272,7 @@ export function RemoteAccessSettings() {
     setPortWrong(null);
     // The box stays up until the app has taken the port. It is the app that
     // knows whether something else already holds it, and closing first would
-    // put that answer behind the overlay and throw away what they typed.
+    // put that answer behind the overlay and discard what they typed.
     if (await change({ port: wanted }, SAVING)) setEditingPort(null);
   }, [change]);
 
@@ -317,7 +317,7 @@ export function RemoteAccessSettings() {
     access.bindHost !== "0.0.0.0";
   // Only the switch's own wait is drawn on the switch. Choosing a door below
   // is a different wait and says so down there.
-  const flipping = saving?.startsWith("Turning") ? saving : null;
+  const flipping = saving === "Enabling…" || saving === "Disabling…" ? saving : null;
 
   return (
     <SettingsGroup data-testid="remote-access">
@@ -333,7 +333,7 @@ export function RemoteAccessSettings() {
           onClick={() =>
             void change(
               { serving: !access.serving },
-              access.serving ? "Turning it off…" : "Turning it on…",
+              access.serving ? "Disabling…" : "Enabling…",
             )
           }
           data-testid="remote-serving"

@@ -316,7 +316,7 @@ export function McpServersPanel({
         }
         if (done) toast({ title: done });
       } catch (e) {
-        toast({ title: 'Not done', description: said(e), variant: 'destructive' });
+        toast({ title: "Couldn't finish", description: said(e), variant: 'destructive' });
       } finally {
         setBusy(null);
       }
@@ -324,11 +324,11 @@ export function McpServersPanel({
     [toast],
   );
 
-  if (unread) return <ReadFailed what="The MCP servers could not be read." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
+  if (unread) return <ReadFailed what="The MCP servers could not be loaded." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!servers) {
     return (
       <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary">
-        <Spinner /> Reading…
+        <Spinner /> Loading…
       </p>
     );
   }

@@ -459,7 +459,7 @@ async fn supervise_driver(
                 continue;
             }
             Ok(DriverRequest::Close(command, reply)) => {
-                // Close, like Stop, must not wait on the agent it lets go. A
+                // Close, like Stop, must not wait on the agent it releases. A
                 // busy agent answered so late that the browser gave up and the
                 // chat stayed open (bw-lid06). Past the limit the driver is
                 // dropped here and the registry ends the process.
@@ -530,7 +530,7 @@ async fn supervise_driver(
 /// How long Stop waits for a live chat's agent to answer before letting it go.
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
-/// How long Close waits for a live chat's agent to let go before ending it.
+/// How long Close waits for a live chat's agent to release before ending it.
 const CLOSE_WAIT: Duration = STOP_WAIT;
 
 pub struct WorkbenchRegistry {
@@ -550,13 +550,13 @@ pub struct WorkbenchRegistry {
     signins: Arc<super::signin::SignIns>,
     /// How many drivers of this process each chat has, from the launch until
     /// its stretch has been handed back — longer than the drivers map holds
-    /// one, which lets go before the process is closed and done writing.
+    /// one, which releases before the process is closed and done writing.
     supervising: Supervising,
     /// The provider processes already known to be this server's own, by pid
     /// and start time. Ownership is read off a process while it runs, but a
     /// process being killed loses what it is read from — its environment and
     /// its group leader go first — while its marker still names the chat. Once
-    /// ours, a process stays ours until it is gone, so a chat being stopped is
+    /// ours, a process stays ours until it has been removed, so a chat being stopped is
     /// never drawn as another program's on the way down.
     owned: std::sync::Mutex<std::collections::HashSet<(u32, Option<String>)>>,
 }
@@ -586,7 +586,7 @@ async fn begin_supervising(
     }
 }
 
-/// One driver of a chat is gone and its process closed. The last one hands the
+/// One driver of a chat has been removed and its process closed. The last one hands the
 /// driven stretch back before the chat counts as undriven, so a follower never
 /// sees it undriven with the stretch still ahead of its cursor.
 async fn end_supervising(
@@ -1104,7 +1104,7 @@ impl WorkbenchRegistry {
                 ours
             };
             // Even a dropped completion callback leaves no active status. The
-            // table is let go first: every command looks in it, and none of
+            // table is released first: every command looks in it, and none of
             // them should wait for this chat's database write.
             if ours {
                 let _ = super::status::reconcile(&database, &session_id, None).await;
@@ -1392,7 +1392,7 @@ impl WorkbenchRegistry {
             // Already out of the table, so nothing sends to it again. What it
             // left running is ended now, and the chat sleeps as any closed
             // chat does.
-            tracing::warn!(session_id, "the agent did not answer Close in time; it was ended");
+            tracing::warn!(session_id, "the agent did not respond Close in time; it was ended");
             let _ = self.prepare_unattached(command, false).await;
             self.mark_dormant(session_id).await?;
             return Ok(json!({"ok":true,"unanswered":true}));
@@ -1422,7 +1422,7 @@ impl WorkbenchRegistry {
                 live.remove(session_id);
             }
         }
-        tracing::warn!(session_id, "the agent did not answer Stop in time; it was ended");
+        tracing::warn!(session_id, "the agent did not respond Stop in time; it was ended");
         // The process this app started for the chat is ended now, not at the
         // next message: it may still be running tools. A process started by
         // another program is left alone.
@@ -1513,7 +1513,7 @@ impl WorkbenchRegistry {
             .flat_map(|hold| hold.pids.iter().copied())
             .collect::<std::collections::BTreeSet<_>>();
         if !outside.is_empty() && !takeover {
-            return Err("Another program has this chat open".into());
+            return Err("This chat is open in another app".into());
         }
         let mut pids = ownership
             .ours
@@ -1552,8 +1552,8 @@ impl WorkbenchRegistry {
         })
     }
 
-    /// Set where a chat's workers run, or turn them off with null. An idle
-    /// agent is let go so its next message reconnects with the orchestrator
+    /// Set where a chat's workers run, or disable them with null. An idle
+    /// agent is released so its next message reconnects with the orchestrator
     /// role (or without it); the conversation is kept. A busy one picks it up
     /// on its next connection.
     /// What a chat's workers could start on: the models and efforts the
@@ -1837,7 +1837,7 @@ impl WorkbenchRegistry {
             .find(|profile| profile.id == profile_id)
             .map(|profile| profile.name)
             .unwrap_or_else(|| profile_id.to_string());
-        // Their to act on, so drawn by default: an aside with no audience is
+        // Theirs to act on, so drawn by default: an aside with no audience is
         // the app talking about itself and starts hidden.
         let notice: crate::workbench::protocol::Event = serde_json::from_value(json!({
             "type":"notice", "sessionId":session.id, "seq":0, "at":chrono::Utc::now().to_rfc3339(),
@@ -2715,7 +2715,7 @@ impl WorkbenchRegistry {
                     super::acp::client::delete_session(&session).await?;
                     // Codex's delete only archives the thread; its rows,
                     // rollout and images stay unless removed here. The chat
-                    // is gone either way, so a failure is only logged.
+                    // has been removed either way, so a failure is only logged.
                     if session.provider == "codex" {
                         let home = self.account_dir("codex", session.profile.as_deref());
                         let forgotten = tokio::task::spawn_blocking(move || {
@@ -3362,7 +3362,7 @@ mod tests {
         }
     }
 
-    /// A driver whose status probe waits until let go and whose Stop is
+    /// A driver whose status probe waits until release and whose Stop is
     /// never answered: a provider stuck behind a busy database.
     struct StuckDriver {
         probe: Arc<tokio::sync::Notify>,
@@ -3547,7 +3547,7 @@ mod tests {
         assert!(!registry.has_driver("session-1").await, "the next message starts a fresh agent");
         let session = database.get_session("session-1".into()).await.unwrap().unwrap();
         assert_eq!(session.state, "stopped");
-        assert!(closed.load(Ordering::SeqCst), "the agent that did not answer was closed, not left running");
+        assert!(closed.load(Ordering::SeqCst), "the agent that did not respond was closed, not left running");
         for _ in 0..100 {
             if registry.supervising.lock().await.get("session-1").copied().unwrap_or(0) == 0 {
                 return;
@@ -3571,7 +3571,7 @@ mod tests {
             })
         };
 
-        // A busy agent that never lets go: Close returning at all is the proof.
+        // A busy agent that never releases: Close returning at all is the proof.
         let reply = tokio::time::timeout(
             CLOSE_WAIT * 4,
             registry.execute(&command(CommandKind::SessionClose, json!({"sessionId":"session-1"}))),
@@ -3701,7 +3701,7 @@ mod tests {
     /// `waiting_for_agents` is only ever reached once the reply is over, so a
     /// message waiting behind that reply has nothing left to wait for. A chat
     /// that lost its turn is the other way round, and still keeps what was
-    /// written until the user sends it by hand.
+    /// written until the user sends it manually.
     #[tokio::test]
     async fn a_waiting_message_goes_out_while_a_background_task_is_still_running() {
         let root = tempfile::tempdir().unwrap();
@@ -5031,7 +5031,7 @@ mod tests {
         };
         assert_eq!(registry.provider_ownership(&proc_root, 1_000).ours.len(), 1);
 
-        // SIGKILL: the environment is gone before the pid leaves the table,
+        // SIGKILL: the environment has been removed before the pid leaves the table,
         // and the marker, which the provider never got to delete, remains.
         std::fs::write(process.join("environ"), "").unwrap();
         std::fs::write(process.join("stat"), stat("R", "777")).unwrap();
@@ -5254,7 +5254,7 @@ mod tests {
             ))
             .await
             .unwrap_err();
-        assert_eq!(refused, "Another program has this chat open");
+        assert_eq!(refused, "This chat is open in another app");
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert!(external::pid_alive(pid, Path::new("/proc")));
 

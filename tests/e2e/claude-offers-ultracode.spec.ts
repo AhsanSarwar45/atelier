@@ -64,7 +64,7 @@ test.describe('a Claude chat offers Ultracode', () => {
     mkdirSync(SHOTS, { recursive: true });
   });
 
-  test('lists Ultracode for Opus, turns it on and off, and keeps it across a wake', async ({ page, request }) => {
+  test('lists Ultracode for Opus, enables it and off, and keeps it across a wake', async ({ page, request }) => {
     let project: Project | undefined;
     try {
       const path = join(ROOT, 'ultracode');

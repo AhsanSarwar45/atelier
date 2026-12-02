@@ -45,7 +45,7 @@
 //! position, an alternate screen, or a character set chosen before the trim, so
 //! a full-screen program that was running when the page was reloaded will still
 //! come back looking wrong. Getting that right means keeping a parsed screen
-//! rather than bytes, which is a different piece of work.
+//! rather than bytes, which is a different task.
 //!
 //! ## Too much in flight
 //!
@@ -57,7 +57,7 @@
 //! What happens when it fills is the whole decision. `tokio::sync::broadcast` is
 //! the obvious shape for one writer and several readers, and it is the wrong
 //! one: a receiver that falls behind is handed `Lagged` and the bytes it missed
-//! are gone. A terminal that quietly loses a run of bytes is not a slow
+//! are lost. A terminal that quietly loses a run of bytes is not a slow
 //! terminal, it is a broken one, because the missing run is as likely to be half
 //! an escape sequence as it is to be text and the screen never recovers on its
 //! own. So each viewer gets its own bounded channel and the pump waits when one
@@ -68,7 +68,7 @@
 //! blocks. That is precisely what happens to a program printing into a terminal
 //! that is not keeping up, so the shell is being told the truth. The cost is
 //! that one wedged viewer holds up all the others, which means whatever streams
-//! this has to let go of its receiver the moment its socket dies instead of
+//! this has to release its receiver the moment its socket dies instead of
 //! leaving it lying about.
 
 use crate::terminal::shell::Shell;
@@ -95,7 +95,7 @@ const GATHER_FOR: Duration = Duration::from_millis(20);
 ///
 /// Without it a fast enough shell could grow one message without limit inside
 /// the window, which is the thing this module exists to prevent. It is where
-/// gathering stops rather than a ceiling on the result: the read that carries a
+/// gathering stops rather than a limit on the result: the read that carries a
 /// message past it is already in hand, so a message can run one read over.
 const MOST_IN_ONE_MESSAGE: usize = 128 * 1024;
 
@@ -199,7 +199,7 @@ impl Kept {
 /// The one thread draining a shell, and what it does with what it reads.
 ///
 /// Lives as long as the shell's output does, and is ended by that output ending
-/// and by nothing else. Letting go of this handle deliberately does not stop it:
+/// and by nothing else. Releasing this handle deliberately does not stop it:
 /// the viewers that own receivers from `attach` outlive whoever started the pump,
 /// and a shell the register still has is a shell whose output still has to go
 /// somewhere. Dropping the `Shell` is what closes the master, ends the read, and
@@ -351,7 +351,7 @@ async fn gather_and_send(mut reads: mpsc::Receiver<Vec<u8>>, kept: Arc<Mutex<Kep
                 }
                 match tokio::time::timeout(left, reads.recv()).await {
                     Ok(Some(more)) => message.extend_from_slice(&more),
-                    // The reading thread is gone. Send what is in hand first;
+                    // The reading thread has exited. Send what is in hand first;
                     // the end is reported after it, never instead of it.
                     Ok(None) => {
                         ended = true;
@@ -368,7 +368,7 @@ async fn gather_and_send(mut reads: mpsc::Receiver<Vec<u8>>, kept: Arc<Mutex<Kep
         }
     }
 
-    // A channel ends when its last sender goes, so letting go of the list is
+    // A channel ends when its last sender goes, so releasing the list is
     // what tells every viewer the shell is over. Setting the flag under the same
     // lock means a viewer that sees the end and then asks cannot be told no.
     let mut kept = kept.lock().expect("the kept output lock is never poisoned");
@@ -701,7 +701,7 @@ mod tests {
         assert!(
             replay.starts_with(COLOURS_BACK_TO_NORMAL),
             "a replay that begins in the middle of what was printed should open by putting the \
-             colours back, in case what turned them on was trimmed away"
+             colours back, in case what enabled them was trimmed away"
         );
         assert_eq!(
             replay[COLOURS_BACK_TO_NORMAL.len()],

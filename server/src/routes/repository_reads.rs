@@ -136,7 +136,7 @@ fn as_json(body: Bytes) -> Response {
 ///
 /// Only a successful result is cached. An error is returned to its caller and
 /// read again for the next one, because what it reports (no repository here,
-/// the folder is gone) is exactly what the user is about to fix.
+/// the folder has been removed) is exactly what the user is about to fix.
 pub async fn shared<Fut>(repo: &Path, question: &str, fresh: bool, read: impl FnOnce() -> Fut) -> Answer
 where
     Fut: Future<Output = Answer>,

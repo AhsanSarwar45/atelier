@@ -58,7 +58,7 @@ async function ask<T>(body: Record<string, unknown>): Promise<T> {
     body: JSON.stringify({ actor: 'owner', ...body }),
   });
   const answer = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) throw new Error(answer.error ?? `The app answered ${response.status}`);
+  if (!response.ok) throw new Error(answer.error ?? `Request failed with status ${response.status}`);
   return answer;
 }
 
@@ -157,7 +157,7 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
   const router = useRouter();
   const start = { name: topic?.name ?? '', slug: topic?.slug ?? '', summary: topic?.summary ?? '' };
   const [draft, setDraft] = useState(start);
-  // A new topic's ID follows its name until it is typed by hand.
+  // A new topic's ID follows its name until it is typed manually.
   const [slugTyped, setSlugTyped] = useState(!!topic);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -249,7 +249,7 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
         <SettingRow label="Name" htmlFor="topic-name">
           <Input id="topic-name" value={draft.name} placeholder="Path tracer" onChange={(e) => edit({ name: e.target.value })} className="w-full sm:w-72" />
         </SettingRow>
-        <SettingRow label="ID" description="What agents use to attach to this topic" htmlFor="topic-slug">
+        <SettingRow label="ID" description="Agents use this ID to attach to the topic" htmlFor="topic-slug">
           <Input
             id="topic-slug"
             value={draft.slug}

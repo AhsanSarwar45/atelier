@@ -388,10 +388,10 @@ function moves(id: string, next?: SessionState): boolean {
  * both read it from here, so what a chat has been at for forty seconds says
  * forty on either of them.
  *
- * The rule is the piece of work, not the event: two reads in a row are both
+ * The rule is the task, not the event: two reads in a row are both
  * `running_tool` with the same words, and restarting on the second would show a
  * forty-second turn as one. The same state carrying the same label is the same
- * piece of work, so the count carries on; anything else is a new one and starts
+ * task, so the count continues; anything else is a new one and starts
  * where it arrived (bw-f1q.17).
  *
  * Pulled out of the switch it lives in and made pure, because a mistake in it
@@ -446,7 +446,7 @@ function absorb(frame: WatchFrame): void {
     //
     // What is known is then nothing, and `null` is how this file spells that
     // everywhere else — the same answer a dropped stream gives, and for the
-    // same reason. Keeping a memory would let the writing box open on a chat
+    // same reason. Keeping a memory would let the message input open on a chat
     // somebody is in (bw-dmxj.12).
     if (!Array.isArray(frame.sessions)) {
       running = null;
@@ -587,7 +587,7 @@ function absorb(frame: WatchFrame): void {
 }
 
 /**
- * The stream has been away, so what happened outside this app while it was gone
+ * The stream has been away, so what happened outside this app while it had been removed
  * was said to nobody. Cleared by the snapshot that comes back.
  */
 let missedSomething = false;
@@ -599,7 +599,7 @@ let missedSomething = false;
  * Back to `null`, which every reader of it treats as "not yet said" and answers
  * from the chat's own facts instead. Keeping the last set would be worse than
  * knowing nothing: a chat that started being worked in after the drop would be
- * drawn as free, and the writing box would let a reader wake a second agent on
+ * drawn as free, and the message input would let a reader wake a second agent on
  * somebody else's conversation (bw-dmxj.12). The server refuses that outright,
  * which is what actually holds the door; this is the screen telling the truth
  * about what it knows.
@@ -638,7 +638,7 @@ function subscribe(fn: () => void): () => void {
         absorb(JSON.parse(data) as WatchFrame);
       } catch {
         // Whatever else an older server can send that this cannot read,
-        // it gets the same answer as the frame checked by hand above: the page
+        // it gets the same answer as the frame checked manually above: the page
         // says the server does not match and goes on reading the frames it does
         // understand, rather than dying inside a handler nobody is watching
         // (bw-96is.24).
@@ -835,7 +835,7 @@ export function useExternalSessionsStale(): boolean {
  * Counted for the project asked about and no other, so agents working in the
  * rest of the machine cost this screen nothing (bw-uivp.4). A stream that has
  * been away and come back counts once for every project, because nothing was
- * heard while it was gone (bw-uivp.5).
+ * heard while it had been removed (bw-uivp.5).
  */
 export function useHeardFromOutside(
   project: string,

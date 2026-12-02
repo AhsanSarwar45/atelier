@@ -91,7 +91,7 @@ export function TerminalSettings() {
     return (
       <ReadFailed
         data-testid="terminal-shell-error"
-        what="The terminal's shell setting could not be read."
+        what="The terminal's shell setting could not be loaded."
         why={unread}
         onRetry={() => setAttempt((n) => n + 1)}
       />
@@ -152,7 +152,7 @@ export function TerminalSettings() {
       )}
       <div className="mt-3 flex items-center justify-between gap-3">
         <p id="terminal-shell-hint" className="text-xs text-t-muted">
-          Tabs already open keep the shell they started with. The next tab you open uses this one.
+          Applies to new terminal tabs.
         </p>
         <Button variant="outline" size="sm" disabled={saving} onClick={() => void choose(null)}>
           Use system default

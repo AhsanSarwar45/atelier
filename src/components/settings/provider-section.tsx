@@ -130,7 +130,7 @@ export function ProviderSection({
             <CopyToAccounts provider={provider} from={account ?? SYSTEM_PROFILE} profiles={profiles} page={known} />
           </div>
         ) : (
-          <span className="text-sm text-t-tertiary">Reading accounts…</span>
+          <span className="text-sm text-t-tertiary">Loading accounts…</span>
         )}
       </div>
       <ProviderTabs provider={provider} tab={known} onOpen={(t) => onTab(t)}>

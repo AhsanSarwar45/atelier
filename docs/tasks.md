@@ -1,6 +1,6 @@
 # Tasks
 
-A task is a piece of work owned by the app, tied to the chat session that
+A task is a task owned by the app, tied to the chat session that
 holds it, with a type that decides what the agent must promise when it creates
 the task and what it must prove when it finishes.
 
@@ -33,7 +33,7 @@ the task and what it must prove when it finishes.
 
 Settings → Tasks has a **Use tasks** switch for the whole app, and each
 project's settings choose **Same as app**, **On** or **Off**. A project's own
-choice wins. Tasks are on until the user turns them off.
+choice wins. Tasks are on until the user disables them.
 
 The choice is saved as `{"enabled": true|false}` in `tasks.json`: in the data
 folder for the app, and beside the project's `task-types.json` for a project
@@ -47,18 +47,18 @@ exists:
   lines of the orchestrator and worker roles.
 - `@task`, `@merge`, `@matrix`, `@audit` and `@grid:` add nothing to a
   message, and the `@` menu offers no tasks, grids or task lines.
-- `atelier task` and `atelier grid` refuse with "Tasks are turned off" before
+- `atelier task` and `atelier grid` refuse with "Tasks are disabled" before
   they reach the app.
 - The project has no Tasks tab and nothing task-related waits on the user.
 
 Open chats pick up a change when they next connect. Existing tasks are kept,
-and come back when tasks are turned on again.
+and come back when tasks are enabled again.
 
 ## Require approval
 
 Settings → Tasks also has a **Require approval** switch, scoped like Use
 tasks: the app's choice, and per project **Same as app**, **On** or **Off**.
-It is on until the user turns it off. It is saved in the same `tasks.json`
+It is on until the user disables it. It is saved in the same `tasks.json`
 as `{"approval": true|false}`, beside `enabled`
 (`tasks::switch::approval`). `GET /api/workbench/tasks-switch` answers it
 under `approval: {install, project, enabled}`, and `PUT` changes it with
@@ -93,7 +93,7 @@ Stored in `workbench.db`.
 | `created_by` | text, null | session that created it |
 | `plan` | json | the type's plan |
 | `result` | json, null | the type's result plus shared done fields, flat: `{summary, commits, followups, ...result}` |
-| `shortfalls` | integer | 1 when done but some plan item was not met |
+| `unmet criteria` | integer | 1 when done but some plan item was not met |
 | `blocked` | json, null | `{cause, needed_to_resume}` |
 | `cancel_reason` | text, null | |
 | `pending_amend` | json, null | unused: plan changes once waited for the user here |
@@ -149,7 +149,7 @@ todo ──start──▶ in_progress ──done──▶ done
 - The user's approve, reopen and undo answers are told to the chat
   assigned the task (see Owner answers).
 - Done with an unmet plan item is allowed only with a reason for that item.
-  The task is then `done` with `shortfalls = 1`.
+  The task is then `done` with `unmet criteria = 1`.
 
 ### Checking items
 
@@ -187,7 +187,7 @@ have none.
 
 ```
 propose ──▶ pending ──Create task──────▶ created (a todo task in the proposing chat)
-               ├──────Just do it───────▶ just_do_it
+               ├──────Skip task───────▶ just_do_it
                ├──────Cancel───────────▶ cancelled
                ├──────Request changes──▶ changes_requested (with the user's note)
                └──────the chat proposes again──▶ superseded
@@ -195,7 +195,7 @@ propose ──▶ pending ──Create task──────▶ created (a todo
 
 - `atelier task propose` checks the draft like `create`, stores it, and prints
   a `task` widget with `event: "propose"`. The agent then stops.
-- The card offers the user **Create task**, **Just do it**, **Request
+- The card offers the user **Create task**, **Skip task**, **Request
   changes** and **Cancel**. Create task makes a `todo` task (actor `owner`,
   event payload `{proposal: id}`) assigned to the proposing chat. Request
   changes asks for a note and stores it; the agent is told `Owner asked for
@@ -523,7 +523,7 @@ JSON is camelCase. A task:
 {
   "projectId": "…", "number": 12, "type": "optimization", "title": "…", "why": "…",
   "status": "in_progress", "sessionId": "…", "sessionTitle": "…", "createdBy": "…",
-  "plan": {}, "result": null, "shortfalls": false, "blocked": null,
+  "plan": {}, "result": null, "unmet criteria": false, "blocked": null,
   "cancelReason": null, "pendingAmend": null, "checks": null,
   "createdAt": 0, "updatedAt": 0, "startedAt": null, "finishedAt": null,
   "merged": null,
@@ -548,7 +548,7 @@ are no commits or git could not tell (see Merging).
   (`TaskEvent = {seq, at, kind, sessionId, actor, payload}`)
 - `GET /api/workbench/task-types[?session=ID|project=ID]` → `{types: [{name, code, review, custom,
   description, plan, result, items}], off, offInstall}`: the types on for the chat's (or
-  the project's) project, or the install's alone, and the types turned off (`offInstall`:
+  the project's) project, or the install's alone, and the types disabled (`offInstall`:
   by the install, which a project cannot turn back on). `plan` and `result` are short
   field descriptions.
 - `POST /api/workbench/task-types` with `{session?|project?, change}` → `{summary, widget?}`: a
@@ -765,7 +765,7 @@ visual_files = [".tsx", ".css", "assets/**/*.svg"]
 
 - **Task card in a chat** (widget type `task`, `event: "create"`): the one
   card a task prints. Header with `#N`, type, title, status and a met count;
-  the plan's items one line each, cut short with an ellipsis (the whole text
+  the plan's items one line each, truncated with an ellipsis (the whole text
   is the tooltip and is in the detail), five at most until **Show all N**.
   Ticked live as items are checked; an item under the check rules shows
   `2 of 3 checks pass` until all do, and its checks (Given/When/Then and the
@@ -812,7 +812,7 @@ visual_files = [".tsx", ".css", "assets/**/*.svg"]
 - **`@task`** in the composer: a menu entry that inserts `@task `. `@task:N`
   references an existing task.
 - **Proposal card** (a `task` widget with `event: "propose"`): the draft and
-  its plan, each item's checks folded under it with any weak-check flags, with **Create task**, **Just do it**, **Request changes**
+  its plan, each item's checks folded under it with any weak-check flags, with **Create task**, **Skip task**, **Request changes**
   (a note box and Send) and **Cancel** while it waits, and what became of
   it once answered: a note sent back shows as "Changes requested: <note>",
   and a proposal replaced by a newer one folds to one line. It rereads the proposal on
@@ -829,8 +829,8 @@ visual_files = [".tsx", ".css", "assets/**/*.svg"]
   server's reason when it is refused.
 - **Settings > Task types**, and **Task types** in a project's settings:
   every type with its description and default items, custom types marked,
-  and a switch that turns it on or off for all projects or the project.
-  `general` stays on; a type the install turned off shows `Off for all
+  and a switch that enables it or off for all projects or the project.
+  `general` stays on; a type the install disabled shows `Off for all
   projects` in a project.
 - **`@merge`** in the composer: "Merge branch" in the `@` menu, offered
   while what is typed after `@` starts "merge".

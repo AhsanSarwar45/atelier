@@ -114,7 +114,7 @@ describe('Stop, refused', () => {
     const said = await screen.findByTestId('send-error');
     expect(said).toHaveTextContent('The chat could not be stopped.');
     // Why it failed, not only that it did: the two reasons a Stop is refused —
-    // the agent is gone, or another program holds the chat — call for different
+    // the agent has been removed, or another program holds the chat — call for different
     // things from them, and only the server knows which one this was.
     expect(said).toHaveTextContent('That chat is no longer running.');
   });

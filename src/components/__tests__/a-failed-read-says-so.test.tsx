@@ -53,7 +53,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('a folder that could not be read', () => {
+describe('a folder that could not be loaded', () => {
   it('says so, and reads it again when asked', async () => {
     fsListMock.mockRejectedValue(new Error('permission denied'));
 

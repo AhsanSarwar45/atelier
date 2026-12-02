@@ -214,7 +214,7 @@ describe('a message that is waiting', () => {
     expect(asked('prompt.drop')).toEqual([{ type: 'prompt.drop', sessionId: 's1', queuedId: 'queued-1' }]);
   });
 
-  it('comes back into the writing box to be edited, and leaves the queue doing it', async () => {
+  it('comes back into the message input to be edited, and leaves the queue doing it', async () => {
     queued.current = [aWaitingMessage('first thing')];
     const box = await aWorkingChat();
 

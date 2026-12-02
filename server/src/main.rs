@@ -138,7 +138,7 @@ fn served(path: &str, (file, packed): (EmbeddedFile, bool),
     let body = if unpack {
         let mut plain = Vec::new();
         if let Err(e) = std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&bytes[..]), &mut plain) {
-            tracing::error!("carried screen {path} could not be unpacked: {e}");
+            tracing::error!("embedded asset {path} could not be decompressed: {e}");
             return Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR).body(Body::empty()).unwrap();
         }
         Body::from(plain)
@@ -171,7 +171,7 @@ fn compressible(
     )
 }
 
-/// One carried screen file by the name it is asked for, and whether it is
+/// One embedded asset by the name it is asked for, and whether it is
 /// stored gzipped.
 fn carried(name: &str) -> Option<(EmbeddedFile, bool)> {
     Assets::get(&format!("{name}.gz"))
@@ -227,7 +227,7 @@ async fn run() {
         command_line::Ask::Run { open_browser } => serve(open_browser).await,
         command_line::Ask::Help => print!("{}", command_line::help()),
         // Having the computer start it is one command, and taking that back
-        // off is one command, so nobody edits a service file by hand
+        // off is one command, so nobody edits a service file manually
         // (bw-8um.3.13).
         command_line::Ask::Service(action) => {
             if let Err(e) = service::run(action) {
@@ -837,7 +837,7 @@ async fn serve(open_browser: bool) {
     // addresses, because the one a phone needs is not the one this computer
     // needs, and it has always answered on both without saying so (bw-hkai.1).
     // The name goes ahead of the number, because the number is a lease the
-    // router can take back and the name is not (bw-sxdg.1).
+    // router can undo and the name is not (bw-sxdg.1).
     println!("{} is running.", identity::DISPLAY);
     let network = reachable::on_this_network();
     let name = reachable::name_on_this_network(network);
@@ -857,7 +857,7 @@ async fn serve(open_browser: bool) {
         }
     }
 
-    // Remote access is turned on once, in settings, and is expected to still
+    // Remote access is enabled once, in settings, and is expected to still
     // be on after a reboot. Nothing here waits on it:
     // the app coming up is not conditional on a mesh network answering
     // (bw-hdor.4).
@@ -892,7 +892,7 @@ async fn serve(open_browser: bool) {
     // requests already in flight finishing — takes far less than this.
     match tokio::time::timeout(STOPPING_PATIENCE, served).await {
         Ok(it) => it
-            .expect("the server stopped without saying why")
+            .expect("the server exited unexpectedly")
             .expect("Server failed to start"),
         Err(_) => info!("{} stopped with connections still open.", identity::DISPLAY),
     }
@@ -935,7 +935,7 @@ async fn asked_to_stop() {
             // Nothing to be done about it, and it is not a reason to refuse to
             // serve: the other half of this still answers Ctrl-C.
             Err(e) => {
-                tracing::warn!("this program cannot be told to stop by signal: {e}");
+                tracing::warn!("could not install the signal handler: {e}");
                 std::future::pending::<()>().await;
             }
         }

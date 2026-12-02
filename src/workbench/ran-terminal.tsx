@@ -139,7 +139,7 @@ export function RanTerminal({
    * A command drawn from a provider that does not use this app's terminals has
    * no exit code to read — what it has is the chat's own account of the row
    * ("stopped", "the chat went to sleep"), and printing `ended` over that would
-   * throw away the only thing anybody knows.
+   * discard the only thing anybody knows.
    */
   outcome?: Outcome | null;
   className?: string;
@@ -170,13 +170,13 @@ export function RanTerminal({
         </code>
       </div>
 
-      {/* The head is gone when the output outgrew its cap, and that is said
+      {/* The head has been removed when the output outgrew its cap, and that is said
           where the missing part would be rather than at the bottom, so a
           reader scrolling up meets the notice before they draw a conclusion
           from a line that has no beginning. */}
       {run.truncated && (
         <p data-testid="ran-terminal-truncated" className="px-2 pt-1 font-mono text-[11px] text-warning">
-          … earlier output dropped
+          … earlier output truncated
         </p>
       )}
 

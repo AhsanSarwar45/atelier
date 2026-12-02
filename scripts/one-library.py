@@ -153,12 +153,12 @@ def offences_in(text):
             found.append((line, "a plain <button>, which bypasses shared control behavior",
                           "<Button> from the library"))
         elif "fixed inset-0" in classes and painted:
-            found.append((line, "a dimmed backdrop painted by hand",
+            found.append((line, "a dimmed backdrop painted manually",
                           "the overlay <Dialog> or <Sheet> already draws"))
         elif (tag in SURFACE_TAGS and "rounded" in classes
                 and "rounded-full" not in classes
                 and boxed(classes)):
-            found.append((line, "a card or panel face painted by hand",
+            found.append((line, "a card or panel face painted manually",
                           "<Card> or <Panel> from the library"))
     return found
 

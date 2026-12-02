@@ -3,7 +3,7 @@
 //! Two faults sat here, and they are the same fault seen from two sides. A
 //! reader who installed a newer build was left looking at the old one: nothing
 //! told the running copy anything had changed and nothing restarted it, so the
-//! install appeared to do nothing at all. And starting the program by hand
+//! install appeared to do nothing at all. And starting the program manually
 //! while that copy was serving died on a bind error and a debugger hint,
 //! several healthy lines into a startup it then abandoned — when the honest
 //! answer is one short paragraph: it is already running, here is where to open
@@ -33,13 +33,13 @@ const SETTLE: Duration = Duration::from_secs(3);
 /// Set while this copy is installing an update of its own.
 ///
 /// `brew upgrade` moves the link to the new build and only then removes the
-/// old one. Standing down on seeing the link move would exit while brew is
+/// old one. Shutting down on seeing the link move would exit while brew is
 /// still at work, and a service manager stops every process the program
 /// started when it exits, brew with them (bw-45wvy). The update exits by
 /// itself once brew has finished.
 static UPDATING: AtomicBool = AtomicBool::new(false);
 
-/// Hold off standing down for a newer build while an update runs, or release
+/// Hold off shutting down for a newer build while an update runs, or release
 /// the hold when it did not happen.
 pub fn hold_for_update(updating: bool) {
     UPDATING.store(updating, Ordering::SeqCst);
@@ -196,7 +196,7 @@ fn learn(path: &Path, pace: &crate::maintenance::Pace) -> Option<Seen> {
             .and_then(|bytes| std::fs::write(&beside, bytes))
             .and_then(|()| std::fs::rename(&beside, store));
         if let Err(error) = written {
-            tracing::warn!(%error, "could not remember the look at {}", path.display());
+            tracing::warn!(%error, "could not save the binary fingerprint for {}", path.display());
         }
     }
     Some(seen)
@@ -254,7 +254,7 @@ pub fn glance(path: &Path) -> Option<Glance> {
     })
 }
 
-/// Which file this is on this disk, where the computer says so. An install
+/// The file's identity on this disk, where the OS reports one. An install
 /// that writes a new file and renames it over the old one keeps the name and
 /// changes this.
 #[cfg(unix)]
@@ -317,7 +317,7 @@ fn replaced(before: Option<Seen>, now: Option<Seen>) -> bool {
 /// Whether something will start this program again if it stops.
 ///
 /// Handing over is only ever right when somebody is there to catch it. Started
-/// by hand, exiting would leave the user with nothing running and no word of
+/// manually, exiting would leave the user with nothing running and no word of
 /// why — so this copy stays where it is and lets the user restart it.
 ///
 /// Windows keeps its own list and hands out no such mark; a scheduled task does
@@ -348,7 +348,7 @@ pub fn started_by_this_computer() -> bool {
 /// already the conditions for handing over to a newer build, and a restart the
 /// reader asked for is the same move made on purpose.
 ///
-/// A copy started by hand in a terminal answers false. Exiting there would
+/// A copy started manually in a terminal answers false. Exiting there would
 /// take the board away and leave nobody to bring it back, which is not a
 /// restart — it is a stop with a friendly name on the button.
 pub fn can_come_back() -> bool {
@@ -381,7 +381,7 @@ pub fn stand_down_for_a_newer_build(registered: PathBuf) {
         return;
     }
     // A registration written by an older build brings the program back only
-    // when it dies, so standing down on purpose under that rule leaves the
+    // when it dies, so shutting down on purpose under that rule leaves the
     // reader with nothing running — worse than the stale build they had. One
     // line, and they know what to type.
     if crate::service::registration_comes_back_however_it_stops() != Some(true) {
@@ -399,7 +399,7 @@ pub fn stand_down_for_a_newer_build(registered: PathBuf) {
     // file ever moves.
     let Some(at_start) = glance(&registered) else {
         tracing::warn!(
-            "the program this computer starts at login could not be read at {}, \
+            "the program this computer starts at login could not be loaded at {}, \
              so a newer build installed over it will not be noticed until the next restart",
             registered.display()
         );
@@ -442,13 +442,13 @@ pub fn stand_down_for_a_newer_build(registered: PathBuf) {
             }
             if settled.is_none() {
                 tracing::warn!(
-                    "{} is gone from {}, standing down so this computer can start whatever replaced it",
+                    "{} has been removed from {}, shutting down so this computer can start whatever replaced it",
                     crate::identity::DISPLAY,
                     registered.display()
                 );
             } else {
                 tracing::info!(
-                    "a newer build of {} was installed at {}, standing down so it takes over",
+                    "a newer build of {} was installed at {}, shutting down so it takes over",
                     crate::identity::DISPLAY,
                     registered.display()
                 );
@@ -518,7 +518,7 @@ pub fn already_serving(
         said.push_str(&format!("  {line}\n"));
     }
     said.push_str(&format!(
-        "That copy is {} ({}), {}.\n",
+        "The running instance is {} ({}), {}.\n",
         who.version.as_deref().unwrap_or("of an unknown version"),
         who.build
             .as_deref()

@@ -788,7 +788,7 @@ fn load_summaries(store: &Path) -> HashMap<PathBuf, CachedSummary> {
         .unwrap_or_default()
 }
 
-/// Write what is known, leaving out records that are gone. Written beside
+/// Write what is known, leaving out records that have been removed. Written beside
 /// and renamed over, so a reader never finds half a file.
 fn save_summaries(store: &Path, known: &HashMap<PathBuf, CachedSummary>) -> std::io::Result<()> {
     let kept: Vec<(&PathBuf, &CachedSummary)> =
@@ -817,7 +817,7 @@ fn saved_summaries() {
     summaries.saved_at = Some(std::time::Instant::now());
     match save_summaries(store, &summaries.known) {
         Ok(()) => summaries.unsaved = false,
-        Err(error) => tracing::warn!(%error, "could not keep Claude chat summaries"),
+        Err(error) => tracing::warn!(%error, "could not cache Claude chat summaries"),
     }
 }
 
@@ -1361,7 +1361,7 @@ fn settings(rows: &[Value]) -> ClaudeSettings {
  * workflow (bw-t26l.20).
  *
  * A subagent is launched by this same road and already has a row from the call
- * that sent it, so it is not one of these: two rows for one piece of work is
+ * that sent it, so it is excluded here: two rows for one task is
  * the panel counting it twice.
  */
 /**
@@ -2023,7 +2023,7 @@ struct SubagentTail {
     grew_at: std::time::Instant,
 }
 
-/// How long a subagent's file may sit unchanged before its rows are let go.
+/// How long a subagent's file may sit unchanged before its rows are released.
 const TAIL_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// The dispatch call a subagent's `meta.json` names, if it has been written.
@@ -2504,7 +2504,7 @@ mod tests {
     }
 
     /// What the last run learned about a record is still known after a
-    /// restart, and a record that is gone is not kept (bw-69sa.3).
+    /// restart, and a record that has been removed is not kept (bw-69sa.3).
     #[test]
     fn summaries_outlive_a_restart() {
         let directory = tempfile::tempdir().unwrap();
@@ -2789,7 +2789,7 @@ mod tests {
     }
 
     /**
-     * A chat an agent drove is out of the list until the switch is turned on.
+     * A chat an agent drove is out of the list until the switch is enabled.
      *
      * The sidechain rule was the whole test of authorship, and on the user's
      * own data it caught none of the 512 review and harness chats filling
@@ -3168,7 +3168,7 @@ mod tests {
     fn replayed_claude_rows_keep_the_moment_the_record_says_they_happened() {
         let lines = vec![
             json!({"type":"user","uuid":"u1","timestamp":"2026-09-02T05:00:01.100Z",
-                "message":{"role":"user","content":[{"type":"text","text":"Carry on in the terminal."}]}})
+                "message":{"role":"user","content":[{"type":"text","text":"Continue in the terminal."}]}})
             .to_string(),
             json!({"type":"assistant","uuid":"a1","timestamp":"2026-09-02T05:00:02.000Z",
                 "message":{"role":"assistant","content":[{"type":"text","text":"Carrying on."}]}})

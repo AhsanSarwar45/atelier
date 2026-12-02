@@ -1,15 +1,15 @@
 /**
- * An attachment in a sent message wears the same chip the writing box gives it
+ * An attachment in a sent message wears the same chip the message input gives it
  * (bw-oamr.4).
  *
- * The writing box draws an attachment twice and on purpose: a thumbnail in the
+ * The message input draws an attachment twice and on purpose: a thumbnail in the
  * tray above, and a chip inline at the point in the sentence where it was
  * attached. A sent message drew the thumbnail and not the chip, and in the
  * chip's place stood the app's own `[Image: name]` words. That prose was also
  * what the transcript read back to decide whose words a message was, which is
  * how an image-first message came to be hidden outright (bw-oamr.1).
  *
- * So the prose is gone, the position travels as a number on the image, and
+ * So the prose has been removed, the position travels as a number on the image, and
  * the chip is drawn from it. The grid above is untouched: the chip is an
  * addition to the message, never a replacement for the image.
  */

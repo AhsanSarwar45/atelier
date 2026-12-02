@@ -108,7 +108,7 @@ it('the ledger is padded like the agents view and each entry wears its type icon
   }
 });
 
-it('a long name is cut short on one line instead of widening the card', () => {
+it('a long name is truncated on one line instead of widening the card', () => {
   const long = 'A watcher with a very long name '.repeat(8).trim();
   render(<WatchersList watchers={[{ ...WATCHER, name: long }]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} {...MORE} />);
   const card = screen.getByTestId('agent-card');

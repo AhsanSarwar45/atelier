@@ -10,7 +10,7 @@
  *
  * - `ReferenceBadge`, in a message: a control that opens what it names.
  * - `referenceBadgeElement`, in the composer: the same face rendered to DOM,
- *   because CodeMirror draws the writing box and takes an element, not a tree.
+ *   because CodeMirror draws the message input and takes an element, not a tree.
  *   It is a drawing of text still being edited, so it opens nothing and lets the
  *   click through to place a caret — the same rule as a file badge there.
  *
@@ -174,7 +174,7 @@ export function referenceTitle(ref: Reference): string {
     return `Open diff · ${what} · ${ref.diff?.path ?? ref.id}`;
   }
   if (ref.kind === 'task') {
-    if (!ref.id) return 'Asks the agent to make a task of this message';
+    if (!ref.id) return 'Ask the agent to create a task from this message';
     return `Open tasks · #${ref.id}${ref.status ? ` · ${ref.status.replace('_', ' ')}` : ''}`;
   }
   if (ref.kind === 'merge') return 'Asks the agent to merge this branch into the base branch';
@@ -346,7 +346,7 @@ export function ReferenceBadge({
 /**
  * The same badge as a DOM element, for the composer.
  *
- * Rendered from the component rather than rebuilt by hand, so the composer's
+ * Rendered from the component rather than rebuilt manually, so the composer's
  * badge is the message's badge down to the class list (bw-e9p5.1 is what a hand
  * built second copy turned into).
  */

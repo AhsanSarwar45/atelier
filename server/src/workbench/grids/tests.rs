@@ -645,7 +645,7 @@ fn agent_create(store: &Store, session: &str, cells: Value) -> Result<tasks::Out
 fn a_task_with_cells_still_needs_task() {
     let (_d, store) = store();
     camera(&store);
-    owner_says(&store, "s1", "keep going on the camera grid");
+    owner_says(&store, "s1", "continue on the camera grid");
     assert!(task_refused(agent_create(&store, "s1", json!([{"grid": "camera", "row": "glare", "col": "gpu"}]))).contains("no @task"));
     assert!(task_refused(agent_create(&store, "s1", json!([]))).contains("no @task"));
     owner_says(&store, "s1", "@task the glare cell");

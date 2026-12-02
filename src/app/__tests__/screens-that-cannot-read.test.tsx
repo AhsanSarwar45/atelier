@@ -6,7 +6,7 @@
  * nothing with: a spinner that never stopped, a coloured line with no way to
  * ask again, an empty list where the truth was that nobody had answered, or —
  * on the project screen — a set of tabs sitting over a blank body. All of them
- * now end in the same place: what could not be read, what the machine said, and
+ * now end in the same place: what could not be loaded, what the machine said, and
  * a button that asks again (bw-zkh4).
  *
  * The panels and lists that load something are in
@@ -74,12 +74,12 @@ beforeEach(() => {
 });
 
 describe('the list of projects', () => {
-  it('says the projects could not be read, and reads them again when asked', async () => {
+  it('says the projects could not be loaded, and reads them again when asked', async () => {
     const refetch = vi.fn();
     useProjectsMock.mockReturnValue({
       projects: [],
       isLoading: false,
-      error: new Error('the server did not answer'),
+      error: new Error('the server did not respond'),
       showArchived: false,
       addProject: vi.fn(),
       updateProjectTags: vi.fn(),
@@ -94,7 +94,7 @@ describe('the list of projects', () => {
 
     expect(screen.getByTestId('projects-error')).toBeInTheDocument();
     expect(screen.getByText(/couldn’t load/i)).toBeInTheDocument();
-    expect(screen.getByText(/the server did not answer/)).toBeInTheDocument();
+    expect(screen.getByText(/the server did not respond/)).toBeInTheDocument();
     // Not "No projects yet": a list nobody could read is not an empty one.
     expect(screen.queryByText(/no projects yet/i)).not.toBeInTheDocument();
     nothingIsStillSpinning();
@@ -113,14 +113,14 @@ describe('the settings screen', () => {
     terminalSettingsMock.mockResolvedValue(aShellSetting);
   });
 
-  it('says the tags could not be read rather than that there are none', async () => {
-    getTagsMock.mockRejectedValue(new Error('the server did not answer'));
+  it('says the tags could not be loaded rather than that there are none', async () => {
+    getTagsMock.mockRejectedValue(new Error('the server did not respond'));
     address = 'section=tags';
 
     render(<SettingsPage />);
 
     const notice = await screen.findByTestId('tags-error');
-    expect(within(notice).getByText(/the server did not answer/)).toBeInTheDocument();
+    expect(within(notice).getByText(/the server did not respond/)).toBeInTheDocument();
     expect(screen.queryByText(/no tags yet/i)).not.toBeInTheDocument();
     nothingIsStillSpinning();
 
@@ -131,15 +131,15 @@ describe('the settings screen', () => {
     expect(screen.queryByTestId('tags-error')).not.toBeInTheDocument();
   });
 
-  it("says the terminal's shell setting could not be read rather than showing a blank form", async () => {
+  it("says the terminal's shell setting could not be loaded rather than showing a blank form", async () => {
     getTagsMock.mockResolvedValue([]);
-    terminalSettingsMock.mockRejectedValue(new Error('the server did not answer'));
+    terminalSettingsMock.mockRejectedValue(new Error('the server did not respond'));
     address = 'section=terminal';
 
     render(<SettingsPage />);
 
     const notice = await screen.findByTestId('terminal-shell-error');
-    expect(within(notice).getByText(/the server did not answer/)).toBeInTheDocument();
+    expect(within(notice).getByText(/the server did not respond/)).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/system default/i)).not.toBeInTheDocument();
     nothingIsStillSpinning();
 

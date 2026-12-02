@@ -12,9 +12,9 @@ use std::path::Path;
 const IMAGE_LIMIT: usize = 25 * 1024 * 1024;
 /// What one attached file may weigh.
 ///
-/// Far above the image limit because this is the ceiling for a video, and a
+/// Far above the image limit because this is the limit for a video, and a
 /// short screen recording is tens of megabytes before anyone has done anything
-/// unusual. It is a ceiling rather than an absence of one: the bytes cross the
+/// unusual. It is a limit rather than an absence of one: the bytes cross the
 /// wire base64'd, which costs a third again, and a file with no limit at all is
 /// a way to fill the user's disk by dragging the wrong thing into a chat.
 pub const ATTACHMENT_LIMIT: usize = 100 * 1024 * 1024;
@@ -146,13 +146,13 @@ const ID_LIMIT: usize = 64;
 fn identifier(value: Option<&Value>, whose: &str) -> Result<String, String> {
     let named = value
         .and_then(Value::as_str)
-        .ok_or_else(|| format!("{whose} is required and is an id"))?;
+        .ok_or_else(|| format!("{whose} is required and must be an id"))?;
     let mut letters = named.chars();
     let starts = letters.next().is_some_and(|one| one.is_ascii_alphabetic());
     let rest = letters.all(|one| one.is_ascii_alphanumeric() || one == '_' || one == '-');
     if !starts || !rest || named.len() > ID_LIMIT {
         return Err(format!(
-            "{whose} is {named}: an id starts with a letter and carries letters, digits, underscores or dashes, up to {ID_LIMIT} characters"
+            "{whose} is {named}: an id must start with a letter and contain only letters, digits, underscores or dashes, up to {ID_LIMIT} characters"
         ));
     }
     Ok(named.to_string())
@@ -161,7 +161,7 @@ fn identifier(value: Option<&Value>, whose: &str) -> Result<String, String> {
 fn boolean(object: &Row, key: &str) -> Result<(), String> {
     match object.get(key) {
         None | Some(Value::Bool(_)) => Ok(()),
-        Some(_) => Err(format!("{key} is true or false")),
+        Some(_) => Err(format!("{key} must be a boolean")),
     }
 }
 
@@ -190,10 +190,10 @@ fn mockup_components(
     }
     let items = components
         .as_array()
-        .ok_or("components is required and is a list")?;
+        .ok_or("components is required and must be a list")?;
     if items.len() > 60 {
         return Err(format!(
-            "a screen carries {}, and takes at most 60",
+            "a screen has {}; maximum is 60",
             many(items.len(), "component")
         ));
     }
@@ -208,7 +208,7 @@ fn mockup_components(
         )?;
         let id = identifier(item.get("id"), "a component id")?;
         if !ids.insert(id.clone()) {
-            return Err(format!("two components are called {id}: component ids are unique"));
+            return Err(format!("duplicate component id \"{id}\""));
         }
         one_of(
             item,
@@ -257,9 +257,9 @@ fn mockup_components(
 /// draw, and the user answered with "Stored artifact failed validation"
 /// after the agent had already said the diagram was there.
 fn composition(value: &Value) -> Result<(), String> {
-    let row = value.as_object().ok_or("composition is an object")?;
+    let row = value.as_object().ok_or("composition must be an object")?;
     only_fields(row, &["version", "kind", "title", "description", "width", "height", "html"], "composition")?;
-    if row.get("version") != Some(&Value::from(1)) { return Err("version is required and is 1".into()); }
+    if row.get("version") != Some(&Value::from(1)) { return Err("version is required and must be 1".into()); }
     required_string(row, "title", 200)?;
     optional_string(row, "description", 1000)?;
     for (name, minimum) in [("width", 160.0), ("height", 90.0)] {
@@ -277,14 +277,14 @@ pub fn artifact(value: &Value) -> Result<(), String> {
     if value.get("kind").and_then(Value::as_str) == Some("render") { return super::render_model::validate(value); }
     let object = value.as_object().ok_or("an artifact is a JSON object")?;
     if object.get("version") != Some(&Value::from(1)) {
-        return Err("version is required and is 1".into());
+        return Err("version is required and must be 1".into());
     }
     required_string(object, "title", 200)?;
     optional_string(object, "description", 1000)?;
     let kind = object
         .get("kind")
         .and_then(Value::as_str)
-        .ok_or("kind is required and is mermaid, flow, scene, mockup, render, mesh or composition")?;
+        .ok_or("kind is required and must be mermaid, flow, scene, mockup, render, mesh or composition")?;
     let shared = ["version", "kind", "title", "description"];
     let with = |extra: &[&str]| -> Vec<String> {
         shared
@@ -329,10 +329,10 @@ pub fn artifact(value: &Value) -> Result<(), String> {
             let edges = object
                 .get("edges")
                 .and_then(Value::as_array)
-                .ok_or("edges is required and is a list")?;
+                .ok_or("edges is required and must be a list")?;
             if edges.len() > 200 {
                 return Err(format!(
-                    "edges carries {}, and takes at most 200",
+                    "edges has {}; maximum is 200",
                     many(edges.len(), "entry")
                 ));
             }
@@ -356,7 +356,7 @@ pub fn artifact(value: &Value) -> Result<(), String> {
             for (at, side) in list(object, "viewBox", 4, 4)?.iter().enumerate() {
                 if side.as_f64().filter(|one| one.is_finite()).is_none() {
                     return Err(format!(
-                        "a viewBox is four numbers, and entry {} is not one",
+                        "viewBox must be four numbers; entry {} is not a number",
                         at + 1
                     ));
                 }
@@ -433,16 +433,16 @@ pub fn artifact(value: &Value) -> Result<(), String> {
                 if let Some(duration) = state.get("duration") {
                     let seconds = number(Some(duration), "states[].duration")?;
                     if !(0.0..=30.0).contains(&seconds) {
-                        return Err("states[].duration runs from 0 to 30 seconds".into());
+                        return Err("states[].duration must be between 0 and 30 seconds".into());
                     }
                 }
                 let changes = state
                     .get("changes")
                     .and_then(Value::as_array)
-                    .ok_or("states[].changes is required and is a list")?;
+                    .ok_or("states[].changes is required and must be a list")?;
                 if changes.len() > 200 {
                     return Err(format!(
-                        "a state carries {}, and takes at most 200",
+                        "a state has {}; maximum is 200",
                         many(changes.len(), "change")
                     ));
                 }
@@ -509,10 +509,10 @@ pub fn artifact(value: &Value) -> Result<(), String> {
                 let width = number(viewport.get("width"), "viewport.width")?;
                 let height = number(viewport.get("height"), "viewport.height")?;
                 if !(320.0..=1920.0).contains(&width) {
-                    return Err("viewport.width runs from 320 to 1920".into());
+                    return Err("viewport.width must be between 320 and 1920".into());
                 }
                 if !(240.0..=1200.0).contains(&height) {
-                    return Err("viewport.height runs from 240 to 1200".into());
+                    return Err("viewport.height must be between 240 and 1200".into());
                 }
             }
             let mut screens = std::collections::BTreeSet::new();
@@ -530,7 +530,7 @@ pub fn artifact(value: &Value) -> Result<(), String> {
                 mockup_components(
                     screen
                         .get("components")
-                        .ok_or("a screen carries components")?,
+                        .ok_or("a screen must have components")?,
                     &mut components,
                     &mut navigations,
                     &mut toggles,
@@ -676,7 +676,7 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
                 let shot = object
                     .get(side)
                     .and_then(Value::as_object)
-                    .ok_or_else(|| format!("{side} is required and is an object"))?;
+                    .ok_or_else(|| format!("{side} is required and must be an object"))?;
                 only_fields(shot, &["asset", "alt"], side)?;
                 stored_image(shot.get("asset"), &format!("{side}.asset"))?;
                 required_string(shot, "alt", 200)?;
@@ -738,10 +738,10 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
                 let values = point
                     .get("values")
                     .and_then(Value::as_array)
-                    .ok_or("data[].values is required and is a list of numbers")?;
+                    .ok_or("data[].values is required and must be a list of numbers")?;
                 if values.len() != width {
                     return Err(format!(
-                        "data[].values carries {}, but there are {}: give one value per series",
+                        "data[].values has {} for {}; provide one value per series",
                         many(values.len(), "number"),
                         many(width, "series entry")
                     ));
@@ -760,10 +760,10 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
             let rows = object
                 .get("rows")
                 .and_then(Value::as_array)
-                .ok_or("rows is required and is a list of rows")?;
+                .ok_or("rows is required and must be a list of rows")?;
             if rows.len() > 30 {
                 return Err(format!(
-                    "rows carries {}, and a table shows at most 30",
+                    "rows has {}; maximum is 30",
                     many(rows.len(), "row")
                 ));
             }
@@ -773,7 +773,7 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
                     .ok_or("every row is a list of cells")?;
                 if cells.len() != width {
                     return Err(format!(
-                        "a row carries {}, but there are {}: every row matches the columns",
+                        "a row has {} for {}; each row must match the columns",
                         many(cells.len(), "cell"),
                         many(width, "column")
                     ));
@@ -824,11 +824,11 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
                     .get("active")
                     .and_then(Value::as_array)
                     .filter(|lit| !lit.is_empty())
-                    .ok_or("steps[].active names at least one node to light")?;
+                    .ok_or("steps[].active must list at least one node to highlight")?;
                 for named in active {
                     let named = string(Some(named), "steps[].active", 200)?;
                     if !ids.contains(named) {
-                        return Err(format!("a step lights {named}, and no node has that id"));
+                        return Err(format!("a step highlights {named}, but no node has that id"));
                     }
                 }
             }
@@ -847,7 +847,7 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
                     }
                     if let Some(line) = one.get("line") {
                         if line.as_u64().is_none_or(|at| at == 0) {
-                            return Err("evidence[].line is a whole number from 1 upwards".into());
+                            return Err("evidence[].line must be an integer ≥ 1".into());
                         }
                     }
                 }
@@ -866,12 +866,12 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
             // number until the user says Create task.
             if object.get("event").and_then(Value::as_str) == Some("propose") {
                 if object.contains_key("task") {
-                    return Err("a propose card carries proposal, not task".into());
+                    return Err("a propose card must have proposal, not task".into());
                 }
                 let proposal = object
                     .get("proposal")
                     .and_then(Value::as_object)
-                    .ok_or("proposal is required and is an object")?;
+                    .ok_or("proposal is required and must be an object")?;
                 required_string(proposal, "projectId", 400)?;
                 if proposal.get("id").and_then(Value::as_i64).is_none_or(|n| n < 1) {
                     return Err("proposal.id is a whole number from 1 upwards".into());
@@ -887,12 +887,12 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
                 ));
             }
             if object.contains_key("proposal") {
-                return Err("only a propose card carries proposal".into());
+                return Err("only a propose card can have proposal".into());
             }
             let task = object
                 .get("task")
                 .and_then(Value::as_object)
-                .ok_or("task is required and is an object")?;
+                .ok_or("task is required and must be an object")?;
             required_string(task, "projectId", 400)?;
             if task.get("number").and_then(Value::as_i64).is_none_or(|n| n < 1) {
                 return Err("task.number is a whole number from 1 upwards".into());
@@ -929,7 +929,7 @@ pub fn widget_block(value: &Value) -> Result<String, String> {
                     one_of(grid, "status", crate::workbench::grids::STATUSES, true)?;
                 }
                 None | Some(Value::Null) if event == "template" => {}
-                _ => return Err("grid is required and is an object (the grid summary)".into()),
+                _ => return Err("grid is required and must be an object (the grid summary)".into()),
             }
             if event == "template" {
                 let template = object
@@ -979,7 +979,7 @@ fn many(count: usize, noun: &str) -> String {
 fn only_fields(object: &Row, allowed: &[&str], whose: &str) -> Result<(), String> {
     match object.keys().find(|key| !allowed.contains(&key.as_str())) {
         Some(unknown) => Err(format!(
-            "{whose} carries an unknown field {unknown}: it takes only {}",
+            "{whose} has an unknown field {unknown}; allowed fields: {}",
             allowed.join(", ")
         )),
         None => Ok(()),
@@ -995,13 +995,13 @@ fn row<'a>(value: &'a Value, whose: &str) -> Result<&'a Row, String> {
 fn string<'a>(value: Option<&'a Value>, whose: &str, max: usize) -> Result<&'a str, String> {
     let text = value
         .and_then(Value::as_str)
-        .ok_or_else(|| format!("{whose} is required and is text"))?;
+        .ok_or_else(|| format!("{whose} is required and must be a string"))?;
     if text.trim().is_empty() {
-        return Err(format!("{whose} is blank, and displayed text must say something"));
+        return Err(format!("{whose} must not be empty"));
     }
     if text.len() > max {
         return Err(format!(
-            "{whose} is {} characters, and stops at {max}",
+            "{whose} is {} characters; maximum is {max}",
             text.len()
         ));
     }
@@ -1024,7 +1024,7 @@ fn optional_string(object: &Row, key: &str, max: usize) -> Result<(), String> {
 fn one_of(object: &Row, key: &str, allowed: &[&str], required: bool) -> Result<(), String> {
     match object.get(key) {
         None if !required => Ok(()),
-        None => Err(format!("{key} is required and is one of {}", allowed.join(", "))),
+        None => Err(format!("{key} is required and must be one of {}", allowed.join(", "))),
         Some(value) => match value.as_str() {
             Some(word) if allowed.contains(&word) => Ok(()),
             _ => Err(format!("{key} is one of {}", allowed.join(", "))),
@@ -1036,20 +1036,20 @@ fn number(value: Option<&Value>, whose: &str) -> Result<f64, String> {
     value
         .and_then(Value::as_f64)
         .filter(|one| one.is_finite())
-        .ok_or_else(|| format!("{whose} is required and is a number"))
+        .ok_or_else(|| format!("{whose} is required and must be a number"))
 }
 
 fn list<'a>(object: &'a Row, key: &str, least: usize, most: usize) -> Result<&'a Vec<Value>, String> {
     let items = object
         .get(key)
         .and_then(Value::as_array)
-        .ok_or_else(|| format!("{key} is required and is a list"))?;
+        .ok_or_else(|| format!("{key} is required and must be a list"))?;
     if items.len() < least {
         return Err(format!("{key} is empty, and needs at least {least}"));
     }
     if items.len() > most {
         return Err(format!(
-            "{key} carries {}, and takes at most {most}",
+            "{key} has {}; maximum is {most}",
             many(items.len(), "entry")
         ));
     }
@@ -1577,7 +1577,7 @@ mod tests {
         assert_eq!(attachment_extension("trailing."), "bin");
     }
 
-    /// A ceiling and a floor, both said out loud rather than written silently.
+    /// A limit and a floor, both said out loud rather than written silently.
     #[test]
     fn an_attachment_too_big_or_empty_is_turned_down_by_name() {
         let root = tempfile::tempdir().unwrap();

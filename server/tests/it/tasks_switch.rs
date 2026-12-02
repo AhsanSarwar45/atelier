@@ -1,4 +1,4 @@
-//! With tasks turned off, `atelier task` and `atelier grid` refuse, in a
+//! With tasks disabled, `atelier task` and `atelier grid` refuse, in a
 //! plain word, before they reach the app: a chat that stumbles on them
 //! learns only that tasks are off here.
 
@@ -33,7 +33,7 @@ fn task_and_grid_commands_say_tasks_are_off_when_the_install_turns_them_off() {
         let out = run(&root, &data, args);
         let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         assert!(!out.status.success(), "atelier {} ran: {said}", args.join(" "));
-        assert!(said.contains("Tasks are turned off"), "atelier {} did not say tasks are off: {said}", args.join(" "));
+        assert!(said.contains("Tasks are disabled"), "atelier {} did not say tasks are off: {said}", args.join(" "));
     }
 }
 
@@ -47,11 +47,11 @@ fn the_refusal_names_who_turned_tasks_off() {
     fs::write(data.join("tasks.json"), r#"{"enabled": false}"#).unwrap();
     let said = |out: Output| format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let app = said(run(&root, &data, &["task", "list"]));
-    assert!(app.contains("turned off for this app"), "the app-wide switch is blamed on the project: {app}");
+    assert!(app.contains("disabled for this app"), "the app-wide switch is blamed on the project: {app}");
 
     fs::remove_file(data.join("tasks.json")).unwrap();
     let folder = atelier::workbench::tasks::switch::project_folder(&data, &root).unwrap();
     atelier::workbench::tasks::switch::write(&folder, Some(false)).unwrap();
     let project = said(run(&root, &data, &["task", "list"]));
-    assert!(project.contains("turned off for this project"), "the project's switch is not named: {project}");
+    assert!(project.contains("disabled for this project"), "the project's switch is not named: {project}");
 }

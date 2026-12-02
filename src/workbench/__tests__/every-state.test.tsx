@@ -16,7 +16,7 @@
  *   session, what its client reports and what the end of its transcript says.
  * - **drawn on** — the mark (chat-state.ts, drawn by chat-state-chip.tsx on the
  *   list, in the bar and on a board card), the badge beside it, the line under
- *   the last message (working-line.ts), and the line where the writing box
+ *   the last message (working-line.ts), and the line where the message input
  *   would be (externalSessionLine).
  *
  * The shapes a record's end can take are ground rather than invention: they
@@ -48,7 +48,7 @@ import { workingLine } from '@/workbench/working-line';
 afterEach(cleanup);
 
 const NOW = 1_787_138_400_000;
-/** When the turn on screen began, for every cell that counts seconds. */
+/** When the enable screen began, for every cell that counts seconds. */
 const BEGAN = NOW - 42_000;
 
 function openElsewhere(over: Partial<ExternalSession> = {}): ExternalSession {
@@ -94,11 +94,11 @@ function agent(content: unknown[]) {
 describe('a chat of ours, nobody else in it', () => {
   const cells: Array<[SessionState, string, boolean, boolean]> = [
     // state, word, mark moves, counts seconds
-    ['starting', 'Coming back', true, true],
+    ['starting', 'Resuming', true, true],
     ['thinking', 'Thinking', true, true],
     ['streaming', 'Answering', true, true],
     ['running_tool', 'Running', true, true],
-    ['waiting_permission', 'Waiting for you', false, true],
+    ['waiting_permission', 'Needs input', false, true],
     ['idle', 'Ready', false, false],
     ['stopped', 'Stopped', false, false],
     ['errored', 'Failed', false, false],
@@ -120,7 +120,7 @@ describe('a chat of ours, nobody else in it', () => {
     // The state is published for two different things — a conversation being
     // woken, and a chat made a second ago that has never been asked anything —
     // and only the first is coming back from anywhere. The second drew
-    // `Starting 0s` under a blank chat and `Coming back 6s` on the row beside
+    // `Starting 0s` under a blank chat and `Resuming 6s` on the row beside
     // it, counting from the moment the chat came into being.
     const read = chatState({ state: 'starting', label: '', since: BEGAN, spokenIn: false });
     expect(read.word).toBe('Ready');
@@ -158,7 +158,7 @@ describe('a chat of ours, nobody else in it', () => {
 
   it('waiting_permission: the body draws the waiting mark, not the working one', () => {
     const read = chatState({ state: 'waiting_permission', since: BEGAN });
-    const line = body(read, { busy: true, label: 'Waiting for you', since: BEGAN, waiting: true });
+    const line = body(read, { busy: true, label: 'Needs input', since: BEGAN, waiting: true });
     expect(line?.waiting).toBe(true);
   });
 
@@ -430,7 +430,7 @@ describe('the last thing written in a record', () => {
   });
 
   it('and the prompt after that rewrite is owed as any other', () => {
-    expect(answerOwed(person('carry on'))).toBe(true);
+    expect(answerOwed(person('continue'))).toBe(true);
   });
 
   it('a subagent finished and said so: the agent is expected to answer it', () => {
@@ -696,12 +696,12 @@ describe('the four screens that say what a chat is doing', () => {
   it('a chat blocked on its subagents says how many, on every one of them', () => {
     const helping = openElsewhere({ doing: 'helping', detail: '3 subagents' });
     expect(drawn(onTheList(helping), 'four-row-helping')).toEqual({
-      word: 'Background working',
+      word: 'Running in background',
       detail: '· 3 subagents',
       moving: true,
     });
     expect(drawn(inThePane(helping), 'four-card-helping', 'inline').detail).toBe('· 3 subagents');
-    expect(body(inThePane(helping))).toMatchObject({ label: 'Background working', detail: '3 subagents' });
+    expect(body(inThePane(helping))).toMatchObject({ label: 'Running in background', detail: '3 subagents' });
   });
 
   it('the command in flight beats the count at the foot, and is not said twice', () => {

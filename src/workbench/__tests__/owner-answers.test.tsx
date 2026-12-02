@@ -31,7 +31,7 @@ describe('the user answer lines', () => {
     expect(line('Owner rejected the plan change for task #1 "T": continue with the old plan.')).toBe('You rejected the plan change for #1');
     expect(line('Owner rejected the plan change for task #1 "T": keep the scope. Continue with the old plan.')).toBe('You rejected the plan change for #1: keep the scope.');
     expect(line('Owner chose Create task for proposal "Drop LUT": task #9 created. Start it with `atelier task start 9` and do the work.')).toBe('You created task #9 from the proposal');
-    expect(line('Owner chose Just do it for proposal "Drop LUT": do the work without a task.')).toBe('You chose Just do it for “Drop LUT”');
+    expect(line('Owner chose Skip task for proposal "Drop LUT": do the work without a task.')).toBe('You chose Skip task for “Drop LUT”');
     expect(line('Owner chose Cancel for proposal "Drop LUT": don\'t do this work.')).toBe('You cancelled the proposal “Drop LUT”');
     // server/src/workbench/grids/mod.rs.
     expect(line('Owner approved grid "camera" (2 rows × 2 columns). The cells start unchecked; work on them as tasks (`atelier grid show camera`).')).toBe('You approved grid camera');

@@ -39,7 +39,7 @@ Three halves, and all of them have to hold:
 
   ONE ACCOUNT   every address of this product's own two repositories is under
               the one account it publishes from. The user has more than one
-              account and only one of them is their to publish under; an address
+              account and only one of them is theirs to publish under; an address
               under the other is spelled perfectly, points at a real place, and
               is still the wrong place (bw-8um.3.21).
 
@@ -149,7 +149,7 @@ ALLOWED = [
 # what the product is now. Rewriting them would be rewriting history.
 RECORD = ("docs/changelog.md", "docs/designs/")
 
-# Files nobody wrote by hand, regenerated from the ones that were.
+# Files nobody wrote manually, regenerated from the ones that were.
 GENERATED = ("package-lock.json", "server/Cargo.lock")
 
 SKIP_SUFFIX = (".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".pdf", ".woff", ".woff2")

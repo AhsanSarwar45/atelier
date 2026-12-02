@@ -807,8 +807,8 @@ mod tests {
         }
     }
 
-    /// The endings a Windows computer wears names with, for a test standing on
-    /// a computer that is not one.
+    /// The endings a Windows computer wears names with, for a test running on
+    /// another OS.
     fn windows_endings() -> Vec<String> {
         endings(Some(OsStr::new(".COM;.EXE;.BAT;.CMD")))
     }
@@ -913,8 +913,8 @@ mod tests {
     }
 
     /// Homebrew's own folder on an Apple Silicon machine, which no test on a
-    /// Linux computer would otherwise reach, and which is not invented for a
-    /// computer that is not one.
+    /// Linux computer would otherwise reach, and which is not invented for
+    /// another OS.
     #[test]
     fn an_apple_silicon_computer_is_looked_at_in_homebrews_folder() {
         let apple = unix_dirs(None, true);

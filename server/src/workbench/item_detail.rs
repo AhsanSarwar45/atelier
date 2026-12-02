@@ -687,7 +687,7 @@ pub async fn mcp_detail(repository: Option<&str>) -> McpDetail {
     let Some(url) = repository.map(str::trim).filter(|u| !u.is_empty()) else {
         return McpDetail {
             readme: None,
-            unread: Some("No repository is known for this server".into()),
+            unread: Some("No repository URL for this server".into()),
         };
     };
     let Some((repo, path)) = github_repo(url) else {

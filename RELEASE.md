@@ -31,7 +31,7 @@ It was not always so. This checkout's branch was called `ours` and was sent to
 (`origin/ours`) was never the branch it was pushed to. Every tool that counts
 against the upstream — the Git panel, `git status` itself — then reported work
 as unpushed for as long as the branch existed (bw-xp12). The branch is `main`
-now, both names agree, and the refspec is gone.
+now, both names agree, and the refspec has been removed.
 
 Every saved change here carries the address it was written under, and GitHub
 shows that address to anybody who opens the page. This used to go through a

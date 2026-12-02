@@ -75,7 +75,7 @@ pub async fn branch_for_folder(project: &Path, folder: &Path) -> Option<String> 
 
 /// Make the worktree at `folder` again, on `branch`.
 ///
-/// A folder removed by hand is still listed by git and would refuse the add,
+/// A folder removed manually is still listed by git and would refuse the add,
 /// so stale entries are pruned first. A branch deleted with its worktree is
 /// made again from the project's current commit.
 pub async fn recreate(project: &Path, folder: &Path, branch: &str) -> Result<(), String> {
@@ -88,7 +88,7 @@ pub async fn recreate(project: &Path, folder: &Path, branch: &str) -> Result<(),
     }
     git(project, &["worktree", "prune"]).await?;
     if let Some(parent) = folder.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| format!("Cannot make {}: {error}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|error| format!("Cannot create {}: {error}", parent.display()))?;
     }
     let place = folder.display().to_string();
     let known = git(project, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]).await.is_ok();

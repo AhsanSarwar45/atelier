@@ -97,7 +97,7 @@ matrix_case() { # label, image, providers-present, expected-found words
   port="$(docker port "$CONTAINER" 3008/tcp | sed 's/.*://')"; url="http://127.0.0.1:$port"
   for _ in $(seq 1 80); do curl -sf "$url/api/health" >/dev/null && break; sleep 0.25; done
   if ! answer="$(curl -fsS "$url/api/environment")"; then
-    fail "$label environment did not answer"
+    fail "$label environment did not respond"
   else
     found=""
     for tool in git claude codex browser; do

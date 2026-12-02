@@ -196,7 +196,7 @@ test.describe('the open chat', () => {
 
     // Whichever of them wrote an address out. A chat that never mentions one is
     // not a failure, so this walks until it finds one or runs out of chats —
-    // and it takes several: these are working chats, mostly commands and their
+    // and it takes several: these are working chats, mostly commands and theirs
     // answers, with two or three things actually said in a whole conversation.
     test.slow();
     const keys = (await chatKeys(page)).slice(0, 8);
@@ -260,7 +260,7 @@ test.describe('the open chat', () => {
     expect(Math.round(share), `an answer took ${Math.round(share)}% of its column`).toBeGreaterThanOrEqual(SHARE_OF_PANE);
   });
 
-  test('the writing box is a box, and Send is in it', async ({ page, request }) => {
+  test('the message input is a box, and Send is in it', async ({ page, request }) => {
     const id = await projectId(request);
     await openChatTab(page, id);
     await page.getByTestId('restore-row').first().getByTestId('row-name').click();

@@ -31,11 +31,11 @@ describe('chip panels', () => {
     await waitFor(() => expect(screen.queryByTestId('memory-popup')).toBeNull());
   });
 
-  it('opens Active guidance in the full panel, closed by its Close button', async () => {
+  it('opens Loaded context in the full panel, closed by its Close button', async () => {
     render(<ActiveGuidance snapshot={{ revision: 'r1', items: [
       { id: 'rules', name: 'Team rules', kind: 'instruction', source: 'global', state: 'available' },
     ] }} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Active guidance' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Loaded context' }));
     const panel = await screen.findByTestId('guidance-popover');
     fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('guidance-popover')).toBeNull());

@@ -453,7 +453,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
           note("the chat's right rail (Git view)", 'no diff button was drawn, so the diff could not be reached');
         }
       }
-      // Shut again, or the sheet lies over the writing box on every screen after.
+      // Shut again, or the sheet lies over the message input on every screen after.
       const shutAgain = page.getByTestId('chat-right-rail-scrim');
       if ((await shutAgain.count()) && (await shutAgain.isVisible())) await shutAgain.click({ position: { x: 20, y: 400 } });
       await page.waitForTimeout(800);
@@ -639,7 +639,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       note(
         'an image under two fingers',
         `pinching moved the zoom from ${before ?? 'no reading'} to ${after ?? 'no reading'}${
-          before === after ? ' — the image did not answer the pinch' : ''
+          before === after ? ' — the image did not respond the pinch' : ''
         }`,
       );
       const moved = await stage.evaluate((el, mid) => {

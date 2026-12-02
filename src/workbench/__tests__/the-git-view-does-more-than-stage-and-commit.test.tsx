@@ -429,7 +429,7 @@ describe('a merge that stopped on a conflict', () => {
     fireEvent.click(await screen.findByTestId('git-confirm'));
 
     await waitFor(() => expect(calls.operation).toHaveBeenCalledWith(REPO, 'abort'));
-    // A merge is gone on with by committing, so it has no Continue.
+    // A merge has been removed on with by committing, so it has no Continue.
     expect(screen.queryByTestId('git-continue')).toBeNull();
   });
 

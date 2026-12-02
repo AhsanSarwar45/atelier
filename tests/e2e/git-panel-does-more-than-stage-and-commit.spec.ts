@@ -244,7 +244,7 @@ test.describe('the Git tab beyond stage and commit', () => {
           expect(called.prompt).toContain('+Release notes.');
         }
       } else {
-        subject = 'Add the release notes by hand';
+        subject = 'Add the release notes manually';
         await box.fill(subject);
       }
       await page.screenshot({ path: `${SHOTS}/message-and-actions.png` });

@@ -31,7 +31,7 @@ describe('the address can name a file', () => {
     expect(whereFrom(new URLSearchParams('tab=reports')).tab).toBe('chat');
   });
 
-  // The board is gone. An address saved while it was here still opens, on the
+  // The board has been removed. An address saved while it was here still opens, on the
   // tasks, and is rewritten without the parts that named it.
   it('sends an address of the retired board to the tasks', () => {
     for (const old of ['tab=board', 'id=p1&tab=board&card=bw-1', 'id=p1&card=bw-1', 'id=p1&bead=bw-1']) {

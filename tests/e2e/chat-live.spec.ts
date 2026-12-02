@@ -231,7 +231,7 @@ test.describe('a chat that is working', () => {
       firstIdle < 0 ? drawn.length : firstIdle,
     );
 
-    // The mark itself, on those rows and on no others. Open elsewhere, not
+    // The mark itself, on those rows and on no others. Open in another app, not
     // working: a terminal sitting at an empty prompt keeps its conversation
     // open all night and is doing nothing, so what every one of these rows must carry is the
     // badge — and what none of the others may carry is the badge (bw-96is).
@@ -263,7 +263,7 @@ test.describe('a chat that is working', () => {
     expect(await rowNow(page, key), 'the row to watch was not drawn').toBeTruthy();
     expect((await rowNow(page, key))!.external, 'the row was already open in another program').toBe(false);
 
-    // Open elsewhere AND working: the marker carries the word a terminal writes into its
+    // Open in another app AND working: the marker carries the word a terminal writes into its
     // own while it owes an answer, so the row has to draw both — the moving
     // mark and, beside it, the badge (bw-96is).
     const release = claimConversation(idle!.externalId!, { status: 'busy' });
@@ -300,7 +300,7 @@ test.describe('the door into a conversation somebody else is in', () => {
   /**
    * The lock the user sees is drawn by the browser, from a stream that can
    * drop — and it did drop on the manager's machine, after which a chat the
-   * server itself called running opened with an ordinary writing box. So the
+   * server itself called running opened with an ordinary message input. So the
    * refusal is asked of the server directly here, the way a browser with a dead
    * stream asks it: no screen, no stream, just the message (bw-dmxj.12).
    */
@@ -325,7 +325,7 @@ test.describe('the door into a conversation somebody else is in', () => {
       // Reading it is allowed; typing into it is not.
       const sent = await command(request, { type: 'prompt.send', sessionId, text: 'do the thing' });
       expect(sent.ok, 'the sidecar accepted a message into somebody else’s conversation').toBe(false);
-      expect(sent.said.error ?? sent.body).toContain('Another program has this chat open');
+      expect(sent.said.error ?? sent.body).toContain('This chat is open in another app');
 
       // The other door into attaching, asked directly.
       const resumed = await command(request, {
@@ -337,7 +337,7 @@ test.describe('the door into a conversation somebody else is in', () => {
         projectPath: project.path,
       });
       expect(resumed.ok, 'the sidecar attached a driver to somebody else’s conversation').toBe(false);
-      expect(resumed.said.error ?? resumed.body).toContain('Another program has this chat open');
+      expect(resumed.said.error ?? resumed.body).toContain('This chat is open in another app');
     } finally {
       release();
     }
@@ -512,7 +512,7 @@ test.describe('a chat another program is running', () => {
    * leaves, the follower is torn down and it belongs to nobody. The chat had
    * already been written down as read in full, so opening it again read nothing
    * and drew nothing, and what the other program did while nobody was watching
-   * was gone for good (bw-dmxj.14).
+   * had been removed for good (bw-dmxj.14).
    */
   test('a command left mid-air is drawn when the chat is opened again', async ({ page, request }) => {
     test.setTimeout(180_000);

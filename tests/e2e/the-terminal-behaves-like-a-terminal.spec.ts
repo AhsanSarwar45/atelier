@@ -228,7 +228,7 @@ test.describe('the terminal behaves like a terminal', () => {
     expect(before - after, 'one turn of the wheel after a resize did not move the view').toBeGreaterThan(0);
     await agrees('a turn after the resize');
 
-    await page.getByRole('button', { name: 'Open another shell' }).click();
+    await page.getByRole('button', { name: 'New terminal' }).click();
     await expect(page.getByTestId('terminal-tab')).toHaveCount(2, { timeout: SHELL_MS });
     await page.getByRole('tab').first().click();
     await page.waitForTimeout(600);

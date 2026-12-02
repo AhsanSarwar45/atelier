@@ -54,7 +54,7 @@ async fn chat(state: &WorkbenchState, id: &str) -> Result<Session, ApiError> {
         .database()
         .get_session(id.to_string())
         .await?
-        .ok_or_else(|| ApiError::from(format!("{id} is not a chat Atelier knows")))
+        .ok_or_else(|| ApiError::from(format!("@chat:{id}: chat not found.")))
 }
 
 /// Chat `id` when it is one of `orchestrator`'s workers.
@@ -83,7 +83,7 @@ fn words<'a>(value: &'a Option<String>, what: &str) -> Result<&'a str, ApiError>
 
 async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let choice = orchestrator.workers.clone().ok_or_else(|| {
-        ApiError::from("this chat has no workers; the user turns them on with Workers in the chat bar".to_string())
+        ApiError::from("this chat has no workers; the user enables them with Workers in the chat bar".to_string())
     })?;
     let title = words(&ask.title, "title")?;
     let brief = words(&ask.text, "brief")?;
@@ -163,7 +163,7 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
         Delivery::Queued(message) => json!({
             "ok": true, "workerId": worker.id, "delivery": "queued", "messageId": message,
             "note": format!(
-                "The message waits until the worker's turn ends. To take it back: atelier tool worker cancel {} {}",
+                "The message waits until the worker's turn ends. To undo it: atelier tool worker cancel {} {}",
                 worker.id,
                 message.as_deref().unwrap_or("")
             ).trim_end().to_string(),
@@ -171,7 +171,7 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
     }))
 }
 
-/// Take back messages this orchestrator queued for its worker: the one named,
+/// Cancel messages this orchestrator queued for its worker: the one named,
 /// or all of them. The user's own queued messages are never touched.
 async fn cancel(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let worker = own_worker(state, orchestrator, ask.worker.as_deref()).await?;
@@ -182,7 +182,7 @@ async fn cancel(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Re
     if let Some(wanted) = ask.message.as_deref().filter(|_| !queued.iter().any(ours)) {
         return Err(format!("{wanted} is not a message you queued for this worker, or it was already sent").into());
     }
-    // One already on its way is not the orchestrator's to take back.
+    // One already on its way is not the orchestrator's to undo.
     let cancelled = take_back(state, &worker.id, ours).await;
     Ok(Json(json!({"ok": true, "workerId": worker.id, "cancelled": cancelled})))
 }
@@ -246,7 +246,7 @@ const REPORT_TAIL: usize = 4000;
 /// so an orchestrator between turns is woken by it and one in a turn gets it
 /// when that turn ends.
 ///
-/// A turn cut short for a message waiting to go next, as an interrupting
+/// A turn truncated for a message waiting to go next, as an interrupting
 /// `send` does, is not reported: the worker has not finished, and the turn
 /// that reads the message is reported when it ends.
 pub(super) fn watch(state: WorkbenchState) {

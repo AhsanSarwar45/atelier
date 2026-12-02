@@ -48,7 +48,7 @@ function turnThatHitTheLimit(): { type: string; json: Record<string, unknown> }[
     { type: 'text.delta', json: { type: 'text.delta', messageId: id, text } },
   ];
   return [
-    ...spoke('asked', 'user', 'carry on with the audit'),
+    ...spoke('asked', 'user', 'continue with the audit'),
     { type: 'message.completed', json: { type: 'message.completed', messageId: 'asked' } },
     // The turn the provider refused. Its sentence is replaced by the condition
     // it means, because the signal names it as its source.

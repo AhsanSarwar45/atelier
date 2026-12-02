@@ -564,7 +564,7 @@ impl WorkbenchState {
     /// Read every account of every provider, each on its own task, and send each
     /// reading the moment it lands.
     ///
-    /// An allowance belongs to a login, and the browser keeps them apart by
+    /// A usage limit belongs to a login, and the browser keeps them apart by
     /// the profile named here (bw-5ihw.8). The readings used to be taken one
     /// after another and sent together, so Codex waited behind every Claude
     /// account's native request, and a wake of the poller in the middle threw
@@ -824,7 +824,7 @@ impl WorkbenchState {
             }
             followed.insert(session.id, lease);
         }
-        // A chat nobody is working in any more is let go. The user may still
+        // A chat nobody is working in any more is released. The user may still
         // have it open; that lease is their own and is not this one.
         followed.retain(|id, _| worked_in.contains(id));
     }
@@ -934,7 +934,7 @@ impl WorkbenchState {
     /// registered and its id is written down publishes it as a chat somebody
     /// ELSE is in. The browser then opens the new chat, learns its id, and
     /// draws the open-elsewhere line over it until the next beat — a blue
-    /// flash where the writing box should be, on every chat started from the
+    /// flash where the message input should be, on every chat started from the
     /// app (bw-cwap). So the command that attaches a driver takes the reading
     /// itself before it replies, and the reading that says the chat is ours
     /// is on the stream before the browser has a chat to draw.
@@ -968,7 +968,7 @@ impl WorkbenchState {
     /// What one account has left of its plan.
     ///
     /// Keyed by provider and account, everywhere: the cache, the in-flight
-    /// refresh, and the connection it is read over. An allowance belongs to a
+    /// refresh, and the connection it is read over. A usage limit belongs to a
     /// login, so a single reading per provider meant a chat on the work account
     /// drew the user's own remaining hours (bw-5ihw.8).
     pub(crate) async fn account_usage(
@@ -1218,7 +1218,7 @@ pub fn router(state: WorkbenchState) -> Router {
         .route("/workflow-stages", get(workflow_runs::stages))
         .route("/workflow-run", post(workflow_runs::report))
         // A prompt carries its images inline, as base64 inside the JSON, and
-        // there is no ceiling on how many a person may attach to one message.
+        // there is no limit on how many a person may attach to one message.
         // Axum otherwise buffers every body under a 2 MiB default nobody here
         // chose, which refuses the request in the extractor before any handler
         // sees it and hands the page a bare `413 Failed to buffer the request
@@ -1514,7 +1514,7 @@ async fn tokens(
         ),
     };
     Ok(Json(json!({"window":window,"windowNote":window_note,
-        "spent":spent,"spentNote":if spent.is_some(){Value::Null}else if record.is_none(){json!("This chat has no record on disk yet.")}else{json!("This chat's record could not be read.")}})))
+        "spent":spent,"spentNote":if spent.is_some(){Value::Null}else if record.is_none(){json!("This chat has no record on disk yet.")}else{json!("This chat's record could not be loaded.")}})))
 }
 
 #[derive(Deserialize)]
@@ -1624,7 +1624,7 @@ async fn waiting(
         .database()
         .read_tasks(move |store| crate::workbench::waiting::list(store.connection(), query.project.as_deref()))
         .await?;
-    // A project with tasks turned off has nothing waiting on the user here.
+    // A project with tasks disabled has nothing waiting on the user here.
     let data = crate::workbench::library::data_dir()?;
     let mut on = HashMap::new();
     let items = items
@@ -2018,7 +2018,7 @@ async fn ask_provider_to_list(
 /// records: a second when the machine is quiet, half a minute or more when the
 /// file cache is cold. The chat list asks every time a record moves on disk
 /// and every opened chat asks again, so an adapter that has not answered in
-/// eight seconds is let go for the record scan that already stands in when
+/// eight seconds is released for the record scan that already stands in when
 /// there is no adapter at all (bw-uxoe). The local list is drawn before any of
 /// this, and a chat begun elsewhere still arrives on the live feed.
 async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec<Value> {
@@ -2517,7 +2517,7 @@ async fn restore(
             }
             continue;
         }
-        // A chat nobody is known to have begun by hand is not offered until
+        // A chat nobody is known to have begun manually is not offered until
         // the switch asks for it, and is not adopted into the saved rows
         // either. Each discovery path used to apply the switch for itself and
         // the adapter's never did, so every review and guardian chat was
@@ -2731,7 +2731,7 @@ async fn session(
         .ok_or_else(|| ApiError::not_found(format!("no session {id}")))?;
     // Asked on every open, and it used to start an adapter per provider each
     // time: the shared answer is the one the sidebar just drew from, and it is
-    // only taken if it is already there (bw-550g.1).
+    // only used if it already exists (bw-550g.1).
     let known = provider_sessions_in_hand(&state, Some(&found.project_path))
         .await
         .into_iter()
@@ -3042,7 +3042,7 @@ async fn chat_text(
     let session = database
         .get_session(query.session.clone())
         .await?
-        .ok_or_else(|| ApiError::from(format!("{} is not a chat Atelier knows", query.session)))?;
+        .ok_or_else(|| ApiError::from(format!("@chat:{}: chat not found.", query.session)))?;
     let name = crate::workbench::chat_name::name_session(&session);
     let text = database.chat_text(query.session.clone()).await?;
     Ok(format!(
@@ -3473,7 +3473,7 @@ mod command_asks_tests {
                     let tries = counted.clone();
                     async move {
                         match tries.fetch_add(1, Ordering::SeqCst) {
-                            0 | 1 => Err("adapter did not answer"),
+                            0 | 1 => Err("adapter did not respond"),
                             _ => Ok("menu"),
                         }
                     }
@@ -3926,7 +3926,7 @@ mod tests {
         assert_eq!(rows[0]["says"], "it stopped with an error");
         assert_eq!(rows[0]["projectName"], "Keystone");
         assert_eq!(rows[1]["needsAction"], false);
-        assert_eq!(rows[1]["says"], "Ready to read");
+        assert_eq!(rows[1]["says"], "Response ready");
         assert_eq!(rows[1]["projectName"], "Keystone");
     }
 
@@ -4037,7 +4037,7 @@ mod tests {
     /// Clearing the tray goes to the server, and sticks.
     ///
     /// The whole round trip the browser used to do by itself in its own
-    /// storage: press clear, and the rows are gone from what the server offers
+    /// storage: press clear, and the rows have been removed from what the server offers
     /// — to this browser and to every other one, and to the next tab this
     /// phone builds after it throws the current one away (bw-altj).
     #[tokio::test]
@@ -4310,7 +4310,7 @@ mod tests {
             .await;
         assert_eq!(followed.len(), 1);
 
-        // And a chat nobody is working in any more is let go.
+        // And a chat nobody is working in any more is released.
         state.keep_following_the_worked_in(&[], &mut followed).await;
         assert!(followed.is_empty());
 
@@ -4333,7 +4333,7 @@ mod tests {
         assert!(followed.is_empty());
     }
 
-    /// An allowance belongs to a login, so both the cache and the in-flight
+    /// A usage limit belongs to a login, so both the cache and the in-flight
     /// refresh are keyed by the account and not only by the provider.
     ///
     /// Before this, one reading per provider was taken and handed to every chat:
@@ -5209,7 +5209,7 @@ mod tests {
         };
         // Begun a moment ago and not yet spoken in.
         state.database().create_session(chat("new", &project)).await.unwrap();
-        // Its profile switched: asleep, and the old conversation let go.
+        // Its profile switched: asleep, and the old conversation release.
         let mut switched = chat("switched", &project);
         switched.external_id = Some("old-conversation".into());
         state.database().create_session(switched).await.unwrap();
@@ -5250,7 +5250,7 @@ mod tests {
         ids.sort();
         assert_eq!(ids, ["in-a-worktree", "new", "switched"]);
         let switched = rows.iter().find(|row| row["sessionId"] == "switched").unwrap();
-        assert!(switched["externalId"].is_null(), "the row kept the conversation the switch let go");
+        assert!(switched["externalId"].is_null(), "the row kept the conversation the switch released");
         let tree = rows.iter().find(|row| row["sessionId"] == "in-a-worktree").unwrap();
         assert_eq!(tree["branch"], "fix-a-thing");
     }
@@ -5441,7 +5441,7 @@ mod tests {
         )
         .unwrap();
         // What a profile switch writes: asleep, on the new profile, and the
-        // old conversation let go for the next account to replace.
+        // old conversation release for the next account to replace.
         state
             .database()
             .update_session(

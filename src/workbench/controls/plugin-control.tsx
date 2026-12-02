@@ -10,7 +10,7 @@ import { sendCommand } from '@/workbench/use-session';
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** One installed plugin of the account, with the switch that turns it on or off. */
+/** One installed plugin of the account, with the switch that enables it or off. */
 export function PluginControl({ provider, id }: { provider: Provider; id: string }) {
   const [plugin, setPlugin] = useState<ExtensionItem | null | undefined>(undefined);
   const [problem, setProblem] = useState<string | null>(null);

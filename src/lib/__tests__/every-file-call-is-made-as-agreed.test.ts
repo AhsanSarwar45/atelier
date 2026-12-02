@@ -209,7 +209,7 @@ describe('reading a file', () => {
     expect(read.mtime).toBe(1757260800000);
   });
 
-  it('is told when the text was cut short', async () => {
+  it('is told when the text was truncated', async () => {
     mockFetch.mockResolvedValue(
       mockResponse({
         kind: 'text',

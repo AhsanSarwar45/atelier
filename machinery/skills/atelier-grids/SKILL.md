@@ -20,14 +20,14 @@ The Tasks rules explain grids and their steps. This is every grid command.
 | Set the working order | `atelier grid order SLUG`, JSON on stdin |
 | Set column checks | `atelier grid checks SLUG`, JSON on stdin |
 | Set a cell's cases | `atelier grid cases SLUG ROW COL`, JSON on stdin |
-| Ask a fresh agent which cases a cell misses | `atelier grid review SLUG ROW COL` |
-| Run a cell's checks and prove it | `atelier grid prove SLUG ROW COL`, JSON on stdin |
-| Rerun proved cells' checks | `atelier grid verify SLUG [ROW COL]` |
+| Ask a new agent to find missing test cases for a cell | `atelier grid review SLUG ROW COL` |
+| Run a cell's checks and mark it proved when they pass | `atelier grid prove SLUG ROW COL`, JSON on stdin |
+| Rerun the checks of proved cells | `atelier grid verify SLUG [ROW COL]` |
 | Mark a cell N/A | `atelier grid na SLUG ROW COL --reason TEXT` |
 | Pass a cell, only in an `@audit` request | `atelier grid pass SLUG ROW COL [--note TEXT]` |
 | Reopen a cell | `atelier grid reopen SLUG ROW COL --reason TEXT` |
 | Leave a note | `atelier grid note SLUG [--row ROW] [--col COL] --text TEXT` |
-| List proved cells to audit | `atelier grid audit SLUG [--done]` |
+| List the proved cells to audit | `atelier grid audit SLUG [--done]` |
 | Run a check and print its one CASE line | `atelier case SLUG/ROW/COL/CASE -- COMMAND` |
 
 ## JSON shapes

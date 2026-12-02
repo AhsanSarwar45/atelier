@@ -125,7 +125,7 @@ fn load_answers(store: &Path) -> Answers {
         .unwrap_or_default()
 }
 
-/// Write what is known, leaving out rollouts that are gone. Written beside
+/// Write what is known, leaving out rollouts that have been removed. Written beside
 /// and renamed over, so a reader never finds half a file.
 fn save_answers(store: &Path, known: &Answers) -> std::io::Result<()> {
     let kept: Vec<(&(PathBuf, Asked), &Answered)> =
@@ -153,7 +153,7 @@ pub fn saved_answers() {
     }
     match save_answers(store, &known) {
         Ok(()) => *saved = Some((std::time::Instant::now(), learned)),
-        Err(error) => tracing::warn!(%error, "could not keep Codex rollout answers"),
+        Err(error) => tracing::warn!(%error, "could not cache Codex rollout responses"),
     }
 }
 
@@ -286,7 +286,7 @@ fn last_row_timestamp(path: &Path, floor: u64, accept: impl Fn(&Value) -> bool) 
 /// by the thousand — 4,733 of the user's threads were one image-generation
 /// script's runs, every one `"exec"` with `thread_source` `"user"`, and they
 /// buried the user's own chats in the sidebar (bw-6usxb). Nothing in the
-/// record tells a run typed by hand from one a script started, so every
+/// record tells a run typed manually from one a script started, so every
 /// `"exec"` thread is the agents' own; the switch that shows every chat still
 /// shows them.
 pub fn begun_by(thread: &Value) -> &'static str {
@@ -426,7 +426,7 @@ pub fn state_threads(home: &Path) -> Result<Vec<Value>, String> {
             threads
         }
     };
-    // A rollout deleted by hand leaves its row behind; `thread/list` left
+    // A rollout deleted manually leaves its row behind; `thread/list` left
     // such a thread out, and there is nothing in it to open.
     Ok(threads
         .iter()
@@ -497,7 +497,7 @@ fn saved_listed(listed: &HashMap<PathBuf, Listed>) {
     let written = save_listed(&store, listed);
     match written {
         Ok(()) => *saved = Some(std::time::Instant::now()),
-        Err(error) => tracing::warn!(%error, "could not keep the Codex thread listing"),
+        Err(error) => tracing::warn!(%error, "could not cache the Codex thread list"),
     }
 }
 
@@ -932,7 +932,7 @@ pub async fn menu(
         ("compact","Compact this conversation now",Value::Null),
         ("review","Review uncommitted changes, or follow the supplied instructions",json!("[instructions]")),
         ("status","Show this Codex thread and its background commands",Value::Null),
-        ("usage","Show Codex account allowance and reset times",Value::Null),
+        ("usage","Show Codex account usage limit and reset times",Value::Null),
         ("model","Show or change the model",json!("[model]")),
         ("permissions","Show or change the permission mode",json!("[mode]")),
     ].into_iter().map(|(name,description,hint)|json!({"name":name,"description":description,"argumentHint":hint,"kind":"command","execution":"native"}));
@@ -1158,7 +1158,7 @@ mod tests {
     }
 
     /// What the last run learned about each rollout is known after a
-    /// restart, and a rollout that is gone is not kept (bw-sppo.2).
+    /// restart, and a rollout that has been removed is not kept (bw-sppo.2).
     #[test]
     fn rollout_answers_outlive_a_restart() {
         use super::{load_answers, save_answers, Answered, Asked};

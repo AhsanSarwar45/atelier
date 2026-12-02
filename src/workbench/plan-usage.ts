@@ -3,13 +3,13 @@
  *
  * Distinct from `context-window.ts`, which asks how full ONE conversation is.
  * This asks the other question a reader has while an agent works: how much of
- * the account's own allowance — the five-hour session window and the weekly
+ * the account's own usage limit — the five-hour session window and the weekly
  * one — has already gone. The SDK answers it in a terminal under `/usage` and
  * nowhere else, so the app showed a chat's dollars while the thing that
  * actually stops work was invisible until it stopped it (bw-malh).
  *
  * The figure is the ACCOUNT'S, not this chat's: every chat on the machine
- * spends the same allowance, and so every chat shows the same number. It is
+ * spends the same usage limit, and so every chat shows the same number. It is
  * therefore read by the sidecar alone, on a beat of its own, and said down the
  * one stream every page already holds — as a `usage` frame that belongs to no
  * session, so a chat nobody is typing in shows what the account has spent
@@ -25,7 +25,7 @@
  * ------------------------------------------------------------------ */
 
 /**
- * One allowance, as the SDK's own `limits[]` spells it.
+ * One usage limit, as the SDK's own `limits[]` spells it.
  *
  * Read in preference to the named `five_hour` / `seven_day` fields beside it,
  * because only this form carries the server's own `severity` and the model a
@@ -107,7 +107,7 @@ export interface RawPlanUsage {
 /** How much trouble a window is in. Drives one colour and nothing else. */
 export type Severity = 'normal' | 'warning' | 'critical';
 
-/** One allowance: how much of it is gone, and when it comes back. */
+/** One usage limit: how much of it has been removed, and when it comes back. */
 export interface PlanWindow {
   /** Stable across reads, so a list of them can be keyed. */
   key: string;
@@ -145,7 +145,7 @@ export interface Driving {
 }
 
 /**
- * One usage reset: an allowance that refills the current limit windows early.
+ * One usage reset: a usage limit that resets the current limit windows early.
  *
  * Claude calls these grants and Codex calls them reset credits. The server
  * reads both into this one shape (server/src/workbench/usage.rs).
@@ -163,7 +163,7 @@ export interface PlanReset {
   usable: boolean;
   /** Uses left in this reset, when one reset can be used more than once. */
   left: number | null;
-  /** The windows it refills, as `PlanWindow.key` values. Empty when unknown. */
+  /** The windows it resets, as `PlanWindow.key` values. Empty when unknown. */
   clears: string[];
 }
 
@@ -253,7 +253,7 @@ function text(value: unknown): string | null {
  * The server ranks a window itself, and its ranking knows things this does not
  * (an account allowed to overspend is not in trouble at 100%). But a build that
  * sends no severity at all would otherwise draw a calm chip at 99%, so the
- * reading below is a floor, never a ceiling.
+ * reading below is a floor, never a limit.
  */
 export function severityOf(percent: number | null, said?: string | null): Severity {
   const fromServer: Severity =
@@ -399,7 +399,7 @@ export function untilReads(iso: string | null, now: Date): string | null {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;
   const minutes = Math.floor((at.getTime() - now.getTime()) / 60_000);
-  if (minutes <= 0) return 'any moment';
+  if (minutes <= 0) return 'soon';
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
@@ -440,7 +440,7 @@ export function weekChipReads(w: PlanWindow): string {
 }
 
 /**
- * The limits a reset refills, in words: `session and weekly limits`.
+ * The limits a reset resets, in words: `session and weekly limits`.
  *
  * Just `limits` when the provider does not say which.
  */

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+
 import { ActiveGuidance } from '../active-guidance';
 
 describe('active guidance', () => {
@@ -10,11 +11,11 @@ describe('active guidance', () => {
       { id: 'command', name: 'Release', kind: 'skill', source: 'global', state: 'available', automatic: false },
       { id: 'off', name: 'Disabled rule', kind: 'instruction', source: 'global', state: 'disabled' },
     ] }} />);
-    expect(screen.getByRole('button', { name: 'Active guidance' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Loaded context' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('guidance-popover')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Active guidance' }));
-    expect(screen.getByText('Included in this connection · 1')).toBeVisible();
-    expect(screen.getByText('Available on demand · 2')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Loaded context' }));
+    expect(screen.getByText('Loaded in this session · 1')).toBeVisible();
+    expect(screen.getByText('Available when needed · 2')).toBeVisible();
     expect(screen.getByText(/Command · Global/)).toBeVisible();
     expect(screen.getByTestId('guidance-diagnostics')).toHaveAttribute('data-state', 'closed');
     fireEvent.click(screen.getByText('Diagnostics'));

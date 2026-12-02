@@ -3,7 +3,7 @@
 /**
  * A pane a file can be dropped anywhere on.
  *
- * The writing box already took a drop, because CodeMirror answers `drop` on its
+ * The message input already took a drop, because CodeMirror answers `drop` on its
  * own content and puts the badge where the cursor landed. That is a target the
  * width of one line at the bottom of the screen: the user dropped a file onto
  * the conversation, where there is room to aim, and the browser did what a

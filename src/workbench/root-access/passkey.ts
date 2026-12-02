@@ -27,7 +27,7 @@ export async function signChallenge(challenge: string): Promise<RootGrantAsserti
       timeout: 120_000,
     },
   }) as PublicKeyCredential | null;
-  if (!credential) throw new Error('No passkey was used');
+  if (!credential) throw new Error('Passkey authentication was cancelled');
   const response = credential.response as AuthenticatorAssertionResponse;
   return {
     credentialId: toBase64Url(credential.rawId),
@@ -52,7 +52,7 @@ export async function createPasskey(): Promise<{ credentialId: string; publicKey
       timeout: 120_000,
     },
   }) as PublicKeyCredential | null;
-  if (!credential) throw new Error('No passkey was made');
+  if (!credential) throw new Error('Passkey creation was cancelled');
   const response = credential.response as AuthenticatorAttestationResponse;
   const publicKey = response.getPublicKey?.();
   if (!publicKey) throw new Error('This browser cannot share the passkey\'s public key');

@@ -113,7 +113,7 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     await page.reload();
     await expect(presets.getByLabel('Cooldown')).toHaveValue('10');
     await expect(presets.getByLabel('Questions')).toHaveAttribute('data-state', 'unchecked');
-    expect(watcher(chat, ['presets'])).toMatch(/scribe\s+Scribe\s+\(saved for this project, replaces the built-in\)/);
+    expect(watcher(chat, ['presets'])).toMatch(/scribe\s+Scribe\s+\(project preset, overrides the built-in preset\)/);
     await presets.getByTestId('back-to-list').click();
     await expect(scribeRow).toContainText('Edited');
 
@@ -134,7 +134,7 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     await app.getByLabel('Watch workers').click();
     await app.getByRole('button', { name: 'Save' }).click();
     await expect(app.getByRole('status')).toHaveText('Saved');
-    expect(watcher(chat, ['presets'])).toMatch(/api-guard\s+API guard\s+\(saved for every project\)/);
+    expect(watcher(chat, ['presets'])).toMatch(/api-guard\s+API guard\s+\(global preset\)/);
     expect(JSON.parse(watcher(chat, ['preset', 'show', 'api-guard'])).scope).toBe('chat');
 
     // 6. The chat is offered it and adds it.
@@ -166,13 +166,13 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     await expect(presets.getByLabel('Every')).toHaveValue('');
   } finally {
     if (chat) await request.post('/api/workbench/command', { data: { type: 'session.stop', sessionId: chat } });
-    // Presets saved for every project live outside the test project.
+    // Global presets live outside the test project.
     if (chat) {
       for (const id of ['api-guard', 'scribe']) {
         try {
           watcher(chat, ['preset', 'delete', id, '--scope', 'install']);
         } catch {
-          // Not saved there.
+          // Couldn't save there.
         }
       }
     }

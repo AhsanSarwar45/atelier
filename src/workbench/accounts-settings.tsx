@@ -234,7 +234,7 @@ export function AccountsSettings() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      aria-label={`Open new chats on ${profile.name}`}
+                      aria-label={`Use ${profile.name} for new chats`}
                       aria-pressed={(defaults.profiles[provider] ?? 'system') === profile.id}
                       disabled={busy !== null}
                       onClick={() => void star(provider, profile.id)}
@@ -292,7 +292,7 @@ export function AccountsSettings() {
                     {/* The system account is the directory the server booted
                         with. Removing it would delete the login somebody made in
                         a terminal, which this screen did not make and does not
-                        get to throw away. */}
+                        get to discard. */}
                     {!profile.system && (
                       <Button
                         variant="ghost"
@@ -324,7 +324,7 @@ export function AccountsSettings() {
           <DialogHeader>
             <DialogTitle>{naming ? `Add a ${providerName(naming)} account` : 'Add an account'}</DialogTitle>
             <DialogDescription className="sr-only">
-              Name the account. Signing in to it follows.
+              Enter a name for this account. You&apos;ll sign in next.
             </DialogDescription>
           </DialogHeader>
           <Input
@@ -360,7 +360,7 @@ export function AccountsSettings() {
 
 /** What is known about an account, in one line. */
 function standingWords(standing: ProfileStanding | undefined): string {
-  if (!standing) return 'Not asked yet.';
+  if (!standing) return 'Not checked.';
   if (standing.unknown) return standing.unknown;
   if (!standing.signedIn) return 'Not signed in.';
   // Claude names the account; Codex will only say what it was signed in with,

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 /**
  * The app's one hover label.
  *
- * There were three of these — the browser's own `title`, Radix mounted by hand
+ * There were three of these — the browser's own `title`, Radix mounted manually
  * at a call site, and a panel the status donut positioned itself — so the same
  * gesture answered in three looks, at three speeds, and a change to any of it
  * had no one place to be made (bw-6wq6.1). This is that place: everything that

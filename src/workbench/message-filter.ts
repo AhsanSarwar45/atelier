@@ -115,14 +115,14 @@ const LABELS: Record<string, string> = {
 /** What each audience is called on screen. The switch the user reaches for. */
 const AUDIENCE_LABELS: Record<Audience, string> = {
   you: 'For you',
-  machine: 'The machine’s own',
+  machine: 'System',
 };
 
 /** What each family is called on screen — severity and cause, in their words. */
 const FAMILY_LABELS: Record<MachineFamily, string> = {
   stopped: 'Stopped',
   failed: 'Failed',
-  waiting: 'Waiting on a service',
+  waiting: 'Rate limits & retries',
   memory: 'Memory',
   background: 'News',
   breathing: 'Routine',
@@ -139,34 +139,34 @@ const FAMILY_LABELS: Record<MachineFamily, string> = {
 const KIND_LABELS: Record<string, string> = {
   'user/synthetic': 'Interrupts',
   'user/pasted_image': 'Images you pasted',
-  'user/command_output': 'What a command printed',
-  'user/fork_brief': 'Chats handed to a worker',
-  'user/note': 'The chat’s own notes',
-  'system/worker_shutting_down': 'An agent shutting down',
-  conversation_reset: 'A chat started over',
-  result: 'How a turn ended',
-  'system/permission_denied': 'Commands you refused',
-  'system/model_refusal_no_fallback': 'The model refusing',
-  'system/model_refusal_fallback': 'The model refusing',
-  'system/mirror_error': 'Mirror trouble',
-  'system/hook_response': 'Hooks answering',
+  'user/command_output': 'Command output',
+  'user/fork_brief': 'Fork briefs',
+  'user/note': 'System notes',
+  'system/worker_shutting_down': 'Worker shutdown',
+  conversation_reset: 'Conversation reset',
+  result: 'Turn results',
+  'system/permission_denied': 'Denied permissions',
+  'system/model_refusal_no_fallback': 'Model refusals',
+  'system/model_refusal_fallback': 'Model refusals',
+  'system/mirror_error': 'Mirror errors',
+  'system/hook_response': 'Hook responses',
   auth_status: 'Signing in',
   'system/plugin_install': 'Plugins',
   'system/api_retry': 'Retries',
-  rate_limit_event: 'Your allowance',
+  rate_limit_event: 'Your usage limit',
   'system/compact_boundary': 'Compactions',
   'system/memory_recall': 'Memory recalled',
-  'system/status': 'Status pings',
+  'system/status': 'Status updates',
   'system/task_started': 'Subagents started',
-  'system/task_notification': 'Subagents reporting back',
+  'system/task_notification': 'Subagent results',
   'system/informational': 'Notices',
   'system/notification': 'Notices',
   mode: 'Mode changes',
   model: 'Model changes',
   'system/hook_started': 'Hooks starting',
-  'system/hook_progress': 'Hooks working',
+  'system/hook_progress': 'Hook progress',
   tool_use_summary: 'Command summaries',
-  'app/notice': 'The app’s own notes',
+  'app/notice': 'App notices',
 };
 
 /** A kind nobody has named, said as well as its own name allows. */
@@ -253,7 +253,7 @@ const UNDER_AGENT = [REPLIES, THINKING, COMMANDS, STATUS, QUESTIONS];
 export function treeOf(items: TranscriptItem[]): KindNode[] {
   // Counted as the page draws it, not as the record holds it: a run of eight
   // retries is one row with an 8 on it, and a count of 8 beside a switch that
-  // removes one row would be a lie about what turning it off costs.
+  // removes one row would be a lie about what disabling it costs.
   const tally = new Map<KindId, number>();
   // Subagent work is not in the conversation at all (see `showing`),
   // so it is not in what turning a switch off would cost the user either.
@@ -398,7 +398,7 @@ export const EVERYTHING: ReadonlySet<KindId> = new Set<KindId>();
  * silently missing from a conversation they thought they were reading whole. The
  * machine's own side is the one exception, and it is not a close call. Over
  * three days of this manager's real chats, most of what was drawn by default
- * was the machine talking to itself: which mode it is in, an allowance window
+ * was the machine talking to itself: which mode it is in, a usage limit window
  * that is open, a subagent started and a subagent finished. The user cannot act on any
  * of it, and it buried the few lines they could (bw-6jq5). The count itself lives
  * once, in docs/agent-workbench.md §8.2.4, beside the check that produces it.
@@ -493,7 +493,7 @@ export function showing(items: TranscriptItem[], off: ReadonlySet<KindId>): Tran
  * anything, so every new chat greeted them with "all 2 rows here are switched
  * off" and a button offering to undo a default they never chose (bw-aqpc).
  *
- * So the notice answers to the switches THEY turned off, and a row hidden by
+ * So the notice answers to the switches THEY disabled, and a row hidden by
  * nothing but the quiet start raises none. Measured against `QUIET` itself
  * rather than against whether anything has been remembered: a reader who hands
  * the machine's side back and switches Replies off instead is filtering again,
@@ -506,7 +506,7 @@ export function hisDoing(items: TranscriptItem[], off: ReadonlySet<KindId>): boo
   return items.some((item) => upward(kindOf(item)).some((id) => off.has(id) && !QUIET.has(id)));
 }
 
-/** The filters the user turned off last time, or the defaults if they never have. */
+/** The filters the user disabled last time, or the defaults if they never have. */
 export function remembered(): Set<KindId> {
   if (typeof localStorage === 'undefined') return new Set(QUIET);
   const stored = localStorage.getItem(CHAT_FILTER);

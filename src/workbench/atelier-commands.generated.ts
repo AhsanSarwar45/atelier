@@ -25,7 +25,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "where",
     "args": "",
-    "summary": "Show app addresses",
+    "summary": "Show the app's URLs",
     "example": "atelier where",
     "effect": "read",
     "audience": "owner",
@@ -106,7 +106,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "service uninstall",
     "args": "",
-    "summary": "Stop starting Atelier at login",
+    "summary": "Disable starting Atelier at login",
     "example": "atelier service uninstall",
     "effect": "write",
     "audience": "owner",
@@ -232,7 +232,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "sudo extend",
     "args": "ID [--json]",
-    "summary": "Ask for more items on a grant from JSON on stdin",
+    "summary": "Request additional permissions for a grant from JSON on stdin",
     "example": "atelier sudo extend g1a2b3c4d < more.json",
     "effect": "write",
     "audience": "agent",
@@ -277,7 +277,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "sudo log",
     "args": "ID",
-    "summary": "Print every action tried under a grant",
+    "summary": "Print the audit log of a grant",
     "example": "atelier sudo log g1a2b3c4d",
     "effect": "read",
     "audience": "agent",
@@ -322,7 +322,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool screen-check capture",
     "args": "--recipe FILE | --window-id ID | --target IMAGE",
-    "summary": "Capture a settled screen, or store an image, as an asset",
+    "summary": "Capture a screenshot once the page is idle, or save an image, as an asset",
     "example": "atelier tool screen-check capture --recipe recipe.json",
     "effect": "run",
     "audience": "agent",
@@ -376,7 +376,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool chrome status",
     "args": "",
-    "summary": "Show whether this worktree's Chrome runs",
+    "summary": "Show whether this worktree's Chrome is running",
     "example": "atelier tool chrome status",
     "effect": "read",
     "audience": "agent",
@@ -403,7 +403,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool skills locations",
     "args": "[--project PATH]",
-    "summary": "Print where library files are kept",
+    "summary": "Print library file paths",
     "example": "atelier tool skills locations",
     "effect": "read",
     "audience": "agent",
@@ -412,7 +412,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool skills list",
     "args": "",
-    "summary": "Print the library as this folder sees it",
+    "summary": "Print the library items that apply in this folder",
     "example": "atelier tool skills list",
     "effect": "read",
     "audience": "agent",
@@ -439,7 +439,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool memory locations",
     "args": "",
-    "summary": "Print where memories are kept",
+    "summary": "Print memory storage paths",
     "example": "atelier tool memory locations",
     "effect": "read",
     "audience": "agent",
@@ -511,7 +511,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool worker cancel",
     "args": "ID [MESSAGE_ID]",
-    "summary": "Take back messages queued for a worker chat",
+    "summary": "Cancel messages queued for a worker chat",
     "example": "atelier tool worker cancel chat-2",
     "effect": "write",
     "audience": "agent",
@@ -547,7 +547,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool ledger topic create",
     "args": "SLUG --name NAME [--summary TEXT]",
-    "summary": "Make a ledger topic for an area of work",
+    "summary": "Create a ledger topic for an area of work",
     "example": "atelier tool ledger topic create tiles --name \"Tile lookup speed\"",
     "effect": "write",
     "audience": "agent",
@@ -619,7 +619,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool ledger explain",
     "args": "SLUG N --explanation TEXT --evidence TEXT",
-    "summary": "Explain why an attempt turned out as it did",
+    "summary": "Record why an attempt succeeded or failed",
     "example": "atelier tool ledger explain tiles 3 --explanation \"hashing 64-byte keys\" --evidence \"perf record\"",
     "effect": "write",
     "audience": "agent",
@@ -628,7 +628,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool ledger finish",
     "args": "SLUG N [--file FILE]",
-    "summary": "Turn work in progress into the attempt it became",
+    "summary": "Record the outcome of an in-progress entry",
     "example": "atelier tool ledger finish tiles 4 --file outcome.json",
     "effect": "write",
     "audience": "agent",
@@ -637,7 +637,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool ledger context",
     "args": "",
-    "summary": "Print what this chat's ledger holds",
+    "summary": "Print this chat's ledger context",
     "example": "atelier tool ledger context",
     "effect": "read",
     "audience": "agent",
@@ -781,7 +781,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "task types disable",
     "args": "TYPE [--item ID] [--scope install|project]",
-    "summary": "Turn a task type or one of its items off",
+    "summary": "Disable a task type or one of its items",
     "example": "atelier task types disable docs",
     "effect": "write",
     "audience": "agent",
@@ -790,7 +790,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "task types enable",
     "args": "TYPE [--item ID] [--scope install|project]",
-    "summary": "Turn a task type or one of its items back on",
+    "summary": "Enable a task type or one of its items",
     "example": "atelier task types enable docs",
     "effect": "write",
     "audience": "agent",
@@ -835,7 +835,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "task check",
     "args": "N ITEM",
-    "summary": "Run an item's checks and tick it when they pass",
+    "summary": "Run an item's checks and mark it done when all pass",
     "example": "atelier task check 12 export",
     "effect": "run",
     "audience": "agent",
@@ -916,7 +916,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "task show",
     "args": "N",
-    "summary": "Read a task",
+    "summary": "Show a task",
     "example": "atelier task show 12",
     "effect": "read",
     "audience": "agent",
@@ -1015,7 +1015,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "grid review",
     "args": "SLUG ROW COL",
-    "summary": "Ask a fresh agent which cases a cell misses",
+    "summary": "Ask a new agent to find missing test cases for a cell",
     "example": "atelier grid review login mobile proof",
     "effect": "run",
     "audience": "agent",
@@ -1033,7 +1033,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "grid prove",
     "args": "SLUG ROW COL [--input FILE]",
-    "summary": "Run a cell's checks and prove it",
+    "summary": "Run a cell's checks and mark it proved when they pass",
     "example": "atelier grid prove login mobile proof < proof.json",
     "effect": "run",
     "audience": "agent",
@@ -1042,7 +1042,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "grid verify",
     "args": "SLUG [ROW COL]",
-    "summary": "Rerun proved cells' checks",
+    "summary": "Rerun the checks of proved cells",
     "example": "atelier grid verify login",
     "effect": "run",
     "audience": "agent",
@@ -1087,7 +1087,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "grid audit",
     "args": "SLUG [--done]",
-    "summary": "List proved cells to audit",
+    "summary": "List the proved cells to audit",
     "example": "atelier grid audit login",
     "effect": "read",
     "audience": "agent",
@@ -1105,7 +1105,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "workflow show",
     "args": "[ID [--json]]",
-    "summary": "Read a workflow (as the JSON save takes with --json), or with no ID the one this run's chat runs",
+    "summary": "Show a workflow (with --json, in the format save accepts), or with no ID the current run's workflow",
     "example": "atelier workflow show review",
     "effect": "read",
     "audience": "agent",
@@ -1123,7 +1123,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "workflow wait",
     "args": "--minutes N --for TEXT",
-    "summary": "Wait inside the run's stage",
+    "summary": "Wait in the current stage",
     "example": "atelier workflow wait --minutes 10 --for CI",
     "effect": "write",
     "audience": "agent",
@@ -1231,7 +1231,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "project show",
     "args": "",
-    "summary": "Read the current project",
+    "summary": "Show the current project",
     "example": "atelier project show",
     "effect": "read",
     "audience": "agent",
@@ -1267,7 +1267,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "library show",
     "args": "ID",
-    "summary": "Read one library item",
+    "summary": "Show a library item",
     "example": "atelier library show deploy-notes",
     "effect": "read",
     "audience": "agent",
@@ -1321,7 +1321,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "app controls",
     "args": "[--json]",
-    "summary": "List the app's controls: what each changes, where it is and who may change it",
+    "summary": "List the app's settings: what each changes, where it is and who can change it",
     "example": "atelier app controls --json",
     "effect": "read",
     "audience": "agent",
@@ -1330,7 +1330,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "app find",
     "args": "TEXT [--json]",
-    "summary": "Find the control that does what the text asks",
+    "summary": "Search settings by description",
     "example": "atelier app find sign in to an mcp server",
     "effect": "read",
     "audience": "agent",
@@ -1375,7 +1375,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "plugin list",
     "args": "[--provider claude|codex] [--json]",
-    "summary": "List an account's plugins and whether each is on",
+    "summary": "List an account's plugins and whether each is enabled",
     "example": "atelier plugin list --provider claude",
     "effect": "read",
     "audience": "agent",
@@ -1384,7 +1384,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "plugin enable",
     "args": "ID [--provider claude|codex]",
-    "summary": "Turn a plugin on",
+    "summary": "Enable a plugin",
     "example": "atelier plugin enable skilltap@market --provider claude",
     "effect": "write",
     "audience": "agent",
@@ -1393,7 +1393,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "plugin disable",
     "args": "ID [--provider claude|codex]",
-    "summary": "Turn a plugin off",
+    "summary": "Disable a plugin",
     "example": "atelier plugin disable skilltap@market --provider claude",
     "effect": "write",
     "audience": "agent",

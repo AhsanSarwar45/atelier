@@ -5,8 +5,8 @@
  * how bad a line is and decides its colour. The AUDIENCE says who it is for and
  * decides whether the chat draws it before the user has touched anything.
  * With only the first, everything loud enough to have a colour was shown, and
- * most of what a chat drew by default was the machine keeping its own books —
- * an allowance window opening, the mode a chat started in, an agent being
+ * most of what a chat drew by default was system bookkeeping —
+ * a usage limit window opening, the mode a chat started in, an agent being
  * dispatched (bw-6jq5). `FOR` below is the second answer. The one measurement
  * behind all of this is in docs/agent-workbench.md §8.2.4 and is not copied
  * here: two copies of a count drift apart, and did.
@@ -92,7 +92,7 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   'user/note': 'breathing',
   conversation_reset: 'stopped',
   // The SDK speaking in the chat's own voice, and both of these mean the same
-  // thing: nothing further happens here. An allowance can be waited out and a
+  // thing: nothing further happens here. A usage limit can be waited out and a
   // rule of their organisation cannot, which is why they are two kinds and not
   // one (bw-iiv6.12).
   'kit/limit_reached': 'stopped',
@@ -117,10 +117,10 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   // Riding out a service that is busy.
   'system/api_retry': 'waiting',
 
-  // What the user's allowance is doing. Not the machine's own breathing: it
+  // What the user's usage limit is doing. Not the machine's own breathing: it
   // is about THEM, and it starts on (bw-jkh2.19).
   rate_limit_event: 'background',
-  // The same news in the chat's own voice: the allowance is spent and the work
+  // The same news in the chat's own voice: the usage limit is spent and the work
   // is being paid for by the token from here on.
   'kit/paying_differently': 'background',
 
@@ -135,14 +135,14 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   // and anything the machine wanted them to know rather than to act on.
   //
   // Starting a subagent is ranked `detail` on purpose — the driver skips a repeated
-  // `note` and three subagents started with one brief would lose two of their
+  // `note` and three subagents started with one brief would lose two of theirs
   // lines — so both ranks are spelled out here. Left to the default, a `detail`
   // this map did not name would fall to breathing and start switched off, which
   // is a chat that delegated its whole turn reading as a chat that fell silent
   // (bw-7ks.22.6).
   'system/task_started': { note: 'background', detail: 'background' },
   // A subagent that finished having failed is a failure, and the driver ranks it
-  // `note` for exactly that reason; one that came home fine is news of the
+  // `note` for exactly that reason; one that completed fine is news of the
   // quietest sort (bw-6jq5).
   'system/task_notification': { note: 'failed', detail: 'background' },
   // The panel's own running commentary: a state changing, what one is doing
@@ -212,15 +212,15 @@ export function familyOf(kind: string, rank: NoteRank): MachineFamily {
  *
  * The rule for reading this table is one question: is there anything they would
  * DO about the line? They stopped a turn, a command was refused, the chat folded
- * itself up, the model would not answer, their allowance ran out — all of those
- * change what they do next. An allowance window merely being open, a memory
+ * itself up, the model would not answer, their usage limit ran out — all of those
+ * change what they do next. A usage limit window merely being open, a memory
  * being recalled, a rule of their running, a plugin installing, an agent being
- * dispatched and coming home again do not: they are the chat keeping its books,
+ * dispatched and completing do not: they are the chat's own bookkeeping,
  * and it keeps them whether they are watching or not.
  *
- * Where the answer turns on WHAT happened rather than on which kind it is, it
+ * Where the answer enables WHAT happened rather than on which kind it is, it
  * is written as a pair and the driver carries the split in the rank — a subagent
- * that failed, an allowance that ran out, a compaction that was asked for
+ * that failed, a usage limit that ran out, a compaction that was asked for
  * rather than a status ping. That is the same idiom the families use above, and
  * it is why the driver ranks by outcome rather than by kind.
  */
@@ -244,18 +244,18 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
   'system/permission_denied': 'you',
   'system/model_refusal_no_fallback': 'you',
   'system/model_refusal_fallback': 'you',
-  // Signing in is their to fix; checking a sign-in that is fine is not.
+  // Signing in is theirs to fix; checking a sign-in that is fine is not.
   auth_status: { note: 'you', detail: 'machine' },
 
   // Why the chat is sitting there.
   'system/api_retry': 'you',
   'kit/service_failed': 'you',
-  // Money: the allowance is gone and the work is being paid for by the token.
+  // Money: the usage limit has been removed and the work is being paid for by the token.
   // Nothing has stopped, so this is not a stop — but what it costs them has
-  // changed, and stopping or switching models is their to do (bw-iiv6.12).
+  // changed, and stopping or switching models is theirs to do (bw-iiv6.12).
   'kit/paying_differently': 'you',
 
-  // The allowance: nothing to do while the window is open, and the reason the
+  // The usage limit: nothing to do while the window is open, and the reason the
   // work stopped once it is not. The driver ranks the closed one `note`.
   rate_limit_event: { note: 'you', detail: 'machine' },
 
@@ -273,7 +273,7 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
 
   // Subagents have a panel of their own, and a line per dispatch on top of it
   // says the same thing twice — the manager's ruling of 2026-08-20. One that
-  // came home having FAILED still speaks, which is the rank split.
+  // completed having FAILED still speaks, which is the rank split.
   'system/task_started': 'machine',
   'system/task_notification': { note: 'you', detail: 'machine' },
   'system/task_updated': 'machine',
@@ -291,22 +291,22 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
   tool_use_summary: 'machine',
   'system/control_request_progress': 'machine',
   // A window with room left in it changes nothing they would do — the same
-  // ruling the allowance messages already carry — and a turn nobody wanted an
+  // ruling the usage limit messages already carry — and a turn nobody wanted an
   // answer to is the app's own plumbing talking to itself.
   'kit/limit_near': 'machine',
   'kit/no_answer_wanted': 'machine',
   'system/elicitation_complete': 'machine',
 
-  // A chat that has stopped and is waiting on them is their; a chat going quiet or
-  // picking up again is not. An attachment that failed to store is their, because
+  // A chat that has stopped and is waiting on them is theirs; a chat going quiet or
+  // picking up again is not. An attachment that failed to store is theirs, because
   // only they can send the file again (bw-iiv6).
   'system/session_state_changed': { note: 'you', detail: 'machine' },
   'system/files_persisted': { note: 'you', detail: 'machine' },
 
   // The four the SDK sends without declaring (bw-cx70), by the same question.
-  // A goal of their that has ended and a turn that is stopped waiting on them are
-  // both their; the goal still being chased, the history setting and the running
-  // commentary are the chat keeping its books.
+  // A goal of theirs that has ended and a turn that is stopped waiting on them are
+  // both theirs; the goal still being chased, the history setting and the running
+  // commentary are the chat's own bookkeeping.
   active_goal: { note: 'you', detail: 'machine' },
   autocompact_state: 'machine',
   'system/post_turn_summary': { note: 'you', detail: 'machine' },
@@ -341,7 +341,7 @@ export function forWhom(kind: string, rank: NoteRank): Audience {
  * Who a line written before the driver carried an audience is for, read off the
  * wording it was frozen with.
  *
- * One kind needs this and one only. An allowance line's whole meaning is its
+ * One kind needs this and one only. A usage limit line's whole meaning is its
  * state, and the state used to reach the page as the SDK's own word inside the
  * sentence — "the seven-day window is allowed_warning" — while the only thing
  * this file was given to sort on was how loud the line was. Loud meant "not
@@ -351,7 +351,7 @@ export function forWhom(kind: string, rank: NoteRank): Audience {
  * already in their record with their wording frozen (bw-x6hb).
  *
  * So the old sentence is READ rather than rewritten: only one that says the
- * work was turned away is their. Nothing else is inspected this way — every other
+ * work was turned away is theirs. Nothing else is inspected this way — every other
  * kind either has one reader whatever its state, or already told the two apart
  * by loudness. New lines never come here at all: the driver settles them at the
  * state and says so on the note (bw-iiv6).
@@ -373,12 +373,12 @@ function heldOver(kind: string, text: string): Audience | null {
  * reworded since simply passes through untouched.
  */
 const SAID_INSTEAD: Record<string, string> = {
-  rate_limit_event: 'Your usage allowance changed.',
+  rate_limit_event: 'Your usage usage limit changed.',
   'system/background_tasks_changed': 'The list of background jobs changed.',
   'system/task_updated': 'Something changed about a subagent.',
 };
 
-/** What the old allowance sentence called each window, in today's words. */
+/** What the old usage limit sentence called each window, in today's words. */
 const WINDOW_WAS: Record<string, string> = { 'seven-day': 'weekly', 'five-hour': 'five-hour' };
 
 function saidAgain(kind: string, text: string): string {
@@ -394,20 +394,20 @@ function saidAgain(kind: string, text: string): string {
   }
 
   if (kind === 'rate_limit_event') {
-    // "Allowance: the seven-day window is allowed_warning until 12:00 PM" — the
+    // "Usage limit: the seven-day window is allowed_warning until 12:00 PM" — the
     // line from the manager's screenshot of 2026-08-21, and the reason all this
     // exists. `open` was our own word for a window with room left in it.
-    const was = /^Allowance: the ([\w-]+) window is (\w+)(?: until (.+))?$/.exec(text);
+    const was = /^Usage limit: the ([\w-]+) window is (\w+)(?: until (.+))?$/.exec(text);
     if (!was) return text;
     const window = WINDOW_WAS[was[1]] ?? was[1];
     const state = was[2] === 'open' ? 'allowed' : was[2]!;
     const said = saidOf(kind, state);
     if (!said) return text;
     // The tone is the point of the sentence: a window that turned work away
-    // says when the work starts again, and one merely keeping its books says
+    // says when the work starts again, and one that is only bookkeeping says
     // when the counter turns over. Restating them all in the softer half was
     // the look-alike coming back for old records (bw-iiv6.11).
-    return `Your ${window} allowance ${said}${whenItComesBack(whoFor(kind, state) ?? 'machine', was[3] ?? null)}`;
+    return `Your ${window} usage limit ${said}${whenItComesBack(whoFor(kind, state) ?? 'machine', was[3] ?? null)}`;
   }
 
   if (kind === 'system/hook_started' || kind === 'system/hook_progress') {
@@ -436,7 +436,7 @@ function saidAgain(kind: string, text: string): string {
  *
  * An aside carries its audience from the sidecar, and one recorded before there
  * were audiences carries only a family. A family that means something stopped,
- * failed, is being waited on or has changed what the chat remembers is their; the
+ * failed, is being waited on or has changed what the chat remembers is theirs; the
  * app talking about itself is not.
  */
 const ASIDE_FOR: Record<MachineFamily, Audience> = {

@@ -40,7 +40,7 @@ const READS_ALLOWED = 6;
 
 /**
  * Git in the fixture repository and nowhere else. The fixture sits inside this
- * project's own repository, and git looks upwards for one: the ceiling makes a
+ * project's own repository, and git looks upwards for one: the limit makes a
  * command fail when the fixture is not there, instead of running in the
  * repository above and changing its settings.
  */

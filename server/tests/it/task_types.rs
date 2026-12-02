@@ -98,7 +98,7 @@ fn a_project_inherits_the_install_types_and_can_turn_one_off() {
     }
     change(&global, Some(&project), json!({"action": "disable", "scope": "project", "name": "render_change"}));
     let names = load(&global, Some(&project)).names();
-    assert!(!names.contains(&"render_change".to_string()), "turned off in the project: {names:?}");
+    assert!(!names.contains(&"render_change".to_string()), "disabled in the project: {names:?}");
     assert!(load(&global, None).names().contains(&"render_change".to_string()), "still on for the install");
 }
 
@@ -113,7 +113,7 @@ fn a_project_adds_its_own_items_and_turns_inherited_items_off() {
         "items": [{"id": "phone", "text": "Fits a 390 pixel wide screen"}]}));
     change(&global, Some(&project), json!({"action": "disable", "scope": "project", "name": "chore", "item": "long-text"}));
     let items = load(&global, Some(&project)).items("chore");
-    assert_eq!(items, vec!["existing-components".to_string(), "phone".to_string()], "inherited, minus the one turned off, plus the project's own");
+    assert_eq!(items, vec!["existing-components".to_string(), "phone".to_string()], "inherited, minus the one disabled, plus the project's own");
 }
 
 // --- edit: agents change types with the CLI, the user can undo --------------

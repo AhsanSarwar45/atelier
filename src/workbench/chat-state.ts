@@ -162,10 +162,10 @@ export const DOING_WORD: Record<Doing, string> = {
   thinking: 'Thinking',
   answering: 'Answering',
   running: 'Running',
-  waiting: 'Waiting for you',
+  waiting: 'Needs input',
   compacting: 'Compacting',
   retrying: 'Retrying',
-  helping: 'Background working',
+  helping: 'Running in background',
   working: 'Working',
   idle: 'Idle',
   unknown: '',
@@ -308,13 +308,13 @@ export function turnWorthSaying(step: number | null, turn: number | null): numbe
 const OWN_WORD: Record<SessionState, string> = {
   // Read only for a chat that has something to come back to; one nobody has
   // spoken in yet never reaches this row ({@link standing}).
-  starting: 'Coming back',
+  starting: 'Resuming',
   idle: 'Ready',
   thinking: 'Thinking',
   streaming: 'Answering',
   running_tool: 'Running',
-  waiting_for_agents: 'Background working',
-  waiting_permission: 'Waiting for you',
+  waiting_for_agents: 'Running in background',
+  waiting_permission: 'Needs input',
   // The same word a chat somebody else holds has always drawn for this, and
   // deliberately not the adapter's own ("Compacting"): one event, one word,
   // whoever is driving (bw-ryh3).
@@ -457,7 +457,7 @@ function saidOfCall(input: ChatStateInput): [string, string | null] | null {
   // Where the card's own sentence already breaks: "Running Python: import
   // time; time.sleep(45)" is a name and then the thing it was given, and the
   // chip is built out of exactly those two halves — a head that never gives
-  // way and a clause that is cut short on a narrow rail. Split anywhere else
+  // way and a clause that is truncated on a narrow rail. Split anywhere else
   // and the head is a path; not split at all and the rail loses its counter to
   // a sentence that cannot shrink (chat-state-chip.tsx).
   const at = now.indexOf(': ');
@@ -472,7 +472,7 @@ function saidOfCall(input: ChatStateInput): [string, string | null] | null {
  * made and never asked anything. Only the first is coming back from somewhere.
  * The second has no turn to watch, so its clock counted from the moment it was
  * created — a spinner reading `Starting 0s` over a blank chat, and a row beside
- * it saying `Coming back 6s` from a chat that had never been anywhere.
+ * it saying `Resuming 6s` from a chat that had never been anywhere.
  *
  * So a chat nothing has been said in stands where it is, and the word, the
  * mark, whether the mark moves and both clocks all follow from that. Decided
@@ -977,7 +977,7 @@ function heldByALimit(message: unknown): TailState | null {
 /** The SDK's name for the call that starts a subagent, and the name it used before. */
 const SUBAGENT_CALLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
 
-/** How much of a brief fits beside a word, before it is cut short. */
+/** How much of a brief fits beside a word, before it is truncated. */
 const BRIEF_ROOM = 48;
 
 /**
@@ -1021,7 +1021,7 @@ function oneBrief(input: { description?: unknown; subagent_type?: unknown }): st
  *
  * Cut on the character alone it reads as broken rather than shortened — "holds
  * at the e…" — so the last part-word goes with it, unless dropping it would
- * throw away most of what there was room for.
+ * discard most of what there was room for.
  */
 function cutShort(said: string): string {
   const room = said.slice(0, BRIEF_ROOM - 1);
@@ -1051,8 +1051,8 @@ export function subagentCount(out: number): string {
  * sentence.
  */
 export const CLIENT_LABEL: Record<ExternalClient, string> = {
-  terminal: 'Somebody has this chat open in a terminal',
-  program: 'Another program has this chat open',
+  terminal: 'This chat is open in a terminal',
+  program: 'This chat is open in another app',
 };
 
 /**
@@ -1071,5 +1071,5 @@ export const CLIENT_LABEL: Record<ExternalClient, string> = {
 export function externalSessionLine(state: ChatState): string {
   const open = CLIENT_LABEL[state.external?.client ?? 'program'];
   const now = state.working ? ', and is working in it now' : '';
-  return `${open}${now}. It draws here as it goes; the writing box comes back when they let go of it.`;
+  return `${open}${now}. Output appears here live. The message input returns when the other session closes the chat.`;
 }

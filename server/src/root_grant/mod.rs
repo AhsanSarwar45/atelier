@@ -36,7 +36,7 @@ pub fn socket() -> PathBuf {
 pub fn call(request: Value) -> Result<Value, String> {
     let at = socket();
     let mut stream = UnixStream::connect(&at).map_err(|e| {
-        format!("root access is not set up here ({}: {e}). The user turns it on in Settings > Root access.", at.display())
+        format!("root access is not set up here ({}: {e}). The user enables it in Settings > Root access.", at.display())
     })?;
     writeln!(stream, "{request}").map_err(|e| e.to_string())?;
     let mut line = String::new();

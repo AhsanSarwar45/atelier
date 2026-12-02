@@ -2,7 +2,7 @@
  * A hover label is the app's, not the browser's (bw-6wq6).
  *
  * There were three ways to say something on hover: `title`, which the browser
- * draws in its own box after its own wait; a Radix tooltip mounted by hand
+ * draws in its own box after its own wait; a Radix tooltip mounted manually
  * wherever somebody needed one; and a panel the status donut positioned for
  * itself. One gesture, three looks, three speeds, and no one place to change
  * any of it. They are one component now, and the way that came apart was one

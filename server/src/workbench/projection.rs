@@ -695,7 +695,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                     items[at]["chosen"] = value(event, "chosen");
                     // Who pressed it, when it was not the user. A chat is
                     // redrawn from this projection on every reload, so a card
-                    // the app answered would come back reading "Allowed" —
+                    // the app responded would come back reading "Allowed" —
                     // indistinguishable from the ones they pressed themselves,
                     // which is the record the mode stands on (bw-0z25.1).
                     if let Some(by) = event.fields.get("by") {
@@ -978,7 +978,7 @@ mod tests {
     /// This is the half that made the fault permanent and the half a reload
     /// cannot get around: the browser is served from here. A signal naming a
     /// message took that message out, so an answer wrongly filed as a condition
-    /// was gone from every subsequent read of the record — and when the next
+    /// had been removed from every subsequent read of the record — and when the next
     /// clean turn resolved the condition, the notice went too and left a gap.
     ///
     /// The events below are the shape one of the manager's own chats holds. They
@@ -1148,7 +1148,7 @@ mod tests {
         assert_eq!(projected.view["menu"]["commands"][0]["name"], "skill:review");
     }
 
-    /// A card the app answered still says so when the chat is reopened.
+    /// A card the app responded still says so when the chat is reopened.
     ///
     /// This projection is what a chat is redrawn from on every reload. It kept
     /// only which option was chosen, so a card auto-approve pressed

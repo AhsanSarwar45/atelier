@@ -10,7 +10,7 @@ import { writeChatWithSubagent } from './fixture-record';
  * The line above a conversation, on a screen with both columns open.
  *
  * It carries what the chat is, where it is running, how full it is, what it has
- * spent and how much of the account's allowance is left — and it must carry all
+ * spent and how much of the account's usage limit is left — and it must carry all
  * of that in one line's height without anything drawing over anything else.
  *
  * It is measured rather than looked at, because the way this line failed leaves
@@ -77,7 +77,7 @@ const RUNNING_SAID = 'Bypass permissions';
  * Nothing is driving that chat, so no list of display names was ever announced
  * for it — but the name is not the list's to give. It is the one every place
  * that prints a model reads out of `modelName`, spelled the way the terminal
- * spells it, so the tag here and the picker under the writing box cannot say
+ * spells it, so the tag here and the picker under the message input cannot say
  * two different things about one setting (model-mode-chips.tsx, bw-ja9l.11).
  */
 const RUNNING_MODEL = 'claude-opus-5';
@@ -335,7 +335,7 @@ test.describe('the line above a conversation', () => {
       // ---- the width -------------------------------------------------------
       // This pair is the one thing on the line allowed to give way, and the
       // folder chip beside it is the one thing that must not: both are named
-      // again on the writing box below, while a half-drawn folder name is a
+      // again on the message input below, while a half-drawn folder name is a
       // lie about which copy of a project this is (bw-7ks.22.15).
       const wideGroup = (await measure(page, 'session-meta'))!;
       const wideFolder = (await measure(page, 'chat-folder-chip'))!;

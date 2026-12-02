@@ -259,7 +259,7 @@ export interface MarkedLines {
   asked: number;
 }
 
-/** Whether a row carries one of the marked lines. */
+/** Whether a row contains one of the marked lines. */
 function isMarked(row: DiffRow, marked: MarkedLines | null | undefined): boolean {
   if (!marked?.line) return false;
   const no = marked.side === 'old' ? row.leftNo : row.rightNo;
@@ -366,7 +366,7 @@ export function DiffTable({
    * The line the selection being dragged right now was begun in.
    *
    * A drag down a long diff scrolls as it goes and unmounts the rows it began
-   * in, so at any moment the drawn part of it may be missing its own start.
+   * in, so at any time the rendered part of it may be missing its own start.
    * The start is the one end that does not move, so it is enough to have seen
    * it once — while it was still drawn — and to keep it for as long as it is
    * the same selection, which is what the anchor tells us. The other end is

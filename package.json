@@ -16,7 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint:fix": "next lint --fix",
-    "precommit:full": "npm run lint && npm run typecheck && npm run build && cd server && cargo clippy -- -D warnings && cargo test",
+    "precommit:full": "python3 scripts/check-wording.py && npm run lint && npm run typecheck && npm run build && cd server && cargo clippy -- -D warnings && cargo test",
     "postinstall": "node scripts/build-file-icons.mjs",
     "composition:build": "node scripts/compositions/build.mjs"
   },

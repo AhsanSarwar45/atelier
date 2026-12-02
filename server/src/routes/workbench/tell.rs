@@ -80,7 +80,7 @@ pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: Strin
     Delivery::Queued(None)
 }
 
-/// Take back the lines Atelier left waiting for chat `session` that `which`
+/// Cancel the lines Atelier left waiting for chat `session` that `which`
 /// picks; the user's own waiting messages carry no `from` and are never
 /// offered to it. One already on its way is not taken. Says how many were.
 pub(super) async fn take_back(state: &WorkbenchState, session: &str, which: impl Fn(&serde_json::Value) -> bool) -> usize {

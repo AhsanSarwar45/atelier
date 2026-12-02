@@ -120,7 +120,7 @@ export const PermissionCard = memo(function PermissionCard({
     // nothing here and fell through the `?? 'allow_once'` below to be drawn as
     // ALLOWED. A card saying the user allowed a tool they never answered is the
     // one thing a permission card exists to prevent (bw-t26l.20).
-    // A card the app answered says so. "Allowed" is a sentence about the
+    // A card the app responded says so. "Allowed" is a sentence about the
     // owner — it is what every other resolved card on this screen means — and
     // in the app's own permission mode they were never asked. A record of
     // approvals they cannot tell apart from their own is the thing that would make
@@ -637,7 +637,7 @@ export const ToolRow = memo(function ToolRow({
     ? { said: item.title, kind: item.ranKind, grave: item.ranGrave ?? false }
     : whatItRan(shown.name, shown.input);
   // What ACP said it is, when no rule here recognises the name. A floor, not a
-  // ceiling: a rule that knows the tool says what the call DID, and `execute`
+  // limit: a rule that knows the tool says what the call DID, and `execute`
   // says only that something ran (bw-t26l.20).
   const ranKind = ran?.kind ?? item.ranKind ?? ranOfAcp(item.acpKind) ?? undefined;
   const ranGrave = ran?.grave ?? item.ranGrave ?? false;
@@ -1044,7 +1044,7 @@ export function WorkingLine({
       {/* Waiting on them is not the agent working, and the line must not pretend
           otherwise — it is the one state where the screen is asking, not telling. */}
       <span className="min-w-0 truncate font-mono text-xs">
-        {waiting ? `Waiting for you · ${label}` : label}
+        {waiting ? `Needs input · ${label}` : label}
         {/* The word says which of the things this is; this says which one of
             them. A chat that has stopped until a limit lifts is the case that
             makes it worth the room: "Retrying" on its own leaves the user
@@ -1124,9 +1124,17 @@ const MessageRow = memo(function MessageRow({
   // Right-click, or a long press on a phone, for what can be done with it
   // (bw-yszdw).
   const actions = useMessageActions(item);
-  // A task card printed by `atelier task` is a card of its own, not a reply:
-  // no message box around it, so it is not a card inside a card.
-  const bare = !!item.presentedBy && !!item.widgets?.length && item.widgets.every((widget) => widget.type === 'task' || widget.type === 'grid');
+  // A message box holds only words. Every widget (a task card, a chart, a
+  // control, a root access grant) is a card of its own beside the words,
+  // never a card inside the box, whether a command printed it or the agent
+  // wrote it into a reply.
+  const files = shownFrom(item.role === 'user' ? 'user' : 'assistant', item.images);
+  const box = cn(
+    'rounded-lg px-3 py-2 text-sm leading-relaxed text-foreground',
+    item.role === 'user'
+      ? 'border-l-2 border-primary/70 bg-primary/15'
+      : 'border-r-2 border-muted-foreground/40 bg-muted/40',
+  );
   return (
     <>
     <div
@@ -1146,7 +1154,7 @@ const MessageRow = memo(function MessageRow({
       // the right, which is what tells the two apart without a label.
       //
       // Each also wears an edge in its own colour, and the two sit on opposite
-      // sides — their on the left, the agent's on the right. A conversation is
+      // sides — theirs on the left, the agent's on the right. A conversation is
       // mostly commands, and a tint alone did not carry far enough down a page
       // of them to find a sentence by; the edge is what makes a message findable
       // at a scroll's speed (bw-jkh2.16, bw-jkh2.18). The violet rail is not
@@ -1160,17 +1168,20 @@ const MessageRow = memo(function MessageRow({
       // the right edge by exactly that indent and gave the whole conversation a
       // sideways scrollbar (bw-n6yh.14).
       className={cn(
-        bare ? 'space-y-2 text-sm [&_[data-testid=chat-widget]]:my-0' : 'rounded-lg px-3 py-2 text-sm leading-relaxed',
-        bare ? null : item.role === 'user'
-          ? 'ml-auto max-w-[75ch] border-l-2 border-primary/70 bg-primary/15 text-foreground'
-          : 'border-r-2 border-muted-foreground/40 bg-muted/40 text-foreground',
+        'space-y-2 text-sm [&_[data-testid=chat-widget]]:my-0',
+        item.role === 'user' && 'ml-auto max-w-[75ch]',
         fromSubagentCall(sentBy) && rail,
       )}
     >
       {/* Their own message shows every file it carries; the agent's shows
           only what there is something to look at (bw-oamr.9). */}
-      <AttachmentGrid files={shownFrom(item.role === 'user' ? 'user' : 'assistant', item.images)} onLook={onLook} />
-      <RichMessageContent item={item} mentions={mentions} onLook={onLook} />
+      <RichMessageContent
+        item={item}
+        mentions={mentions}
+        onLook={onLook}
+        box={box}
+        head={files.length > 0 ? <AttachmentGrid key="files" files={files} onLook={onLook} /> : null}
+      />
     </div>
     {/* Beside the box, not in it: the menu is portalled out of the page but
         not out of React, and a press on it would bubble into the message's
@@ -1207,7 +1218,7 @@ function markFor(kind: string, line: string): MarkName {
 /** Who sent an answer recorded before messages said where they came from, read from its line. */
 function kindOfAnswer(line: string): string {
   if (line.startsWith('Workflow ')) return 'workflow';
-  if (/proposal|Just do it/.test(line)) return 'proposal';
+  if (/proposal|Skip task/.test(line)) return 'proposal';
   if (/grid|N\/A|template/.test(line)) return 'grid';
   return 'task';
 }
@@ -1274,7 +1285,7 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
 /**
  * Where each attachment's chip goes in the words of a message.
  *
- * The writing box draws an attachment twice and on purpose: a thumbnail in the
+ * The message input draws an attachment twice and on purpose: a thumbnail in the
  * tray above, and a chip inline at the point in the sentence where it was
  * attached. A sent message drew the thumbnail and not the chip — in its place
  * were the app's own `[Image: name]` words, which is what the user reported.
@@ -1304,7 +1315,7 @@ function chipsInPlace(item: Extract<TranscriptItem, { kind: 'message' }>): { at:
  *
  * Splicing the chip in as its own element meant splitting the prose into a
  * block either side of it, and two markdown blocks stack: the chip landed on a
- * line of its own instead of sitting in the sentence the way the writing box
+ * line of its own instead of sitting in the sentence the way the message input
  * shows it. A marker goes through as text, so the words stay one block and the
  * same rewriting step that chips a card id mid-sentence chips this (bw-oamr.4).
  */
@@ -1319,12 +1330,12 @@ function withChipMarkers(text: string, chips: { at: number; image: ImagePayload 
 }
 
 /**
- * One attachment, as the chip the writing box gives it.
+ * One attachment, as the chip the message input gives it.
  *
  * The same recipe as a path a reader typed (`path-chip.tsx`) and as the
  * composer's own widget (`composer-editor.tsx`): the badge variants, the file
  * kind's colour, the file kind's icon. There is meant to be one chip in this
- * app and this is it — a second one built by hand is exactly the drift
+ * app and this is it — a second one built manually is exactly the drift
  * bw-e9p5.1 closed.
  */
 function AttachmentChip({ image, onLook }: { image: ImagePayload; onLook: OnLook }) {
@@ -1371,12 +1382,17 @@ function AttachmentChip({ image, onLook }: { image: ImagePayload; onLook: OnLook
 const RICH_BLOCK = /```(atelier-widget|atelier-image-compare)\s*\n([\s\S]*?)\n```/g;
 
 /** Keeps a rich block where it was written instead of hoisting every visual above the prose. */
-function RichMessageContent({ item, mentions, onLook }: {
+function RichMessageContent({ item, mentions, onLook, box, head }: {
   item: Extract<TranscriptItem, { kind: 'message' }>;
   mentions: Mentions;
   onLook: OnLook;
+  /** The message box the words are drawn in. */
+  box: string;
+  /** What heads the first box: the message's attachments, if any. */
+  head: ReactNode;
 }) {
-  const parts: ReactNode[] = [];
+  // Each part is words, drawn in a message box, or a widget, drawn on its own.
+  const parts: Array<{ words: boolean; node: ReactNode }> = [];
   const comparisons = item.comparisons ?? [];
   const widgets = item.widgets ?? [];
   let comparisonIndex = 0;
@@ -1407,7 +1423,7 @@ function RichMessageContent({ item, mentions, onLook }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the images are what the chips are
   }), [mentions, onLook, item.images]);
   const words = (text: string) => {
-    if (text) parts.push(<MarkdownBody key={`words-${part++}`} className="text-sm" mentions={drawn}>{text}</MarkdownBody>);
+    if (text.trim()) parts.push({ words: true, node: <MarkdownBody key={`words-${part++}`} className="text-sm" mentions={drawn}>{text}</MarkdownBody> });
   };
   const span = (from: number, to: number) => words(visibleText.slice(from, to));
 
@@ -1415,16 +1431,33 @@ function RichMessageContent({ item, mentions, onLook }: {
     span(textAt, match.index);
     const source = match[0];
     if (match[1] === 'atelier-widget' && widgetSpecs(source).length > 0 && widgets[widgetIndex]) {
-      parts.push(<ChatWidgetView key={`widget-${part++}`} widget={widgets[widgetIndex++]!} />);
+      parts.push({ words: false, node: <ChatWidgetView key={`widget-${part++}`} widget={widgets[widgetIndex++]!} /> });
     } else if (match[1] === 'atelier-image-compare' && comparisonSpecs(source).length > 0 && comparisons[comparisonIndex]) {
-      parts.push(<ImageComparisonView key={`comparison-${part++}`} comparison={comparisons[comparisonIndex++]!} onLook={onLook} />);
+      parts.push({ words: false, node: <ImageComparisonView key={`comparison-${part++}`} comparison={comparisons[comparisonIndex++]!} onLook={onLook} /> });
     } else {
       words(source);
     }
     textAt = blocks.lastIndex;
   }
   span(textAt, visibleText.length);
-  return <>{parts}</>;
+
+  // Words that run together share one box; a widget ends it.
+  const drawnParts: ReactNode[] = [];
+  let run: ReactNode[] = head ? [head] : [];
+  const close = () => {
+    if (run.length) drawnParts.push(<div key={`box-${drawnParts.length}`} data-testid="message-box" className={box}>{run}</div>);
+    run = [];
+  };
+  for (const { words: isWords, node } of parts) {
+    if (isWords) {
+      run.push(node);
+    } else {
+      close();
+      drawnParts.push(node);
+    }
+  }
+  close();
+  return <>{drawnParts}</>;
 }
 
 export const PlanProposalCard = memo(function PlanProposalCard({

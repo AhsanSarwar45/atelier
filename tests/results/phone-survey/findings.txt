@@ -78,7 +78,7 @@
    * scrolls sideways inside itself: [open-files-strip] holds 133px in 102px
    * under 44px to a thumb: back-arrow 40x40, home-button 40x40, project-menu 40x40, open-terminal 40x40, Settings 40x40, files-ignored-toggle 40x40, button 40x40, open-file-close 40x40, tab-files 54x40, tab-chat 55x40
 -- an image under two fingers
-   * pinching moved the zoom from 100% to 100% — the image did not answer the pinch
+   * pinching moved the zoom from 100% to 100% — the image did not respond the pinch
    * one finger dragging left the transform UNCHANGED (matrix(1, 0, 0, 1, 0, 0))
    * scrolls sideways inside itself: [files-tab] holds 479px in 390px
    * scrolls sideways inside itself: [files-viewer] holds 191px in 102px

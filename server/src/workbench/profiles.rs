@@ -307,7 +307,7 @@ impl Profiles {
     }
 
     /// A readable directory name, because the whole point of a profile is that
-    /// somebody can also point the CLI at it by hand from a terminal.
+    /// somebody can also point the CLI at it manually from a terminal.
     fn unique_id(&self, index: &Index, provider: &str, name: &str) -> String {
         let base = slug(name);
         let taken = |candidate: &str| {

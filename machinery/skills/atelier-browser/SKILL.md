@@ -1,6 +1,6 @@
 ---
 name: atelier-browser
-description: Read before running a screen check, or managing Chrome by hand when there is no chrome server.
+description: Read before running a screen check, or managing Chrome manually when there is no chrome server.
 ---
 
 # Atelier browser
@@ -25,7 +25,7 @@ run.
 ## Chrome without the chrome server
 
 If there is no `chrome` server, `atelier tools` shows why (it needs Node's
-`npx` and Chrome). Manage the browser by hand:
+`npx` and Chrome). Manage the browser manually:
 
 | Do | Run |
 |---|---|

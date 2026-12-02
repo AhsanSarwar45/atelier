@@ -147,7 +147,7 @@ fn init_with(
             chosen_name = Some(value.to_string());
         } else if word.starts_with('-') {
             // `--beads`, `--chat`, `--prefix=`, `--completed-work-branch=` and
-            // the merge flags belonged to the board, which is gone. A script
+            // the merge flags belonged to the board, which has been removed. A script
             // that still passes them is told so rather than refused.
             said.push(word.clone());
         } else if where_.is_none() {
@@ -222,7 +222,7 @@ fn init_with(
         Ok((taken, settings)) if taken > 0 => {
             writeln!(
                 output,
-                "Took {taken} old chat-status hook{} out of {}.",
+                "Removed {taken} legacy chat-status hook{} from {}.",
                 if taken == 1 { "" } else { "s" },
                 settings.display()
             )

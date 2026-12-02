@@ -217,11 +217,11 @@ describe('a chat begun in another tool', () => {
     await waitFor(() => expect(rows()).toHaveLength(1));
     // Shown once. The icon beside the name is all of it, and it names the
     // external client in its own tooltip; the badge that used to repeat the word
-    // "external" under the name is gone (the manager, 2026-09-03).
+    // "external" under the name has been removed (the manager, 2026-09-03).
     expect(screen.queryByTestId('chat-external')).toBeNull();
     expect(screen.getByTestId('external-origin')).toHaveAttribute('data-client', 'terminal');
     expect(await hoverSays(screen.getByTestId('external-origin'))).toBe(
-      'Somebody has this chat open in a terminal.',
+      'This chat is open in a terminal.',
     );
     expect(screen.getByTestId('row-pill')).toHaveTextContent('Idle');
   });
@@ -402,7 +402,7 @@ describe('whose work the word is about', () => {
 
 /**
  * The sidecar stops watching the folders the moment the last browser leaves, so
- * a chat begun while the stream was down was heard by nobody. Coming back is
+ * a chat begun while the stream was down was heard by nobody. Reconnecting is
  * itself the word (bw-uivp.5).
  */
 describe('when the stream has been away', () => {
@@ -411,7 +411,7 @@ describe('when the stream has been away', () => {
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
     await waitFor(() => expect(rows()).toHaveLength(1));
 
-    // The sidecar was rebuilt; a chat was begun in Zed while it was gone.
+    // The sidecar was rebuilt; a chat was begun in Zed while it had been removed.
     act(() => opened[0].dies());
     list = [row(), row({ sessionId: 'zed', title: 'Begun while it was down' })];
 

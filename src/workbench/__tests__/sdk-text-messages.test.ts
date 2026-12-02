@@ -72,14 +72,14 @@ describe('the SDK talking in the chat’s own voice', () => {
   });
 
   it('keeps a window merely filling up out of their way', () => {
-    // The same ruling the allowance messages carry: nothing has stopped, so
+    // The same ruling the usage limit messages carry: nothing has stopped, so
     // there is nothing for them to do about it (bw-iiv6.3).
     const filling = said("You've used 80% of your weekly limit");
     expect(readerSees([filling])).toEqual([]);
     expect(showing([filling], EVERYTHING)).toHaveLength(1);
   });
 
-  it('tells them when the work starts costing money, because that is their to stop', () => {
+  it('tells them when the work starts costing money, because that is theirs to stop', () => {
     const rows = drawnRows([said("You're now using usage credits")]);
     const row = rows[0]!;
     if (row.row !== 'machine') throw new Error('the switch to credits was drawn as an answer');

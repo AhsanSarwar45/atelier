@@ -112,7 +112,7 @@ test.describe('a chat the app starts', () => {
     // The mode the settings name, on the chat and on the screen — and in words
     // a reader can act on rather than the setting's own spelling.
     await expect(mode).toHaveAttribute('data-current', 'plan', { timeout: HELLO_MS });
-    await expect(mode).toHaveText('Plan only');
+    await expect(mode).toHaveText('Plan mode');
 
     // The model likewise, and not the empty slot this used to be: the picker
     // draws the name the settings hold whether or not the SDK's own list has a
@@ -120,7 +120,7 @@ test.describe('a chat the app starts', () => {
     await expect(model).toHaveAttribute('data-current', SET.model, { timeout: HELLO_MS });
     await expect(model).not.toHaveText('Model');
 
-    // The whole writing box, not the two chips alone: what the screenshot has to
+    // The whole message input, not the two chips alone: what the screenshot has to
     // show is a chat nobody has touched, already standing in their own settings.
     const frame = (await page.getByTestId('composer-frame').boundingBox())!;
     await page.screenshot({

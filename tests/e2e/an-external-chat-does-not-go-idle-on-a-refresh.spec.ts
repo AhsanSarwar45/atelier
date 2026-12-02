@@ -57,7 +57,7 @@ test('a chat another program is working in does not read idle when the list is r
 
     // Not "it is right in the end" — never wrong in between. A row that reads
     // Ready for a second and corrects itself has already told the user the
-    // chat is their to take up, and they are a keystroke into taking it.
+    // chat is theirs to take up, and they are a keystroke into taking it.
     const wrong: string[] = [];
     const until = Date.now() + 4_000;
     while (Date.now() < until) {

@@ -44,7 +44,7 @@ export interface Waiting {
 export async function readWaiting(projectId?: string): Promise<Waiting[]> {
   const query = projectId ? `?project=${encodeURIComponent(projectId)}` : '';
   const answer = await request(`/api/workbench/waiting${query}`);
-  if (!answer.ok) throw new Error(`what is waiting could not be read: ${answer.status}`);
+  if (!answer.ok) throw new Error(`what is waiting could not be loaded: ${answer.status}`);
   return (await answer.json()) as Waiting[];
 }
 
@@ -68,7 +68,7 @@ function reload(): void {
   }
   asking = readWaiting()
     .then((found) => {
-      // Only what reads as an item: a list that is not one draws nothing.
+      // Only what reads as an item: anything else renders nothing.
       items = Array.isArray(found) ? found.filter((item) => typeof item?.key === 'string' && typeof item?.kind === 'string') : NONE;
       tell();
     })
@@ -146,9 +146,9 @@ export function countsByProject(all: Waiting[]): Map<string, number> {
 
 /**
  * The word a chat's row says: "Review" for one review and nothing else,
- * otherwise "Waiting for you". Null when nothing waits.
+ * otherwise "Needs input". Null when nothing waits.
  */
 export function badgeWord(inChat: Waiting[]): string | null {
   if (inChat.length === 0) return null;
-  return inChat.length === 1 && inChat[0].kind === 'review' ? 'Review' : 'Waiting for you';
+  return inChat.length === 1 && inChat[0].kind === 'review' ? 'Review' : 'Needs input';
 }

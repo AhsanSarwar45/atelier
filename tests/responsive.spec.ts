@@ -310,7 +310,7 @@ async function projectId(page: Page): Promise<string> {
   // from answers on its own port, which is what BEADS_E2E_BACKEND names.
   const server = process.env.BEADS_E2E_BACKEND ?? '';
   const res = await page.request.get(`${server}/api/projects`);
-  expect(res.ok(), 'the server did not answer /api/projects').toBeTruthy();
+  expect(res.ok(), 'the server did not respond /api/projects').toBeTruthy();
   const projects = (await res.json()) as Array<{ id: string; isTest?: boolean }>;
   const real = projects.find((p) => !p.isTest) ?? projects[0];
   expect(real, 'no project to drive the screens with').toBeTruthy();
@@ -330,7 +330,7 @@ const onAPhone = { viewport: PHONE, hasTouch: true, isMobile: true };
 const onASmallPhone = { viewport: NARROW, hasTouch: true, isMobile: true };
 const onATablet = { viewport: TABLET, hasTouch: true, isMobile: true };
 
-// ─── Which copy of the app answered ───
+// ─── Which copy of the app responded ───
 
 /**
  * The one question asked before any screen is judged.
@@ -665,7 +665,7 @@ test.describe('chat', () => {
     }
   });
 
-  test('the what-it-cost button is gone', async ({ page }) => {
+  test('the what-it-cost button has been removed', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await openProject(page, 'chat');
     await expect(page.locator('[data-testid="open-spend"]'), 'the what-it-cost button is still on the bar').toHaveCount(0);

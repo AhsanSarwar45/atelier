@@ -53,7 +53,7 @@ const highlightedLineMark = Decoration.line({ class: HIGHLIGHTED_LINE_CLASS });
 
 /**
  * The one line `?line=` named, kept as a decoration rather than a class on the
- * DOM: CodeMirror only builds the lines in view, so a line touched by hand is
+ * DOM: CodeMirror only builds the lines in view, so a line touched manually is
  * gone the moment it scrolls out and comes back undressed.
  */
 const highlightedLineField = StateField.define<DecorationSet>({

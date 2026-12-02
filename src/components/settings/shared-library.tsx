@@ -1,26 +1,29 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+
 import { ArrowLeft, Check, CircleHelp, Eye, FileDown, Pencil, Pin, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { Picker } from '@/components/ui/picker';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { request } from '@/lib/api';
 import { buildCustomization, nextEntryName, suggestedItemId } from '@/lib/shared-guidance';
 import { cn } from '@/lib/utils';
 import { sendCommand } from '@/workbench/use-session';
+
 import { AgentMemories } from './agent-memories';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { ActionBar, BackToList, DetailEmpty, DetailHeader, Document, Fact, Label, ListEmpty, ListGroup, ListHeader, ListRow, MasterDetail, MoreMenu, StateDot, type Action, type Tone } from './library-list';
 
 type Condition = { op: string; path?: string; text?: string; pattern?: string; pointer?: string; key?: string; value?: unknown; name?: string; conditions?: Condition[]; condition?: Condition };
@@ -422,7 +425,7 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
     <Dialog open={previewing} onOpenChange={setPreviewing}>
       <DialogContent className="sm:max-w-3xl" data-testid="library-preview">
         <DialogTitle>Prompt preview</DialogTitle>
-        <DialogDescription>What a new chat starts with. Skills load when used.</DialogDescription>
+        <DialogDescription>System prompt for new chats. Skills are loaded on demand.</DialogDescription>
         {answer && <><p className="break-all text-xs text-t-muted">Revision {answer.resolved.revision}</p><Panel asChild inset="none" className="max-h-[60vh] overflow-auto p-4"><pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{answer.guidance}</pre></Panel></>}
       </DialogContent>
     </Dialog>

@@ -306,7 +306,7 @@ fn folder_ids_cannot_be_shadowed_and_changes_invalidate_customization_source_rev
     let mut global = library::read(data.path(), None).unwrap();
     let rev = library::revision(&global);
     global.items.push(library::resolve(data.path(), None).unwrap().items.into_iter().find(|r|r.item.id == "review").unwrap().item);
-    assert!(library::write(data.path(), None, &global, &rev).unwrap_err().contains("already owns this ID"));
+    assert!(library::write(data.path(), None, &global, &rev).unwrap_err().contains("already uses this ID"));
 }
 
 #[test]

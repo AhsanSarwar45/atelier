@@ -33,7 +33,7 @@ async fn send(body: Value) -> Result<Value, String> {
     let status = response.status();
     let value: Value = response.json().await.map_err(|error| format!("invalid response from Atelier: {error}"))?;
     if !status.is_success() {
-        return Err(value["error"].as_str().unwrap_or("Atelier refused the request").to_string());
+        return Err(value["error"].as_str().unwrap_or("Atelier rejected the request").to_string());
     }
     Ok(value)
 }
@@ -62,7 +62,7 @@ fn listing(shown: &Value) -> String {
     let outcomes: Vec<&str> = shown["outcomes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let waits = shown["stages"].as_array().into_iter().flatten().any(|stage| stage["id"] == current && stage["kind"] == "wait");
     if waits {
-        out.push_str(&format!("This stage checks on its own. To move the run now: atelier workflow done <{}>", outcomes.join("|")));
+        out.push_str(&format!("This stage completes automatically. To advance the run now: atelier workflow done <{}>", outcomes.join("|")));
     } else {
         out.push_str(&format!("This stage finishes with: atelier workflow done <{}>", outcomes.join("|")));
     }

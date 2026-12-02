@@ -13,7 +13,7 @@ const testUrl = process.env.BEADS_E2E_URL ? new URL(process.env.BEADS_E2E_URL) :
 test.skip(!testUrl || !['localhost', '127.0.0.1'].includes(testUrl.hostname) || !testUrl.port || testUrl.port === '3008', 'requires an explicitly addressed disposable app, never the user app');
 test.skip(!run || process.env.CHAT_BACKGROUND_TASK_FIXTURE !== '1', 'requires the isolated background-task fixture');
 
-test('a finished reply reads Background working while its command runs, then Ready with nothing left running', async ({ page, request }) => {
+test('a finished reply reads Running in background while its command runs, then Ready with nothing left running', async ({ page, request }) => {
   test.setTimeout(90_000);
   const projectPath = resolve(run!, `background-settles-${Date.now()}`);
   mkdirSync(projectPath, { recursive: true });
@@ -36,7 +36,7 @@ test('a finished reply reads Background working while its command runs, then Rea
   if (!baseline) {
     // The reply is over and its command is not.
     await expect(row).toHaveAttribute('data-state', 'waiting_for_agents', { timeout: 15_000 });
-    await expect(row).toContainText('Background working');
+    await expect(row).toContainText('Running in background');
     await page.screenshot({ path: 'tests/results/bw-1fw6-background-working.png' });
   }
 

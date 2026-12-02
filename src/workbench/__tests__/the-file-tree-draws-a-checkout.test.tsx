@@ -49,7 +49,7 @@ vi.mock('@/lib/api', async (real) => {
         return { dir, entries: disk.get(dir) ?? [] };
       },
       // The wire is proved on its own (bw-g3o3.3); here it only has to exist
-      // and to be let go of again.
+      // and to be released again.
       watch: () => () => {},
     },
     git: { ...actual.git, status: async () => says, watch: () => () => {} },

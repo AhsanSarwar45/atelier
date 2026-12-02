@@ -10,7 +10,7 @@ import { foldAll } from '../../src/workbench/fold';
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
- * The writing box draws a file reference as a badge, and still sends the
+ * The message input draws a file reference as a badge, and still sends the
  * characters that were typed (bw-gr8y.6).
  *
  * The box is a CodeMirror line now, so this is the only case that proves the
@@ -20,7 +20,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * can say all three; only a browser can show that the pill is a pill.
  *
  * The chat is a fixture rather than a live agent: nothing here needs an agent
- * to answer, only a chat that is their to write in.
+ * to answer, only a chat that is theirs to write in.
  */
 
 const CHAT = 'composer-badge-fixture';

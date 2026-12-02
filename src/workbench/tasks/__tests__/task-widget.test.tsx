@@ -35,7 +35,7 @@ const optimization = card({
   type: 'optimization',
   title: 'Faster board load',
   status: 'done',
-  shortfalls: true,
+  unmetCriteria: true,
   plan: {
     targets: [
       { id: 'load', name: 'Board load', metric: 'p50', unit: 'ms', baseline: 900, target: 400, how_measured: 'bench', environment: 'laptop' },
@@ -83,7 +83,7 @@ const feature = card({
   type: 'feature',
   title: 'Export chats',
   status: 'done',
-  shortfalls: true,
+  unmetCriteria: true,
   plan: { outcome: 'Chats export', criteria: [{ id: 'md', text: 'Exports markdown' }, { id: 'img', text: 'Exports images' }] },
   result: {
     summary: 'Markdown works',

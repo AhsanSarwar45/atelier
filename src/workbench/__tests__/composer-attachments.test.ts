@@ -101,14 +101,14 @@ describe('what the composer will take', () => {
 // The message input could only ever take images and files it could unroll into
 // the draft as words: one paperclip, two hand-written extension lists, and
 // nowhere for anything else to go (bw-ad3r.7, bw-oamr.6).
-describe('what the writing box turns down', () => {
+describe('what the message input turns down', () => {
   it('takes every kind of file there is', () => {
     for (const name of ['clip.mp4', 'song.mp3', 'contract.pdf', 'bundle.zip', 'books.xlsx', 'notes.txt', 'thing.unheardof', 'README']) {
       expect(whyNot({ name, size: 10 })).toBeNull();
     }
   });
 
-  it('turns down a file past the ceiling, by name and out loud', () => {
+  it('turns down a file past the limit, by name and out loud', () => {
     const why = whyNot({ name: 'huge.mov', size: ATTACHMENT_LIMIT + 1 });
     expect(why).toContain('huge.mov');
     expect(why).toContain('100 MB');
@@ -118,7 +118,7 @@ describe('what the writing box turns down', () => {
     expect(whyNot({ name: 'empty.log', size: 0 })).toContain('empty.log');
   });
 
-  it('takes a file right up to the ceiling', () => {
+  it('takes a file right up to the limit', () => {
     expect(whyNot({ name: 'just-fits.zip', size: ATTACHMENT_LIMIT })).toBeNull();
   });
 });

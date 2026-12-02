@@ -1,7 +1,7 @@
 /**
  * Everything the draft names, in the order it names it.
  *
- * The strip of tiles above the writing box and the badges inside it are two
+ * The strip of tiles above the message input and the badges inside it are two
  * drawings of ONE list — the files this message carries — and they were built
  * from two different readings of the draft. The tray read the attached
  * images; the badges read the attached images AND every `@path` typed in
@@ -81,7 +81,7 @@ export function draftFiles(draft: string, images: DraftImage[], where: Rooted, r
  * One adjoining space goes too. A name lifted out of the middle of a sentence
  * otherwise leaves the two spaces that surrounded it pressed together, and a
  * reader who removes three files in a row is left picking gaps out of their own
- * line by hand.
+ * line manually.
  */
 export function withoutFile(draft: string, file: Pick<DraftFile, 'from' | 'to'>): string {
   let { from, to } = file;

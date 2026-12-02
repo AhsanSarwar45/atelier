@@ -30,7 +30,7 @@ pub struct ToolStatus {
 }
 
 const TOOLS: [(&str, &str, &str); 4] = [
-    ("git", "projects and history", "Install Git from https://git-scm.com/downloads."),
+    ("git", "version control", "Install Git from https://git-scm.com/downloads."),
     ("claude", "Claude chats", "Install and sign in at https://docs.anthropic.com/en/docs/claude-code."),
     ("codex", "Codex chats", "Install and sign in at https://developers.openai.com/codex/cli."),
     ("browser", "each chat's private Chrome and screen checks", "Install Chrome, Chromium, or Edge to use the browser and capture evidence."),

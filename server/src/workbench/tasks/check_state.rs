@@ -111,7 +111,7 @@ pub fn start(task: &mut TaskRow, check_results: Option<&CheckResults>) -> Result
     }
     if !problems.is_empty() {
         return refuse(format!(
-            "start is refused: every check must fail first, for its stated reason (a characterisation check must pass). {}",
+            "Cannot start: every check must fail first, for its stated reason (a characterisation check must pass). {}",
             problems.join("; ")
         ));
     }
@@ -226,7 +226,7 @@ pub fn done(task: &mut TaskRow, check_results: Option<&CheckResults>) -> Result<
         }
     }
     if !problems.is_empty() {
-        return refuse(format!("done is refused while a check fails: {}", problems.join("; ")));
+        return refuse(format!("Cannot mark done: a check is failing: {}", problems.join("; ")));
     }
     let mut flags: Vec<Value> = stored["flags"]
         .as_array()
@@ -281,7 +281,7 @@ pub fn file_amend(task: &mut TaskRow, plan: &Value, check_results: Option<&Check
         }
     }
     if !problems.is_empty() {
-        return refuse(format!("the amend cannot be filed: {}", problems.join("; ")));
+        return refuse(format!("the amendment cannot be submitted: {}", problems.join("; ")));
     }
     stored["amendProof"] = json!({"files": files});
     task.check_state = Some(stored);
@@ -539,7 +539,7 @@ pub(crate) mod tests {
         let (_d, store) = store();
         let one = started(&store, plan(), red());
         let message = refused(ask(&store, "done", Some(one), done_payload(), Some(green(&["i"]))));
-        assert!(message.starts_with("done is refused while a check fails: images: \"i\" fails (exit 101)"), "{message}");
+        assert!(message.starts_with("Cannot mark done: a check is failing: images: \"i\" fails (exit 101)"), "{message}");
         let mut check_results = green(&[]);
         let failing = Run { exit: 2, output_tail: "error: 3 tests failed".into(), ..Default::default() };
         check_results.test_command = Some(("npm test".into(), failing));
@@ -636,7 +636,7 @@ pub(crate) mod tests {
     fn done_keeps_the_lint_and_adds_diff_flags_for_the_owner() {
         let (_d, store) = store();
         let mut check_results = measured(&[], &[]);
-        check_results.flags = vec![json!({"kind": "weak", "item": "export", "check": "a", "text": "\"a\" has no red pattern"})];
+        check_results.flags = vec![json!({"kind": "weak", "item": "export", "check": "a", "text": "\"a\" has no expected failure pattern"})];
         let payload = json!({"type": "feature", "title": "T", "why": "W", "plan": plan()});
         let one = ask(&store, "create", None, payload, Some(check_results)).unwrap().task.number;
         ask(&store, "start", Some(one), json!({}), Some(red())).unwrap();

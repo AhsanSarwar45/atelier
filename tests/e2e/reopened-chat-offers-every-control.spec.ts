@@ -81,7 +81,7 @@ async function offered(page: Page, picker: string): Promise<string[]> {
   return values;
 }
 
-/** Closes a picker's menu and waits until it is gone, so the next click lands. */
+/** Closes a picker's menu and waits until it has been removed, so the next click lands. */
 async function shut(page: Page, picker: string): Promise<void> {
   const menu = page.getByTestId(`${picker}-menu`);
   await expect.poll(async () => {

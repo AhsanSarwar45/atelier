@@ -23,9 +23,9 @@ other code publishes a live turn's standing.
   command's own tool result ("Output is being written to: PATH").
 
 `resolve` is a pure function of those facts. A connected chat waiting on the
-person reads Waiting for your answer. A reply still going reads its activity.
+person reads Needs input. A reply still going reads its activity.
 A reply that is over, with a task it started still alive, reads
-`waiting_for_agents`, drawn as **Background working**. Otherwise it reads its
+`waiting_for_agents`, drawn as **Running in background**. Otherwise it reads its
 outcome. A detached chat keeps only a terminal outcome.
 
 ## Background tasks
@@ -60,7 +60,7 @@ Run `chat-background-settles.spec.ts` through `scripts/workbench-e2e.sh` with
 fixture. `CHAT_BACKGROUND_BASELINE=1`, with `ATELIER_BINARY` set to a build from
 before bw-1fw6, expects the old behaviour: still working, with the shell
 Running, fifteen seconds after the command ended. The fixed app reads
-Background working while the command runs, then Ready with the shell done,
+Running in background while the command runs, then Ready with the shell done,
 after a reload too. A message sent while the prompt's turn is still open is steered
 into that turn, as the real adapter expects, and settles the same way.
 
@@ -120,7 +120,7 @@ sweep and reload, then checks the parent's actual completion.
 
 Stop terminates the current attachment. The driver sends ACP cancellation,
 closes its connection and owned process group, then persists the stopped
-outcome after the connection's pending tasks are gone. It does not wait for the
+outcome after the connection's pending tasks have finished. It does not wait for the
 outstanding prompt to acknowledge cancellation. The next prompt resumes the
 same durable provider conversation through a fresh attachment. The registry
 rejects closed senders and only removes the exact attachment it retired.
@@ -151,7 +151,7 @@ its root answer ended and usage arrived, while a subagent kept running.
 The bundled adapter now emits `_meta.atelier.turnPhase=waiting_for_agents`
 when it defers settlement. The normalizer closes only the parent's message
 lanes and publishes the canonical `waiting_for_agents` state. All screens draw
-“Background working” and retain Stop. Child output cannot replace that phase;
+“Running in background” and retain Stop. Child output cannot replace that phase;
 fresh root output can. The final ACP response uses the usual turn cleanup and
 Idle. Permission and question answers update their pending-request facts; the shared
 reconciler then derives the current activity. They contain no separate status
@@ -210,7 +210,7 @@ Answering, including its stored status event. No event is broadcast and the
 provider remains silent. The baseline reopens with Answering and Stop. The
 fixed app repairs it to Idle on open, on sending, and through the periodic
 sweep without any interaction. The reverse corruption (Idle during a live
-subagent turn) is repaired back to Background working, and Stop/reload are verified.
+subagent turn) is repaired back to Running in background, and Stop/reload are verified.
 This tests recovery rather than assuming every completion event arrives.
 
 Evidence: `tests/results/bw-b0m4-reconcile-before.png` and

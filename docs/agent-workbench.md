@@ -562,7 +562,7 @@ rather than showing something we cannot stand behind (decision 13).
 #### 6.3.1 Which chats are offered
 
 Constraint: the list holds the chats a person began. A chat an agent started to
-do a piece of work for another chat is behind a switch, off by default, and so
+do a task for another chat is behind a switch, off by default, and so
 is one from somewhere else with nothing said in it yet.
 
 External reality: the SDK's session index separates the two itself —
@@ -682,7 +682,7 @@ box away as well, but the browser learns who is working from a
 stream, and a stream can drop: one did on the user's machine, after which the
 screen kept the last thing it had heard as if it were still true, never
 reconnected, and a chat the sidecar itself called running opened with an
-ordinary writing box. A lock only as good as a stream is not a lock
+ordinary message input. A lock only as good as a stream is not a lock
 (bw-dmxj.12).
 
 So the screen tells the truth about what it knows. Whether the conversation is
@@ -737,7 +737,7 @@ a rule that counted only terminals would have drawn it asleep and offered to
 wake a second agent on it — the whole of what this signal exists to prevent
 (bw-dmxj.13).
 
-**Open elsewhere is not the same as working, and the marker says which.**
+**Open in another app is not the same as working, and the marker says which.**
 Occupancy and activity are two facts, and until 2026-08-21 the screens showed
 the first and labelled it as the second: a terminal left at an empty prompt
 overnight kept its conversation open, and every screen said "working" over it. The tool answers this itself where it can —
@@ -993,7 +993,7 @@ of width everything is. What stays on the line is what names the chat — provid
 model, mode, and the one mark that says what it is doing (§8.2.9) — none of
 which grows, so the constraint holds by
 construction rather than by a count. What it has spent stays here too, beside
-how full the conversation is and how much of the account's own allowance is
+how full the conversation is and how much of the account's own usage limit is
 left — three numbers that do not grow, each wearing its own mark so a row of
 them does not read as one figure (bw-7ks.22.13). The spend is the provider's own
 dollars while a chat is being driven and the record's own tokens on a chat that
@@ -1004,7 +1004,7 @@ two are never converted into one another and never added together.
 
 Constraint: while the agent owes an answer, the foot of the transcript says what
 it is doing, and it changes. Three things stand there, in one line, immediately
-above the writing box:
+above the message input:
 
 - a moving mark, so a still screen and a working one never look the same;
 - what it is doing **in its own words** — the tool call being run, or Thinking,
@@ -1034,7 +1034,7 @@ other screen draws about a chat as well, from one reading rather than four
 #### 8.2.3 Steering the chat, and the settings a chat opens on (bw-f1q, bw-7ks.23)
 
 Constraint: the mode, the model, the skills and the commands are chosen from the
-writing box, and they act on the chat that is open and nothing else. The mode and
+message input, and they act on the chat that is open and nothing else. The mode and
 the model are not this app's to invent: a NEW chat opens on what the user's own
 settings already say. Those settings are read and never written (bw-7ojj).
 
@@ -1091,7 +1091,7 @@ a file that overrides it would write a value that never takes effect. That secon
 one is not left to reasoning: the write is read back through the whole pile, and
 a value that did not survive the trip is an error the picker shows rather than a
 change the user thinks they made. Picking the model list's top row — the provider's
-own default — takes the key out of every file of their that holds it, because one
+own default — takes the key out of every file of theirs that holds it, because one
 left behind is the same as not having picked it.
 
 Only the user's selections are saved. A mode the SDK changes by itself mid-turn arrives as
@@ -1139,7 +1139,7 @@ comments point here. Measured 2026-08-20 by
 `scripts/chat-shows-what-is-yours.mjs` over the manager's own record: 118 chats,
 895 system messages, grouped into 510 rows on screen. **123 of those rows were drawn
 before the user changed any filter**, and most were bookkeeping — 37 announcing the mode
-a chat opened in, not one of which was a change, and 35 saying an allowance
+a chat opened in, not one of which was a change, and 35 saying a usage limit
 window was open. Their words on that one: "this rate limit event seems to be for
 the agent. why am I being shown it."
 
@@ -1153,15 +1153,15 @@ Every kind therefore carries an audience beside its family, in `FOR`
 
 - **What is their** is what they can act on or has to know: something stopped,
   something failed, a busy service being ridden out, the chat compacting itself,
-  a mode or model that actually changed, an agent that came home having failed.
-- **The machine's own** is its housekeeping: an allowance window merely opening,
+  a mode or model that actually changed, an agent that completed having failed.
+- **The machine's own** is its housekeeping: a usage limit window merely opening,
   status pings, their own rules starting and finishing, memory being recalled, a
   subagent starting or finishing without error. The panel is the list of agents (§8.2.7), so
   the chat drawing a line per dispatch says the same thing twice — the manager's
   ruling of 2026-08-20.
 - **A kind that means different things by how it went is settled by the driver,
   which is the only place the state exists.** Rank was doing this job and cannot:
-  it has two values, and an allowance window filling up and one that has stopped
+  it has two values, and a usage limit window filling up and one that has stopped
   their work are both "not simply open". The driver reads the state, decides, and
   carries the answer on the note (`audience?` on the `note` event); `forWhom`
   is what answers for a line written before that existed. See §8.2.4.1.
@@ -1207,7 +1207,7 @@ real change.
   reaches a chat that already holds it. Rewriting the store is `bw-x6hb` and is
   still not done; what §8.2.4.1 does instead is restate the frozen ones on the
   way to the screen, for the three that mattered.
-- **The check needs a real record and is run by hand.** It opens the workbench
+- **The check needs a real record and is run manually.** It opens the workbench
   store read-only and dies if there is none, so it is not in `npm test`, which
   has to pass on a machine that has never stored a chat. `STORE=` points it at
   another record.
@@ -1252,7 +1252,7 @@ Three rules hold this together, and each of them is a fault it already had:
 
 There is no default family. The same test reads every kind out of
 `workbench/src/drivers/claude.ts` — the `noteBody` switch and every `this.note`
-written by hand — and fails on any that has none, so a kind added to the driver
+written manually — and fails on any that has none, so a kind added to the driver
 cannot quietly arrive in grey. A kind the *SDK* invents that the driver has
 never seen keeps the loudness the driver's fallback gave it: `background` when
 it carries a sentence, `breathing` when it is only structure.
@@ -1347,7 +1347,7 @@ sidecar stores it, so the chat does not wake up back in the old mode
 
 ##### 8.2.4.1 One table of every SDK message (bw-iiv6)
 
-"Allowance: the seven-day window is allowed_warning until 12:00 PM", drawn in
+"Usage limit: the seven-day window is allowed_warning until 12:00 PM", drawn in
 their own group. "again, this message and others like it are not for me... go
 through all statuses and actually read them, and then properly categorise them"
 — the manager, 2026-08-21. Two faults in one row, and they have one cause.
@@ -1368,7 +1368,7 @@ both answers together: **the English sentence it draws, and who it is for.**
 | kinds the SDK sends, all named | 42 | `rate_limit_event`, `system/hook_response` |
 | of those, kinds the union its iterator reads leaves out | 4 (3 written down nowhere) | `active_goal`, `system/post_turn_summary` (§8.2.4.4) |
 | states over 18 of those kinds | 59 | `allowed_warning`, `error_max_budget_usd` |
-| kinds deliberately silent, each with its reason | 4 | a guess at what they might type next belongs in the writing box |
+| kinds deliberately silent, each with its reason | 4 | a guess at what they might type next belongs in the message input |
 | messages the SDK writes as assistant text | 6 | "You've hit your session limit" (§8.2.4.2) |
 | shapes the SDK writes in the user's name | 8 | a background agent's report, a note about an image the user pasted (§8.2.4.3) |
 
@@ -1395,13 +1395,13 @@ value shown is the sample's.
 | `kit/org_blocked` | — | *quoted whole* — "This service is disabled for your org…" | you |
 | `kit/paying_differently` | — | *quoted whole* — "You're now using usage credits…" | you |
 | `kit/service_failed` | — | *quoted whole* — "API Error…" | you |
-| `prompt_suggestion` | — | *nothing, on purpose: a guess at what they might type next; it belongs in the writing box, never in the record* | — |
-| `rate_limit_event` | `allowed_warning` | Your weekly allowance is running low (it renews at 03:13 AM). | machine |
-| `rate_limit_event` | `allowed` | Your weekly allowance is fine (it renews at 03:13 AM). | machine |
-| `rate_limit_event` | `credits_required` | Your weekly allowance has run out, and buying credits is the way on. | you |
-| `rate_limit_event` | `overage_blocked` | Your weekly allowance is fine (it renews at 03:13 AM). There is no extra usage behind it: you are out of credits. | machine |
-| `rate_limit_event` | `overage_low` | Your weekly allowance is fine (it renews at 03:13 AM). The extra usage behind it is running low. | machine |
-| `rate_limit_event` | `rejected` | Your weekly allowance has run out — nothing more runs until 03:13 AM. | you |
+| `prompt_suggestion` | — | *nothing, on purpose: a guess at what they might type next; it belongs in the message input, never in the record* | — |
+| `rate_limit_event` | `allowed_warning` | Your weekly usage limit is running low (it renews at 03:13 AM). | machine |
+| `rate_limit_event` | `allowed` | Your weekly usage limit is fine (it renews at 03:13 AM). | machine |
+| `rate_limit_event` | `credits_required` | Your weekly usage limit has run out, and buying credits is the way on. | you |
+| `rate_limit_event` | `overage_blocked` | Your weekly usage limit is fine (it renews at 03:13 AM). There is no extra usage behind it: you are out of credits. | machine |
+| `rate_limit_event` | `overage_low` | Your weekly usage limit is fine (it renews at 03:13 AM). Extra usage is running low. | machine |
+| `rate_limit_event` | `rejected` | Your weekly usage limit has run out — nothing more runs until 03:13 AM. | you |
 | `system/api_retry` | — | Retrying | you |
 | `system/background_tasks_changed` | — | Nothing is running in the background now | machine |
 | `system/commands_changed` | — | *nothing, on purpose: the list of commands, drawn as the list of commands* | — |
@@ -1455,7 +1455,7 @@ value shown is the sample's.
 | `system/task_notification` | `stopped` | A subagent was stopped: what it did | machine |
 | `system/task_progress` | — | A subagent is still running | machine |
 | `system/task_started` | — | Started a subagent. | machine |
-| `system/task_summary` | `cleared` | This chat has nothing on the go. | machine |
+| `system/task_summary` | `cleared` | This chat has nothing active. | machine |
 | `system/task_summary` | `doing` | Working on: reading the settings. | machine |
 | `system/task_updated` | `completed` | A subagent has finished. | machine |
 | `system/task_updated` | `failed` | A subagent failed. | machine |
@@ -1472,16 +1472,16 @@ Four rulings hold it:
 
 - **The driver decides the user, because the driver is the only thing that has
   the state.** It puts the answer on the note (`audience?` on the `note` event),
-  and the screen takes it over anything it would have guessed. The allowance is
+  and the screen takes it over anything it would have guessed. The usage limit is
   the case that forced it: merely running low is the machine's, and only a window
   that has actually turned work away — or one that wants credits, which the SDK
   reports in `errorCode` beside a rejected status and never on `status` itself —
   reaches them, saying "nothing more runs until 03:20 AM".
 - **A line is written from the WHOLE message, not from the fields somebody
-  read.** Their allowance carries a second window behind the first — paid overflow,
+  read.** Their usage limit carries a second window behind the first — paid overflow,
   with its own three-word status and thirteen reasons for being shut — and none
   of it was read, so a chat that could not spend another penny said "Your weekly
-  allowance is fine." and stopped there (bw-iiv6.16). The window that turned work
+  usage limit is fine." and stopped there (bw-iiv6.16). The window that turned work
   away is still the sentence; the overflow is a clause on the end of it, and it
   names whose switch it is — their own credits, or an organisation that has turned
   it off. Two neighbours of the same fault went with it: a refusal with nothing
@@ -1505,7 +1505,7 @@ Four rulings hold it:
   the name and once in the text after it; it now names the hook and the event
   once. Only wording the app
   itself wrote is matched, so anything reworded since passes through untouched.
-  A restatement keeps the **tone** as well as the words: an allowance that turned
+  A restatement keeps the **tone** as well as the words: a usage limit that turned
   work away says when the work starts again, and one merely keeping its books
   says when the counter turns over, by the same rule the live line uses —
   restating both in the softer half put the look-alike back for every record
@@ -1555,13 +1555,13 @@ consumer to present that list differently:
 
 | SDK list | what it means here | family | for |
 |---|---|---|---|
-| `USAGE_LIMIT_ERROR_PREFIXES` | the work has stopped and will not go on until the allowance comes back | stopped | you |
+| `USAGE_LIMIT_ERROR_PREFIXES` | the work has stopped and will not go on until the usage limit comes back | stopped | you |
 | `ORG_POLICY_LIMIT_PREFIXES` | the org has disabled this; nothing the user does in the app changes it | stopped | you |
 | `USAGE_WARNING_PREFIXES` | a window filling up, which the token gauge already draws (§8.7) | breathing | machine |
 | `USAGE_TRANSITION_PREFIXES` | the same work now being paid for differently | background | you |
 
 Two more are not on any list and are recognised by their opening all the same:
-the service failing (`API Error: 529 Overloaded`), which is their, and `No response
+the service failing (`API Error: 529 Overloaded`), which is theirs, and `No response
 requested.`, which is the machine noting that nobody wanted an answer.
 
 **They are quoted, never rewritten.** Each carries a time, a sum or a link this
@@ -1657,7 +1657,7 @@ kinds written down nowhere moves from three to four.
 
 | what the SDK sends | what it means | the line it draws | for |
 |---|---|---|---|
-| `active_goal` | a standing goal of their, checked every time the run tries to stop | "Still working towards the goal you set: …", and "The goal you set is no longer running." | machine while it is chased, their once it is gone |
+| `active_goal` | a standing goal of theirs, checked every time the run tries to stop | "Still working towards the goal you set: …", and "The goal you set is no longer running." | machine while it is chased, theirs once it has run out |
 | `autocompact_state` | whether auto-compact is enabled for this chat | "Auto-compact is on." | machine |
 | `system/post_turn_summary` | the SDK's classification of where the turn ended | "This turn is stopped, waiting on you — waiting on your answer." | their when it is stopped or failed |
 | `system/task_summary` | what this chat is doing right now, in one line | "Working on: reading the settings." | machine |
@@ -1895,7 +1895,7 @@ missing today rather than merely thin:
   reporting one thing in two shapes — and a subagent's own messages were kept in that
   same breath, so a subagent answering "DONE" ate "DONE (completed)", which quotes
   it by design. The panel then said finished while the conversation never said
-  it came home (bw-7ks.22.6);
+  it completed (bw-7ks.22.6);
 - a chat read back from the record has **no agents at all**: not a flattened
   subagent, not a dropped one — none. The SDK files a subagent's whole conversation
   in a file of its own beside the record, `<chat>/subagents/agent-<id>.jsonl`,
@@ -1996,7 +1996,7 @@ control is hidden and nothing is faked (decision 13).
 #### 8.2.8 What the plan has left (bw-malh)
 
 Constraint: the chat's own line says how much of the account's five-hour window
-is gone and when it comes back, and how much of the week is gone beside it, and
+has been used and when it resets, and how much of the week has been used beside it, and
 clicking either opens the whole usage view — the week scoped to a model,
 credits, and what the spending has gone on.
 
@@ -2014,7 +2014,7 @@ refusing to run.
 Three decisions worth keeping:
 
 **Account-wide, so the server owns it and no screen asks.** Every chat on the
-machine spends the same allowance. The sidecar reads it on a beat of its own —
+machine spends the same usage limit. The sidecar reads it on a beat of its own —
 every thirty seconds, for as long as any page is connected and not once when
 none is — and says it down the app-wide feed (`/api/live`) as a `usage` frame. That frame belongs to no
 session: it is never written into a chat's transcript, and a page opening is
@@ -2036,12 +2036,12 @@ read fails.
 
 That snapshot is why an answer is weighed before it is drawn (`believable()`).
 A window whose percentage has FALLEN while its reset time has not moved cannot
-be true — an allowance is not un-spent inside its own window — and neither can
+be true — a usage limit is not un-spent inside its own window — and neither can
 an answer that has dropped the five-hour or weekly figure altogether. Either is
 refused, the last good reading stands, and the next read is five seconds later
 rather than a full beat. A real fall comes with a new reset time and is
 believed. Nothing here counts tokens or adds up dollars to guess at a
-percentage; a guessed allowance is worse than none.
+percentage; a guessed usage limit is worse than none.
 
 **A window nobody has draws nothing.** On an API key, on Bedrock, on Vertex,
 `rate_limits_available` is false and both chips are absent — because a chip reading
@@ -2052,7 +2052,7 @@ tested against a real captured answer rather than a hand-written one: the answer
 carries more than its published type admits, including windows under codenames
 no plan of ours has.
 
-Colour is a floor, never a ceiling: the server ranks each window itself and its
+Colour is a floor, never a limit: the server ranks each window itself and its
 ranking is believed, but 80% and 95% raise the ranking anyway, so a build that
 sends no severity cannot draw a calm chip at 99%.
 
@@ -2093,7 +2093,7 @@ disagree; it is a function rather than a component because the sidebar row, the
 chat's own line and the tray all need the answer and none of them are in
 the same tree.
 
-**The strip is gone; the tray is not.** The bar carried both — what runs beside
+**The strip has been removed; the tray is not.** The bar carried both — what runs beside
 what waits — until 055a5c8 took the running half out and left the waiting half,
 so what follows the user across every screen is now the tray alone. Nothing
 under it changed: `isRunning` still answers the same question for the chat's own line, and the strip itself is one component in the history if
@@ -2204,10 +2204,10 @@ gone quiet still has the conversation open, and the box does not return until
 it exits (bw-96is.9). A send is refused because there is no box to send from,
 not because of a flag on the button: the send carried a stale check for an
 external session that could never be true, since the branch it lives in only
-runs while no other program has the chat open, and it is gone (bw-96is.23).
+runs while no other program has the chat open, and it has been removed (bw-96is.23).
 
 **Three screens say who has the chat, and the sentence is written once.** The
-badge's tooltip, the line where the writing box would be, and the sidecar's
+badge's tooltip, the line where the message input would be, and the sidecar's
 refusal when a message is sent into an external session anyway all read
 `CLIENT_LABEL` (`chat-state.ts`), which the sidecar imports across the process
 boundary like everything else it shares with the screen. Typed out separately
@@ -2225,7 +2225,7 @@ they were looking at and read as loose text (bw-96is.16). The fill stays, becaus
 on the other forty rows it is right; what is added is a border mixed from the
 mark's own text colour rather than named from a theme token, since `border` too
 equals `secondary` in half the themes while the text has to contrast with the
-fill or the mark could not be read at all.
+fill or the mark could not be loaded at all.
 
 The badge beside it had the same disappearing act, and this document said for a
 while that it had already been cured. It had not. The cure named there —
@@ -2274,7 +2274,7 @@ the pane was opened; a row's, read when the list was drawn — is the freshest
 thing there is, and drawing it is right. After it has spoken and the connection
 has dropped, that same fetch is *older than what was just thrown away*: drawing
 it restarts a mark that had stopped and counts its seconds from whenever the
-pane happened to be opened, through up to the thirty-second retry ceiling, and
+pane happened to be opened, through up to the thirty-second retry limit, and
 nothing on the screen tells it from a chat somebody is really in. So the store
 remembers whether it has ever been told, and `useExternalSessionsStale` is the one
 word both screens read — spoken before, silent now. On it each keeps the external session
@@ -2282,7 +2282,7 @@ and drops its activity (`withoutActivity`): the badge stays, because a terminal 
 not walk away because a browser lost its connection, and the mark and its clock
 go, because that is the half that was changing second by second. Whether a chat
 is open elsewhere at all is never degraded this way — it still falls back to what the
-fetch said, which is what keeps the writing box shut on somebody else's
+fetch said, which is what keeps the message input shut on somebody else's
 conversation (bw-dmxj.12, bw-96is.22). A drop clears both halves of what the
 stream said; the map of what each external session is doing carried a comment claiming it
 already did, and did not.
@@ -2441,7 +2441,7 @@ reads as a million (bw-3ug7.12).
 
 Both this panel and the plan-usage panel beside it stand at the height of the
 screen and scroll their own bodies. They were each one growing box with
-`overflow-y-auto` and no ceiling, so a long panel ran off the bottom of the
+`overflow-y-auto` and no limit, so a long panel ran off the bottom of the
 window with its last rows unreachable (bw-3ug7.13, bw-3ug7.14).
 
 The chip's test hook belongs on the painted pill, not on the button inside it.
@@ -2584,14 +2584,14 @@ search, spend, plan usage, the token usage, report viewer), `tests/e2e/workbench
 - That the tool changes the permission mode by itself is tested at driver level
   rather than in the browser, because whether the agent calls `ExitPlanMode` is
   the model's decision and a standing browser check resting on it goes red for
-  no reason. It was watched happening once by hand instead, 2026-08-19
+  no reason. It was watched happening once manually instead, 2026-08-19
   (`scripts/README.md`).
 - The plan figures come from the SDK's usage channel through a method the
   SDK shouts is unstable (`usage_EXPERIMENTAL_…_DO_NOT_RELY_ON_THIS_API_YET`).
   A version that renames or drops it degrades to `available: false`, which draws
   no chips at all — the state this feature replaced — and never to a wrong
   number. The alternative was adding up tokens to guess at a percentage, and a
-  guessed allowance is worse than none.
+  guessed usage limit is worse than none.
 - The reading always costs a session of its own: the sidecar starts one with
   nothing to say, asks it, and shuts it down after four idle minutes. It sends
   no message and spends no tokens (measured 2026-08-20: 1.9s cold, 0 tokens),
@@ -2676,7 +2676,7 @@ Three faults found under this section's work are filed rather than fixed, and
 each is still open: the menu of what a chat can do is republished whole every
 turn and is four fifths of the stored log (`bw-7bj`); a frontend-only change is
 never embedded in the installed binary, so the built product keeps serving the
-previous screen unless the frontend is built first by hand (`bw-a4o`); and
+previous screen unless the frontend is built first manually (`bw-a4o`); and
 every browser check and screenshot run leaves its chats on whichever list it
 was pointed at (`bw-guo`).
 

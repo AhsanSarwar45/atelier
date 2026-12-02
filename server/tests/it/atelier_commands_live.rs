@@ -224,7 +224,7 @@ async fn an_agent_lists_and_deletes_worktrees() {
     let listed = app.ok(&["worktree", "list"], None);
     assert!(listed.contains(worktree.to_str().unwrap()) && listed.contains("job"), "{listed}");
     app.ok(&["worktree", "delete", worktree.to_str().unwrap()], None);
-    assert!(!worktree.exists(), "the worktree folder is gone");
+    assert!(!worktree.exists(), "the worktree folder has been removed");
     assert!(!app.ok(&["worktree", "list"], None).contains(worktree.to_str().unwrap()));
     assert!(app.refused(&["worktree", "delete", app.repo.to_str().unwrap()], None).contains("main"), "the project's own folder is not a worktree to delete");
 }

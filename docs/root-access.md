@@ -7,7 +7,7 @@ work once, in the chat, with a passkey, from your computer or your phone.
 
 ## Setting it up
 
-Open **Settings → Root access** and press **Turn on**. Your computer's password
+Open **Settings → Root access** and press **Enable**. Your computer's password
 window opens. Enter your password there. Atelier installs a small root helper
 as a system service.
 

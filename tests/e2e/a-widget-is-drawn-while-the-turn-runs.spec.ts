@@ -4,11 +4,11 @@
  * Three widgets sat on the manager's screen as raw JSON in a code block while
  * the turn that wrote them went on working for another hour. They were read
  * off the words only when the turn ended, and an agent's turn ends when it has
- * finished working — which for a long piece of work is nowhere near when it
+ * finished working — which for a long task is nowhere near when it
  * spoke.
  *
  * Live, because the thing under test is when a real provider's chunks arrive
- * relative to the end of a real turn. A fixture would decide that by hand and
+ * relative to the end of a real turn. A fixture would decide that manually and
  * prove nothing about it.
  */
 import { mkdirSync, rmSync } from 'node:fs';

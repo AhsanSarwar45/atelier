@@ -9,7 +9,7 @@
  * page (bw-jkh2.15). The other is that a tint alone did not carry far enough
  * down a page of commands to find a sentence by (bw-jkh2.16).
  */
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import type { Mentions } from '@/components/markdown-body';
@@ -51,9 +51,10 @@ describe('a message says who said it', () => {
   it('marks the two differently, so a sentence is findable among the commands', () => {
     draw(said('user', 'do the thing'));
     draw(said('assistant', 'done'));
-    const mine = screen.getByTestId('user-message').className;
-    const its = screen.getByTestId('assistant-message').className;
-    // Their on the left, the agent's on the right (bw-jkh2.18).
+    // The edge is on the box the words are in.
+    const mine = within(screen.getByTestId('user-message')).getByTestId('message-box').className;
+    const its = within(screen.getByTestId('assistant-message')).getByTestId('message-box').className;
+    // Theirs on the left, the agent's on the right (bw-jkh2.18).
     expect(mine).toContain('border-l-2');
     expect(its).toContain('border-r-2');
     // Each edge in its own colour, and neither of them the subagent's violet.

@@ -36,7 +36,7 @@ describe('compact workbench vertical alignment', () => {
    * chip was centred if and only if whoever wrote it had noticed — and the
    * ones nobody had noticed (the file chips in a message) drew their letters a
    * pixel above the middle of the pill. Asserting the shared rule is on the
-   * badge and the hand copies are gone is what stops the fifth caller
+   * badge and the hand copies have been removed is what stops the fifth caller
    * rediscovering it (bw-s5op.1).
    */
   it('centers chip labels from the shared badge rather than caller by caller', () => {

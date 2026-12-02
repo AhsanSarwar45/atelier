@@ -284,7 +284,7 @@ pub async fn tree(Query(params): Query<FsTreeParams>) -> impl IntoResponse {
         let Some(name) = path.file_name().map(|name| name.to_string_lossy().to_string()) else {
             continue;
         };
-        // The repository's own machinery is not a folder anybody browses, and
+        // The repository's own internals are not a directory anybody browses, and
         // opening it by accident is a folder of thousands of loose objects.
         if name == ".git" {
             continue;
@@ -509,7 +509,7 @@ fn written_atomically(path: &std::path::Path, bytes: &[u8], mode: Option<u32>) -
 ///
 /// Replaces a file's whole text, refusing when it moved underneath the user.
 ///
-/// Deliberately narrow (bw-g3o3.8). It writes over a file that is already there
+/// Deliberately narrow (bw-g3o3.8). It overwrites an existing file
 /// and is an ordinary file — never a directory, never a device, and never a
 /// symlink, which is the one shape that could otherwise carry a write out of
 /// the home jail after the path itself had been checked. It will not save a
@@ -644,7 +644,7 @@ fn checkout(given: &str) -> Result<PathBuf, Refused> {
     let root = std::fs::canonicalize(&asked)
         .map_err(|_| (StatusCode::NOT_FOUND, "That checkout does not exist".to_string()))?;
     if !root.is_dir() {
-        return Err((StatusCode::BAD_REQUEST, "That checkout is not a folder".to_string()));
+        return Err((StatusCode::BAD_REQUEST, "That checkout is not a directory".to_string()));
     }
     // `exists` and not `is_dir`: a worktree's `.git` is a FILE pointing back at
     // the repository, and the worktrees are exactly the roots the Files tab
@@ -669,7 +669,7 @@ fn confined(root: PathBuf, path: &std::path::Path) -> Result<Confined, Refused> 
         .ok_or((StatusCode::BAD_REQUEST, "That is not a path inside a folder".to_string()))?;
     let name = path
         .file_name()
-        .ok_or((StatusCode::BAD_REQUEST, "That path names nothing".to_string()))?;
+        .ok_or((StatusCode::BAD_REQUEST, "Path is empty".to_string()))?;
     let parent = std::fs::canonicalize(parent)
         .map_err(|_| (StatusCode::NOT_FOUND, "That folder does not exist".to_string()))?;
     let whole = parent.join(name);
@@ -698,7 +698,7 @@ fn plain_name(name: &str) -> Result<&str, Refused> {
         return Err(bad("A name is needed"));
     }
     if trimmed == "." || trimmed == ".." {
-        return Err(bad("That is not a name"));
+        return Err(bad("Invalid name"));
     }
     if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains('\0') {
         return Err(bad("A name cannot contain a path separator"));
@@ -733,7 +733,7 @@ pub struct PathMoved {
 /// as it was instead of two halves of a file. A name already in use is refused
 /// with 409 rather than taken, because `rename` would otherwise silently
 /// replace what is there — that is the same promise the save route's `ifSha`
-/// makes, that this app does not throw away work it was not asked to.
+/// makes, that this app does not discard work it was not asked to.
 pub async fn rename_path(Json(body): Json<FsRenameBody>) -> Response {
     let root = match checkout(&body.root) {
         Ok(root) => root,
@@ -759,7 +759,7 @@ pub async fn rename_path(Json(body): Json<FsRenameBody>) -> Response {
     // that does not care about case, `README.md` → `readme.md` is understood as
     // the same file being spelled differently rather than as a clash.
     if to.path != from.path && std::fs::symlink_metadata(&to.path).is_ok() {
-        return refusal((StatusCode::CONFLICT, format!("{name} is already there")));
+        return refusal((StatusCode::CONFLICT, format!("{name} already exists")));
     }
     if let Err(e) = std::fs::rename(&from.path, &to.path) {
         return refusal((StatusCode::INTERNAL_SERVER_ERROR, format!("Could not rename it: {e}")));
@@ -847,7 +847,7 @@ pub struct FsCreateBody {
 /// `create_new` and not `create`: the whole difference between the two is what
 /// happens when the name is taken, and `create` would truncate whatever was
 /// there. That case is a 409, exactly as a stale save is — and it is refused by
-/// the kernel in the same call that would have made the file, so there is no
+/// the kernel in the same call that would have created the file, so there is no
 /// window between the looking and the making for somebody else to use.
 pub async fn create_path(Json(body): Json<FsCreateBody>) -> Response {
     let root = match checkout(&body.root) {
@@ -871,11 +871,11 @@ pub async fn create_path(Json(body): Json<FsCreateBody>) -> Response {
     let done = match body.kind.as_str() {
         "dir" => std::fs::create_dir(&made.path),
         "file" => std::fs::OpenOptions::new().write(true).create_new(true).open(&made.path).map(|_| ()),
-        _ => return refusal((StatusCode::BAD_REQUEST, "A new thing is a file or a folder".to_string())),
+        _ => return refusal((StatusCode::BAD_REQUEST, "Type must be \"file\" or \"folder\"".to_string())),
     };
     if let Err(e) = done {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
-            return refusal((StatusCode::CONFLICT, format!("{name} is already there")));
+            return refusal((StatusCode::CONFLICT, format!("{name} already exists")));
         }
         return refusal((StatusCode::INTERNAL_SERVER_ERROR, format!("Could not create it: {e}")));
     }
@@ -2685,7 +2685,7 @@ mod tests {
 
     /// The hand-rolled substring search, against the one it replaced.
     ///
-    /// It is written out by hand for speed (see [`inside`]), which is exactly
+    /// It is written out manually for speed (see [`inside`]), which is exactly
     /// the kind of thing that is wrong at the edges, so the edges are what this
     /// asks about: an empty needle, a needle longer than the hay, a match at
     /// the very end, and a false start that has to be backed out of.
@@ -2964,7 +2964,7 @@ mod tests {
         .await;
 
         assert_eq!(status, StatusCode::CONFLICT);
-        assert!(answer["error"].as_str().unwrap().contains("already there"));
+        assert!(answer["error"].as_str().unwrap().contains("already exists"));
         assert_eq!(std::fs::read_to_string(root.path().join("taken.txt")).unwrap(), "mine\n");
         assert!(root.path().join("notes.txt").exists());
     }
@@ -3112,11 +3112,11 @@ mod tests {
     }
 
     /// Whether the trash contains what used to be at `path` — and, having
-    /// found it, take it back out again.
+    /// found it, undo it out again.
     ///
     /// Two jobs in one on purpose. The assertion is the point of the delete
     /// route: it moves things to the trash rather than unlinking them, and
-    /// "the path is gone" alone would pass for either. The tidying is the
+    /// "the path has been removed" alone would pass for either. The tidying is the
     /// manners: a test suite that fills the developer's own trash a little more
     /// every run is one they stop running.
     ///
@@ -3148,7 +3148,7 @@ mod tests {
     }
 
     /// The desktop's trash, not an unlink. Both halves are asserted, because
-    /// "the path is gone" alone would pass for either one.
+    /// "the path has been removed" alone would pass for either one.
     #[tokio::test]
     async fn a_delete_takes_the_file_out_of_the_checkout() {
         let root = a_checkout();
@@ -3282,7 +3282,7 @@ mod tests {
     }
 
     /// `create_new`, so the name being taken is refused by the same call that
-    /// would have made the file — never a look, then a truncating write.
+    /// would have created the file — never a look, then a truncating write.
     #[tokio::test]
     async fn creating_over_a_name_in_use_is_refused_and_keeps_what_is_there() {
         let root = a_checkout();
@@ -3294,7 +3294,7 @@ mod tests {
         .await;
 
         assert_eq!(status, StatusCode::CONFLICT);
-        assert!(answer["error"].as_str().unwrap().contains("already there"));
+        assert!(answer["error"].as_str().unwrap().contains("already exists"));
         assert_eq!(std::fs::read_to_string(root.path().join("notes.txt")).unwrap(), "hello\n");
     }
 

@@ -123,7 +123,7 @@ test.describe('a shell is a terminal', () => {
       await page.getByTestId('agent-view-close').click();
 
       // The row is working, and nothing in the chat will ever say otherwise:
-      // the command outlives the turn on purpose, and `sleep 300` will not be
+      // the command outlives the enable purpose, and `sleep 300` will not be
       // reported to anybody.
       await expect(row).toHaveAttribute('data-state', 'running');
 

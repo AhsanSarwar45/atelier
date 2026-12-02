@@ -21,7 +21,7 @@
  * copy the words as written (`markdown-html.ts`).
  *
  * Copying works anywhere a message is drawn. Everything that reaches the chat
- * itself — sending again, the writing box, a link to the message — comes from
+ * itself — sending again, the message input, a link to the message — comes from
  * `MessageReplies`, which only the chat's own conversation provides, so a
  * message drawn anywhere else offers copying alone (bw-drvtr.2).
  */
@@ -53,9 +53,9 @@ type Message = Extract<TranscriptItem, { kind: 'message' }>;
 export interface MessageReplies {
   /** Send these words and images again, as a new message. */
   resend: (draft: string, images: DraftImage[]) => void;
-  /** Put them in the writing box, after anything already written there. */
+  /** Put them in the message input, after anything already written there. */
   edit: (draft: string, images: DraftImage[]) => void;
-  /** Put this text in the writing box as a quote. */
+  /** Put this text in the message input as a quote. */
   quote: (text: string) => void;
   /** The address that opens this chat at the message. */
   linkTo: (messageId: string) => string;
@@ -64,7 +64,7 @@ export interface MessageReplies {
 export const MessageRepliesContext = createContext<MessageReplies | null>(null);
 
 /**
- * A sent message as the writing box holds one: its words, with a marker
+ * A sent message as the message input holds one: its words, with a marker
  * wherever an image sat, and the images under fresh ids. Sending that again
  * goes through the same steps as typing it, images in their places.
  */

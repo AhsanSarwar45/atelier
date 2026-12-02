@@ -134,7 +134,7 @@ fn boot(directory: Arc<tempfile::TempDir>, repo: String) -> Fixture {
     Fixture { _directory: directory, state, seen, repo }
 }
 
-/// The computer shut down and came back: every agent process is gone, and
+/// The computer shut down and came back: every agent process has been removed, and
 /// the app starts again on the same data.
 fn restart(fixture: &Fixture) -> Fixture {
     boot(fixture._directory.clone(), fixture.repo.clone())
@@ -700,7 +700,7 @@ async fn approve_plan_creates_the_task_even_when_the_agent_blocks_on_it() {
     let id = session(&run);
     let (code, body) = task(&fixture, &id, "propose", None, plan_task()).await;
     assert_eq!(code, 200, "propose failed: {body}");
-    asks_the_owner(&fixture, &id, "Answer the task proposal (Create task / Just do it)").await;
+    asks_the_owner(&fixture, &id, "Answer the task proposal (Create task / Skip task)").await;
     let created = until(|| shown(&fixture, &id, 1), |task| task["status"] == "todo").await;
     assert_eq!(created["status"], "todo", "with Approve plan on, a blocked proposal did not become a task: {created}");
     let still = run_where(&fixture, &run["id"], |run| run["status"] == "running").await;
@@ -1345,7 +1345,7 @@ async fn after_a_restart_a_command_stage_that_was_running_runs_again() {
 /// The stage each workflow chat is on, by chat: `GET /workflow-stages`.
 async fn stages(fixture: &Fixture) -> Value {
     let (status, body) = send(fixture, axum::http::Request::get("/workflow-stages").body(Body::empty()).unwrap()).await;
-    assert_eq!(status, 200, "the chats' workflow stages could not be read: {body}");
+    assert_eq!(status, 200, "the chats' workflow stages could not be loaded: {body}");
     body["chats"].clone()
 }
 

@@ -8,11 +8,11 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import { backend, command, openChatTab, processesOf } from './fixture-external';
 
 /**
- * Closing a chat whose agent is slow to let go (bw-lid06).
+ * Closing a chat whose agent is slow to release (bw-lid06).
  *
  * Close used to wait for the agent's own answer with no limit. On a busy
  * computer an agent can take far longer than the browser waits, so Close said
- * "no answer from the app" and the chat stayed open. It now waits as long as
+ * "no response from the app" and the chat stayed open. It now waits as long as
  * Stop does, then ends the agent itself.
  *
  * The scripted agent here takes a minute to answer `session/close`:
@@ -79,7 +79,7 @@ test.describe('closing a chat whose agent is slow to answer', () => {
       await expect(page.getByTestId('close-chat-error')).toHaveCount(0);
       await expect.poll(async () => row.getAttribute('data-state'), { timeout: 30_000 }).toBe('dormant');
 
-      // And the agent that never answered is gone, not left running.
+      // And the agent that never answered has been removed, not left running.
       await expect.poll(() => processesOf(id), { timeout: 30_000 }).toEqual([]);
     } finally {
       await project.remove();

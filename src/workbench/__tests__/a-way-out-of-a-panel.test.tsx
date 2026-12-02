@@ -130,7 +130,7 @@ describe('a panel that covers the screen', () => {
       expect(onClose, `${what} ignored a click on the page behind it`).toHaveBeenCalled();
     });
 
-    it(`${what} stops listening once it is gone`, async () => {
+    it(`${what} stops listening once it has been removed`, async () => {
       const onClose = vi.fn();
       const { unmount } = await drawn(draw(onClose));
       unmount();

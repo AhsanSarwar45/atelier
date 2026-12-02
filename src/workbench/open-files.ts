@@ -1,5 +1,5 @@
 /**
- * Which files are open above the viewer, and which of them is only being
+ * The files open above the viewer, and which of them is only being
  * glanced at (bw-g3o3.14).
  *
  * Every editor a reader has used works the same way: clicking through a tree

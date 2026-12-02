@@ -160,7 +160,7 @@ describe('where it is drawn', () => {
   it('over the clock, so it holds no width of its own', async () => {
     // The fault the manager sent it back for: a control standing in the line as
     // its own item took up a width and a gap on all forty rows, so every name in
-    // the list was cut short to reserve room for a button nobody could see.
+    // the list was truncated to reserve room for a button nobody could see.
     // Drawn over the clock instead, the box is the clock's width whether the
     // pointer is on the row or not. jsdom has no layout to measure, so what is
     // asserted is the arrangement that makes the width constant: the control is

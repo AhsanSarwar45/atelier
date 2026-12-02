@@ -1,5 +1,5 @@
 /**
- * What the Root access section promises. It is turned on with one button,
+ * What the Root access section promises. It is enabled with one button,
  * which asks for the computer's password in the system's password window and
  * nothing else: no command to copy and no passkey prompt, which a desktop
  * browser may hand to a password manager that does not work there. Passkeys
@@ -47,10 +47,10 @@ beforeEach(() => {
 });
 
 describe('root access settings', () => {
-  it('is turned on with one button, which asks only for the password', async () => {
+  it('is enabled with one button, which asks only for the password', async () => {
     server(null);
     render(<RootAccessSettings />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
     await screen.findByText('On');
     expect(sent().map((c) => c.type)).toContain('sudo.setup');
     expect(sent().map((c) => c.type)).not.toContain('sudo.enroll');
@@ -102,7 +102,7 @@ describe('root access settings', () => {
     send.mockImplementationOnce(async () => { throw new Error('root access is not set up'); })
       .mockImplementationOnce(async () => { throw new Error('Authentication canceled'); });
     render(<RootAccessSettings />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Authentication canceled'));
   });
 });

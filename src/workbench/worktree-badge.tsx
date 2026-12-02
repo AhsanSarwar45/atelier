@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Slot } from '@radix-ui/react-slot';
 import { FolderGit2, X } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -14,6 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
 import { Overlay, overlayPanel } from '@/components/ui/overlay';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
@@ -41,7 +41,7 @@ async function send(command: Record<string, unknown>): Promise<unknown> {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(command),
   });
   const value = await response.json().catch(() => null) as { error?: string } | null;
-  if (!response.ok || value?.error) throw new Error(value?.error || 'The request failed');
+  if (!response.ok || value?.error) throw new Error(value?.error || 'Something went wrong. Try again.');
   return value;
 }
 
@@ -85,7 +85,7 @@ export function WorktreeBadge({ sessionId, projectPath, cwd, onMoved, children }
     setError(null);
     void send(command)
       .then(() => { after?.(); read(); })
-      .catch(cause => setError(cause instanceof Error ? cause.message : 'The request failed'))
+      .catch(cause => setError(cause instanceof Error ? cause.message : 'Something went wrong. Try again.'))
       .finally(() => setBusy(false));
   };
   const move = (tree: Worktree) => act({ type: 'session.move', sessionId, cwd: tree.path }, onMoved);

@@ -125,7 +125,7 @@ export interface Task {
    */
   shape?: TaskType | string;
   result: (Record<string, unknown> & SharedDone) | null;
-  shortfalls: boolean;
+  unmetCriteria: boolean;
   blocked: { cause: string; needed_to_resume: string } | null;
   cancelReason: string | null;
   pendingAmend: Record<string, unknown> | null;
@@ -182,7 +182,7 @@ export interface ClaimShape {
   count: number;
 }
 
-/** One grid cell a task references. `state` is null if the cell is gone. */
+/** One grid cell a task references. `state` is null if the cell has been removed. */
 export interface TaskCell {
   grid: string;
   row: string;
@@ -263,12 +263,12 @@ export interface TaskTypeInfo {
 
 export interface TaskTypeItem { id: string; text: string; checks?: unknown[] }
 
-/** `GET /api/workbench/task-types`: the types that are on, and those turned off. */
+/** `GET /api/workbench/task-types`: the types that are on, and those disabled. */
 export interface TaskTypesListing {
   types: TaskTypeInfo[];
-  /** Types turned off, by the install or the project. */
+  /** Types disabled, by the install or the project. */
   off?: string[];
-  /** Of those, the ones the install turned off, which a project cannot turn on. */
+  /** Of those, the ones the install disabled, which a project cannot enable. */
   offInstall?: string[];
   /** The ids of the changes undone, by scope, so a change's card can say so. */
   undone?: Partial<Record<'install' | 'project', string[]>>;

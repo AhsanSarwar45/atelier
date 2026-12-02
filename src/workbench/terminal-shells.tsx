@@ -89,7 +89,7 @@ export type Shell = {
   /** As `POST /api/terminal` named it, and what the pane opens its socket on. */
   id: string;
   /**
-   * The folder it was started in, or null when none was named and the server
+   * The folder it was started in, or null when none was given and the server
    * chose home. It is what the tab is called, and it is never guessed at: for a
    * shell this page opened it is the folder this page asked for, and for one
    * restored after a reload it is the folder the server says it started in.
@@ -262,7 +262,7 @@ const pickKey = (project: string | null) => project ?? '';
 
 /**
  * Which of a project's shells is in front: the one last chosen there, or the
- * newest when that one is gone or none was chosen.
+ * newest when that one has been removed or none was chosen.
  */
 function frontOf(all: Shell[], project: string | null, picks: Record<string, string>): string | null {
   const theirs = all.filter((tab) => tab.project === project);
@@ -323,7 +323,7 @@ export function TerminalShells({ children }: { children: ReactNode }) {
         keep([...shellsRef.current, { id, folder: startingIn, project }]);
         choose(project, id);
       } catch (why) {
-        complain('The shell would not start', why);
+        complain("Couldn't start shell", why);
       } finally {
         starting.current -= 1;
         setOpening(false);
@@ -352,12 +352,12 @@ export function TerminalShells({ children }: { children: ReactNode }) {
       // Nothing left to show. The window is not a thing to sit and look at
       // empty, and re-opening it starts a shell the way the first one did.
       if (!left.length && project === folder.current) setShowing(false);
-      // The tab goes first and the shell after it, so the pane has let go of
+      // The tab goes first and the shell after it, so the pane has release
       // its socket before the shell it was watching is taken away.
       try {
         await closeShell(id);
       } catch (why) {
-        complain('The shell would not close', why);
+        complain("Couldn't close shell", why);
       }
     },
     [keep, choose],
@@ -422,7 +422,7 @@ export function TerminalShells({ children }: { children: ReactNode }) {
       keep(live);
       return live.some((one) => one.project === folder.current);
     } catch (why) {
-      complain('The shells already running could not be listed', why);
+      complain("Couldn't list running shells", why);
       return false;
     }
   }, [keep]);

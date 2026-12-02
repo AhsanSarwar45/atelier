@@ -298,7 +298,7 @@ pub fn merge_instructions(facts: &MergeFacts) -> String {
     }
     let mut lines = vec![
         head.to_string(),
-        "Atelier worked out:".to_string(),
+        "Atelier detected:".to_string(),
         format!("- this worktree: {}", facts.cwd),
         format!("- current branch: {branch}"),
         format!("- base branch: {base}"),

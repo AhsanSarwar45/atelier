@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use serde_json::{json, Map, Value};
 
 /// Unchanged lines kept either side of a changed run. Wider than git's three,
-/// because there is nowhere to ask for more: the full text is gone after this.
+/// because there is nowhere to ask for more: the full text has been removed after this.
 const CONTEXT: usize = 6;
 /// The most hunks one edit carries. A change spread over more places than this
 /// is read as a rewrite, and the rest are counted rather than drawn.
@@ -517,7 +517,7 @@ mod tests {
         assert_eq!(change["hunks"][0]["oldStart"], json!(494));
     }
 
-    /// A file with no trailing newline is not one line shorter than it looks,
+    /// A file with no trailing newline is not a line shorter than it looks,
     /// and neither is one with a trailing newline one line longer.
     #[test]
     fn the_last_newline_is_not_a_line_of_its_own() {

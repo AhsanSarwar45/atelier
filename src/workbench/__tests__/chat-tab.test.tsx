@@ -152,7 +152,7 @@ describe('a chat a driver of ours is working in', () => {
       since: NOW,
       waiting: true,
       thought: 0,
-      state: { word: 'Waiting for you', working: false, waiting: true, doing: 'waiting', detail: null, told: true, mark: 'waiting', since: NOW, turnSince: null, external: null },
+      state: { word: 'Needs input', working: false, waiting: true, doing: 'waiting', detail: null, told: true, mark: 'waiting', since: NOW, turnSince: null, external: null },
       running: null,
     });
     expect(now?.waiting).toBe(true);

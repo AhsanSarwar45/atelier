@@ -10,7 +10,7 @@
  *
  * The viewer side is the strip of open files and, under it, the file itself:
  * text in CodeMirror (bw-g3o3.17) and everything else as the thing it is
- * (`file-preview.tsx`). Which file is shown stays in the address, so a link
+ * (`file-preview.tsx`). The selected file stays in the URL, so a link
  * still opens exactly what it names; what the strip holds is only which files
  * are open and which of them are pinned, remembered per project so a reader
  * comes back to the set they were working in.
@@ -108,7 +108,7 @@ export function rootsAmong(trees: GitTree[], projectPath: string): GitTree[] {
   const main = trees.filter((tree) => tree.isMain);
   const rest = trees.filter((tree) => !tree.isMain);
   if (main.length > 0) return [...main, ...rest];
-  // Git could not be read, or this project is no repository at all. The folder
+  // Git could not be loaded, or this project is no repository at all. The folder
   // itself is still a folder full of files, so it is still offered.
   return [{ name: folderName(projectPath), path: projectPath, branch: null, isMain: true, dirty: false, ahead: 0, behind: 0 }, ...rest];
 }
@@ -182,7 +182,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
     // A phone that arrived with a file to read starts shut — the sheet would
     // otherwise lie over the very file the address named. A phone that arrived
     // with none starts open, because the alternative is a tab that opens on
-    // "Pick a file" with the way to pick one out of sight.
+    // "Select a file" with the way to extract one from sight.
     setRailOpen(!isPhoneScreen() || !openedOn.current);
   }, []);
 
@@ -418,7 +418,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
   const wantsText = kind !== null && PREVIEWS_NEEDING_TEXT.includes(kind);
   const [read, setRead] = useState<{ file: ViewedFile | null; error: string | null }>({ file: null, error: null });
 
-  // Which file the answer being waited on is for. A read started for one file
+  // The file the pending response is for. A read started for one file
   // can still resolve after the user has clicked the next one, and without
   // this the second file would be shown with the first one's text.
   const wanted = useRef(file);
@@ -438,7 +438,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
       });
     } catch (why: unknown) {
       if (wanted.current !== asked) return;
-      setRead({ file: null, error: why instanceof Error ? why.message : 'This file could not be read.' });
+      setRead({ file: null, error: why instanceof Error ? why.message : 'This file could not be loaded.' });
     }
   }, [file, wantsText]);
 
@@ -528,7 +528,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
       >
         <div className="shrink-0 border-b border-border/40 p-2">
           <Picker
-            label="Files root"
+            label="Root folder"
             data-testid="files-root"
             placeholder="Select a worktree"
             searchPlaceholder="Search worktrees"
@@ -588,7 +588,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
           </div>
         ) : !file || !kind ? (
           <div className="flex min-h-0 flex-1 items-center justify-center">
-            <p className="text-sm text-muted-foreground">Pick a file</p>
+            <p className="text-sm text-muted-foreground">Select a file</p>
           </div>
         ) : viewerDraws(kind) ? (
           // Text, markdown, binaries with no preview of their own, and files

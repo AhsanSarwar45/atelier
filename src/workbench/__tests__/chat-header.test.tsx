@@ -74,9 +74,9 @@ describe('what the chat is running, on its own line', () => {
     for (const [wire, said] of [
       ['default', 'Default'],
       ['acceptEdits', 'Accept edits'],
-      ['plan', 'Plan only'],
-      ['dontAsk', 'Do not ask'],
-      ['auto', 'Automatic'],
+      ['plan', 'Plan mode'],
+      ['dontAsk', "Don't ask"],
+      ['auto', 'Auto'],
       ['bypassPermissions', 'Bypass permissions'],
     ] as const) {
       const { unmount } = draw('opus', wire);
@@ -159,7 +159,7 @@ describe('what the chat is running, on its own line', () => {
     expect(modelName(null)).toBeNull();
   });
 
-  it('gives the picker under the writing box the same name as the chip', () => {
+  it('gives the picker under the message input the same name as the chip', () => {
     // Both read one function. The picker's button prints whatever the list said
     // only where this cannot parse the id (chat-tab.tsx).
     const tab = readFileSync(resolve(__dirname, '../chat-tab.tsx'), 'utf8');

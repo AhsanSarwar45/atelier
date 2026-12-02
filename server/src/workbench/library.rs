@@ -213,7 +213,7 @@ pub(super) fn bounded_read(path: &Path, max: usize) -> Result<String, String> {
         .read_to_string(&mut text)
         .map_err(|e| e.to_string())?;
     if text.len() > max {
-        return Err(format!("{} exceeds the reading limit", path.display()));
+        return Err(format!("{} exceeds the maximum file size", path.display()));
     }
     Ok(text)
 }
@@ -231,7 +231,7 @@ fn project_file(root: &Path, path: &str) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())?
         .starts_with(&root)
     {
-        return Err("Condition path leaves the project".into());
+        return Err("Condition path is outside the project".into());
     }
     Ok(joined)
 }
@@ -279,7 +279,7 @@ impl Condition {
     pub fn evaluate(&self, root: Option<&Path>) -> Evaluation {
         match self {
             Self::Always => Evaluation::answer(true, "Always available".into()),
-            Self::ProjectBeads => Evaluation::answer(false, "This condition was retired".into()),
+            Self::ProjectBeads => Evaluation::answer(false, "This condition is deprecated".into()),
             Self::All { conditions } | Self::Any { conditions } => {
                 let children: Vec<_> = conditions.iter().map(|c| c.evaluate(root)).collect();
                 let all = matches!(self, Self::All { .. });
@@ -513,7 +513,7 @@ impl Condition {
 
 pub fn validate(library: &Library, project: bool) -> Result<(), String> {
     if library.general_instructions.len() > MAX_TEXT {
-        return Err("Keep general instructions below 128 KiB".into());
+        return Err("General instructions must be under 128 KiB".into());
     }
     if project && !library.general_instructions.is_empty() {
         return Err("Project general instructions belong in project settings".into());
@@ -648,7 +648,7 @@ pub fn write_with_source(
         .into_iter().map(|s| s.item.id).collect();
     if library.items.iter().any(|item| folder_ids.contains(&item.id)
         && !previous.items.iter().any(|old| old.id == item.id)) {
-        return Err("A skill folder already owns this ID. Edit its SKILL.md or choose another ID.".into());
+        return Err("A skill folder already uses this ID. Edit its SKILL.md or choose another ID.".into());
     }
     super::provider_defaults::atomic_write(
         &path,
@@ -662,7 +662,7 @@ pub fn write_with_source(
 fn without_approval(rules: &str) -> String {
     const ASK: &str = "write only the
   check files, run `atelier task propose`, and stop. The user answers
-  **Create task** (start it), **Just do it** (work without a task),
+  **Create task** (start it), **Skip task** (work without a task),
   **Cancel** (remove the check files) or **Request changes** with a note
   (revise and propose again). A new proposal replaces a waiting one.";
     const CREATE: &str = "write the
@@ -696,7 +696,7 @@ fn builtins() -> Vec<Item> {
         id: id.into(),
         name: name.into(),
         kind: Kind::Instruction,
-        description: "Application guidance; maintained by Atelier".into(),
+        description: "Built-in instructions (managed by Atelier)".into(),
         content: body(text),
         when,
         requires,
@@ -1092,7 +1092,7 @@ impl Snapshot {
                     ));
                 }
             } else if row.state == "unavailable" {
-                pieces.push(format!("{} applies here but is unavailable: missing {}. Do not assume its requirements are installed.", row.item.name, row.missing.join(", ")));
+                pieces.push(format!("{} is active but unavailable: missing requirement {}. Do not assume its requirements are installed.", row.item.name, row.missing.join(", ")));
             }
         }
         pieces.join("\n\n")

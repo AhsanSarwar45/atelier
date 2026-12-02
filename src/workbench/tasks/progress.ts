@@ -102,7 +102,7 @@ export function entryOutcome(type: string, item: Loose, entry: Loose): ItemOutco
     case 'chore':
       return entry.done === true ? { state: 'met', note: '' } : missed(entry.reason);
     case 'tests':
-      return entry.fails_without_code === true ? { state: 'met', note: '' } : missed(entry.reason || 'Passes without the change');
+      return entry.fails_without_code === true ? { state: 'met', note: '' } : missed(entry.reason || 'Passes without the fix (should fail first)');
     case 'optimization': {
       const after = typeof entry.after === 'number' ? entry.after : NaN;
       const met = typeof entry.met === 'boolean' ? entry.met : targetMet(item as unknown as OptimizationTarget, after);
@@ -190,7 +190,7 @@ export function withCheckedEntries<T extends Pick<Task, 'type' | 'shape' | 'resu
   const added: Loose[] = [];
   for (const [id, met] of Object.entries(task.checkMet ?? {})) {
     if (!met || have.has(id)) continue;
-    const said = 'Its checks pass';
+    const said = 'All checks passed';
     added.push({
       id, met: true, passed: true, done: true, fails_without_code: true, evidence: said, output: said, how_verified: said,
       what_changed: said, answer: said,

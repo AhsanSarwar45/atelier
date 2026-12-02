@@ -130,7 +130,7 @@ const HEADINGS: Record<MentionOffer['kind'], string> = {
  *
  * A kind typed after the `@` — `@skill:` — is the tab that is lit, so the typed
  * grammar and the tabs are one choice rather than two that can disagree. A tab
- * picked with the mouse or with Tab takes any typed kind back out of the word
+ * picked with the mouse or with Tab removes any typed kind from the word
  * and narrows the menu by asking the server for that kind (bw-mydas.1).
  */
 type Scope = 'all' | MentionOffer['kind'];
@@ -285,7 +285,7 @@ const scopeTabs = (placeOf: () => MentionPlace) => ViewPlugin.fromClass(
       const row = head.appendChild(document.createElement('div'));
       row.className = cn(tabsListVariants(), 'cm-mentionTabs h-8 gap-0.5 p-0.5 sm:h-8');
       row.setAttribute('role', 'tablist');
-      row.setAttribute('aria-label', 'What to look for');
+      row.setAttribute('aria-label', 'Search');
       row.setAttribute('data-testid', 'mention-tabs');
       for (const scope of scopesAt(placeOf())) {
         const tab = row.appendChild(document.createElement('button'));
@@ -431,7 +431,7 @@ function newTask(): Completion {
   return {
     label: NEW_TASK.trimEnd(),
     displayLabel: ' ',
-    detail: 'Ask the agent to make a task of this message',
+    detail: 'Create a task from this message',
     type: 'new-task',
     apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
       view.dispatch({ changes: { from, to, insert: NEW_TASK }, selection: { anchor: from + NEW_TASK.length } });
@@ -551,7 +551,7 @@ export function offersNewTask(typed: string, scope: Scope, tasksOn = true): bool
 function nothingFound(scope: Scope): Completion {
   return {
     label: ' ',
-    displayLabel: scope === 'all' ? 'Nothing matches' : `No ${SCOPE_NAMES[scope].toLowerCase()} match`,
+    displayLabel: scope === 'all' ? 'No results' : `No ${SCOPE_NAMES[scope].toLowerCase()} match`,
     type: 'nothing',
     apply: () => {},
   };

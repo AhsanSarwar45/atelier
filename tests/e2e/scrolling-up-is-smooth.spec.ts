@@ -75,7 +75,7 @@ async function makeGround(
   makeFixtureProject(project, join(where, 'reporting'));
   // Unmarked on purpose. A project marked `isTest` is left out of
   // `GET /api/projects`, which is the only list the project screen reads — so
-  // the screen draws "This project could not be read" and a case that navigates
+  // the screen draws "This project could not be loaded" and a case that navigates
   // to one can do nothing at all (bw-1cqk). It is deleted below, and the run's
   // whole data directory is thrown away before the next one.
   const made = await request.post('/api/projects', {
@@ -313,7 +313,7 @@ test.describe('scrolling up through a long chat', () => {
    * Walks the user up the chat until three older pages have been loaded,
    * reading what moved at every step.
    *
-   * The wheel is delivered in eight turns on one step and one shove on the next,
+   * The wheel is delivered in eight enables one step and one shove on the next,
    * because the two are different cases: a page that arrives while the wheel is
    * still turning, and a page that arrives with the pane standing still.
    */
@@ -424,13 +424,13 @@ test.describe('scrolling up through a long chat', () => {
     try {
       await readChat(page, ground);
       const opened = await place(page);
-      // Straight up from where the chat opened, with nothing moved by hand.
+      // Straight up from where the chat opened, with nothing moved manually.
       // Putting the pane anywhere first draws the rows there and so measures
       // them, and a measured row is exactly what this case must not have: the
       // walk has to be the first time each of these rows is seen.
 
       // Kept under a paneful. A row wheeled further than the pane is tall
-      // leaves it, and a row that is gone cannot be watched — so the walk is
+      // leaves it, and a row that has been removed cannot be watched — so the walk is
       // made of turns the row survives, each one taking a fresh row at the top.
       const FAR = 400;
       const seen: {

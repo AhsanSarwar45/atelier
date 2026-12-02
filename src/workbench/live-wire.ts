@@ -87,7 +87,7 @@ let reshaping = false;
 
 /**
  * How long after a dropped connection before it is opened again, and the
- * ceiling that wait climbs to.
+ * limit that wait climbs to.
  *
  * The same numbers the server's own stream used before this file existed: the
  * app may be stopped, or restarting after an update, so this backs off rather
@@ -101,7 +101,7 @@ let again: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * A folder watch was live on the connection that went away, so whatever moved
- * in that folder while it was gone was said to nobody.
+ * in that folder while it had been removed was said to nobody.
  *
  * A watch coming back is not the same as a watch that never stopped: the tree
  * or the file drawn behind it is describing a moment that has passed, and only
@@ -261,7 +261,7 @@ function heard(raw: string): void {
       }
       if (moved.kind === 'watching') {
         // The watch is armed again after the connection went away. Nothing
-        // told the tree what moved while it was gone, so it is asked to read
+        // told the tree what moved while it had been removed, so it is asked to read
         // what it draws — an empty list, which is what the slow look and the
         // window being come back to say too (use-folder-reads.ts).
         if (missed) {
@@ -351,7 +351,7 @@ function open(): void {
   // is still counting — and `reshape` hands the shape to whatever wait is
   // running rather than re-asking, so every watch that opened in the meantime
   // would be left off the connection until the wait ran out, up to the whole
-  // thirty seconds of the ceiling. That is a reconnection that comes back
+  // thirty seconds of the limit. That is a reconnection that comes back
   // without its subscriptions: the socket is up and the folder behind the
   // Files tab is not being watched (bw-d35r.1). The count itself is left
   // where it is — this connection has not said anything yet, and only a feed
@@ -406,7 +406,7 @@ function spoke(): void {
  * remove.
  */
 function reshape(): void {
-  // Let go of it the moment nothing on screen is watching, rather than a turn
+  // Release of it the moment nothing on screen is watching, rather than a turn
   // later: a connection nobody is reading is a slot somebody else's read wants.
   if (nothingWanted()) {
     close();

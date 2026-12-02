@@ -37,7 +37,7 @@ const shell = (command: string) => {
 
 describe('the row says it in English', () => {
   it('holds no shell text on the line the user sees', () => {
-    // One per family, so this is not one command's good luck.
+    // One per family, so this is not a single command's good luck.
     const named: [string, string][] = [
       ['git commit -m "fix the thing"', 'Committed'],
       ['rg -n "toolTitle" src', 'Searched for toolTitle in src'],

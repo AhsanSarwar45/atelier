@@ -110,7 +110,7 @@ export function eventText(event: string, task: Task, detail: TaskEventDetail = {
   switch (event) {
     case 'start': return 'Started';
     case 'unblock': return 'Unblocked';
-    case 'take': return 'Taken by this chat';
+    case 'take': return 'Assigned to this chat';
     case 'release': return 'Released';
     case 'note': return str(detail.text) ? `Note: ${str(detail.text)}` : 'Note added';
     case 'approve': return 'Approved';
@@ -141,7 +141,7 @@ export function eventText(event: string, task: Task, detail: TaskEventDetail = {
     case 'done': {
       const counts = countsLine(itemProgress(task));
       const head = task.status === 'review' ? 'Done, ready for review' : 'Done';
-      return counts ? `${head} · ${counts}` : task.shortfalls ? `${head} · with shortfalls` : head;
+      return counts ? `${head} · ${counts}` : task.unmetCriteria ? `${head} · with unmet criteria` : head;
     }
     case 'cancel': {
       const reason = str(detail.reason) || task.cancelReason || '';
@@ -172,7 +172,7 @@ export function TaskEventRow({ task: printed, event, detail = {} }: { task: Task
   const answered = answer(event, printed, now, detail);
   const item = event === 'check' ? checked(printed, detail) : null;
   const Icon = item?.met === false ? AlertTriangle : ICON[event] ?? Check;
-  const warn = event === 'block' || (event === 'check' && item?.met === false) || (event === 'done' && printed.shortfalls);
+  const warn = event === 'block' || (event === 'check' && item?.met === false) || (event === 'done' && printed.unmetCriteria);
 
   // What the line unfolds to, if anything.
   let more: ReactNode = null;
@@ -192,7 +192,7 @@ export function TaskEventRow({ task: printed, event, detail = {} }: { task: Task
     // The result as printed, with the merge state as it is now.
     more = <DoneSummary task={same(now.result, printed.result) ? { ...printed, merged: now.merged } : printed} cwd={cwd} counted />;
   } else if (event === 'block' && str(detail.needed_to_resume)) {
-    more = <div className="text-sm"><span className="text-muted-foreground">Needed to continue: </span>{str(detail.needed_to_resume)}</div>;
+    more = <div className="text-sm"><span className="text-muted-foreground">Required to unblock: </span>{str(detail.needed_to_resume)}</div>;
   } else if (event === 'check' && VISUAL_TYPES.has(shapeOf(printed)) && item) {
     const entry = recordedEntries(printed).get(str(detail.item));
     if (entry) more = <ShotPair name={item.name} before={str(entry.before) || undefined} after={str(entry.after)} reference={str(entry.reference) || undefined} cwd={cwd} inline />;

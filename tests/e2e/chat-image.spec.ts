@@ -179,7 +179,7 @@ test.describe('an image in a chat that already happened', () => {
       await expect(markdownImage).toHaveJSProperty('naturalWidth', 240);
       await page.screenshot({ path: join(SHOTS, 'chat-local-markdown-image.png'), fullPage: false });
 
-      // 2. The marker the harness wrote is gone, and the words around it stand.
+      // 2. The marker the harness wrote has been removed, and the words around it stand.
       await expect(page.getByTestId('user-message').first()).toContainText(ASKED);
       const markers = await page.evaluate(() =>
         [...document.querySelectorAll('[data-testid="user-message"],[data-testid="assistant-message"]')]

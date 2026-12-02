@@ -236,7 +236,7 @@ function insideOf(raw: RawWindowNow['messageBreakdown']): Inside | null {
   };
 }
 
-/** Every MCP server's tools folded to one row: a server is what a reader turns off. */
+/** Every MCP server's tools folded to one row: a server is what a reader disables. */
 function serversIn(raw: RawWindowNow['mcpTools']): ServerWeight[] {
   const byServer = new Map<string, ServerWeight>();
   for (const tool of Array.isArray(raw) ? raw : []) {

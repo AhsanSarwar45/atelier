@@ -2,7 +2,7 @@
  * What a reader who has scrolled back keeps when the sidecar speaks again.
  *
  * The opening snapshot is the newest window the server holds, and publishing it
- * as-is threw away every older page this browser had already fetched — so a
+ * as-is discarded every older page this browser had already fetched — so a
  * reconnection, or a sidecar that restarted, jumped the transcript forwards and
  * took what they were reading with it (bw-ad3r.12).
  */

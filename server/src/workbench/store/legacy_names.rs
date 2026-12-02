@@ -350,16 +350,19 @@ pub fn rename_data_files(data_dir: &std::path::Path) {
 /// the amend replaced.
 const OLD_CHECK_STATE: &str = "gate";
 
-/// Rename the old check state column of `task` to `check_state`. Called by
+/// The old name of the `task.unmet_criteria` column.
+const OLD_UNMET_CRITERIA: &str = "shortfalls";
+
+/// Rename the old check state and unmet criteria columns of `task`. Called by
 /// `tasks::ensure_schema` after the task table is created and before missing
 /// columns are added; it does nothing on a database that has already been
 /// renamed.
 pub fn rename_check_state_column(connection: &Connection) -> rusqlite::Result<()> {
     let names = columns(connection, "task")?;
-    if names.iter().any(|name| name == OLD_CHECK_STATE) && !names.iter().any(|name| name == "check_state") {
-        connection.execute_batch(&format!(
-            "ALTER TABLE task RENAME COLUMN \"{OLD_CHECK_STATE}\" TO check_state;"
-        ))?;
+    for (old, new) in [(OLD_CHECK_STATE, "check_state"), (OLD_UNMET_CRITERIA, "unmet_criteria")] {
+        if names.iter().any(|name| name == old) && !names.iter().any(|name| name == new) {
+            connection.execute_batch(&format!("ALTER TABLE task RENAME COLUMN \"{old}\" TO {new};"))?;
+        }
     }
     Ok(())
 }
@@ -581,6 +584,36 @@ mod tests {
         assert!(!names.iter().any(|name| name == OLD_CHECK_STATE), "{names:?}");
         let task = crate::workbench::tasks::get(connection, "p", 1).unwrap().unwrap();
         assert_eq!(task.check_state, Some(state));
+    }
+
+    #[test]
+    fn a_database_with_the_old_unmet_criteria_column_is_renamed_on_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        {
+            let store = Store::open(&path).unwrap();
+            let connection = store.connection();
+            connection
+                .execute_batch(&format!("ALTER TABLE task RENAME COLUMN unmet_criteria TO \"{OLD_UNMET_CRITERIA}\";"))
+                .unwrap();
+            connection
+                .execute(
+                    &format!(
+                        "INSERT INTO task (project_id, number, type, title, why, status, plan, created_at, updated_at, \"{OLD_UNMET_CRITERIA}\")
+                         VALUES ('p', 1, 'feature', 'T', 'W', 'done', '{{}}', 1, 1, 1)"
+                    ),
+                    [],
+                )
+                .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let connection = store.connection();
+        let names = columns(connection, "task").unwrap();
+        assert!(names.iter().any(|name| name == "unmet_criteria"), "{names:?}");
+        assert!(!names.iter().any(|name| name == OLD_UNMET_CRITERIA), "{names:?}");
+        let task = crate::workbench::tasks::get(connection, "p", 1).unwrap().unwrap();
+        assert!(task.unmet_criteria);
     }
 
     #[test]

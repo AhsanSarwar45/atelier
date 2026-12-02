@@ -134,7 +134,7 @@ pub fn start(
 ) -> Result<Response, Refusal> {
     let question = question.trim().to_string();
     if question.is_empty() {
-        return Err(refused("Say what you are looking for."));
+        return Err(refused("Enter a search query."));
     }
     let provider = match settings.provider.as_deref() {
         Some("local") => {
@@ -197,7 +197,7 @@ pub fn start(
             }
         };
         let Some(named) = named(&said, source.name()) else {
-            let error = format!("The agent finished without naming any {}.", source.name());
+            let error = format!("The search returned no {}.", source.name());
             say(&out, json!({"type":"failed","error":error})).await;
             return;
         };

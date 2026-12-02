@@ -6,7 +6,7 @@
  * read, and above all inside the commands they run, where nearly every line
  * opens `cd /home/dev/beads-web/worktrees/bw-1p2 && …`. Every one of
  * them was dead text: the user had to select it, leave the app, and find it
- * by hand (bw-khe.13).
+ * manually (bw-khe.13).
  *
  * ## Only files that are really there
  *

@@ -9,7 +9,7 @@ import { foldAll } from '../../src/workbench/fold';
 import type { SessionState, WbpEvent } from '../../src/workbench/protocol';
 
 /**
- * What the writing box offers when the only thing still going is a task the
+ * What the message input offers when the only thing still going is a task the
  * agent started in the background (bw-ekpt).
  *
  * One word, `busy`, used to answer two questions: whether Stop should be on
@@ -148,7 +148,7 @@ test('a message typed while only a background task is running is sent, not queue
   );
 
   // What the screen asked the server for. The chat here is a fixture, so a
-  // real command would be refused and the writing box would rightly keep what
+  // real command would be refused and the message input would rightly keep what
   // it holds — which says nothing about what Enter meant. What was asked for
   // does.
   const asked: string[] = [];

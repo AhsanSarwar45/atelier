@@ -77,7 +77,7 @@ impl Config {
                 "--keys" => config.keys = value()?.into(),
                 "--rp-id" => config.rp_ids.push(value()?),
                 "--minute-seconds" => {
-                    let seconds: i64 = value()?.parse().map_err(|_| "--minute-seconds is a whole number")?;
+                    let seconds: i64 = value()?.parse().map_err(|_| "--minute-seconds must be an integer")?;
                     config.minute_ms = seconds * 1000;
                 }
                 "--enroll-code" => config.enroll_code = Some(value()?),
@@ -153,7 +153,7 @@ impl State {
         for part in relative.components() {
             at.push(part);
             if fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
-                return Err(format!("{} is a link; only real files are written", at.display()));
+                return Err(format!("{} is a symlink; only regular files can be written", at.display()));
             }
         }
         Ok(at)
@@ -304,11 +304,11 @@ fn request_grant(shared: &Shared, request: &Value) -> Result<Value, String> {
     let why = field(request, "why")?.to_string();
     let minutes = request["minutes"].as_u64().unwrap_or(60);
     if !(1..=24 * 60).contains(&minutes) {
-        return Err("minutes is from 1 to 1440".into());
+        return Err("minutes must be between 1 and 1440".into());
     }
     let scope = request["scope"].as_str().unwrap_or("listed").to_string();
     if scope != "listed" && scope != "anything" {
-        return Err("scope is listed or anything".into());
+        return Err("scope must be \"listed\" or \"anything\"".into());
     }
     let items: Items = serde_json::from_value(json!({
         "packages": if request["packages"].is_object() { request["packages"].clone() } else { json!({}) },
@@ -318,7 +318,7 @@ fn request_grant(shared: &Shared, request: &Value) -> Result<Value, String> {
     .map_err(|e| format!("the items are not readable: {e}"))?;
     items.check()?;
     if scope == "listed" && items.is_empty() {
-        return Err("a listed grant lists at least one package, service or file".into());
+        return Err("a listed grant must include at least one package, service or file".into());
     }
     let mut state = shared.lock().unwrap();
     let rollback = if scope == "listed" {
@@ -353,7 +353,7 @@ impl Proof {
         match self {
             Proof::Passkey(assertion) => passkey::verify(assertion, challenge, trusted, rp_ids),
             Proof::Root(seen) if seen == challenge => Ok(()),
-            Proof::Root(_) => Err("the grant changed after it was shown: look at it again".into()),
+            Proof::Root(_) => Err("This grant changed since you viewed it. Review it again.".into()),
         }
     }
 }
@@ -708,7 +708,7 @@ fn undo(shared: &Shared, id: &str) -> Result<Value, String> {
     state.save()?;
     match error {
         None => Ok(json!({ "grant": view })),
-        Some(error) => Err(format!("some changes could not be put back: {error}")),
+        Some(error) => Err(format!("some changes could not be restored: {error}")),
     }
 }
 

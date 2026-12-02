@@ -2,7 +2,7 @@
  * What the app has to say to its owner, as the server sees it.
  *
  * The tray used to work this out for itself: it took the live chats from the
- * stream, fetched the project list separately, joined the two by hand, and
+ * stream, fetched the project list separately, joined the two manually, and
  * subtracted a record of what had been cleared that it kept in the browser. All
  * three parts of that went wrong at once (bw-altj) — a chat whose project had
  * been deleted drew a row reading "Unknown project" that nothing could remove,
@@ -63,7 +63,7 @@ export interface Notification {
 
 export async function readNotifications(): Promise<Notification[]> {
   const answer = await request('/api/workbench/notifications');
-  if (!answer.ok) throw new Error(`the notifications could not be read: ${answer.status}`);
+  if (!answer.ok) throw new Error(`the notifications could not be loaded: ${answer.status}`);
   return (await answer.json()) as Notification[];
 }
 
@@ -77,7 +77,7 @@ export async function markRead(chats: { id: string; state: string; item?: string
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ chats }),
   });
-  if (!answer.ok) throw new Error(`the tray could not be cleared: ${answer.status}`);
+  if (!answer.ok) throw new Error(`Couldn't mark notifications as read (${answer.status})`);
 }
 
 /**

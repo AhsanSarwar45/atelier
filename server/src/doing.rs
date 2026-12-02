@@ -270,7 +270,7 @@ fn unwire(settings: &Path) -> Result<usize, String> {
         Ok(Value::Object(object)) => Value::Object(object),
         _ => {
             return Err(format!(
-                "{} is not something this can read, so it was left alone",
+                "{} is not valid JSON; skipped",
                 settings.display()
             ))
         }

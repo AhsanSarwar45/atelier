@@ -140,7 +140,7 @@ function ChoiceControl({
           }}
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           className="w-56 font-mono text-xs"
-          placeholder="another value"
+          placeholder="Custom value"
         />
       </div>
     );
@@ -165,7 +165,7 @@ function ChoiceControl({
             {c.hint && <span className="ml-2 text-xs text-t-muted">{c.hint}</span>}
           </SelectItem>
         ))}
-        {control.free && <SelectItem value="__other__">Another value…</SelectItem>}
+        {control.free && <SelectItem value="__other__">Custom…</SelectItem>}
       </SelectContent>
     </Select>
   );
@@ -265,7 +265,7 @@ function LinesControl({
     // box of nothing but typos wrote `{}` over every variable already there
     // (bw-6ecp.11). Nothing is written until every line is a pair.
     if (bad.length > 0) {
-      setWrong(`${bad.length === 1 ? 'This line is' : 'These lines are'} not NAME=value: ${bad.join(', ')}`);
+      setWrong(`Invalid format. Use NAME=value: ${bad.join(', ')}`);
       return;
     }
     setWrong(null);
@@ -377,7 +377,7 @@ export function ProviderSettingsPanel({
   if (!view || !drawn) {
     return (
       <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary">
-        <Spinner /> Reading…
+        <Spinner /> Loading…
       </p>
     );
   }

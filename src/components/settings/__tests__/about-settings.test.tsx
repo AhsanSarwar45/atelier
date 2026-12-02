@@ -139,7 +139,7 @@ describe('AboutSettings', () => {
     render(<AboutSettings />);
 
     expect(await screen.findByTestId('about-update-now')).toBeEnabled();
-    expect(screen.getByText('An update is ready')).toBeInTheDocument();
+    expect(screen.getByText('Update available')).toBeInTheDocument();
   });
 
   it('offers GitHub when there is no build for this platform', async () => {
@@ -151,7 +151,7 @@ describe('AboutSettings', () => {
 
     expect(await screen.findByText('No build for this platform yet')).toBeInTheDocument();
     expect(screen.queryByTestId('about-update-now')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Get it from GitHub/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Download from GitHub/ })).toHaveAttribute(
       'href',
       WAITING.download_url,
     );
@@ -280,11 +280,11 @@ describe('AboutSettings', () => {
   });
 
   it('says when it could not reach the release at all', async () => {
-    mockCheck.mockRejectedValue(new Error('API error: 503 GitHub did not answer'));
+    mockCheck.mockRejectedValue(new Error('API error: 503 GitHub did not respond'));
 
     render(<AboutSettings />);
 
-    expect(await screen.findByTestId('about-error')).toHaveTextContent('GitHub did not answer');
-    expect(screen.getByText('Could not check')).toBeInTheDocument();
+    expect(await screen.findByTestId('about-error')).toHaveTextContent('GitHub did not respond');
+    expect(screen.getByText("Couldn't check for updates")).toBeInTheDocument();
   });
 });

@@ -303,14 +303,14 @@ fn paths(row: &Map<String, Value>, key: &str, at: &str) -> Result<Vec<String>, S
 pub fn parse_checks(value: &Value, at: &str) -> Result<Vec<Check>, String> {
     let items = match value {
         Value::Array(items) if !items.is_empty() => items,
-        Value::Array(_) => return Err(format!("{at} is empty: give one or more checks")),
+        Value::Array(_) => return Err(format!("{at} is empty: provide at least one check")),
         other => return Err(format!("{at} must be a list of checks, got {}", kind_of(other))),
     };
     let mut checks: Vec<Check> = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let check = parse_check(item, &format!("{at}[{index}]"))?;
         if checks.iter().any(|known| known.name == check.name) {
-            return Err(format!("{at}[{index}]: check name \"{}\" is used twice; names are unique within an item", check.name));
+            return Err(format!("{at}[{index}]: duplicate check name \"{}\"; names must be unique within an item", check.name));
         }
         checks.push(check);
     }
@@ -482,7 +482,7 @@ pub fn lint(task_kind: &str, items: &[(String, Vec<Check>)], files: &BTreeMap<St
             if matches!(check.kind.as_str(), "test" | "structure") {
                 match &check.red {
                     None => flags.push(here(format!(
-                        "\"{}\" has no red pattern, so any failure at start counts, even a typo or a missing fixture",
+                        "\"{}\" has no expected failure pattern, so any failure at start counts, even a typo or a missing fixture",
                         check.name
                     ))),
                     Some(red) => {
@@ -1216,7 +1216,7 @@ pub(crate) mod tests {
     #[test]
     fn a_checks_list_needs_one_and_unique_names() {
         assert!(parse_checks(&json!([]), "x.checks").unwrap_err().contains("empty"));
-        assert!(parse_checks(&json!([sample("a"), sample("a")]), "x.checks").unwrap_err().contains("used twice"));
+        assert!(parse_checks(&json!([sample("a"), sample("a")]), "x.checks").unwrap_err().contains("duplicate check name"));
         assert_eq!(parse_checks(&json!([sample("a"), sample("b")]), "x.checks").unwrap().len(), 2);
     }
 
@@ -1258,7 +1258,7 @@ pub(crate) mod tests {
         assert!(found.is_empty(), "{found:?}");
         let mut no_red = sample("w");
         no_red.as_object_mut().unwrap().remove("red");
-        assert!(texts("feature", json!([no_red]), &none)[0].contains("no red pattern"));
+        assert!(texts("feature", json!([no_red]), &none)[0].contains("no expected failure pattern"));
         assert!(texts("feature", json!([with(json!({"red": ".*"}))]), &none)[0].contains("matches any output"));
         let files = BTreeMap::from([("tests/export.rs".to_string(), "expect(save).toHaveBeenCalled();\nexpect(api).toHaveBeenCalledWith(1);\n".to_string())]);
         assert!(texts("feature", json!([sample("w")]), &files)[0].contains("mock was called"));

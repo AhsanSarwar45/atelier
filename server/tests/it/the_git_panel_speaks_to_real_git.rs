@@ -768,7 +768,7 @@ async fn discarding_everything_clears_all_three_groups_and_keeps_what_is_ignored
     let (code, body) = discard_all(&repo).await;
     assert_eq!(code, StatusCode::OK, "{body}");
 
-    // Everything tracked is back at HEAD, and everything new is gone.
+    // Everything tracked is back at HEAD, and everything new has been removed.
     assert_eq!(reads(at, "kept.txt"), "the words that were saved\n");
     assert!(!at.join("picked.txt").exists(), "a picked-up new file survived");
     assert!(!at.join("loose.txt").exists(), "an untracked file survived");
@@ -2073,7 +2073,7 @@ async fn the_older_route_says_a_line_of_work_that_is_not_there_is_not_there() {
     assert_eq!(missing["behind"], 0);
     assert_eq!(
         missing["dirty"], false,
-        "the very same changed project reads clean once the line of work is gone"
+        "the very same changed project reads clean once the line of work has been removed"
     );
 
     serving.abort();

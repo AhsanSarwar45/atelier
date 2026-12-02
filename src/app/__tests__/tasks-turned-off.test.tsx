@@ -1,9 +1,10 @@
 /**
- * A project with tasks turned off shows no Tasks tab, and an address that
+ * A project with tasks disabled shows no Tasks tab, and an address that
  * names the tab opens the chat instead.
  */
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import ProjectPage from '@/app/project/page';
 
 const params = new URLSearchParams('id=keystone&tab=tasks');
@@ -35,7 +36,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('a project with tasks turned off', () => {
+describe('a project with tasks disabled', () => {
   it('has no Tasks tab and opens the chat', async () => {
     render(<ProjectPage />);
     expect(await screen.findByTestId('chat-tab')).toBeVisible();

@@ -361,7 +361,7 @@ pub(super) async fn act(
             let reply = crate::routes::commit_message::ask_agent(&settings, &prompt)
                 .await
                 .map_err(|why| ApiError::from(format!("the coverage review could not run: {}", why.said())))?;
-            let gaps = grids::cases::parse_reply(&reply).map_err(|why| ApiError::from(format!("the coverage review could not be read: {why}. Run it again")))?;
+            let gaps = grids::cases::parse_reply(&reply).map_err(|why| ApiError::from(format!("the coverage review could not be loaded: {why}. Run it again")))?;
             request.actor = "reviewer".into();
             request.payload = json!({"gaps": gaps.iter().map(|scenario| json!({"scenario": scenario})).collect::<Vec<_>>()});
         }
@@ -740,7 +740,7 @@ async fn watch_tick(state: &WorkbenchState) {
                         .collect();
                     match proof::changed_between(&folder, &old, &head).await {
                         Some(changed) => watch::touches(&watched, &changed),
-                        // The old commit is gone (a rewrite): run it.
+                        // The old commit has been removed (a rewrite): run it.
                         None => true,
                     }
                 }

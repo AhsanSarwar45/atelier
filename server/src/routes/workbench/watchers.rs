@@ -35,7 +35,7 @@ use tokio::sync::mpsc;
 
 // --- Presets -----------------------------------------------------------------------
 
-const SCRIBE: &str = "You are the scribe of this chat's topic ledger. Read the chat's new activity and record each thing it tried, measured, decided, researched or ruled out that the ledger does not already hold, as entries with every field their type requires. Copy facts the chat stated; never invent a number, a source or an explanation. A tried entry the chat threw away keeps the technical explanation the chat gave for why the outcome differed from what it expected; when it gave none, leave explanation empty. Work the chat is still doing is an in-progress entry. Do not warn.";
+const SCRIBE: &str = "You are the scribe of this chat's topic ledger. Read the chat's new activity and record each thing it tried, measured, decided, researched or ruled out that the ledger does not already hold, as entries with every field their type requires. Copy facts the chat stated; never invent a number, a source or an explanation. A tried entry the chat discarded keeps the technical explanation the chat gave for why the outcome differed from what it expected; when it gave none, leave explanation empty. Work the chat is still doing is an in-progress entry. Do not warn.";
 const REDUNDANCY: &str = "You are the redundancy guard. Warn when the chat's new activity repeats an approach the ledger already holds as tried, ruled out or decided, or redoes a measurement or research the ledger already has. Cite the entry by its number and say in one or two sentences what it found. Retrying an unexplained attempt to find out why it failed is not a repeat. Do not record entries.";
 const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity works against what it was asked to do: work outside the request, against a limit it was given, or on something it was told to leave alone. Quote the words of the request it conflicts with exactly in `asked`. A later request replaces an earlier one it contradicts. Do not record entries, and say nothing when the work fits what was asked.";
 
@@ -196,7 +196,7 @@ fn field<'a>(ask: &'a Value, key: &str) -> Option<&'a str> {
 
 async fn chat(state: &WorkbenchState, id: &str) -> Result<Session, ApiError> {
     state.database().get_session(id.to_string()).await?
-        .ok_or_else(|| ApiError::from(format!("{id} is not a chat Atelier knows")))
+        .ok_or_else(|| ApiError::from(format!("@chat:{id}: chat not found.")))
 }
 
 pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Value>) -> Result<Json<Value>, ApiError> {
@@ -216,7 +216,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let wanted = field(&ask, "preset").ok_or_else(|| ApiError::from("preset is required".to_string()))?;
             let all = presets(&state, &session.project_id).await?;
             let mut config = all.into_iter().find(|p| p["id"] == wanted).ok_or_else(|| {
-                ApiError::from(format!("{wanted} is not a preset; use scribe, redundancy, drift, performance, verification or one saved for this project"))
+                ApiError::from(format!("{wanted} is not a preset; use scribe, redundancy, drift, performance, verification or a project preset"))
             })?;
             if let Some(fields) = config.as_object_mut() {
                 fields.remove("savedIn");
@@ -689,7 +689,7 @@ impl Engine {
                 self.activity.entry(chat.to_string()).or_default().tool(format!("[tool] {title}: {input}"));
             }
             EventKind::ToolCompleted => {
-                // What a command printed: a bench's numbers are often only there.
+                // The command's output: a bench's numbers are often only there.
                 let output = match fields.get("output") {
                     Some(Value::String(output)) => output.clone(),
                     Some(Value::Null) | None => return,
@@ -903,7 +903,7 @@ async fn side_chat(state: &WorkbenchState, watcher: &Watcher) -> Result<String, 
         }
     }
     let owner = state.database().get_session(watcher.session.clone()).await?
-        .ok_or_else(|| format!("{} is gone", watcher.session))?;
+        .ok_or_else(|| format!("{} has been removed", watcher.session))?;
     let (key_owner, key_id) = (watcher.session.clone(), watcher.id.clone());
     let config: Value = read(state, move |db| {
         Ok(db.query_row("SELECT config FROM watcher WHERE session = ?1 AND id = ?2", rusqlite::params![key_owner, key_id], |row| row.get::<_, String>(0))
@@ -962,7 +962,7 @@ async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String
     let mut begun = false;
     loop {
         if Instant::now() >= deadline {
-            return Err("the watcher's chat did not answer in time".into());
+            return Err("the watcher's chat did not respond in time".into());
         }
         let ended = match tokio::time::timeout(Duration::from_secs(5), updates.recv()).await {
             Ok(Ok(SessionUpdate::Event(event))) if event.kind == EventKind::SessionState && !continues(&event) => {
@@ -995,7 +995,7 @@ async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String
 
 /// One run; `false` when the user stopped it.
 async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str, result: &mut Value) -> Result<bool, String> {
-    let session = state.database().get_session(chat.to_string()).await?.ok_or_else(|| format!("{chat} is gone"))?;
+    let session = state.database().get_session(chat.to_string()).await?.ok_or_else(|| format!("{chat} has been removed"))?;
     let found = sections(state, &session).await.map_err(|e| e.message)?;
     let asks = state.database().asks(session.id.clone()).await?;
     let id = session.id.clone();
@@ -1106,7 +1106,7 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         let what = if !cited.is_empty() {
             format!("repeats {}", cited.join(", "))
         } else if !drifted.is_empty() {
-            "off course".to_string()
+            "drift".to_string()
         } else {
             "check this".to_string()
         };

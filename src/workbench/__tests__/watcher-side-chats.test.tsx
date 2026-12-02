@@ -153,7 +153,7 @@ it("a card's stats wrap onto another line instead of being cut off", () => {
   expect(stats.className).not.toMatch(/\boverflow-hidden\b/);
 });
 
-it("a watcher's chat is not one of the chat's workers", () => {
+it("a watcher's chat is not among the chat's workers", () => {
   const side = { ...WORKER, sessionId: 'side-1', name: 'Redundancy guard', origin: 'watcher' } as unknown as RestoreRow;
   const self = { ...WORKER, sessionId: 'o1', parentSessionId: null } as unknown as RestoreRow;
   expect(workersOf([self, WORKER, side], 'o1').map((row) => row.sessionId)).toEqual(['w1']);

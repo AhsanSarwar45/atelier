@@ -45,7 +45,7 @@ const IMAGE =
 const IMAGE_FIRST = 'the attachment badges do not show in the sent message';
 const WORDS_FIRST = 'and here is the same thing the other way round';
 
-test('a message whose image comes first is still drawn as their', async ({ page, request }) => {
+test('a message whose image comes first is still drawn as theirs', async ({ page, request }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   const run = join(process.cwd(), 'tests', '.workbench-run-opens-with-an-image');
   const projectPath = makeFixtureProject(join(run, 'project'), join(run, 'reporting'));

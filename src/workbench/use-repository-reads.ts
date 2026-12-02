@@ -56,14 +56,14 @@ export const WORKING_TREE_MS = 5_000;
  * One interval for the whole window rather than one per caller, so that every
  * caller's slow look falls on the same tick. The Files tab draws the tree and
  * the Git rail from one `git status`, and they share the run only if they ask
- * within a moment of each other (`repository-status.ts`). Intervals of their
+ * within a moment of each other (`repository-status.ts`). Intervals of theirs
  * own would put them wherever their mounts happened to fall — the rail can be
  * opened halfway through a cycle — and two readers two and a half seconds
  * apart are two readers running git twice, which is the thing this exists to
  * stop. A shared beat has no offset to drift by.
  *
  * The clock runs only while something is waiting on it, and stops when the
- * last caller lets go.
+ * last caller releases.
  */
 const waiting = new Set<() => void>();
 let beat: ReturnType<typeof setInterval> | null = null;
@@ -71,7 +71,7 @@ let beat: ReturnType<typeof setInterval> | null = null;
 function onTheSlowLook(look: () => void): () => void {
   waiting.add(look);
   beat ??= setInterval(() => {
-    // Copied first: a caller that lets go while the beat is being served must
+    // Copied first: a caller that releases while the beat is being served must
     // not change the set being walked.
     for (const each of [...waiting]) each();
   }, WORKING_TREE_MS);
@@ -114,7 +114,7 @@ export function useRepositoryReads(path: string | null, read: () => Promise<void
     });
   }, [path, readAgain]);
 
-  // Coming back to the window, and the slow look while it is here.
+  // Returning to the window, and the slow look while it is here.
   useEffect(() => {
     if (!path) return;
     const lookAgain = () => {

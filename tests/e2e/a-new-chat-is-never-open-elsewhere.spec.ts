@@ -62,7 +62,7 @@ test('a chat started from the app never shows the open-elsewhere line', async ({
       if (await composer.count()) sawTheBox = true;
       await page.waitForTimeout(50);
     }
-    expect(sawTheBox, 'the writing box never appeared').toBe(true);
+    expect(sawTheBox, 'the message input never appeared').toBe(true);
     await expect(composer).toBeVisible();
     await expect(composer).toBeEnabled();
 

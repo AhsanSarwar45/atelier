@@ -371,7 +371,7 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
       };
     });
     note(
-      `Files tab, a text file at 390px: the tree ${afterPick.railLeft < 0 ? 'is gone' : `sits at x=${afterPick.railLeft}`}; ` +
+      `Files tab, a text file at 390px: the tree ${afterPick.railLeft < 0 ? 'has been removed' : `sits at x=${afterPick.railLeft}`}; ` +
         `the code pane shows ${afterPick.code?.shown ?? -1}px of a ${afterPick.code?.scroll ?? -1}px line; ` +
         `[file-viewer-header] holds ${afterPick.header?.scroll ?? -1}px in ${afterPick.header?.shown ?? -1}px`,
     );

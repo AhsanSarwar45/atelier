@@ -874,7 +874,7 @@ pub fn claude_external_sessions(config: &Path, proc_root: &Path, now_ms: i64,
         // Claude names each marker for its process and leaves it behind when
         // the process exits, so the folder fills with hundreds of dead ones.
         // Reading and parsing each of them every beat was most of what this
-        // beat read once the records were remembered; a process that is gone
+        // beat read once the records were remembered; a process that has exited
         // is told from the name alone (bw-xeeqg.8).
         #[cfg(target_os = "linux")]
         if name
@@ -1045,7 +1045,7 @@ fn logged_codex_threads(
         .query_row("SELECT COALESCE(MAX(id), 0) FROM logs", [], |row| row.get(0))
         .unwrap_or(0);
     if newest < cursor.read_to {
-        // A log started over reuses ids; what was known of the old one is gone.
+        // A log started over reuses ids; what was known of the old one has been removed.
         *cursor = CodexLogCursor::default();
     }
     if cursor.read_to == 0 {

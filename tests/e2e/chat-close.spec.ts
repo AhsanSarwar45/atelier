@@ -149,7 +149,7 @@ test.describe('closing a chat', () => {
   test('and the control costs the name none of its line', async ({ page, request }) => {
     // The manager sent the first build back for this, 2026-08-26: the control
     // stood in the row's own line, so it took up a width and a gap whether the
-    // pointer was there or not, and every name in the list was cut short to
+    // pointer was there or not, and every name in the list was truncated to
     // reserve room for a button nobody could see.
     //
     // Measured against the row next door, which has no control at all — that is
@@ -178,7 +178,7 @@ test.describe('closing a chat', () => {
       await page.mouse.move(0, 0);
       const withControl = await widthOf(row);
       const without = await widthOf(plainRow);
-      expect(withControl, 'the name is cut short to reserve room for a hidden control').toBeCloseTo(without, 0);
+      expect(withControl, 'the name is truncated to reserve room for a hidden control').toBeCloseTo(without, 0);
 
       // And nothing moves when the pointer arrives, which is the other half of
       // drawing it over the clock rather than beside it.
@@ -230,7 +230,7 @@ test.describe('closing a chat', () => {
       // did the closing.
       await openChatTab(page, project);
       const again = page.locator(`[data-testid="restore-row"][data-row-key="${id}"]`);
-      await expect(again, 'the chat was gone from the list after a reload').toHaveCount(1, { timeout: 60_000 });
+      await expect(again, 'the chat had been removed from the list after a reload').toHaveCount(1, { timeout: 60_000 });
       await expect(again).toHaveAttribute('data-state', 'dormant');
 
       // Readable, which is what keeping it was for: it opens on a click like

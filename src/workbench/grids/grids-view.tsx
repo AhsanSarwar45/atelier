@@ -302,7 +302,7 @@ function GridScreen({ projectId, slug, cell, onShow, onOpenChat, onOpenTask }: {
                   {retired > 0 && (
                     <label className="flex items-center gap-2 text-xs text-muted-foreground">
                       <Switch checked={showRetired} onCheckedChange={setShowRetired} data-testid="grid-show-retired" />
-                      {`Show retired (${retired})`}
+                      {`Show archived (${retired})`}
                     </label>
                   )}
                 </div>

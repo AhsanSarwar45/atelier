@@ -210,7 +210,7 @@ test.describe('with a mouse', () => {
       await page.keyboard.press('Control+c');
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(said);
 
-      // And the writing box copies its own references the same way.
+      // And the message input copies its own references the same way.
       const line = 'one @README.md two @skill:standup three';
       await page.getByTestId('composer').fill(line);
       await expect(page.getByTestId('composer-reference')).toHaveCount(2, { timeout: WAIT });

@@ -45,7 +45,7 @@ class Socket {
   static readonly CLOSING = 2;
   static readonly CLOSED = 3;
 
-  /** Every socket ever made, in order, so a case can see the ones let go of. */
+  /** Every socket ever made, in order, so a case can see the ones release. */
   static made: Socket[] = [];
 
   binaryType = 'blob';
@@ -84,7 +84,7 @@ class Socket {
     this.onmessage?.({ data: text });
   }
 
-  /** The sockets this pane has not let go of. */
+  /** The sockets this pane has not release. */
   static attached(): Socket[] {
     return Socket.made.filter((socket) => socket.readyState !== Socket.CLOSED);
   }
@@ -395,7 +395,7 @@ describe('the pane that draws a live shell', () => {
     ).toBe(true);
   });
 
-  it('lets go of the terminal, the socket and the observer when it leaves', () => {
+  it('releases the terminal, the socket and the observer when it leaves', () => {
     const { term, socket, unmount } = draw();
     socket.opens();
     expect(Watcher.live).toHaveLength(1);

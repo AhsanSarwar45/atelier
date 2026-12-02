@@ -67,7 +67,7 @@ fn json_input(rest: &[String]) -> Result<Value, String> {
 
 fn session() -> Result<String, String> {
     std::env::var("ATELIER_CHAT_SESSION_ID")
-        .map_err(|_| "this command runs inside an Atelier chat (ATELIER_CHAT_SESSION_ID is not set)".to_string())
+        .map_err(|_| "this command must be run inside an Atelier chat (ATELIER_CHAT_SESSION_ID is not set)".to_string())
 }
 
 async fn post(path: &str, body: &Value) -> Result<Value, String> {
@@ -80,7 +80,7 @@ async fn post(path: &str, body: &Value) -> Result<Value, String> {
     let status = response.status();
     let value: Value = response.json().await.map_err(|error| format!("Invalid response: {error}"))?;
     if !status.is_success() {
-        return Err(value["error"].as_str().unwrap_or("Atelier refused the request").to_string());
+        return Err(value["error"].as_str().unwrap_or("Atelier rejected the request").to_string());
     }
     Ok(value)
 }
@@ -131,7 +131,7 @@ pub async fn ledger(rest: &[String]) -> Result<i32, String> {
     };
     let value = post("/api/workbench/ledger", &body).await?;
     match body["action"].as_str().unwrap_or("") {
-        "topic.create" => println!("Made topic {}. Attach to it with: atelier tool ledger attach {}", word(1)?, word(1)?),
+        "topic.create" => println!("Created topic {}. Attach to it with: atelier tool ledger attach {}", word(1)?, word(1)?),
         "topic.list" | "suggest" => {
             let topics = value["topics"].as_array().cloned().unwrap_or_default();
             if topics.is_empty() {
@@ -167,13 +167,13 @@ pub async fn ledger(rest: &[String]) -> Result<i32, String> {
 /// Where a preset comes from, as `presets` prints it.
 fn source(preset: &Value) -> String {
     let saved = match preset["savedIn"].as_str() {
-        Some("project") => "saved for this project",
-        Some("install") => "saved for every project",
+        Some("project") => "project preset",
+        Some("install") => "global preset",
         _ => return "built in".into(),
     };
     match preset["replaces"]["savedIn"].as_str() {
-        Some("install") => format!("{saved}, replaces the one saved for every project"),
-        _ if preset["replaces"].is_object() => format!("{saved}, replaces the built-in"),
+        Some("install") => format!("{saved}, overrides the global preset"),
+        _ if preset["replaces"].is_object() => format!("{saved}, overrides the built-in preset"),
         _ => saved.into(),
     }
 }
@@ -292,7 +292,7 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
             }
         }
         "add" => println!("Added watcher {}.", id()?),
-        "run" => println!("Running {}. Its warnings come to this chat.", id()?),
+        "run" => println!("Running {}. Warnings will be posted to this chat.", id()?),
         _ => println!("Done."),
     }
     Ok(0)

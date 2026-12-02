@@ -40,7 +40,7 @@ const calls = vi.hoisted(() => ({
   checkout: vi.fn(),
   // The panel watches the repository for changes made outside it while it is
   // on screen (bw-8nwh.2). Nothing here moves the repository behind its back,
-  // so this only has to be a watch it can let go of.
+  // so this only has to be a watch it can release.
   watch: vi.fn(() => () => {}),
 }));
 

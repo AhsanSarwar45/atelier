@@ -743,11 +743,11 @@ impl AcpNormalizer {
             ),
             "max_tokens" => (
                 "turn_limit",
-                "The turn stopped at the model's token ceiling before it was finished.",
+                "The turn stopped at the model's token limit before it was finished.",
             ),
             "max_turn_requests" => (
                 "turn_limit",
-                "The turn stopped at the provider's ceiling on requests in one turn.",
+                "The turn stopped at the provider's limit on requests in one turn.",
             ),
             _ => return None,
         };
@@ -914,7 +914,7 @@ impl AcpNormalizer {
 
     fn session_info(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
         // Metadata has the same ownership as messages and tools. A subagent's
-        // status, cycle or settings cannot change its parent's turn, even if
+        // status, cycle or settings cannot alter the parent's turn, even if
         // the subagent has finished and this notification arrived late. Subagent
         // lifecycle is carried by the shared subagent updates instead.
         if self.parent_tool_call(raw).is_some() {
@@ -1025,7 +1025,7 @@ impl AcpNormalizer {
                 })
             });
             let (state, label) = match status["type"].as_str() {
-                Some("active") if waiting => ("waiting_permission", "Waiting for you"),
+                Some("active") if waiting => ("waiting_permission", "Needs input"),
                 Some("active") => ("thinking", "Working"),
                 Some("systemError") => ("errored", "Failed"),
                 Some("notLoaded") => ("dormant", "Asleep"),
@@ -1399,7 +1399,7 @@ impl AcpNormalizer {
     /// are written. `detail` beside it is the floor for a screen that cannot
     /// place this tool — it says something true either way.
     ///
-    /// Strings are cut short on the way out: this ends up on one line of a
+    /// Strings are truncated on the way out: this ends up on one line of a
     /// status, and a `Write` call's argument is a whole file.
     fn call_named(started: &Value) -> Option<Value> {
         let name = started["name"].as_str()?;
@@ -1475,7 +1475,7 @@ impl AcpNormalizer {
     ///
     /// Read off the standing this stream last published, which is set the first
     /// time a turn does anything and cleared when the turn ends. Asked by
-    /// everything that would otherwise write "Ready" over work in flight — a
+    /// everything that would otherwise write "Ready" over work in progress — a
     /// chat drawn as finished in the middle of a turn stops its clock, drops it
     /// out of the working list, and has nothing after it to put it right.
     pub fn turn_is_open(&self) -> bool {
@@ -1616,7 +1616,7 @@ impl AcpNormalizer {
      *   Claude adapter on 2026-09-04 they arrive in three separate messages:
      *   the terminal is NAMED on the pending call, what it printed comes on an
      *   update carrying `_meta.terminal_output` and no content at all, and the
-     *   exit code comes on the close, by which time the output is gone again.
+     *   exit code comes on the close, by which time the output is no longer available again.
      *
      * So the pieces are remembered per call and merged, newest reading first,
      * and a ping that carries less than the one before it does not take
@@ -2291,7 +2291,7 @@ impl AcpNormalizer {
                 // Work that outlived its own call gets a row on the panel. Read
                 // on every update rather than on the close: the adapter states
                 // the handover on the ping that carries the tool's answer, and
-                // by the time the call is marked completed the answer is gone
+                // by the time the call is marked completed the answer is no longer available
                 // from `_meta` again (measured 2026-09-03).
                 let left_running = self.work_left_running(&id, update, &started_title);
                 if matches!(status, "completed" | "failed") {
@@ -3554,7 +3554,7 @@ mod tests {
             // used to reconstruct separately. Live and reload must agree.
             let state = serde_json::to_value(&events[1]).unwrap();
             assert_eq!(state["state"], "errored");
-            assert_eq!(state["label"], if kind == "refusal" { "Declined" } else { "Stopped short" });
+            assert_eq!(state["label"], if kind == "refusal" { "Declined" } else { "Max turns reached" });
         }
     }
 
@@ -4202,7 +4202,7 @@ mod tests {
         assert_eq!(kinds(&events), vec!["session.state"]);
         let state = serde_json::to_value(&events[0]).unwrap();
         assert_eq!(state["state"], "waiting_permission");
-        assert_eq!(state["label"], "Waiting for you");
+        assert_eq!(state["label"], "Needs input");
     }
 
     #[test]
@@ -4682,7 +4682,7 @@ mod tests {
     /// call names a terminal and says nothing else about it; the command line
     /// arrives on its own; what it printed arrives on a message with no
     /// content at all; and the exit code arrives on the close, by which time
-    /// the output is gone again.
+    /// the output is no longer available again.
     ///
     /// Read one message at a time -- which is how this was written first --
     /// the close said a command with no command line, no output, and an exit
@@ -4790,7 +4790,7 @@ mod tests {
 
     /// A subagent started asynchronously is launched the same way, and it
     /// already has a row from the call that sent it. A second row would be the
-    /// panel counting one piece of work twice (bw-t26l.20).
+    /// panel counting one task twice (bw-t26l.20).
     #[test]
     fn a_subagent_launched_asynchronously_keeps_the_one_row_it_has() {
         let mut normalizer = AcpNormalizer::default();

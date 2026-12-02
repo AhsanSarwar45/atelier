@@ -1,15 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+
 import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
 import { Panel } from '@/components/ui/panel';
+import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { request } from '@/lib/api';
+
 import { ActionBar, BackToList, DetailEmpty, DetailHeader, Document, Label, ListEmpty, ListGroup, ListHeader, ListRow, MasterDetail } from './library-list';
 
 type Scope = 'global' | 'project';
@@ -84,7 +87,7 @@ export function AgentMemories({ projectPath, onChange, onOpenChange }: { project
       {g.memories.length === 0 && <li><ListEmpty>No {projectPath ? 'project' : 'global'} memories yet.</ListEmpty></li>}
       {g.memories.map(m => <ListRow key={key(m)} testId={`memory-${m.scope}-${m.id}`} title={m.id} subtitle={m.description} tone={g.editable ? 'good' : 'quiet'} stateLabel={typeNames[m.type] ?? m.type} showState selected={!draft && current === m} onSelect={() => { if (draft) return; setChosen(key(m)); setOpened(true); }} />)}
     </ListGroup>)}
-    {listing && query && !everything.length && <ListEmpty>Nothing matches.</ListEmpty>}
+    {listing && query && !everything.length && <ListEmpty>No results.</ListEmpty>}
   </>;
   const editor = draft && <section className="min-w-0" data-testid="memory-editor" aria-label={editing ? 'Edit memory' : 'New memory'}>
     <DetailHeader title={editing ? 'Edit memory' : 'New memory'} meta={<Badge variant="outline" size="sm">{projectPath ? 'This project' : 'All projects'}</Badge>} actions={<>

@@ -6,11 +6,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { makeCell, makeCellDetail, makeColumn, makeDetail } from '@/workbench/grids/__tests__/fixtures';
 import { CellDetailPanel } from '@/workbench/grids/cell-detail';
 import { columnTip, GridHeatmap, Legend, orderRows } from '@/workbench/grids/grid-heatmap';
 import GridsView from '@/workbench/grids/grids-view';
 import { needsACheck } from '@/workbench/grids/types';
-import { makeCell, makeCellDetail, makeColumn, makeDetail } from '@/workbench/grids/__tests__/fixtures';
 
 const get = vi.fn();
 const cell = vi.fn();
@@ -74,7 +74,7 @@ describe('cells that need a check', () => {
 
   it('lists a column\'s checks in its header tip, or says it has none', () => {
     expect(columnTip(makeColumn('cpu', { checks: [tested] }))).toBe('CPU: Proof for cpu\nChecks: sh tests/{row}.sh');
-    expect(columnTip(makeColumn('gpu'))).toBe('GPU: Proof for gpu\nNo checks: its cells need one');
+    expect(columnTip(makeColumn('gpu'))).toBe('GPU: Proof for gpu\nNo checks: add a check for its cells');
   });
 
   it('leaves them out of Create task and says how many', async () => {

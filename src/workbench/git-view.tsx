@@ -132,7 +132,7 @@ function wantsAKey(trouble: unknown): boolean {
   );
 }
 
-/** Whether the read failed because the folder itself is gone. */
+/** Whether the read failed because the folder itself has been removed. */
 export function folderMissing(trouble: unknown): boolean {
   return (
     trouble instanceof ApiError
@@ -260,11 +260,11 @@ function Section({
  * together. What the tokens do NOT buy is contrast on the four light palettes.
  * The letter against its own 18% tint runs 4.4-5.1:1 on the seven dark
  * palettes but only 1.8-2.8:1 on soft-light, notion-warm, github-clean and
- * catppuccin-latte. That ceiling is those palettes' own accents and not this
+ * catppuccin-latte. That limit is those palettes' own accents and not this
  * row's doing: soft-light's `--warning` cannot clear 2:1 against soft-light's
  * own page at ANY opacity, so a solid or a ghost chip does not rescue it
  * either. Every `appearance="light"` chip in the app sits under the same
- * ceiling, the `detached` badge further down this file included. Lifting it
+ * limit, the `detached` badge further down this file included. Lifting it
  * means changing the light palettes in themes.css, which is a card of its own.
  *
  * Colour is therefore never the only signal, and could not be. The letter
@@ -418,8 +418,8 @@ function FileLine({
         >
           <span className="min-w-0 truncate text-xs text-t-secondary">{name}</span>
           {folder && (
-            // Gives way first: a folder cut short still says roughly where the
-            // file lives, a name cut short says nothing at all.
+            // Gives way first: a folder truncated still says roughly where the
+            // file lives, a name truncated says nothing at all.
             <span className="min-w-0 shrink-[10] truncate text-[10px] text-t-faint">{folder}</span>
           )}
         </Button>
@@ -598,7 +598,7 @@ export interface GitViewProps {
    */
   shown?: boolean;
   /**
-   * The chat this panel reads for. Given, a folder that is gone (the chat's
+   * The chat this panel reads for. Given, a folder that has been removed (the chat's
    * worktree was deleted) offers to make it again or move the chat.
    */
   sessionId?: string;
@@ -640,7 +640,7 @@ export function GitView({
    * with the way to make one, and none of the controls that need a repository.
    */
   const [noRepository, setNoRepository] = useState(false);
-  /** Whether the folder itself is gone, as a deleted worktree is. */
+  /** Whether the folder itself has been removed, as a deleted worktree is. */
   const [gone, setGone] = useState(false);
   const [reading, setReading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -648,7 +648,7 @@ export function GitView({
   const [message, setMessage] = useState('');
   /**
    * Whether Commit rewrites the last saved change rather than adding one.
-   * Sticky only until it is used: `save` turns it off again, so an amend is
+   * Sticky only until it is used: `save` disables it again, so an amend is
    * never the thing that quietly happens to the next commit as well.
    */
   const [amend, setAmend] = useState(false);
@@ -659,7 +659,7 @@ export function GitView({
    * drawn outside the app, cannot be styled, cannot be reached by the
    * end-to-end run without special handling, and — the reason that matters —
    * blocks the whole page while it is up. This is the library's confirmation
-   * window, and it names the thing it is about to throw away.
+   * window, and it names the thing it is about to discard.
    *
    * `run` is stored as a function returning a function, because a plain one
    * passed to `setAsking` would be treated as an updater and called at once,
@@ -888,7 +888,7 @@ export function GitView({
         if (wantsAKey(trouble)) {
           // Nothing has gone wrong yet: the call is waiting on a key, and the
           // way on is the prompt. So no fault is set — see the form below —
-          // and the toast is let go rather than left spinning behind a dialog
+          // and the toast is released rather than left spinning behind a dialog
           // that is now the thing the user is being asked about.
           telling.letGo();
           setLocked({ told, run });
@@ -916,7 +916,7 @@ export function GitView({
    * Saying no to the key, whichever way it is said.
    *
    * Cancel, Escape and a press on the dim behind the dialog are one word, so
-   * they are one function: the call is let go of, what was typed is dropped,
+   * they are one function: the call is released, what was typed is dropped,
    * and the refusal sentence goes with it. Nothing is reported, because
    * nothing went wrong — the user simply decided not to.
    */
@@ -986,7 +986,7 @@ export function GitView({
 
   /**
    * Turning the amend on with nothing typed borrows the last commit's subject,
-   * so the common case — rewriting what was just saved, keeping its wording —
+   * so the common case — rewriting what was just saved, preserving its wording —
    * is a tick and a press rather than retyping a line that is on the screen
    * already. Anything the writer has typed is left exactly as it is.
    */

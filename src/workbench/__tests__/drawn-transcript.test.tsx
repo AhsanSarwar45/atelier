@@ -74,7 +74,7 @@ function chat(given: {
 /**
  * Gives the pane the scroll height the browser would give it: the height of the
  * one box inside it, which React writes at the moment it commits the added rows
- * and not a moment before. A height a test moves by hand ahead of the render is
+ * and not a moment before. A height a test moves manually ahead of the render is
  * a height the pane could never have had at that point, and code that reads it
  * before the commit — which is the only place the growth can be measured from —
  * reads the answer to a question nobody had asked yet.

@@ -115,7 +115,7 @@ fn folder_of(store: &crate::workbench::store::Store, task: &tasks::TaskRow) -> O
     store.get_session(session).ok().flatten().map(|session| session.cwd)
 }
 
-/// The project's own folder, for a task whose session is gone.
+/// The project's own folder, for a task whose session has been removed.
 pub(super) fn project_folder(state: &WorkbenchState, project: &str) -> Option<String> {
     let found = state.projects.as_ref()?.get_project(project).ok()?;
     Some(found.local_path.filter(|path| !path.is_empty()).unwrap_or(found.path))
@@ -585,7 +585,7 @@ pub(super) async fn act(
         let from = super::tell::from("proposal", match (&task, proposal["status"].as_str()) {
             (Some(task), _) => format!("You created task #{} from the proposal", task["number"]),
             (None, Some("cancelled")) => "You cancelled the proposal".to_string(),
-            _ => "You chose Just do it".to_string(),
+            _ => "You chose Skip task".to_string(),
         });
         tokio::spawn(async move { tell_chat(&telling, &session, said, from, When::TurnEnd).await });
         return Ok(Json(json!({"proposal": proposal, "task": task, "summary": prompt})));
@@ -749,7 +749,7 @@ async fn owner_create(
         .map_err(failed)?;
     let picked = refused_or(picked)?;
     let title = picked["title"].as_str().unwrap_or_default().to_string();
-    // A chat started here is ours to take back: whatever fails from here on
+    // A chat started here is ours to undo: whatever fails from here on
     // removes it, so a failed create leaves nothing behind.
     let made = (chat == "new").then(|| uuid::Uuid::new_v4().to_string());
     let session = if let Some(id) = &made {
@@ -848,7 +848,7 @@ async fn start_chat(
     Ok(())
 }
 
-/// Take back a chat `owner_create` started for a task it then failed to
+/// Remove a chat `owner_create` started for a task it then failed to
 /// make: close it if it is running, then delete it as the user's own delete
 /// does, or, where that is refused, the app's copy of it.
 async fn discard_chat(state: &WorkbenchState, id: &str) {
@@ -1394,7 +1394,7 @@ mod tests {
     }
 
     /// Require approval has an app choice and a project choice like Use
-    /// tasks: on until turned off, a project's own choice wins, and `null`
+    /// tasks: on until disabled, a project's own choice wins, and `null`
     /// sends the project back to the app's. Use tasks is left alone.
     #[tokio::test]
     async fn the_tasks_switch_keeps_require_approval_per_scope() {

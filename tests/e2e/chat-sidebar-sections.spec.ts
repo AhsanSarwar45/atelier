@@ -2,7 +2,7 @@
  * What the chat's right rail draws, and in what order (bw-pl2v).
  *
  * The agents section lists only what is still going until the user asks for
- * the rest. The agents are the part of the rail that grows without a ceiling,
+ * the rest. The agents are the part of the rail that grows without a limit,
  * so a long session drew a wall of finished subagents; the finished ones go
  * behind one control that names how many there are.
  *
@@ -60,7 +60,7 @@ async function projectAt(request: APIRequestContext, path: string): Promise<{ id
   if (made.status() === 201) return (await made.json()) as { id: string; path: string };
   const said = await made.text();
   const raced = await there();
-  expect(raced, `no project at ${path}, and it could not be made: ${said}`).toBeTruthy();
+  expect(raced, `no project at ${path}, and it could not be created: ${said}`).toBeTruthy();
   return raced!;
 }
 

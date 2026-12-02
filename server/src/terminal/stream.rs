@@ -55,9 +55,9 @@
 //! watching that shell, or the shell.
 //!
 //! So the waiting is bounded here rather than there. A send that has not moved
-//! at all for `WEDGED_AFTER` is taken as a viewer that is gone, and the socket
+//! at all for `WEDGED_AFTER` is taken as a viewer that has disconnected, and the socket
 //! is dropped. Dropping it drops the receiver, which fails the pump's pending
-//! send immediately and lets every other viewer carry on.
+//! send immediately and lets every other viewer continue.
 //!
 //! The bound is on one send, so what one send carries has to be small enough
 //! that a viewer still moving finishes it — otherwise the bound is about the
@@ -72,7 +72,7 @@
 //! and it is what asking about progress costs when the only thing that can
 //! actually be measured is whether a send finished.
 //!
-//! That the cut is cheap is what makes it the right answer. A viewer let go of
+//! That the cut is cheap is what makes it the right answer. A viewer release
 //! reconnects and is handed a replay, so the cost of being wrong about a slow
 //! link is a reload, while the cost of being wrong the other way is everybody
 //! else's terminal freezing. The bill is real and worth saying out loud: what
@@ -210,7 +210,7 @@ async fn carry(socket: WebSocket, session: Arc<Session>) {
                 }
                 Some(Ok(Message::Text(said))) => reshape(&session, &said).await,
                 // A close frame, a broken socket and a stream that simply ended
-                // are the same news: this viewer is gone.
+                // are the same news: this viewer has disconnected.
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
                 // Ping and pong are answered under us and are not ours to read.
                 Some(Ok(_)) => {}
@@ -240,7 +240,7 @@ async fn hand_on(to_browser: &mut ToBrowser, run: Vec<u8>) -> bool {
 /// with a frame of its own instead of being counted.
 ///
 /// False the moment a piece or the marker stops moving, which is the same news
-/// as any other send that stopped: this viewer is gone.
+/// as any other send that stopped: this viewer has disconnected.
 async fn hand_over_the_replay(to_browser: &mut ToBrowser, missed: Vec<u8>) -> bool {
     for piece in missed.chunks(MOST_IN_ONE_REPLAY_FRAME) {
         if !hand_on(to_browser, piece.to_vec()).await {
@@ -285,7 +285,7 @@ async fn reshape(session: &Arc<Session>, said: &str) {
 /// so reshaping goes the same way even though the ioctl itself returns at once.
 ///
 /// `None` when the work could not be done at all, which is only ever a panic
-/// under it, and is a reason to let the socket go rather than to carry on
+/// under it, and is a reason to let the socket go rather than to continue
 /// pretending the keystrokes landed.
 async fn to_the_shell<T: Send + 'static>(
     session: &Arc<Session>,
@@ -353,7 +353,7 @@ mod tests {
     ///
     /// Sixteen kilobytes every half second is thirty-two a second, which is a
     /// poor mobile link and is well under the fifty a quarter megabyte in one
-    /// send would demand. The pace is the whole of what one case turns on, so
+    /// send would demand. The pace is the whole of what one case enables, so
     /// it is worked out here rather than left to be inferred: a quarter of a
     /// megabyte at this rate takes eight seconds, which is longer than
     /// `WEDGED_AFTER` by enough that it could be nothing else, while each
@@ -1047,7 +1047,7 @@ mod tests {
             replay.len(),
             kept.len(),
             "a viewer that never stopped reading was handed {} of the {} bytes kept for it, so \
-             how much there was to send is what decided it was gone",
+             how much there was to send is what decided it had disconnected",
             replay.len(),
             kept.len()
         );

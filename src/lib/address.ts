@@ -174,7 +174,7 @@ export function somewhereBehind(): boolean {
  * screen is — the arrow that closes a screen drawn over the address steps over
  * every section and tab it pushed, wherever the user has since stepped to.
  *
- * The Navigation API is asked first: it knows every entry of ours and their
+ * The Navigation API is asked first: it knows every entry of ours and theirs
  * addresses. Without it the caller's own count is used, which is right until
  * the user presses Back inside the screen and then the arrow.
  */

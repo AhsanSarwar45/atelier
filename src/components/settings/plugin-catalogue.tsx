@@ -148,13 +148,13 @@ export function PluginCatalogue({ provider, scope, onInstalled }: { provider: Pr
         });
         onInstalled(answer.kinds);
         if (answer.ok === false) {
-          toast({ title: 'Not installed', description: answer.output, variant: 'destructive' });
+          toast({ title: "Couldn't install", description: answer.output, variant: 'destructive' });
           return;
         }
         toast({ title: `${entry.title} installed` });
         setOpen(false);
       } catch (e) {
-        toast({ title: 'Not installed', description: said(e), variant: 'destructive' });
+        toast({ title: "Couldn't install", description: said(e), variant: 'destructive' });
       } finally {
         setBusy(null);
       }
@@ -239,7 +239,7 @@ export function PluginCatalogue({ provider, scope, onInstalled }: { provider: Pr
             <ReadFailed what="Plugins unavailable" why={unread} onRetry={() => setAttempt((n) => n + 1)} />
           ) : !catalogue ? (
             <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary">
-              <Spinner /> Reading…
+              <Spinner /> Loading…
             </p>
           ) : shown.length === 0 ? (
             <p className="p-3 text-sm text-t-tertiary" data-testid="plugin-catalogue-none">

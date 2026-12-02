@@ -16,7 +16,7 @@ import { command, openChatTab } from './fixture-external';
  * `errored` / `Failed` whatever had gone wrong.
  *
  * A session limit cannot be reached on demand — it needs the account's real
- * allowance to be spent — so the refusal driven here is the other one this
+ * usage limit to be spent — so the refusal driven here is the other one this
  * stack can produce for real: the run's provider config is a scratch directory
  * of its own with nobody signed in, so a prompt comes back a genuine ACP
  * failure over the real transport. That is the same path, the same code and the

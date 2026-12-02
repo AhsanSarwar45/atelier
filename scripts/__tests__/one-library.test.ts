@@ -75,16 +75,16 @@ describe("the one-library check", () => {
     expect(said).toContain("<Select>");
   });
 
-  it("names a dimmed backdrop drawn by hand", () => {
+  it("names a dimmed backdrop drawn manually", () => {
     const path = screen(
       "backdrop.tsx",
       `export const A = () => <div className="fixed inset-0 z-50 bg-black/80" onClick={shut} />;`,
     );
     const { said } = run(path);
-    expect(said).toContain("backdrop painted by hand");
+    expect(said).toContain("backdrop painted manually");
   });
 
-  it("names a card face drawn by hand, background or no background", () => {
+  it("names a card face drawn manually, background or no background", () => {
     const path = screen(
       "face.tsx",
       `export const A = () => (

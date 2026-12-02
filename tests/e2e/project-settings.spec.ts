@@ -95,7 +95,7 @@ test('a phone gets the list, then one section', async ({ page, request }) => {
 
 /**
  * A project says what its agents need to know in its own words. The six boxes
- * that only ever became prompt text are gone; what replaced them is one editor
+ * that only ever became prompt text have been removed; what replaced them is one editor
  * whose text survives a save and a reload, because that text is the only place
  * that wording now lives (bw-a9ln.5).
  */

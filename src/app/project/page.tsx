@@ -97,14 +97,14 @@ function ProjectTabs() {
     };
   }, []);
 
-  // The board is gone; tasks took its place. An old bookmark that names the
+  // The board has been removed; tasks took its place. An old bookmark that names the
   // board or one of its cards lands on the Tasks tab, and the address is
   // cleaned so refresh and Back do not carry the retired parts around.
   useEffect(() => {
     if (retired) router.replace(addressWith(params, { tab: 'tasks' }));
   }, [retired, router, params]);
 
-  /** A move they made by hand: it belongs in the history, so Back undoes it. */
+  /** A move they made manually: it belongs in the history, so Back undoes it. */
   const go = useCallback(
     (patch: Parameters<typeof addressWith>[1]) => router.push(addressWith(params, patch)),
     [router, params],
@@ -235,7 +235,7 @@ function ProjectTabs() {
               <span className={WORD}>Chat</span>
             </TabsTrigger>
             {/* Tasks belong to the app, so every project has them unless the
-                owner turned them off (docs/tasks.md). */}
+                owner disabled them (docs/tasks.md). */}
             {tasksOn && (
               <TabsTrigger value="tasks" data-testid="tab-tasks" aria-label="Tasks" className={TAB}>
                 <ListTodo className={GLYPH} aria-hidden="true" />
@@ -251,7 +251,7 @@ function ProjectTabs() {
         </Tabs>
       }
     >
-      {/* The project itself could not be read, so nothing under the tabs has
+      {/* The project itself could not be loaded, so nothing under the tabs has
           anything to draw: every one of them is mounted only once the project
           is in hand. Without this the body was simply empty — the tabs sitting
           over nothing, with no word about why and no way to ask again, which is

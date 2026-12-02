@@ -158,7 +158,7 @@ export function whyNot(file: { name?: string; size?: number }): string | null {
   const name = file.name || 'that file';
   if (file.size === 0) return `${name} is empty, so there is nothing to attach.`;
   if ((file.size ?? 0) > ATTACHMENT_LIMIT) {
-    return `${name} is larger than ${ATTACHMENT_LIMIT / (1024 * 1024)} MB, which is more than a message can carry.`;
+    return `${name} exceeds the ${ATTACHMENT_LIMIT / (1024 * 1024)} MB attachment limit.`;
   }
   return null;
 }

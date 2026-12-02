@@ -14,7 +14,7 @@
  * (src/lib/hue.ts).
  *
  * This is the first thing on the line allowed to give way when the line runs
- * short, and the only one that can: both are named again on the writing box
+ * short, and the only one that can: both are named again on the message input
  * below, while every chip beside it is a number or a name that means nothing
  * half-drawn (bw-7ks.22.15).
  */
@@ -218,7 +218,7 @@ export function modeWords(
 /**
  * The mode's own shield, for anywhere outside this line that draws one.
  *
- * The picker under the writing box wore a fixed `ShieldCheck` whatever the chat
+ * The picker under the message input wore a fixed `ShieldCheck` whatever the chat
  * was set to, so a chat that had stopped asking altogether still showed the
  * mark for one that asks (bw-ja9l.12).
  */
@@ -307,7 +307,7 @@ export function ModelModeChips({
             data-model={model ?? ''}
             className="min-w-0 shrink gap-1 truncate"
           >
-            {/* The same mark the model picker under the writing box wears, so the
+            {/* The same mark the model picker under the message input wears, so the
                 two are read as one setting seen twice (bw-ja9l.12). */}
             <Cpu className="size-3 shrink-0" aria-hidden="true" />
             <span className="min-w-0 truncate">{modelLabel}</span>

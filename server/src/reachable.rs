@@ -269,7 +269,7 @@ pub fn forget_stored_port() -> bool {
 /// Which of the two answers is listened to first, and why it depends on who
 /// started this copy.
 ///
-/// A copy started by hand was handed `ATELIER_PORT` by a person, at the moment
+/// A copy started manually was handed `ATELIER_PORT` by a person, at the moment
 /// they started it, and that is this run's answer in the ordinary sense: it
 /// wins.
 ///
@@ -307,7 +307,7 @@ pub fn port_from(first: Option<String>, then: Option<String>) -> u16 {
         .unwrap_or(crate::command_line::PORT)
 }
 
-/// One answer read as a port, or nothing if it is not one this program can take.
+/// One response parsed as a port, or None if it is not a port this program can use.
 fn a_port(said: Option<String>) -> Option<u16> {
     said?.trim().parse().ok().filter(|&number| usable_port(number))
 }
@@ -319,7 +319,7 @@ fn a_port(said: Option<String>) -> Option<u16> {
 /// at a dialog and able to pick another number, is the only moment the answer
 /// is any use to them.
 ///
-/// It is a snapshot, not a promise: whatever holds the port could let go a
+/// It is a snapshot, not a promise: whatever holds the port could release a
 /// second later, and something else could take it before the restart. It
 /// catches the case that actually happens, which is a reader typing the port
 /// of a thing they already run.
@@ -401,7 +401,7 @@ pub fn openable_at(
             Some(url) => vec![here, format!("Network            {url}")],
             None => vec![
                 here,
-                "Local access only. Settings > Remote access changes what it answers on."
+                "Local access only. Change this in Settings > Remote access."
                     .to_string(),
             ],
         },
@@ -828,7 +828,7 @@ mod tests {
     #[test]
     fn a_service_started_copy_takes_the_port_the_screen_saved_since() {
         // The registration handed it 5000 when the user installed. They have
-        // since asked for 4100 on the screen and pressed Restart. Coming back
+        // since asked for 4100 on the screen and pressed Restart. Restarting
         // on 5000 would land them on a dead address.
         assert_eq!(port_from_either(Some("5000".into()), Some("4100".into()), true), 4100);
     }

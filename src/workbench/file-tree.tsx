@@ -319,7 +319,7 @@ export default function FileTree({ root, selected, onOpen, onMoved }: FileTreePr
     if (missing && read.has(directoryOf(missing))) void readLevel(missing);
   }, [root, selected, read, readLevel]);
 
-  // The cursor follows the address, so the arrows carry on from the file that
+  // The cursor follows the address, so the arrows continue from the file that
   // was opened rather than from wherever they were last left.
   useEffect(() => {
     if (selected) setCursor(selected);
@@ -512,7 +512,7 @@ export default function FileTree({ root, selected, onOpen, onMoved }: FileTreePr
         </div>
         {rows.length === 0 && (
           <p className="px-3 py-2 text-xs text-muted-foreground" data-testid="files-tree-empty">
-            Nothing to show
+            No files
           </p>
         )}
       </div>

@@ -135,12 +135,12 @@ fn asking(provider: &str) -> &'static [&'static str] {
 /// status` typed into a terminal, and the same as `adapter.rs` does when it
 /// starts a chat on that profile. Naming the directory instead would be a
 /// different question: Claude keeps the account's address beside the config
-/// directory rather than inside it, so pointing at `~/.claude` by hand made it
+/// directory rather than inside it, so pointing at `~/.claude` manually made it
 /// look for `~/.claude/.claude.json`, find nothing, and answer with a `null`
 /// where the user's own email belongs.
 pub async fn standing(provider: &str, directory: Option<&Path>) -> Standing {
     let Some(variable) = super::profiles::variable(provider) else {
-        return Standing::unknown(format!("{provider} does not sign in."));
+        return Standing::unknown(format!("{provider} doesn't use accounts."));
     };
     let Some(program) = program(provider) else {
         return Standing::unknown(format!("{provider} is not installed on this computer."));
@@ -163,7 +163,7 @@ pub async fn standing(provider: &str, directory: Option<&Path>) -> Standing {
     command.stdin(std::process::Stdio::null());
 
     let finished = match tokio::time::timeout(ANSWER_WITHIN, command.output()).await {
-        Err(_) => return Standing::unknown(format!("{provider} did not answer in time.")),
+        Err(_) => return Standing::unknown(format!("{provider} did not respond in time.")),
         Ok(Err(why)) => return Standing::unknown(why),
         Ok(Ok(finished)) => finished,
     };
@@ -200,7 +200,7 @@ async fn asked_on_a_terminal(
             pixel_width: 0,
             pixel_height: 0,
         })
-        .map_err(|why| format!("A terminal could not be opened to ask on: {why}"))?;
+        .map_err(|why| format!("Couldn't open a terminal: {why}"))?;
 
     let mut command = crate::launch::in_a_terminal(crate::launch::Purpose::Agent, program);
     for word in words {
@@ -225,7 +225,7 @@ async fn asked_on_a_terminal(
     let mut reader = pair
         .master
         .try_clone_reader()
-        .map_err(|why| format!("The answer could not be read: {why}"))?;
+        .map_err(|why| format!("The answer could not be loaded: {why}"))?;
 
     let reading = tokio::task::spawn_blocking(move || {
         // The master is kept open for as long as the reading, so the last handle on
@@ -241,11 +241,11 @@ async fn asked_on_a_terminal(
         Err(_) => {
             let _ = killer.kill();
             Err(format!(
-                "{} did not answer in time.",
+                "{} did not respond in time.",
                 program.display()
             ))
         }
-        Ok(Err(why)) => Err(format!("The answer could not be read: {why}")),
+        Ok(Err(why)) => Err(format!("The answer could not be loaded: {why}")),
         Ok(Ok(raw)) => Ok(plain(&raw)),
     }
 }
@@ -259,10 +259,10 @@ async fn asked_on_a_terminal(
 fn read_claude_status(said: &str) -> Standing {
     let object = match (said.find('{'), said.rfind('}')) {
         (Some(open), Some(close)) if close > open => &said[open..=close],
-        _ => return Standing::unknown("Claude did not answer in the form it says it does."),
+        _ => return Standing::unknown("Claude did not respond in the form it says it does."),
     };
     let Ok(answer) = serde_json::from_str::<serde_json::Value>(object) else {
-        return Standing::unknown("Claude did not answer in the form it says it does.");
+        return Standing::unknown("Claude did not respond in the form it says it does.");
     };
     let text = |name: &str| {
         answer
@@ -358,7 +358,7 @@ impl SignIns {
         directory: Option<&Path>,
     ) -> Result<Progress, String> {
         let variable = super::profiles::variable(provider)
-            .ok_or_else(|| format!("{provider} does not sign in."))?;
+            .ok_or_else(|| format!("{provider} doesn't use accounts."))?;
         let program = program(provider)
             .ok_or_else(|| format!("{provider} is not installed on this computer."))?;
 
@@ -368,7 +368,7 @@ impl SignIns {
         if let Some(directory) = directory {
             std::fs::create_dir_all(directory).map_err(|why| {
                 format!(
-                    "The account's folder could not be made at {}: {why}",
+                    "The account's folder could not be created at {}: {why}",
                     directory.display()
                 )
             })?;
@@ -404,11 +404,11 @@ impl SignIns {
         let reader = pair
             .master
             .try_clone_reader()
-            .map_err(|why| format!("The sign-in's output could not be read: {why}"))?;
+            .map_err(|why| format!("The sign-in's output could not be loaded: {why}"))?;
         let typing = pair
             .master
             .take_writer()
-            .map_err(|why| format!("The sign-in could not be typed into: {why}"))?;
+            .map_err(|why| format!("The sign-in could not be entered into: {why}"))?;
 
         let said = Arc::new(Mutex::new(String::new()));
         drain(reader, Arc::clone(&said));
@@ -449,11 +449,11 @@ impl SignIns {
             let mut typing = attempt
                 .typing
                 .lock()
-                .map_err(|_| "The sign-in cannot be typed into.".to_string())?;
+                .map_err(|_| "Couldn't send input to the sign-in process.".to_string())?;
             typing
                 .write_all(line.as_bytes())
                 .and_then(|()| typing.flush())
-                .map_err(|why| format!("The code could not be handed over: {why}"))?;
+                .map_err(|why| format!("The code could not be passed over: {why}"))?;
         }
         Ok(look(&attempt).await)
     }
@@ -463,7 +463,7 @@ impl SignIns {
         let mut running = self
             .running
             .lock()
-            .map_err(|_| "The sign-ins cannot be reached.".to_string())?;
+            .map_err(|_| "Sign-in is unavailable. Try again.".to_string())?;
         if let Some(attempt) = running.remove(&key(provider, profile)) {
             stop(&attempt);
         }
@@ -474,11 +474,11 @@ impl SignIns {
         let running = self
             .running
             .lock()
-            .map_err(|_| "The sign-ins cannot be reached.".to_string())?;
+            .map_err(|_| "Sign-in is unavailable. Try again.".to_string())?;
         running
             .get(&key(provider, profile))
             .cloned()
-            .ok_or_else(|| "That sign-in is not running.".to_string())
+            .ok_or_else(|| "No sign-in is in progress.".to_string())
     }
 
     /// Drop the sign-ins that were opened and walked away from. Their codes

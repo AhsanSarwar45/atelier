@@ -84,7 +84,7 @@ pub fn verify(assertion: &Assertion, challenge: &str, trusted: &[Trusted], rp_id
     }
     let flags = authenticator[32];
     if flags & 0x01 == 0 || flags & 0x04 == 0 {
-        return Err("the passkey did not check it was you".into());
+        return Err("User verification was not performed".into());
     }
     let public = VerifyingKey::from_sec1_bytes(&decode("publicKey", &key.public_key)?)
         .map_err(|_| "a trusted key is not a P-256 key")?;

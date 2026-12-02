@@ -43,7 +43,7 @@ const runs = Object.fromEntries(
 );
 
 const base = {
-  projectId: 'p1', sessionId: 's1', sessionTitle: 'Speed up chats', createdBy: 's1', shortfalls: false, blocked: null, cancelReason: null,
+  projectId: 'p1', sessionId: 's1', sessionTitle: 'Speed up chats', createdBy: 's1', unmetCriteria: false, blocked: null, cancelReason: null,
   pendingAmend: null, createdAt: 1, updatedAt: 2, startedAt: 1, finishedAt: null, checked: true, notes: [] as Task['notes'],
 } as const;
 

@@ -8,7 +8,7 @@ import { useSearchParams } from 'next/navigation';
  * Shuts a phone's drawer whenever the address changes.
  *
  * A drawer is opened to get somewhere, so once the screen has moved on it has
- * done its job. Each way out of it used to shut it by hand, and every way that
+ * done its job. Each way out of it used to shut it manually, and every way that
  * forgot — Back, a chat opened from search, the project's settings — left it
  * standing over the page it had led to. Watching the address catches all of
  * them, including the ones not written yet.

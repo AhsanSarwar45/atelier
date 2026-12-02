@@ -7,7 +7,7 @@ import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } 
 import { writeChatWithSubagent } from './fixture-record';
 
 /**
- * The plan chip letting go of a figure nobody is saying any more.
+ * The plan chip releasing a figure nobody is saying any more.
  *
  * The chip is the one number on the line that reads exactly the same whether it
  * was fetched a moment ago or an hour ago, so a page that has stopped being
@@ -38,7 +38,7 @@ import { writeChatWithSubagent } from './fixture-record';
  * Run: BEADS_E2E_LIVE_PROVIDERS=1 scripts/workbench-e2e.sh tests/e2e/the-plan-figure-goes-quiet.spec.ts
  *
  * It needs the live-providers flag: the chip draws nothing at all for an
- * account with no plan allowance to report, and the allowance is only readable
+ * account with no plan usage limit to report, and the usage limit is only readable
  * with the real credentials the harness copies in.
  */
 

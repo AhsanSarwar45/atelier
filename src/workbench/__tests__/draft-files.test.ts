@@ -1,5 +1,5 @@
 /**
- * The strip above the writing box and the badges inside it are one list.
+ * The strip above the message input and the badges inside it are one list.
  */
 import { describe, it, expect } from 'vitest';
 

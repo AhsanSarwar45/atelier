@@ -85,7 +85,7 @@ async function pinnedProject(request: APIRequestContext): Promise<Project> {
   if (made.status() === 201) return (await made.json()) as Project;
   const said = await made.text();
   const raced = await there();
-  expect(raced, `no project at ${PROJECT_PATH}, and it could not be made: ${said}`).toBeTruthy();
+  expect(raced, `no project at ${PROJECT_PATH}, and it could not be created: ${said}`).toBeTruthy();
   return raced!;
 }
 

@@ -11,6 +11,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+
 import { ArrowLeft, Copy, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 
 import {
@@ -78,7 +79,7 @@ export function triggerSummary(triggers: WatcherPreset['triggers']): string {
   const parts = EVENTS.filter((e) => triggers.events.includes(e.id)).map((e) => e.short);
   if (triggers.intervalSeconds > 0) parts.push(`every ${Math.round(triggers.intervalSeconds / 60)} min`);
   if (triggers.toolCalls > 0) parts.push(`after ${triggers.toolCalls} tool calls`);
-  if (parts.length === 0) return 'Only when run by hand';
+  if (parts.length === 0) return 'Only when run manually';
   const text = parts.join(' · ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -98,7 +99,7 @@ async function ask<T>(body: Record<string, unknown>): Promise<T> {
     body: JSON.stringify(body),
   });
   const answer = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) throw new Error(answer.error ?? `The app answered ${response.status}`);
+  if (!response.ok) throw new Error(answer.error ?? `Request failed with status ${response.status}`);
   return answer;
 }
 
@@ -327,7 +328,7 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
     }
   }
 
-  const resetWord = preset?.replaces?.builtIn ? 'Reset to default' : 'Reset to the app version';
+  const resetWord = preset?.replaces?.builtIn ? 'Reset to default' : 'Reset to built-in';
 
   return (
     <div className="min-w-0">
@@ -398,7 +399,7 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
         />
       </section>
 
-      <SettingsGroup title="Runs" description="The watcher runs only when the chat did something since its last run.">
+      <SettingsGroup title="Runs" description="Runs only if the chat has new activity since the last run.">
         {EVENTS.map((event) => (
           <SettingRow key={event.id} label={event.label} description={event.description} htmlFor={`watcher-preset-${event.id}`}>
             <Switch
@@ -410,13 +411,13 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
             />
           </SettingRow>
         ))}
-        <SettingRow label="Every" description="Leave empty to turn off" htmlFor="watcher-preset-minutes">
+        <SettingRow label="Every" description="Leave empty to disable" htmlFor="watcher-preset-minutes">
           <div className="flex items-center gap-2">
             <Input id="watcher-preset-minutes" type="number" min={1} inputMode="numeric" value={draft.minutes} placeholder="Off" onChange={(e) => edit({ minutes: e.target.value })} className="w-24" />
             <span className="text-sm text-t-muted">minutes</span>
           </div>
         </SettingRow>
-        <SettingRow label="After" description="Leave empty to turn off" htmlFor="watcher-preset-tool-calls">
+        <SettingRow label="After" description="Leave empty to disable" htmlFor="watcher-preset-tool-calls">
           <div className="flex items-center gap-2">
             <Input id="watcher-preset-tool-calls" type="number" min={1} inputMode="numeric" value={draft.toolCalls} placeholder="Off" onChange={(e) => edit({ toolCalls: e.target.value })} className="w-24" />
             <span className="text-sm text-t-muted">tool calls</span>

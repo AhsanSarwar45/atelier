@@ -4,7 +4,7 @@
  * A keyboard is drawn over the page, not beside it. Nothing about the layout
  * says so: `window.innerHeight` is the same 844 with the keyboard up as with it
  * down, and so is `100dvh`, so an app that fills the window puts its writing
- * box under the keyboard the moment the writing box is what you tapped. The
+ * box under the keyboard the moment the message input is what you tapped. The
  * survey measured exactly that at 390x844 — the composer drawn from y=736 to
  * y=832 with only y<508 left to look at (bw-e3dw.1).
  *

@@ -16,7 +16,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * snapshot, a tree read by address rather than by clicking. What none of them
  * could prove is the SEAMS: that the tree in the rail is what opens each kind of
  * file, that a reference copied out of the viewer that the Files tab actually
- * mounts reaches the writing box in the chat beside it, and that a file named in
+ * mounts reaches the message input in the chat beside it, and that a file named in
  * a conversation lands on the line it named. Those joints are what this file is
  * for, and it deliberately does not repeat what the cards below it already say.
  *

@@ -378,7 +378,7 @@ pub struct Session {
     /// never a reason to hide a chat — a chat is not put out of sight on a
     /// guess (bw-p61.17).
     pub begun_by: Option<String>,
-    /// Whether the user named this chat by hand. Such a name is shown as it
+    /// Whether the user named this chat manually. Such a name is shown as it
     /// was typed, and the project's name template leaves it alone
     /// (workbench::chat_name).
     #[serde(default)]
@@ -2969,7 +2969,7 @@ fn belongs_to_its_project(
         super::wire::bound_event(&mut event);
         // A reply streams in as many small pieces, and folding each into its
         // item rewrote the whole item every time: a 600 KB reply in 2,000
-        // pieces wrote about a gigabyte. A piece whose item is already there
+        // pieces wrote about a gigabyte. A piece whose item already exists
         // waits in `pending_delta` and is folded with the next other event, or
         // once `PENDING_DELTA_BYTES` bytes wait; a page shows the waiting text on top
         // of its item (`with_pending_deltas`).
@@ -3105,7 +3105,7 @@ fn belongs_to_its_project(
         limit: usize,
     ) -> rusqlite::Result<TranscriptItemPage> {
         let newest_seq = self.newest_seq(session_id)?;
-        let ceiling = before.filter(|cursor| *cursor > 0).unwrap_or(i64::MAX);
+        let max_seq = before.filter(|cursor| *cursor > 0).unwrap_or(i64::MAX);
         let read = |row: &rusqlite::Row<'_>| -> rusqlite::Result<(i64, Value)> {
             let json: String = row.get(1)?;
             Ok((row.get(0)?, serde_json::from_str(&json).map_err(json_error)?))
@@ -3117,7 +3117,7 @@ fn belongs_to_its_project(
                      WHERE session_id = ?1 AND visible = 1 AND nested = 0 AND position < ?2
                      ORDER BY position DESC LIMIT ?3"#,
             )?
-            .query_map(params![session_id, ceiling, limit as i64], read)?
+            .query_map(params![session_id, max_seq, limit as i64], read)?
             .collect::<rusqlite::Result<_>>()?;
         rows.reverse();
         let oldest = rows.first().map(|row| row.0);
@@ -3138,7 +3138,7 @@ fn belongs_to_its_project(
                    WHERE session_id=?1 AND visible=1 AND nested=1 AND position<?2
                    ORDER BY position DESC LIMIT ?3"#,
             )?
-            .query_map(params![session_id, ceiling, limit as i64], read)?
+            .query_map(params![session_id, max_seq, limit as i64], read)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.extend(nested);
         rows.sort_by_key(|row| row.0);
@@ -3217,7 +3217,7 @@ fn belongs_to_its_project(
         limit: usize,
     ) -> rusqlite::Result<TranscriptItemPage> {
         let newest_seq = self.newest_seq(session_id)?;
-        let ceiling = before.filter(|cursor| *cursor > 0).unwrap_or(i64::MAX);
+        let max_seq = before.filter(|cursor| *cursor > 0).unwrap_or(i64::MAX);
         let mut rows: Vec<(i64, Value)> = self
             .connection
             .prepare_cached(
@@ -3225,7 +3225,7 @@ fn belongs_to_its_project(
                      WHERE session_id=?1 AND parent_id=?2 AND position<?3 AND visible=1
                      ORDER BY position DESC LIMIT ?4"#,
             )?
-            .query_map(params![session_id, parent_id, ceiling, limit as i64 + 1], |row| {
+            .query_map(params![session_id, parent_id, max_seq, limit as i64 + 1], |row| {
                 let json: String = row.get(1)?;
                 Ok((row.get(0)?, serde_json::from_str::<Value>(&json).map_err(json_error)?))
             })?
@@ -3644,7 +3644,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     {
         transaction.execute_batch("ALTER TABLE session ADD COLUMN profile TEXT;")?;
     }
-    // Whether the user named the chat by hand, so a project's name template
+    // Whether the user named the chat manually, so a project's name template
     // can leave that name alone without reading the chat's events on every
     // list. Filled once from the same events `explicit_title` reads.
     if !columns(transaction, "session")?
@@ -4545,7 +4545,7 @@ mod tests {
         }
     }
 
-    /// A chat that is gone has nothing left to say.
+    /// A chat that has been removed has nothing left to say.
     #[test]
     fn deleting_a_chat_takes_what_was_said_about_it() {
         let root = tempfile::tempdir().unwrap();
@@ -6208,7 +6208,7 @@ mod tests {
 
         let opened = |store: &Store| {
             assert_eq!(snapshot(store.connection()), before);
-            assert!(!table_exists(store.connection(), "event").unwrap(), "the log is gone");
+            assert!(!table_exists(store.connection(), "event").unwrap(), "the log has been removed");
             let items = store.transcript_items("old-chat", None, 40).unwrap();
             assert_eq!(items.newest_seq, 2);
             assert_eq!(items.items.len(), 1);
@@ -6275,7 +6275,7 @@ mod tests {
      * out of the way, because that is the state every install that ran the old
      * code is in. What is asserted is what the user loses and keeps: one row
      * in the sidebar, the fullest transcript of the four, and their own card
-     * link and billed turn carried over from a row that is gone.
+     * link and billed turn carried over from a row that has been removed.
      */
     #[test]
     fn workbench_store_keeps_one_row_per_chat_another_program_holds() {

@@ -65,7 +65,7 @@
   "ini": "a settings file",
   "config": "settings",
   "cache": "kept-ready copy",
-  "invalidate": "throw away the kept-ready copy",
+  "invalidate": "discard the kept-ready copy",
   "allocate": "set aside memory",
   "async": "runs in the background",
   "thread": "a parallel worker",

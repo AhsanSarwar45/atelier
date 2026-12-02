@@ -274,7 +274,7 @@ for (const provider of ['claude', 'codex']) {
       await command(request, { type: 'session.close', sessionId: s.id });
       await expect.poll(async () => {
         const resumed = await request.post('/api/workbench/command', { data: { type: 'session.resume', sessionId: s.id, externalId: info.externalId, provider, projectId: alpha.id, projectPath: alpha.path } });
-        if (!resumed.ok()) expect(await resumed.text()).toContain('Another program has this chat open');
+        if (!resumed.ok()) expect(await resumed.text()).toContain('This chat is open in another app');
         return resumed.ok();
       }, { timeout: 30_000, intervals: [500, 1000] }).toBe(true);
       await page.reload();

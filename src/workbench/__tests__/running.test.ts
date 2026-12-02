@@ -160,7 +160,7 @@ describe('which chats somebody is working in', () => {
     });
   });
 
-  it('a marker left behind by a process that is gone is not', () => {
+  it('a marker left behind by a process that has exited is not', () => {
     expect(runningChats([marker()], machine({}))).toEqual(new Map());
   });
 
@@ -213,7 +213,7 @@ describe('which chats somebody is working in', () => {
 describe('who is at the other end, and why the answer changes nothing', () => {
   /**
    * Measured on this machine, 2026-08-19: the one live `sdk-ts` marker was
-   * Zed's Claude agent, seven hours into a conversation in this repository. A
+   * Zed's Claude agent, seven hours into a conversation in this repo. A
    * person is working in there through a host rather than a terminal, so a rule
    * that counted only terminals would draw that chat as asleep and offer to
    * wake a second agent on it (bw-dmxj.13).
@@ -230,7 +230,7 @@ describe('who is at the other end, and why the answer changes nothing', () => {
   });
 });
 
-describe('when the writing box is not the user’s to type in', () => {
+describe('when the message input is not the user’s to type in', () => {
   const OURS = 'c1';
 
   it('says so for a chat dormant here that a live process has open', () => {

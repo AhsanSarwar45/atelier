@@ -93,7 +93,7 @@ describe('the SDK’s own notes in their colour', () => {
 
   it('says a stop they asked for in English', () => {
     expect(drawn('[Request interrupted by user]').text).toBe('You stopped this run.');
-    expect(drawn('[Request interrupted by user for tool use]').text).toBe('You stopped this run while a tool was going.');
+    expect(drawn('[Request interrupted by user for tool use]').text).toBe('Interrupted while a tool was running.');
   });
 
   it('quotes a marker this build has never met, rather than drawing it as their message', () => {
@@ -116,12 +116,12 @@ describe('the SDK’s own notes in their colour', () => {
     expect(drawn(printed)).toMatchObject({
       row: 'machine',
       kind: 'user/command_output',
-      text: 'That command said: Everything is fine',
+      text: 'Command output: Everything is fine',
     });
   });
 });
 
-describe('the ones that are their after all', () => {
+describe('the ones that are theirs after all', () => {
   it('gives them back the slash command they ran', () => {
     const wrapped = [
       '<command-name>/compact</command-name>',
@@ -136,7 +136,7 @@ describe('the ones that are their after all', () => {
       'The user sent a new message while you were working:',
       'stop and look at the screenshot',
       '',
-      'This is how the SDK passes on a message mid-turn, and it is not their.',
+      'This is how the SDK passes on a message mid-turn, and it is not theirs.',
     ].join('\n');
     expect(drawn(wrapped)).toMatchObject({ row: 'other', text: 'stop and look at the screenshot' });
   });
@@ -155,7 +155,7 @@ describe('the ones that are their after all', () => {
     expect(drawn(brief)).toMatchObject({ row: 'other', text: 'everything going well? any obstructions?' });
   });
 
-  it('files the briefing as the machine’s when it carries no line of their', () => {
+  it('files the briefing as the machine’s when it carries no line of theirs', () => {
     const brief = '<fork-boilerplate>\nYou are a worker fork.\n</fork-boilerplate>';
     expect(drawn(brief)).toMatchObject({ row: 'machine', kind: 'user/fork_brief' });
   });

@@ -8,12 +8,12 @@ import { foldAll } from '../../src/workbench/fold';
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
- * The strip above the writing box and the badges inside it are one list
+ * The strip above the message input and the badges inside it are one list
  * (bw-oamr.8).
  *
  * They were two readings of the draft: the strip read the attached files, the
  * badges read those AND every path typed in the line. So a path the user
- * wrote had a badge and no tile, and there was no way to take it back out
+ * wrote had a badge and no tile, and there was no way to undo it out
  * except by finding the characters and deleting them.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/the-strip-and-the-badges-are-one-thing.spec.ts

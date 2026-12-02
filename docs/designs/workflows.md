@@ -30,7 +30,7 @@ workflow says so.
   as `agent: {provider, profile_id, model, effort}`; `profile_id` is left out
   for the provider's own sign-in. A workflow without an agent refuses to
   start, and its schedule skips it.
-- **Runs at once** (`max_concurrent`, 1 when unset): how many runs may work
+- **Max concurrent runs** (`max_concurrent`, 1 when unset): how many runs may work
   at the same time. More runs wait with status **Queued**.
 - **Worktree:** the branch, with `{{item.…}}` placeholders, and the base
   branch that a new branch starts from.
@@ -55,7 +55,7 @@ workflow says so.
 1. **Start.** The user clicks **Run**, picks items and clicks **Start**. The
    dialog starts from the workflow's agent and may pick another for these
    runs only. A schedule can also start runs on its own (see below). Every
-   new run is **Queued** first. While fewer than **Runs at once** runs hold a
+   new run is **Queued** first. While fewer than **Max concurrent runs** runs hold a
    slot, the server starts the oldest queued run. Only a working agent holds
    a slot: a run that has a chat and is **Running**. A run that **Needs you**,
    a run on a Wait stage, and a run that finishes or is stopped hold none.
@@ -99,7 +99,7 @@ workflow says so.
    runs again. That counts as an attempt, so a stage that keeps dying stops
    for the user. A chat whose agent is still there but whose turn ended on
    an error or a stop waits for the user. When the user stops a run's chat
-   by hand, the run waits for them with "You stopped the chat" and is not
+   manually, the run waits for them with "You stopped the chat" and is not
    started again.
 
 A run's chat shows the stage it is on as a badge, in the chat's badge bar
@@ -159,7 +159,7 @@ to go back to fixing.
   that route when the agent's turn ends.
 - The stage's check never overrides a reported outcome. The tick skips a run
   whose agent has reported, and a check that finishes after a report
-  changes nothing. If the chat is gone before its turn ends, as after a
+  changes nothing. If the chat has been removed before its turn ends, as after a
   restart, the next tick follows the reported outcome.
 - An agent waiting inside its own stage can finish the stage early the same
   way.
@@ -183,7 +183,7 @@ off, the run stops for the user at that point.
   workflow's stages.
 - **Answer questions:** the reminder for a turn that ends with no report,
   which usually means the agent asked something, also tells the agent to use
-  its best judgment, say what it chose and carry on. With the switch off,
+  its best judgment, say what it chose and continue. With the switch off,
   the reminder says to ask the user with `atelier workflow block`.
 
 These checks run in that order whenever a turn ends: a `block` first, then a

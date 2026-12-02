@@ -13,7 +13,7 @@
  * width is a column of two words per line.
  *
  * The chat's own kind switches are deliberately not applied. A reader who has
- * turned commands off in the conversation has turned them off in the
+ * turned commands off in the conversation has disabled them in the
  * conversation; this pane is opened to see everything one agent did, and a
  * pane that silently hid half of it would be worse than no pane.
  */
@@ -93,7 +93,7 @@ function RelayBox({ row, sessionId, typing }: { row: SubagentRow; sessionId: str
     setRefused(null);
     void sendCommand({ type: 'agent.say', sessionId, agentId: row.id, text: said })
       .then(() => setText(''))
-      .catch((e: unknown) => setRefused(`Not sent. ${e instanceof Error ? e.message : String(e)}`))
+      .catch((e: unknown) => setRefused(`Couldn't send. ${e instanceof Error ? e.message : String(e)}`))
       .finally(() => setSending(false));
   };
 
@@ -123,7 +123,7 @@ function RelayBox({ row, sessionId, typing }: { row: SubagentRow; sessionId: str
           className="w-full leading-6"
         />
         <div className="mt-1.5 flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Sent through the main chat</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Sent via the main chat</span>
           <SendButton testId="agent-view-relay-send" disabled={sending || text.trim() === ''} onClick={send} />
         </div>
       </ComposerFrame>

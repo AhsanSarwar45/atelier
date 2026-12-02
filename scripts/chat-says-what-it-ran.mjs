@@ -98,7 +98,7 @@ const IN_FRONT = new Set([
 ]);
 
 /** Anything a sentence could say to mean something was thrown away. */
-const SAYS_SO = /delet|kill|remov|shred|threw away|throwing away|formatted|wiped|force-push/i;
+const SAYS_SO = /delet|kill|remov|shred|discarded|discarding|formatted|wiped|force-push/i;
 
 /** A delete or a kill handed to a shell as a string: `sh -c 'cd x && rm -rf y'`. */
 const HANDED_TO_A_SHELL = /\b(?:sh|bash|zsh|dash)\s+(?:-\w+\s+)*-\w*c\w*\s+(['"])([\s\S]*?)\1/g;
@@ -314,7 +314,7 @@ console.log(
   `  ${mark(hidden === 0)} A delete is never hidden — ${deletes} commands throw something away, ${hidden} show nothing about it on the row.`,
 );
 console.log(
-  `  ${mark(eachUs <= EACH_US)} Costs nothing perceptible — ${eachUs.toFixed(2)}us a command, ${(Number(nanos) / 1e6).toFixed(0)}ms for the lot (ceiling ${EACH_US}us).`,
+  `  ${mark(eachUs <= EACH_US)} Costs nothing perceptible — ${eachUs.toFixed(2)}us a command, ${(Number(nanos) / 1e6).toFixed(0)}ms for the lot (limit ${EACH_US}us).`,
 );
 
 if (hiddenSample.length > 0) {

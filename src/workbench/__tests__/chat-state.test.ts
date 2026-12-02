@@ -124,7 +124,7 @@ describe('a chat open in another program', () => {
     expect(read.external).toEqual({ client: 'terminal' });
   });
 
-  it('keeps the external session and drops the activity when the live stream is gone', () => {
+  it('keeps the external session and drops the activity when the live stream has been removed', () => {
     // The screens keep this value while the stream is disconnected, which is
     // up to half a minute of retrying, and a spinner rendered from it keeps
     // spinning and counting, identical to a chat that is really working
@@ -286,21 +286,21 @@ describe('the line shown in place of the message input for an external session',
 
   it('says they have it open whatever they are doing, because that is what is true', () => {
     for (const doing of ['working', 'idle', 'unknown'] as const) {
-      expect(externalSessionLine(openElsewhere(doing)), `${doing} said nothing about where it is open`).toContain('has this chat open');
+      expect(externalSessionLine(openElsewhere(doing)), `${doing} said nothing about where it is open`).toContain('This chat is open in');
     }
   });
 
-  it('names a terminal as somebody and anything else as another program', () => {
+  it('names a terminal as a terminal and anything else as another app', () => {
     expect(externalSessionLine(openElsewhere('idle', 'terminal'))).toContain('in a terminal');
-    expect(externalSessionLine(openElsewhere('idle', 'program'))).toContain('Another program');
+    expect(externalSessionLine(openElsewhere('idle', 'program'))).toContain('another app');
     expect(externalSessionLine(openElsewhere('idle', 'program'))).not.toContain('terminal');
   });
 
-  it('promises the box back when they let go, not when they stop working', () => {
+  it('promises the input back when the other session closes the chat, not when it stops working', () => {
     // A terminal that has stopped working still has the conversation open, so
     // "when they stop" promised an input that does not come back.
     const line = externalSessionLine(openElsewhere('idle'));
-    expect(line).toContain('comes back when they let go');
+    expect(line).toContain('returns when the other session closes the chat');
     expect(line).not.toContain('when they stop');
   });
 
@@ -330,7 +330,7 @@ describe('the whole vocabulary for what a chat is doing', () => {
    * Every word the reading can draw, and what each one is owed.
    *
    * Written out here rather than read off the tables under test, so a table
-   * edited by hand cannot quietly agree with itself. The manager's screenshot,
+   * edited manually cannot quietly agree with itself. The manager's screenshot,
    * 2026-08-22, is why there is more than one row: a two-minute compacting run
    * drawn as `Working 1h 38m`, which is what a reading with a single
    * busy-or-not signal has to say about every one of these.
@@ -349,11 +349,11 @@ describe('the whole vocabulary for what a chat is doing', () => {
     { doing: 'running', word: 'Running', mark: 'running', counts: true, working: true },
     { doing: 'compacting', word: 'Compacting', mark: 'compacting', counts: true, working: true },
     { doing: 'retrying', word: 'Retrying', mark: 'retrying', counts: true, working: true },
-    { doing: 'helping', word: 'Background working', mark: 'helping', counts: true, working: true },
+    { doing: 'helping', word: 'Running in background', mark: 'helping', counts: true, working: true },
     { doing: 'working', word: 'Working', mark: 'working', counts: true, working: true },
     // Not working: it is the chat asking rather than answering, and the whole
     // point of its own mark is that the two do not look alike.
-    { doing: 'waiting', word: 'Waiting for you', mark: 'waiting', counts: true, working: false },
+    { doing: 'waiting', word: 'Needs input', mark: 'waiting', counts: true, working: false },
     { doing: 'idle', word: 'Idle', mark: 'ready', counts: false, working: false },
     // No status is known. A badge beside it may still show that an external
     // session has the chat open; the chip itself renders nothing.
@@ -438,10 +438,10 @@ describe('the whole vocabulary for what a chat is doing', () => {
     // taken off `starting`: this one has a conversation behind it and is worth
     // watching.
     const read = chatState({ state: 'starting', label: '', since: 5_000, spokenIn: true });
-    expect([read.working, read.since, read.word]).toEqual([true, 5_000, 'Coming back']);
+    expect([read.working, read.since, read.word]).toEqual([true, 5_000, 'Resuming']);
     // And a caller with no way of knowing reads it exactly as it always did.
     const unasked = chatState({ state: 'starting', label: '', since: 5_000 });
-    expect([unasked.working, unasked.since, unasked.word]).toEqual([true, 5_000, 'Coming back']);
+    expect([unasked.working, unasked.since, unasked.word]).toEqual([true, 5_000, 'Resuming']);
   });
 
   it('every state of ours that is at rest reads as idle, and counts nothing', () => {

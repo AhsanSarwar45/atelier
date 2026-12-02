@@ -12,7 +12,7 @@
  * tabs only changes which one is displayed. `TerminalPane` builds its terminal
  * and its socket in an effect and destroys both in that effect's cleanup, on
  * purpose and for good reasons of its own — so unmounting a pane to hide it
- * would drop the socket, throw away everything the shell had printed and put
+ * would drop the socket, discard everything the shell had printed and put
  * the user back at the bottom of a screen they had scrolled up from. Hiding
  * costs a box with no size, which is a state the pane is built to sit in
  * quietly: it measures nothing until it has a size again.
@@ -88,7 +88,7 @@ function TabStrip({ searching, onSearch }: { searching: boolean; onSearch: () =>
               // Named by the folder rather than by the short name on the tab:
               // two shells in two projects called `web` are one tab apart, and
               // this is the label somebody closing one by ear hears.
-              closeLabel={`Close the shell in ${tabWhere(tab.folder)}`}
+              closeLabel={`Close terminal in ${tabWhere(tab.folder)}`}
             >
               <span className="max-w-40 truncate">{tabName(tab.folder)}</span>
             </TabsTrigger>
@@ -97,7 +97,7 @@ function TabStrip({ searching, onSearch }: { searching: boolean; onSearch: () =>
         <div className="flex shrink-0 items-center px-1">
           <ToolButton
             icon={<Plus />}
-            label="Open another shell"
+            label="New terminal"
             onClick={openTab}
             busy={opening}
             size="2xs"
@@ -131,7 +131,7 @@ function TabStrip({ searching, onSearch }: { searching: boolean; onSearch: () =>
             // needed one is looking for; no glyph carries that, and the drawing
             // this started as — a bare diagonal stroke — said nothing at all.
             icon={<span aria-hidden className="font-mono text-[10px] leading-none">^C</span>}
-            label="Stop what is running (Ctrl-C)"
+            label="Interrupt (Ctrl+C)"
             data-testid="terminal-interrupt"
             disabled={!active}
             onClick={() => {

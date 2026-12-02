@@ -128,7 +128,7 @@ const badgeClass = (kind: FileKind) =>
   cn(FILE_BADGE_CLASS, FILE_KINDS[kind].color);
 
 /**
- * One badge, for both things the writing box draws as one.
+ * One badge, for both things the message input draws as one.
  *
  * A path the user typed and an image they attached are the same object to
  * them — a file, named in the line they are writing — and they were two
@@ -329,7 +329,7 @@ const composerTheme = EditorView.theme({
     color: 'inherit',
     // 16px, and not a pixel under. Safari on an iPhone zooms the whole page in
     // when a control smaller than this takes focus, and never zooms back out —
-    // so tapping the writing box threw the layout sideways and read as the box
+    // so tapping the message input threw the layout sideways and read as the box
     // being broken (bw-ad3r.8).
     fontSize: '16px',
   },
@@ -430,7 +430,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
     const start = opening.current;
     const editor = new ComposerView({
       doc: start.value,
-      // At the end of what is already there: a draft they left in this chat is
+      // At the end of the existing text: a draft they left in this chat is
       // one they are going on with, not one they are about to type in front of.
       selection: { anchor: start.value.length },
       parent,
@@ -578,7 +578,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
 });
 
 /**
- * The frame every writing box sits in: the chat's own, and the one in a
+ * The frame every message input sits in: the chat's own, and the one in a
  * subagent's pane. One drawing, so the two never read as different controls.
  */
 export function ComposerFrame({
@@ -606,7 +606,7 @@ export function ComposerFrame({
   );
 }
 
-/** The round send button at the end of a writing box's row. */
+/** The round send button at the end of a message input's row. */
 export function SendButton({
   testId = 'send-button',
   disabled,

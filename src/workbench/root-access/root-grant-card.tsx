@@ -82,7 +82,7 @@ function timeLeft(endsAt: string | null | undefined): string | null {
 }
 
 const STATE_CHIP: Record<RootGrant['state'], { label: string; variant: 'warning' | 'success' | 'secondary' | 'destructive' }> = {
-  waiting: { label: 'Waiting for you', variant: 'warning' },
+  waiting: { label: 'Needs input', variant: 'warning' },
   approved: { label: 'Approved', variant: 'success' },
   denied: { label: 'Denied', variant: 'secondary' },
   ended: { label: 'Ended', variant: 'secondary' },

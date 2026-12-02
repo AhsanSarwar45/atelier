@@ -51,7 +51,7 @@ pub struct Words<F> {
     pub all: Vec<Vec<Term<F>>>,
     /// What says any of these is left out.
     pub none: Vec<Term<F>>,
-    /// What could not be read, in the words typed.
+    /// What could not be loaded, in the words typed.
     pub ignored: Vec<String>,
 }
 
@@ -295,7 +295,7 @@ pub struct Dates {
 }
 
 impl Dates {
-    /// Take a date key, or `None` for a key that is not one.
+    /// Take a date key, or `None` for an invalid key.
     pub fn take(&mut self, key: &str, value: &str, now: DateTime<Local>) -> Option<Key> {
         let span = match key {
             "after" | "since" | "before" | "until" | "on" | "during" => day_span(value, now),

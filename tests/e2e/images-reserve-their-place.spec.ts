@@ -145,7 +145,7 @@ test.describe('an image in an older message', () => {
       // Up to the top of what is loaded, which asks for the page before it. The
       // rows of that page arrive all at once, images and all, and every one of
       // them is measured in the frame it arrives in.
-      for (let go = 0; go < 3; go += 1) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
         await page.evaluate(() => {
           const box = document.querySelector('[data-testid="transcript"]') as HTMLElement;
           box.scrollTop = 0;

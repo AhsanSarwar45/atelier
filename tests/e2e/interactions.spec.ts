@@ -39,7 +39,7 @@ test('questions and proposed plans share one complete interaction language', asy
       { id: 'implement', kind: 'implement', label: 'Implement plan', description: 'Leave Plan mode and begin implementation.' },
       { id: 'request_changes', kind: 'request_changes', label: 'Request changes', description: 'Keep planning and explain what should change.', acceptsFeedback: true },
     ] },
-    { type: 'session.state', state: 'waiting_permission', label: 'Waiting for your answer' },
+    { type: 'session.state', state: 'waiting_permission', label: 'Needs input' },
   ];
   const events = bare.map((event, index) => ({ ...event, seq: index + 1, sessionId: CHAT, at: new Date(0).toISOString() })) as WbpEvent[];
   const snapshot = foldAll(events);

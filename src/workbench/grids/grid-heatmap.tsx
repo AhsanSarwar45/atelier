@@ -100,7 +100,7 @@ export function Legend({ className }: { className?: string }) {
 export function columnTip(column: Pick<GridColumn, 'name' | 'proofRule' | 'checks'>): string {
   const head = column.proofRule ? `${column.name}: ${column.proofRule}` : column.name;
   const commands = (column.checks ?? []).map((check) => (typeof check.command === 'string' ? check.command : '')).filter(Boolean);
-  if (!commands.length) return `${head}\nNo checks: its cells need one`;
+  if (!commands.length) return `${head}\nNo checks: add a check for its cells`;
   return `${head}\nChecks: ${commands.join('; ')}`;
 }
 
@@ -229,7 +229,7 @@ export function GridHeatmap({ rows, columns, cells, selection, onSelect, onOpenC
             <tr key={row.id} data-testid="grid-row" data-row={row.id} data-missing={row.missing || undefined} className={cn(row.missing && 'opacity-40')}>
               <th scope="row" className="sticky left-0 z-10 bg-background p-0 text-left font-normal" style={{ minWidth: names, maxWidth: names }}>
                 <div className="flex items-center">
-                <Tooltip label={row.missing ? 'Missing: the row search no longer lists it' : undefined} side="right">
+                <Tooltip label={row.missing ? 'Missing: no longer returned by the row search' : undefined} side="right">
                 <Button
                   type="button"
                   variant="foreground"

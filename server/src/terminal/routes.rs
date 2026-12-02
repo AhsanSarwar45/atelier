@@ -30,7 +30,7 @@
 //! in cannot say so on its own, since "Open in terminal" starts one in any
 //! folder of the project and a shell opened at home names no project at all.
 //!
-//! A path that is not there, or is there and is not a folder, is refused before
+//! A path that does not exist, or is not a directory, is rejected before
 //! a shell is started. The alternative is a spawn that fails somewhere inside
 //! the pty crate and reaches the user as a sentence about an error number.
 //!
@@ -601,7 +601,7 @@ pub(crate) mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_folder_that_is_not_one_is_refused_and_leaves_no_shell_behind() {
-        let folder = tempfile::tempdir().expect("somewhere to put a file that is not a folder");
+        let folder = tempfile::tempdir().expect("a temporary directory for a file that is not a directory");
         let a_file = folder.path().join("this-is-a-file");
         std::fs::write(&a_file, "not a folder").expect("a file to point at");
         let (shells, app) = a_register();

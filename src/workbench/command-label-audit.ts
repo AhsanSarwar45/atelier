@@ -41,7 +41,7 @@ const CLI_WITH_SHORT_HELP = new Set([
   'make', 'npm', 'npx', 'pnpm', 'report', 'yarn', 'check',
 ]);
 
-const SAYS_DESTRUCTION = /delet|kill|remov|shred|truncat|threw away|formatted|wiped|force-push/i;
+const SAYS_DESTRUCTION = /delet|kill|remov|shred|truncat|discarded|formatted|wiped|force-push/i;
 
 function hasCommandSubstitution(command: string): boolean {
   let quote = '';

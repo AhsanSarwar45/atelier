@@ -498,7 +498,7 @@ async fn run_standalone(
         .await;
     let staged = stage_from_archive(&archive_path, &current_dir).inspect_err(|e| {
         let _ = std::fs::remove_file(&archive_path);
-        warn!("The update archive could not be unpacked: {}", e);
+        warn!("The update archive could not be extracted: {}", e);
     })?;
     let _ = std::fs::remove_file(&archive_path);
 
@@ -818,7 +818,7 @@ fn generate_unix_restart_script(
     let content = format!(
         r#"#!/bin/sh
 # Written by the running program and removed by its last line. Waits for the
-# old process to let go of the port, then starts the new one Homebrew installed.
+# old process to release the port, then starts the new one Homebrew installed.
 set -e
 
 for _ in $(seq 1 30); do
@@ -889,7 +889,7 @@ fn stage_from_archive(archive: &Path, dir: &Path) -> Result<StagedUpdate, String
     let mut tar = tar::Archive::new(decoder);
     let entries = tar
         .entries()
-        .map_err(|e| format!("the update archive could not be read: {e}"))?;
+        .map_err(|e| format!("the update archive could not be loaded: {e}"))?;
 
     let mut got_program = false;
     let adapter_names = if cfg!(windows) {
@@ -905,7 +905,7 @@ fn stage_from_archive(archive: &Path, dir: &Path) -> Result<StagedUpdate, String
     let mut got_adapters = std::collections::HashSet::new();
     for entry in entries {
         let mut entry =
-            entry.map_err(|e| format!("a file in the update archive could not be read: {e}"))?;
+            entry.map_err(|e| format!("a file in the update archive could not be loaded: {e}"))?;
         if entry.header().entry_type() != tar::EntryType::Regular {
             continue;
         }
@@ -954,12 +954,12 @@ fn stage_from_archive(archive: &Path, dir: &Path) -> Result<StagedUpdate, String
     if !got_program {
         let _ = std::fs::remove_file(&staged_program);
         let _ = std::fs::remove_dir_all(&staged_adapters);
-        return Err("the update archive carried no atelier program".to_string());
+        return Err("The update archive doesn't contain the atelier binary".to_string());
     }
     if got_adapters.len() != adapter_names.len() {
         let _ = std::fs::remove_file(&staged_program);
         let _ = std::fs::remove_dir_all(&staged_adapters);
-        return Err("the update archive carried an incomplete ACP adapter bundle".to_string());
+        return Err("The update archive contains an incomplete ACP adapter bundle".to_string());
     }
 
     Ok(StagedUpdate {
@@ -1349,7 +1349,7 @@ mod tests {
         let refused = stage_from_archive(&archive_path, dir.path())
             .expect_err("an archive carrying no flat atelier must be refused");
         assert!(
-            refused.contains("no atelier"),
+            refused.contains("doesn't contain the atelier binary"),
             "the refusal must say the program was missing, got: {refused}"
         );
         assert!(

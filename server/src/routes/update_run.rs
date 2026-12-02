@@ -12,7 +12,7 @@
 //! measures the file brew is downloading into, because `brew` itself says
 //! nothing while it downloads.
 //!
-//! Only one update may run at a time. A second start is refused rather than
+//! Only one update may run at a time. A second start is rejected rather than
 //! doubled: two downloads writing the same staged file would race each other
 //! onto the program about to be swapped.
 

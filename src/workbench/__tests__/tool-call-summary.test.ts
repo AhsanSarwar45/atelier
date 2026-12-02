@@ -78,9 +78,9 @@ const RULES: Array<[string, string]> = [
   ['atelier tool present artifact --file report.json', 'Presented a visual artifact'],
   ['atelier init .', 'Set up Atelier for a project'],
   ['atelier service install', 'Set Atelier to start at login'],
-  ['atelier service uninstall', 'Stopped Atelier from starting at login'],
+  ['atelier service uninstall', 'Disabled starting Atelier at login'],
   ['atelier service status', 'Checked whether Atelier starts at login'],
-  ['atelier where', 'Read the Atelier addresses'],
+  ['atelier where', 'Showed the Atelier URLs'],
   ['atelier --data-dir', 'Read where Atelier keeps its data'],
   ['atelier run --no-browser', 'Started Atelier'],
   ['cargo --version', 'Checked the cargo version'],
@@ -108,11 +108,11 @@ const RULES: Array<[string, string]> = [
   ['git rebase main', 'Rebased onto main'],
   ['git rebase --continue', 'Continued the rebase'],
   ['git stash', 'Stashed the changes'],
-  ['git stash pop', 'Took the stash back'],
+  ['git stash pop', 'Popped the stash'],
   ['git reset', 'Unstaged the changes'],
   ['git restore src/x.ts', 'Restored src/x.ts'],
   ['git blame src/x.ts', 'Blamed src/x.ts'],
-  ['git worktree add worktrees/bw-7ks.24 -b bw-7ks.24', 'Made a worktree at bw-7ks.24'],
+  ['git worktree add worktrees/bw-7ks.24 -b bw-7ks.24', 'Created a worktree at bw-7ks.24'],
   ['git worktree list', 'Listed the worktrees'],
   ['git branch -d old', 'Deleted a branch'],
   ['git -C /home/me/project branch -d old', 'Deleted a branch'],
@@ -133,7 +133,7 @@ const RULES: Array<[string, string]> = [
   ['gh pr view 12', 'Read a pull request'],
   ['gh pr list', 'Listed the pull requests'],
   ['gh run list', 'Checked a workflow run'],
-  ['gh api /repos/a/b', 'Asked the GitHub API'],
+  ['gh api /repos/a/b', 'Queried the GitHub API'],
 
   // Building, testing, linting — both sides of this repo.
   ['cargo build --release', 'Built the Rust project'],
@@ -174,20 +174,20 @@ const RULES: Array<[string, string]> = [
   // Reading.
   ['cat src/workbench/fold.ts', 'Read workbench/fold.ts'],
   ['cat a.ts b.ts', 'Read 2 files'],
-  ['head -20 src/x.ts', 'Read the top of src/x.ts'],
-  ['tail -50 out.log', 'Read the end of out.log'],
+  ['head -20 src/x.ts', 'Read the first lines of src/x.ts'],
+  ['tail -50 out.log', 'Read the last lines of out.log'],
   ['ls -la src/workbench', 'Listed src/workbench'],
   ['ls', 'Listed this folder'],
   ['wc -l src/x.ts', 'Counted src/x.ts'],
   ['stat src/x.ts', 'Checked src/x.ts'],
-  ['du -sh .', 'Measured what is on disk'],
+  ['du -sh .', 'Checked disk usage'],
   ['df -h', 'Checked the free space'],
   ['diff a.txt b.txt', 'Compared a.txt and b.txt'],
   ['cmp a.txt b.txt', 'Compared a.txt and b.txt'],
   ['join users.txt roles.txt', 'Joined matching lines from files'],
-  ['strings bin/x', 'Read the text out of bin/x'],
+  ['strings bin/x', 'Extracted text from bin/x'],
   ['nl -ba .codex/hooks.json', 'Read numbered .codex/hooks.json'],
-  ['tail -n +1 output.log', 'Read the end of output.log'],
+  ['tail -n +1 output.log', 'Read the last lines of output.log'],
   ['sed -n "120,180p" src/x.ts', 'Read part of src/x.ts'],
   ['tsx scripts/check.ts', 'Ran check.ts'],
   ['scripts/run.py --help; scripts/move.sh --help', 'Read the run options, then read the move options'],
@@ -205,7 +205,7 @@ const RULES: Array<[string, string]> = [
 
   // Changing things on disk.
   ['sed -i "s/a/b/" src/x.ts', 'Rewrote src/x.ts'],
-  ['awk "{print $1}" src/x.ts', 'Picked fields out of a file'],
+  ['awk "{print $1}" src/x.ts', 'Extracted fields from a file'],
   ['mkdir -p out/x', 'Made out/x'],
   ['touch a.ts', 'Made a.ts'],
   ['cp a.ts b.ts', 'Copied a.ts to b.ts'],
@@ -225,14 +225,14 @@ const RULES: Array<[string, string]> = [
   ['curl -s https://api.github.com/repos/a/b', 'Fetched api.github.com/repos/a/b'],
   ['curl -sS http://localhost:3008/api/issues', 'Fetched localhost:3008/api/issues'],
   ['wget https://example.com/x.tar.gz', 'Downloaded example.com/x.tar.gz'],
-  ['ssh box "uptime"', 'Checked how long the system has run'],
-  ['rsync -a a/ b/', 'Copied files across'],
+  ['ssh box "uptime"', 'Checked uptime'],
+  ['rsync -a a/ b/', 'Synced files'],
 
   // The machine.
-  ['ps aux', 'Listed what is running'],
+  ['ps aux', 'Listed processes'],
   ['pgrep -f workbench', 'Looked for workbench'],
-  ['ss -ltnp', 'Checked what is listening'],
-  ['lsof -i :3008', 'Checked what is listening'],
+  ['ss -ltnp', 'Checked listening ports'],
+  ['lsof -i :3008', 'Checked listening ports'],
   ['systemctl restart nginx', 'Restarted nginx'],
   ['systemctl status atelier', 'Checked atelier'],
   ['systemctl --user stop atelier', 'Stopped atelier'],
@@ -251,7 +251,7 @@ const RULES: Array<[string, string]> = [
   // Data, and waiting.
   ['sqlite3 data/app.db "select 1"', 'Queried app.db'],
   ['psql -c "select 1"', 'Queried the database'],
-  ['jq .name package.json', 'Picked fields out of some JSON'],
+  ['jq .name package.json', 'Extracted fields from some JSON'],
   ['sleep 5', 'Waited 5s'],
 ];
 
@@ -502,7 +502,7 @@ describe('a delete is never hidden', () => {
     const byFlag = whatACommandDid('find . -name "*.log" -delete');
     expect(byFlag?.said).toBe('Deleted every *.log');
     expect(byFlag?.grave).toBe(true);
-    expect(whatACommandDid('find . -delete')?.said).toBe('Deleted what it found');
+    expect(whatACommandDid('find . -delete')?.said).toBe('Deleted matching files');
     // And a find that deletes nothing is still just a look around.
     expect(whatACommandDid('find . -name "*.tmp"')?.grave).toBe(false);
   });
@@ -557,8 +557,8 @@ describe('a delete is never hidden', () => {
       ['pkill -f workbench', 'Killed workbench'],
       ['killall node', 'Killed node'],
       ['git push --force-with-lease', 'Force-pushed'],
-      ['git reset --hard', 'Threw away every change'],
-      ['git clean -fd', 'Threw away untracked files'],
+      ['git reset --hard', 'Discarded every change'],
+      ['git clean -fd', 'Removed untracked files'],
       ['docker rm -f api', 'Removed a container'],
       ['kubectl delete pod api', 'Deleted pod api'],
     ] as Array<[string, string]>) {
@@ -590,7 +590,7 @@ describe('a delete is never hidden', () => {
     expect(whatACommandDid('playwright --list')).toMatchObject({ said: 'Listed the browser tests', kind: 'read' });
     expect(whatACommandDid('tsc --noEmit')).toMatchObject({ said: 'Typechecked', kind: 'build' });
     expect(whatACommandDid('eslint src')).toMatchObject({ said: 'Linted', kind: 'lint' });
-    expect(whatACommandDid("awk '{print $1}'")).toMatchObject({ said: 'Picked fields out of input', kind: 'data' });
+    expect(whatACommandDid("awk '{print $1}'")).toMatchObject({ said: 'Extracted fields from input', kind: 'data' });
     expect(whatACommandDid('mongosh db')).toMatchObject({ said: 'Queried MongoDB', kind: 'data' });
     expect(whatACommandDid('pwd')).toMatchObject({ said: 'Checked the current folder', kind: 'system' });
     expect(whatACommandDid('unlink old.txt')).toMatchObject({ said: 'Deleted old.txt', kind: 'grave', grave: true });
@@ -697,13 +697,13 @@ describe('the tools that are not commands', () => {
     ['Skill', { skill: 'report' }, 'Ran the report skill'],
     ['WebFetch', { url: 'https://docs.anthropic.com/en/api' }, 'Fetched docs.anthropic.com/en/api'],
     ['WebSearch', { query: 'vitest jsdom' }, 'Searched the web for vitest jsdom'],
-    ['BashOutput', { bash_id: '1' }, 'Checked on a command left running'],
+    ['BashOutput', { bash_id: '1' }, 'Checked a background command'],
     ['Wait', {}, 'Waited for a running command'],
-    ['ToolSearch', { query: 'select:Read' }, 'Looked for a tool it could use'],
+    ['ToolSearch', { query: 'select:Read' }, 'Searched for tools'],
     ['LSP', { operation: 'goToDefinition', filePath: '/repo/src/app.ts' }, 'Looked up goToDefinition in src/app.ts'],
     ['request_user_input', {}, 'Asked you a question'],
     ['SendFeedback', {}, 'Sent feedback'],
-    ['mcp__chrome-devtools__take_screenshot', {}, 'Looked at the screen'],
+    ['mcp__chrome-devtools__take_screenshot', {}, 'Took a screenshot'],
     ['mcp__chrome-devtools__take_screenshot', { filePath: '/tmp/proof.png' }, 'Saved a screenshot to tmp/proof.png'],
     ['mcp__chrome-devtools__navigate_page', {}, 'Opened a page'],
     ['mcp__chrome-devtools__upload_file', {}, 'Uploaded a file to the page'],
@@ -812,7 +812,7 @@ describe('both sides say it the same way', () => {
   });
 
   it('still agrees about one longer than even a command is allowed', () => {
-    // Past COMMAND_KEPT the cut bites again, and one command in 69,017 of their
+    // Past COMMAND_KEPT the cut bites again, and one command in 69,017 of theirs
     // is that long. Both sides then read the SAME cut text, so they say the
     // same thing about it — which is all that can be promised there.
     const huge = ['npm test', `echo ${'a'.repeat(COMMAND_KEPT)}`, 'rm -rf dist'].join(' && ');
@@ -848,7 +848,7 @@ describe('what is still happening is said in the present', () => {
     expect(whileItRuns('Ran the tests')).toBe('Running the tests');
     expect(whileItRuns('Deleted dist')).toBe('Deleting dist');
     expect(whileItRuns('Wrote workbench/fold.ts')).toBe('Writing workbench/fold.ts');
-    expect(whileItRuns('Threw away every change')).toBe('Throwing away every change');
+    expect(whileItRuns('Discarded every change')).toBe('Discarding every change');
     expect(whileItRuns('Force-pushed')).toBe('Force-pushing');
   });
 

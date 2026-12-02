@@ -105,13 +105,13 @@ describe('control widgets', () => {
   });
 
   it('says what went wrong when the server refuses, and keeps the link', async () => {
-    answer = () => new Error('The server is not answering.');
+    answer = () => new Error('The server is not responding.');
     render(<ChatWidgetView widget={mcp} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('The server is not answering.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server is not responding.');
     expect(screen.getByRole('link', { name: 'Open in settings' })).toBeVisible();
   });
 
-  it('says when the item is gone, and keeps the link', async () => {
+  it('says when the item has been removed, and keeps the link', async () => {
     answer = () => ({ servers: [] });
     render(<ChatWidgetView widget={mcp} />);
     expect(await screen.findByText('Not found')).toBeVisible();

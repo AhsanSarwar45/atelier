@@ -104,7 +104,7 @@ describe('the bar on the screen', () => {
     expect(bar?.getAttribute('data-capped'), 'the last of it belongs to the finish').toBe('true');
   });
 
-  it('is gone the moment the run finishes, because the state it belongs to has', () => {
+  it('has been removed the moment the run finishes, because the state it belongs to has', () => {
     // The finish is not the bar reaching the end — it is a different state, and
     // this one takes its bar with it.
     expect(foot('thinking', SUMMARY_TYPICAL_MS), 'a think has no predictable length to fill against').toBeNull();

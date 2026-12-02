@@ -34,7 +34,7 @@ use super::store::StandingLimit;
 const EVERY: Duration = Duration::from_secs(15);
 
 /// How long after the reset the chat is sent on, so a provider whose clock
-/// runs a little behind has let go of the limit by then.
+/// runs a little behind has release the limit by then.
 const GRACE: chrono::Duration = chrono::Duration::minutes(1);
 
 /// What the chat is sent.
@@ -94,7 +94,7 @@ async fn announce(registry: &WorkbenchRegistry, session_id: &str, at: DateTime<U
         Err(error) => Err(error.to_string()),
     };
     if let Err(error) = appended {
-        tracing::warn!(chat = session_id, %error, "a planned resume could not be recorded");
+        tracing::warn!(chat = session_id, %error, "failed to schedule resume");
     }
 }
 
@@ -135,7 +135,7 @@ struct Plan {
 }
 
 impl Plan {
-    /// `since` is when resuming was turned on; a limit that reset before then
+    /// `since` is when resuming was enabled; a limit that reset before then
     /// is left as it is.
     fn next(&mut self, standing: &[StandingLimit], since: DateTime<Utc>, now: DateTime<Utc>) -> Vec<Step> {
         let present: HashSet<(String, i64)> =
@@ -314,7 +314,7 @@ mod tests {
         assert_eq!(lifts_at(&resets("try again at Sep 3rd, 2020 9:25 PM"), noticed, &Utc), None);
     }
 
-    /// When resuming was turned on, before every limit below resets.
+    /// When resuming was enabled, before every limit below resets.
     const ON: DateTime<Utc> = DateTime::from_timestamp_nanos(1_791_504_000_000_000_000);
 
     fn standing(session_id: &str, seq: i64, retry_at: &str) -> StandingLimit {

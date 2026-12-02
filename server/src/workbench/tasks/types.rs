@@ -60,7 +60,7 @@ pub const TYPES: &[TaskType] = &[
     TaskType { name: "bug", code: true, review: false,
         plan: "symptom, repro_steps[], expected, actual, suspected_area?",
         result: "root_cause, fix, proof (evidence that it failed before and passes after), regression_checked[], screens[]? {name, before?, after} (required when the commits change visual files; use ui_bug or render_bug for a bug you can see)",
-        description: "Something works wrong: a wrong result, a crash, an error, data lost. Not for a bug you judge by looking: use ui_bug for one on a screen, render_bug for one in a 3D render.",
+        description: "Something is broken: a wrong result, a crash, an error, data lost. Not for a bug you judge by looking: use ui_bug for one on a screen, render_bug for one in a 3D render.",
         items: &[
             ("repro-test", "A test reproduces the bug and fails before the fix"),
             ("same-bug-elsewhere", "Other code with the same pattern is checked for the same mistake"),
@@ -114,7 +114,7 @@ pub const TYPES: &[TaskType] = &[
     TaskType { name: "plan", code: false, review: true,
         plan: "question, scope, constraints[]",
         result: "document (markdown), decisions[], open_questions[], proposed_tasks[] {type, title, why}",
-        description: "Decide how to do something before doing it: a written plan the user reviews, ending in proposed tasks. No code changes.",
+        description: "Plan an approach before implementing it: a written plan the user reviews, ending in proposed tasks. No code changes.",
         items: &[("options-weighed", "The options considered are listed, with why the others were rejected")] },
     TaskType { name: "investigation", code: false, review: false,
         plan: "questions[] {id, text}",
@@ -242,7 +242,7 @@ pub fn example(name: &str) -> Option<Value> {
         let id = entry.as_object_mut()?.remove("id")?;
         Some(json!({
             "command": format!("atelier task check N {}", id.as_str().unwrap_or("ID")),
-            "payload": "none: the server runs the item's checks and ticks it when all pass",
+            "payload": "none: the server runs the item's checks and marks it done when all pass",
             "entry": entry,
             "entry_is_for": "tasks made before checks only (no checks in their plan)",
         }))
@@ -687,14 +687,14 @@ fn check_requirements(kind: &str, plan: &Value, requirements: &Value) -> Result<
         let id = text(entry, "id", &path)?;
         text(entry, "text", &path)?;
         if seen.contains(&id) {
-            return Err(format!("{path}: id \"{id}\" is used twice in requirements"));
+            return Err(format!("{path}: duplicate id \"{id}\" in requirements"));
         }
         if items.iter().any(|item| item == id) {
             return Err(format!("{path}: id \"{id}\" is also a plan item; give the requirement another id"));
         }
         seen.push(id);
         match (present(entry, "checks"), present(entry, "declined")) {
-            (Some(_), Some(_)) => return Err(format!("{path} (id \"{id}\"): give checks or declined, not both")),
+            (Some(_), Some(_)) => return Err(format!("{path} (id \"{id}\"): specify either checks or declined, not both")),
             (Some(checks), None) => {
                 super::checks::parse_checks(checks, &format!("{path}.checks"))?;
             }
@@ -1058,7 +1058,7 @@ fn image(shot: &str, side: &str, path: &str) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "{path}: {side} must be a path to a PNG, JPEG, GIF or WebP file in the session's folder; \"{shot}\" could not be read as one (missing, or not an image)"
+        "{path}: {side} must be a path to a PNG, JPEG, GIF or WebP file in the session's folder; \"{shot}\" could not be loaded as one (missing, or not an image)"
     ))
 }
 
@@ -1149,7 +1149,7 @@ pub fn item_ids(kind: &str, plan: &Value) -> Vec<String> {
 }
 
 /// Check a result against the (approved) plan. Returns the unmet plan items,
-/// each with its reason; an empty list means no shortfalls.
+/// each with its reason; an empty list means no unmet criteria.
 pub fn check_result(kind: &str, plan: &Value, result: &Value) -> Result<Vec<String>, String> {
     let at = "result";
     let row = object(result, at)?;

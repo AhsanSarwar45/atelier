@@ -119,6 +119,6 @@ describe('the card in a chat', () => {
   it('chat proposal: counts the plan and offers the four answers', () => {
     render(<ChatWidgetView widget={{ type: 'task', event: 'propose', proposal }} />);
     expect(screen.getByTestId('task-summary')).toHaveTextContent('6 items · 8 checks');
-    for (const name of ['Create task', 'Just do it', 'Request changes', 'Cancel']) expect(screen.getByRole('button', { name })).toBeVisible();
+    for (const name of ['Create task', 'Skip task', 'Request changes', 'Cancel']) expect(screen.getByRole('button', { name })).toBeVisible();
   });
 });

@@ -34,18 +34,18 @@ test('the real Claude adapter exposes subagent work and settles completion and S
   await expect(page.getByTestId('chat-tab')).toContainText('The parent answer is complete.');
   await expect.poll(() => existsSync(resolve(projectPath, 'background-turns'))).toBe(true);
   await expect(row).toHaveAttribute('data-state', baseline ? 'streaming' : 'waiting_for_agents');
-  await expect(row).toContainText(baseline ? 'Answering' : 'Background working');
+  await expect(row).toContainText(baseline ? 'Answering' : 'Running in background');
   await expect(page.getByTestId('stop-button')).toBeVisible();
   await page.screenshot({ path: `tests/results/bw-b0m4-subagent-${baseline ? 'before' : 'after'}.png` });
   // Leave the baseline visible for the separate native screen-check capture.
   if (baseline) return;
   await page.reload();
-  await expect(row).toContainText('Background working');
+  await expect(row).toContainText('Running in background');
   writeFileSync(resolve(projectPath, 'ask-subagent-1'), 'ask');
   await expect(row).toHaveAttribute('data-state', 'waiting_permission');
   await page.getByRole('button', { name: 'Allow subagent', exact: true }).click();
   await expect(row).toHaveAttribute('data-state', 'waiting_for_agents');
-  await expect(row).toContainText('Background working');
+  await expect(row).toContainText('Running in background');
   writeFileSync(resolve(projectPath, 'question-subagent-1'), 'ask');
   const question = page.getByTestId('question-card');
   await expect(question).toBeVisible();
@@ -58,7 +58,7 @@ test('the real Claude adapter exposes subagent work and settles completion and S
   await expect(row).toHaveAttribute('data-state', 'idle');
   await expect(page.getByTestId('stop-button')).toHaveCount(0);
   await send('Start another background subagent.');
-  await expect(row).toContainText('Background working');
+  await expect(row).toContainText('Running in background');
   const pid = Number(readFileSync(resolve(projectPath, 'adapter-pids'), 'utf8').trim().split('\n').at(-1));
   await page.getByTestId('stop-button').click();
   await expect(row).toContainText('Stopped');

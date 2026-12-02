@@ -36,7 +36,7 @@ export function attachmentSrc(image: Pick<ImagePayload, 'dataUrl'> & { asset?: s
 /**
  * Where the bytes of a file already on this machine are served from.
  *
- * A path typed into the writing box is not an attachment yet — nothing was
+ * A path typed into the message input is not an attachment yet — nothing was
  * read and nothing was kept — but it is still a file the user wants to see,
  * and this is the door the Files tab and the transcript's own previews already
  * go through (bw-oamr.8).
@@ -61,11 +61,11 @@ export interface KeptFile {
  *
  * The bytes go up base64'd because that is the one way a browser can put them
  * in JSON, and they are read straight off the `dataUrl` that was already made
- * to show the file in the writing box — so the file is read once, not twice.
+ * to show the file in the message input — so the file is read once, not twice.
  */
 export async function keepFile(name: string, dataUrl: string): Promise<KeptFile> {
   const comma = dataUrl.indexOf(',');
-  if (comma < 0) throw new Error(`${name} could not be read`);
+  if (comma < 0) throw new Error(`${name} could not be loaded`);
   const res = await request('/api/workbench/attachment', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -75,6 +75,6 @@ export async function keepFile(name: string, dataUrl: string): Promise<KeptFile>
     // the app whose length is set by how big the thing being sent is.
     deadlineMs: UPLOAD_DEADLINE_MS,
   });
-  if (!res.ok) throw new Error((await res.text()) || `${name} could not be kept`);
+  if (!res.ok) throw new Error((await res.text()) || `${name} could not be saved`);
   return res.json();
 }

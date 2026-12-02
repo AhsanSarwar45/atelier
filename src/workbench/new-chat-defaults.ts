@@ -55,7 +55,7 @@ const WHERE = '/api/settings/new-chat';
  */
 async function answered(path: string, options?: RequestInit): Promise<NewChatDefaults> {
   const answer = await request(path, options);
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as NewChatDefaults;
 }
 

@@ -51,7 +51,7 @@ pub fn update_settings(db: &AppState) -> Result<UpdateSettings, String> {
 async fn read(State(db): State<AppState>) -> Result<Json<UpdateSettings>, Refusal> {
     update_settings(&db)
         .map(Json)
-        .map_err(|why| unreadable("The update settings could not be read", why))
+        .map_err(|why| unreadable("The update settings could not be loaded", why))
 }
 
 async fn write(
@@ -75,7 +75,7 @@ async fn write(
             // (routes/search_settings.rs).
             return Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
-                format!("A version to skip looks like 0.22.12, not {version:?}."),
+                format!("Enter a version like 0.22.12, not {version:?}."),
             ));
         }
     }

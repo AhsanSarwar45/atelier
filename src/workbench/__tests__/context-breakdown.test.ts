@@ -104,7 +104,7 @@ describe('what is in the window', () => {
     expect(readWindow(real)!.memory.map((m) => m.tokens)).toEqual([2_924, 1_185, 233]);
   });
 
-  it('folds one server’s tools into one row, because a server is what gets turned off', () => {
+  it('folds one server’s tools into one row, because a server is what gets disabled', () => {
     expect(readWindow(real)!.servers).toEqual([
       { name: 'notion', tokens: 900, tools: 2, loaded: 2 },
       { name: 'codegraph', tokens: 367, tools: 1, loaded: 0 },

@@ -153,7 +153,7 @@ that the row search does not list, such as a shared shader or a baseline
 image.
 
 The fingerprint follows what covered files pull in, so a row does not have
-to list every file by hand. In Rust, a macro call with a file name, like
+to list every file manually. In Rust, a macro call with a file name, like
 `include_str!("x.wgsl")`, `include_bytes!(…)`, `include!(…)` or a
 project macro such as `wgsl!("iris.wgsl")`, adds that file. In WGSL and
 GLSL, an `#include "x"` or `#import "x"` line does the same. Names resolve
@@ -891,7 +891,7 @@ tests), among them:
 
 Integration tests (`server/tests/it/`): `grid_without_approvals.rs` (a
 drafted grid, a change, new checks, N/A and a template change all apply at
-once; the user approval actions are gone; any chat proves a cell a task
+once; the user approval actions have been removed; any chat proves a cell a task
 references; two tasks may reference one cell; `next` hands out cells with
 no task payload; a database from before is brought over) and
 `grid_branches.rs` (a cell proved on a branch is fresh from main, stays

@@ -123,7 +123,7 @@ export const Ask = forwardRef(function Ask<Thing extends Found>(
         signal: mine.signal,
         deadlineMs: DEADLINE_MS,
       });
-      if (!answer.ok || !answer.body) throw new Error(refusal(await answer.text()) || `the app answered ${answer.status}`);
+      if (!answer.ok || !answer.body) throw new Error(refusal(await answer.text()) || `the app responded ${answer.status}`);
       for await (const event of events(answer.body)) {
         if (event.type === 'started') setBy(event.model ? `${event.provider} · ${event.model}` : event.provider);
         else if (event.type === 'step') setSteps((had) => [...had, event.text]);

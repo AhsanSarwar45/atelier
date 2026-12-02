@@ -2,7 +2,7 @@
  * Checks for critical API responses.
  * Only covers endpoints where malformed data causes silent runtime errors.
  *
- * Written out by hand. These were zod schemas, and zod was 56 KB of every
+ * Written out manually. These were zod schemas, and zod was 56 KB of every
  * screen's first download — the home screen and settings included — to check
  * a handful of answers (bw-fbzd.9). A bad answer still throws, naming where it went wrong.
  */

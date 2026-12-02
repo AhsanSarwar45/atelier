@@ -111,7 +111,7 @@ export function PathQuickView({
           {!needsText ? (
             <FilePreview path={path} kind={kind} className="h-full w-full" />
           ) : read.state === 'reading' ? (
-            <p className="p-4 text-sm text-muted-foreground">Reading…</p>
+            <p className="p-4 text-sm text-muted-foreground">Loading…</p>
           ) : read.state === 'failed' ? (
             <p className="p-4 text-sm text-muted-foreground" data-testid="path-quick-view-error">{read.why}</p>
           ) : read.state === 'binary' ? (

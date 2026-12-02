@@ -26,7 +26,7 @@ class Socket {
   static readonly CLOSING = 2;
   static readonly CLOSED = 3;
 
-  /** Every socket ever made, in order, so a case can see the ones let go of. */
+  /** Every socket ever made, in order, so a case can see the ones release. */
   static made: Socket[] = [];
 
   binaryType = 'blob';
@@ -279,7 +279,7 @@ describe('the terminal window’s tabs', () => {
     expect(bodyOf('live-2')?.hidden, 'while the one in front is not').toBe(false);
     expect(
       first.socket.readyState,
-      'a hidden tab that let go of its socket is a shell nobody is listening to',
+      'a hidden tab that release its socket is a shell nobody is listening to',
     ).not.toBe(Socket.CLOSED);
     expect(disposed, 'and nothing was torn down to hide it').toEqual([]);
 
@@ -346,7 +346,7 @@ describe('the terminal window’s tabs', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Close the shell in /home/ahsan/dev/corsetta',
+        name: 'Close terminal in /home/ahsan/dev/corsetta',
       }),
     );
 
@@ -370,7 +370,7 @@ describe('the terminal window’s tabs', () => {
       asked('DELETE'),
       'shutting a window is not finishing with what is running in it: the shells outlive it',
     ).toEqual([]);
-    expect(first.socket.readyState, 'and nothing let go of its socket either').not.toBe(Socket.CLOSED);
+    expect(first.socket.readyState, 'and nothing release its socket either').not.toBe(Socket.CLOSED);
     expect(second.socket.readyState, 'nor the second').not.toBe(Socket.CLOSED);
     expect(screen.getByTestId('terminal-window').className, 'the window is out of sight').toContain('hidden');
 
@@ -386,7 +386,7 @@ describe('the terminal window’s tabs', () => {
     await open('/home/ahsan/dev/corsetta');
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Close the shell in /home/ahsan/dev/corsetta' }),
+      screen.getByRole('button', { name: 'Close terminal in /home/ahsan/dev/corsetta' }),
     );
 
     await waitFor(() => expect(screen.queryByTestId('terminal-window')).toBeNull());

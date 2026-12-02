@@ -32,7 +32,7 @@ import { SectionHeading } from '@/workbench/section-heading';
 export type Where =
   /** The project's own checkout, which is where every chat used to go. */
   | { kind: 'project' }
-  /** A worktree that is already there, by the path git gave for it. */
+  /** An existing worktree, by the path git gave for it. */
   | { kind: 'existing'; path: string }
   /**
    * A worktree to be made first. `create` is whether the branch is a new one:
@@ -92,7 +92,7 @@ export function whatIsMissing(where: Where, trees: GitTree[]): string | null {
 
 /**
  * The branch a new worktree gets when the user has not said otherwise: the
- * worktree's own name, which is how a worktree per piece of work is kept
+ * worktree's own name, which is how a worktree per task is kept
  * straight — and it is only a suggestion, replaced the moment they type.
  */
 export function suggestedBranch(name: string): string {
@@ -366,7 +366,7 @@ export function WorkspacePicker({
       )}
       {unreadable && (
         <p className="text-xs text-muted-foreground" data-testid="where-unreadable">
-          Could not read worktrees, so this chat will run in the main checkout: {unreadable}
+          Couldn&apos;t load worktrees. This chat will run in the project root: {unreadable}
         </p>
       )}
     </section>

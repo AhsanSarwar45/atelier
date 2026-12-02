@@ -68,7 +68,7 @@ describe('work nobody is watching', () => {
       // Never `done`: nobody watched these finish, and a row claiming a
       // success it did not see is worse than one admitting it lost sight.
       expect(view.agents.every((a) => a.state !== 'done')).toBe(true);
-      expect(view.agents[0]!.result).toContain('went to sleep');
+      expect(view.agents[0]!.result).toContain('suspended');
     }
   });
 

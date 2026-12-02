@@ -46,10 +46,10 @@ pub struct Entry {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catalog {
     entries: Vec<Entry>,
-    /// The types turned off, by the install or the project, in the order
+    /// The types disabled, by the install or the project, in the order
     /// they would be listed.
     off: Vec<String>,
-    /// Of those, the ones the install turned off: a project cannot turn
+    /// Of those, the ones the install disabled: a project cannot turn
     /// them back on.
     off_install: Vec<String>,
 }
@@ -224,7 +224,7 @@ fn text<'a>(change: &'a Value, key: &str, what: &str) -> Result<&'a str, String>
         .ok_or_else(|| format!("{key} is required: {what}"))
 }
 
-/// Default items as given: each `{id, text, checks?}`, ids unique.
+/// Requirements as given: each `{id, text, checks?}`, ids unique.
 fn check_items(items: &Value, at: &str) -> Result<Vec<Value>, String> {
     let list = items.as_array().ok_or_else(|| format!("{at} must be a list of {{id, text, checks?}}"))?;
     let mut seen = Vec::new();
@@ -243,7 +243,7 @@ fn check_items(items: &Value, at: &str) -> Result<Vec<Value>, String> {
             super::checks::parse_checks(checks, &format!("{path}.checks"))?;
         }
         if seen.contains(&id) {
-            return Err(format!("{path}: id \"{id}\" is used twice"));
+            return Err(format!("{path}: duplicate id \"{id}\""));
         }
         seen.push(id);
     }
@@ -261,7 +261,7 @@ fn check_skills(skills: &Value, at: &str) -> Result<Vec<String>, String> {
                 skill.as_str().unwrap_or(&skill.to_string())));
         }
         if seen.iter().any(|kept| kept == id) {
-            return Err(format!("{at}[{index}]: skill \"{id}\" is named twice"));
+            return Err(format!("{at}[{index}]: duplicate skill \"{id}\""));
         }
         seen.push(id.to_string());
     }
@@ -306,7 +306,7 @@ pub fn change_with_id(global: &Path, project: Option<&Path>, change: &Value) -> 
             }
             let name = text(made, "name", "lowercase letters, digits and underscores")?;
             if types::find(name).is_some() {
-                return Err(format!("\"{name}\" is a built-in type; change its default items or skills with `atelier task types edit {name}`"));
+                return Err(format!("\"{name}\" is a built-in type; edit its requirements or skills with `atelier task types edit {name}`"));
             }
             if !valid_name(name) {
                 return Err(format!("type name \"{name}\" must start with a letter and use lowercase letters, digits and underscores (up to 40)"));
@@ -359,7 +359,7 @@ pub fn change_with_id(global: &Path, project: Option<&Path>, change: &Value) -> 
                     .get_mut("types")
                     .and_then(Value::as_array_mut)
                     .and_then(|made| made.iter_mut().find(|made| made["name"] == name))
-                    .ok_or_else(|| format!("\"{name}\" was made by the other scope; change its {key} there"))?;
+                    .ok_or_else(|| format!("\"{name}\" is defined in the other scope; edit its {key} there"))?;
                 if key == "description" && value.as_str().is_none_or(|text| text.trim().is_empty()) {
                     return Err("description must be one line of text".into());
                 }
@@ -370,7 +370,7 @@ pub fn change_with_id(global: &Path, project: Option<&Path>, change: &Value) -> 
                 said.push(key.to_string());
             }
             if said.is_empty() {
-                return Err("nothing to change: give items, skills, description, code or review".into());
+                return Err("nothing to change: provide items, skills, description, code or review".into());
             }
             format!("Changed type \"{name}\" for the {scope}: {}.", said.join(", "))
         }
@@ -387,7 +387,7 @@ pub fn change_with_id(global: &Path, project: Option<&Path>, change: &Value) -> 
                 }
                 None => {
                     if !on && name == "general" {
-                        return Err("general cannot be turned off: it is the type for work no other type fits".into());
+                        return Err("general cannot be disabled: it is the type for work no other type fits".into());
                     }
                     let list = row.entry("disabled").or_insert_with(|| json!([]));
                     toggle(list, name, on);
@@ -398,7 +398,7 @@ pub fn change_with_id(global: &Path, project: Option<&Path>, change: &Value) -> 
         other => return Err(format!("action must be create, edit, disable or enable, not \"{other}\"")),
     };
     if file == before {
-        return Ok((format!("{summary} Nothing was different."), None));
+        return Ok((format!("{summary} No changes."), None));
     }
     write(&path, &file)?;
     let id = remember(&dir, &before, &summary)?;

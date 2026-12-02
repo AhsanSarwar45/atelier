@@ -30,7 +30,7 @@ const SHAPES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [new RegExp(String.raw`^Owner reopened ${TASK}(?:\.|: ([\s\S]*?)) (?:Start it again with |Continue the work and run done again\.)`),
     (m) => (m[3] ? `You reopened #${m[1]}: ${m[3]}` : `You reopened #${m[1]}`)],
   [/^Owner chose Create task for proposal "([\s\S]*?)": task #(\d+) created\./, (m) => `You created task #${m[2]} from the proposal`],
-  [/^Owner chose Just do it for proposal "([\s\S]*?)":/, (m) => `You chose Just do it for “${m[1]}”`],
+  [/^Owner chose Skip task for proposal "([\s\S]*?)":/, (m) => `You chose Skip task for “${m[1]}”`],
   [/^Owner chose Cancel for proposal "([\s\S]*?)":/, (m) => `You cancelled the proposal “${m[1]}”`],
   [/^Owner asked for changes to proposal "([\s\S]*?)":/, (m) => `You asked for changes to “${m[1]}”`],
   [/^Owner approved the edit to grid "([^"]+)"/, (m) => `You approved the edit to grid ${m[1]}`],

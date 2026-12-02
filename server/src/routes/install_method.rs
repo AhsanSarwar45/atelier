@@ -59,7 +59,7 @@ pub fn current() -> InstallMethod {
 /// table of paths rather than only against whatever computer the suite runs on.
 ///
 /// `have_brew` is only consulted once a path already looks like a Cellar
-/// install, so a machine with brew installed but this app unpacked by hand is
+/// install, so a machine with brew installed but this app unpacked manually is
 /// still standalone — which is the case that matters, because that is the one
 /// where running `brew upgrade` would do nothing at all.
 pub fn from_path(exe: &Path, have_brew: impl FnOnce() -> bool) -> InstallMethod {

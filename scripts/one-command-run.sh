@@ -51,7 +51,7 @@ PY
 }
 
 # Every process started under one, however deep. What the user would have
-# had to start by hand shows up here or nowhere.
+# had to start manually shows up here or nowhere.
 descendants() {
   local parent=$1 kid
   for kid in $(pgrep -P "$parent" 2>/dev/null); do
@@ -148,7 +148,7 @@ cleanup() {
 trap cleanup EXIT
 
 # `env -i` is the point of the whole check: every ATELIER_* and BEADS_* switch
-# and whatever else a build or a session left in the environment are gone. PATH
+# and whatever else a build or a session left in the environment have been removed. PATH
 # stays because node and Claude Code are the user's own programs.
 LOG="$WORK/said.txt"
 say "The one command"
@@ -244,7 +244,7 @@ else
 fi
 
 # The old shape: a frontend served by its own program, on its own port, started
-# by hand. Any of these running means the single command did not cover it.
+# manually. Any of these running means the single command did not cover it.
 if printf '%s' "$LISTED" | grep -Eq 'next|vite|webpack|http-server|serve -|npm run'; then
   fail "a separate frontend process is running:"
   printf '%s\n' "$LISTED" | grep -E 'next|vite|webpack|http-server|serve -|npm run' | sed 's/^/      /'

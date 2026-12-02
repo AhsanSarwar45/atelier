@@ -27,7 +27,7 @@
  * typing at a terminal (`cli`) or a program is driving (`sdk-cli`, `sdk-ts`),
  * and nothing here branches on it. Measured on this machine, 2026-08-19
  * (bw-dmxj.13): the one live `sdk-ts` marker was Zed's Claude agent, seven
- * hours into a conversation in this repository. Somebody is working in there,
+ * hours into a conversation in this repo. Somebody is working in there,
  * through a host rather than a terminal, and a rule that counted only terminals
  * would draw that chat as asleep and offer to wake a second agent on it — which
  * is the whole of what this signal exists to prevent.
@@ -210,7 +210,7 @@ export function procStartFromStat(line: string): string | null {
 /**
  * The conversations somebody is working in, by session id.
  *
- * A marker whose process is gone is simply not in the answer; the file itself
+ * A marker whose process has been removed is simply not in the answer; the file itself
  * is left alone, because it is the tool's to write and the tool's to clean up,
  * and deleting another program's state on a hunch is how a reader turns into a
  * bug.
@@ -250,7 +250,7 @@ export function runningChats(markers: SessionMarker[], alive: IsAlive): Map<stri
 /**
  * Is the chat on the screen one that ANOTHER program is driving?
  *
- * The writing box turns on this. Typing into such a chat would wake a second
+ * The message input enables this. Typing into such a chat would wake a second
  * agent on the same conversation and the two would write over each other's
  * record, so the box says why instead (bw-dmxj.6).
  *

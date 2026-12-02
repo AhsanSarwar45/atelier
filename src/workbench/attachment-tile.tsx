@@ -1,7 +1,7 @@
 /**
  * One attached file, drawn the same way wherever it is shown.
  *
- * The writing box and a sent message show the user the same thing — the files
+ * The message input and a sent message show the user the same thing — the files
  * that travel with this message — so they draw it with the same component. Two
  * drawings of one idea is two chances for them to disagree about what a zip
  * looks like.
@@ -60,7 +60,7 @@ function PlayBadge() {
 /**
  * What fills the box, whatever shape the box is.
  *
- * The writing box's tray is a row of eighty-pixel squares and a sent message is
+ * The message input's tray is a row of eighty-pixel squares and a sent message is
  * a bounded grid of wider cells, because a screenshot in a conversation has to
  * be recognisable and a tray is a tray. Those are two boxes; what goes IN one
  * is the same question in both, and asking it twice is how the two drawings of

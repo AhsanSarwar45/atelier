@@ -84,10 +84,10 @@ mod tests {
     #[test]
     fn the_option_is_chosen_by_its_kind_and_never_by_its_name() {
         // Claude's approving option is called "allow-once" and its refusing
-        // one "reject"; an agent that named its refusal "allowance-denied"
+        // one "reject"; an agent that named its refusal "usage-limit-denied"
         // would be approved by any rule that read the letters in the id.
         let options = json!([
-            {"id":"allowance-denied","kind":"reject_once"},
+            {"id":"usage-limit-denied","kind":"reject_once"},
             {"id":"proceed","kind":"allow_once"}
         ]);
         assert_eq!(allow_option(options.as_array().unwrap()).as_deref(), Some("proceed"));

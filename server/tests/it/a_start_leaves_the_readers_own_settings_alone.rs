@@ -119,7 +119,7 @@ impl Drop for Started {
 
 /// A port nothing on this machine is using, given up again before the program
 /// is told to take it. Two starts get two ports, so the second never waits on
-/// the first one's socket letting go.
+/// the first one's socket releasing.
 fn a_free_port() -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
     listener.local_addr().expect("its number").port()

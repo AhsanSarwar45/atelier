@@ -46,7 +46,7 @@ test('a running subagent card keeps its prompt and its status line inside the ca
     const command = `sed -n 100,135p ${folder}/server/src/workbench/a-long-file-name-for-the-status-line.rs; python3 -c 'import time; time.sleep(120)'`;
     const asked = [
       'Do exactly this, with no commentary.',
-      'Use the Agent tool with run_in_background: true, subagent_type general-purpose and the description "Rename kit, provider and helper names across the app", with this prompt:',
+      'Use the Agent tool with run_in_background: true, subagent_type general-purpose and the description "Rename SDK, provider and worker names across the app", with this prompt:',
       `"Read ${folder}/fix-brief.md and follow it. You are working in a long folder. Run this one Bash command in the foreground and nothing else: ${command}"`,
       'Then reply with only the word STARTED.',
     ].join('\n');

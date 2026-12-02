@@ -71,7 +71,7 @@ fn flag(rest: &[String], name: &str) -> Result<Option<String>, String> {
                 .filter(|value| !value.starts_with("--"))
                 .ok_or_else(|| format!("missing value for {name}"))?;
             if found.replace(value.clone()).is_some() {
-                return Err(format!("{name} is given twice"));
+                return Err(format!("duplicate option {name}"));
             }
         }
     }
@@ -190,7 +190,7 @@ async fn get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
         .await
         .map_err(|error| format!("invalid response from Atelier: {error}"))?;
     if !status.is_success() {
-        return Err(value["error"].as_str().unwrap_or("Atelier refused the request").to_string());
+        return Err(value["error"].as_str().unwrap_or("Atelier rejected the request").to_string());
     }
     Ok(value)
 }
@@ -474,7 +474,7 @@ pub async fn run(rest: &[String]) -> Result<i32, String> {
             let value = get("/api/workbench/tasks", &query).await?;
             let tasks = value["tasks"].as_array().cloned().unwrap_or_default();
             if tasks.is_empty() {
-                println!("{}", if all { "No tasks in this project." } else { "This session holds no tasks." });
+                println!("{}", if all { "No tasks in this project." } else { "No tasks are assigned to this session." });
             }
             for task in tasks {
                 println!("{}", line(&task));
@@ -486,7 +486,7 @@ pub async fn run(rest: &[String]) -> Result<i32, String> {
             only_flags(&rest[1..], &[])?;
             let session = session()?;
             let listed = get("/api/workbench/tasks", &[("session", session), ("all", "1".into())]).await?;
-            let project = listed["projectId"].as_str().ok_or("Atelier named no project for this session")?;
+            let project = listed["projectId"].as_str().ok_or("No project is associated with this session")?;
             let value = get(&format!("/api/workbench/tasks/{}/{number}", urlencoding(project)), &[]).await?;
             println!("{}", line(&value["task"]));
             println!("{}", serde_json::to_string_pretty(&value["task"]).map_err(|e| e.to_string())?);

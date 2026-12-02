@@ -241,7 +241,7 @@ export async function request(path: string, options?: ReadOptions): Promise<Resp
     // read already knows why, and the browser's network errors say something.
     if (deadline.aborted && !signal?.aborted) {
       throw new Error(
-        `no answer from the app in ${Math.round(wait / 1000)}s — it may be stopped, or busy`,
+        `no response from the app in ${Math.round(wait / 1000)}s. The server may be down or busy.`,
       );
     }
     throw e;
@@ -297,7 +297,7 @@ function fetchApi<T>(path: string, options?: ReadOptions): Promise<T> {
 export class ApiError extends Error {
   constructor(
     message: string,
-    /** The status the server answered with. */
+    /** The status the server responded with. */
     readonly status: number,
     /** The parsed body, when there was one to parse. */
     readonly body?: unknown,
@@ -821,8 +821,8 @@ export const git = {
   }),
 
   /**
-   * Throw away what these files have changed and not saved. Destructive: git
-   * keeps no copy of an unstaged edit, so the panel asks before calling this.
+   * Discard what these files have changed and not saved. Destructive: git
+   * does not store an unstaged edit, so the panel asks before calling this.
    */
   discard: (path: string, files: string[]) => fetchApi<GitOk>('/api/git/discard', {
     method: 'POST',
@@ -1012,7 +1012,7 @@ export const git = {
    * has just been cleared means the opposite of that.
    */
   log: (path: string, query: GitLogQuery = {}, signal?: AbortSignal) => {
-    // Built by hand rather than with URLSearchParams, which spells a space as
+    // Built manually rather than with URLSearchParams, which spells a space as
     // `+`: every other call in this file encodes its path the one way, and a
     // project path is the last thing that should read differently here.
     const asked = [
@@ -1141,7 +1141,7 @@ export const fs = {
    * Make an empty file or an empty folder in `dir` (bw-5gax.4).
    *
    * A name already in use answers 409, refused by the same call that would have
-   * made the file rather than by a look beforehand — so there is no window
+   * created the file rather than by a look beforehand — so there is no window
    * between the looking and the making for something else to take the name.
    */
   create: (root: string, dir: string, name: string, kind: 'file' | 'dir') =>
@@ -1260,7 +1260,7 @@ export interface UpdateSettings {
 /** Read what the server holds about updates. */
 export async function updateSettings(): Promise<UpdateSettings> {
   const answer = await request('/api/settings/update');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as UpdateSettings;
 }
 
@@ -1276,7 +1276,7 @@ export async function saveUpdateSettings(settings: UpdateSettings): Promise<Upda
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as UpdateSettings;
 }
 
@@ -1306,7 +1306,7 @@ export interface TerminalShell {
  */
 export async function terminalSettings(): Promise<TerminalShell> {
   const answer = await request('/api/settings/terminal');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as TerminalShell;
 }
 
@@ -1321,7 +1321,7 @@ export async function saveTerminalSettings(shell: string | null): Promise<Termin
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ shell }),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as TerminalShell;
 }
 
@@ -1388,7 +1388,7 @@ export class RemoteAccessRefused extends Error {
  *
  * Every one of them asks Tailscale, and the server gives each question it
  * asks six seconds before it stops waiting; turning serving on asks several
- * in a row. So the honest ceiling here is well past the ten seconds the rest
+ * in a row. So the honest limit here is well past the ten seconds the rest
  * of the app gets — and a reader who waited out that ten was told the app
  * might be stopped, which was never what had happened (bw-ar1o).
  */
@@ -1396,7 +1396,7 @@ const TAILSCALE_DEADLINE_MS = 45_000;
 
 /** What the app said about a refusal, kept whole. */
 async function remoteRefusal(answer: Response): Promise<RemoteAccessRefused> {
-  const fallback = `the app answered ${answer.status}`;
+  const fallback = `the app responded ${answer.status}`;
   try {
     const said = (await answer.json()) as { error?: string; link?: string };
     return new RemoteAccessRefused(said.error || fallback, said.link ?? null);
@@ -1451,7 +1451,7 @@ export interface SearchSettings {
 /** How the AI search runs, as the server holds it (server/src/routes/search_settings.rs). */
 export async function searchSettings(): Promise<SearchSettings> {
   const answer = await request('/api/settings/search');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as SearchSettings;
 }
 
@@ -1465,7 +1465,7 @@ export interface CommitMessageSettings {
 
 export async function commitMessageSettings(): Promise<CommitMessageSettings> {
   const answer = await request('/api/settings/commit-message');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as CommitMessageSettings;
 }
 
@@ -1477,7 +1477,7 @@ export async function saveCommitMessageSettings(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as CommitMessageSettings;
 }
 
@@ -1488,7 +1488,7 @@ export async function saveSearchSettings(settings: SearchSettings): Promise<Sear
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as SearchSettings;
 }
 
@@ -1504,7 +1504,7 @@ export interface LimitSettings {
 
 export async function limitSettings(): Promise<LimitSettings> {
   const answer = await request('/api/settings/limits');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as LimitSettings;
 }
 
@@ -1515,14 +1515,14 @@ export async function saveLimitSettings(settings: LimitSettings): Promise<LimitS
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as LimitSettings;
 }
 
 /** How much memory one chat may hold (server/src/routes/memory_settings.rs). */
 export async function memorySettings(): Promise<MemorySettings> {
   const answer = await request('/api/settings/memory');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as MemorySettings;
 }
 
@@ -1533,7 +1533,7 @@ export async function saveMemorySettings(settings: MemorySettings): Promise<Memo
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as MemorySettings;
 }
 
@@ -1592,7 +1592,7 @@ export interface StorageUsage {
 }
 
 async function storageAnswer<T>(answer: Response): Promise<T> {
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as T;
 }
 
@@ -1662,7 +1662,7 @@ export const tasks = {
     return TaskDetailSchema.parse(answer);
   },
   types: async () => (await fetchApi<{ types: TaskTypeInfo[] }>('/api/workbench/task-types')).types,
-  /** The types a project's tasks may use (or the install's, without one), with those turned off. */
+  /** The types a project's tasks may use (or the install's, without one), with those disabled. */
   /** Whether tasks are on for the app, and for a project when one is named. */
   switchState: async (projectId?: string | null) => {
     const query = projectId ? `?${new URLSearchParams({ project: projectId })}` : '';

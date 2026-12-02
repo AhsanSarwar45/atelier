@@ -239,7 +239,7 @@ pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry
                             .service
                             .as_ref()
                             .map(|service| service.others.iter().map(|other| (&other.name, other.bytes)).collect::<Vec<_>>()),
-                        "the app is stalled for memory and no chat holds enough of it to stop"
+                        "memory pressure: no chat uses enough memory to stop"
                     ),
                 }
             }
@@ -305,7 +305,7 @@ impl Invoice {
 
     /// The message the chat is restarted with, addressed to the agent that ran
     /// up the bill. It has to say what was spent, that everything was killed,
-    /// and that it should carry on with the work while staying under the limit.
+    /// and that it should continue with the work while staying under the limit.
     fn message(&self) -> String {
         let largest = if self.largest.is_empty() {
             String::new()
@@ -370,7 +370,7 @@ async fn stop_and_tell(registry: &WorkbenchRegistry, session_id: &str, invoice: 
         .await
         .unwrap_or(0);
     if stopped > 0 {
-        tracing::warn!(chat = session_id, stopped, "stopped what the over-limit chat left running");
+        tracing::warn!(chat = session_id, stopped, "killed orphaned processes of over-limit chat");
     }
     if let Err(error) =
         super::provider::append_notice(registry.database(), session_id, &invoice.notice()).await
@@ -388,7 +388,7 @@ async fn stop_and_tell(registry: &WorkbenchRegistry, session_id: &str, invoice: 
         ]),
     };
     if let Err(error) = registry.execute(&tell).await {
-        tracing::warn!(chat = session_id, %error, "a stopped chat could not be told why");
+        tracing::warn!(chat = session_id, %error, "a stopped chat could not be notified why");
     }
 }
 
@@ -448,7 +448,7 @@ mod tests {
             .is_empty());
     }
 
-    /// A chat whose processes are gone between samples is not carrying a
+    /// A chat whose processes have been removed between samples is not carrying a
     /// strike towards a life it no longer has.
     #[test]
     fn a_chat_that_disappears_loses_its_strike() {

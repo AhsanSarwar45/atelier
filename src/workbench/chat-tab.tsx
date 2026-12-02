@@ -520,8 +520,8 @@ export function AutoApprovePicker({
       current={on ? 'on' : 'off'}
       asleep={asleep}
       options={[
-        { value: 'on', label: 'Auto-approve on', hint: 'Atelier approves each tool request for you, in any permission mode. Plans still wait for you.' },
-        { value: 'off', label: 'Auto-approve off', hint: 'Tool requests wait for you, as the permission mode says.' },
+        { value: 'on', label: 'Auto-approve on', hint: 'Automatically approves all tool requests. Plans still need your approval.' },
+        { value: 'off', label: 'Auto-approve off', hint: 'Tool requests follow the permission mode.' },
       ]}
       defaultValue={defaultOn === null ? null : defaultOn ? 'on' : 'off'}
       onDefault={onDefault && ((value) => onDefault(value === 'on'))}
@@ -726,7 +726,7 @@ export function configOptionChoices(option: SessionConfigOption): Array<{ value:
  */
 function BackToNow({ missed, shown, onClick }: { missed: number; shown: boolean; onClick: () => void }) {
   return (
-    <Tooltip label={missed > 0 ? `${missed} more since you scrolled up — back to now` : 'Back to the newest message'}>
+    <Tooltip label={missed > 0 ? `${missed} new messages — jump to latest` : 'Jump to latest'}>
       <Button
         variant="outline"
         size="sm"
@@ -922,7 +922,7 @@ export function TodoPanel({ items, onOpen }: { items: ChecklistItem[]; onOpen?: 
   );
 }
 
-/** What the writing box reads off a keystroke, on either of its two surfaces. */
+/** What the message input reads off a keystroke, on either of its two surfaces. */
 export type ComposerKey = Pick<KeyboardEvent<HTMLTextAreaElement>, 'key' | 'shiftKey' | 'metaKey' | 'ctrlKey'>;
 
 /** Desktop keeps its quick Enter shortcut; phone keyboards always make a new line. */
@@ -946,7 +946,7 @@ export function enterPushesThrough(event: ComposerKey): boolean {
 
 
 /**
- * The writing box itself: the line, the files it names, and the `/` menu.
+ * The message input itself: the line, the files it names, and the `/` menu.
  *
  * Its own component, and the ONLY thing on this screen that follows the line
  * character by character. The chat tab above it draws the conversation, the
@@ -1048,7 +1048,7 @@ const ComposerBody = memo(function ComposerBody({
       {/* Out of sight rather than `display: none`. A phone browser will not
           open its chooser for a control that was never laid out, so the
           paperclip's click reached nothing and attaching on a phone looked
-          simply broken (bw-ad3r.5). The same argument the writing box makes
+          simply broken (bw-ad3r.5). The same argument the message input makes
           for its own mirror at composer-editor.tsx. The value is cleared on
           the way out so choosing the same image twice running still
           raises a change event. */}
@@ -1095,7 +1095,7 @@ const ComposerBody = memo(function ComposerBody({
         // renders no composer at all, so a disabled one with a message in it
         // is unreachable. The message it used to show also claimed the other
         // program was working, which is what bw-96is.13 removed.
-        placeholder="Ask the agent to do something…"
+        placeholder="Message the agent…"
         // The frame is the box; the writing area inside it carries no second
         // edge, no shadow and no colour of its own.
         className="w-full leading-6"
@@ -1140,7 +1140,7 @@ const SendButtons = memo(function SendButtons({
   return (
     <>
       {midTurn && sendable && (
-        <Tooltip label="Send now, into the turn that is running (Ctrl/Cmd + Enter)">
+        <Tooltip label="Interrupt and send (Ctrl/Cmd + Enter)">
           <Button
             variant="outline"
             mode="icon"
@@ -1155,7 +1155,7 @@ const SendButtons = memo(function SendButtons({
         </Tooltip>
       )}
       {midTurn && sendable && (
-        <Tooltip label="Hold it until this turn is over (Enter)">
+        <Tooltip label="Queue message (Enter)">
           <Button
             variant="primary"
             size="sm"
@@ -1194,7 +1194,7 @@ function ChatKindFilter({ sessionId, off, onChange }: {
 
 /**
  * The chat toolbar's tools on a phone: one More tools button, so the bar keeps
- * to one row. Message kinds opens the same panel as the wide screen's filter
+ * to one row. Message types opens the same panel as the wide screen's filter
  * button, placed against this one.
  */
 function PhoneChatTools({ sessionId, off, onChange, projectId, projectPath }: {
@@ -1230,7 +1230,7 @@ function PhoneChatTools({ sessionId, off, onChange, projectId, projectPath }: {
               <DropdownMenuContent align="start" className="w-60">
                 <DropdownMenuItem onSelect={() => setKindsOpen(true)}>
                   <ListFilter className="size-4" />
-                  Message kinds
+                  Message types
                 </DropdownMenuItem>
                 {canRun && (
                   <DropdownMenuSub>
@@ -1435,7 +1435,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     setStartError(null);
     // Where to put them back if the launch never happens. A chat that was never
     // made has no screen to leave them on, and the address only has to be put
-    // back if it was moved: a worktree that could not be made fails before it.
+    // back if it was moved: a worktree that could not be created fails before it.
     const was = sessionId;
     let moved = false;
     try {
@@ -1750,14 +1750,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const [switchError, setSwitchError] = useState<string | null>(null);
   /**
    * Where the next chat will work. Not remembered between chats: a worktree is
-   * made for a piece of work, so the place the last chat went is the wrong
+   * made for a task, so the place the last chat went is the wrong
    * default for the next one, and the project is the only answer that is right
    * until somebody says otherwise (bw-ov7a.3).
    */
   const [newWhere, setNewWhere] = useState<Where>({ kind: 'project' });
   /** What that choice still needs, as the picker reads it against real git. */
   const [whereMissing, setWhereMissing] = useState<string | null>(null);
-  /** Why the accounts could not be read, if they could not. */
+  /** Why the accounts could not be loaded, if they could not. */
   const [newAccountsUnread, setNewAccountsUnread] = useState<string | null>(null);
   // Read when the dialog opens, and again each time it opens: an account
   // added in settings while a chat was open is one the next chat can use.
@@ -1815,7 +1815,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     setShowing('new-chat');
   }, [availableProvider, newProvider, newChatDefault, providers]);
   // `newchat=task` is the Tasks tab asking for a new chat to start a task in:
-  // the dialog opens, and the address lets go of the ask so Back and a reload
+  // the dialog opens, and the address releases the ask so Back and a reload
   // do not open it again. Closing the dialog without starting drops the ask.
   const askedNewChat = params.get('newchat');
   useEffect(() => {
@@ -2033,7 +2033,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
 
   const busy = isBusy(view.state);
   /**
-   * Whether the reply itself is still being written. The writing box reads
+   * Whether the reply itself is still being written. The message input reads
    * this and not `busy`: a background task the agent started keeps `busy` true after
    * the reply is over, and queueing the user's next message behind work nobody
    * is waiting on made a finished chat look busy (bw-ekpt.1).
@@ -2183,8 +2183,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       setPermissionDefaults((was) => ({ ...was, [sessionProvider]: defaults.permissionMode ?? undefined }));
     }).catch((e: unknown) => setSteerError(e instanceof Error ? e.message : String(e)));
   }, [sessionProvider, view.profile]);
-  /** The selected provider account's allowance, never the other provider's. */
-  // The allowance of the account this chat runs on, not of whichever account
+  /** The selected provider account's usage limit, never the other provider's. */
+  // The usage limit of the account this chat runs on, not of whichever account
   // the server booted with (bw-5ihw.8).
   const plan = usePlanUsage(sessionProvider, view.profile);
   const externalId = conversationOf(live, facts);
@@ -2294,7 +2294,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   });
 
   /**
-   * What a keystroke in the writing box means to the CHAT, once the `/` menu
+   * What a keystroke in the message input means to the CHAT, once the `/` menu
    * has had its say (`ComposerBody`).
    *
    * One reading for both surfaces the box has — the drawn line and the form
@@ -2378,7 +2378,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     } catch (e) {
       // The server can refuse this: another program took the conversation over
       // between the box unlocking and the send, or the screen's own copy of who
-      // is working was stale (bw-dmxj.12). Either way what they wrote is their, and
+      // is working was stale (bw-dmxj.12). Either way what they wrote is theirs, and
       // it goes back in the box they wrote it in rather than into the void.
       if (!given) {
         setDraft(draft);
@@ -2476,7 +2476,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         takeover: ownership.kind === 'elsewhere',
       });
     } catch (e) {
-      setSendError(`That message is still waiting. ${e instanceof Error ? e.message : String(e)}`);
+      setSendError(`Message is still queued. ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setQueuedBusyId(null);
     }
@@ -2555,7 +2555,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * (`whyNot`), which is said out loud.
    *
    * A text file goes in as a badge like everything else rather than being
-   * unrolled into the writing box as a fenced block. The block was the only way
+   * unrolled into the message input as a fenced block. The block was the only way
    * to get a file to an agent back when nothing but an image could be carried;
    * with a name on disk there is no longer any reason for the user's own
    * sentence to be buried under the contents of a file they can already see the
@@ -2577,7 +2577,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         taking.map(async (file) => ({ ...(await readAndKeep(file)), id: imageId() })),
       );
     } catch (e) {
-      setSendError(`That could not be attached. ${e instanceof Error ? e.message : String(e)}`);
+      setSendError(`Couldn't attach file. ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
     if (!refused.length) setSendError(null);
@@ -2875,7 +2875,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           // the three-quarter-width bordered sheet the library would draw.
           'absolute inset-y-0 left-0 w-auto max-w-none border-r-0 sm:max-w-none md:w-[var(--chat-left-rail-width)]',
           railOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full',
-          // Folded away by hand on a wide screen (bw-flq1.1).
+          // Folded away manually on a wide screen (bw-flq1.1).
           !leftOpen && 'md:hidden',
         )}
       >
@@ -2961,7 +2961,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         // One distance between every two chips on this line, read from the one
         // place it is defined. The model/mode group inside it set its own pair
         // half a step closer, so the four chips rendered as two pairs instead of
-        // a row (bw-ja9l.10), and the limit chips at the far end set theirs
+        // a row (bw-ja9l.10), and the limit chips at the far end set their
         // closer still. There is now one distance and it goes both ways: a
         // wrapped row used to be told to sit closer than the row it came off,
         // and at four pixels there is nothing closer left to ask for
@@ -3014,7 +3014,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           </WorktreeBadge>
         )}
         {/* The branch beside the worktree, not folded into its tooltip: the
-            two together are what says which piece of work this chat is in,
+            two together are what says which task this chat is in,
             and a fact that has to be hovered for is a fact nobody reads
             (bw-ov7a.4). */}
         {facts?.branch && (
@@ -3044,7 +3044,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         )}
         {/* Keep the header to the two glanceable controls: the context gauge
             opens the complete token usage (including total task usage), and
-            plan usage opens the account allowance. The total does not need a
+            plan usage opens the account usage limit. The total does not need a
             second, read-only copy beside its own way in (bw-fpuk.1). */}
         <div className={cn('ml-auto flex shrink-0 items-center', CHIP_GAP)}>
           {view.context && (
@@ -3550,7 +3550,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     {/* The height is the shell's to give: this box fills what the bars left. */}
     <div ref={shellRef} className="relative flex min-h-0 flex-1">
       {/* First thing on the row, ahead of Chat/Board/Reports: the way into the
-          chat list is not one tool among this tab's own, it opens a whole other
+          chat list is not a tool of this tab, it opens a whole other
           pane, the same reason the right rail's own way in sits on the bar and
           not inside either pane (bw-81wt.5). */}
       {barLead}
@@ -3683,7 +3683,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         // something above changes size, which is a scroll nobody made and which
         // this chat reads as the user taking it over. It holds its own place —
         // at the end while that is what they are watching, and on their own row when
-        // older messages arrive above them — so the browser's guess is turned off.
+        // older messages arrive above them — so the browser's guess is disabled.
         className="w-full flex-1 overflow-y-auto [overflow-anchor:none]"
         data-testid="transcript"
         // One listener for every file chip in the conversation, wherever it was
@@ -3783,7 +3783,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             is a door with a lock on it where there is no door: typing here
             would wake a SECOND agent on the same record (§6.3.3), so what
             stands in its place is the one line that says who is in there. It
-            comes back by itself when they let go, because the stream this is
+            comes back by itself when they release, because the stream this is
             read from does (bw-96is). The line's words are the reading's, so it
             cannot contradict the mark at the top of the pane (bw-96is.9). */}
         {/* What is waiting, above the box it was written in and below the
@@ -3796,7 +3796,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             it (waiting-bar.tsx). */}
         <WaitingBar items={waitingHere} tasks={liveTasks} />
         {queuedList}
-        {/* Nothing can run in a folder that is gone: the way to bring it back
+        {/* Nothing can run in a folder that has been removed: the way to bring it back
             stands where the box was, as it does in the Git tab. */}
         {facts?.folderMissing && sessionId ? (
           <WorktreeMissing sessionId={sessionId} cwd={facts.cwd} className="mx-auto w-full max-w-[110ch]" />

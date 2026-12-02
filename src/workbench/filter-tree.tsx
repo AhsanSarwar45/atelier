@@ -11,7 +11,7 @@
  * Every line in the panel carries three things: a switch that reads on, off or
  * on-in-part, the kind's name in their words, and how many rows of THIS
  * conversation it matches — the count is what lets them see the cost of turning
- * something off before they turn it off, and what tells them a group is empty
+ * something off before they disable it, and what tells them a group is empty
  * here without opening it.
  */
 import { useMemo, useState, type ReactNode } from 'react';
@@ -61,7 +61,7 @@ export function KindTree({ items, off, onChange }: TreeProps) {
   const tree = treeOf(items);
 
   return (
-    <div role="tree" aria-label="Kinds of message" data-testid="kind-tree" className="flex flex-col">
+    <div role="tree" aria-label="Message types" data-testid="kind-tree" className="flex flex-col">
       {tree.map((node) => (
         <Line
           key={node.id}
@@ -178,7 +178,7 @@ export function KindFilter({ items, off, onChange, open, onOpenChange, anchor }:
     <PopoverTrigger asChild>
       <ToolButton
         icon={<ListFilter />}
-        label={filtered ? 'Some kinds of message are hidden' : 'Which kinds of message show'}
+        label={filtered ? 'Some message types are hidden' : 'Filter messages'}
         emphasis="quiet"
         className={cn('h-10 w-10 sm:h-8 sm:w-8', filtered && 'text-primary')}
         data-testid="open-kind-filter"
@@ -199,7 +199,7 @@ export function KindFilter({ items, off, onChange, open, onOpenChange, anchor }:
           onClick={() => onChange(new Set())}
           className="mt-2 text-xs text-t-tertiary"
         >
-          Show every kind
+          Show all types
         </Row>
       </PopoverContent>
     </Popover>
@@ -217,10 +217,10 @@ export function NothingShowing({ hidden, onShowAll }: { hidden: number; onShowAl
   return (
     <div data-testid="nothing-showing" className="m-auto flex flex-col items-center gap-2 py-8 text-center">
       <p className="text-sm text-t-tertiary">
-        {hidden === 1 ? 'The one row here is switched off.' : `All ${hidden} rows here are switched off.`}
+        {hidden === 1 ? '1 message type is hidden.' : `${hidden} message types are hidden.`}
       </p>
       <Button size="xs" variant="outline" data-testid="show-every-kind-back" onClick={onShowAll}>
-        Show every kind
+        Show all types
       </Button>
     </div>
   );

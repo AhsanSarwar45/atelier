@@ -267,7 +267,7 @@ describe('what the stream may move a row for', () => {
     expect(merged!.lastActiveAt).toBe('2026-08-16T12:00:00.000Z');
   });
 
-  it('an external session row keeps its client and clears its status once the stream is gone', () => {
+  it('an external session row keeps its client and clears its status once the stream has been removed', () => {
     // The stream said this, then died. The row was fetched before any of it and
     // is not fetched again while nothing is speaking, so its own copy is older
     // than the one just thrown away: drawn as it stands, the mark starts

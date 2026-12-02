@@ -87,9 +87,9 @@ describe('what a new chat opens on', () => {
 
   it('keeps the old key when the app is not running, rather than losing the choice', async () => {
     localStorage.setItem(NEW_CHAT_DEFAULT, 'claude');
-    refuse = new Error('no answer from the app in 10s — it may be stopped, or busy');
+    refuse = new Error('no response from the app in 10s. The server may be down or busy.');
 
-    await expect(loadNewChatDefaults()).rejects.toThrow('no answer from the app');
+    await expect(loadNewChatDefaults()).rejects.toThrow('no response from the app');
     expect(localStorage.getItem(NEW_CHAT_DEFAULT)).toBe('claude');
   });
 

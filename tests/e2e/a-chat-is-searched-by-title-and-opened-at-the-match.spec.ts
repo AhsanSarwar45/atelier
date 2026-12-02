@@ -64,7 +64,7 @@ test('a title-only search finds only the titled chat, and a match opens the chat
     await expect(page.getByTestId('search-chat-title').getByTestId('search-mark')).toHaveText(new RegExp(`^${titled}$`, 'i'));
     await page.screenshot({ path: 'tests/results/search-title-only.png' });
 
-    // Typed by hand, the key does the same.
+    // Typed manually, the key does the same.
     await box.fill(`title:${titled} `);
     await expect(page.getByTestId('search-chat')).toHaveCount(1);
 

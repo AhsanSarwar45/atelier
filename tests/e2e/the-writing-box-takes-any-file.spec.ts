@@ -10,7 +10,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 /**
  * Any file at all can be attached, and each wears its own kind (bw-oamr.6).
  *
- * The writing box used to judge a chosen file against two hand-written lists of
+ * The message input used to judge a chosen file against two hand-written lists of
  * extensions — one of images, one of things it could unroll into the draft as
  * words — and anything in neither was announced as having nowhere to go in a
  * message and dropped. A video, a recording, a PDF, an archive, a spreadsheet:

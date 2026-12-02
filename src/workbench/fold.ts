@@ -292,7 +292,7 @@ export type TranscriptItem =
  * is a row whose numbers are still moving, and a row that moves cannot be a
  * line in a transcript that only ever grows at the bottom.
  *
- * `startedAt` is when the chat let go of it, so a row can count its own seconds
+ * `startedAt` is when the chat release it, so a row can count its own seconds
  * between the SDK's reports; `seconds` is the SDK's own count, which is the one
  * that is right when the two disagree.
  */
@@ -385,7 +385,7 @@ function waited(agents: SubagentRow[], sentBy: string | null, waiting: boolean):
  *
  * Asleep is the only state this reads. `idle` is a turn that ended, and a
  * command sent to the background is meant to outlive its turn; ending those
- * would be the same lie told the other way. Asleep means the driver is gone,
+ * would be the same lie told the other way. Asleep means the driver has exited,
  * and the shells a driver started go with it (bw-t26l.20).
  *
  * Said as `stopped`, never as `done`: nobody watched these finish, and a row
@@ -393,7 +393,7 @@ function waited(agents: SubagentRow[], sentBy: string | null, waiting: boolean):
  * sight of the work. The reason rides on the row so the user is not left
  * guessing why it settled.
  */
-const LOST_SIGHT = 'The chat it was running in went to sleep, so nothing reported how it ended.';
+const LOST_SIGHT = 'The chat was suspended before this finished. Result unknown.';
 
 function nothingIsDriving(agents: SubagentRow[], state: SessionState): SubagentRow[] {
   if (state !== 'dormant' || !agents.some((a) => !isOver(a.state))) return agents;
@@ -448,7 +448,7 @@ export interface SessionView {
   collaborationMode: string | null;
   /** The account this chat runs on, or null for the one the computer is signed in with. */
   profile: string | null;
-  /** What the writing box can offer for this session: its commands, skills, models. */
+  /** What the message input can offer for this session: its commands, skills, models. */
   menu: SessionMenu;
   /** Thinking done in this turn when the thinking itself is withheld, as the provider estimates it. */
   thinkingTokens: number;

@@ -39,7 +39,7 @@ const show = (event: string, task: Task, detail?: TaskEventDetail) =>
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('the create card', () => {
-  it('lists the plan items one line each, cut short, with the whole text as its hover label', () => {
+  it('lists the plan items one line each, truncated, with the whole text as its hover label', () => {
     show('create', feature());
     const card = screen.getByTestId('task-card');
     expect(card).toHaveAttribute('data-compact', 'yes');
@@ -93,7 +93,7 @@ describe('a later change is one line', () => {
     ['check', {}, { item: 'c3', met: false, reason: 'No sheet yet' }, 'Checked “Phone sheet” — missed: No sheet yet'],
     ['block', { status: 'blocked' as const, blocked: { cause: 'No key', needed_to_resume: 'A key' } }, { cause: 'No key', needed_to_resume: 'A key' }, 'Blocked: No key'],
     ['cancel', { status: 'cancelled' as const, cancelReason: 'Not needed' }, { reason: 'Not needed' }, 'Cancelled: Not needed'],
-    ['take', {}, {}, 'Taken by this chat'],
+    ['take', {}, {}, 'Assigned to this chat'],
     ['reopen', {}, { note: 'Clipped' }, 'Reopened: Clipped'],
     ['approve', {}, {}, 'Approved'],
     ['undo_amend', {}, {}, 'Plan change undone'],
@@ -109,7 +109,7 @@ describe('a later change is one line', () => {
 
   it('a done line counts what was met and missed, and starts folded once finished', () => {
     const result = { summary: 'Shipped', criteria: criteria.map((c, i) => (i === 3 ? { id: c.id, met: false, evidence: 'popover', reason: 'No sheet component' } : { id: c.id, met: true, evidence: 'e2e' })) };
-    show('done', feature({ status: 'done', result, shortfalls: true }));
+    show('done', feature({ status: 'done', result, unmetCriteria: true }));
     expect(screen.getByTestId('task-event-text')).toHaveTextContent('Done · 6 of 7 met · 1 missed');
     expect(screen.queryByTestId('task-event-more')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();

@@ -38,7 +38,7 @@ pub fn wording(state: &str) -> &'static str {
     match state {
         "waiting_permission" => "permission to use a tool",
         "errored" => "it stopped with an error",
-        _ => "Ready to read",
+        _ => "Response ready",
     }
 }
 
@@ -160,13 +160,13 @@ fn appeared(notice: Option<&crate::workbench::store::Notice>, state: &str, fallb
 ///
 /// Archived and test projects are left out deliberately, and so — by never
 /// having a row — are deleted ones. Each is a project the user has said they are
-/// not working in, and a chat of their that is still sitting in some state is not
+/// not working in, and a chat of theirs that is still sitting in some state is not
 /// news. This is the same filter the project list itself applies, so the tray
 /// can never name a project the rest of the app is hiding.
 fn nameable(projects: &Database, include_test: bool) -> Result<HashMap<String, String>, String> {
     Ok(projects
         .get_projects_filtered(false, include_test)
-        .map_err(|why| format!("the projects could not be read: {why}"))?
+        .map_err(|why| format!("the projects could not be loaded: {why}"))?
         .into_iter()
         .map(|project| (project.id, project.name))
         .collect())
@@ -437,7 +437,7 @@ mod tests {
 
         assert_eq!(wording("waiting_permission"), "permission to use a tool");
         assert_eq!(wording("errored"), "it stopped with an error");
-        assert_eq!(wording("idle"), "Ready to read");
+        assert_eq!(wording("idle"), "Response ready");
     }
 
     /// What a chat is called when nothing has named it.
@@ -516,7 +516,7 @@ mod tests {
             "a restart announced a chat that had already been announced"
         );
 
-        // And the moment it goes on to do something else, it is news again:
+        // And the moment it moves on to other work, it is news again:
         // what is written down is a standing, not a silence.
         assert!(
             worth_pushing(&after, &projects, "chat-1", "idle")
@@ -574,7 +574,7 @@ mod tests {
                     .await
                     .unwrap()
                     .is_none(),
-                "{chat} was pushed to a phone although its project is not one being worked in"
+                "{chat} was pushed to a phone although its project is not active"
             );
         }
     }

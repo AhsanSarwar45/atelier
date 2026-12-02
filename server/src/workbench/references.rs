@@ -416,7 +416,7 @@ fn clipped(text: &str, limit: usize) -> String {
         return text.to_string();
     }
     let cut: String = text.chars().take(limit).collect();
-    format!("{cut}… (cut short)")
+    format!("{cut}… (truncated)")
 }
 
 pub(super) fn provider_name(provider: &str) -> &str {
@@ -434,7 +434,7 @@ fn chat_entry(id: &str, chat: Option<&(String, String)>) -> String {
             "@chat:{id} — Atelier chat \"{name}\" with {}. Its conversation is not included; print the whole of it with `atelier tool chat read {id}` if you need it.",
             provider_name(provider)
         ),
-        None => format!("@chat:{id} is not a chat Atelier knows."),
+        None => format!("@chat:{id}: chat not found."),
     }
 }
 
@@ -494,7 +494,7 @@ fn diff_entry(id: &str, file: Option<&DiffFile>) -> String {
     patch.truncate(DIFF_LINES);
     let mut entry = format!("{head}:\n```diff\n{}\n```", patch.join("\n"));
     if cut {
-        entry.push_str("\n(cut short; read the rest with git diff)");
+        entry.push_str("\n(truncated; see git diff for the rest)");
     }
     entry
 }
@@ -569,7 +569,7 @@ fn skill_entry(id: &str, library: &Snapshot) -> String {
             "@skill:{id} — Atelier shared skill \"{name}\" (revision {}). Use it as guidance for this request; it is not a command to run on its own:\n\n{text}",
             library.revision
         ),
-        Err(why) => format!("@skill:{id} could not be read: {why}"),
+        Err(why) => format!("@skill:{id} could not be loaded: {why}"),
     }
 }
 
@@ -612,7 +612,7 @@ pub fn block(found: &[Found], looked: &Looked, library: &Snapshot) -> Option<Str
                 .iter()
                 .find(|(id, _)| *id == reference.id)
                 .map(|(_, entry)| entry.clone())
-                .unwrap_or_else(|| format!("@grid:{} could not be read.", reference.id)),
+                .unwrap_or_else(|| format!("@grid:{} could not be loaded.", reference.id)),
         });
     }
     if entries.is_empty() {
@@ -688,7 +688,7 @@ mod tests {
         let block = block(&found, &Looked::default(), &Snapshot::default()).unwrap();
         // A card on the retired board is plain text now, and is not described.
         assert!(!block.contains("bw-9"));
-        assert!(block.contains("@chat:gone is not a chat"));
+        assert!(block.contains("@chat:gone: chat not found."));
     }
 
     #[test]

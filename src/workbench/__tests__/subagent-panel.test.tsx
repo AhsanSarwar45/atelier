@@ -125,7 +125,7 @@ describe.each(bothWays)('what the chat started in the background, down %s', (_na
   const view = build(backgroundWork());
   const row = (id: string) => view.agents.find((a) => a.id === id)!;
 
-  it('keeps one row per piece of work, in the order it was sent', () => {
+  it('keeps one row per task, in the order it was sent', () => {
     expect(view.agents.map((a) => a.id)).toEqual(['task-1', 'bash-1', 'watch-1', 'run-1']);
   });
 
@@ -314,7 +314,7 @@ describe('the panel', () => {
     expect(mark).not.toHaveTextContent('Working');
   });
 
-  it('says which of them are waiting on you', () => {
+  it('says which of them need input', () => {
     const rows = drawn();
     expect(rows['bash-1']!.querySelector('[data-testid="subagent-state"]')).toHaveAttribute('data-word', 'In background');
     expect(rows['task-1']!.querySelector('[data-testid="subagent-state"]')).toHaveAttribute('data-word', 'Running');

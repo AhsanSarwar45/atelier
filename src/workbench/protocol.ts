@@ -201,7 +201,7 @@ export interface ImagePayload {
   mime: string;
   /**
    * The bytes themselves, for anything written before there was a store to
-   * keep them in — and, for a moment, for a file the writing box has read but
+   * keep them in — and, for a moment, for a file the message input has read but
    * not yet handed over. Everything else names its file in `asset` instead.
    */
   dataUrl: string;
@@ -218,7 +218,7 @@ export interface ImagePayload {
   /**
    * Where the file sits on this machine, when it is a place rather than bytes.
    *
-   * A path typed into the writing box names a file nobody read: there is no
+   * A path typed into the message input names a file nobody read: there is no
    * `dataUrl` and no `asset`, only somewhere to go and look. `attachmentSrc`
    * takes this as its last answer, which is what lets a typed path be drawn by
    * the same tile as an attached one (bw-oamr.8).
@@ -275,13 +275,13 @@ export type LookableImage = ImagePayload | ImageComparison;
 
 /**
  * Opens one of those full screen. `set` is the run of files it was clicked
- * among — a message's grid, the writing box's tray — so the viewer can step to
+ * among — a message's grid, the message input's tray — so the viewer can step to
  * the one before and the one after without closing.
  */
 export type OnLook = (image: LookableImage, set?: readonly ImagePayload[]) => void;
 
 /**
- * One entry in the writing box's `/` menu: a command the install has, or a skill
+ * One entry in the message input's `/` menu: a command the install has, or a skill
  * it can run. Both are typed the same way, so both are listed the same way
  * (docs/agent-workbench.md §7).
  */
@@ -680,8 +680,8 @@ export type WbpEvent = EventBase &
     /**
      * A file changed. `before` and `after` are bounded on the wire, so for
      * anything but a small edit they are a prefix of the text and not the
-     * change; the change itself travels as `hunks` and the counts beside them,
-     * worked out before that cut (bw-vl3q.2).
+     * diff; the diff itself travels as `hunks` and the counts beside them,
+     * computed before truncation (bw-vl3q.2).
      */
     | ({ type: 'diff'; toolCallId: string; path: string; before: string; after: string; line?: number } & Partial<EditChange>)
     | { type: 'todo'; items: TodoItem[] }
@@ -790,8 +790,8 @@ export type WbpEvent = EventBase &
         /**
          * Who this exact line is for, when the STATE decided it.
          *
-         * `rank` cannot carry the answer: it has two values, and an allowance
-         * filling up and an allowance that has stopped their work are two states
+         * `rank` cannot carry the answer: it has two values, and a usage limit
+         * filling up and a usage limit that has stopped their work are two states
          * of one kind that must land on different sides. The driver has the
          * state and settles it there; a note without this is one whose whole
          * kind has a single reader, and `system-messages.ts` says which
@@ -888,14 +888,14 @@ export type MachineFamily = 'stopped' | 'failed' | 'waiting' | 'memory' | 'backg
  * Who a system message is for.
  *
  * The families answer how bad a line is, and that is a different question from
- * whether the user has anything to do about it: an allowance window opening
+ * whether the user has anything to do about it: a usage limit window opening
  * is news of a sort, and it is the machine's own news. Sorting by loudness
  * alone put most of what a chat drew by default on the user's screen for no
  * reason they could act on — the count and the run behind it are in
  * docs/agent-workbench.md §8.2.4, written down once (bw-6jq5).
  *
  * `you` is a line they would act on, chase, or has just caused. `machine` is the
- * chat keeping its own books. Which one a kind is, is
+ * chat's own bookkeeping. Which one a kind is, is
  * `src/workbench/system-messages.ts`; the name is here because the wire carries
  * it on the app's own asides.
  */
@@ -927,7 +927,7 @@ export const SYSTEM_PROFILE = 'system';
  * Whether an account is signed in, as the provider itself answers it.
  *
  * `unknown` is the third state and is not "signed out": a provider that is not
- * installed, or that did not answer, has told us nothing, and drawing that as
+ * installed, or that did not respond, has told us nothing, and drawing that as
  * a signed-out account sends somebody to sign in to a program that is not
  * there.
  */
@@ -959,10 +959,10 @@ export interface SignInProgress {
 /** Whose provider settings a command is about: one account's directory or one checkout. */
 export type SettingsScope = { scope: 'account'; profileId?: string } | { scope: 'project'; projectPath: string; profileId?: string };
 
-/** Which file inside a scope a value is in. `managed` is read only. */
+/** The file inside a scope that holds a value. `managed` is read only. */
 export type SettingsLayer = 'managed' | 'user' | 'project' | 'local';
 
-/** Which file an MCP server is written in: the account's, the project's shared one, or the account's entry for that project. */
+/** The file an MCP server is defined in: the account's, the project's shared one, or the account's entry for that project. */
 /** `plugin`: bundled with a Claude plugin. `connector`: a claude.ai connector. Neither is removed here. */
 export type McpSource = 'user' | 'project' | 'local' | 'plugin' | 'connector';
 
@@ -1081,7 +1081,7 @@ export interface PluginCatalogue {
   entries: OfferedPlugin[];
   categories: PluginShelf[];
   marketplaces: PluginShelf[];
-  /** A marketplace that could not be read, and why. */
+  /** A marketplace that could not be loaded, and why. */
   unreachable?: string[];
 }
 
@@ -1388,7 +1388,7 @@ export interface RestoreRow {
   origin: 'app' | 'terminal' | 'watcher';
   /**
    * Who began it, as its provider's own record says. `agent` is a chat another
-   * chat started to do a piece of work, and the list withholds those until the
+   * chat started to do a task, and the list withholds those until the
    * switch asks for them (§6.3.1). Null until the record has been read for it,
    * and `unknown` when only the adapter names it — neither is a reason to hide
    * a saved chat (bw-p61.17).
@@ -1486,7 +1486,7 @@ export interface SessionFacts {
    * was opened.
    *
    * The same truth arrives on the app-wide stream, but a beat later, and the
-   * writing box has to refuse from the first frame it draws: a message sent in
+   * message input has to refuse from the first frame it draws: a message sent in
    * that gap wakes a SECOND agent on the conversation, which is the whole thing
    * the box is there to prevent (bw-dmxj.8). The stream then keeps it current —
    * this says only what was true at open.
@@ -1505,7 +1505,7 @@ export interface SessionFacts {
   branch: string | null;
   /** The project the chat belongs to. */
   projectPath?: string;
-  /** The chat's folder is gone, as a worktree deleted from under it is. */
+  /** The chat's folder has been removed, as a worktree deleted from under it is. */
   folderMissing?: boolean;
   /** The branch that folder most likely had, to make it again on. */
   restoreBranch?: string | null;
@@ -1581,7 +1581,7 @@ export interface LinkedChat {
  *
  * Enough for the screen to say the call in its own words — the one classifier
  * every card in a transcript is drawn through (`tool-call-summary.ts`). Strings
- * arrive cut short: this ends up on one line of a status, and a `Write` call's
+ * arrive truncated: this ends up on one line of a status, and a `Write` call's
  * argument is a whole file.
  */
 export interface RanCall {

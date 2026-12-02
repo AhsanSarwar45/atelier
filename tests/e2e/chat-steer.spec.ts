@@ -39,7 +39,7 @@ const PROJECT_PATH = process.cwd();
  * built-ins. It used to prove that by demanding a namespaced command, which
  * only a plugin supplies — and the harness copies the user's credentials at
  * most, never their settings, so a run had no plugins and the case could not pass
- * on any machine but their. It now plants its own command and looks for that, so
+ * on any machine but theirs. It now plants its own command and looks for that, so
  * what is proved is the settings directory being read, on any machine
  * (bw-f7tu.3).
  */
@@ -83,7 +83,7 @@ async function steerProject(request: APIRequestContext): Promise<Project> {
   if (made.status() === 201) return (await made.json()) as Project;
   const said = await made.text();
   const raced = await there();
-  expect(raced, `no project at ${PROJECT_PATH}, and it could not be made: ${said}`).toBeTruthy();
+  expect(raced, `no project at ${PROJECT_PATH}, and it could not be created: ${said}`).toBeTruthy();
   return raced!;
 }
 
@@ -322,7 +322,7 @@ test.describe('steering the chat you are in', () => {
     // It used to take whichever sleeping chat the instance happened to have and
     // step aside when there was none — which, on the clean instance every run
     // starts from, is always. The case therefore proved nothing on any machine
-    // that had not been used by hand first (bw-f7tu.4). Asking the list here
+    // that had not been used manually first (bw-f7tu.4). Asking the list here
     // also asked without `include_test=true`, because the route that adds it is
     // on the page and not on this request context, so the list came back empty
     // and the case died reading an id off nothing (bw-f7tu.1).

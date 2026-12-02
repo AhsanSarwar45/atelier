@@ -12,7 +12,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * One menu vocabulary for a path, proved by opening both menus (bw-wk5u).
  *
  * The app has two pointer menus over a file: the Files tree's and the one
- * behind a path named in a chat. They were written by hand, separately, and
+ * behind a path named in a chat. They were written manually, separately, and
  * each ended up with half the words — the tree could rename and delete but
  * offered no way out of the app, and the chip could leave for an editor but
  * could not create anything. This drives both of them over a file in the same

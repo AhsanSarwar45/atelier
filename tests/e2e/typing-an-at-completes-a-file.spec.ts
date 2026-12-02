@@ -16,7 +16,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * the right characters. Only a browser can say that a reader who types `@git-v`
  * SEES a menu — with the file's own icon, its name, and the folder it lives in
  * written dimly beside it — and that picking the top line leaves a badge in the
- * writing box rather than a path they have to read.
+ * message input rather than a path they have to read.
  *
  * The tree is real: a fixture project with real files on disk and a real
  * `.gitignore`, searched through the real `/api/workbench/mention`. Only the chat is a

@@ -150,7 +150,7 @@ it('refuses to save a new preset without a prompt', async () => {
 });
 
 it('summarises triggers and sources', () => {
-  expect(triggerSummary({ events: [], intervalSeconds: 0, toolCalls: 0 })).toBe('Only when run by hand');
+  expect(triggerSummary({ events: [], intervalSeconds: 0, toolCalls: 0 })).toBe('Only when run manually');
   expect(sourceOf({ ...SCRIBE, savedIn: 'install' }, 'project').label).toBe('All projects');
   expect(sourceOf({ ...SCRIBE, savedIn: 'install', replaces: SCRIBE }, 'install').label).toBe('Edited');
   expect(sourceOf({ ...SCRIBE, savedIn: 'project' }, 'project').label).toBe('Custom');

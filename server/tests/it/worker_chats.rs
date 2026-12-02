@@ -433,13 +433,13 @@ async fn workers_can_be_turned_on_in_a_chat_already_going() {
 async fn workers_can_be_turned_off_with_none() {
     let fixture = fixture().await;
     let (status, answer) = command(&fixture, json!({"type": "session.workers", "sessionId": "orch-a", "workers": null})).await;
-    assert_eq!(status, 200, "workers were not turned off: the command answered {status}: {answer}");
+    assert_eq!(status, 200, "workers were not disabled: the command answered {status}: {answer}");
     let workers = workers_of(&fixture, "orch-a").await;
-    assert!(workers.is_null(), "workers were not turned off: {workers}");
+    assert!(workers.is_null(), "workers were not disabled: {workers}");
     let (status, answer) = start(&fixture, "orch-a", "login form", "Fix it.").await;
     assert!(
         (400..500).contains(&status) && error_of(&answer).contains("workers"),
-        "a chat with workers turned off could still start one: {status} {answer}"
+        "a chat with workers disabled could still start one: {status} {answer}"
     );
 }
 

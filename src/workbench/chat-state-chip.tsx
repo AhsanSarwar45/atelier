@@ -227,16 +227,16 @@ export function ChatStateChip({
       {/* The word is never the thing that gives way. On a narrow rail the chip
           shrinks, and cutting the word first drew "Subagent wo…", which is the
           one part of the chip that has to be read whole — what it is on can be
-          cut short and still leave a true line (bw-jaoz.14.14). */}
+          truncated and still leave a true line (bw-jaoz.14.14). */}
       {/* Unless the word is not a word. Since the line says the call in the
-          card's own words, the head can be a whole clause — "Made a worktree
+          card's own words, the head can be a whole clause — "Created a worktree
           at bw-gci9.1" — and a clause that cannot give way is a width the rail
           has to find, which it did by pushing the counter off its own edge. A
           long head gives way like the clause beside it; a one-word standing
           never does (bw-gci9). */}
       <span className={cn(state.word.length > 24 ? 'min-w-0 shrink truncate' : 'shrink-0')}>{state.word}</span>
       {/* What this particular one is — the time a limit lifts, how many subagents
-          are out, the path being searched. Quieter than the word, and cut short
+          are out, the path being searched. Quieter than the word, and truncated
           rather than wrapping: "Retrying" alone leaves the user watching a
           chat that says nothing about when it comes back (bw-jaoz.14.8).
 
@@ -297,7 +297,7 @@ export function ChatStateChip({
   // is an edge, so the shape survives whatever the chip is standing on. Mixed
   // from the chip's own text colour rather than named from a theme token:
   // `border` too equals `secondary` in half the themes, while the text has to
-  // contrast with the fill or the chip could not be read at all.
+  // contrast with the fill or the chip could not be loaded at all.
   const atRest = !state.working && !state.waiting;
 
   return (

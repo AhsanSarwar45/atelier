@@ -35,7 +35,7 @@ const PHONE = { width: 390, height: 844 };
 const TAP = 44;
 
 /**
- * A phone is a TOUCH screen, and that is what this case turns on: the floor
+ * A phone is a TOUCH screen, and that is what this case enables: the floor
  * that inflates the name's line is written `@media (pointer: coarse)`, so a
  * phone-sized window driven by a mouse draws a 28px line and shows none of
  * what the manager photographed. `hasTouch` is what makes the pointer coarse.

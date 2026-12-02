@@ -40,4 +40,4 @@ for _ in $(seq 1 120); do
   fi
   sleep 0.5
 done
-echo "server did not answer"; tail -20 "$RUN/server.log"; exit 1
+echo "server did not respond"; tail -20 "$RUN/server.log"; exit 1

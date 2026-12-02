@@ -70,7 +70,7 @@ test('each project shows only the terminals opened in it', async ({ page, reques
 
     await page.goto(`/project?id=${aspen.id}&tab=chat`);
     await openTerminal(page);
-    await page.getByRole('button', { name: 'Open another shell' }).click();
+    await page.getByRole('button', { name: 'New terminal' }).click();
     await expect.poll(() => tabNames(page)).toEqual(['aspen', 'aspen']);
     await page.screenshot({ path: `${SHOTS}/bw-u791v1-aspen.png`, animations: 'disabled' });
 

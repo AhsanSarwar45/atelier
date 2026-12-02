@@ -379,7 +379,7 @@ pub struct ChatMatch {
     pub provider: String,
     pub origin: String,
     pub last_active_at: String,
-    /// Where the chat works, and whether the user named it by hand: what
+    /// Where the chat works, and whether the user named it manually: what
     /// its project's name template needs (workbench::chat_name).
     pub cwd: String,
     pub named_by_owner: bool,

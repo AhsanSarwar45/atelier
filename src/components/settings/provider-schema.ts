@@ -97,12 +97,12 @@ export const CLAUDE_EFFORT: Choice[] = [
 ];
 
 export const CLAUDE_PERMISSION_MODES: Choice[] = [
-  { value: 'default', label: 'Ask', hint: 'Asks first time' },
-  { value: 'acceptEdits', label: 'Accept edits', hint: 'Edits pass, commands ask' },
-  { value: 'plan', label: 'Plan', hint: 'Read only' },
-  { value: 'auto', label: 'Auto', hint: 'Classifier decides', scopes: ['account'] },
-  { value: 'dontAsk', label: "Don't ask", hint: 'Refuses instead' },
-  { value: 'bypassPermissions', label: 'Bypass', hint: 'Nothing asks', scopes: ['account'] },
+  { value: 'default', label: 'Default', hint: 'Asks the first time each tool is used' },
+  { value: 'acceptEdits', label: 'Accept edits', hint: 'Auto-approve file edits; ask before commands' },
+  { value: 'plan', label: 'Plan mode', hint: 'Read only' },
+  { value: 'auto', label: 'Auto', hint: 'A classifier approves or denies each tool call', scopes: ['account'] },
+  { value: 'dontAsk', label: "Don't ask", hint: 'Denies tools that are not pre-approved' },
+  { value: 'bypassPermissions', label: 'Bypass permissions', hint: 'Skips all permission checks', scopes: ['account'] },
 ];
 
 export const CLAUDE_PAGES: ProviderPageDef[] = [
@@ -116,7 +116,7 @@ export const CLAUDE_PAGES: ProviderPageDef[] = [
         settings: [
           { key: 'model', label: 'Model', description: 'Used when a chat does not choose another model', control: { kind: 'choice', choices: CLAUDE_MODELS, free: true } },
           { key: 'effortLevel', label: 'Effort', description: 'How much reasoning the model uses by default', control: { kind: 'choice', choices: CLAUDE_EFFORT } },
-          { key: 'maxEffortLevel', label: 'Effort ceiling', description: 'Maximum effort allowed; the lowest configured ceiling wins', control: { kind: 'choice', choices: [...CLAUDE_EFFORT, { value: 'max', label: 'Max' }] } },
+          { key: 'maxEffortLevel', label: 'Effort limit', description: 'Maximum effort allowed; the lowest configured limit wins', control: { kind: 'choice', choices: [...CLAUDE_EFFORT, { value: 'max', label: 'Max' }] } },
           { key: 'alwaysThinkingEnabled', label: 'Extended thinking', description: 'Allow longer reasoning before an answer', control: yesNo },
           { key: 'fallbackModel', label: 'Fallback models', description: 'Tried in order when the selected model is unavailable', control: { kind: 'list', placeholder: 'sonnet' } },
         ],
@@ -132,8 +132,8 @@ export const CLAUDE_PAGES: ProviderPageDef[] = [
           // A minimum of 1 and no maximum. The 3650 this once had was nobody's
           // but ours, and it refused a number Claude Code accepts (bw-6ecp.12).
           { key: 'cleanupPeriodDays', label: 'Keep transcripts for', description: 'Days', control: { kind: 'number', min: 1 } },
-          { key: 'attribution.commit', label: 'Commit trailer', description: 'Empty hides it', control: { kind: 'text', placeholder: 'Co-Authored-By: …' } },
-          { key: 'attribution.pr', label: 'Pull request line', description: 'Empty hides it', control: { kind: 'text' } },
+          { key: 'attribution.commit', label: 'Commit trailer', description: 'Leave empty to omit', control: { kind: 'text', placeholder: 'Co-Authored-By: …' } },
+          { key: 'attribution.pr', label: 'Pull request attribution', description: 'Leave empty to omit', control: { kind: 'text' } },
         ],
       },
       {
@@ -298,7 +298,7 @@ export const CODEX_PAGES: ProviderPageDef[] = [
           // Also takes a table — `{ granular = { … } }` — which the screen has
           // no control for. Marked so a config using it is shown as it is
           // rather than read as unset and overwritten (bw-6ecp.13).
-          { key: 'approval_policy', label: 'When to ask', description: 'When commands require approval before they run', control: { kind: 'choice', choices: [{ value: 'on-request', label: 'When the model asks' }, { value: 'never', label: 'Never' }], table: 'granular' } },
+          { key: 'approval_policy', label: 'When to ask', description: 'When commands require approval before they run', control: { kind: 'choice', choices: [{ value: 'on-request', label: 'On request' }, { value: 'never', label: 'Never' }], table: 'granular' } },
           { key: 'approvals_reviewer', label: 'Approval reviewer', description: 'Who decides whether approval requests are allowed', control: { kind: 'choice', choices: [{ value: 'user', label: 'You' }, { value: 'auto_review', label: 'Automatic review' }] } },
         ],
       },

@@ -41,7 +41,7 @@ describe('who an account is signed in as', () => {
   });
 
   it('asks the system profile with the environment left alone', () => {
-    // Naming ~/.claude by hand makes Claude look for ~/.claude/.claude.json,
+    // Naming ~/.claude manually makes Claude look for ~/.claude/.claude.json,
     // which is not where it keeps the user's own account.
     expect(asking).toContain('pub async fn standing(provider: &str, directory: Option<&Path>)');
     expect(asking).toContain('if let Some(directory) = directory {');

@@ -25,7 +25,7 @@ import { quadrantPng } from './fixture-png';
 /** The call in the chat that sends the subagent away. Named by both files. */
 export const SUBAGENT_CALL = 'toolu_01FixtureSentItOff';
 
-/** The SDK's name for the piece of work, which is also its file's name. */
+/** The SDK's name for the task, which is also its file's name. */
 export const SUBAGENT_AGENT = 'fixture-subagent-1';
 
 /** What the subagent was asked to do, in the sender's own words. */

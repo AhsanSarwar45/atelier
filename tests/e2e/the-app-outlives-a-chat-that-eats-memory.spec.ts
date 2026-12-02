@@ -14,7 +14,7 @@ import { command, processesOf } from './fixture-external';
  * service. When that service runs short, the kernel stalls every process in it,
  * the server too, so screens say the app gave no answer; twenty seconds later
  * `systemd-oomd` kills the service and every chat with it. Now the chat using
- * the most memory is stopped first and told why, and the rest carry on.
+ * the most memory is stopped first and told why, and the rest continue.
  *
  * It needs the stack in a small service of its own, so the squeeze is real and
  * nobody else's memory is touched:
@@ -114,7 +114,7 @@ test('a chat starving the app is stopped and the app keeps answering', async ({ 
     await expect.poll(() => growers(greedy).length, { timeout: 30_000 }).toBeGreaterThan(0);
     const startedAt = Date.now();
 
-    // The whole of it: what the greedy chat started is gone, well inside the
+    // The whole of it: what the greedy chat started has been removed, well inside the
     // twenty seconds `systemd-oomd` would have waited before killing it all.
     await expect
       .poll(() => growers(greedy).map(described).join('; '), { timeout: 60_000, intervals: [500] })
@@ -130,7 +130,7 @@ test('a chat starving the app is stopped and the app keeps answering', async ({ 
     await row.getByTestId('row-name').click();
     await expect(page.getByTestId('chat-loading')).toBeHidden({ timeout: 120_000 });
     await expect(page.getByText(/Your run was stopped because the computer was running out of memory/).first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText(/no answer from the app/)).toHaveCount(0);
+    await expect(page.getByText(/no response from the app/)).toHaveCount(0);
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: join(SHOTS, 'bw-jb5nf-stopped-for-the-app.png') });
 

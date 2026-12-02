@@ -16,7 +16,7 @@
  *   cursor as the scale changes. Zooming about the centre is the version that
  *   feels broken the moment somebody is looking at a detail near an edge,
  *   because the detail they are looking at is the one that runs away.
- * - The wheel listener is added by hand, not through React's `onWheel`. React
+ * - The wheel listener is added manually, not through React's `onWheel`. React
  *   attaches its wheel listener passively at the root, and a passive listener
  *   is forbidden to call `preventDefault`, so an `onWheel` handler zooms the
  *   image AND scrolls the page behind it. `{ passive: false }` on the

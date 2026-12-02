@@ -1,5 +1,5 @@
 /**
- * The writing box, now that it is a CodeMirror line rather than a textarea
+ * The message input, now that it is a CodeMirror line rather than a textarea
  * (bw-gr8y.6).
  *
  * Two promises are being kept at once and they pull against each other. The
@@ -114,7 +114,7 @@ describe('the composer', () => {
   });
 
   it('is still a form control called `composer`, whose value is exactly the document', async () => {
-    // Every end-to-end case in this repository types into that name and reads a
+    // Every end-to-end case in this repo types into that name and reads a
     // value back off it; the drawn line has neither.
     const { getByTestId, editor } = await aComposer({ value: 'Read @src/a.ts:4' });
     const box = getByTestId('composer') as HTMLTextAreaElement;

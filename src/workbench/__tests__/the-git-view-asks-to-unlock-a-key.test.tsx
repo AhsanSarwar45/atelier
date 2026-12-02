@@ -40,7 +40,7 @@ const calls = vi.hoisted(() => ({
   checkout: vi.fn(),
   // The panel listens for the repository moving under it while it is on
   // screen (bw-8nwh.2); nothing here makes it move, so this only has to be
-  // something it can let go of afterwards.
+  // something it can release afterwards.
   watch: vi.fn(() => () => {}),
 }));
 
@@ -228,7 +228,7 @@ describe('a push that needs a key unlocked', () => {
     fireEvent.keyDown(asking, { key: 'Escape', code: 'Escape' });
 
     await waitFor(() => expect(screen.queryByTestId('git-passphrase')).not.toBeInTheDocument());
-    // Nothing was sent, nothing is reported, and what was half-typed is gone
+    // Nothing was sent, nothing is reported, and what was half-typed has been removed
     // rather than waiting in the box for the next time it opens.
     expect(calls.push).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('git-error')).not.toBeInTheDocument();

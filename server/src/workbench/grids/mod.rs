@@ -1282,7 +1282,7 @@ fn check_columns(value: Option<&Value>, at: &str, slug: Option<&str>) -> Result<
             return refuse(format!("{here}.id \"{id}\" is not a valid id ({ID_RULE})"));
         }
         if checked.iter().any(|known| known["id"] == id) {
-            return refuse(format!("{here}.id \"{id}\" is used twice"));
+            return refuse(format!("{here}: duplicate id \"{id}\""));
         }
         let name = payload_text(item, "name", "the requirement in a few words", 120).map_err(|e| at_field(e, &here))?;
         check_title(name, &format!("{here}.name"), 120)?;
@@ -1582,7 +1582,7 @@ fn check_cell_checks(value: Option<&Value>, rows: &[Value], columns: &[Value], s
             return refuse(format!("{here}.col \"{col}\" is not a column of the draft"));
         }
         if checked.iter().any(|known| known["row"] == row && known["col"] == col) {
-            return refuse(format!("{here}: cell {row}.{col} is given twice"));
+            return refuse(format!("{here}: duplicate cell {row}.{col}"));
         }
         let over = match item.get("override") {
             None | Some(Value::Null) => false,
@@ -1813,7 +1813,7 @@ fn add_checks(connection: &Connection, request: &Request) -> Result<Outcome, Tas
             return refuse(format!("{here}: \"{id}\" is not a column of grid \"{slug}\""));
         }
         if changed.iter().any(|(known, _)| known == id) {
-            return refuse(format!("{here}: column \"{id}\" is given twice"));
+            return refuse(format!("{here}: duplicate column \"{id}\""));
         }
         let checks = match column.get("checks") {
             Some(Value::Array(items)) if !items.is_empty() => {
@@ -3082,7 +3082,7 @@ pub fn task_cells(connection: &Connection, project: &str, number: i64) -> rusqli
 }
 
 /// A chat as a cell or a task names it: `{id, title}`, the title as the app
-/// shows it (its id when the chat is gone).
+/// shows it (its id when the chat has been removed).
 pub fn chat_json(connection: &Connection, session: &str) -> Value {
     let found = connection
         .query_row("SELECT * FROM session WHERE id = ?1", [session], super::store::session_from_row)

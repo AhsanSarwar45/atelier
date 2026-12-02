@@ -16,7 +16,7 @@ import { expect, test } from '@playwright/test';
 const FIXTURE = join(__dirname, '..', '.workbench-run-missing-rollout');
 const THREAD = 'acp-session-missing-rollout';
 
-test('a Codex chat whose rollout is gone continues in a new provider thread', async ({ page, request }) => {
+test('a Codex chat whose rollout has been removed continues in a new provider thread', async ({ page, request }) => {
   test.setTimeout(120_000);
   test.skip(
     process.env.BEADS_E2E_ACP_MISSING_ROLLOUT !== '1',
@@ -53,7 +53,7 @@ test('a Codex chat whose rollout is gone continues in a new provider thread', as
     const sessionId = await row.getAttribute('data-row-key');
     expect(sessionId).toBeTruthy();
     const sent = await request.post('/api/workbench/command', {
-      data: { type: 'prompt.send', sessionId, text: 'Please keep going.' },
+      data: { type: 'prompt.send', sessionId, text: 'Please continue.' },
     });
     expect(sent.ok(), await sent.text()).toBe(true);
 

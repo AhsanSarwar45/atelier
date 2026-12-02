@@ -39,7 +39,7 @@ export function gridId(slug: string, selection?: Selection | null): string {
   return `${slug}.${partOf(selection.rows)}.${partOf(selection.cols)}`;
 }
 
-/** The id after `@grid:` read back, or null when it is not one. */
+/** The id after `@grid:` read back, or null when it is not a grid id. */
 export function parseGridId(id: string): GridRef | null {
   const parts = id.split('.');
   if (parts.length === 1) return ID.test(parts[0]!) ? { slug: parts[0]!, selection: null } : null;
@@ -90,7 +90,7 @@ export function blocker(cell: GridCell | undefined, row: GridRow | undefined, co
   if (row.kind === 'reference' || cell?.ref) return row.ref ? `Read-only: owned by the ${row.ref.grid} grid` : 'Read-only';
   if (row.removed) return 'Row removed';
   if (row.missing) return 'Row missing';
-  if (column.retired) return 'Column retired';
+  if (column.retired) return 'Column archived';
   if (!cell) return 'No cell';
   const look = cellLook(cell);
   if (look === 'proved') return 'Proved';

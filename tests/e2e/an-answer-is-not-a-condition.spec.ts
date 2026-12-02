@@ -9,7 +9,7 @@ import { configDir, projectSlug } from './fixture-record';
  * An answer that talks about a condition is drawn as an answer.
  *
  * The manager sent three screenshots of their own chats on 2026-09-04. In each
- * one their answer was gone from the page, replaced by a bordered notice naming
+ * one their answer had been removed from the page, replaced by a bordered notice naming
  * something that had not happened: `Sign in to continue` over an answer about a
  * sidebar chip, `This model is unavailable` over one about a local model
  * server, `This conversation is out of context space` over one about a search
@@ -49,7 +49,7 @@ const CHAT = '7fbca210-8c31-4f0e-9a5b-3a4d2e1c9b70';
 const LIMIT = "You've hit your session limit · resets 9pm (Asia/Karachi)";
 
 /**
- * Three answers of their, each one shortened to the sentence that was read as a
+ * Three answers of theirs, each one shortened to the sentence that was read as a
  * condition. Every one of them still matches the prose reading — that is the
  * point of the case: what changed is WHERE that reading is allowed to run.
  */

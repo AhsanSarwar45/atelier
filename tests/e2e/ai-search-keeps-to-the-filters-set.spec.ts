@@ -20,7 +20,7 @@ test('an AI search keeps to the filters set in its box', async ({ page, request 
   const near = aChatSomebodyElseIsIn(here.path, 'Tune the importer');
   near.says(`We switched the ${word} cache off and the importer stopped stalling.`);
   // Said more here, so a search the server did not hold would find this chat first.
-  near.says(`With the ${word} cache off, the ${word} warnings are gone too.`);
+  near.says(`With the ${word} cache off, the ${word} warnings have been removed too.`);
   const far = aChatSomebodyElseIsIn(there.path, 'Tune the exporter');
   far.says(`We switched the ${word} cache on and the exporter sped up.`);
 

@@ -223,7 +223,7 @@ const SPEAKS: u64 = 1;
 fn agreed_version(initialized: &Value) -> Result<(), agent_client_protocol::Error> {
     match initialized["protocolVersion"].as_u64() {
         Some(agreed) if agreed != SPEAKS => Err(acp_error(format!(
-            "this agent speaks ACP {agreed}; this app speaks {SPEAKS}"
+            "ACP version mismatch: agent uses {agreed}, Atelier supports {SPEAKS}"
         ))),
         _ => Ok(()),
     }
@@ -684,7 +684,7 @@ pub async fn load_history(
 /// later (bw-zldt.2).
 pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Value>), String> {
     if adapter_refused_recently(&session.provider).await {
-        return Err(format!("{} refused this app a moment ago", session.provider));
+        return Err(format!("{} rejected the connection. Try again in a moment.", session.provider));
     }
     let config = adapter::launch_config(&session.provider, session.model.as_deref(), session.profile.as_deref())
         .ok_or_else(|| format!("bundled {} ACP adapter is incomplete or unavailable", session.provider))?;
@@ -747,7 +747,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
     let mut menu = menu_fields(&session.provider, session.model.as_deref(), &modes, &config_options, &agent_controls, &json!([]));
     let commands = std::mem::take(&mut *announced.lock().await);
     if commands.as_array().is_none_or(|list| list.is_empty()) {
-        return Err(format!("{} named no commands in time", session.provider));
+        return Err(format!("{} didn't list its commands before the timeout", session.provider));
     }
     menu["commands"] = commands;
     Ok((menu, shared_library.commands()))
@@ -1116,7 +1116,7 @@ async fn open_tasks_section(database: &ChatDb, session_id: &str) -> String {
         .read_tasks(move |store| crate::workbench::tasks::open_section(store.connection(), &session_id))
         .await
         .unwrap_or_else(|error| {
-            tracing::warn!(%error, "a chat's open tasks could not be read for its guidance");
+            tracing::warn!(%error, "a chat's open tasks could not be loaded for its guidance");
             String::new()
         })
 }
@@ -1849,7 +1849,7 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
         } else if mime.starts_with("audio/") && !carries.audio {
             format!("{name} (this agent says it cannot be sent audio, and the file was not kept)")
         } else {
-            format!("{name} (nothing was left of it to send)")
+            format!("{name} (empty attachment)")
         });
     };
     let uri = format!("file://{}", path.display());
@@ -2399,7 +2399,7 @@ impl AcpDriver {
         let active = self.normalizer.lock().await.request_is_active(&self.in_flight);
         // The id of the line just written is the only handle anyone has on it
         // afterwards. Dropping it here is what left the screen unable to say
-        // which message to take back when the user recalls a prompt, and
+        // which message to undo when the user recalls a prompt, and
         // unable to match its own drawn copy against the one the server sends
         // (bw-2c0x). It is carried out with the answer instead.
         let message_id = super::super::provider::record_user_for_transport(
@@ -3063,7 +3063,7 @@ impl AcpDriver {
                                 let now_on = current_option(&config_options, &["model"]).as_str()
                                     .filter(|model| lists_config_choice(&config_options, &key, model))
                                     .map(|model| config_choice_name(&config_options, &key, model));
-                                // Their to know, so drawn by default: an aside
+                                // Theirs to know, so drawn by default: an aside
                                 // with no audience starts hidden.
                                 if let Some(now_on) = now_on {
                                     task_database.append(event(json!({
@@ -3463,7 +3463,7 @@ impl AcpDriver {
                 let _ = reply.send(result);
                 return;
             }
-            // The connection and all its notification/prompt tasks are gone.
+            // The connection and all its notification/prompt tasks have finished.
             // Persist the ending last, so no late result can overwrite it.
             if let Some(reply) = stop_reply.lock().await.take() {
                 let mut events = stopped_normalizer.lock().await.finish_turn(
@@ -3792,7 +3792,7 @@ impl AcpDriver {
                     .as_bool()
                     .ok_or_else(|| "on must be true or false".to_string())?;
                 // The bit the question-answering path reads moves with the
-                // pin, so turning it on mid-turn takes effect on the next
+                // pin, so enabling it mid-turn takes effect on the next
                 // question, whatever mode the chat is in.
                 self.permissions.set_auto_approve(on);
                 self.database
@@ -5040,7 +5040,7 @@ mod tests {
         assert_eq!(menu(json!({"availableModes":[]})), json!([]));
     }
 
-    /// The card the app answered for them.
+    /// The card the app responded for them.
     ///
     /// The agent is told to go ahead without anything being put to the user,
     /// and the transcript still carries both halves of the exchange — what was
@@ -5071,7 +5071,7 @@ mod tests {
         // Nobody was left waiting on it.
         assert!(
             broker.pending.lock().await.is_empty(),
-            "a card the app answered was also parked for the user"
+            "a card the app responded was also parked for the user"
         );
 
         let events = database.events_since(session.id.clone(), 0).await.unwrap();
@@ -5779,10 +5779,10 @@ mod tests {
         let refused = agreed_version(&json!({"protocolVersion": 0}))
             .expect_err("version 0 is not version 1");
         let said = refused.to_string();
-        assert!(said.contains("speaks ACP 0"), "{said}");
-        assert!(said.contains("speaks 1"), "{said}");
+        assert!(said.contains("agent uses 0"), "{said}");
+        assert!(said.contains("Atelier supports 1"), "{said}");
 
-        agreed_version(&json!({"protocolVersion": 1})).expect("the version this app speaks");
+        agreed_version(&json!({"protocolVersion": 1})).expect("the ACP version Atelier supports");
         // Only a STATED mismatch refuses: an adapter that omits the field has
         // not said it is speaking something else.
         agreed_version(&json!({"agentCapabilities": {}})).expect("silence is not a mismatch");

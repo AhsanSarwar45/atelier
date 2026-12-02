@@ -102,7 +102,7 @@ describe('New task in a new chat', () => {
     render(<ChatTab projectId={PROJECT} projectPath={PATH} openSessionId={null} />);
     await act(async () => {});
     expect(await screen.findByTestId('new-chat-provider-dialog')).toBeVisible();
-    // The ask is let go of, so a reload or Back does not open the dialog again.
+    // The ask is released, so a reload or Back does not open the dialog again.
     expect(window.location.search).toBe('?id=p1&tab=chat');
     // With no state of Next's own, so Next follows it and the screen stops
     // reading the ask; carrying Next's state, the chat started next was pushed

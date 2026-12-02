@@ -330,7 +330,7 @@ pub fn set_enabled(config: &Path, id: &str, enabled: bool) -> Result<(), String>
                 TomlItem::Table(table)
             })
             .as_table_mut()
-            .ok_or("plugins in config.toml is not a table, so it was left alone")?;
+            .ok_or("plugins in config.toml is not a table; skipped")?;
         let entry = plugins
             .entry(id)
             .or_insert_with(|| TomlItem::Table(Table::new()))

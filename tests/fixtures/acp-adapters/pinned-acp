@@ -3,7 +3,7 @@
  * An ACP agent that forgets, the way a restarted one does.
  *
  * A chat's permission mode and reasoning effort are Atelier's to remember, not
- * the agent's. The agent process that was told them is gone by the time the
+ * the agent's. The agent process that was told them has been removed by the time the
  * next message is sent, and the one that takes its place comes up at the
  * defaults it was compiled with — it has no idea a mode was ever picked. So
  * this fixture answers `session/load` at its own defaults every single time,
@@ -38,7 +38,7 @@ function availableModes() {
     { id: 'default', name: 'Default' },
     { id: 'acceptEdits', name: 'Accept edits' },
     { id: 'bypassPermissions', name: 'Bypass permissions' },
-    { id: 'plan', name: 'Plan only' },
+    { id: 'plan', name: 'Plan mode' },
   ];
 }
 

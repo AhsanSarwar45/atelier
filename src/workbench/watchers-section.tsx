@@ -302,7 +302,7 @@ function WatcherCard({
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogTitle>Delete {row.name}?</AlertDialogTitle>
-          <AlertDialogDescription>It stops watching this chat, and its chat is deleted.</AlertDialogDescription>
+          <AlertDialogDescription>The watcher and its chat will be deleted.</AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={() => onDelete(row.id)}>Delete</AlertDialogAction>
@@ -499,7 +499,7 @@ export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; 
           </DropdownMenuTrigger>
         )}
         <DropdownMenuContent align="start">
-          {offered.length === 0 && <DropdownMenuItem disabled>No more watchers</DropdownMenuItem>}
+          {offered.length === 0 && <DropdownMenuItem disabled>All presets added</DropdownMenuItem>}
           {offered.map((preset) => (
             <DropdownMenuItem key={preset.id} onSelect={() => void add(preset.id)}>
               {preset.name}

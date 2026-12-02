@@ -58,7 +58,7 @@ const NOTHING: UpdateRun = {
 const CALLED: Record<UpdatePhase, string> = {
   idle: "",
   downloading: "Downloading",
-  verifying: "Checking the download",
+  verifying: "Verifying",
   unpacking: "Unpacking",
   restarting: "Restarting",
   done: "Restarting",

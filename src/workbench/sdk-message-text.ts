@@ -2,7 +2,7 @@
  * What every message the SDK can send actually SAYS, and who it is for.
  *
  * The complaint this answers is the manager's, 2026-08-21, about a line drawn
- * in their own half of a chat: "Allowance: the seven-day window is
+ * in their own half of a chat: "Usage limit: the seven-day window is
  * allowed_warning until 12:00 PM" — "this message and others like it are not
  * for me… it makes no sense for a human. go through all statuses and actually
  * read them, and then properly categorise them."
@@ -17,8 +17,8 @@
  * in English, once, and the driver has no other way to name one.
  *
  * The second is who each line is for. The screen used to work that out from the
- * kind plus its loudness, and loudness is two values — so an allowance that was
- * merely getting full and an allowance that had actually stopped their work were
+ * kind plus its loudness, and loudness is two values — so a usage limit that was
+ * merely getting full and a usage limit that had actually stopped their work were
  * the same thing to it, and both landed in front of them. The state is the thing
  * that decides, the driver is the only part of the app that has it, so the
  * audience is settled HERE, at the state, and rides on the note
@@ -78,7 +78,7 @@ export interface KindWords {
   states: Record<string, StateWord>;
 }
 
-/** The window an allowance is measured over, in words a reader owns. */
+/** The window a usage limit is measured over, in words a reader owns. */
 export const ALLOWANCE_WINDOW: Record<string, string> = {
   five_hour: 'five-hour',
   seven_day: 'weekly',
@@ -92,13 +92,13 @@ export const ALLOWANCE_WINDOW: Record<string, string> = {
  * Why there is no extra usage to fall back on, in words that say whose problem
  * it is.
  *
- * The SDK carries a second, sibling status beside the allowance: whether paid
+ * The SDK carries a second, sibling status beside the usage limit: whether paid
  * overflow can carry them past a full window, and when it cannot, which of
  * thirteen reasons it is. Every one of them is identifier-shaped —
  * `out_of_credits`, `org_level_disabled` — so this is the same wire-word fault
  * as the state itself, one field over, and it was never read at all: a chat
  * whose window was fine but whose overflow was switched off read "Your weekly
- * allowance is fine." and nothing more (bw-iiv6.16).
+ * usage limit is fine." and nothing more (bw-iiv6.16).
  *
  * The split that matters is who can do something: the first three are their own
  * account and they can act on them; the rest are somebody else's switch, and the
@@ -108,20 +108,20 @@ export const OVERAGE_BLOCKED: Record<string, string> = {
   out_of_credits: 'you are out of credits',
   overage_not_provisioned: 'this account has no extra usage set up',
   no_limits_configured: 'this account has no extra usage set up',
-  seat_tier_zero_credit_limit: 'your seat is allowed none',
-  member_zero_credit_limit: 'you are allowed none',
-  group_zero_credit_limit: 'your group is allowed none',
-  org_level_disabled: 'your organisation has turned it off',
-  org_level_disabled_until: 'your organisation has turned it off for now',
-  org_service_level_disabled: 'your organisation has turned it off',
+  seat_tier_zero_credit_limit: 'your seat has a $0 limit',
+  member_zero_credit_limit: 'your limit is set to $0',
+  group_zero_credit_limit: 'your group has a $0 limit',
+  org_level_disabled: 'your organisation has disabled it',
+  org_level_disabled_until: 'your organisation has disabled it for now',
+  org_service_level_disabled: 'your organisation has disabled it',
   seat_tier_level_disabled: 'your seat does not include it',
-  member_level_disabled: 'it is turned off for you',
+  member_level_disabled: 'it is disabled for you',
   fetch_error: 'the SDK could not get the reason',
   unknown: 'the SDK gave no reason',
 };
 
 /**
- * The clause about extra usage that goes on the end of an allowance line.
+ * The clause about extra usage that goes on the end of a usage limit line.
  *
  * Only ever a clause: the window is the sentence, and the overflow behind it
  * changes what the window MEANS rather than replacing it. Empty when there is
@@ -130,10 +130,10 @@ export const OVERAGE_BLOCKED: Record<string, string> = {
 export function extraUsage(status: string, why: string, onIt: boolean): string {
   if (status === 'rejected') {
     const because = OVERAGE_BLOCKED[why];
-    return ` There is no extra usage behind it${because ? `: ${because}` : ''}.`;
+    return ` Extra usage isn't enabled${because ? `: ${because}` : ''}.`;
   }
-  if (status === 'allowed_warning') return ' The extra usage behind it is running low.';
-  return onIt ? ' You are running on extra usage now.' : '';
+  if (status === 'allowed_warning') return ' Extra usage is running low.';
+  return onIt ? " You're now using extra usage." : '';
 }
 
 /**
@@ -147,8 +147,8 @@ export function extraUsage(status: string, why: string, onIt: boolean): string {
  * it is the host's wording, not anything they ever typed.
  */
 export const WORKER_STOPPED: Record<string, string> = {
-  host_exit: 'the app it was running under closed',
-  remote_control_disabled: 'driving it from elsewhere was turned off',
+  host_exit: 'the host app exited',
+  remote_control_disabled: 'remote control was disabled',
 };
 
 /** What a chat says when its own program stops, whatever reason the host gives. */
@@ -167,37 +167,37 @@ export const HOOK_MOMENT: Record<string, string> = {
   PostToolUse: 'after a tool ran',
   PostToolUseFailure: 'after a tool failed',
   PostToolBatch: 'after a batch of tools ran',
-  Notification: 'when a notice goes up',
+  Notification: 'on notification',
   UserPromptSubmit: 'when you send a message',
   UserPromptExpansion: 'while your message is being expanded',
   SessionStart: 'when the chat opens',
   SessionEnd: 'when the chat closes',
   Stop: 'when the turn ends',
-  StopFailure: 'when a turn ends badly',
+  StopFailure: 'on turn failure',
   SubagentStart: 'when a subagent starts',
   SubagentStop: 'when a subagent ends',
   PreCompact: 'before the chat is compacted',
   PostCompact: 'after the chat was compacted',
   PermissionRequest: 'when something asks permission',
-  PermissionDenied: 'when something is refused',
+  PermissionDenied: 'on permission denied',
   Setup: 'at setup',
   TeammateIdle: 'when a teammate goes idle',
-  TaskCreated: 'when a piece of work is created',
-  TaskCompleted: 'when a piece of work finishes',
+  TaskCreated: 'when a task is created',
+  TaskCompleted: 'when a task finishes',
   Elicitation: 'when an MCP server asks for input',
   ElicitationResult: 'when you answer an MCP server',
   ConfigChange: 'when a setting changes',
-  WorktreeCreate: 'when a working copy is cut',
+  WorktreeCreate: 'on worktree created',
   WorktreeRemove: 'when a working copy is removed',
   InstructionsLoaded: 'when instructions are loaded',
-  CwdChanged: 'when the working folder changes',
+  CwdChanged: 'on working directory change',
   FileChanged: 'when a file changes',
   DirectoryAdded: 'when a folder is added',
-  MessageDisplay: 'when a message is drawn',
+  MessageDisplay: 'on message display',
 };
 
 /**
- * How a turn ended, on the chip that says what the chat is doing.
+ * Turn result, on the chip that says what the chat is doing.
  *
  * The chip used to wear the SDK's own subtype — `error_max_turns` sat where
  * "Ready" sits, in the one place on the screen a reader looks to know whether
@@ -206,9 +206,9 @@ export const HOOK_MOMENT: Record<string, string> = {
 export const TURN_ENDED: Record<string, string> = {
   success: 'Ready',
   error_during_execution: 'Failed',
-  error_max_turns: 'Hit the turn limit',
-  error_max_budget_usd: 'Hit the spending limit',
-  error_max_structured_output_retries: 'Could not answer in the shape asked for',
+  error_max_turns: 'Max turns reached',
+  error_max_budget_usd: 'Budget limit reached',
+  error_max_structured_output_retries: 'Structured output failed',
 };
 
 /**
@@ -233,13 +233,13 @@ export type ModeTone = 'secondary' | 'info' | 'warning' | 'destructive';
  */
 export const PERMISSION_MODE: Record<string, { label: string; said: string; tone: ModeTone }> = {
   default: { label: 'Default', said: 'ask before anything risky', tone: 'secondary' },
-  acceptEdits: { label: 'Accept edits', said: 'change files without asking', tone: 'warning' },
-  plan: { label: 'Plan only', said: 'plan only, and change nothing', tone: 'info' },
-  dontAsk: { label: 'Do not ask', said: 'stop asking about tools', tone: 'warning' },
-  auto: { label: 'Automatic', said: 'decide for itself', tone: 'warning' },
+  acceptEdits: { label: 'Accept edits', said: 'auto-approve file edits', tone: 'warning' },
+  plan: { label: 'Plan mode', said: 'plan without making changes', tone: 'info' },
+  dontAsk: { label: "Don't ask", said: 'deny any tool that is not pre-approved', tone: 'warning' },
+  auto: { label: 'Auto', said: 'let a classifier approve or deny each tool call', tone: 'warning' },
   bypassPermissions: {
     label: 'Bypass permissions',
-    said: 'skip every permission check',
+    said: 'bypass all permission checks',
     tone: 'destructive',
   },
 };
@@ -260,7 +260,7 @@ export const UNKNOWN_MODE_TONE: ModeTone = 'secondary';
  * is between printing `bypassPermissions` at a reader and printing nothing at
  * all. This is the third way: the same word with its seams opened up. It is a
  * fallback and never a substitute for writing the sentence — everything the SDK
- * declares today is written out above by hand.
+ * declares today is written out above manually.
  */
 export function inWords(wire: string): string {
   const opened = wire
@@ -306,14 +306,14 @@ const their = (said: string | null): StateWord => ({ said, who: 'you' });
  */
 export const WORDS: Record<string, KindWords> = {
   /**
-   * Their allowance.
+   * Their usage limit.
    *
    * A window that is fine, and a window filling up, are both the machine
-   * keeping its books: the token gauge already draws exactly this, continuously
+   * reporting usage: the token gauge already draws exactly this, continuously
    * and in one place, and a grey line repeating it every few minutes is
    * something they can do nothing about (bw-3ug7, and the manager's own words
    * above). A window that has actually turned work away is the reason their work
-   * stopped, so that one is their and says the time it comes back.
+   * stopped, so that one is theirs and says the time it comes back.
    */
   rate_limit_event: {
     from: 'rate_limit_info.status, errorCode when it says credits are needed, and overageStatus when the window itself is fine',
@@ -344,9 +344,9 @@ export const WORDS: Record<string, KindWords> = {
       allowed: machine('is fine'),
       allowed_warning: machine('is running low'),
       rejected: their('has run out'),
-      credits_required: their('has run out, and buying credits is the way on'),
+      credits_required: their('has run out. Buy credits to continue.'),
       // The window still has room, so nothing has stopped and neither of these
-      // is their to act on today; both say what happens when the room runs out,
+      // is theirs to act on today; both say what happens when the room runs out,
       // and that clause rides along on the line that DOES stop their work.
       overage_low: machine('is fine'),
       overage_blocked: machine('is fine'),
@@ -375,9 +375,9 @@ export const WORDS: Record<string, KindWords> = {
           ? { type: 'system', subtype: 'status', compact_result: 'failed', compact_error: 'the summary would not fit' }
           : { type: 'system', subtype: 'status', status: state === 'idle' ? null : state },
     states: {
-      requesting: machine('Asking the model'),
+      requesting: machine('Requesting…'),
       compacting: machine('Compacting this chat'),
-      idle: machine('Sitting idle'),
+      idle: machine('Idle'),
       compacted: their('Compacted this chat.'),
       compact_failed: their('Could not compact this chat'),
     },
@@ -402,7 +402,7 @@ export const WORDS: Record<string, KindWords> = {
   /**
    * A rule of their finishing. All three outcomes are the machine's: a rule that
    * REFUSED a turn does not arrive here — it arrives as a refusal of its own,
-   * under its own kind, and that one is their.
+   * under its own kind, and that one is theirs.
    */
   'system/hook_response': {
     from: 'outcome',
@@ -421,7 +421,7 @@ export const WORDS: Record<string, KindWords> = {
     states: {
       success: machine('ran'),
       error: machine('could not run'),
-      cancelled: machine('was called off'),
+      cancelled: machine('was cancelled'),
     },
   },
 
@@ -547,7 +547,7 @@ export const WORDS: Record<string, KindWords> = {
    * The chat changing state under them.
    *
    * Idle and working are the machine's own business — the chat's own chip says
-   * both, continuously. One that is WAITING on them is their: nothing moves until
+   * both, continuously. One that is WAITING on them is theirs: nothing moves until
    * they answer, and nothing else on the screen says so.
    */
   'system/session_state_changed': {
@@ -558,7 +558,7 @@ export const WORDS: Record<string, KindWords> = {
     states: {
       idle: machine('This chat is idle.'),
       running: machine('This chat is working.'),
-      requires_action: their('This chat is waiting on you.'),
+      requires_action: their('This chat needs input.'),
     },
   },
 
@@ -569,8 +569,8 @@ export const WORDS: Record<string, KindWords> = {
     ours: {},
     sample: (state) => ({ type: 'system', subtype: 'control_request_progress', request_id: 'r', status: state }),
     states: {
-      started: machine('The app asked the agent to do something.'),
-      api_retry: machine('The app is asking the agent again after the service was busy.'),
+      started: machine('Atelier sent a request to the agent.'),
+      api_retry: machine('Atelier is retrying the request after the service was busy.'),
     },
   },
 
@@ -659,7 +659,7 @@ export const WORDS: Record<string, KindWords> = {
    *
    * A setting and not an event: it arrives when the run starts and again when
    * somebody changes it, and there is nothing in it for them to do. The fold
-   * actually happening is `system/compact_boundary`, and that one is their.
+   * actually happening is `system/compact_boundary`, and that one is theirs.
    *
    * The message carries four more fields — how big the window is, the point it
    * folds at, whether the setting was imposed and where it came from. The line
@@ -712,13 +712,13 @@ export const WORDS: Record<string, KindWords> = {
       subtype: 'post_turn_summary',
       summarizes_uuid: 'u',
       status_category: state,
-      status_detail: state === 'review_ready' ? 'the change is written' : 'waiting on your answer',
+      status_detail: state === 'review_ready' ? 'the change is written' : 'needs input',
       needs_action: state === 'review_ready' ? '' : 'answer the question',
     }),
     states: {
-      blocked: their('This turn is stopped, waiting on you'),
-      need_input: their('This turn is stopped, waiting on you'),
-      review_ready: machine('This turn is done and there is something to look at'),
+      blocked: their('This turn is blocked and needs input'),
+      need_input: their('This turn is blocked and needs input'),
+      review_ready: machine('Turn complete, ready for review'),
       failed: their('This turn failed'),
     },
   },
@@ -744,7 +744,7 @@ export const WORDS: Record<string, KindWords> = {
     }),
     states: {
       doing: machine('Working on'),
-      cleared: machine('This chat has nothing on the go.'),
+      cleared: machine('This chat has nothing active.'),
     },
   },
 };
@@ -763,7 +763,7 @@ export const SAID_NOTHING: Record<string, string> = {
   'system/local_command_output': 'the command answers in the chat itself, as an ordinary reply',
   'system/thinking_tokens': 'an estimate twice a second, drawn as the thinking counter',
   'system/commands_changed': 'the list of commands, drawn as the list of commands',
-  prompt_suggestion: 'a guess at what they might type next; it belongs in the writing box, never in the record',
+  prompt_suggestion: 'a guess at what they might type next; it belongs in the message input, never in the record',
 };
 
 /**
@@ -786,7 +786,7 @@ export function ruleCalled(name: string): string | null {
  * The whole of "Your Bash rule is running, before a tool runs."
  *
  * Both the live line and the restatement of an old one are made here, for the
- * same reason the allowance line's ending is: two makers drift, and the drift
+ * same reason the usage limit line's ending is: two makers drift, and the drift
  * is a wire word coming back on the older half (bw-iiv6.9).
  */
 export function ruleIsRunning(name: string, moment: string): string {
@@ -800,7 +800,7 @@ export function ruleFinished(name: string, said: string, trouble: string): strin
 }
 
 /**
- * How an allowance line ends, which is the whole of its tone.
+ * How a usage limit line ends, which is the whole of its tone.
  *
  * The time means two different things on the two sides: to them it is when their
  * work starts again, to the machine's own books it is when a counter turns
@@ -885,7 +885,7 @@ export const SDK_TEXT_MESSAGES: SpokenWords[] = [
   {
     kind: 'kit/limit_reached',
     kit: 'USAGE_LIMIT_ERROR_PREFIXES',
-    means: 'nothing more runs on this chat until the window comes back, or until it is paid for',
+    means: 'paused until the limit resets or you add credits',
     opens: [
       "You've hit your",
       "You've reached your",
@@ -904,19 +904,19 @@ export const SDK_TEXT_MESSAGES: SpokenWords[] = [
   {
     kind: 'kit/org_blocked',
     kit: 'ORG_POLICY_LIMIT_PREFIXES',
-    means: 'the same standstill, but it is a rule rather than a spent allowance, so waiting will not clear it',
+    means: 'the same standstill, but it is a rule rather than a spent usage limit, so waiting will not clear it',
     opens: ['This service is disabled for your org'],
   },
   {
     kind: 'kit/limit_near',
     kit: 'USAGE_WARNING_PREFIXES',
-    means: 'a window filling up. Nothing has stopped, so it is the machine keeping its books — the same ruling the allowance messages get',
+    means: 'a window filling up. Nothing has stopped, so it is a usage report — the same ruling the usage limit messages get',
     opens: ["You've used", "You're close to"],
   },
   {
     kind: 'kit/paying_differently',
     kit: 'USAGE_TRANSITION_PREFIXES',
-    means: 'the allowance is spent and the work is now being paid for by the token. Nothing stops, but what it costs them changes, and they can stop it or switch models',
+    means: 'the usage limit is spent and the work is now being paid for by the token. Nothing stops, but what it costs them changes, and they can stop it or switch models',
     opens: [
       "You're now using usage credits",
       "You're now using your usage allocation",
@@ -997,7 +997,7 @@ export const SPOKEN_KINDS: string[] = SDK_TEXT_MESSAGES.map((spoken) => spoken.k
  * Recognised by SHAPE and never by wording, for the reason the bracket rule
  * already gave: the wordings are the SDK's and change without us.
  *
- * Two of these are their after all, and the only thing wrong with them is the
+ * Two of these are theirs after all, and the only thing wrong with them is the
  * wrapper: a slash command they ran, and a message they typed mid-turn that the SDK
  * re-sent inside an explanation of how it re-sends things. Those come back as
  * their own words with the wrapper taken off, which is what `kind: null` means
@@ -1045,7 +1045,7 @@ const ended = (said: string): string => (/[.!?:]$/.test(said) ? said : `${said}.
  */
 const STOP_SAID: Record<string, string> = {
   '[Request interrupted by user]': 'You stopped this run.',
-  '[Request interrupted by user for tool use]': 'You stopped this run while a tool was going.',
+  '[Request interrupted by user for tool use]': 'Interrupted while a tool was running.',
 };
 
 export const IN_HIS_NAME: NotHisWords[] = [
@@ -1058,7 +1058,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
       const state = inside(text, 'status') || 'completed';
       const who = whoFor('system/task_notification', state) ?? 'machine';
       const summary = inside(text, 'summary');
-      const said = saidOf('system/task_notification', state) ?? 'came home';
+      const said = saidOf('system/task_notification', state) ?? 'completed';
       return {
         kind: 'system/task_notification',
         rank: who === 'you' ? 'note' : 'detail',
@@ -1121,7 +1121,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
         kind: 'user/command_output',
         rank: 'detail',
         audience: 'machine',
-        text: said ? `That command said: ${said.split('\n')[0]}` : 'That command printed nothing.',
+        text: said ? `Command output: ${said.split('\n')[0]}` : 'No output.',
         body: said || null,
       };
     },
@@ -1129,7 +1129,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: ['user/fork_brief'],
     means:
-      'the briefing handed to a worker carrying this chat on: pages of standing orders to the machine, and then the one line they actually asked for. That line is their, so the briefing comes off and their own words stand. Should a later kit stop marking where the briefing ends, the whole thing files as a system message rather than reaching them as pages of orders in their own colour',
+      'the briefing handed to a worker carrying this chat on: pages of standing orders to the machine, and then the one line they actually asked for. That line is theirs, so the briefing comes off and their own words stand. Should a later kit stop marking where the briefing ends, the whole thing files as a system message rather than reaching them as pages of orders in their own colour',
     knownBy: /^<fork-boilerplate>/,
     read: (text) => {
       const asked = /\n\s*Your directive:[ \t]*([\s\S]+)$/.exec(text)?.[1]?.trim() ?? '';
@@ -1138,7 +1138,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
         kind: 'user/fork_brief',
         rank: 'detail',
         audience: 'machine',
-        text: 'This chat was handed to a worker to carry on.',
+        text: 'This chat was handed to a worker to continue.',
         body: text,
       };
     },
@@ -1146,7 +1146,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: [],
     means:
-      'something they typed while the run was working, which the SDK re-sends wrapped in an explanation of how it re-sends things. The explanation is the machine’s; the words in the middle are their',
+      'something they typed while the run was working, which the SDK re-sends wrapped in an explanation of how it re-sends things. The explanation is the machine’s; the words in the middle are theirs',
     knownBy: /^The user sent a new message while you were working:\n/,
     read: (text) => {
       const said = text

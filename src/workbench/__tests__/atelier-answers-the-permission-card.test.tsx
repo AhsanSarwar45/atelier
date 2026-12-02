@@ -6,11 +6,11 @@
  * person pressing Yes. With auto-approve on, the provider keeps asking as its
  * mode says and this app presses the allow-once button.
  *
- * It used to be a permission mode of its own, so turning it on took the chat
+ * It used to be a permission mode of its own, so enabling it took the chat
  * out of plan mode. It is now a setting beside the mode (bw-q8ehk.1).
  *
  * What is proved here is the half the user sees: the setting is its own
- * switch, and a card the app answered never reads as one they answered. The
+ * switch, and a card the app responded never reads as one they answered. The
  * server half — that the once-only option is the one pressed — is in
  * `server/src/workbench/answering.rs` and in the permission handler's own
  * tests (bw-0z25.1).
@@ -103,7 +103,7 @@ describe('auto-approve is its own setting, beside the permission mode', () => {
   });
 });
 
-describe('a card the app answered', () => {
+describe('a card the app responded', () => {
   it('says the app approved it, and never that they did', () => {
     render(
       <PermissionCard

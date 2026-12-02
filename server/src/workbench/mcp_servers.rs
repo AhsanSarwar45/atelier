@@ -69,7 +69,7 @@ const CODEX_LIST_WITHIN: Duration = Duration::from_secs(5);
 /// Codex treats a token due to expire this soon as already expired.
 const CODEX_EXPIRY_SLACK_MS: u64 = 30_000;
 
-/// Which file a server is defined in.
+/// The file a server is defined in.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
@@ -562,7 +562,7 @@ pub async fn login(
         .ok_or_else(|| format!("the {provider} program was not found on this computer"))?;
     let verb = if out { "logout" } else { "login" };
     // On a terminal of its own: `claude mcp login` (2.1.x) refuses to sign in
-    // when its input is not one, so that it can ask for a pasted redirect
+    // when its input is not a valid one, so that it can ask for a pasted redirect
     // address if the browser cannot call back.
     let pair = native_pty_system()
         .openpty(PtySize {
@@ -592,7 +592,7 @@ pub async fn login(
     let mut reader = pair
         .master
         .try_clone_reader()
-        .map_err(|error| format!("{provider} mcp {verb} could not be read: {error}"))?;
+        .map_err(|error| format!("{provider} mcp {verb} could not be loaded: {error}"))?;
     let writer = pair.master.take_writer().ok();
     let (said_send, mut heard) = tokio::sync::mpsc::unbounded_channel::<Heard>();
     // A thread of its own rather than a blocking task: it lasts as long as the
@@ -1269,7 +1269,7 @@ fn check_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Which file a source names in this scope, or why it names none.
+/// The file a source points to in this scope, or why it names none.
 fn file_for(
     provider: &str,
     scope: &Scope,

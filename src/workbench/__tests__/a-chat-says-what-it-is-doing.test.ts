@@ -94,10 +94,10 @@ describe('a chat of ours says what it is doing', () => {
     // Nothing about this is taken away: a permission wait is published with its
     // own sentence and still draws it.
     const asked = foldAll([
-      { type: 'session.state', state: 'waiting_permission', label: 'Waiting for your answer', ...at(1) } as WbpEvent,
+      { type: 'session.state', state: 'waiting_permission', label: 'Needs input', ...at(1) } as WbpEvent,
     ]);
     expect(chatState({ state: asked.state, label: asked.stateLabel, detail: asked.stateDetail }).word).toBe(
-      'Waiting for your answer',
+      'Needs input',
     );
   });
 });

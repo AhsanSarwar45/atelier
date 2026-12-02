@@ -1,9 +1,9 @@
 /**
  * Nothing destructive happens on one press (bw-8nwh.3).
  *
- * Discard, Discard all and Delete each throw away work git keeps no copy of:
- * an unstaged edit that is discarded is gone, and a file git has never been
- * told about that is deleted is gone from the disk. So each of them asks
+ * Discard, Discard all and Delete each discard work git does not store:
+ * an unstaged edit that is discarded has been removed, and a file git has never been
+ * told about that is deleted has been removed from the disk. So each of them asks
  * first, and the asking is the app's own modal dialog (bw-ahf2.1) rather than
  * the browser's `window.confirm` — which is drawn outside the app, blocks the
  * page while it is up, and cannot be reached by the end-to-end run without

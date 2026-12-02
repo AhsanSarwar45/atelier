@@ -46,7 +46,7 @@ interface PastChat {
 function pickProject(projects: Project[]): Project {
   test.skip(
     projects.length === 0,
-    'this instance lists no projects, so it holds no conversation of their to read',
+    'this instance lists no projects, so it holds no conversation of theirs to read',
   );
   return process.env.BEADS_E2E_PROJECT
     ? projects.find((p) => p.id === process.env.BEADS_E2E_PROJECT)!
@@ -54,7 +54,7 @@ function pickProject(projects: Project[]): Project {
 }
 
 /**
- * A past conversation of their that both ran commands and said something back.
+ * A past conversation of theirs that both ran commands and said something back.
  *
  * Read rather than made: a chat with a real spread of kinds in it is what this
  * control exists for, and starting an agent to manufacture one costs a turn of
@@ -145,7 +145,7 @@ const topRows = (page: Page) => page.getByTestId('tool-row');
 /** A folder of this run's own, so nothing here is written into anyone's work. */
 const FIXTURE = join(__dirname, '..', '.workbench-run-filter');
 
-/** Where the hook goes: a layer above the user's settings, touching no file of their. */
+/** Where the hook goes: a layer above the user's settings, touching no file of theirs. */
 const HOOKED = join(FIXTURE, '.claude', 'settings.json');
 
 /** One line from the machine the moment a chat starts. What it says does not matter. */

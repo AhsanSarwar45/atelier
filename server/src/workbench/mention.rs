@@ -259,7 +259,7 @@ pub fn diffs(changed: &[(String, String)], wanted: &str, limit: usize) -> Vec<Of
     let wanted = wanted.to_lowercase();
     let offers = changed
         .iter()
-        // A path the reference cannot carry whole would be inserted cut short.
+        // A path the reference cannot carry whole would be inserted truncated.
         .filter(|(path, _)| crate::workbench::references::diff_path_writable(path))
         .filter_map(|(path, status)| {
             let (folder, name) = match path.rsplit_once('/') {
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn a_kind_named_before_a_colon_narrows_the_menu_to_it() {
         assert_eq!(scoped("chat:stand"), (Some(Kind::Chat), "stand"));
-        // The board's kind is gone; `bead:` is read as a word to look for.
+        // The board's kind has been removed; `bead:` is read as a word to look for.
         assert_eq!(scoped("bead:"), (None, "bead:"));
         assert_eq!(scoped("src/a:b"), (None, "src/a:b"));
         assert_eq!(scoped("file:x"), (None, "file:x"));
@@ -358,7 +358,7 @@ mod tests {
         crate::workbench::tasks::TaskRow {
             project_id: "p".into(), number, kind: "bug".into(), title: title.into(), why: String::new(),
             status: status.into(), session_id: None, created_by: None, plan: Value::Null, result: None,
-            shortfalls: false, blocked: None, cancel_reason: None, pending_amend: None,
+            unmet_criteria: false, blocked: None, cancel_reason: None, pending_amend: None,
             created_at: 0, updated_at: 0, started_at: None, finished_at: None, checks: None, check_state: None,
             decisions: Value::Null, type_def: None,
         }

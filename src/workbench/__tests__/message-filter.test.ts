@@ -234,7 +234,7 @@ describe('a command a subagent ran', () => {
     expect(showing(items, off).map((i) => i.kind)).toEqual(['message']);
   });
 
-  // The count beside Commands is the user's price for turning it off, so it
+  // The count beside Commands is the user's price for disabling it, so it
   // has to count the same rows the conversation draws — the fault this pair
   // once fixed the other way round, when an indented row was drawn like any
   // other and had to be counted like any other (bw-qdim.12).
@@ -391,9 +391,9 @@ describe('what a count is counting', () => {
     expect(drawn.some((i) => i.kind === 'note' && i.noteKind === 'hook')).toBe(true);
   });
 
-  it('draws nothing of the machine’s own before they have touched anything, and everything of their', () => {
+  it('draws nothing of the machine’s own before they have touched anything, and everything of theirs', () => {
     // The whole job in one line: the loud hook note is the machine's business
-    // and goes, the interrupt is their and stays. Loudness decided this before
+    // and goes, the interrupt is theirs and stays. Loudness decided this before
     // (bw-6jq5).
     const items = [...conversation(), filed(), stopped()];
     const drawn = showing(items, remembered());

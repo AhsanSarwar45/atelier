@@ -90,7 +90,7 @@ test('a file opened from the tree is typed into, saved to disk, and reloaded fro
     await page.getByTestId('files-tab').waitFor({ timeout: WAIT });
 
     // Open it the way a reader does: down the tree in the rail, one click at a
-    // time. Nothing about the address is typed by hand here.
+    // time. Nothing about the address is typed manually here.
     const folder = page.locator('[data-testid=files-tree-row][data-kind=dir]', { hasText: 'src' }).first();
     await folder.click();
     const row = page.locator(`[data-testid=files-tree-row][data-path="${file}"]`);

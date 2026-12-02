@@ -77,7 +77,7 @@ fn flag(rest: &[String], name: &str) -> Result<Option<String>, String> {
                 .filter(|value| !value.starts_with("--"))
                 .ok_or_else(|| format!("missing value for {name}"))?;
             if found.replace(value.clone()).is_some() {
-                return Err(format!("{name} is given twice"));
+                return Err(format!("duplicate option {name}"));
             }
         }
     }
@@ -187,7 +187,7 @@ async fn get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
     let status = response.status();
     let value: Value = response.json().await.map_err(|error| format!("invalid response from Atelier: {error}"))?;
     if !status.is_success() {
-        return Err(value["error"].as_str().unwrap_or("Atelier refused the request").to_string());
+        return Err(value["error"].as_str().unwrap_or("Atelier rejected the request").to_string());
     }
     Ok(value)
 }
@@ -207,7 +207,7 @@ async fn listing(session: &str) -> Result<Value, String> {
 
 async fn grid(session: &str, slug: &str) -> Result<(String, Value), String> {
     let listed = listing(session).await?;
-    let project = listed["projectId"].as_str().ok_or("Atelier named no project for this session")?.to_string();
+    let project = listed["projectId"].as_str().ok_or("No project is associated with this session")?.to_string();
     let value = get(&format!("/api/workbench/grids/{}/{}", encode(&project), encode(slug)), &[]).await?;
     Ok((project, value))
 }
@@ -585,7 +585,7 @@ pub fn next_text(value: &Value) -> String {
             out.push_str(&format!("\nNo ready cells left in {slug}.\n"));
         }
     } else {
-        out.push_str("\nNext: make each cell's checks pass, commit, then prove it (a task is optional; one that lists the cell ticks it with `atelier task check N ROW.COL`):\n");
+        out.push_str("\nNext: make each cell's checks pass, commit, then prove it (a task is optional; a task that lists the cell marks it done with `atelier task check N ROW.COL`):\n");
         for cell in &ready {
             out.push_str(&format!("{}\n", cell["next"].as_str().unwrap_or("")));
         }
@@ -677,7 +677,7 @@ pub async fn run(rest: &[String]) -> Result<i32, String> {
                 }
                 [slug, row, col] => {
                     let listed = listing(&session).await?;
-                    let project = listed["projectId"].as_str().ok_or("Atelier named no project for this session")?;
+                    let project = listed["projectId"].as_str().ok_or("No project is associated with this session")?;
                     let value = get(
                         &format!("/api/workbench/grids/{}/{}/cells/{}/{}", encode(project), encode(slug), encode(row), encode(col)),
                         &[],
@@ -697,11 +697,11 @@ pub async fn run(rest: &[String]) -> Result<i32, String> {
                 None => None,
             };
             if row.is_some() && col.is_some() {
-                return Err("give --row or --col, not both".into());
+                return Err("specify either --row or --col, not both".into());
             }
             let session = session()?;
             let listed = listing(&session).await?;
-            let project = listed["projectId"].as_str().ok_or("Atelier named no project for this session")?;
+            let project = listed["projectId"].as_str().ok_or("No project is associated with this session")?;
             let mut query: Vec<(&str, String)> = Vec::new();
             if let Some(row) = row {
                 query.push(("row", row));

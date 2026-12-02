@@ -168,12 +168,12 @@ test.describe('the chat on a computer that has never had a copy of this source',
     // empty list, because the thing the list reads from was never started.
     await expect(
       page.getByTestId('restore-error'),
-      'the chat pane is showing an error, so the chat server did not answer',
+      'the chat pane is showing an error, so the chat server did not respond',
     ).toHaveCount(0);
 
     // And the chat server answers for itself, not merely fails quietly.
     const listed = await fetch(`${base}/api/workbench/sessions`);
-    expect(listed.ok, 'the chat server did not answer for its own list of chats').toBe(true);
+    expect(listed.ok, 'the chat server did not respond for its own list of chats').toBe(true);
 
     // ---- a message, and an answer to it ---------------------------------
     await page.getByTestId('new-chat').click();

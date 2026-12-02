@@ -124,7 +124,7 @@ test.describe('a chat another program is in', () => {
       // the name that says the work is somebody else's. That pair is the whole
       // of what the old single pill said, and it said it in place of this
       // (bw-96is). The badge that used to repeat the second half under the name
-      // is gone — one row said "external" twice (bw-68kf.1).
+      // has been removed — one row said "external" twice (bw-68kf.1).
       await expect(row.getByTestId('row-pill')).toHaveAttribute('data-working', 'yes', { timeout: 30_000 });
       await expect(row.getByTestId('external-origin')).toBeVisible();
       await expect(row.getByTestId('chat-external')).toHaveCount(0);
@@ -158,7 +158,7 @@ test.describe('a chat another program is in', () => {
       release();
     }
 
-    // And when they let go of it altogether, the mark goes with them.
+    // And when they release it altogether, the mark goes with them.
     await expect(rowFor(page, chat.id).getByTestId('external-origin')).toHaveCount(0, { timeout: 30_000 });
     chat.forget();
   });
@@ -363,7 +363,7 @@ test.describe('a chat another program is in', () => {
     chat.forget();
   });
 
-  test('has no writing box at all, and gets an ordinary one back when they stop', async ({ page, request }) => {
+  test('has no message input at all, and gets an ordinary one back when they stop', async ({ page, request }) => {
     test.setTimeout(180_000);
     const project = await aFixtureProject(request);
     const opening = 'Rework the composer';
@@ -387,7 +387,7 @@ test.describe('a chat another program is in', () => {
       const said = page.getByTestId('open-elsewhere');
       await expect(said).toBeVisible();
       await expect(said).toContainText('terminal');
-      await expect(said).toContainText('comes back when they let go');
+      await expect(said).toContainText('comes back when they release');
     } finally {
       release();
     }
@@ -451,7 +451,7 @@ test.describe('a chat another program is in', () => {
       // The mark beside the name is the other half of what they compared, and it
       // sits on the name's line rather than the chip's, so what is asked of it
       // is that it be drawn at all — the badge that used to be measured here
-      // against the chip's height is gone (bw-68kf.1).
+      // against the chip's height has been removed (bw-68kf.1).
       const mark = await row.getByTestId('external-origin').boundingBox();
       expect(mark, 'the row drew no external mark').not.toBeNull();
       expect(mark!.height, 'the external mark drew nothing tall').toBeGreaterThan(0);
@@ -587,9 +587,9 @@ test.describe('a chat another program is in', () => {
     const FIVE = [
       { doing: 'compacting', word: 'Compacting', mark: 'compacting', detail: 'auto', ago: 62_000, bar: true },
       { doing: 'thinking', word: 'Thinking', mark: 'thinking', detail: null, ago: 14_000, bar: false },
-      { doing: 'waiting', word: 'Waiting for you', mark: 'waiting', detail: 'Bash', ago: 240_000, bar: false },
+      { doing: 'waiting', word: 'Needs input', mark: 'waiting', detail: 'Bash', ago: 240_000, bar: false },
       { doing: 'retrying', word: 'Retrying', mark: 'retrying', detail: 'resets 4:40pm', ago: 30_000, bar: false },
-      { doing: 'helping', word: 'Background working', mark: 'helping', detail: '3 subagents', ago: 95_000, bar: false },
+      { doing: 'helping', word: 'Running in background', mark: 'helping', detail: '3 subagents', ago: 95_000, bar: false },
     ] as const;
 
     const made = FIVE.map((it) => {
@@ -667,7 +667,7 @@ test.describe('a chat nothing is running', () => {
   /**
    * Reached by its address, a sleeping chat says it is asleep.
    *
-   * It used to say "Coming back" for as long as the app stayed open. The
+   * It used to say "Resuming" for as long as the app stayed open. The
    * browser marks a chat it is opening as starting, and the sidecar only ever
    * corrected that for a chat whose stored state was already dormant or ended —
    * so a chat left at any other state, which is every chat this app ran and

@@ -147,7 +147,7 @@ const EVENT_LABEL: Record<string, string> = {
   proved: 'Proved', check_passed: 'Re-check passed', check_failed: 'Re-check failed', gap: 'Left open',
   na_asked: 'N/A asked', na_approved: 'N/A approved', na_rejected: 'N/A rejected',
   audit_passed: 'Audit passed', reopened: 'Reopened', row_missing: 'Row missing', row_back: 'Row back',
-  column_retired: 'Column retired', na_set: 'Marked N/A', checks_changed: 'Checks changed',
+  column_retired: 'Column archived', na_set: 'Marked N/A', checks_changed: 'Checks changed',
 };
 
 /** The words an event carries worth showing. */

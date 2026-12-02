@@ -61,7 +61,7 @@ function atelierWithUltracode<T>(state: AtelierUltracode, configOptions: T[]): T
 }
 
 /** The flags for an effort pick: Ultracode turns the switch on; any other
- *  level, Default included, turns it off, or a pick of xhigh would leave it on. */
+ *  level, Default included, disables it, or a pick of xhigh would leave it on. */
 function atelierEffortFlags(value: string | undefined): Parameters<Query["applyFlagSettings"]>[0] {
   return (value === "ultracode"
     ? { effortLevel: "ultracode" }

@@ -2,7 +2,7 @@
  * Task types in the app (docs/tasks.md, "Task types"): the reasons an agent
  * gave for its type, a custom type's items and a type's default items on the
  * task card; the chat card for a types change, with its Undo; and the
- * settings section that lists the types and turns them on and off.
+ * settings section that lists the types and enables them and off.
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

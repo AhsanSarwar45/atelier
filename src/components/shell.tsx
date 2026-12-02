@@ -269,7 +269,7 @@ export function TabLead({ tab, children }: { tab: string; children: ReactNode })
 /**
  * A tab's own trailing control, drawn at the far right of the bar however many
  * tools the tab put before it. Same shape as `TabLead` and for the same reason:
- * the way into the panel on the right is not one tool among a tab's own, and a
+ * the way into the panel on the right is not a tool of the tab, and a
  * reader looking for it looks at the edge it opens from (bw-81wt.29).
  */
 export function TabTrail({ tab, children }: { tab: string; children: ReactNode }) {

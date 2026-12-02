@@ -12,7 +12,7 @@ use super::provider_settings::backup_of;
 
 const MAX_FILES: usize = 2_000;
 const MAX_READ: u64 = 2 * 1024 * 1024;
-/// The largest file a write accepts; the same ceiling a read shows whole.
+/// The largest file a write accepts; the same limit a read shows whole.
 const MAX_WRITE: usize = 2 * 1024 * 1024;
 const SKIP: &[&str] = &[".git", "node_modules", ".next", "target", "dist", "build"];
 

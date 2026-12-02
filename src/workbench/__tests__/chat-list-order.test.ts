@@ -13,7 +13,7 @@
  * place the fresh order gives it.
  *
  * And the place a row keeps is a place under a heading. A row whose heading has
- * changed is not where it was any more, and keeping it there rendered the days
+ * changed is not where it was any more, and leaving it there rendered the days
  * out of order: TODAY under YESTERDAY (bw-hgd2). Those rows are repositioned.
  */
 import { describe, expect, it } from 'vitest';
@@ -141,7 +141,7 @@ describe('a row that has left the block it was drawn in', () => {
   });
 
   it('carries a chat somebody has taken up into the block at the top', () => {
-    // Open elsewhere is a heading like any other: a row that joins it cannot
+    // Open in another app is a heading like any other: a row that joins it cannot
     // stay halfway down the list, where it would open that heading a second
     // time under the days (bw-dmxj.11).
     const taken = row('two', { lastSpokeAt: at(18, 14), runningElsewhere: true });

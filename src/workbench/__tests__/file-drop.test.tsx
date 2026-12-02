@@ -80,7 +80,7 @@ describe('a pane that takes a dropped file', () => {
     expect(took).not.toHaveBeenCalled();
   });
 
-  it('leaves alone a drop the writing box already took', () => {
+  it('leaves alone a drop the message input already took', () => {
     const took = vi.fn();
     render(
       <FileDropTarget onFiles={took}>

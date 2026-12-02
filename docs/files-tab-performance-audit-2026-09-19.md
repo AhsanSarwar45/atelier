@@ -119,7 +119,7 @@ wide as one read, so it grows with file size, with a cold page cache, with a
 network filesystem, and with remote access. On this machine, unthrottled,
 clicking 40 ms after a previous click already produced a 497 ms stall.
 
-The screen during those seconds says `Reading…`.
+The screen during those seconds says `Loading…`.
 
 Fix: the read of the open file is not a folder re-read and should not share
 its queue. Give the viewer its own fetch, keyed on the path, cancelled by
@@ -166,7 +166,7 @@ setRead({ file: null, error: null });
 void readAgain();
 ```
 
-With `read.file === null` the viewer renders the `Reading…` notice instead of
+With `read.file === null` the viewer renders the `Loading…` notice instead of
 `<CodeEditor>` (`file-viewer.tsx:333-336`), so CodeMirror's mount effect
 (`code-editor.tsx:220-288`) tears the `EditorView` down and builds a new one
 with a new `EditorState` for every file — despite the comment at

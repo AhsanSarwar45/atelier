@@ -196,7 +196,7 @@ function CheckRow({ ok, text, children, testId, itemId, full, declined }: {
   );
 }
 
-function Shortfall({ children }: { children: ReactNode }) {
+function UnmetCriterion({ children }: { children: ReactNode }) {
   if (!children) return null;
   return <div className="whitespace-pre-wrap break-words text-xs text-[var(--color-warning-accent)]">{children}</div>;
 }
@@ -322,7 +322,7 @@ function EntryDetail({ type, item, entry, cwd }: { type: string; item: Loose; en
   return (
     <>
       {shown}
-      {outcome.state === 'missed' && <Shortfall>{outcome.note}</Shortfall>}
+      {outcome.state === 'missed' && <UnmetCriterion>{outcome.note}</UnmetCriterion>}
       {outcome.state === 'met' && str(entry.notes) && <div className="text-xs text-muted-foreground">{str(entry.notes)}</div>}
     </>
   );
@@ -408,7 +408,7 @@ function Requirements({ type, plan, entries, cwd }: {
   if (!items.length) return null;
   return (
     <div data-testid="task-requirements" className="pt-2">
-      <Label>Default items</Label>
+      <Label>Requirements</Label>
       <Checklist>
         {items.map((item) => (str(item.declined)
           ? <CheckRow key={str(item.id)} testId="task-plan-item" itemId={str(item.id)} ok={null} text={str(item.text)} full={str(item.text)} declined={str(item.declined)} />
@@ -539,7 +539,7 @@ function PlanFields({ type, plan, entries, cwd }: {
             <Checklist>{list(p.scenes).map((s) => (
               <PlanItem key={str(s.id)} type={type} item={s} entries={entries} cwd={cwd} text={<span className="font-medium">{str(s.name)}</span>}>
                 <div className="text-xs text-muted-foreground">
-                  {`${str(s.scene)} · camera: ${str(s.camera)}${s.existed === true ? ' · existed' : ' · new'}${s.reference === true ? ' · reference image asked for' : ''}`}
+                  {`${str(s.scene)} · camera: ${str(s.camera)}${s.existed === true ? ' · existed' : ' · new'}${s.reference === true ? ' · reference image requested' : ''}`}
                 </div>
                 <div className="text-sm">{str(s.shows)}</div>
               </PlanItem>
@@ -567,7 +567,7 @@ function PlanFields({ type, plan, entries, cwd }: {
           <div><Label>Scenes</Label>
             <Checklist>{list(p.scenes).map((s) => (
               <PlanItem key={str(s.id)} type={type} item={s} entries={entries} cwd={cwd} text={<span className="font-medium">{str(s.scene)}</span>}>
-                <div className="text-xs text-muted-foreground">{`Camera: ${str(s.camera)}${s.reference === true ? ' · reference image asked for' : ''}`}</div>
+                <div className="text-xs text-muted-foreground">{`Camera: ${str(s.camera)}${s.reference === true ? ' · reference image requested' : ''}`}</div>
               </PlanItem>
             ))}</Checklist>
           </div>
@@ -578,7 +578,7 @@ function PlanFields({ type, plan, entries, cwd }: {
         <div><Label>Scenes</Label>
           <Checklist>{list(p.scenes).map((s) => (
             <PlanItem key={str(s.id)} type={type} item={s} entries={entries} cwd={cwd} text={<span className="font-medium">{str(s.scene)}</span>}>
-              <div className="text-xs text-muted-foreground">{`Camera: ${str(s.camera)}${s.reference === true ? ' · reference image asked for' : ''}`}</div>
+              <div className="text-xs text-muted-foreground">{`Camera: ${str(s.camera)}${s.reference === true ? ' · reference image requested' : ''}`}</div>
               <div className="text-sm">{str(s.change)}</div>
             </PlanItem>
           ))}</Checklist>
@@ -710,7 +710,7 @@ function MetList({ planned, results, label, cwd }: { planned: Loose[]; results: 
           return (
             <CheckRow key={str(item.id)} testId="task-check" ok={ok} text={str(item.text) || str(item.expected)}>
               {r && <Evidence value={str(r.evidence) || str(r.output)} cwd={cwd} />}
-              {r && !ok && <Shortfall>{str(r.reason) || str(r.notes)}</Shortfall>}
+              {r && !ok && <UnmetCriterion>{str(r.reason) || str(r.notes)}</UnmetCriterion>}
               {r && ok && str(r.notes) && <div className="text-xs text-muted-foreground">{str(r.notes)}</div>}
             </CheckRow>
           );
@@ -737,7 +737,7 @@ function VisualResult({ type, plan, result, cwd, inline = false }: { type: strin
             <div className="text-sm font-medium">{name}</div>
             {shot ? (
               <ShotPair name={name} before={str(shot.before) || undefined} after={str(shot.after)} reference={str(shot.reference) || undefined} cwd={cwd} inline={inline} />
-            ) : <Shortfall>No images</Shortfall>}
+            ) : <UnmetCriterion>No images</UnmetCriterion>}
             {shot && str(shot.notes) && <div className="text-xs text-muted-foreground">{str(shot.notes)}</div>}
           </div>
         );
@@ -853,7 +853,7 @@ export function ResultView({ type, plan, result, cwd, summarised = false }: {
                     {strings(a.evidence).map((e, i) => <div key={i}><Evidence value={e} cwd={cwd} /></div>)}
                     {str(a.recommendation) && <Field label="Recommendation">{str(a.recommendation)}</Field>}
                   </div>
-                ) : <Shortfall>No answer</Shortfall>}
+                ) : <UnmetCriterion>No answer</UnmetCriterion>}
               </div>
             );
           })}
@@ -913,7 +913,7 @@ export function ResultView({ type, plan, result, cwd, summarised = false }: {
             <span>{`Files changed: ${str(r.files_changed)}`}</span>
             <span>{`Net lines: ${str(r.net_lines)}`}</span>
           </div>
-          {deviations.length > 0 && <div><Label>Deviations</Label><Shortfall><Bullets items={deviations} /></Shortfall></div>}
+          {deviations.length > 0 && <div><Label>Deviations</Label><UnmetCriterion><Bullets items={deviations} /></UnmetCriterion></div>}
         </div>
       );
     }
@@ -927,7 +927,7 @@ export function ResultView({ type, plan, result, cwd, summarised = false }: {
             return (
               <CheckRow key={str(b.id)} testId="task-check" ok={ok} text={str(b.text)}>
                 {t && <div className="break-all font-mono text-xs text-muted-foreground">{`${str(t.test_path)} › ${str(t.test_name)}`}</div>}
-                {t && !ok && <Shortfall>{str(t.reason) || 'Passes without the change'}</Shortfall>}
+                {t && !ok && <UnmetCriterion>{str(t.reason) || 'Passes without the fix (should fail first)'}</UnmetCriterion>}
               </CheckRow>
             );
           })}</Checklist>
@@ -1197,17 +1197,17 @@ export function DoneSummary({ task, cwd, counted = false, inCard = false }: {
   return (
     <div data-testid="task-done-summary" className="space-y-2">
       {task.type === 'plan' && <PlanDocument result={r} />}
-      {!counted && (counts || task.shortfalls) && (
-        <div data-testid="task-done-counts" className={cn('flex items-center gap-1.5 text-xs', missed.length || task.shortfalls ? 'text-[var(--color-warning-accent)]' : 'text-muted-foreground')}>
-          {(missed.length > 0 || task.shortfalls) && <AlertTriangle aria-hidden className="size-3.5" />}
-          {counts || 'Finished with shortfalls'}
+      {!counted && (counts || task.unmetCriteria) && (
+        <div data-testid="task-done-counts" className={cn('flex items-center gap-1.5 text-xs', missed.length || task.unmetCriteria ? 'text-[var(--color-warning-accent)]' : 'text-muted-foreground')}>
+          {(missed.length > 0 || task.unmetCriteria) && <AlertTriangle aria-hidden className="size-3.5" />}
+          {counts || 'Finished with unmet criteria'}
         </div>
       )}
       {missed.length > 0 && (
         <Checklist>
           {missed.map((item) => (
             <CheckRow key={item.id} testId="task-missed" itemId={item.id} ok={false} text={item.text}>
-              <Shortfall>{item.note}</Shortfall>
+              <UnmetCriterion>{item.note}</UnmetCriterion>
             </CheckRow>
           ))}
         </Checklist>
@@ -1225,7 +1225,7 @@ export function DoneSummary({ task, cwd, counted = false, inCard = false }: {
       )}
       {visual ? <Followups label="Follow-ups" items={followups as Followup[]} /> : (
         <Collapsible>
-          <CollapsibleTriggerRow size="sm" data-testid="task-result-all">{total ? `Show all ${total}` : 'Show the whole result'}</CollapsibleTriggerRow>
+          <CollapsibleTriggerRow size="sm" data-testid="task-result-all">{total ? `Show all ${total}` : 'Show full result'}</CollapsibleTriggerRow>
           <CollapsibleContent className="space-y-3 pt-2">
             <ResultView type={shape} plan={task.plan} result={withCheckedEntries(task)} cwd={cwd} summarised />
             <Followups label="Follow-ups" items={followups as Followup[]} />
@@ -1317,7 +1317,7 @@ const LEAD: Record<string, string> = {
 
 /**
  * The plan as a chat card shows it: one line per item, ticked live as it is
- * checked, cut short with an ellipsis (the whole text is its tooltip and is in
+ * checked, truncated with an ellipsis (the whole text is its tooltip and is in
  * the task's detail). More than five fold behind "Show all". A type with no
  * plan items is short enough to show as it is.
  */
@@ -1454,7 +1454,7 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
       {task.status === 'blocked' && task.blocked && (
         <Panel tone="attention" inset="sm" data-testid="task-blocked" className="min-w-0 space-y-1">
           <Field label="Blocked by">{task.blocked.cause}</Field>
-          <Field label="Needed to continue">{task.blocked.needed_to_resume}</Field>
+          <Field label="Required to unblock">{task.blocked.needed_to_resume}</Field>
         </Panel>
       )}
 
@@ -1513,7 +1513,7 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
 
 const ANSWERED: Record<Exclude<TaskProposal['status'], 'pending'>, (proposal: TaskProposal) => string> = {
   created: (p) => (p.taskNumber ? `Task #${p.taskNumber} created` : 'Task created'),
-  just_do_it: () => 'Just doing it, without a task',
+  just_do_it: () => 'Continued without a task',
   cancelled: () => 'Cancelled',
   changes_requested: (p) => (p.note ? `Changes requested: ${p.note}` : 'Changes requested'),
   superseded: () => 'Replaced by a newer proposal',
@@ -1656,7 +1656,7 @@ export function ProposalActions({ projectId, id, onAnswered, className }: {
       ) : (
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" data-testid="proposal-actions">
           <Button type="button" size="sm" disabled={busy !== null} loading={busy === 'create'} onClick={() => void answer('create')}>Create task</Button>
-          <Button type="button" size="sm" variant="outline" disabled={busy !== null} loading={busy === 'just_do_it'} onClick={() => void answer('just_do_it')}>Just do it</Button>
+          <Button type="button" size="sm" variant="outline" disabled={busy !== null} loading={busy === 'just_do_it'} onClick={() => void answer('just_do_it')}>Skip task</Button>
           <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => setAsking(true)}>Request changes</Button>
           <Button type="button" size="sm" variant="ghost" disabled={busy !== null} loading={busy === 'cancel'} onClick={() => void answer('cancel')}>Cancel</Button>
         </div>

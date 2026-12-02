@@ -775,7 +775,7 @@ async fn a_retry_of_an_unexplained_attempt_starts_with_a_note() {
     add(&fixture, "orch", "uploads", attempt).await;
     let (status, answer) = started_worker(&fixture, "scene:repeat-batch Batch the uploads.").await;
     assert_eq!(status, 200, "a retry of an unexplained attempt was refused: {answer}");
-    assert!(answer.to_string().to_lowercase().contains("find out why"), "the retry was not framed as finding the cause: {answer}");
+    assert!(answer.to_string().to_lowercase().contains("find the cause"), "the retry was not framed as finding the cause: {answer}");
 }
 
 #[tokio::test]

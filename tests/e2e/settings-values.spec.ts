@@ -58,7 +58,7 @@ test('Codex is not offered a model it has retired', async ({ page }) => {
   await page.screenshot({ path: join(results, 'desktop-codex-models.png') });
 });
 
-test('the two modes a project file cannot turn on are offered only on the account', async ({ page, request }) => {
+test('the two modes a project file cannot enable are offered only on the account', async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=claude&tab=permissions');
   await page.locator('#setting-claude-permissions-defaultMode').click();
@@ -104,7 +104,7 @@ test('a mistyped environment line refuses rather than emptying the variables', a
   await expect.poll(() => claudeSettings().env).toEqual({ FOO: '1', BAR: '3' });
 });
 
-test('transcripts can be kept for longer than the ceiling this screen invented', async ({ page }) => {
+test('transcripts can be kept for longer than the limit this screen invented', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=claude');
   const days = page.locator('#setting-claude-cleanupPeriodDays');

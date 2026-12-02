@@ -6,7 +6,7 @@
  * There are two pointer menus over a path in this app: the Files tree's
  * (`file-tree.tsx`) and the one behind every path chip in a chat, a card field
  * or a comment (`open-path.tsx` draws it, just below). They were each written
- * by hand and each ended up with half the words — the tree could rename and
+ * manually and each ended up with half the words — the tree could rename and
  * delete but offered no way out of the app at all, and the chip could leave for
  * an editor but not create anything. A reader learns one menu and is then wrong
  * at the other, which is worse than either menu being short.
@@ -118,7 +118,7 @@ export const PATH_MENU_ITEMS = [
 /**
  * The reference a reader would paste back into a chat for this path.
  *
- * Written through `referenceUnder` and never by hand: one grammar for
+ * Written through `referenceUnder` and never manually: one grammar for
  * references, wherever one is produced (`references.ts`). A path in no checkout
  * has nothing to be made relative to and keeps the whole of itself.
  */
@@ -305,7 +305,7 @@ export interface PathActions {
  * chip painted into a string of HTML gets the same menu as a chip drawn as a
  * component. A right-click that did not land on a chip is left entirely alone,
  * so the browser's own menu — and the diff's copy-on-selection over it
- * (bw-gr8y.8) — carry on as before.
+ * (bw-gr8y.8) — continue as before.
  */
 export function usePathActions(): PathActions {
   const open = useOpenPath();

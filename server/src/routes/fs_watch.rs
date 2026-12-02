@@ -31,11 +31,11 @@
 //! On Linux a watch is one inotify watch *per directory*, whatever
 //! `RecursiveMode::Recursive` looks like from here — and the number of them one
 //! user may hold is finite (`max_user_watches`, commonly 8192). A recursive
-//! watch on a monorepo would therefore spend the whole allowance on
+//! watch on a monorepo would therefore spend the whole usage limit on
 //! `node_modules` before it reached anything a reader is looking at. So the
 //! folders worth watching are walked first, by the rules above, and each is
 //! watched on its own; a folder created later is picked up as it appears, and a
-//! ceiling caps what one window can ever cost.
+//! limit caps what one window can ever cost.
 //!
 //! The debounce is hand-rolled, the way `git_watch.rs` does it, rather than
 //! `notify-debouncer-full`: that crate's cache is built around recursive roots,
@@ -76,7 +76,7 @@ const MOST_BUFFERED: usize = 2_000;
 /// The most directories one window's watch ever costs.
 ///
 /// Well under the usual `max_user_watches`, because several windows may be open
-/// on several projects at once and none of them may spend the whole allowance.
+/// on several projects at once and none of them may spend the whole usage limit.
 const MOST_FOLDERS: usize = 4_096;
 
 /// The directory names never watched and never reported.
@@ -163,7 +163,7 @@ fn changed(tag: Option<&'static str>, paths: &BTreeSet<PathBuf>) -> Tagged {
 
 /// Every folder at or under `from` worth watching, breadth first, up to `room`.
 ///
-/// Breadth first on purpose: if a project is large enough to reach the ceiling,
+/// Breadth first on purpose: if a project is large enough to reach the limit,
 /// what a reader is looking at is far likelier to be near the top of it than at
 /// the bottom of its deepest branch.
 fn folders(from: &Path, rules: &Rules, room: usize) -> Vec<PathBuf> {
@@ -217,7 +217,7 @@ pub(super) async fn watch_folder(
     if !root.is_dir() {
         // The tab draws what the read routes say about it, which is the same
         // "no such folder"; there is simply nothing here to watch.
-        info!("Nothing to watch: {:?} is not a folder", root);
+        info!("Nothing to watch: {:?} is not a directory", root);
         return;
     }
     if let Err(e) = run(root, tx, tag).await {

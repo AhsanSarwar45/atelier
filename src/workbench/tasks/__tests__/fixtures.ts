@@ -14,7 +14,7 @@ export function makeTask(over: Partial<Task> = {}): Task {
     createdBy: 's1',
     plan: {},
     result: null,
-    shortfalls: false,
+    unmetCriteria: false,
     blocked: null,
     cancelReason: null,
     pendingAmend: null,

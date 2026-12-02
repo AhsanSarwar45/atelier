@@ -192,7 +192,7 @@ impl Command {
     /// `fields["takeover"]` reads well and panics: `serde_json::Map` indexing
     /// is defined to panic on a key that is not there, unlike `Value` indexing,
     /// which answers null. Every field here comes off the wire, so an omitted
-    /// optional field — an older tab, a command written by hand — killed the
+    /// optional field — an older tab, a command written manually — killed the
     /// worker thread handling it and hung up the socket mid-request. The
     /// browser saw a dropped connection where the answer should have been
     /// (bw-t26l.22).

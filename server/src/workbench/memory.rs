@@ -107,7 +107,7 @@ pub struct ServiceMemory {
     pub others: Vec<OtherProcess>,
 }
 
-/// A process in the app's group that is not one of its descendants.
+/// A process in the app's group that is not among its descendants.
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OtherProcess {
@@ -1126,7 +1126,7 @@ mod tests {
     }
 
     /// A rollup with no swap line is a machine that has never paged this
-    /// process out, not a rollup that could not be read.
+    /// process out, not a rollup that could not be loaded.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_rollup_without_a_swap_line_costs_only_what_is_resident() {

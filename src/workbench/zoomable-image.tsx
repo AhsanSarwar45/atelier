@@ -6,7 +6,7 @@
  * `ImageComparisonView`'s). One implementation, so an image looks and behaves
  * the same wherever it is drawn: a zoom badge in its corner, "Open full size"
  * on hover, the full-screen viewer on a click, and a plain box saying so when
- * the image is gone (a cleanup rule removed the stored file).
+ * the image has been removed (a cleanup rule removed the stored file).
  */
 import { useState } from 'react';
 

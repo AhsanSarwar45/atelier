@@ -1,6 +1,6 @@
-//! Watcher presets: the built-in ones and those saved for a project or for
-//! every project. A saved preset with a built-in's id replaces it; one saved
-//! for the project replaces one saved for every project. Deleting a saved
+//! Watcher presets: the built-in ones, project presets and global presets.
+//! A saved preset with a built-in's id overrides it; a project preset
+//! overrides a global preset. Deleting a saved
 //! preset brings back what it replaced. A watcher keeps the copy it was added
 //! with, so changing a preset changes only watchers added afterwards.
 
@@ -98,7 +98,7 @@ fn checked(preset: &Value) -> Result<Value, String> {
     }
     let output = text("output").unwrap_or("notice");
     if output != "notice" {
-        return Err(format!("output is notice, not {output}"));
+        return Err(format!("output must be \"notice\", not {output}"));
     }
     let triggers = preset.get("triggers").cloned().unwrap_or_else(|| json!({}));
     if !triggers.is_object() {
@@ -118,7 +118,7 @@ fn checked(preset: &Value) -> Result<Value, String> {
     let count_or = |key: &str, otherwise: u64| -> Result<u64, String> {
         match triggers.get(key) {
             None | Some(Value::Null) => Ok(otherwise),
-            Some(value) => value.as_u64().ok_or_else(|| format!("{key} is a whole number of 0 or more, not {value}")),
+            Some(value) => value.as_u64().ok_or_else(|| format!("{key} must be an integer ≥ 0, not {value}")),
         }
     };
     let count = |key: &str| count_or(key, 0);
@@ -170,8 +170,8 @@ async fn save(state: &WorkbenchState, project: Option<&str>, ask: &Value) -> Res
     Ok(json!({"ok": true, "preset": preset}))
 }
 
-/// `preset.delete`: removes the preset saved there; a built-in or a preset
-/// saved for every project takes its place again.
+/// `preset.delete`: removes the preset in that scope; the built-in or global
+/// preset it overrode applies again.
 async fn delete(state: &WorkbenchState, project: Option<&str>, ask: &Value) -> Result<Value, ApiError> {
     let place = ask.get("scope").and_then(Value::as_str);
     let key = place_key(project, place)?;
@@ -183,7 +183,7 @@ async fn delete(state: &WorkbenchState, project: Option<&str>, ask: &Value) -> R
     }).await?;
     if removed == 0 {
         let place = if place == Some("install") { "every project" } else { "this project" };
-        return Err(format!("no copy of {id} is saved for {place}").into());
+        return Err(format!("No saved preset {id} in {place}").into());
     }
     let now = effective(state, project).await?.into_iter().find(|p| p["id"] == id.as_str());
     Ok(json!({"ok": true, "preset": now}))
@@ -228,7 +228,7 @@ mod tests {
         };
         assert!(with("/triggers/events", json!(["lunch"])).unwrap_err().contains("not an event"));
         assert!(with("/triggers/intervalSeconds", json!(5)).unwrap_err().contains("at least 60"));
-        assert!(with("/triggers/toolCalls", json!(-1)).unwrap_err().contains("whole number"));
+        assert!(with("/triggers/toolCalls", json!(-1)).unwrap_err().contains("must be an integer"));
         assert!(with("/id", json!("Has Spaces")).unwrap_err().contains("lower-case"));
         assert!(with("/prompt", json!("  ")).unwrap_err().contains("prompt"));
         let mut preset = base();

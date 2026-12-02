@@ -464,7 +464,7 @@ describe('what was said when the request never reached git', () => {
       expect((refused as Error).message).toBe('API error: 500 it went wrong');
     });
 
-    it('carries the status and the body the server answered with', async () => {
+    it('carries the status and the body the server responded with', async () => {
       const denied = 'git@github.com: Permission denied (publickey).';
       mockFetch.mockResolvedValue(
         mockResponse({ error: denied, needsPassphrase: true }, 401, 'Unauthorized'),

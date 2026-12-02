@@ -270,7 +270,7 @@ export function McpCatalogue({ provider, scope, source, onAdded }: { provider: P
         setForms({});
         setViewing(null);
       } catch (e) {
-        toast({ title: 'Not added', description: said(e), variant: 'destructive' });
+        toast({ title: "Couldn't add", description: said(e), variant: 'destructive' });
       } finally {
         setBusy(null);
       }
@@ -345,7 +345,7 @@ export function McpCatalogue({ provider, scope, source, onAdded }: { provider: P
             <ReadFailed what="Catalogue unavailable" why={unread} onRetry={() => setAttempt((n) => n + 1)} />
           ) : !catalogue ? (
             <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary">
-              <Spinner /> Reading…
+              <Spinner /> Loading…
             </p>
           ) : shown.length === 0 ? (
             <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary" data-testid="mcp-catalogue-none">

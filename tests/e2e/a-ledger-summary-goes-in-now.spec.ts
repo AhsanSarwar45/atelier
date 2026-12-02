@@ -4,7 +4,7 @@
  *
  * - A chat in a long turn is attached to a topic with one entry: its turn is
  *   interrupted, the transcript shows one automated row "Ledger summary:
- *   <slug>, 1 entry", and the queue above the writing box never holds it.
+ *   <slug>, 1 entry", and the queue above the message input never holds it.
  * - A message an orchestrator queues for its busy worker (`worker send
  *   --queue`) waits in the worker's queue under its label, not its raw text.
  * - At phone width neither overflows the screen.
@@ -147,7 +147,7 @@ test('a ledger summary interrupts a busy chat and never waits in its queue', asy
   await expect(row).toHaveCount(1);
 
   await row.getByTestId('automated-message-toggle').click();
-  await expect(row.getByTestId('automated-message-full')).toContainText('Carry on with what you were doing.');
+  await expect(row.getByTestId('automated-message-full')).toContainText('Continue with what you were doing.');
   await row.getByTestId('automated-message-toggle').click();
   await row.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/1-desktop-ledger-summary-row.png` });

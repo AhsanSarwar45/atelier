@@ -389,7 +389,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       setSeek(how);
       setLeft(null);
       if (goal.at === null) onArrived?.();
-      // The row it was left on is gone, so it opens where any other chat does.
+      // The row it was left on has been removed, so it opens where any other chat does.
       else if (how === 'missing') toTheEnd();
     };
     const row = rows.find((one) => goal.keys.includes(rowKey(one)));

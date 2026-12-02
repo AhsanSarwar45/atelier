@@ -190,7 +190,7 @@ function Section({ title, region = false, children }: { title: string; region?: 
 export type RailView = 'chat' | 'ledger' | 'git';
 
 /** What the sheet is called to a screen reader on a phone. */
-const RAIL_LABEL = 'What this chat has touched';
+const RAIL_LABEL = 'Changed files';
 
 /** What each view is called on the strip that chooses it. */
 const RAIL_TAB: Record<RailView, string> = { chat: 'Agents', ledger: 'Ledger', git: 'Git' };
@@ -221,7 +221,7 @@ export interface ChatRightRailProps {
   /** Opening another chat of the project, a worker or its orchestrator. */
   onOpenChat?: (id: string) => void;
   open: boolean;
-  /** Which view is drawn. What this chat has touched, unless Git was asked for. */
+  /** The view shown: Changed files, unless Git was selected. */
   view?: RailView;
   /** The project's checkout. */
   projectPath?: string | null;

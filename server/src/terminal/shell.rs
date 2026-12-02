@@ -1,6 +1,6 @@
 //! One shell, running on a pseudo-terminal.
 //!
-//! This is the piece that has a deadlock in it if the pieces are let go in the
+//! This is the piece that has a deadlock in it if the pieces are released in the
 //! wrong order, so the order is the point of the module and is spelled out
 //! below rather than left to be rediscovered.
 //!
@@ -232,13 +232,13 @@ pub fn system_default() -> PathBuf {
 }
 
 /// Nothing lists them here, so the setting offers the default alone and a path
-/// typed by hand.
+/// typed manually.
 #[cfg(not(unix))]
 pub fn listed() -> Vec<PathBuf> {
     Vec::new()
 }
 
-/// A live shell and everything it needs let go of in the right order.
+/// A live shell and everything it needs release in the right order.
 pub struct Shell {
     /// Kept open until the child has been waited for, never dropped before it.
     master: Box<dyn MasterPty + Send>,
@@ -501,7 +501,7 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    /// Reads until the shell is gone, or gives up.
+    /// Reads until the shell has exited, or gives up.
     ///
     /// The giving up is the assertion: if the end of the output never arrives,
     /// this is the deadlock the module exists to avoid, and a test that hung
@@ -629,7 +629,7 @@ mod tests {
         writer.flush().unwrap();
         child.wait().unwrap();
 
-        // The shell is gone, but this test still holds a handle on the end it
+        // The shell has exited, but this test still holds a handle on the end it
         // was given.
         assert!(
             heard.recv_timeout(Duration::from_secs(2)).is_err(),
@@ -639,7 +639,7 @@ mod tests {
 
         drop(pair.slave);
         heard.recv_timeout(Duration::from_secs(10)).expect(
-            "letting go of the last slave handle should end the output — this is \
+            "releasing the last slave handle should end the output — this is \
              the deadlock Shell::open is written to avoid",
         );
     }
@@ -836,7 +836,7 @@ mod tests {
         let footprint = format!("/proc/{job}");
         assert!(
             Path::new(&footprint).exists(),
-            "the job should be running before the shell is let go"
+            "the job should be running before the shell is released"
         );
 
         drop(shell);
@@ -862,7 +862,7 @@ mod tests {
         }
         assert!(
             gone,
-            "job {job} was still running two seconds after the shell was let go, \
+            "job {job} was still running two seconds after the shell was released, \
              so anything started in a terminal outlives the terminal"
         );
     }
@@ -925,7 +925,7 @@ mod tests {
     fn nothing_that_cannot_be_run_is_offered() {
         // `/etc/shells` is a list of what may be chosen, not of what is there;
         // it outlives the packages it names. Nothing unrunnable should reach a
-        // menu, or the first thing a person picks may be the thing that is gone.
+        // menu, or the first thing a person picks may be the thing that has been removed.
         for named in listed() {
             assert!(
                 runnable(&named),

@@ -1,10 +1,10 @@
 /**
  * What a chat puts on the manager's screen before they touch a switch.
  *
- * The complaint this answers is their, 2026-08-20: "only display the status
+ * The complaint this answers is theirs, 2026-08-20: "only display the status
  * messages that are relevant to the user... this rate limit event seems to be
  * for the agent. why am i being shown it." Sorting by how BAD a line is had put
- * the machine's own bookkeeping in front of them — an allowance window opening,
+ * the machine's own bookkeeping in front of them — a usage limit window opening,
  * the mode a chat started in, a subagent started and finished — and no unit
  * test could see it, because every one of those lines is correct on its own.
  * What was wrong was the set of them, over their own three days of chats.
@@ -38,7 +38,7 @@ import { fileURLToPath } from 'node:url';
 // The app's files import each other by the `@/` alias, which only the bundler
 // and the typechecker know. Teaching node the same thing has to happen before
 // they are LINKED, not merely before they run — so the alias is registered here
-// and they are pulled in on the line after, by hand (bw-iiv6).
+// and they are pulled in on the line after, manually (bw-iiv6).
 import './at-alias.mjs';
 
 process.removeAllListeners('warning');
@@ -127,7 +127,7 @@ if (chats.size === 0) {
 
 /**
  * One entry per kind AND audience, because several kinds are split by outcome:
- * an allowance window closing is their and the same window opening is not, and a
+ * a usage limit window closing is theirs and the same window opening is not, and a
  * table that collapsed the pair would report the loud half's audience over the
  * quiet half's count.
  */
@@ -190,7 +190,7 @@ console.log(
  * this goes red.
  */
 const HIS_COMPLAINT = [
-  ['rate_limit_event', 'detail', 'an allowance window that is merely open'],
+  ['rate_limit_event', 'detail', 'a usage limit window that is merely open'],
   ['system/task_started', 'detail', 'a subagent being started'],
   ['system/task_notification', 'detail', 'a subagent finishing without error'],
   ['system/hook_started', 'detail', 'a rule of their own starting'],
@@ -430,7 +430,7 @@ function balanced(text, at, open, shut) {
  * themselves — a keep-alive, the control channel, the transcript mirror — and
  * everything else falls through to the queue this app iterates. So a kind
  * counts as handed on unless its own branch drops it, which is why this reads
- * the branch bodies rather than a list of names copied out by hand.
+ * the branch bodies rather than a list of names copied out manually.
  *
  * A loop it cannot find is a fault and not an empty answer: the day the SDK
  * ships a differently built program, this check has to say so rather than
@@ -736,7 +736,7 @@ const misfiled = spoke.filter(
 /**
  * And the same question of the record: every row it draws, in whose words.
  *
- * Every row, not only the ones switched on, because the switch is their and the
+ * Every row, not only the ones switched on, because the switch is theirs and the
  * English is not conditional on it. A sentence is written down when the line is
  * written, so a fixed wording never reaches a chat that already holds one
  * (bw-x6hb) — which is why old lines are restated as they are drawn, and why
@@ -810,7 +810,7 @@ for (const { kind, field, example } of codeWords) {
  * draws rather than out of what somebody remembered it drew.
  *
  * The doc asked for "every kind, what its line says, and who it is for" and
- * carried three rows of counts instead, because a table transcribed by hand is
+ * carried three rows of counts instead, because a table transcribed manually is
  * a table that goes stale the first time a sentence is reworded (bw-iiv6.10).
  * This one is printed from the driver's own output — `TABLE=1` prints it fresh
  * for pasting — and the doc's copy is compared against it, so a state that
@@ -961,7 +961,7 @@ function spokenInTheRecord() {
 const spokenHere = spokenInTheRecord();
 
 console.log(
-  `\n  The SDK talking in a chat's own voice: ${spokenHere.lines} sentences in ${spokenHere.chats} chats, folded to ${spokenHere.rows} rows, ${spokenHere.their} of them their.`,
+  `\n  The SDK talking in a chat's own voice: ${spokenHere.lines} sentences in ${spokenHere.chats} chats, folded to ${spokenHere.rows} rows, ${spokenHere.their} of them theirs.`,
 );
 for (const [kind, count] of [...spokenHere.byKind.entries()].sort((a, b) => b[1] - a[1])) {
   console.log(`  ${wide(kind, 34)}${wide(forWhom(kind, 'note'), 9)}${num(count, 6)}`);
@@ -1001,7 +1001,7 @@ const NOT_TYPED = [
  * now draw as something other than words they typed.
  *
  * A message the SDK only WRAPPED — a slash command, something they sent
- * mid-turn — is their, and passes by having the wrapper taken off. So the
+ * mid-turn — is theirs, and passes by having the wrapper taken off. So the
  * question asked here is whether the drawn text is still the stored text, not
  * whether a system message came back.
  *

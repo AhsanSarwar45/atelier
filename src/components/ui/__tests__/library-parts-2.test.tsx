@@ -1,5 +1,5 @@
 /**
- * The second set of parts screens were building by hand (bw-weih.3): the
+ * The second set of parts screens were building manually (bw-weih.3): the
  * popover at a point, the sheet contained in a box, the editor's tabs and the table.
  */
 

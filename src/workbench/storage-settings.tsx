@@ -5,7 +5,7 @@
  * which also runs the rules about once a day. Rules are edited here as a draft
  * and saved together, with each card showing what it would delete right now,
  * so a rule's reach is seen before it is saved rather than after it runs.
- * Below the rules, chats can be archived or deleted by hand, the chat
+ * Below the rules, chats can be archived or deleted manually, the chat
  * database shrunk, and stored files no chat shows deleted.
  */
 'use client';
@@ -213,7 +213,7 @@ function UsageBreakdown({ usage }: { usage: StorageUsage }) {
             <span className="min-w-0 flex-1 truncate text-t-secondary">
               {PART_LABELS[part.id]}
               {part.id === 'chats' && (usage.unusedChatBytes ?? 0) > 0 && (
-                <Tooltip label="Space from deleted chats. New chats reuse it.">
+                <Tooltip label="Reclaimable space from deleted chats.">
                   <span className="ml-1.5 text-xs text-t-muted">({bytesWords(usage.unusedChatBytes!)} unused)</span>
                 </Tooltip>
               )}
@@ -474,7 +474,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
           <AlertDialogDescription>
             {nothing
               ? 'No chats match the enabled rules right now.'
-              : `This ${listWords(steps)}${totals.bytes ? `, and frees about ${bytesWords(totals.bytes)}` : ''}. Images and files no chat shows are deleted too.${
+              : `This ${listWords(steps)}${totals.bytes ? `, and frees about ${bytesWords(totals.bytes)}` : ''}. Unused images and files are also deleted.${
                   lasting ? ' You can’t undo this.' : ' You can restore archived chats later.'
                 }`}
           </AlertDialogDescription>
@@ -686,7 +686,7 @@ function LastRun({ run }: { run: StorageRunReport }) {
   );
 }
 
-// ===== By hand =====
+// ===== Manual =====
 
 /** One question before a step that clears something. */
 interface Asking {
@@ -763,7 +763,7 @@ function FreeUpSpace({ usage, onChanged }: { usage: StorageUsage; onChanged: () 
   const deleteUnused = () =>
     setAsking({
       title: 'Delete unused images and files?',
-      body: `This deletes ${count(unused.files, 'file')} that no chat or archive shows, and frees about ${bytesWords(unused.bytes)}. You can’t undo this.`,
+      body: `This deletes ${count(unused.files, 'file')} not used by any chat or archive, and frees about ${bytesWords(unused.bytes)}. You can’t undo this.`,
       action: 'Delete',
       lasting: true,
       go: () => step('unused', () => storage.deleteUnused()),
@@ -783,12 +783,12 @@ function FreeUpSpace({ usage, onChanged }: { usage: StorageUsage; onChanged: () 
         label="Unused images and files"
         description={
           unused.files > 0
-            ? `${count(unused.files, 'file')} no chat shows · ${bytesWords(unused.bytes)}`
-            : 'Every stored image and file is shown in a chat.'
+            ? `${count(unused.files, 'file')} unused · ${bytesWords(unused.bytes)}`
+            : 'No unused images or files.'
         }
         data-testid="storage-unused"
       >
-        <Tooltip label={unused.allowed ? 'Delete unused images and files' : 'Files can be deleted once the installed app is updated and running.'}>
+        <Tooltip label={unused.allowed ? 'Delete unused images and files' : 'Update Atelier to delete unused files.'}>
           <span>
             <Button
               variant="outline"
@@ -869,14 +869,14 @@ function LargestChats({ ran, projects, onChanged }: { ran: number; projects: Pro
       archive
         ? {
             title: 'Archive chat?',
-            body: `“${name}” moves to a compressed archive and leaves the chat list. You can restore it later.`,
+            body: `“${name}” will be archived and removed from the chat list. You can restore it later.`,
             action: 'Archive',
             lasting: false,
             go: () => step(chat.id, () => storage.clearChats([chat.id], 'archive').then(failedAny)),
           }
         : {
             title: 'Delete chat?',
-            body: `“${name}” and the images and files only it shows are deleted. You can’t undo this.`,
+            body: `“${name}” and its images and files will be deleted. You can’t undo this.`,
             action: 'Delete',
             lasting: true,
             go: () => step(chat.id, () => storage.clearChats([chat.id], 'delete').then(failedAny)),
@@ -1040,7 +1040,7 @@ function ArchivedChats({ ran, projects, onChanged }: { ran: number; projects: Pr
                     onClick={() =>
                       setAsking({
                         title: 'Delete archived chat?',
-                        body: `“${name}” and the images and files only it shows are deleted. You can’t undo this.`,
+                        body: `“${name}” and its images and files will be deleted. You can’t undo this.`,
                         action: 'Delete',
                         lasting: true,
                         go: () => step(chat.id, () => storage.deleteArchive(chat.id)),

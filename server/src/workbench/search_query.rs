@@ -68,7 +68,7 @@ pub struct Query {
     pub after: Option<String>,
     /// Exclusive upper bound, an ISO instant in UTC.
     pub before: Option<String>,
-    /// What could not be read, in the words typed.
+    /// What could not be loaded, in the words typed.
     pub ignored: Vec<String>,
 }
 

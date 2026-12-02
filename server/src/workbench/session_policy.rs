@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(text, "Project: Keystone\nProject context: A workbench");
     }
 
-    /// The six settings that existed only to become these lines are gone, so
+    /// The six settings that existed only to become these lines have been removed, so
     /// nothing generates them any more (bw-a9ln.2).
     #[test]
     fn no_setting_still_generates_the_retired_prompt_lines() {
@@ -191,7 +191,7 @@ mod tests {
         }
     }
 
-    /// The board, landing and external review are gone, and a session is told
+    /// The board, landing and external review have been removed, and a session is told
     /// nothing about any of them — not even that they are absent.
     #[test]
     fn a_session_hears_nothing_of_the_board_landing_or_review() {
@@ -226,7 +226,7 @@ mod tests {
             .collect()
     }
 
-    /// With tasks turned off for the install, a chat is told nothing of
+    /// With tasks disabled for the install, a chat is told nothing of
     /// tasks or grids: not the rules, not the commands, not what `@task` means.
     #[test]
     fn a_chat_hears_nothing_of_tasks_when_the_install_turns_them_off() {

@@ -64,8 +64,8 @@ test.describe('a chat being started', () => {
     await page.getByTestId('new-chat-tool').click();
     await page.getByTestId('new-chat-provider-dialog').getByRole('button', { name: 'Start chat' }).click();
 
-    // The moment after the click: the chooser is gone, the screen they clicked
-    // from is gone with it, and the address has not caught up yet.
+    // The moment after the click: the chooser has been removed, the screen they clicked
+    // from has been removed with it, and the address has not caught up yet.
     const starting = page.getByTestId('chat-starting');
     await expect(starting).toBeVisible();
     await expect(starting).toContainText('Starting Claude chat…');

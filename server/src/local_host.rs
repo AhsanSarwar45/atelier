@@ -55,7 +55,7 @@
 //! endpoints a phone needs before a closed app can be notified at all, which
 //! is the purpose of remote access (bw-ndlu.4).
 //!
-//! The allowance is the machine's own name and its own addresses, read from
+//! The usage limit is the machine's own name and its own addresses, read from
 //! the daemon, and never the `.ts.net` suffix. Every tailnet in the world sits
 //! under that suffix, so allowing it would admit a name somebody else controls
 //! — the one thing this module exists to refuse. It is the same rule as the
@@ -212,7 +212,7 @@ fn answers_to(host: &str, tailnet: &crate::remote::OnTheTailnet) -> bool {
     // `.local` is reserved to multicast DNS by RFC 6762 and answered by the
     // machine itself through Avahi, so no one can hold authoritative DNS for a
     // name under it the way an attacker holds it for their own domain. That is
-    // what makes a whole-suffix allowance safe here and nowhere else.
+    // what makes a whole-suffix usage limit safe here and nowhere else.
     if name.ends_with(".local") {
         return true;
     }
@@ -308,11 +308,11 @@ pub async fn require_local_host(request: Request<Body>, next: Next) -> Response 
     if !host_is_local(claimed) {
         tracing::warn!(
             host = %claimed,
-            "refused a terminal request naming a host this machine does not answer to"
+            "Rejected terminal request with an unrecognized Host header"
         );
         return (
             StatusCode::FORBIDDEN,
-            "The terminal answers only to this machine's own names and addresses.",
+            "Terminal access is only allowed from this machine.",
         )
             .into_response();
     }
@@ -332,7 +332,7 @@ pub async fn require_local_host(request: Request<Body>, next: Next) -> Response 
             );
             return (
                 StatusCode::FORBIDDEN,
-                "The terminal answers only to pages this machine served itself.",
+                "Terminal requests must come from this app's origin.",
             )
                 .into_response();
         }

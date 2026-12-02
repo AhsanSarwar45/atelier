@@ -42,6 +42,6 @@ expect major 'bw-f.1!: a breaking change'
 expect major 'fix(ui)!: a breaking fix'
 expect major 'bw-b.1: a fix
 
-BREAKING CHANGE: the old setting is gone'
+BREAKING CHANGE: the old setting has been removed'
 
 printf 'release bump test: ok\n'

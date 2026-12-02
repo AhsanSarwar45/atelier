@@ -1,4 +1,4 @@
-//! What Codex keeps of a thread after the thread is gone.
+//! What Codex keeps of a thread after the thread has been removed.
 //!
 //! Codex keeps every thread in three places inside its home: a row in
 //! `state_5.sqlite` (`threads`), its items in `thread_history_1.sqlite`

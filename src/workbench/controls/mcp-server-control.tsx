@@ -48,7 +48,7 @@ export function McpServerControl({ provider, id }: { provider: Provider; id: str
       setStatus(done);
       read();
     } catch (e) {
-      setStatus(`Not done: ${said(e)}`);
+      setStatus(`Couldn't finish: ${said(e)}`);
     } finally {
       setBusy(false);
       setConfirming(false);

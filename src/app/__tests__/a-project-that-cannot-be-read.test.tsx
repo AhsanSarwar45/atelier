@@ -1,5 +1,5 @@
 /**
- * The project screen when the project itself could not be read.
+ * The project screen when the project itself could not be loaded.
  *
  * Everything under the tabs is mounted only once the project is in hand, so a failed read left the user
  * looking at a row of tabs over an empty body: no word about what happened, and
@@ -44,12 +44,12 @@ beforeEach(() => {
 });
 
 describe('the project screen', () => {
-  it('says the project could not be read, instead of tabs over nothing', () => {
+  it('says the project could not be loaded, instead of tabs over nothing', () => {
     const refetch = vi.fn();
     useProjectMock.mockReturnValue({
       project: null,
       isLoading: false,
-      error: new Error('the server did not answer'),
+      error: new Error('the server did not respond'),
       refetch,
     });
 
@@ -57,7 +57,7 @@ describe('the project screen', () => {
 
     expect(screen.getByTestId('project-error')).toBeInTheDocument();
     expect(screen.getByText(/couldn’t load/i)).toBeInTheDocument();
-    expect(screen.getByText(/the server did not answer/)).toBeInTheDocument();
+    expect(screen.getByText(/the server did not respond/)).toBeInTheDocument();
     // The body used to hold nothing at all, and still does not hold a tab.
     expect(screen.queryByTestId('tasks-tab')).not.toBeInTheDocument();
     expect(screen.queryByTestId('chat-tab')).not.toBeInTheDocument();

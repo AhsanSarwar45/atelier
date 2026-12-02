@@ -2,9 +2,9 @@
  * Which provider conversation an open chat names.
  *
  * The complaint behind it: a chat whose profile was switched went on naming
- * the conversation it had let go. The live store said `null`, a read of the
+ * the conversation it had release. The live store said `null`, a read of the
  * chat's facts kept for the life of the page still named the old one, and the
- * writing box took the old one — to decide who holds the chat and whether it
+ * message input took the old one — to decide who holds the chat and whether it
  * may send (bw-ljko.3).
  */
 import { act, renderHook, waitFor } from '@testing-library/react';

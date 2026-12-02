@@ -200,7 +200,7 @@ impl Sweeper {
             // One record read is one step.
             return None;
         }
-        // A record that is gone is forgotten with the pass that missed it.
+        // A record that has been removed is forgotten with the pass that missed it.
         let known = self.clean.len();
         let found = std::mem::take(&mut self.found);
         self.clean.retain(|path, _| found.contains(path));
@@ -306,7 +306,7 @@ pub fn strip_at(path: &Path, pace: &Pace) -> std::io::Result<Option<u64>> {
             written += bytes.len() as u64;
         }
     }
-    // Our own reading handle is let go, or the check below would find it.
+    // Our own reading handle is released, or the check below would find it.
     drop(reader);
     let Some(writer) = writer else {
         return Ok(Some(0));
@@ -551,7 +551,7 @@ mod tests {
         let mut sweeper = Sweeper::default();
         assert_eq!(sweeper.sweep(dir.path(), Duration::ZERO), Swept::default());
         drop(writer);
-        // Once the writer lets go, the same sweeper — which has not written the
+        // Once the writer releases, the same sweeper — which has not written the
         // record off as clean — takes the images and keeps the line written.
         assert_eq!(sweeper.sweep(dir.path(), Duration::ZERO).records, 1);
         let text = fs::read_to_string(&agent).unwrap();

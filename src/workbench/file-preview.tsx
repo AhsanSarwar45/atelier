@@ -142,7 +142,7 @@ function fitZoom(stage: Size | null, image: Size | null): number {
 
 /**
  * The next rung of the ladder in the direction pressed — strictly past where
- * the image is now, and the floor or the ceiling when there is no rung left.
+ * the image is now, and the floor or the limit when there is no rung left.
  *
  * The old version indexed the ladder and added one, which meant that from a
  * derived floor of 3% a press of `+` jumped to 50% (past the 25% rung it was
@@ -175,7 +175,7 @@ export function SourceSwitch({ showing, onChange }: { showing: 'source' | 'previ
     <ToggleGroup
       type="single"
       size="2xs"
-      aria-label="Show the file as"
+      aria-label="View as"
       data-testid="file-preview-switch"
       value={showing}
       onValueChange={(next) => onChange(next as 'source' | 'preview')}

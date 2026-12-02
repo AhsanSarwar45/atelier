@@ -12,7 +12,7 @@ worker is a full chat the user can open. Give one worker one clear job.
 |---|---|
 | Start a worker | `atelier tool worker start --title TITLE [--brief FILE \| --text TEXT] [--despite N --reason TEXT]` |
 | Send a worker a message | `atelier tool worker send ID [--queue] [--message FILE \| --text TEXT]` |
-| Take back a queued message | `atelier tool worker cancel ID [MESSAGE_ID]` |
+| Cancel a queued message | `atelier tool worker cancel ID [MESSAGE_ID]` |
 | List this chat's workers | `atelier tool worker list` |
 | Read a worker's latest turn, or all of it | `atelier tool worker read ID [--all]` |
 | Stop a worker's turn | `atelier tool worker stop ID` |

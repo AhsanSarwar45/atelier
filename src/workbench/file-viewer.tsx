@@ -139,7 +139,7 @@ export interface FileViewerProps {
   path: string;
   /** One-based line to mark and scroll to, from the address. */
   line?: number | null;
-  /** The file, or nothing while there is not one yet. */
+  /** The file, or null until it has loaded. */
   file: ViewedFile | null;
   loading?: boolean;
   error?: string | null;
@@ -330,13 +330,13 @@ export function FileViewer({
       ) : loading || !file ? (
         // Quiet on purpose: a spinner on every click through a tree is a flicker
         // the user has to look past, and most reads answer inside one frame.
-        <PaneMessage testId="file-viewer-loading">{loading ? 'Reading…' : 'No file open'}</PaneMessage>
+        <PaneMessage testId="file-viewer-loading">{loading ? 'Loading…' : 'No file open'}</PaneMessage>
       ) : file.kind === 'binary' ? (
         <PaneMessage testId="file-viewer-binary">Binary file, {humaneSize(file.size)}</PaneMessage>
       ) : plain ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <Panel shape="strip" inset="xs" className="shrink-0 text-[11px] text-t-muted">
-            Too large to colour — showing it plain.
+            File too large for syntax highlighting.
           </Panel>
           <pre data-testid="file-viewer-plain" className="min-h-0 flex-1 overflow-auto p-3 font-mono text-xs leading-relaxed text-t-secondary">
             {file.text}

@@ -30,11 +30,11 @@ const wait = (ms) => new Promise((go) => setTimeout(go, ms));
 
 /** Retried, because a few hundred searches in a row is enough to be throttled. */
 async function json(url, tries = 4) {
-  for (let go = 0; ; go += 1) {
+  for (let attempt = 0; ; attempt += 1) {
     const r = await fetch(url, { headers: { 'user-agent': 'atelier-catalogue-builder' } }).catch(() => null);
     if (r?.ok) return r.json();
-    if (go + 1 >= tries) throw new Error(`${r?.status ?? 'no answer'} ${url}`);
-    await wait(500 * 2 ** go);
+    if (attempt + 1 >= tries) throw new Error(`${r?.status ?? 'no response'} ${url}`);
+    await wait(500 * 2 ** attempt);
   }
 }
 
@@ -125,7 +125,7 @@ async function registryFor(project) {
   if (!key) return null;
   const term = key.split('/').pop();
   const body = await json(`${REGISTRY}?version=latest&limit=50&search=${encodeURIComponent(term)}`).catch((e) => {
-    process.stderr.write(`\n  no answer for ${term}: ${e.message}\n`);
+    process.stderr.write(`\n  no response for ${term}: ${e.message}\n`);
     return null;
   });
   for (const row of body?.servers ?? []) {

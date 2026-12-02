@@ -48,7 +48,7 @@ export function MemorySettings() {
     const trimmed = draft.trim();
     const limitGb = trimmed === '' ? null : Number(trimmed);
     if (limitGb !== null && !Number.isFinite(limitGb)) {
-      setRefused('A memory limit has to be a number of gigabytes.');
+      setRefused('Enter a number in GB.');
       return;
     }
     if (limitGb === settings?.limitGb) {
@@ -83,7 +83,7 @@ export function MemorySettings() {
     <SettingsGroup data-testid="memory-settings">
       <SettingRow
         label="Chat memory limit"
-        description="A chat over this is stopped and restarted. Empty is no limit."
+        description="Chats that exceed this limit are restarted. Leave empty for no limit."
         htmlFor="memory-limit"
       >
         <div className="flex items-center gap-2">

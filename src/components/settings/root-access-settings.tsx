@@ -1,9 +1,9 @@
 /**
- * Root access for chats: turning it on, and the passkeys for other devices.
+ * Root access for chats: enabling it, and the passkeys for other devices.
  *
  * An agent asks for root access in its chat, and the user approves it there.
  * On the computer Atelier runs on, they approve with their password in the
- * system's password window, so turning it on needs nothing else. From another
+ * system's password window, so enabling it needs nothing else. From another
  * device, such as a phone, nobody sees that window, so they approve with a
  * passkey added on that device. Adding one takes a setup code that only root
  * can make; the server gets it through the password window, or the user
@@ -64,7 +64,7 @@ export function RootAccessSettings() {
     }
   };
 
-  const turnOn = () => run("Couldn't turn on root access", () => sendCommand({ type: 'sudo.setup' }));
+  const turnOn = () => run("Couldn't enable root access", () => sendCommand({ type: 'sudo.setup' }));
 
   const add = () => run("Couldn't add passkey", async () => {
     const made = await createPasskey();
@@ -88,7 +88,7 @@ export function RootAccessSettings() {
       <SettingsGroup description="Let chats run commands as root after you approve them.">
         <SettingRow label="Root access" description="Off">
           <Button size="sm" disabled={busy} onClick={() => void turnOn()}>
-            {busy && <Spinner />} Turn on
+            {busy && <Spinner />} Enable
           </Button>
         </SettingRow>
         {alert}

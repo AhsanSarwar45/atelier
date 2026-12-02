@@ -7,7 +7,7 @@
 //! (`[chat_name]`), and every list that names a chat asks here, so the rail,
 //! the tray, a push and a search all call one chat the same thing.
 //!
-//! A name the user typed by hand is theirs and is shown as typed. A project
+//! A name the user typed manually is theirs and is shown as typed. A project
 //! with no template keeps the app's own rule (`notice::naming`).
 
 use crate::project_manifest::{ChatNamePart, ChatNameSettings, ChatNameSource};
@@ -130,7 +130,7 @@ pub fn check(settings: &ChatNameSettings) -> Result<(), String> {
 }
 
 /// The template as it can be used. A part that cannot be used — a pattern
-/// broken by hand in the file — finds nothing, rather than losing every name.
+/// broken manually in the file — finds nothing, rather than losing every name.
 pub fn compile(settings: &ChatNameSettings) -> Option<Template> {
     let pieces: Vec<Piece> = settings
         .parts

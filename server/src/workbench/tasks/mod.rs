@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS task (
   created_by TEXT,
   plan TEXT NOT NULL,
   result TEXT,
-  shortfalls INTEGER NOT NULL DEFAULT 0,
+  unmet_criteria INTEGER NOT NULL DEFAULT 0,
   blocked TEXT,
   cancel_reason TEXT,
   pending_amend TEXT,
@@ -226,7 +226,7 @@ pub struct TaskRow {
     pub created_by: Option<String>,
     pub plan: Value,
     pub result: Option<Value>,
-    pub shortfalls: bool,
+    pub unmet_criteria: bool,
     pub blocked: Option<Value>,
     pub cancel_reason: Option<String>,
     pub pending_amend: Option<Value>,
@@ -251,7 +251,7 @@ pub struct TaskRow {
 }
 
 const COLUMNS: &str = "project_id, number, type, title, why, status, session_id, created_by, plan, result,
-    shortfalls, blocked, cancel_reason, pending_amend, created_at, updated_at, started_at, finished_at, checks, check_state,
+    unmet_criteria, blocked, cancel_reason, pending_amend, created_at, updated_at, started_at, finished_at, checks, check_state,
     decisions, type_def";
 
 fn json_column(row: &Row, index: usize) -> rusqlite::Result<Option<Value>> {
@@ -272,7 +272,7 @@ fn task_row(row: &Row) -> rusqlite::Result<TaskRow> {
         created_by: row.get(7)?,
         plan: json_column(row, 8)?.unwrap_or(Value::Null),
         result: json_column(row, 9)?,
-        shortfalls: row.get::<_, i64>(10)? != 0,
+        unmet_criteria: row.get::<_, i64>(10)? != 0,
         blocked: json_column(row, 11)?,
         cancel_reason: row.get(12)?,
         pending_amend: json_column(row, 13)?,
@@ -359,7 +359,7 @@ fn save(connection: &Connection, task: &TaskRow) -> rusqlite::Result<()> {
         params![
             task.project_id, task.number, task.kind, task.title, task.why, task.status,
             task.session_id, task.created_by, task.plan.to_string(), text(&task.result),
-            task.shortfalls as i64, text(&task.blocked), task.cancel_reason, text(&task.pending_amend),
+            task.unmet_criteria as i64, text(&task.blocked), task.cancel_reason, text(&task.pending_amend),
             task.created_at, task.updated_at, task.started_at, task.finished_at, text(&task.checks),
             text(&task.check_state), (!task.decisions.is_null()).then(|| task.decisions.to_string()), text(&task.type_def),
         ],
@@ -402,7 +402,7 @@ pub fn to_json(store: &Store, task: &TaskRow) -> Value {
         "projectId": task.project_id, "number": task.number, "type": task.kind,
         "title": task.title, "why": task.why, "status": task.status,
         "sessionId": task.session_id, "sessionTitle": session_title, "createdBy": task.created_by,
-        "plan": task.plan, "result": task.result, "shortfalls": task.shortfalls,
+        "plan": task.plan, "result": task.result, "unmetCriteria": task.unmet_criteria,
         "decisions": task.decisions, "typeDef": task.type_def, "shape": types::shape(&task.kind),
         "blocked": task.blocked, "cancelReason": task.cancel_reason, "pendingAmend": task.pending_amend,
         "createdAt": task.created_at, "updatedAt": task.updated_at,
@@ -865,7 +865,7 @@ fn insert_task(
         created_by: session.map(str::to_string),
         plan: draft.plan.clone(),
         result: None,
-        shortfalls: false,
+        unmet_criteria: false,
         blocked: None,
         cancel_reason: None,
         pending_amend: None,
@@ -1068,7 +1068,7 @@ pub fn propose(
         ],
     )?;
     let summary = "Proposed a task; it replaces any proposal of this chat still waiting. The user answers on the card \
-        with Create task, Just do it, Cancel or Request changes. Stop here and end your turn without starting the work. The user's answer arrives as your next message."
+        with Create task, Skip task, Cancel or Request changes. Stop here and end your turn without starting the work. The user's answer arrives as your next message."
         .to_string();
     Ok((proposal, summary))
 }
@@ -1169,7 +1169,7 @@ pub fn answer_prompt(proposal: &ProposalRow) -> String {
             proposal.title
         ),
         ("just_do_it", _) => format!(
-            "Owner chose Just do it for proposal \"{}\": do the work without a task.",
+            "Owner chose Skip task for proposal \"{}\": do the work without a task.",
             proposal.title
         ),
         _ => format!("Owner chose Cancel for proposal \"{}\": don't do this work.", proposal.title),
@@ -1352,7 +1352,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         if !request.approval_off && !owner_asked_for_a_task(connection, caller.unwrap())? {
             return refuse(
                 "the user has not asked for a task: their latest message has no @task. Do not create one yourself. \
-                 Run `atelier task propose` with this same payload and stop; the user answers Create task, Just do it or \
+                 Run `atelier task propose` with this same payload and stop; the user answers Create task, Skip task or \
                  Cancel, and the answer comes back to you as a message.",
             );
         }
@@ -1591,7 +1591,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             let dropped = task.pending_amend.take();
             task.result = Some(result);
             task.checks = None;
-            task.shortfalls = !unmet.is_empty();
+            task.unmet_criteria = !unmet.is_empty();
             let mut payload = json!({"unmet": unmet});
             if let Some(plan) = dropped {
                 payload["droppedAmend"] = plan;
@@ -1605,7 +1605,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
                 let summary = if unmet.is_empty() {
                     format!("#{number} is done.{}", check_state::edited_warning(&edited))
                 } else {
-                    format!("#{number} is done with shortfalls: {}{}", unmet.join("; "), check_state::edited_warning(&edited))
+                    format!("#{number} is done with unmet criteria: {}{}", unmet.join("; "), check_state::edited_warning(&edited))
                 };
                 ("done", payload, summary)
             }
@@ -1650,7 +1650,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         (true, "reopen") => {
             status_is(&task, &["review"], "reopen")?;
             let note = payload_text(&request.payload, "note", "what needs to change")?;
-            // In progress again for its session, unless that session is gone or
+            // In progress again for its session, unless that session has been removed or
             // already has another task in progress; then it waits as todo.
             let free = match task.session_id.as_deref() {
                 Some(session) => in_progress_elsewhere(connection, session, &task)?.is_none(),
@@ -1929,8 +1929,8 @@ mod tests {
         request.missing_commits.clear();
         let outcome = apply(&store, &request).unwrap();
         assert_eq!(outcome.task.status, "done");
-        assert!(outcome.task.shortfalls, "the example misses one criterion");
-        assert!(outcome.summary.contains("done with shortfalls"));
+        assert!(outcome.task.unmet_criteria, "the example misses one criterion");
+        assert!(outcome.summary.contains("done with unmet criteria"));
     }
 
     #[test]
@@ -2241,7 +2241,7 @@ mod tests {
         assert!(refused_proposal(answer_proposal(&store, "p", 1, "maybe", None, 2)).contains("choice must be one of"));
         let (one, task, _) = answer_proposal(&store, "p", 1, "just_do_it", None, 2).unwrap();
         assert!(task.is_none());
-        assert_eq!(answer_prompt(&one), "Owner chose Just do it for proposal \"T\": do the work without a task.");
+        assert_eq!(answer_prompt(&one), "Owner chose Skip task for proposal \"T\": do the work without a task.");
         let (two, task, _) = answer_proposal(&store, "p", 2, "cancel", None, 2).unwrap();
         assert!(task.is_none());
         assert_eq!(answer_prompt(&two), "Owner chose Cancel for proposal \"T\": don't do this work.");
@@ -2425,16 +2425,16 @@ mod tests {
         assert_eq!(result["criteria"], json!([
             {"id": "export", "met": true, "evidence": "chat-export.spec.ts"},
             {"id": "images", "met": true, "evidence": "linked.spec.ts"}]));
-        assert!(!outcome.task.shortfalls);
+        assert!(!outcome.task.unmet_criteria);
         assert!(outcome.task.checks.is_none(), "the result holds them now");
 
-        // With every item checked, done needs no result at all; a missed one is a shortfall.
+        // With every item checked, done needs no result at all; a missed one is a unmet criterion.
         let two = create(&store, "s1", "general");
         agent(&store, "s1", "start", Some(two), json!({})).unwrap();
         check(&store, "s1", two, "posted", json!({"met": false, "evidence": "e", "reason": "site down"})).unwrap();
         let outcome = agent(&store, "s1", "done", Some(two), json!({"summary": "s"})).unwrap();
-        assert!(outcome.task.shortfalls);
-        assert_eq!(outcome.summary, "#2 is done with shortfalls: posted: site down");
+        assert!(outcome.task.unmet_criteria);
+        assert_eq!(outcome.summary, "#2 is done with unmet criteria: posted: site down");
     }
 
     #[test]

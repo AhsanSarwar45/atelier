@@ -17,7 +17,7 @@ const WATCHED = {
   turn: '01a18570-4b23-76b2-b68f-0f274341a010',
   prompt: 'Say something in the chat that stays open.',
   answer: 'The chat that stays open answered first.',
-  asked: 'Carry on in the terminal while I read something else.',
+  asked: 'Continue in the terminal while I read something else.',
   later: 'A second answer arrived while another chat was on screen.',
   file: 'rollout-2026-09-02T10-00-00-01a18570-0e7b-7a02-b871-d58e399ef010.jsonl',
   at: '2026-09-02T05:00:00.000Z',

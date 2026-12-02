@@ -7,7 +7,7 @@
 # phone is the phone. Whoever wanted the board in their hand had to go and find
 # this machine's address themselves (bw-hkai.1).
 #
-# The number it printed is a lease the router can take back, so the name this
+# The number it printed is a lease the router can undo, so the name this
 # computer answers to goes ahead of it — and asking a copy the computer started
 # by itself where it is has to be one word (bw-sxdg.1).
 #
@@ -202,7 +202,7 @@ else
     if [ "$CODE" = "200" ] && grep -qi '<!doctype html' "$WORK/page.html"; then
       pass "the board draws when fetched over that address, the way a phone would"
     else
-      fail "the address it printed did not answer with the board (got ${CODE:-nothing})"
+      fail "the address it printed did not respond with the board (got ${CODE:-nothing})"
     fi
     if curl -fsS -o /dev/null --max-time 10 "$PRINTED/api/health" 2>/dev/null; then
       pass "and it is the same app answering there, not something else on the port"
@@ -241,7 +241,7 @@ if [ -n "$PRINTED_NAME" ]; then
   if [ "$CODE" = "200" ] && grep -qi '<!doctype html' "$WORK/named.html"; then
     pass "the board draws when fetched over that name, not over the number"
   else
-    fail "the name it printed did not answer with the board (got ${CODE:-nothing})"
+    fail "the name it printed did not respond with the board (got ${CODE:-nothing})"
   fi
   if curl -fsS -o /dev/null --max-time 10 "$PRINTED_NAME/api/health" 2>/dev/null; then
     pass "and it is the same app answering under that name"
@@ -275,7 +275,7 @@ WHERE="$WORK/where.txt"
 if ask_where "$WHERE"; then
   pass "'atelier where' answers"
 else
-  fail "'atelier where' did not answer:"
+  fail "'atelier where' did not respond:"
   sed 's/^/      /' "$WHERE"
 fi
 

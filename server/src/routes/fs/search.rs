@@ -409,12 +409,12 @@ impl Source for Files {
             },
             {
                 "name": "read_file",
-                "description": "Read one file by its path from search_files, with line numbers. Hands back at most 400 lines at a time; pass from to read further.",
+                "description": "Read one file by its path from search_files, with line numbers. Returns at most 400 lines at a time; pass from to read further.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "path": {"type":"string","description":"A path from search_files"},
-                        "from": {"type":"integer","minimum":1,"description":"The first line wanted"}
+                        "from": {"type":"integer","minimum":1,"description":"Line number to start from"}
                     },
                     "required": ["path"]
                 },
@@ -512,7 +512,7 @@ pub struct Asking {
 
 pub async fn ask(Extension(db): Extension<Arc<Database>>, Json(asking): Json<Asking>) -> Response {
     if asking.question.trim().is_empty() {
-        return refusal((StatusCode::UNPROCESSABLE_ENTITY, "Say what the file was about.".into()));
+        return refusal((StatusCode::UNPROCESSABLE_ENTITY, "Enter a search query.".into()));
     }
     let root = match root_of(&asking.root) {
         Ok(root) => root,

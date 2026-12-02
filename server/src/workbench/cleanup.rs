@@ -718,7 +718,7 @@ impl Cleaner {
         .map_err(|e| e.to_string())?
     }
 
-    /// Stored files that no chat or archive shows, here or in any copy that
+    /// Stored files not used by any chat or archive, here or in any copy that
     /// says what it shows, and that have been in the store a while. Only
     /// counted once every chat is measured; before that, none.
     pub async fn unused(&self, found: &Gathered) -> Unused {
@@ -757,7 +757,7 @@ impl Cleaner {
         self.free_files(candidates).await
     }
 
-    /// Delete or archive chats by hand, and free what only they showed.
+    /// Delete or archive chats manually, and free what only they showed.
     pub async fn clear_chats(&self, registry: &WorkbenchRegistry, ids: &[String], archive: bool) -> Result<Value, String> {
         let Ok(_running) = self.running.try_lock() else {
             return Err("A cleanup is already running.".into());
@@ -887,7 +887,7 @@ impl Cleaner {
                 Ok((left, _)) if left > 0 => tokio::task::yield_now().await,
                 Ok(_) => break,
                 Err(error) => {
-                    tracing::warn!(%error, "chat record space not handed back");
+                    tracing::warn!(%error, "database space not reclaimed");
                     break;
                 }
             }
@@ -912,7 +912,7 @@ impl Cleaner {
         if let Some(disk) = self.chats_db.parent().and_then(super::disk_usage::disk) {
             if disk.free < needed {
                 return Err(format!(
-                    "Not enough free space. Shrinking needs about {} free.",
+                    "Not enough disk space. Compacting needs about {} free.",
                     words(needed)
                 ));
             }
@@ -1112,7 +1112,7 @@ pub fn job(
         // Every copy says what it shows, rules or none, so a copy that does
         // clean up knows what to leave in the store they share.
         if let Err(error) = cleaner.publish(&mut published) {
-            tracing::warn!(%error, "storage index not caught up");
+            tracing::warn!(%error, "storage index out of date");
         }
         pace.settle();
         // Space a person's own deletes freed goes back to the disk too, a
@@ -1127,7 +1127,7 @@ pub fn job(
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "chat record space not handed back");
+                    tracing::warn!(%error, "database space not reclaimed");
                     break;
                 }
             }
@@ -1266,7 +1266,7 @@ mod tests {
         // `old` belongs to the chat rule, so the images rule only takes `mid`.
         assert_eq!(plan.effects[0], Effect { id: "images".into(), chats: 1, items: 1, bytes: 0 });
         assert_eq!(plan.effects[1], Effect { id: "chats".into(), chats: 1, items: 0, bytes: 20 });
-        // A is still shown by `new`; B is gone from both chats that showed it;
+        // A is still shown by `new`; B has been removed from both chats that showed it;
         // the PDF is not an image.
         assert_eq!(plan.free, vec![B.to_string()]);
         assert_eq!(plan.clear, vec![("mid".to_string(), Kind::Images, 5)]);

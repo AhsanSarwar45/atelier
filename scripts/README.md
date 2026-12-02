@@ -41,7 +41,7 @@ dormant and has not moved up the list, and after one message it is awake and has
 cannot see this one — what must not happen is a process starting — so it drives
 the sidecar and reads back the session row either side.
 
-It starts a real chat and spends one small turn on it, twice, so it wants a
+It starts a real chat and runs one small turn in it, twice, so it wants a
 sidecar with its own data and never the one serving the user's app:
 
 ```

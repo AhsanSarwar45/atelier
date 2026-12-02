@@ -37,7 +37,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Require approval', () => {
-  it('can be turned off for the whole app', async () => {
+  it('can be disabled for the whole app', async () => {
     const { TasksSwitch } = await import('@/components/settings/tasks-switch');
     render(<TasksSwitch />);
     const toggle = await screen.findByRole('switch', { name: 'Require approval' });

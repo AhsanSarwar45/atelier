@@ -77,7 +77,7 @@ pub fn commit_message_settings(db: &crate::db::Database) -> Result<CommitMessage
 async fn read(State(db): State<AppState>) -> Result<Json<CommitMessageSettings>, Refusal> {
     commit_message_settings(&db)
         .map(Json)
-        .map_err(|why| unreadable("The commit message settings could not be read", why))
+        .map_err(|why| unreadable("The commit message settings could not be loaded", why))
 }
 
 async fn write(
@@ -143,14 +143,14 @@ fn cut_to(text: &str, most: usize) -> &str {
 fn prompt_for(files: &str, recent: &str, diff: &str) -> String {
     let shown = cut_to(diff, MOST_DIFF_BYTES);
     let cut = if shown.len() < diff.len() {
-        "\n[The diff is cut short here. The file list above is complete.]\n"
+        "\n[The diff is truncated here. The file list above is complete.]\n"
     } else {
         ""
     };
     let recent = if recent.trim().is_empty() {
         String::new()
     } else {
-        format!("Recent commit subjects in this repository, for style:\n{recent}\n\n")
+        format!("Recent commit subjects in this repo, for style:\n{recent}\n\n")
     };
     format!(
         "Write a Git commit message for the staged changes below.\n\
@@ -398,7 +398,7 @@ mod tests {
     fn a_long_diff_is_cut_and_says_so() {
         let diff = "é".repeat(MOST_DIFF_BYTES);
         let prompt = prompt_for(" a.txt | 1 +\n", "", &diff);
-        assert!(prompt.contains("The diff is cut short here"));
+        assert!(prompt.contains("The diff is truncated here"));
         assert!(prompt.len() < diff.len());
     }
 
@@ -407,6 +407,6 @@ mod tests {
         let prompt = prompt_for(" a.txt | 1 +\n", "Add the panel\n", "+hello\n");
         assert!(prompt.contains("+hello"));
         assert!(prompt.contains("Add the panel"));
-        assert!(!prompt.contains("cut short"));
+        assert!(!prompt.contains("truncated"));
     }
 }

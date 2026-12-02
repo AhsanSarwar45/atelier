@@ -33,7 +33,7 @@ pub enum Scope {
     },
 }
 
-/// Which file inside a scope a value is in.
+/// The file inside a scope that a value is in.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Layer {
@@ -156,7 +156,7 @@ pub fn write(
         .ok_or_else(|| format!("{provider} has no {} layer in this scope", layer_name(layer)))?;
     if !writable {
         return Err(format!(
-            "{} is managed by this machine and cannot be edited here",
+            "{} is set by system policy and can't be edited here",
             path.display()
         ));
     }
@@ -174,7 +174,7 @@ pub fn write(
     let existing = match fs::read_to_string(&path) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("{} could not be read: {error}", path.display())),
+        Err(error) => return Err(format!("{} could not be loaded: {error}", path.display())),
     };
     let bytes = match provider {
         "claude" => patch_json(&path, existing.as_deref(), &paths, patch)?,
@@ -247,7 +247,7 @@ fn read_existing(path: &Path) -> Result<Option<String>, String> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("{} could not be read: {error}", path.display())),
+        Err(error) => Err(format!("{} could not be loaded: {error}", path.display())),
     }
 }
 
@@ -278,7 +278,7 @@ fn layer_name(layer: Layer) -> &'static str {
 
 fn load(provider: &str, path: &Path) -> Result<Value, String> {
     let text = fs::read_to_string(path)
-        .map_err(|error| format!("{} could not be read: {error}", path.display()))?;
+        .map_err(|error| format!("{} could not be loaded: {error}", path.display()))?;
     match provider {
         "claude" => parse_json(path, &text).map(Value::Object),
         _ => Ok(document_to_json(&parse_toml(path, &text)?)),
@@ -292,11 +292,11 @@ fn parse_json(path: &Path, text: &str) -> Result<Map<String, Value>, String> {
     match serde_json::from_str::<Value>(text) {
         Ok(Value::Object(map)) => Ok(map),
         Ok(_) => Err(format!(
-            "{} does not hold a settings object, so it was left alone",
+            "{} is not a settings object; skipped",
             path.display()
         )),
         Err(_) => Err(format!(
-            "{} is not valid JSON, so it was left alone",
+            "{} is not valid JSON; skipped",
             path.display()
         )),
     }
@@ -304,7 +304,7 @@ fn parse_json(path: &Path, text: &str) -> Result<Map<String, Value>, String> {
 
 fn parse_toml(path: &Path, text: &str) -> Result<DocumentMut, String> {
     text.parse::<DocumentMut>()
-        .map_err(|_| format!("{} is not valid TOML, so it was left alone", path.display()))
+        .map_err(|_| format!("{} is not valid TOML; skipped", path.display()))
 }
 
 // ----- Claude: settings.json -----
@@ -816,7 +816,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             error,
-            format!("{} is not valid JSON, so it was left alone", json.display())
+            format!("{} is not valid JSON; skipped", json.display())
         );
         assert_eq!(fs::read_to_string(&json).unwrap(), "{ not json");
         assert!(!backup_of(&json).exists());
@@ -832,7 +832,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             error,
-            format!("{} is not valid TOML, so it was left alone", toml.display())
+            format!("{} is not valid TOML; skipped", toml.display())
         );
         assert_eq!(fs::read_to_string(&toml).unwrap(), "model = \n");
         let view = read("codex", &account(), home.path()).unwrap();

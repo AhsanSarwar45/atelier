@@ -107,7 +107,7 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
   worker's last state. When a worker moves from a mid-turn state
   (`status.rs:46`) to `idle`, `waiting_for_agents`, `errored` or `stopped`,
   that turn has ended.
-- **A turn cut short for a message is not an end.** When a turn settles with
+- **A turn truncated for a message is not an end.** When a turn settles with
   a queued message still waiting, the stored `session.state` event says
   `continues: true` (`actor::mark_a_turn_that_continues`). It is decided as
   the event is stored, because the queue cannot have sent the message yet.

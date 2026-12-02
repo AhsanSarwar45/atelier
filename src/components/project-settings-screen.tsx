@@ -224,7 +224,7 @@ export function ProjectSettingsScreen({
       toast({ title: 'Saved' });
       onUpdated();
     } catch (err) {
-      toast({ title: 'Not saved', description: err instanceof Error ? err.message : String(err), variant: 'destructive' });
+      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : String(err), variant: 'destructive' });
     } finally {
       setSaving(false);
     }
@@ -315,7 +315,7 @@ export function ProjectSettingsScreen({
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-t-tertiary">File</span>
             <Select value={claudeLayer} onValueChange={(v) => setClaudeLayer(v as Layer)}>
-              <SelectTrigger className="w-36" aria-label="Which file" data-testid="claude-layer">
+              <SelectTrigger className="w-36" aria-label="Settings file" data-testid="claude-layer">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -369,7 +369,7 @@ export function ProjectSettingsScreen({
               </SettingRow>
             )}
             {manifest && (
-              <SettingRow label="Settings kept" htmlFor="settings-storage">
+              <SettingRow label="Settings location" htmlFor="settings-storage">
                 <Select value={storage} onValueChange={(v) => setStorage(v as ManifestStorage)}>
                   <SelectTrigger id="settings-storage" className="w-full sm:w-72">
                     <SelectValue />
@@ -383,7 +383,7 @@ export function ProjectSettingsScreen({
             )}
           </SettingsGroup>
           <SettingsGroup title="Remove" className="mt-6">
-            <SettingRow label={archivedAt ? 'Archived' : 'Archive'} description={archivedAt ? undefined : 'Hidden from the list, kept'}>
+            <SettingRow label={archivedAt ? 'Archived' : 'Archive'} description={archivedAt ? undefined : 'Hide from the project list'}>
               {archivedAt ? (
                 <Button variant="outline" size="sm" onClick={() => void leave(() => api.projects.unarchive(projectId), 'Restored')}>
                   <ArchiveRestore /> Restore

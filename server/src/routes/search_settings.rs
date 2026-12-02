@@ -73,7 +73,7 @@ pub fn search_settings(db: &AppState) -> Result<SearchSettings, String> {
 async fn read(State(db): State<AppState>) -> Result<Json<SearchSettings>, Refusal> {
     search_settings(&db)
         .map(Json)
-        .map_err(|why| unreadable("The search settings could not be read", why))
+        .map_err(|why| unreadable("The search settings could not be loaded", why))
 }
 
 /// PUT /api/settings/search

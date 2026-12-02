@@ -164,7 +164,7 @@ async function projectAt(
   // ours: it is the same path, registered the same way.
   const said = await made.text();
   const raced = await there();
-  expect(raced, `no project at ${path}, and it could not be made: ${said}`).toBeTruthy();
+  expect(raced, `no project at ${path}, and it could not be created: ${said}`).toBeTruthy();
   return raced!;
 }
 
@@ -277,7 +277,7 @@ test.describe('the subagents a chat starts', () => {
 
     // A line on that row saying what the subagent is doing NOW, which is the only
     // thing on the screen while it waits. Read first, because it belongs to a
-    // call that is running and is gone once the call is not.
+    // call that is running and has been removed once the call is not.
     const doing = sender.getByTestId('tool-doing-now');
     await expect
       .poll(async () => ((await doing.count()) > 0 ? (await doing.innerText()).trim() : ''), {
@@ -527,7 +527,7 @@ test.describe('the subagents a chat starts', () => {
    * bookkeeping, and the record still holds the lines for the user who asks
    * for them.
    *
-   * Exactly one of each, still, because the subagent opened a piece of work of
+   * Exactly one of each, still, because the subagent opened a task of
    * its own and that is the subagent's news, not this chat's (bw-7ks.22.18).
    *
    * The subagent is told to wait, because a foreground command that takes a
@@ -1109,7 +1109,7 @@ test.describe('the subagents a chat starts', () => {
   /**
    * Steering one subagent the chat started, all three tiers of it (§8.2.7).
    *
-   * Two of them are direct — the SDK is asked about that one piece of work, by
+   * Two of them are direct — the SDK is asked about that one task, by
    * its own name — and the third is not: nothing can hand words to an agent
    * that is already running, so what the user types goes to the chat that
    * sent it, naming which one it is for, and the pane says so. A box that

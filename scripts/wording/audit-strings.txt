@@ -476,7 +476,6 @@ keeping it
 keeps its history in a form this app cannot read, so there is nothing to search
 long, click to read
 maintained by Atelier
-memory limit
 minute-seconds is a whole number
 minutes is from 1 to 1440
 more since you scrolled up — back to now
@@ -565,7 +564,6 @@ this program cannot be told to stop by signal
 times without getting through
 to do something
 two components are called
-untracked files
 upkeep job failed
 upkeep thread did not start
 waiting on you

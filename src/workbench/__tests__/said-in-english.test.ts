@@ -1,7 +1,7 @@
 /**
  * Every system message is a sentence, and it is filed by what that sentence means.
  *
- * A screenshot from 2026-08-21 showed one line: "Allowance: the seven-day
+ * A screenshot from 2026-08-21 showed one line: "Usage limit: the seven-day
  * window is allowed_warning until 12:00 PM", rendered in the user's group.
  * Two faults in one row. The sentence was built by pasting the wire value into
  * English prose, and the category was guessed from the line's severity, which
@@ -13,7 +13,7 @@
  * note, and the lines already written are restated on the way to the screen.
  * This holds all three. What it cannot see — a kind the SDK declares that the
  * table has never heard of — is the screen check's job
- * (scripts/chat-shows-what-is-yours.mjs), which reads the SDK's types and their
+ * (scripts/chat-shows-what-is-yours.mjs), which reads the SDK's types and theirs
  * real record.
  */
 import { describe, expect, it } from 'vitest';
@@ -87,36 +87,36 @@ describe('what a system message says', () => {
 
 describe('who the line is drawn for', () => {
   it('takes the driver\'s ruling over anything the screen would have guessed', () => {
-    // Loudness would have made this their; the state says otherwise, and the
+    // Loudness would have made this theirs; the state says otherwise, and the
     // state is what the driver put on the note.
-    expect(drawn(note('rate_limit_event', 'Your weekly allowance is running low.', 'note', 'machine'))?.audience).toBe('machine');
-    expect(drawn(note('rate_limit_event', 'Your weekly allowance has run out.', 'note', 'you'))?.audience).toBe('you');
+    expect(drawn(note('rate_limit_event', 'Your weekly usage limit is running low.', 'note', 'machine'))?.audience).toBe('machine');
+    expect(drawn(note('rate_limit_event', 'Your weekly usage limit has run out.', 'note', 'you'))?.audience).toBe('you');
   });
 
-  it('reads an older allowance line off its own frozen wording', () => {
+  it('reads an older usage limit line off its own frozen wording', () => {
     // Written before the driver ruled, and never rewritten in the record
     // (bw-x6hb). Only one of these turned their work away.
-    expect(drawn(note('rate_limit_event', 'Allowance: the seven-day window is allowed_warning until 12:00 PM'))?.audience).toBe('machine');
-    expect(drawn(note('rate_limit_event', 'Allowance: the five-hour window is rejected until 03:20 AM'))?.audience).toBe('you');
+    expect(drawn(note('rate_limit_event', 'Usage limit: the seven-day window is allowed_warning until 12:00 PM'))?.audience).toBe('machine');
+    expect(drawn(note('rate_limit_event', 'Usage limit: the five-hour window is rejected until 03:20 AM'))?.audience).toBe('you');
   });
 });
 
 describe('lines already in the record', () => {
-  it('says an old allowance line again in English', () => {
-    expect(drawn(note('rate_limit_event', 'Allowance: the seven-day window is allowed_warning until 12:00 PM'))?.lines[0].text)
-      .toBe('Your weekly allowance is running low (it renews at 12:00 PM).');
-    expect(drawn(note('rate_limit_event', 'Allowance: the five-hour window is open until 12:10 AM'))?.lines[0].text)
-      .toBe('Your five-hour allowance is fine (it renews at 12:10 AM).');
+  it('says an old usage limit line again in English', () => {
+    expect(drawn(note('rate_limit_event', 'Usage limit: the seven-day window is allowed_warning until 12:00 PM'))?.lines[0].text)
+      .toBe('Your weekly usage limit is running low (it renews at 12:00 PM).');
+    expect(drawn(note('rate_limit_event', 'Usage limit: the five-hour window is open until 12:10 AM'))?.lines[0].text)
+      .toBe('Your five-hour usage limit is fine (it renews at 12:10 AM).');
   });
 
   it('keeps an old line that turned work away sounding like one', () => {
     // The tone IS the message: a window that stopped the work says when the
-    // work starts again, and one keeping its books says when the counter turns
+    // work starts again, and one that is only bookkeeping says when the counter turns
     // over. Restating both in the softer half put the look-alike back for every
     // record already written (bw-iiv6.11).
-    expect(drawn(note('rate_limit_event', 'Allowance: the five-hour window is rejected until 03:20 AM'))?.lines[0].text)
-      .toBe('Your five-hour allowance has run out — nothing more runs until 03:20 AM.');
-    expect(drawn(note('rate_limit_event', 'Allowance: the seven-day window is credits_required until 12:00 PM'))?.lines[0].text)
+    expect(drawn(note('rate_limit_event', 'Usage limit: the five-hour window is rejected until 03:20 AM'))?.lines[0].text)
+      .toBe('Your five-hour usage limit has run out — nothing more runs until 03:20 AM.');
+    expect(drawn(note('rate_limit_event', 'Usage limit: the seven-day window is credits_required until 12:00 PM'))?.lines[0].text)
       .toMatch(/ — nothing more runs until 12:00 PM\.$/);
   });
 
@@ -126,7 +126,7 @@ describe('lines already in the record', () => {
     expect(drawn(note('mode', 'Permission mode is now bypassPermissions.'))?.lines[0].text)
       .toBe(`This chat will now ${PERMISSION_MODE.bypassPermissions.said}.`);
     expect(drawn(note('mode', 'Permission mode is now acceptEdits.'))?.lines[0].text)
-      .toBe('This chat will now change files without asking.');
+      .toBe('This chat will now auto-approve file edits.');
     // A mode this build has never met still arrives readable.
     expect(drawn(note('mode', 'Permission mode is now someNewMode.'))?.lines[0].text)
       .toBe('This chat will now some new mode.');
@@ -152,13 +152,13 @@ describe('lines already in the record', () => {
 
   it('replaces a line that was never a sentence at all', () => {
     // The driver used to fall back to printing the kind itself.
-    expect(drawn(note('rate_limit_event', 'rate_limit_event'))?.lines[0].text).toBe('Your usage allowance changed.');
+    expect(drawn(note('rate_limit_event', 'rate_limit_event'))?.lines[0].text).toBe('Your usage usage limit changed.');
     expect(drawn(note('system/task_updated', 'system/task_updated'))?.lines[0].text)
       .toBe('Something changed about a subagent.');
   });
 
   it('leaves a sentence it does not recognise exactly as it was written', () => {
-    const said = 'Allowance restored by hand at 04:00.';
+    const said = 'Usage limit restored manually at 04:00.';
     expect(drawn(note('rate_limit_event', said))?.lines[0].text).toBe(said);
   });
 });

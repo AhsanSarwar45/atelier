@@ -155,7 +155,7 @@ test('a row on a phone keeps its clock and drops the control a thumb cannot summ
       expect(said.x, `the time on ${title} went off the left`).toBeGreaterThanOrEqual(edge.x - 0.5);
     }
 
-    // The long status is the one that had to give: it is cut short rather than
+    // The long status is the one that had to give: it is truncated rather than
     // taking the line the clock is on.
     const busy = rows[0].getByTestId('row-pill');
     await expect(busy, 'the working row lost the word for what it is doing').toBeVisible();

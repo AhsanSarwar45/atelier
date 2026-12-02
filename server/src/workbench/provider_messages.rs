@@ -45,7 +45,7 @@ pub fn needs_signing_in(detail: &str) -> Value {
 /// code's name with an id after them.
 pub fn in_plain_words(code: i32, message: &str, data: Option<&Value>) -> String {
     if code == RESOURCE_NOT_FOUND {
-        return "The provider could not find something this chat pointed it at.".into();
+        return "The provider couldn't find a referenced resource.".into();
     }
     let said = message.trim();
     let more = data.and_then(|data| data.as_str().or_else(|| data["details"].as_str()));
@@ -96,11 +96,11 @@ pub fn standing(signal: &Value) -> (&'static str, &'static str) {
         "retrying" => "Retrying",
         "interrupted" => "Interrupted",
         "model_unavailable" => "Model unavailable",
-        "context_limit" => "Context full",
+        "context_limit" => "Context limit reached",
         "refusal" => "Declined",
-        "turn_limit" => "Stopped short",
+        "turn_limit" => "Max turns reached",
         "runtime_stopped" => "Runtime stopped",
-        _ => "Provider problem",
+        _ => "Provider error",
     };
     (state, word)
 }

@@ -14,7 +14,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * left the user on "Pick a file" would be a rename nobody used twice.
  *
  * So this proves three things a unit test cannot: the DISK changed (the old
- * name is gone and the new one holds the same bytes), the TREE noticed without
+ * name has been removed and the new one holds the same bytes), the TREE noticed without
  * anybody refreshing it — the folder watch is what does that, not a bespoke
  * call after the rename — and the VIEWER stayed on the file under its new name.
  * The folder case is here too, because a folder carries everything open inside

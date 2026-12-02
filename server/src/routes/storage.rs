@@ -233,7 +233,7 @@ struct ClearChats {
     action: ChatAction,
 }
 
-/// POST /api/storage/chats — delete or archive chats by hand.
+/// POST /api/storage/chats — delete or archive chats manually.
 async fn clear_chats(State(state): State<StorageState>, Json(asked): Json<ClearChats>) -> Result<Json<Value>, Refusal> {
     if asked.ids.is_empty() || asked.ids.len() > 100 {
         return Err((StatusCode::UNPROCESSABLE_ENTITY, "Choose between 1 and 100 chats.".into()));
@@ -288,7 +288,7 @@ async fn delete_unused(State(state): State<StorageState>) -> Result<Json<Value>,
     if !state.cleaner.may_delete_files() {
         return Err((
             StatusCode::CONFLICT,
-            "Files can be deleted once the installed app is updated and running.".into(),
+            "Update Atelier to delete unused files.".into(),
         ));
     }
     let (images, files) = state

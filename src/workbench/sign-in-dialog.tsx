@@ -173,7 +173,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
               material on a screen that is meant to be used. */}
           <DialogDescription className="sr-only">
             {signing
-              ? `${providerName(signing.provider)} does the signing in. This app never sees your password.`
+              ? `You'll sign in with ${providerName(signing.provider)}. Atelier never sees your password.`
               : ''}
           </DialogDescription>
         </DialogHeader>
@@ -343,7 +343,7 @@ export function ChatSignIn(): ReactNode {
         <span className="text-t-primary" data-testid="chat-signin-said">
           {outcome === 'signed-in'
             ? `Signed in to ${profile.name}. Send your message again to continue.`
-            : `The ${providerName(provider)} account “${profile.name}” is signed out. Sign in again to keep going.`}
+            : `The ${providerName(provider)} account “${profile.name}” is signed out. Sign in again to continue.`}
         </span>
         {outcome !== 'signed-in' && (
           <Button

@@ -224,7 +224,7 @@ fn topic_from(row: &rusqlite::Row) -> rusqlite::Result<Topic> {
 pub fn create_topic(db: &Connection, project: &str, slug: &str, name: &str, summary: &str, path: &str) -> Result<(), String> {
     valid_slug(slug)?;
     if name.trim().is_empty() {
-        return Err("give the topic a name".into());
+        return Err("topic name is required".into());
     }
     let made = db.execute(
         "INSERT OR IGNORE INTO ledger_topic (project, slug, name, summary, path, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -239,7 +239,7 @@ pub fn create_topic(db: &Connection, project: &str, slug: &str, name: &str, summ
 pub fn topic(db: &Connection, project: &str, slug: &str) -> Result<Topic, String> {
     db.query_row("SELECT project, slug, name, summary, path FROM ledger_topic WHERE project = ?1 AND slug = ?2", params![project, slug], topic_from)
         .optional().map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("{slug} is not a topic in this project; attach to the topic of your area from: atelier tool ledger topic list"))
+        .ok_or_else(|| format!("topic {slug} not found in this project; list topics with: atelier tool ledger topic list"))
 }
 
 pub fn topics(db: &Connection, project: &str) -> Result<Vec<Topic>, String> {
@@ -262,7 +262,7 @@ pub fn update_topic(db: &Connection, project: &str, slug: &str, new_slug: &str, 
     topic(db, project, slug)?;
     valid_slug(new_slug)?;
     if name.trim().is_empty() {
-        return Err("give the topic a name".into());
+        return Err("topic name is required".into());
     }
     if new_slug != slug && topic(db, project, new_slug).is_ok() {
         return Err(format!("topic {new_slug} already exists; merge into it instead"));
@@ -561,7 +561,7 @@ fn argued(row: &Row) -> Value {
 /// other entry is contested. Only the user reopens the user's decision.
 pub fn contest(db: &Connection, topic: &Topic, number: i64, by: &str, owner: bool, reason: &str, evidence: &str) -> Result<Row, String> {
     if reason.trim().is_empty() {
-        return Err("say why the entry is wrong".into());
+        return Err("reason is required: why the entry is wrong".into());
     }
     if evidence.trim().is_empty() && !owner {
         return Err("a contest needs evidence: a measurement, profile, log, test or source that shows the entry is wrong".into());
@@ -580,7 +580,7 @@ pub fn contest(db: &Connection, topic: &Topic, number: i64, by: &str, owner: boo
 /// Give an attempt the explanation it lacked, with its evidence.
 pub fn explain(db: &Connection, topic: &Topic, number: i64, by: &str, explanation: &str, evidence: &str) -> Result<Row, String> {
     if explanation.trim().is_empty() {
-        return Err("give the technical cause: why the outcome differed from what was expected".into());
+        return Err("cause is required: why the outcome differed from what was expected".into());
     }
     let mut row = stored(db, topic, number)?;
     if row.kind != "tried" {
@@ -603,14 +603,14 @@ pub fn explain(db: &Connection, topic: &Topic, number: i64, by: &str, explanatio
 /// Record why an agent repeats a settled entry anyway.
 pub fn repeat_despite(db: &Connection, topic: &Topic, number: i64, by: &str, reason: &str) -> Result<(), String> {
     if reason.trim().is_empty() {
-        return Err(format!("say why #{number} is worth repeating"));
+        return Err(format!("reason is required: why #{number} should be retried"));
     }
     let mut row = stored(db, topic, number)?;
     push_history(&mut row, json!({"kind": "repeat", "at": now(), "by": by, "reason": reason}));
     write_row(db, topic, &row)
 }
 
-/// Turn work in progress into the attempt it became. The caller resolves
+/// Record the outcome of an in-progress entry. The caller resolves
 /// the outcome's commit first.
 pub fn finish(db: &Connection, topic: &Topic, number: i64, by: &str, mut outcome: Value) -> Result<Row, String> {
     let mut row = stored(db, topic, number)?;
@@ -618,7 +618,7 @@ pub fn finish(db: &Connection, topic: &Topic, number: i64, by: &str, mut outcome
         return Err(format!("#{number} is not in progress"));
     }
     if !outcome.is_object() {
-        return Err("give the outcome as a tried entry".into());
+        return Err("outcome must be a tried entry".into());
     }
     if outcome.get("type").is_none() {
         outcome["type"] = json!("tried");

@@ -15,7 +15,7 @@ import { backend, command, openChatTab } from './fixture-external';
  *
  * A case like any other, and it runs with the rest: the screenshots are its
  * by-product, so the page can be given new ones by re-running it rather than by
- * somebody driving the app by hand. Two chats, so the user can see the one
+ * somebody driving the app manually. Two chats, so the user can see the one
  * being closed against a living one beside it — and can see that the control
  * appears over the clock on the row under the pointer, taking nothing from the
  * name on any of them.

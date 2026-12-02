@@ -498,7 +498,7 @@ export default function TasksTab(props: Omit<Parameters<typeof TaskList>[0], 'sw
   );
 }
 
-/** A proposal, grid draft or N/A request in the Waiting for you section. */
+/** A proposal, grid draft or N/A request in the Needs input section. */
 function WaitingRow({ item, chat, onShowGrid }: { item: Waiting; chat?: LiveSession; onShowGrid?: (where: GridPlace) => void }) {
   return (
     <div
@@ -627,8 +627,8 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
           {task.pendingAmend && (
             <Badge variant="warning" appearance="light" size="sm" data-testid="task-row-amend" className="shrink-0"><span>Plan change</span></Badge>
           )}
-          {task.shortfalls && (
-            <AlertTriangle role="img" aria-label="Finished with shortfalls" data-testid="task-row-shortfalls" className="size-3.5 shrink-0 text-[var(--color-warning-accent)]" />
+          {task.unmetCriteria && (
+            <AlertTriangle role="img" aria-label="Finished with unmet criteria" data-testid="task-row-unmet-criteria" className="size-3.5 shrink-0 text-[var(--color-warning-accent)]" />
           )}
           <MergeBadge task={task} className="shrink-0" />
           <RowStatus status={shownStatus(task, task.sessionId ? sessions.get(task.sessionId)?.state : undefined)} group={group} />
@@ -678,7 +678,7 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
                   <section data-testid="tasks-waiting">
                     <div className="mb-1 flex items-center gap-2 px-1 text-sm font-medium">
                       <Hand className="size-3.5 text-warning" aria-hidden="true" />
-                      Waiting for you
+                      Needs input
                       <span className="tabular-nums text-muted-foreground">{waitingCount}</span>
                     </div>
                     <Panel tone="attention" inset="none" className="overflow-hidden">

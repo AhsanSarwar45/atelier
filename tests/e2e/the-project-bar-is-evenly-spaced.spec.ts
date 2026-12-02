@@ -131,7 +131,7 @@ test('the bar leaves the same gap between each of its controls', async ({ page, 
       ).toBeGreaterThanOrEqual(TAP);
       // The name's own band is as wide as the name, which is wider than a
       // thumb here; what has to be checked of it is the height the floor was
-      // turned off for.
+      // disabled for.
       expect(reach.ownsMiddle, `a press on the middle of ${step.what} lands on a neighbour`).toBe(
         true,
       );

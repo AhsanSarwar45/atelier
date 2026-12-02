@@ -45,7 +45,7 @@ export interface Attached {
  * empty box instead of the viewer they have had all along. Its `mime` was
  * `image/png` the whole time. The name is the fallback, for the phones that
  * hand back a file with no type (bw-ad3r.6) and for a path typed into the
- * writing box, which has a name and nothing else.
+ * message input, which has a name and nothing else.
  */
 export function lookOf(file: Attached | string): Look {
   const { alt, mime } = typeof file === 'string' ? { alt: file, mime: undefined } : file;

@@ -35,7 +35,7 @@ const now = new Date('2026-09-24T12:00:00Z');
 afterEach(() => request.mockReset());
 
 describe('usage resets', () => {
-  it('says what a reset refills and when it expires', () => {
+  it('says what a reset resets and when it expires', () => {
     expect(clearsReads(['session', 'week'])).toBe('session and weekly limits');
     expect(clearsReads([])).toBe('usage limits');
     expect(expiryReads('2026-10-22T16:00:00.000Z', 'UTC')).toBe('22 Oct, 16:00');
@@ -45,7 +45,7 @@ describe('usage resets', () => {
     expect(screen.getByText('Launch reset')).toBeInTheDocument();
     expect(screen.getByText('1 available')).toBeInTheDocument();
     expect(screen.getByTestId('usage-reset-expiry').textContent).toMatch(/Expires .* · in 28d/);
-    expect(screen.getByText('Refills your session and weekly limits')).toBeInTheDocument();
+    expect(screen.getByText('Resets your session and weekly limits')).toBeInTheDocument();
   });
 
   it('uses a reset only after the user confirms', async () => {

@@ -66,7 +66,7 @@ fn sane(gb: &f64) -> bool {
 async fn read(State(db): State<AppState>) -> Result<Json<MemorySettings>, Refusal> {
     memory_settings(&db)
         .map(Json)
-        .map_err(|why| unreadable("The memory limit could not be read", why))
+        .map_err(|why| unreadable("The memory limit could not be loaded", why))
 }
 
 /// PUT /api/settings/memory

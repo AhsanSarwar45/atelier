@@ -55,7 +55,7 @@ fn number(ask: &Value) -> Result<i64, ApiError> {
 
 async fn chat(state: &WorkbenchState, id: &str) -> Result<Session, ApiError> {
     state.database().get_session(id.to_string()).await?
-        .ok_or_else(|| ApiError::from(format!("{id} is not a chat Atelier knows")))
+        .ok_or_else(|| ApiError::from(format!("@chat:{id}: chat not found.")))
 }
 
 /// The project a request is about, and its folder.
@@ -127,7 +127,7 @@ pub(super) async fn context_for(state: &WorkbenchState, session: &Session) -> St
     match sections(state, session).await {
         Ok(found) => ledger::context(&found),
         Err(error) => {
-            tracing::warn!(chat = session.id, error = error.message, "a chat's ledger could not be read");
+            tracing::warn!(chat = session.id, error = error.message, "a chat's ledger could not be loaded");
             String::new()
         }
     }
@@ -153,7 +153,7 @@ pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str, running_only: 
     let found = match sections(state, &session).await {
         Ok(found) => found,
         Err(error) => {
-            tracing::warn!(chat = id, error = error.message, "a chat's ledger could not be read");
+            tracing::warn!(chat = id, error = error.message, "a chat's ledger could not be loaded");
             return;
         }
     };
@@ -171,7 +171,7 @@ pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str, running_only: 
 
 {}
 
-Carry on with what you were doing.", block(&context));
+Continue with what you were doing.", block(&context));
     tell_chat(state, id, text, from("ledger", line), When::Now).await;
 }
 
@@ -318,7 +318,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let topic = topic_of(&state, &place, needed(&ask, "topic")?).await?;
             let entry = number(&ask)?;
             let mut outcome = ask.get("outcome").cloned().filter(Value::is_object)
-                .ok_or_else(|| ApiError::from("outcome is required: the tried entry the work became".to_string()))?;
+                .ok_or_else(|| ApiError::from("outcome is required: the resulting \"tried\" entry".to_string()))?;
             let folder = std::path::PathBuf::from(&topic.path);
             outcome = tokio::task::spawn_blocking(move || { ledger::resolve_commits(&folder, &mut outcome); outcome }).await.map_err(|e| failed(e.to_string()))?;
             let kept = topic.clone();
@@ -427,13 +427,13 @@ pub(super) async fn guard(state: &WorkbenchState, orchestrator: &Session, brief:
                 return Err(ApiError {
                     status: StatusCode::CONFLICT,
                     message: format!(
-                        "Not sent: this repeats #{entry} in {} ({}), which is settled. {text}\nIf it is worth repeating, say why: add --despite {entry} --reason \"WHY\".",
+                        "Couldn't send: this repeats #{entry} in {} ({}), which is settled. {text}\nTo retry it anyway, give a reason: add --despite {entry} --reason \"WHY\".",
                         topic.slug, cited["title"].as_str().unwrap_or("")
                     ),
                 });
             }
             "unexplained" | "weak" => notes.push(format!(
-                "#{entry} in {} was tried before and nobody found out why it turned out as it did. {text} Find out why before trying it again, and record the cause in the ledger.",
+                "#{entry} in {} was tried before and the cause of the result was never recorded. {text} Find the cause before trying it again, and record the cause in the ledger.",
                 topic.slug
             )),
             _ => notes.push(format!("#{entry} in {} ({status}): {text}", topic.slug)),

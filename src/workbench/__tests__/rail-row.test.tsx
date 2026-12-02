@@ -4,7 +4,7 @@
  * The manager, reading the list on the running copy 2026-08-23: three lines per
  * chat, the middle one a chip naming the folder — which the chat's own bar names
  * again, with its branch, the moment the row is clicked. And the chip on the
- * bottom line arrived cut short, "Compacting · au…", because 288px minus a
+ * bottom line arrived truncated, "Compacting · au…", because 288px minus a
  * badge saying somebody else is in there does not hold a word, a clause and a
  * clock.
  *

@@ -195,7 +195,7 @@ test('a tap on the paperclip opens a chooser, and both an image and a file land 
 
     // ---- 2. A file that is not an image. ------------------------------
     // Through the same input, by the same tap: what it leaves behind is words
-    // in the writing box, which is what the user sends (bw-ad3r.7).
+    // in the message input, which is what the user sends (bw-ad3r.7).
     const again = page.waitForEvent('filechooser', { timeout: WAIT });
     await attach.tap();
     await (await again).setFiles(NOTES);

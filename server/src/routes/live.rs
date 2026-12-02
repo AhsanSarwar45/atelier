@@ -1520,7 +1520,7 @@ mod tests {
         assert_eq!(endings("call-cut-off").await, vec![Some(false)], "a cut-off call still shows as running");
         assert_eq!(endings("call-returned").await, vec![Some(true)], "a call that returned was ended again");
 
-        // Let go, as a graceful stop does; ended calls are not ended twice.
+        // Release, as a graceful stop does; ended calls are not ended twice.
         state.pretend_driver("chat-1").await;
         state.database().append(tool("tool.started", "call-stopped")).await.unwrap();
         state.let_driver_go("chat-1").await;

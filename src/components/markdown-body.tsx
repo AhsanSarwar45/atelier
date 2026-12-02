@@ -59,7 +59,7 @@ export interface Mentions {
     inCode: boolean,
   ) => ReactNode;
   /**
-   * The nth file attached to this message, drawn as the chip the writing box
+   * The nth file attached to this message, drawn as the chip the message input
    * gave it, in the place it was attached. Nothing, and the marker the sender
    * wrote is simply not there to be seen (bw-oamr.4).
    */
@@ -371,7 +371,7 @@ function SiteIcon({ target }: { target: WebTarget }) {
 
 /**
  * The globe stands in for a site's own mark until the mark itself arrives, and
- * is then REPLACED by it — one icon on the badge at any moment, always in the
+ * is then REPLACED by it — one icon on the badge at a time, always in the
  * same place.
  *
  * The two used to be stacked: a globe and the mark both absolutely placed in a
@@ -533,7 +533,7 @@ function rehypeHighlightOnce() {
 /** Anything that reaches across a blank line to text outside its own block. */
 const SPANS_BLANK_LINES = /^ {0,3}\[[^\]]+\]:|<!--|<(pre|script|style|textarea)[\s>]/im;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-/** A line that may carry on the block above it even after a blank line. */
+/** A line that may continue the block above it even after a blank line. */
 const CARRIES_ON = /^(\s|[-*+](\s|$)|\d{1,9}[.)](\s|$)|>)/;
 
 /**

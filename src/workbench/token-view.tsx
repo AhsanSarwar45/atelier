@@ -383,7 +383,7 @@ export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: 
   return (
     <Overlay testId="token-view" label="Tokens" onClose={onClose}>
       {/* The panel stands where the screen ends and scrolls inside itself. It
-          used to be one growing box with `overflow-y-auto` and no ceiling, so a
+          used to be one growing box with `overflow-y-auto` and no limit, so a
           long chat's usage ran off the bottom of the window with its last
           rows unreachable (bw-3ug7.13). Header stays; only the body moves. */}
       <div className={cn(overlayPanel, 'max-w-3xl')}>
@@ -396,7 +396,7 @@ export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: 
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" data-testid="token-scroll">
         {broke && <Missing note="Token usage unavailable" testId="token-broke" />}
-        {!broke && usage === null && <p className="p-3 text-sm text-muted-foreground">Reading…</p>}
+        {!broke && usage === null && <p className="p-3 text-sm text-muted-foreground">Loading…</p>}
 
         {usage !== null && (
           <>

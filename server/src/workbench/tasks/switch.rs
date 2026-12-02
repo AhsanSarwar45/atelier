@@ -16,11 +16,11 @@ use std::{fs, path::{Path, PathBuf}};
 const FILE: &str = "tasks.json";
 
 /// What `atelier task` and `atelier grid` print where tasks are off, naming
-/// the switch that turned them off: the project's own, or the app's.
+/// the switch that disabled them: the project's own, or the app's.
 pub fn off_message(data: &Path, root: Option<&Path>) -> String {
     let project = root.and_then(|root| project_folder(data, root)).and_then(|folder| read(&folder));
     let scope = if project == Some(false) { "this project" } else { "this app" };
-    format!("Tasks are turned off for {scope}. The user can turn them on in Settings → Tasks.")
+    format!("Tasks are disabled for {scope}. The user can enable them in Settings → Tasks.")
 }
 
 /// The Use tasks choice saved in `folder`, if one is.

@@ -77,7 +77,7 @@ impl Source for Chats {
             },
             {
                 "name": "read_chat",
-                "description": "Read one chat by id: its title and project, then what was said in order, a page at a time. Pass the returned next as offset for more.",
+                "description": "Read one chat by id: its title and project, then its messages in order, one page at a time. Pass the returned next as offset for more.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -215,7 +215,7 @@ pub(super) async fn ask(
     if asking.question.trim().is_empty() {
         return Err(ApiError {
             status: StatusCode::UNPROCESSABLE_ENTITY,
-            message: "Say what the chat was about.".into(),
+            message: "Enter a search query.".into(),
         });
     }
     let Some(index) = state.search.clone() else {

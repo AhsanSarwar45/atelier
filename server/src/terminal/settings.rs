@@ -110,12 +110,12 @@ async fn write_terminal(
 fn as_it_stands(db: &AppState) -> Result<TerminalShell, Refusal> {
     let chosen = db
         .terminal_shell()
-        .map_err(|why| unreadable("The chosen shell could not be read", why))?;
+        .map_err(|why| unreadable("The chosen shell could not be loaded", why))?;
 
     let default = shell::system_default();
     let mut available = shell::listed();
     // The default belongs on the list whether or not this computer lists it.
-    // `/etc/shells` is a package manager's file, and a shell built by hand or
+    // `/etc/shells` is a package manager's file, and a shell built manually or
     // installed into a home directory is missing from it — including, on the
     // machine this was written on, the one the user actually uses.
     if !available.contains(&default) {

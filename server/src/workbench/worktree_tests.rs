@@ -259,7 +259,7 @@ async fn deleting_a_worktree_moves_its_chats_home_and_keeps_the_branch() {
     assert_eq!(
         cwd_of(&database, "chat-1").await,
         project.repo.display().to_string(),
-        "the chat was left pointing at a folder that is gone"
+        "the chat was left pointing at a folder that has been removed"
     );
     let branches = crate::routes::git_command_blocking(&project.repo).unwrap()
         .args(["branch", "--list", "feature"])

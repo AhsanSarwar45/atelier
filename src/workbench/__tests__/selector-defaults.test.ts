@@ -31,7 +31,7 @@ describe('new-chat provider default', () => {
     expect(source).not.toContain('data-testid="new-chat-default"');
     // The one tick left in this file is the agent's checklist, which shows
     // each item's state; no other part of the chat draws a checkbox.
-    const checklist = source.slice(source.indexOf('export function TodoPanel('), source.indexOf('/** What the writing box reads off a keystroke'));
+    const checklist = source.slice(source.indexOf('export function TodoPanel('), source.indexOf('/** What the message input reads off a keystroke'));
     expect(checklist).toContain('<Checkbox');
     expect(source.replace(checklist, '')).not.toContain('<Checkbox');
   });
@@ -87,7 +87,7 @@ describe('new-chat provider default', () => {
 describe('the new-chat dialog’s three sections', () => {
   const where = readFileSync('src/workbench/workspace-picker.tsx', 'utf8');
 
-  it('titles each of them with the one heading, and none of them by hand', () => {
+  it('titles each of them with the one heading, and none of them manually', () => {
     // A dialog title over the agents, sentence case over the accounts and
     // small caps over the worktree made three questions of equal weight look
     // like three unrelated things (bw-ospn.3).

@@ -85,7 +85,7 @@ const SCREENFUL = 40;
  * row shows its own activity; the heading only explains why the rows are at
  * the top (bw-96is.15).
  */
-export const OPEN_ELSEWHERE = 'Open elsewhere';
+export const OPEN_ELSEWHERE = 'Open in another app';
 
 /**
  * The block a row is drawn under: who has it, or else the day they last spoke in
@@ -184,7 +184,7 @@ export function asSettled(rows: RestoreRow[], now = new Date()): SettledRow[] {
  * opened.
  *
  * A row keeps its position only while its heading is unchanged. A chat last
- * used yesterday and used again today now belongs under today; keeping its old
+ * used yesterday and used again today now belongs under today; retaining its old
  * position left it among yesterday's rows under the wrong heading, so the list
  * showed TODAY below YESTERDAY (bw-hgd2). Such a row takes the position the
  * fresh order gives it, like a new row. The same applies to a chat that was
@@ -279,7 +279,7 @@ export function withLive(
   /**
    * What each of those conversations is doing, by the same id, or `null` while
    * the stream has not said. Kept beside the set rather than replacing it: the
-   * set is what the writing box turns on, and this is what the row draws
+   * set is what the message input enables, and this is what the row draws
    * (bw-96is).
    */
   externalSessions: ReadonlyMap<string, ExternalSession> | null = null,
@@ -287,7 +287,7 @@ export function withLive(
    * The stream has spoken about all this before and has stopped, so each row's
    * own answer — fetched when the list was drawn and not since — is older than
    * the one just thrown away. Who is in a chat is kept and what they were doing
-   * is dropped, so a mark cannot go on turning on a dead connection's last word
+   * is dropped, so a mark cannot go on enabling a dead connection's last word
    * (live.ts, `useExternalSessionsStale`, bw-96is.22).
    */
   externalSessionsStale = false,
@@ -364,7 +364,7 @@ interface ChatRowProps {
   onMenu: (row: RestoreRow, at: PointerAt) => void;
   /**
    * What in this chat waits on the user besides its own question: "Review"
-   * for one review, "Waiting for you" for anything else (`waiting.ts`).
+   * for one review, "Needs input" for anything else (`waiting.ts`).
    */
   waiting?: string | null;
 }
@@ -522,7 +522,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
           The control is drawn OVER the clock, not beside it. Beside
           it, an invisible button still took up its own width and
           its gap on all forty rows, so every name in the list was
-          cut short to keep room for it (the manager, 2026-08-26).
+          truncated to keep room for it (the manager, 2026-08-26).
           Over it, the name has the whole line, and nothing moves
           when the pointer arrives: this box is the clock's width
           either way. The clock is what it covers because the clock
@@ -1120,7 +1120,7 @@ export const ChatSidebar = memo(function ChatSidebar({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuLabel>Start with</DropdownMenuLabel>
+                  <DropdownMenuLabel>New chat with</DropdownMenuLabel>
                   {providers.map((option) => (
                     <Tooltip
                       key={option.provider}

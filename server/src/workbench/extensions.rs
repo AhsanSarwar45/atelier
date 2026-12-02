@@ -476,7 +476,7 @@ pub fn set_enabled_in_settings(settings: &Path, id: &str, enabled: bool) -> Resu
     let existing = match fs::read_to_string(settings) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("{} could not be read: {error}", settings.display())),
+        Err(error) => return Err(format!("{} could not be loaded: {error}", settings.display())),
     };
     let mut object = match existing.as_deref().map(str::trim) {
         None | Some("") => Map::new(),
@@ -484,7 +484,7 @@ pub fn set_enabled_in_settings(settings: &Path, id: &str, enabled: bool) -> Resu
             Ok(Value::Object(map)) => map,
             _ => {
                 return Err(format!(
-                    "{} is not valid JSON, so it was left alone",
+                    "{} is not valid JSON; skipped",
                     settings.display()
                 ))
             }
@@ -572,7 +572,7 @@ pub async fn run_cli_json(
         });
     }
     serde_json::from_slice(&finished.stdout).map_err(|error| {
-        format!("{} {} did not answer in JSON: {error}", program.display(), args.join(" "))
+        format!("{} {} did not respond in JSON: {error}", program.display(), args.join(" "))
     })
 }
 

@@ -18,7 +18,7 @@ export const PROVIDER_MESSAGE_KINDS = [
   // A turn that ended without finishing. ACP names five stop reasons and only
   // `end_turn` means the work is done: a refusal the spec asks to be shown,
   // because the prompt it refused is left out of the next one, and the two
-  // ceilings (tokens, requests in a turn) cut a turn off mid-work.
+  // limits (tokens, requests in a turn) cut a disable mid-work.
   'refusal',
   'turn_limit',
   // The runtime under a local model went away while it was answering. Not

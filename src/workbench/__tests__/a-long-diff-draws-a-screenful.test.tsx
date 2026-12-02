@@ -197,7 +197,7 @@ describe('a diff of thousands of lines', () => {
     select(pressed, lines[20]!, anchor);
     expect(referenceFrom(table)).toBe('@diff:src/a.ts:+13-21');
 
-    // Back up the way it came, without letting go.
+    // Back up the way it came, without releasing.
     select(pressed, lines[14]!, anchor);
     expect(referenceFrom(table)).toBe('@diff:src/a.ts:+13-15');
   });

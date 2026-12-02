@@ -54,7 +54,7 @@ async function projectAt(request: APIRequestContext, path: string): Promise<{ id
   if (made.status() === 201) return (await made.json()) as { id: string; path: string };
   const said = await made.text();
   const raced = await there();
-  expect(raced, `no project at ${path}, and it could not be made: ${said}`).toBeTruthy();
+  expect(raced, `no project at ${path}, and it could not be created: ${said}`).toBeTruthy();
   return raced!;
 }
 

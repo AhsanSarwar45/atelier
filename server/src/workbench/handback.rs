@@ -9,7 +9,7 @@
 //! work, under ids the store cannot match to the driver's, and every message of
 //! it was appended again at the end of the chat (bw-6n29).
 //!
-//! So the driven stretch is handed back once, when the driver is gone: its
+//! So the driven stretch is handed back once, when the driver has exited: its
 //! notes are read out of it, and the cursor moves past it. The same rule holds
 //! for every provider; only what a note looks like is the provider's.
 
@@ -183,7 +183,7 @@ pub async fn hand_back(
 }
 
 /// A tool call the driver left running can no longer return: the process that
-/// would have said how it ended is gone. A turn that ends, or a stop, closes
+/// would have said how it ended has been removed. A turn that ends, or a stop, closes
 /// its own calls; a server stopped or lost mid-call does neither, and the call
 /// showed as running for good.
 async fn end_unfinished_tools(database: &ChatDb, session_id: &str) {

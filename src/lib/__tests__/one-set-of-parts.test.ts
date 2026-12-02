@@ -3,7 +3,7 @@
  *
  * The manager's rule, 2026-08-16: the app uses components defined in one place
  * instead of every piece of UI redrawing them. This reads the files the project
- * screen is made of and fails on a chip or a panel spelled out by hand, because
+ * screen is made of and fails on a chip or a panel spelled out manually, because
  * that is how they drift — a chip 1px taller here, a panel with a different
  * border there, and the screen stops looking like one thing.
  *
@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Every screen in the app, which is every drawing file that is not one of the
+ * Every screen in the app, which is every rendering file other than the
  * parts themselves. `src/components/ui/` is the library: it is where a chip and
  * a panel are allowed to be spelled out, and nowhere else is.
  */

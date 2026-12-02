@@ -601,7 +601,7 @@ impl StorageIndex {
 /// beside the media store the copies share. Every copy writes its own list
 /// before it plans a cleanup and reads the others', so one copy never removes
 /// a file that another copy's chat still shows. A copy is identified by the
-/// path of its chat database; a copy whose database is gone (a deleted
+/// path of its chat database; a copy whose database has been removed (a deleted
 /// worktree) no longer references anything.
 pub struct AssetReferences {
     path: PathBuf,
@@ -639,7 +639,7 @@ impl AssetReferences {
     }
 
     /// Write down what this copy shows now, its archived chats included, and
-    /// forget copies that are gone.
+    /// forget copies that have been removed.
     pub fn publish(&self, copy: &Path, indexed: &Indexed) -> Result<(), String> {
         let text = |e: rusqlite::Error| e.to_string();
         let copy_name = copy.to_string_lossy().to_string();
@@ -825,7 +825,7 @@ mod tests {
         assert!(seen_by_a.in_use(PNG, &HashSet::new()));
         assert!(!seen_by_a.in_use(PDF, &HashSet::new()));
 
-        // Once B's folder is gone, the next publish removes B's references.
+        // Once B's folder has been removed, the next publish removes B's references.
         drop(b);
         std::fs::remove_dir_all(&b_folder).unwrap();
         references

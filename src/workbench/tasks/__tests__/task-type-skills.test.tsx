@@ -21,7 +21,7 @@ const listing = {
   types: [
     { name: 'ui_feature', code: true, review: true, custom: false, description: 'Add something new to the interface.', plan: '', result: '',
       items: [], skills: ['standard-wording'] },
-    { name: 'bug', code: true, review: false, custom: false, description: 'Something works wrong.', plan: '', result: '', items: [], skills: [] },
+    { name: 'bug', code: true, review: false, custom: false, description: 'Something is broken.', plan: '', result: '', items: [], skills: [] },
   ],
   off: [],
   library: [

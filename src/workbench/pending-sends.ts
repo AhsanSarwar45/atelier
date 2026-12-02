@@ -38,7 +38,7 @@ export interface LinesInFlight {
   sent: TranscriptMessage[];
   /** Drawn in the queue. */
   waiting: QueuedMessage[];
-  /** The pending sends still drawn here; the rest can be let go. */
+  /** The pending sends still drawn here; the rest can be released. */
   outstanding: PendingSend[];
 }
 

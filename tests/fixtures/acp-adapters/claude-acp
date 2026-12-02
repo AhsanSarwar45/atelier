@@ -21,7 +21,7 @@ const MISSING_CODEX_ROLLOUT = process.env.BEADS_E2E_ACP_MISSING_ROLLOUT === '1'
 /**
  * How long this agent takes to answer `session/close`, when set: an agent on a
  * busy computer, or one still unwinding a turn. Unset, it does not offer close
- * at all and is let go with a cancel, as before.
+ * at all and is released with a cancel, as before.
  */
 const CLOSE_MS = process.env.BEADS_E2E_ACP_CLOSE_MS === undefined
   ? undefined
@@ -60,7 +60,7 @@ const PAGES = (cwd) => ({
       ...(MISSING_CODEX_ROLLOUT ? [{
         sessionId: 'acp-session-missing-rollout',
         cwd,
-        title: 'A Codex chat whose rollout is gone',
+        title: 'A Codex chat whose rollout has been removed',
         updatedAt: '2026-09-02T05:10:02.000Z',
       }] : []),
     ],

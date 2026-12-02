@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
  * `data-testid="file-preview-image-stage"`, so every spec that asked for the
  * stage got whichever one the file kind it opened happened to render. The zoom
  * specs opened a PNG and passed; the frozen stage sat behind the same name,
- * indistinguishable, for as long as nobody opened an SVG by hand.
+ * indistinguishable, for as long as nobody opened an SVG manually.
  *
  * A name that two different things answer to cannot be asserted about. So the
  * rule is that exactly one place in the source renders each of these, and a

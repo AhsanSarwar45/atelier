@@ -4,7 +4,7 @@ import { TasksResponseSchema } from '@/lib/api-schemas';
 
 const task = { projectId: 'p', number: 1, type: 'feature', title: 'A task', status: 'todo' };
 
-describe('checking what the server answered', () => {
+describe('checking what the server responded', () => {
   it('lets a task list and extra fields through, and hands the value back', () => {
     const answer = { tasks: [{ ...task, something_new: true }] };
     expect(TasksResponseSchema.parse(answer)).toBe(answer);

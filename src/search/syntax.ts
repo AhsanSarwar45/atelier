@@ -2,7 +2,7 @@
  * The search box's words, read the way the server reads them.
  *
  * The box is the query. Every control beside it writes a `key:value` into the
- * text and is drawn from what the text says, so a search typed by hand and one
+ * text and is drawn from what the text says, so a search typed manually and one
  * built with the controls are the same search, and either can finish the
  * other. The grammar itself lives on the server (server/src/search/words.rs);
  * this only has to find the words the controls own. Which keys there are is

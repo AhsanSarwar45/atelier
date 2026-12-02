@@ -168,7 +168,7 @@ async fn what_it_says(repo: &Path, fresh: bool) -> (Said, bool) {
     ((status, refs), told)
 }
 
-/// The status, or why it could not be read, and the refs.
+/// The status, or why it could not be loaded, and the refs.
 type Said = (Result<Vec<u8>, String>, Vec<u8>);
 
 /// One repository being watched, for every window that draws it.

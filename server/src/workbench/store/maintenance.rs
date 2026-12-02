@@ -335,7 +335,7 @@ impl Store {
         keys
     }
 
-    /// The archive is gone, so discovery may take the provider chat in again.
+    /// The archive has been removed, so discovery may take the provider chat in again.
     pub fn unshelve(&mut self, id: &str) -> rusqlite::Result<()> {
         shelf(&self.connection)?;
         self.connection

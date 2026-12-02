@@ -416,7 +416,7 @@ async fn promote(state: &WorkbenchState, project_path: &str, workflow_id: &str) 
         // An agent whose wait is due goes first: its work is furthest along.
         if let Some(mut due) = runs.iter().rev().find(|run| wait_is_due(&flow, run)).cloned() {
             if let Err(error) = wake(state, &flow, &mut due).await {
-                tracing::warn!(run = due.id, %error, "a waiting workflow run could not wake");
+                tracing::warn!(run = due.id, %error, "could not resume workflow run");
                 let _ = hold(state, &mut due, error).await;
             }
             continue;
@@ -462,7 +462,7 @@ fn wait_is_due(flow: &Workflow, run: &Run) -> bool {
 }
 
 /// Wake an agent whose wait is due: tell its chat what to check, or send the
-/// stage again when the chat is gone, as after a restart.
+/// stage again when the chat has been removed, as after a restart.
 async fn wake(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Result<(), String> {
     let Some(stage) = flow.stages.iter().find(|stage| stage.id == run.stage).cloned() else {
         return hold(state, run, format!("The workflow no longer has a stage {}", run.stage)).await;
@@ -555,7 +555,7 @@ fn enter<'a>(
         run.reminders = 0;
         if let Some(limit) = stage.max_attempts.filter(|limit| *limit > 0) {
             if tries > u64::from(limit) {
-                return hold(state, run, format!("{} ran {limit} times without getting through", stage.name)).await;
+                return hold(state, run, format!("{} failed after {limit} attempts", stage.name)).await;
             }
         }
         match stage.kind {
@@ -629,7 +629,7 @@ async fn follow(state: &WorkbenchState, flow: &Workflow, run: &mut Run, outcome:
             let to = route.to.clone();
             enter(state, flow, run, &to).await
         }
-        None => hold(state, run, format!("{} reported \"{outcome}\", which no route takes", stage.name)).await,
+        None => hold(state, run, format!("{} reported \"{outcome}\", but no transition matches it", stage.name)).await,
     }
 }
 
@@ -715,11 +715,11 @@ async fn as_owner(state: &WorkbenchState, project: &str, action: &str, number: i
 async fn turn_ended(state: &WorkbenchState, session: &str, ended_in: &str) {
     let runs = match runs_where(state, "session_id = ?1", session.to_string()).await {
         Ok(runs) => runs,
-        Err(error) => return tracing::warn!(chat = session, %error, "workflow runs could not be read"),
+        Err(error) => return tracing::warn!(chat = session, %error, "workflow runs could not be loaded"),
     };
     for mut run in runs.into_iter().filter(|run| ["running", "needs_owner", "waiting"].contains(&run.status.as_str())) {
         if let Err(error) = advance(state, &mut run, session, ended_in).await {
-            tracing::warn!(run = run.id, %error, "a workflow run could not move on");
+            tracing::warn!(run = run.id, %error, "could not advance workflow run");
             let _ = hold(state, &mut run, error).await;
         }
         promote(state, &run.project_path, &run.workflow).await;
@@ -740,7 +740,7 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
         return Ok(());
     }
     // A turn cut off, as when the app shuts down and stops its agents, is
-    // left to the next tick: it starts a stage whose agent is gone again and
+    // left to the next tick: it starts a stage whose agent has been removed again and
     // hands one whose agent is still there to the user. The user's own Stop
     // has already handed the run to them. An agent waiting on its own
     // subagents is still working: its turn ends for real later.
@@ -807,7 +807,7 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
     run.note = None;
     save(state, run).await?;
     let decide = if stage.auto.questions {
-        "The user is not answering questions in this stage. Use your best judgment: pick the answer that fits the ticket and the codebase, say what you chose and why, and continue.\n\n"
+        "The user is not responding questions in this stage. Use your best judgment: pick the answer that fits the ticket and the codebase, say what you chose and why, and continue.\n\n"
     } else {
         "If you need the user to answer a question, ask it with `atelier workflow block --needs`.\n\n"
     };
@@ -848,7 +848,7 @@ async fn wait(state: &WorkbenchState, run: &mut Run, waits: Value) -> Result<(),
     save(state, run).await
 }
 
-/// A run that says it is working on a stage whose agent or command is gone,
+/// A run that says it is working on a stage whose agent or command has been removed,
 /// as after the app or the computer restarts. It follows an outcome the agent
 /// reported before it stopped, or enters the stage again, which counts as an
 /// attempt, so a stage that keeps dying goes to the user.
@@ -890,7 +890,7 @@ async fn resume(state: &WorkbenchState, run: &mut Run) -> Result<(), String> {
     enter(state, &flow, run, &at).await
 }
 
-/// The user stopped chat `session` by hand: a run working in it waits for
+/// The user stopped chat `session` manually: a run working in it waits for
 /// them instead of being started again.
 pub(super) async fn stopped_by_owner(state: &WorkbenchState, session: &str) {
     let Ok(runs) = runs_where(state, "session_id = ?1", session.to_string()).await else { return };
@@ -916,7 +916,7 @@ async fn tick(state: &WorkbenchState, project_id: &str, project_path: &str, forc
         }
         let Ok(flow) = workflow(&run.project_path, &run.workflow) else { continue };
         // An outcome the agent reported is followed when its turn ends; if
-        // the chat is gone, as after a restart, that turn never ends.
+        // the chat has been removed, as after a restart, that turn never ends.
         if let Some(outcome) = reported_outcome(&run) {
             let gone = match run.session.as_deref() {
                 Some(session) => !state.registry.has_driver(session).await,
@@ -1293,7 +1293,7 @@ pub fn watch(state: WorkbenchState) {
             };
             for project in projects {
                 if let Err(error) = tick(&state, &project.id, &project.path, false).await {
-                    tracing::warn!(project = project.path, %error, "workflow runs could not tick");
+                    tracing::warn!(project = project.path, %error, "workflow scheduler tick failed");
                 }
             }
         }

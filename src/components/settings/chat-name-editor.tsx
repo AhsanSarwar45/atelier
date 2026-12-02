@@ -228,7 +228,7 @@ export function ChatNameEditor({ projectId, parts, onChange, prefix = '' }: Chat
               <span className="min-w-0 flex-1 truncate text-t-tertiary">{chat.now}</span>
               <ArrowRight className="size-3.5 shrink-0 text-t-tertiary" />
               <span className="flex min-w-0 flex-1 items-center gap-1 truncate font-medium text-t-primary" data-testid="chat-name-preview-then">
-                {chat.namedByOwner && <Lock className="size-3 shrink-0 text-t-tertiary" aria-label="Named by hand" />}
+                {chat.namedByOwner && <Lock className="size-3 shrink-0 text-t-tertiary" aria-label="Named manually" />}
                 <span className="truncate">{chat.then}</span>
               </span>
             </div>

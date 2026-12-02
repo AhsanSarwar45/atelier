@@ -1,4 +1,4 @@
-//! Remote access, as a setting the user turns on rather than a page of shell
+//! Remote access, as a setting the user enables rather than a page of shell
 //! commands.
 //!
 //! The board has no sign-in. Anything that can reach it can write to this
@@ -154,7 +154,7 @@ async fn restart() -> Result<StatusCode, Refusal> {
         return Err(refused(
             StatusCode::CONFLICT,
             format!(
-                "This copy was started by hand, so stopping it would leave nothing running.                  Quit it and run `{} run` again.",
+                "This copy was started manually, so stopping it would leave nothing running.                  Quit it and run `{} run` again.",
                 crate::identity::NAME
             ),
         ));
@@ -190,7 +190,7 @@ async fn write_remote(
         if !crate::reachable::usable_port(wanted) {
             return Err(refused(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                format!("{wanted} is below 1024, which this app is not allowed to take. Pick 1024 or higher."),
+                format!("Port {wanted} requires root. Choose 1024 or higher."),
             ));
         }
         let host = crate::service::running_host();
@@ -308,7 +308,7 @@ fn why_not_a_host(said: Option<&str>) -> Option<String> {
 /// One setting, read.
 fn read(db: &AppState, key: &str) -> Result<Option<String>, Refusal> {
     db.setting(key)
-        .map_err(|why| unreadable("The remote access settings could not be read", why))
+        .map_err(|why| unreadable("The remote access settings could not be loaded", why))
 }
 
 /// One setting, written. `None` puts it back to the default.
@@ -374,7 +374,7 @@ mod tests {
         // The screen draws the link as a link, so the sentence beside it does
         // not spell the same address out again.
         assert!(!trouble.error.contains("https://"), "{}", trouble.error);
-        assert!(trouble.error.contains("has not turned on Serve"));
+        assert!(trouble.error.contains("has not enabled Serve"));
     }
 
     /// Every other refusal is a sentence and nothing more, so the screen is

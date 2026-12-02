@@ -132,7 +132,7 @@ describe('when the filter has left nothing standing', () => {
   it('says the conversation is switched off rather than empty, and offers it back', () => {
     let back = 0;
     render(<NothingShowing hidden={12} onShowAll={() => (back += 1)} />);
-    expect(screen.getByTestId('nothing-showing').textContent).toContain('All 12 rows here are switched off');
+    expect(screen.getByTestId('nothing-showing').textContent).toContain('12 message types are hidden');
 
     fireEvent.click(screen.getByTestId('show-every-kind-back'));
     expect(back).toBe(1);
@@ -140,7 +140,7 @@ describe('when the filter has left nothing standing', () => {
 
   it('counts one row as one row', () => {
     render(<NothingShowing hidden={1} onShowAll={() => {}} />);
-    expect(screen.getByTestId('nothing-showing').textContent).toContain('The one row here is switched off');
+    expect(screen.getByTestId('nothing-showing').textContent).toContain('1 message type is hidden');
   });
 });
 

@@ -324,7 +324,7 @@ pub fn program_in_unit(text: &str) -> Option<String> {
 /// which is not the same thing. A copy that stands down on purpose to let a
 /// newer build take over would be taken at its word under that rule and the
 /// reader would be left with nothing running at all — a worse outcome than the
-/// stale build they started with. So standing down is only ever done when this
+/// stale build they started with. So shutting down is only ever done when this
 /// says yes. Nothing when this computer keeps no such file to read
 /// (bw-8um.3.10.1).
 pub fn registration_comes_back_however_it_stops() -> Option<bool> {
@@ -428,7 +428,7 @@ fn install(exe: &str) -> Result<(), String> {
         };
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
-                .map_err(|e| format!("{} could not be made: {e}", parent.display()))?;
+                .map_err(|e| format!("{} could not be created: {e}", parent.display()))?;
         }
         std::fs::write(&path, body)
             .map_err(|e| format!("{} could not be written: {e}", path.display()))?;
@@ -557,7 +557,7 @@ fn uninstall_steps() -> Vec<Vec<String>> {
     }
 }
 
-/// What has to be told the registration is gone, after the file has gone.
+/// What has to be told the registration has been removed, after the file has gone.
 fn after_uninstall_steps() -> Vec<Vec<String>> {
     if cfg!(target_os = "linux") {
         vec![words(&["systemctl", "--user", "daemon-reload"])]
@@ -588,7 +588,7 @@ mod tests {
     #[test]
     fn what_the_shell_had_travels_into_a_thing_that_has_no_shell() {
         // A service inherits nothing at boot. Whatever was set when it was
-        // registered has to be written into the definition or it is gone.
+        // registered has to be written into the definition or it has been removed.
         let carried = settings_from(|name| match name {
             "ATELIER_DATA_DIR" => Some("/somewhere/else".to_string()),
             _ => None,

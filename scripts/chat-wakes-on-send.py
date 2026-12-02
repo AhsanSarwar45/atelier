@@ -7,7 +7,7 @@ reports what its own session row says: after `session.open` the chat is still
 dormant and has not moved up the list, and after one `prompt.send` it is awake
 and has.
 
-It starts a real chat and spends one small turn on it, twice. Point it at a
+It starts a real chat and runs one small turn in it, twice. Point it at a
 sidecar with its own data, never the one serving the user's board:
 
   XDG_DATA_HOME=<a copy> BEADS_WORKBENCH_PORT=3019 \

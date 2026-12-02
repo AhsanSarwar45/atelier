@@ -73,7 +73,7 @@ that because a group is cut from rows already drawn. Tested by
 ### 1.7 The address is the state (bw-m8o)
 
 Constraint: everything a reader could arrive at is in the address, and every
-move they make by hand is pushed onto the history. One shape, on one route:
+move they make manually is pushed onto the history. One shape, on one route:
 
 ```
 /project?id=<project>&tab=chat|board&chat=<sessionId>&card=<cardId>
@@ -175,10 +175,10 @@ at the top compared its number against a different set and came apart on any
 chat that dispatched a subagent (bw-qdim.12).
 
 **Every line carries its count for THIS conversation**, zero included: it is what
-lets them see the cost of turning something off before they turn it off, and what
+lets them see the cost of turning something off before they disable it, and what
 tells them a group is empty here without opening it. So the count is taken over
 the rows as the page DRAWS them: a folded run of eight retries is one chip with
-an 8 on it and counts once, because one row is what turning it off would remove.
+an 8 on it and counts once, because one row is what disabling it would remove.
 There was once a second control hiding the quiet lines, and the count was
 taken over what it let through — so a chat carrying thirty-three status lines
 reported none and the panel said there was nothing there (bw-qdim.10,
@@ -199,7 +199,7 @@ user's own instance, and by `src/workbench/__tests__/`.
 
 ## 2. Deliberate drops
 
-- The app-wide bar is gone. Its four pieces moved: the tray and the live strip
+- The app-wide bar has been removed. Its four pieces moved: the tray and the live strip
   into the project bar, "Search chats" and "What it cost" into the chat tab's
   tools — the manager's own description of the two bars, 2026-08-16.
 - The chat tab used to subtract a hardcoded bar height from the window height.
@@ -220,7 +220,7 @@ cards, installed build at 1600x1000, 2026-08-16 (bw-ccm.3):
 | The sidecar answering with all 320 chats | 0.15 s |
 | Four of those answers at once | under 1 ms each |
 
-The wait is drawing, not answering: the same list costs 1.2 s alone and 10.8 s
+The wait is drawing, not responding: the same list costs 1.2 s alone and 10.8 s
 with the board alive behind it. An earlier reading of 1.7 s for the list on its
 own (bw-9is.4) was taken with the board absent and is not a reading of this
 screen; the ruling it carried — a long list left undivided — is reversed by the

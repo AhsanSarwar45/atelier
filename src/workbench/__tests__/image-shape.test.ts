@@ -2,7 +2,7 @@
  * Reading an image's size out of its first few bytes.
  *
  * The chat needs the shape before the browser has decoded anything, so it reads
- * the header itself. Each format is built here by hand rather than taken from a
+ * the header itself. Each format is built here manually rather than taken from a
  * file, so what is being asserted is the byte layout and not a fixture.
  */
 import { describe, expect, it } from 'vitest';
