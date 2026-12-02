@@ -187,3 +187,57 @@ test('tasks tab', async ({ page }) => {
   expect(await faults(page, '[data-testid="task-waiting-row"]')).toEqual([]);
   await page.screenshot({ path: `${out}/tasks-tab.png` });
 });
+
+/** A chat whose agent ran atelier chat move fix-badge: before the turn ends, and after the app moved it. */
+async function openMoved(page: Page, moved: boolean) {
+  const badge = `${folder}/worktrees/fix-badge`;
+  const cwd = moved ? badge : folder!;
+  await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const url = new URL(route.request().url());
+    url.searchParams.set('include_test', 'true');
+    await route.continue({ url: url.toString() });
+  });
+  const common = { sessionId: CHAT, at: new Date(0).toISOString() };
+  const events = [
+    { ...common, seq: 1, type: 'session.started', provider: 'claude', externalId: CHAT, model: 'opus', cwd: folder!, permissionMode: 'default' },
+    { ...common, seq: 2, type: 'message.started', messageId: 'u', role: 'user', composedHere: true },
+    { ...common, seq: 3, type: 'text.delta', messageId: 'u', text: 'Fix the badge count in the fix-badge worktree' },
+    { ...common, seq: 4, type: 'message.completed', messageId: 'u' },
+    { ...common, seq: 5, type: 'message.started', messageId: 'a', role: 'assistant' },
+    { ...common, seq: 6, type: 'text.delta', messageId: 'a', text: 'Moving this chat to the fix-badge worktree. I will continue there.' },
+    { ...common, seq: 7, type: 'message.completed', messageId: 'a' },
+    ...(moved ? [
+      { ...common, seq: 8, type: 'message.started', messageId: 'm', role: 'user', from: { kind: 'app', label: 'Moved to fix-badge' } },
+      { ...common, seq: 9, type: 'text.delta', messageId: 'm', text: `Moved to fix-badge. This chat now works in ${badge}. Continue the work there.` },
+      { ...common, seq: 10, type: 'message.completed', messageId: 'm' },
+      { ...common, seq: 11, type: 'session.state', state: 'idle', label: 'Ready' },
+    ] : [{ ...common, seq: 8, type: 'session.state', state: 'idle', label: 'Ready' }]),
+  ] as WbpEvent[];
+  const view = foldAll(events);
+  await page.routeWebSocket(/\/api\/live/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      const text = typeof message === 'string' ? message : gunzipSync(message).toString();
+      if ((JSON.parse(text) as { scope?: string }).scope !== CHAT) ws.send(message);
+    });
+    if (new URL(ws.url()).searchParams.get('chat') === CHAT) {
+      setTimeout(() => ws.send(JSON.stringify({ tag: 'chat.snapshot', scope: CHAT, data: JSON.stringify(view) })), 200);
+    }
+  });
+  const row = { sessionId: CHAT, externalId: CHAT, provider: 'claude', title: 'Badge count', name: 'Badge count', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: cwd, runningElsewhere: false, externalSession: null };
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [row] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { ...row, origin: 'terminal', cwd } }));
+}
+
+for (const moved of [false, true]) {
+  test(`agent move ${moved ? 'after' : 'before'}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openMoved(page, moved);
+    await page.goto(`/project?id=${project!.id}&tab=chat&chat=${CHAT}`);
+    await expect(page.getByText('Moving this chat to the fix-badge worktree')).toBeVisible();
+    if (moved) await expect(page.getByText('Moved to fix-badge').first()).toBeVisible();
+    await settled(page);
+    await page.screenshot({ path: `${out}/agent-move-${moved ? 'after' : 'before'}.png` });
+  });
+}
