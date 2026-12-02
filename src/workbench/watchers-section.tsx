@@ -320,9 +320,17 @@ export function WatchersList({
   accounts = {},
   providers = [],
   onAdd,
+  loading = false,
+  failed = false,
+  onRetry,
   ...actions
 }: WatcherActions & {
   watchers: WatcherRow[];
+  /** True until the first read arrives, so an empty list is not shown as "No watchers". */
+  loading?: boolean;
+  /** True when the first read failed, so there is nothing to show. */
+  failed?: boolean;
+  onRetry?: () => void;
   /** The watched chat, asked which models a watcher's account offers. */
   sessionId?: string;
   accounts?: Choices['accounts'];
@@ -330,6 +338,25 @@ export function WatchersList({
   onAdd?: () => void;
 }) {
   const now = useNow(watchers.some((row) => row.status === 'checking'));
+  if (loading) {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Loading…
+      </p>
+    );
+  }
+  if (failed) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span role="alert">{"Couldn't load watchers"}</span>
+        {onRetry && (
+          <Button variant="outline" size="xs" onClick={onRetry}>
+            Retry
+          </Button>
+        )}
+      </div>
+    );
+  }
   if (watchers.length === 0) {
     return (
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -378,6 +405,8 @@ async function ask<T>(body: Record<string, unknown>): Promise<T | null> {
 /** The watchers of chat `sessionId`, read every five seconds while shown, and faster while one checks. */
 export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; onOpenChat?: (id: string) => void }) {
   const [watchers, setWatchers] = useState<WatcherRow[]>([]);
+  // Whether the first read has arrived, so the list does not claim "No watchers" while it loads.
+  const [read, setRead] = useState<'loading' | 'failed' | 'ready'>('loading');
   const [presets, setPresets] = useState<{ id: string; name: string }[]>([]);
   const [menu, setMenu] = useState(false);
   const accounts = useAccounts();
@@ -394,6 +423,13 @@ export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; 
   const load = useCallback(async () => {
     const answer = await ask<{ watchers: WatcherRow[] }>({ action: 'list', session: sessionId });
     if (answer) setWatchers(answer.watchers ?? []);
+    // A failed refresh keeps what was read; only a failed first read is shown.
+    setRead((was) => (answer ? 'ready' : was === 'ready' ? 'ready' : 'failed'));
+  }, [sessionId]);
+
+  useEffect(() => {
+    setWatchers([]);
+    setRead('loading');
   }, [sessionId]);
 
   // Faster while one checks, so its chat and its result show as they come.
@@ -434,6 +470,12 @@ export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; 
     <div className="flex flex-col gap-1.5">
       <WatchersList
         watchers={watchers}
+        loading={read === 'loading'}
+        failed={read === 'failed'}
+        onRetry={() => {
+          setRead('loading');
+          void load();
+        }}
         onPause={(id) => void act('pause', id)}
         onResume={(id) => void act('resume', id)}
         onRun={(id) => void act('run', id)}

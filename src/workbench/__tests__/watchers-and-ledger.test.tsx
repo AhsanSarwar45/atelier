@@ -102,3 +102,31 @@ it('says so when the ledger is empty and keeps a long title inside its row', () 
   const row = screen.getByRole('listitem', { name: long });
   expect(row.querySelector('[data-truncate]')).not.toBeNull();
 });
+
+it('says it is loading, not that there are none, until the watchers are read', () => {
+  watchers({ watchers: [], loading: true });
+  expect(screen.getByRole('status').textContent).toBe('Loading…');
+  expect(screen.queryByText('No watchers')).toBeNull();
+});
+
+it('offers a retry when the watchers could not be read', () => {
+  const onRetry = vi.fn();
+  watchers({ watchers: [], failed: true, onRetry });
+  expect(screen.getByRole('alert').textContent).toBe("Couldn't load watchers");
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(onRetry).toHaveBeenCalled();
+});
+
+it('says the ledger is loading, not that it is empty, until it is read', () => {
+  render(<LedgerView entries={[]} onOpenChat={vi.fn()} loading />);
+  expect(screen.getByRole('status').textContent).toBe('Loading…');
+  expect(screen.queryByText('No entries')).toBeNull();
+});
+
+it('offers a retry when the ledger could not be read', () => {
+  const onRetry = vi.fn();
+  render(<LedgerView entries={[]} onOpenChat={vi.fn()} failed onRetry={onRetry} />);
+  expect(screen.getByRole('alert').textContent).toBe("Couldn't load the ledger");
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(onRetry).toHaveBeenCalled();
+});
