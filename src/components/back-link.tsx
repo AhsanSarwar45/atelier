@@ -61,7 +61,7 @@ export function BackLink({
   return (
     // Ink named from the app's own text scale: the quiet button style is written
     // in borrowed colour names that three skins paint the same as the bar, and
-    // the picture carries its own strength because the button dims any picture
+    // the icon carries its own strength because the button dims any icon
     // inside it (see src/components/global-settings-button.tsx).
     <Button
       variant="ghost"

@@ -6,7 +6,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 
 import { aChatSomebodyElseIsIn } from './fixture-external';
 
-/** Wait until a dialog has finished fading in, so a picture of it is honest. */
+/** Wait until a dialog has finished fading in, so a screenshot of it is honest. */
 async function settled(dialog: Locator): Promise<void> {
   await expect
     .poll(async () => dialog.evaluate((box) => getComputedStyle(box).opacity), { timeout: 10_000 })

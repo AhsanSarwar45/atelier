@@ -24,7 +24,7 @@ export BEADS_WORKBENCH_PORT="${BEADS_WORKBENCH_PORT:-3019}"
 export XDG_DATA_HOME="$RUN/xdg"
 export ATELIER_PORT="$BEADS_WEB_PORT"
 export ATELIER_DATA_DIR="$RUN/data"
-# Presented pictures are shared between every copy of the app on the computer,
+# Presented images are shared between every copy of the app on the computer,
 # so that a throwaway copy's evidence is still there for the one that draws it
 # (bw-9px0.13). A run of the cases is the one thing that must not join in.
 export ATELIER_PRESENTATION_MEDIA_DIR="$RUN/presentation-media"

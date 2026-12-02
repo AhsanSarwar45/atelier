@@ -131,7 +131,7 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
     // Nothing that has nothing to do with it, and nothing git ignores.
     await expect(menu).not.toContainText('agent-view.tsx');
     await expect(menu).not.toContainText('git-v.js');
-    // The picture is the file tree's picture, not a letter in a circle.
+    // The icon is the file tree's icon, not a letter in a circle.
     await expect(lines.first().locator('img')).toHaveAttribute('data-icon', 'react_ts');
 
     await page.getByTestId('composer-frame').screenshot({
@@ -174,7 +174,7 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
     await narrowed;
     await expect(menu).toBeVisible();
     await expect(menu).toContainText('designs/');
-    // Every row has a picture, folders included: a row without one sits out of
+    // Every row has an icon, folders included: a row without one sits out of
     // line with the rest of the list.
     await expect(lines.locator('img')).toHaveCount(await lines.count());
 

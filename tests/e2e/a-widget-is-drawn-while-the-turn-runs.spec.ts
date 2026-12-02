@@ -89,7 +89,7 @@ test.describe('a widget is drawn while the turn runs', () => {
 
       // Drawn as a table while the turn is still in the `sleep 40` it was told
       // to run afterwards. This is the whole case: the words are on screen and
-      // so is the picture they asked for, and the turn has not ended.
+      // so is the table they asked for, and the turn has not ended.
       const widget = page.locator('[data-testid="chat-widget"][data-widget="table"]');
       await expect(widget).toBeVisible({ timeout: SETTLE_MS });
       await expect(widget).toContainText('mid-turn');

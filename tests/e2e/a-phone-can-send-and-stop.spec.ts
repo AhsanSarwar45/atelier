@@ -12,12 +12,12 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  *
  * Each of the four cards this case covers was something a user with the phone
  * in one hand could not do at all, and each is asked here the way they asked
- * it: with a tap, at 390x844, with a picture kept of the answer.
+ * it: with a tap, at 390x844, with an image kept of the answer.
  *
  *   bw-ad3r.5  the chooser was `display: none`, so the paperclip reached
  *              nothing on a phone — a browser will not open its chooser for a
  *              control that was never laid out.
- *   bw-ad3r.7  a file that is not a picture now goes into the writing box as a
+ *   bw-ad3r.7  a file that is not an image now goes into the message input as a
  *              fenced block naming it, rather than being turned away.
  *   bw-ad3r.10 a running command could only be stopped with a Ctrl key, which a
  *              phone does not have; the strip carries the interrupt now.
@@ -39,7 +39,7 @@ const WAIT = 60_000;
 const SHELL_MS = 60_000;
 
 const SHOTS = join(process.cwd(), 'tests', 'results', 'a-phone-can-send-and-stop');
-const PICTURE = join(__dirname, '..', 'fixtures', 'files-preview', 'shot.png');
+const IMAGE = join(__dirname, '..', 'fixtures', 'files-preview', 'shot.png');
 
 test.use({ viewport: PHONE, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 // A shell outlives the page that opened it and a chat fixture routes the whole
@@ -87,7 +87,7 @@ async function reach(control: Locator, floor: number): Promise<{ wide: number; t
 }
 
 // ---------------------------------------------------------------------------
-// 1 and 2: the paperclip, a picture, and a file that is not one.
+// 1 and 2: the paperclip, an image, and a file that is not one.
 // ---------------------------------------------------------------------------
 
 const CHAT = 'a-phone-can-send-and-stop';
@@ -95,7 +95,7 @@ const FIXTURE = join(process.cwd(), 'tests', '.workbench-run-a-phone-can-send-an
 const NOTES = join(FIXTURE, 'notes.txt');
 const NOTES_TEXT = 'the first line of the attached file\nthe second line of it\n';
 
-test('a tap on the paperclip opens a chooser, and both a picture and a file land in the composer', async ({ page, request }) => {
+test('a tap on the paperclip opens a chooser, and both an image and a file land in the composer', async ({ page, request }) => {
   test.setTimeout(180_000);
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(FIXTURE, { recursive: true });
@@ -175,7 +175,7 @@ test('a tap on the paperclip opens a chooser, and both a picture and a file land
     // in a browser under test, so what is proved is everything up to it —
     // that the tap activated THIS input and the browser began asking for
     // files — and the files are then handed to the chooser the tap opened.
-    const attach = page.getByTestId('attach-picture');
+    const attach = page.getByTestId('attach-image');
     await expect(attach).toBeVisible();
     const chooser = page.waitForEvent('filechooser', { timeout: WAIT });
     await attach.tap();
@@ -187,13 +187,13 @@ test('a tap on the paperclip opens a chooser, and both a picture and a file land
     expect(whoAsked.testid, 'the tap on the paperclip is what opened the chooser, and it opened the composer\'s own input').toBe('image-input');
     expect(whoAsked.multiple, 'and it asks for as many files as a person wants to attach').toBe(true);
 
-    await asked.setFiles(PICTURE);
+    await asked.setFiles(IMAGE);
     await expect(page.getByTestId('attachment-tray')).toBeVisible({ timeout: WAIT });
     await expect(page.getByTestId('attachment-thumb')).toBeVisible({ timeout: WAIT });
     await expect(page.getByTestId('composer-image-badge')).toHaveText('shot.png', { timeout: WAIT });
-    await shoot(page, '01-a-tap-attached-a-picture');
+    await shoot(page, '01-a-tap-attached-an-image');
 
-    // ---- 2. A file that is not a picture. ------------------------------
+    // ---- 2. A file that is not an image. ------------------------------
     // Through the same input, by the same tap: what it leaves behind is words
     // in the writing box, which is what the person sends (bw-ad3r.7).
     const again = page.waitForEvent('filechooser', { timeout: WAIT });
@@ -206,7 +206,7 @@ test('a tap on the paperclip opens a chooser, and both a picture and a file land
       'notes.txt:\n```txt\nthe first line of the attached file\nthe second line of it\n```',
     );
     await expect(page.getByTestId('send-error'), 'and nothing was refused').toHaveCount(0);
-    // The picture is still attached beside it: one tray, two kinds of thing.
+    // The image is still attached beside it: one tray, two kinds of thing.
     await expect(page.getByTestId('attachment-thumb')).toBeVisible();
     await shoot(page, '02-a-file-became-a-fenced-block');
   } finally {
@@ -401,6 +401,6 @@ test('scrolling back through a long chat on a phone announces nothing', async ({
     await request.delete(`/api/projects/${project.id}`).catch(() => undefined);
     rmSync(fixture, { recursive: true, force: true });
     rmSync(record, { force: true });
-    console.log(['', 'Pictures:', ...shots.map((one) => `   ${one}`), ''].join('\n'));
+    console.log(['', 'Screenshots:', ...shots.map((one) => `   ${one}`), ''].join('\n'));
   }
 });

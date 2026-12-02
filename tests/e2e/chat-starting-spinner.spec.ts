@@ -70,7 +70,7 @@ test.describe('a chat being started', () => {
     await expect(starting).toBeVisible();
     await expect(starting).toContainText('Starting Claude chat…');
     await expect(page.getByTestId('new-chat')).toHaveCount(0);
-    // The chooser has finished leaving, so the picture is of the screen and
+    // The chooser has finished leaving, so the screenshot is of the screen and
     // not of a dialog halfway through its fade.
     await expect(page.getByTestId('new-chat-provider-dialog')).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/bw-l9cu-starting.png` });

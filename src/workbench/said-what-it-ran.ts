@@ -1332,8 +1332,8 @@ const HEADS: Record<string, Rule> = {
   'fc-list': { kind: 'system', say: () => 'Listed the fonts' },
   'fc-match': { kind: 'system', say: () => 'Matched a font' },
   type: { kind: 'system', say: (a) => `Looked up ${brief(object(a, 1)) || 'a command'}` },
-  magick: { kind: 'edit', say: () => 'Worked on a picture' },
-  convert: { kind: 'edit', say: () => 'Worked on a picture' },
+  magick: { kind: 'edit', say: () => 'Worked on an image' },
+  convert: { kind: 'edit', say: () => 'Worked on an image' },
   ffmpeg: { kind: 'edit', say: () => 'Worked on a video' },
   gio: {
     kind: 'system',

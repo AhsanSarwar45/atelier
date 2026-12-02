@@ -94,7 +94,7 @@ async function shut(page: Page, picker: string): Promise<void> {
 async function photograph(page: Page, picker: string, path: string): Promise<void> {
   await page.getByTestId('desktop-composer-settings').getByTestId(picker).click();
   await page.getByTestId(`${picker}-menu`).waitFor();
-  // The menu fades in; a picture taken at once is of a ghost.
+  // The menu fades in; a screenshot taken at once is of a ghost.
   await page.waitForTimeout(600);
   await page.screenshot({ path });
   await shut(page, picker);

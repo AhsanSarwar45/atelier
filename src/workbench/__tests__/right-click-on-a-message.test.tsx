@@ -2,7 +2,7 @@
  * A right-click on a message, or a long press on a phone, opens a menu of what
  * can be done with it (bw-yszdw). Asked here: that "Copy message" copies the
  * words as they were written, that text selected inside the message is offered
- * as well, and that a link or a picture keeps the browser's own menu. In the open chat it
+ * as well, and that a link or an image keeps the browser's own menu. In the open chat it
  * also offers Resend and Edit and resend on his own messages, Quote in reply,
  * and a link to the message (bw-drvtr.2).
  */
@@ -81,7 +81,7 @@ it('leaves a right-click on a link to the browser', () => {
   expect(screen.queryByTestId('message-menu')).toBeNull();
 });
 
-it('leaves a right-click on a picture to the browser', () => {
+it('leaves a right-click on an image to the browser', () => {
   draw('![the shot](https://example.com/shot.png)');
   const shown = fireEvent.contextMenu(screen.getByRole('img'), { clientX: 20, clientY: 20 });
   expect(shown).toBe(true);
@@ -145,12 +145,12 @@ describe('in the open chat', () => {
   });
 });
 
-it('a sent message goes back into the box with each picture where it sat', () => {
+it('a sent message goes back into the box with each image where it sat', () => {
   const shot = { mime: 'image/png', dataUrl: '', alt: 'a.png', asset: 'x.png', at: 4 };
-  const { draft, pictures } = messageAsDraft({ text: 'See  here', images: [shot] });
-  expect(pictures).toHaveLength(1);
-  expect(draft).toBe(`See ${imageMarker(pictures[0]!.id)} here`);
-  expect(promptFromDraft(draft, pictures).images[0]!.at).toBe(4);
+  const { draft, images } = messageAsDraft({ text: 'See  here', images: [shot] });
+  expect(images).toHaveLength(1);
+  expect(draft).toBe(`See ${imageMarker(images[0]!.id)} here`);
+  expect(promptFromDraft(draft, images).images[0]!.at).toBe(4);
 });
 
 it('quotes every line and leaves a line to answer on', () => {

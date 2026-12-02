@@ -377,7 +377,7 @@ function SiteIcon({ target }: { target: WebTarget }) {
  * The two used to be stacked: a globe and the mark both absolutely placed in a
  * box of their own, so a site that had a mark drew it over the globe rather
  * than in place of it — and drew it a whole line away. An absolutely placed box
- * is still moved by its own margins, and a picture inside a message is written
+ * is still moved by its own margins, and an image inside a message is written
  * by the typography preset with `2em` of margin above and below (`.prose
  * :where(img)`), which at this text size is about the height of a line: the
  * mark landed off the top-left corner of the pill BELOW its own, over a globe
@@ -495,7 +495,7 @@ function localTarget(href: string, base?: string): LocalTarget | null {
 
 /**
  * A browser cannot read an agent's absolute filesystem path directly. Send
- * local pictures through the backend's origin-checked, path-checked media
+ * local images through the backend's origin-checked, path-checked media
  * route; the route returns 403/404 for anything the app is not allowed to
  * expose, leaving the image's alt text as the safe failure state.
  */

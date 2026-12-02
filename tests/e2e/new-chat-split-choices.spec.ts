@@ -13,7 +13,7 @@ const FIXTURE = join(__dirname, '..', '.workbench-run-split-choices');
  * Joined into the shape the sidebar's New Chat button and its chevron already
  * have, the row reads as four controls that happen to have two halves.
  *
- * The picture is taken before anything is asserted, so a run against the old
+ * The screenshot is taken before anything is asserted, so a run against the old
  * screen still leaves the shot it is being compared with.
  */
 test('every provider and account is one split control with its star', async ({ page, request }) => {

@@ -20,7 +20,7 @@
  * draws what comes out. It therefore imports types and nothing else — the
  * sidecar runs it through Node's strip-only TypeScript.
  */
-import type { TaskSpend } from './token-picture';
+import type { TaskSpend } from './task-spend';
 
 /* ------------------------------------------------------------------ *
  * What the kit hands back.
@@ -102,7 +102,7 @@ export interface Inside {
   calls: number;
   /** What those calls came back with — usually the biggest of them. */
   answers: number;
-  /** Pictures, pasted files, and everything the machinery pushes in. */
+  /** Images, pasted files, and everything the machinery pushes in. */
   attachments: number;
   /** Context carried over from somewhere else. */
   carried: number;
@@ -156,7 +156,7 @@ export interface WindowNow {
 }
 
 /**
- * Both halves of the token picture, for one chat.
+ * Both halves of the token usage, for one chat.
  *
  * The window is NOW and the spend is EVER, and the reader needs both in front
  * of each other: the gauge drops back to nothing every time the chat forgets
@@ -165,7 +165,7 @@ export interface WindowNow {
  * can read rather than arriving as a null the screen has to invent a reason
  * for.
  */
-export interface TokenPicture {
+export interface TokenUsage {
   window: WindowNow | null;
   /** Why the window is missing. Null when it is not. */
   windowNote: string | null;

@@ -95,7 +95,7 @@ describe('one hover label', () => {
     expect(hoverTitles('<Section title="Staged" />')).toEqual([]);
     // The one element HTML names this way.
     expect(hoverTitles('<iframe src={src} title="A preview" />')).toEqual([]);
-    // A picture names itself with an element, not an attribute.
+    // An SVG names itself with an element, not an attribute.
     expect(hoverTitles('<svg><title>A donut</title></svg>')).toEqual([]);
     // And neither a data attribute nor a value being read is one.
     expect(hoverTitles('<a data-title={x} href={href}>{definition.title}</a>')).toEqual([]);

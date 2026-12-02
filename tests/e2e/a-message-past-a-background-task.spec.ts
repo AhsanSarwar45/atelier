@@ -27,14 +27,14 @@ import type { SessionState, WbpEvent } from '../../src/workbench/protocol';
  *   - reply over, background still going: Stop and Send, because the message
  *     has nothing to wait for and the task can still be stopped.
  *
- * The second row is the one that changed. The first is here so the picture
+ * The second row is the one that changed. The first is here so the screenshot
  * shows the change is a narrowing and not a removal: queueing is exactly as it
  * was everywhere a reply is actually being written.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/a-message-past-a-background-task.spec.ts
  */
 
-/** `before` reads the same screen on the old code, for the picture beside it. */
+/** `before` reads the same screen on the old code, for the screenshot beside it. */
 const STAGE = process.env.QUEUE_STAGE ?? 'now';
 const SHOTS = `tests/results/a-message-past-a-background-task/${STAGE}`;
 const WAIT = 60_000;
@@ -204,7 +204,7 @@ test('a message typed while only a background task is running is sent, not queue
       await expect(page.getByTestId('composer')).toHaveValue(TYPED);
       await page.waitForTimeout(500);
 
-      // The picture first, so the row is on disk however the reading goes.
+      // The screenshot first, so the row is on disk however the reading goes.
       await page.getByTestId('composer-frame').screenshot({
         path: `${SHOTS}/${at.name}.png`,
         animations: 'disabled',

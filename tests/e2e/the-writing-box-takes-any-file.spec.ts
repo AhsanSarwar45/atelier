@@ -11,11 +11,11 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * Any file at all can be attached, and each wears its own kind (bw-oamr.6).
  *
  * The writing box used to judge a chosen file against two hand-written lists of
- * extensions — one of pictures, one of things it could unroll into the draft as
+ * extensions — one of images, one of things it could unroll into the draft as
  * words — and anything in neither was announced as having nowhere to go in a
  * message and dropped. A video, a recording, a PDF, an archive, a spreadsheet:
  * every one of them was refused, which is what the owner found when he asked
- * whether this app could take anything but pictures.
+ * whether this app could take anything but images.
  *
  * So the case is the matrix. Five files of five kinds go in at once, and each
  * one has to come back as a tile above the box and a chip inside it, wearing
@@ -39,7 +39,7 @@ const FIXTURE = join(process.cwd(), 'tests', `.workbench-run-${CHAT}`);
 const FIXTURES = join(__dirname, '..', 'fixtures', 'files-preview');
 
 const FILES = [
-  { name: 'shot.png', kind: 'image', look: 'picture' },
+  { name: 'shot.png', kind: 'image', look: 'image' },
   { name: 'clip.mp4', kind: 'video', look: 'video' },
   { name: 'song.mp3', kind: 'audio', look: 'audio' },
   { name: 'contract.pdf', kind: 'text', look: 'pdf' },
@@ -106,13 +106,13 @@ test('a video, a recording, a PDF, an archive and a spreadsheet each go in weari
   await openTheBox(page, request);
 
   const chooser = page.waitForEvent('filechooser', { timeout: WAIT });
-  await page.getByTestId('attach-picture').click();
+  await page.getByTestId('attach-image').click();
   await (await chooser).setFiles(FILES.map((file) => join(FIXTURES, file.name)));
 
   await expect(page.getByTestId('attachment-tray')).toBeVisible({ timeout: WAIT });
 
   // Nothing was turned down. The notice that used to appear here named the
-  // files and said they could go in a message "neither as a picture nor as
+  // files and said they could go in a message "neither as an image nor as
   // words", which was the whole fault.
   await expect(page.getByTestId('send-error')).toHaveCount(0);
 
@@ -130,7 +130,7 @@ test('a video, a recording, a PDF, an archive and a spreadsheet each go in weari
     expect(await chip.locator('svg').count(), `${file.name}'s chip draws no icon`).toBe(1);
   }
 
-  // Every tile is the same square. A strip that mixed a picture's thumbnail
+  // Every tile is the same square. A strip that mixed an image's thumbnail
   // with a wide name-shaped pill for everything else did not line up at all,
   // which is what the owner sent back (bw-oamr.7).
   const shapes = await tiles.evaluateAll((els) =>
@@ -156,7 +156,7 @@ test('a video, a recording, a PDF, an archive and a spreadsheet each go in weari
   // Files tab's own reader for that kind, not a second one built for the chat
   // (bw-p4r3.2). The testids are that tab's, which is the proof of it.
   const opensAs = [
-    { name: 'shot.png', viewer: 'picture-viewer', close: 'picture-viewer-close' },
+    { name: 'shot.png', viewer: 'image-viewer', close: 'image-viewer-close' },
     { name: 'clip.mp4', viewer: 'attachment-viewer', close: 'attachment-viewer-close', plays: 'file-preview-video' },
     { name: 'song.mp3', viewer: 'attachment-viewer', close: 'attachment-viewer-close', plays: 'file-preview-audio' },
     { name: 'contract.pdf', viewer: 'attachment-viewer', close: 'attachment-viewer-close', plays: 'file-preview-pdf' },

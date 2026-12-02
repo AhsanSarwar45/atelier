@@ -1,9 +1,10 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 /**
- * One stage answers to the picture stage's name (bw-e3dw.15).
+ * One stage answers to the image stage's name (bw-e3dw.15).
  *
  * An SVG could not be zoomed by any pointer for as long as this file did not
  * exist. `file-preview.tsx` drew the `image` kind through `ImagePreview`, which
@@ -37,12 +38,12 @@ function sourceFiles(dir: string): string[] {
 function rendering(what: string): { file: string; text: string }[] {
   const root = join(process.cwd(), 'src');
   return sourceFiles(root)
-    .filter((path) => !path.endsWith('one-picture-stage.test.ts'))
+    .filter((path) => !path.endsWith('one-image-stage.test.ts'))
     .map((path) => ({ file: relative(root, path), text: readFileSync(path, 'utf8') }))
     .filter(({ text }) => text.includes(`data-testid="${what}"`));
 }
 
-describe('one picture stage', () => {
+describe('one image stage', () => {
   it.each(['file-preview-image-stage', 'file-preview-image'])('is rendered in exactly one place: %s', (name) => {
     expect(
       rendering(name).map(({ file }) => file),

@@ -9,7 +9,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 
 const CHAT = 'draft-images';
 const RUN = join(__dirname, '..', '.workbench-run-draft-images');
-const PICTURE = join(__dirname, '..', 'fixtures', 'files-preview', 'shot.png');
+const IMAGE = join(__dirname, '..', 'fixtures', 'files-preview', 'shot.png');
 const SHOTS = join(__dirname, '..', 'results');
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -72,7 +72,7 @@ test('an image draft survives reload at its insertion point and picker labels cl
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
-    await page.getByTestId('image-input').setInputFiles(PICTURE);
+    await page.getByTestId('image-input').setInputFiles(IMAGE);
 
     const badge = page.getByTestId('composer-image-badge');
     await expect(badge).toHaveText('shot.png');
@@ -81,7 +81,7 @@ test('an image draft survives reload at its insertion point and picker labels cl
     await expect(page.getByTestId('composer-image-badge')).toHaveText('shot.png', { timeout: 60_000 });
     await expect(page.getByTestId('attachment-thumb')).toBeVisible();
     await page.getByTestId('composer-image-badge').click();
-    await expect(page.getByTestId('picture-viewer')).toBeVisible();
+    await expect(page.getByTestId('image-viewer')).toBeVisible();
     await page.keyboard.press('Escape');
 
     const picker = page.getByTestId('mode-picker');
@@ -99,7 +99,7 @@ test('an image draft survives reload at its insertion point and picker labels cl
 
     await page.locator('.cm-content').click();
     await page.keyboard.press('End');
-    await page.getByTestId('image-input').setInputFiles(PICTURE);
+    await page.getByTestId('image-input').setInputFiles(IMAGE);
     await expect(page.getByTestId('composer-image-badge')).toHaveCount(1);
     await page.locator('.cm-content').click();
     await page.keyboard.press('End');

@@ -115,7 +115,7 @@ test('a codex review worker stays out of the sidebar until the agents switch is 
     // below is an answer rather than an empty list.
     await expect(byHand).toBeVisible({ timeout: 60_000 });
     // Taken before the claim it proves, so a run that goes red leaves the
-    // picture of what it saw rather than no picture at all.
+    // screenshot of what it saw rather than no screenshot at all.
     await page.screenshot({ path: 'tests/results/review-worker-hidden.png', fullPage: false });
     await expect(worker).toHaveCount(0);
 

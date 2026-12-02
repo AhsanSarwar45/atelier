@@ -35,8 +35,8 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { reads, TIGHT } from '@/workbench/context-window';
-import type { Split, TaskSpend } from '@/workbench/token-picture';
-import type { Inside, TokenPicture, Weight, WindowNow } from '@/workbench/window-now';
+import type { Split, TaskSpend } from '@/workbench/task-spend';
+import type { Inside, TokenUsage, Weight, WindowNow } from '@/workbench/window-now';
 
 
 
@@ -80,7 +80,7 @@ export interface Stripe {
  * The window drawn as one bar: every filled band in order, then what is left.
  *
  * The room is one segment and not the kit's two ("free space" and the buffer it
- * keeps for compacting), because as a picture they are the same thing — space —
+ * keeps for compacting), because drawn, they are the same thing — space —
  * and the moment the buffer actually matters is drawn separately, as the mark
  * where the chat will forget itself.
  */
@@ -141,7 +141,7 @@ export function splitRows(s: Split): SplitRow[] {
 export function resetLine(spent: TaskSpend | null, drewWindow = true): string {
   const forgot = spent?.forgettings ?? 0;
   const times = forgot === 1 ? 'once' : `${forgot} times`;
-  // Points at the picture only when there is one: a chat read from its record
+  // Points at the context window only when there is one: a chat read from its record
   // has no window drawn above this line, and saying "the window above" sent the
   // reader looking for something that was never there (bw-3ug7.10).
   const context = drewWindow ? 'Context' : 'The context window';
@@ -352,7 +352,7 @@ function Spent({ spent }: { spent: TaskSpend }) {
 
 const pctWidth = (part: number, whole: number): number => (whole > 0 ? Math.min(100, (part / whole) * 100) : 0);
 
-/** Why half the picture is missing, in the words the sidecar sent. */
+/** Why half the usage is missing, in the words the sidecar sent. */
 function Missing({ note, testId }: { note: string; testId: string }) {
   return (
     <Panel inset="md" className="text-sm text-muted-foreground" data-testid={testId}>
@@ -362,15 +362,15 @@ function Missing({ note, testId }: { note: string; testId: string }) {
 }
 
 export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
-  const [picture, setPicture] = useState<TokenPicture | null>(null);
+  const [usage, setUsage] = useState<TokenUsage | null>(null);
   const [broke, setBroke] = useState(false);
 
   useEffect(() => {
     let dropped = false;
     void request(`/api/workbench/tokens?session=${encodeURIComponent(sessionId)}`)
-      .then((r) => (r.ok ? (r.json() as Promise<TokenPicture>) : Promise.reject(new Error(String(r.status)))))
+      .then((r) => (r.ok ? (r.json() as Promise<TokenUsage>) : Promise.reject(new Error(String(r.status)))))
       .then((got) => {
-        if (!dropped) setPicture(got);
+        if (!dropped) setUsage(got);
       })
       .catch(() => {
         if (!dropped) setBroke(true);
@@ -384,7 +384,7 @@ export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: 
     <Overlay testId="token-view" label="Tokens" onClose={onClose}>
       {/* The panel stands where the screen ends and scrolls inside itself. It
           used to be one growing box with `overflow-y-auto` and no ceiling, so a
-          long chat's picture ran off the bottom of the window with its last
+          long chat's usage ran off the bottom of the window with its last
           rows unreachable (bw-3ug7.13). Header stays; only the body moves. */}
       <div className={cn(overlayPanel, 'max-w-3xl')}>
         <div className="flex items-center gap-2 border-b border-border/60 p-4">
@@ -396,17 +396,17 @@ export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: 
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" data-testid="token-scroll">
         {broke && <Missing note="Token usage unavailable" testId="token-broke" />}
-        {!broke && picture === null && <p className="p-3 text-sm text-muted-foreground">Reading…</p>}
+        {!broke && usage === null && <p className="p-3 text-sm text-muted-foreground">Reading…</p>}
 
-        {picture !== null && (
+        {usage !== null && (
           <>
-            {picture.window ? <Window window={picture.window} /> : <Missing note={picture.windowNote ?? 'Context unavailable'} testId="token-no-window" />}
+            {usage.window ? <Window window={usage.window} /> : <Missing note={usage.windowNote ?? 'Context unavailable'} testId="token-no-window" />}
 
             <p className="text-xs text-muted-foreground" data-testid="token-reset-line">
-              {resetLine(picture.spent, picture.window !== null)}
+              {resetLine(usage.spent, usage.window !== null)}
             </p>
 
-            {picture.spent ? <Spent spent={picture.spent} /> : <Missing note={picture.spentNote ?? 'Usage unavailable'} testId="token-no-spend" />}
+            {usage.spent ? <Spent spent={usage.spent} /> : <Missing note={usage.spentNote ?? 'Usage unavailable'} testId="token-no-spend" />}
 
           </>
         )}
@@ -422,7 +422,7 @@ export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: 
  * A real Button inside the badge, the pattern the plan chip already uses: a
  * Badge renders a <span>, and a click handler on a span is reachable by mouse
  * and by nothing else — no tab stop, no Enter, nothing for a screen reader to
- * announce. This chip is the only way into the token picture in the app, so
+ * announce. This chip is the only way into the token usage in the app, so
  * mouse-only would be the only way in (bw-malh.7, bw-3ug7.4).
  */
 export function ContextChip({

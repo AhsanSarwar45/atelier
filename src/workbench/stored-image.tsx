@@ -1,7 +1,7 @@
 /**
- * A picture kept in the app's media store, which may have been removed since
+ * An image kept in the app's media store, which may have been removed since
  * the chat showed it: a cleanup rule deletes the stored file and leaves the
- * chat's mention of it (server/src/workbench/cleanup.rs). A picture that will
+ * chat's mention of it (server/src/workbench/cleanup.rs). An image that will
  * not load is drawn as a plain box saying so, not as the browser's broken icon.
  */
 'use client';

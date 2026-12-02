@@ -5,24 +5,24 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { discardFixture, makeFixtureProject } from './fixture-project';
-import { raggedChatSaidWithPictures, writeLongChat, type LongChat } from './fixture-record';
+import { raggedChatSaidWithImages, writeLongChat, type LongChat } from './fixture-record';
 
 /**
- * What a picture does to the row it is in, between arriving and being drawn.
+ * What an image does to the row it is in, between arriving and being drawn.
  *
- * A picture in a chat is carried in the record itself, so nothing is fetched —
+ * An image in a chat is carried in the record itself, so nothing is fetched —
  * but nothing is decoded either until the browser gets to it, and until then an
  * `<img>` with no size on it is a row of no height at all. The row is measured
  * in that state, the chat believes the number, and a frame or two later the
- * picture appears and shoves everything under it down by a full screen. When
+ * image appears and shoves everything under it down by a full screen. When
  * the row is above the reader, what it shoves is him.
  *
- * This is read at the one moment it cannot be raced: a picture is caught the
+ * This is read at the one moment it cannot be raced: an image is caught the
  * instant it enters the page, before any decoding can have happened, and what
  * height it reserves then is compared with the height it reserves once rendered.
  * A reserved place is the same number twice.
  *
- * Run: scripts/workbench-e2e.sh tests/e2e/pictures-reserve-their-place.spec.ts
+ * Run: scripts/workbench-e2e.sh tests/e2e/images-reserve-their-place.spec.ts
  */
 
 const HELLO_MS = 120_000;
@@ -40,7 +40,7 @@ interface Ground {
 }
 
 async function makeGround(request: APIRequestContext): Promise<Ground> {
-  const where = join(RUN, 'pictures');
+  const where = join(RUN, 'images');
   const project = join(where, 'project');
   discardFixture(where);
   mkdirSync(where, { recursive: true });
@@ -57,7 +57,7 @@ async function makeGround(request: APIRequestContext): Promise<Ground> {
     cwd: project,
     sessionId: randomUUID(),
     count: MESSAGES,
-    said: raggedChatSaidWithPictures,
+    said: raggedChatSaidWithImages,
   });
   return {
     projectId: listed.id,
@@ -88,24 +88,24 @@ interface Measured {
 }
 
 /**
- * Watches for pictures entering the page and measures each one on the spot.
+ * Watches for images entering the page and measures each one on the spot.
  *
  * A mutation observer runs before the browser has had a chance to decode
  * anything, so the height read here is the height the chat measures the row at.
  */
-async function watchPictures(page: Page): Promise<void> {
+async function watchImages(page: Page): Promise<void> {
   await page.evaluate(() => {
     const box = document.querySelector('[data-testid="transcript"]') as HTMLElement;
     const heights = new Map<HTMLImageElement, number>();
     (window as unknown as { __heights?: Map<HTMLImageElement, number> }).__heights = heights;
     const take = (node: Node): void => {
       if (!(node instanceof HTMLElement)) return;
-      const pictures =
+      const images =
         node.matches('[data-testid="message-image"]')
           ? [node as HTMLImageElement]
           : [...node.querySelectorAll<HTMLImageElement>('[data-testid="message-image"]')];
-      for (const picture of pictures) {
-        if (!heights.has(picture)) heights.set(picture, picture.getBoundingClientRect().height);
+      for (const image of images) {
+        if (!heights.has(image)) heights.set(image, image.getBoundingClientRect().height);
       }
     };
     const watching = new MutationObserver((records) => {
@@ -116,34 +116,34 @@ async function watchPictures(page: Page): Promise<void> {
   });
 }
 
-async function readPictures(page: Page): Promise<Measured[]> {
+async function readImages(page: Page): Promise<Measured[]> {
   return page.evaluate(() => {
     const heights = (window as unknown as { __heights?: Map<HTMLImageElement, number> }).__heights;
     (window as unknown as { __watching?: MutationObserver }).__watching?.disconnect();
     if (!heights) throw new Error('no image was being watched');
     const seen: { arrived: number; drawn: number; loaded: boolean }[] = [];
-    heights.forEach((arrived, picture) => {
-      if (!picture.isConnected) return;
+    heights.forEach((arrived, image) => {
+      if (!image.isConnected) return;
       seen.push({
         arrived: Math.round(arrived),
-        drawn: Math.round(picture.getBoundingClientRect().height),
-        loaded: picture.complete && picture.naturalHeight > 0,
+        drawn: Math.round(image.getBoundingClientRect().height),
+        loaded: image.complete && image.naturalHeight > 0,
       });
     });
     return seen;
   });
 }
 
-test.describe('a picture in an older message', () => {
+test.describe('an image in an older message', () => {
   test.setTimeout(300_000);
 
   test('holds its place open from the moment it arrives', async ({ page, request }) => {
     const ground = await makeGround(request);
     try {
       await readChat(page, ground);
-      await watchPictures(page);
+      await watchImages(page);
       // Up to the top of what is loaded, which asks for the page before it. The
-      // rows of that page arrive all at once, pictures and all, and every one of
+      // rows of that page arrive all at once, images and all, and every one of
       // them is measured in the frame it arrives in.
       for (let go = 0; go < 3; go += 1) {
         await page.evaluate(() => {
@@ -152,19 +152,19 @@ test.describe('a picture in an older message', () => {
         });
         await page.waitForTimeout(1500);
       }
-      const seen = await readPictures(page);
+      const seen = await readImages(page);
       // eslint-disable-next-line no-console
       console.log('image heights', JSON.stringify(seen));
-      expect(seen.length, 'no picture was ever drawn, so nothing about pictures was proved').toBeGreaterThan(2);
+      expect(seen.length, 'no image was ever drawn, so nothing about images was proved').toBeGreaterThan(2);
       expect(
         seen.filter((p) => !p.loaded),
-        `a picture never finished loading, so its drawn height means nothing: ${JSON.stringify(seen)}`,
+        `an image never finished loading, so its drawn height means nothing: ${JSON.stringify(seen)}`,
       ).toEqual([]);
       expect(
         seen.filter((p) => Math.abs(p.arrived - p.drawn) > 2),
         `an image arrived with a different height than it ended up with: ${JSON.stringify(seen)}`,
       ).toEqual([]);
-      await page.screenshot({ path: join(SHOTS, 'bw-cdav-pictures-reserved.png') });
+      await page.screenshot({ path: join(SHOTS, 'bw-cdav-images-reserved.png') });
     } finally {
       await ground.away();
     }

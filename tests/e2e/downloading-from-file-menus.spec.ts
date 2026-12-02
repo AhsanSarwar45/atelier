@@ -158,7 +158,7 @@ test('the tree menu and the chat menu offer the same list for the same file', as
     await chip.click({ button: 'right' });
     const chatMenu = page.getByTestId('path-menu');
     await expect(chatMenu).toBeVisible({ timeout: WAIT });
-    // The menu fades in; a picture taken mid-slide is a picture of the animation.
+    // The menu fades in; a screenshot taken mid-slide is a screenshot of the animation.
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${SHOTS}/bw-wk5u2-after-chat-menu.png` });
     await page.screenshot({ path: `${SHOTS}/after.png` });

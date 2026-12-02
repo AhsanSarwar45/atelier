@@ -21,15 +21,15 @@ import { Menu, Settings, SquareTerminal } from 'lucide-react';
 
 import { GlobalSettingsButton } from '@/components/global-settings-button';
 import { Button } from '@/components/ui/button';
-import { Portal } from '@/components/ui/portal';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Tooltip } from '@/components/ui/tooltip';
+import { Portal } from '@/components/ui/portal';
 import { Spinner } from '@/components/ui/spinner';
+import { Tooltip } from '@/components/ui/tooltip';
 import { watchKeyboard } from '@/lib/keyboard-inset';
 import { cn } from '@/lib/utils';
 import { useTerminalShells } from '@/workbench/terminal-shells';
@@ -97,7 +97,7 @@ function ShellMenu() {
 /**
  * The app's one hamburger: whatever a narrow screen has no room to show sits
  * behind this button, wherever in the app that happens. Its items are the
- * caller's; the button, its picture and where the list opens are not, so every
+ * caller's; the button, its icon and where the list opens are not, so every
  * folded menu looks and behaves the same.
  */
 export function HamburgerMenu({
@@ -292,7 +292,7 @@ export function Toolbar({ label = 'Tools', className, children }: { label?: stri
 }
 
 /**
- * One control on a bar: a picture, with its words in the tooltip and in the
+ * One control on a bar: an icon, with its words in the tooltip and in the
  * name a screen reader hears. A bar of sentences is a bar nobody reads, and the
  * words are still there for whoever needs them (the manager's rule on
  * descriptions, docs/designs/app-shell.md §1.4).
@@ -304,7 +304,7 @@ export const ToolButton = forwardRef<
     label: string;
     onClick?: () => void;
     disabled?: boolean;
-    /** Shown in place of the picture while the button's work is being done. */
+    /** Shown in place of the icon while the button's work is being done. */
     busy?: boolean;
     emphasis?: 'quiet' | 'loud';
     className?: string;
@@ -325,7 +325,7 @@ export const ToolButton = forwardRef<
           onClick={onClick}
           // A quiet control is inked from the app's own text scale: the button's
           // ghost style names a borrowed colour that three skins paint the same
-          // as the bar behind it, and dims the picture to 60% on top of that.
+          // as the bar behind it, and dims the icon to 60% on top of that.
           className={cn(
             emphasis === 'loud'
               ? undefined

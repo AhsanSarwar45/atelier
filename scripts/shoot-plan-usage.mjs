@@ -1,5 +1,5 @@
 /**
- * The two pictures this job is judged on: the chat's top line saying how much of
+ * The two screenshots this job is judged on: the chat's top line saying how much of
  * the five-hour plan window is gone, when it comes back, and how much of the
  * week has gone beside it — and the panel either chip opens.
  *
@@ -21,7 +21,7 @@ const api = process.env.BEADS_E2E_BACKEND ?? screen;
 const chipOut = process.argv[2] ?? 'tests/results/plan-chip.png';
 const panelOut = process.argv[3] ?? 'tests/results/plan-panel.png';
 
-/** What the sidecar itself says, so the log carries the number the picture shows. */
+/** What the sidecar itself says, so the log carries the number the screenshot shows. */
 const usage = await (await fetch(`${api}/api/workbench/usage`)).json();
 console.log(`usage: ${JSON.stringify(usage.session)} week=${JSON.stringify(usage.week)}`);
 if (!usage.available) {
@@ -85,7 +85,7 @@ mkdirSync(dirname(panelOut), { recursive: true });
 await page.locator('[data-testid="chat-tab"] > div').first().screenshot({ path: chipOut });
 
 // Opened from the keyboard, not the mouse: this chip is the only way into the
-// usage picture in the app, so a reader who does not use a mouse has no other
+// usage view in the app, so a reader who does not use a mouse has no other
 // way in (bw-malh.7). Focus has to land ON it, and Enter has to open it.
 await chip.focus();
 const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '');

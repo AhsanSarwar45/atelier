@@ -83,7 +83,7 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   'user/synthetic': 'stopped',
   'system/worker_shutting_down': 'stopped',
   // The rest of what the kit writes in his own name (machine-words.ts,
-  // IN_HIS_NAME). None of it is a thing he did: a picture's measurements, a
+  // IN_HIS_NAME). None of it is a thing the user did: an image's measurements, a
   // slash command's output, the briefing handed to a worker, and any wrapper a
   // later kit invents. It is the chat's own paperwork, and it reads as that.
   'user/pasted_image': 'breathing',
@@ -604,7 +604,7 @@ export function drawnRows(
  * a message FROM him, and that one shape was the whole of what this recognised.
  * It is not the whole of what the kit writes there: an automated background
  * event, a worker fork's briefing, a slash command, that command's output and
- * the note about a picture he pasted all arrive the same way, and all of them
+ * the note about an image the user pasted all arrive the same way, and all of them
  * were drawn in his colour, on his side of the page, as things he had said
  * (bw-iiv6.18). The shapes and what each one means are settled once, beside
  * every other sentence the app writes (`machine-words.ts`).
@@ -678,9 +678,9 @@ function machineLine(item: TranscriptItem): {
   //
   // Asked only of a message whose provenance is unknown. A message this app's
   // own composer sent is his by construction, and guessing at it read his own
-  // words back as the machine's: attaching a picture before typing put the
-  // composer's `[Image: name]` at the head of the text, the picture shape below
-  // matched on that prefix, and the whole message — his words and his picture
+  // words back as the machine's: attaching an image before typing put the
+  // composer's `[Image: name]` at the head of the text, the image shape below
+  // matched on that prefix, and the whole message — the user's words and image
   // both — was filed as a machine line and hidden by default (bw-oamr.1). The
   // shapes still run for a chat this app only follows, where the record is all
   // there is to go on.

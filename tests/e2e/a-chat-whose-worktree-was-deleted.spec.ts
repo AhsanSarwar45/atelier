@@ -210,7 +210,7 @@ test('the deleted-worktree notice fits a phone and works from the keyboard', asy
     await expect(notice.getByRole('button', { name: 'Move chat' })).toBeInViewport();
     const overflows = await notice.evaluate((el) => el.scrollWidth > el.clientWidth);
     expect(overflows, 'the notice scrolls sideways').toBe(false);
-    // The panels slide shut; the picture is of where they come to rest.
+    // The panels slide shut; the screenshot is of where they come to rest.
     await page.waitForFunction(() => document.getAnimations().every((motion) => motion.playState !== 'running'));
     await page.screenshot({ path: join(SHOTS, 'phone.png') });
 

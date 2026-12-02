@@ -9,7 +9,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * phone, and stays folded after a reload (bw-flq1.1).
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/the-chat-list-collapses-on-desktop.spec.ts
- * SHOT_PREFIX names the pictures, so a run on the old tree can leave "before".
+ * SHOT_PREFIX names the screenshots, so a run on the old tree can leave "before".
  */
 
 const SHOTS = 'tests/results/chat-list-collapse';
@@ -96,7 +96,7 @@ test.describe('the chat list on a wide screen', () => {
     await expect(rail, 'the chat list is not beside the conversation').toBeVisible({ timeout: 60_000 });
     await shoot(page, 'open');
 
-    // The old tree drew no button on a wide screen; its picture is the proof.
+    // The old tree drew no button on a wide screen; its screenshot is the proof.
     if (PREFIX === 'before') {
       await expect(toggle).toBeHidden();
       return;

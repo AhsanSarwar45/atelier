@@ -1,6 +1,6 @@
 import type { ImagePayload, PromptPart } from '@/workbench/protocol';
 
-export interface DraftPicture extends ImagePayload {
+export interface DraftImage extends ImagePayload {
   id: string;
 }
 
@@ -12,11 +12,11 @@ export function imageMarker(id: string): string {
 }
 
 /**
- * A fresh name for an attached picture. `crypto.randomUUID` exists only on a
+ * A fresh name for an attached image. `crypto.randomUUID` exists only on a
  * secure page, so a phone opening the app over the network by plain HTTP had
  * none and every attach failed (bw-8ig7). `getRandomValues` is there on any page.
  */
-export function pictureId(): string {
+export function imageId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -26,35 +26,35 @@ export function imageIds(text: string): string[] {
 }
 
 /**
- * What the person wrote, and where each picture they attached belongs in it.
+ * What the user wrote, and where each image they attached belongs in it.
  *
  * The marker comes out and nothing is written in its place. It used to be
  * replaced by the words `[Image: name]`, which put the app's own prose into the
  * middle of his sentence and then left the transcript to work out, by matching
  * regexes against that prose, which parts of the message he had actually
- * written. A picture attached before the first word put that prose at position
+ * written. An image attached before the first word put that prose at position
  * zero and the whole message was read as one of the kit's notes and hidden
  * (bw-oamr.1). Structure the composer already has should not have to be guessed
- * back out of prose, so the position travels as a number on the picture instead
+ * back out of prose, so the position travels as a number on the image instead
  * of as words in the text.
  *
  * `at` is an offset into the returned `text`, so the transcript can draw the
- * picture exactly where its badge sat in the writing box rather than pinning
- * every picture above the words (bw-oamr.2). A picture named twice is carried
+ * image exactly where its badge sat in the message input rather than pinning
+ * every image above the words (bw-oamr.2). An image named twice is carried
  * once, at the first place it was named — its bytes travel once (bw-ad3r.3) and
- * a second copy of the same picture in one message is not what the badge meant.
+ * a second copy of the same image in one message is not what the badge meant.
  */
-export function promptFromDraft(draft: string, pictures: DraftPicture[] = []): {
+export function promptFromDraft(draft: string, images: DraftImage[] = []): {
   text: string;
-  images: DraftPicture[];
+  images: DraftImage[];
 } {
   // Its bytes stay behind. A kept file is named by its asset, and the name is
   // all the message needs: carrying the base64 too would put it back in the
-  // event log, which is the thing bw-oamr.5 took it out of. A picture the store
+  // event log, which is the thing bw-oamr.5 took it out of. An image the store
   // never answered for keeps its own bytes, because otherwise it is lost.
-  const byId = new Map(pictures.map((picture) => [
-    picture.id,
-    picture.asset ? { ...picture, dataUrl: '' } : picture,
+  const byId = new Map(images.map((image) => [
+    image.id,
+    image.asset ? { ...image, dataUrl: '' } : image,
   ]));
   const segments: string[] = [];
   const marks: Array<{ id: string; after: number }> = [];
@@ -83,16 +83,16 @@ export function promptFromDraft(draft: string, pictures: DraftPicture[] = []): {
     const at = tidy.slice(0, mark.after).join('').length - lead;
     return { ...byId.get(mark.id)!, at: Math.max(0, Math.min(text.length, at)) };
   });
-  // A picture whose badge was edited out of the writing box is still attached,
+  // An image whose badge was edited out of the message input is still attached,
   // and belongs at the end rather than nowhere.
-  const loose = pictures.filter((picture) => !named.has(picture.id)).map((picture) => ({ ...picture, at: text.length }));
+  const loose = images.filter((image) => !named.has(image.id)).map((image) => ({ ...image, at: text.length }));
   return { text, images: [...placed, ...loose] };
 }
 
 /**
- * Where each picture sits between the words, said by name rather than by value.
+ * Where each image sits between the words, said by name rather than by value.
  *
- * A part names its picture and does not carry it. The bytes travel once, in the
+ * A part names its image and does not carry it. The bytes travel once, in the
  * prompt's own `images`, which the record is written from; this says where in
  * the sentence each of those belongs, and the server pairs the two up by id.
  * Carrying the whole `dataUrl` here as well put every attachment on the wire
@@ -100,15 +100,15 @@ export function promptFromDraft(draft: string, pictures: DraftPicture[] = []): {
  * which halved what a message could hold before the request was refused
  * outright (bw-ad3r.3).
  */
-export function promptParts(text: string, pictures: DraftPicture[]): PromptPart[] {
-  const byId = new Map(pictures.map((picture) => [picture.id, picture]));
+export function promptParts(text: string, images: DraftImage[]): PromptPart[] {
+  const byId = new Map(images.map((image) => [image.id, image]));
   const parts: PromptPart[] = [];
   let from = 0;
   for (const match of text.matchAll(MARKER)) {
     const at = match.index!;
     if (at > from) parts.push({ type: 'text', text: text.slice(from, at) });
-    const picture = byId.get(match[1]!);
-    if (picture) parts.push({ type: 'image', id: picture.id });
+    const image = byId.get(match[1]!);
+    if (image) parts.push({ type: 'image', id: image.id });
     from = at + match[0].length;
   }
   if (from < text.length) parts.push({ type: 'text', text: text.slice(from) });
@@ -116,7 +116,7 @@ export function promptParts(text: string, pictures: DraftPicture[]): PromptPart[
 }
 
 /**
- * Whether a chosen file is a picture we can attach.
+ * Whether a chosen file is an image we can attach.
  *
  * The type the browser reports is the first answer, but it is not always
  * there: Android's Drive, Files and Downloads providers hand back a file whose
@@ -125,12 +125,12 @@ export function promptParts(text: string, pictures: DraftPicture[]): PromptPart[
  * (bw-ad3r.6), so a file with nothing to say for itself is judged by the
  * ending on its name instead.
  */
-const PICTURE_ENDINGS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.heic', '.heif', '.svg'];
+const IMAGE_ENDINGS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.heic', '.heif', '.svg'];
 
-export function looksLikeAPicture(file: { type?: string; name?: string }): boolean {
+export function looksLikeAnImage(file: { type?: string; name?: string }): boolean {
   if (file.type) return file.type.startsWith('image/');
   const name = (file.name ?? '').toLowerCase();
-  return PICTURE_ENDINGS.some((ending) => name.endsWith(ending));
+  return IMAGE_ENDINGS.some((ending) => name.endsWith(ending));
 }
 
 /**

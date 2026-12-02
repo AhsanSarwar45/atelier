@@ -3,7 +3,7 @@
 /**
  * The control that says which kinds of message a conversation draws.
  *
- * A picture on the chat's own toolbar, beside the one that opens every row. It
+ * An icon button on the chat's own toolbar, beside the one that opens every row. It
  * goes loud the moment anything is switched off, because a reader who has
  * forgotten he filtered a conversation is reading a conversation with holes in
  * it and no way of knowing (bw-qdim.5).

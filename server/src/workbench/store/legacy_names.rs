@@ -281,6 +281,26 @@ pub fn rename_subagent_kinds(connection: &Connection, session_id: Option<&str>) 
     Ok(())
 }
 
+/// The file, in the app's data folder, in which older builds listed the agent
+/// transcripts already checked and found with no images. It is now
+/// `transcripts-without-images.json`.
+const OLD_IMAGE_SWEEP_FILE: &str = "records-without-pictures.json";
+
+/// Rename the old image-sweep list beside `current` to `current`, once. Does
+/// nothing when `current` already exists or the old file does not.
+pub fn rename_image_sweep_file(current: &std::path::Path) {
+    let Some(folder) = current.parent() else { return };
+    let old = folder.join(OLD_IMAGE_SWEEP_FILE);
+    if !current.exists() && old.exists() {
+        let _ = std::fs::rename(&old, current);
+    }
+}
+
+/// The image hook that older builds installed into projects. Its hook entry
+/// and its file under `machinery/hooks/` are removed when found.
+pub const OLD_IMAGE_HOOK: &str = "picture-gate.py";
+pub const OLD_IMAGE_HOOK_FILE: &str = "machinery/hooks/picture-gate.py";
+
 /// The current name of a column saved in an archive by an older build.
 pub fn current_column(name: &str) -> &str {
     if name == OLD_PROVIDER {
@@ -432,6 +452,20 @@ mod tests {
         assert!(elsewhere.contains("a.png"), "{elsewhere:?}");
         assert!(!media.path().join(OLD_REFERENCES_FILE).exists());
         assert!(media.path().join(AssetReferences::FILE).exists());
+    }
+
+    #[test]
+    fn the_old_image_sweep_list_is_renamed_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let current = folder.path().join("transcripts-without-images.json");
+        std::fs::write(folder.path().join(OLD_IMAGE_SWEEP_FILE), b"[]").unwrap();
+        rename_image_sweep_file(&current);
+        assert_eq!(std::fs::read(&current).unwrap(), b"[]");
+        assert!(!folder.path().join(OLD_IMAGE_SWEEP_FILE).exists());
+
+        std::fs::write(folder.path().join(OLD_IMAGE_SWEEP_FILE), b"[1]").unwrap();
+        rename_image_sweep_file(&current);
+        assert_eq!(std::fs::read(&current).unwrap(), b"[]", "an existing list is kept");
     }
 
     #[test]

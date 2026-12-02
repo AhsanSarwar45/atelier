@@ -10,7 +10,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * worker model and effort are set even while Workers is None.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/new-chat-auto-approve.spec.ts
- * With SHOTS_ONLY=before it only takes the menu pictures, for a build from
+ * With SHOTS_ONLY=before it only takes the menu screenshots, for a build from
  * before the change.
  */
 

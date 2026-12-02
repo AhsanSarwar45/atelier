@@ -77,8 +77,8 @@
 -- the Files tab, assets/clip.mp4 previewed
    * scrolls sideways inside itself: [open-files-strip] holds 133px in 102px
    * under 44px to a thumb: back-arrow 40x40, home-button 40x40, project-menu 40x40, open-terminal 40x40, Settings 40x40, files-ignored-toggle 40x40, button 40x40, open-file-close 40x40, tab-files 54x40, tab-chat 55x40
--- a picture under two fingers
-   * pinching moved the zoom from 100% to 100% — the picture did not answer the pinch
+-- an image under two fingers
+   * pinching moved the zoom from 100% to 100% — the image did not answer the pinch
    * one finger dragging left the transform UNCHANGED (matrix(1, 0, 0, 1, 0, 0))
    * scrolls sideways inside itself: [files-tab] holds 479px in 390px
    * scrolls sideways inside itself: [files-viewer] holds 191px in 102px
@@ -105,7 +105,7 @@
    * the chat list rail is 288px wide here
    * under 44px to a thumb: git-amend 16x16, back-arrow 40x40, home-button 40x40, project-menu 40x40, open-terminal 40x40, Settings 40x40, chat-rail-toggle 40x40, open-kind-filter 40x40, chat-git-toggle 40x40, chat-right-rail-toggle 40x40
 
-Pictures:
+Images:
    tests/results/phone-survey/01-project-list.png
    tests/results/phone-survey/02-chat-tab-list-shut.png
    tests/results/phone-survey/02b-chat-tab-list-open.png
@@ -123,7 +123,7 @@ Pictures:
    tests/results/phone-survey/14-preview-svg.png
    tests/results/phone-survey/15-preview-image.png
    tests/results/phone-survey/16-preview-video.png
-   tests/results/phone-survey/17-picture-touch.png
+   tests/results/phone-survey/17-image-touch.png
    tests/results/phone-survey/18-files-430.png
    tests/results/phone-survey/19-chat-430.png
    tests/results/phone-survey/18-files-744.png

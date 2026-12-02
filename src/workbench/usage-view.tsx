@@ -565,7 +565,7 @@ export function UsageView({ provider = 'claude', profile, onClose }: { provider?
  * chip already uses: a Badge renders a <span>, and a click handler on a span is
  * reachable by mouse and by nothing else — no tab stop, no Enter, and nothing
  * for a screen reader to announce or press. This chip is the only way into the
- * usage picture in the whole app, so mouse-only would be the only way in
+ * usage view in the whole app, so mouse-only would be the only way in
  * (bw-malh.7). The label it announces is the whole sentence, because "wk 22%"
  * read aloud is not a sentence.
  *

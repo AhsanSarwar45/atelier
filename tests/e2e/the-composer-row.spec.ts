@@ -109,7 +109,7 @@ async function seeTestProjects(page: Page): Promise<void> {
  * can show. Nothing is pushed off the end where it could be forgotten — the
  * row is a flex line with `ml-auto` pinning the send button against the right
  * edge — so what runs out of room is printed over its neighbour instead, and
- * the picture beside these numbers is where that is read.
+ * the screenshot beside these numbers is where that is read.
  */
 async function rows(page: Page) {
   return page.evaluate(() => {
@@ -125,7 +125,7 @@ async function rows(page: Page) {
       const el = document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
       return el !== null && getComputedStyle(el).display !== 'none';
     };
-    const tools = (document.querySelector('[data-testid="attach-picture"]')?.parentElement ?? null) as HTMLElement | null;
+    const tools = (document.querySelector('[data-testid="attach-image"]')?.parentElement ?? null) as HTMLElement | null;
     return {
       tools: read(tools),
       status: read(document.querySelector('[data-testid="chat-status-line"]')),

@@ -68,7 +68,7 @@ import { Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
 import { opens as opensIt } from '@/workbench/attachment-look';
 import { ExternalChange } from '@/workbench/code-editor';
-import type { DraftPicture } from '@/workbench/composer-attachments';
+import type { DraftImage } from '@/workbench/composer-attachments';
 import { drawnMarks } from '@/workbench/drawn-marks';
 import type { DescribeReference } from '@/workbench/reference-names';
 import { findAtelierReferences, findReferences, referenceForPaste, referenceLabel, type Reference as FileReference } from '@/workbench/references';
@@ -110,7 +110,7 @@ function leavesTheBox(to: EventTarget | null, view: EditorView): boolean {
   return to.closest('.cm-tooltip') === null;
 }
 
-const RefreshPictures = StateEffect.define<void>();
+const RefreshImages = StateEffect.define<void>();
 
 /** Whether a file reference names something on disk. */
 type IsReal = (reference: FileReference) => boolean;
@@ -130,15 +130,15 @@ const badgeClass = (kind: FileKind) =>
 /**
  * One badge, for both things the writing box draws as one.
  *
- * A path the reader typed and a picture they attached are the same object to
+ * A path the user typed and an image they attached are the same object to
  * them — a file, named in the line they are writing — and they were two
- * different chips: the path got the file kind's icon and colour, the picture
+ * different chips: the path got the file kind's icon and colour, the image
  * got a bare primary pill with its name in it and no icon at all. Worse, the
- * picture's was built by hand instead of from the component, so it missed the
+ * image's was built manually instead of from the component, so it missed the
  * `data-slot` that exempts a chip from the coarse-pointer floor and stood
  * comically tall on a phone while staying 20px on a desktop (bw-e9p5.1).
  *
- * The only thing that still differs is whether it answers a press: a picture
+ * The only thing that still differs is whether it answers a press: an image
  * opens full size, a path is a drawing of text still being edited and must let
  * the click through to place a caret. That is the `onOpen` below and nothing
  * else — the drawing is one drawing.
@@ -148,20 +148,20 @@ class FileBadge extends WidgetType {
     readonly label: string,
     readonly kind: FileKind,
     private readonly icon: IconSource,
-    /** The picture this stands for, when it stands for one. */
-    readonly picture?: DraftPicture,
-    private readonly onOpen?: (picture: DraftPicture) => void,
+    /** The image this stands for, when it stands for one. */
+    readonly image?: DraftImage,
+    private readonly onOpen?: (image: DraftImage) => void,
   ) {
     super();
   }
 
   /** Two badges are the same badge when they say the same thing. */
   eq(other: FileBadge): boolean {
-    return other.label === this.label && other.kind === this.kind && other.picture?.id === this.picture?.id;
+    return other.label === this.label && other.kind === this.kind && other.image?.id === this.image?.id;
   }
 
   toDOM(): HTMLElement {
-    const opens = Boolean(this.picture && this.onOpen);
+    const opens = Boolean(this.image && this.onOpen);
     const badge = badgeElement(opens ? 'button' : 'span', {
       variant: 'primary',
       appearance: 'outline',
@@ -172,9 +172,9 @@ class FileBadge extends WidgetType {
       // the badge with it, and its characters are what is copied.
       className: cn(badgeClass(this.kind), opens ? 'cursor-pointer' : 'cursor-default'),
     });
-    if (this.picture) {
+    if (this.image) {
       badge.setAttribute('data-testid', 'composer-image-badge');
-      badge.setAttribute('data-image-id', this.picture.id);
+      badge.setAttribute('data-image-id', this.image.id);
     } else {
       badge.setAttribute('data-testid', 'composer-reference');
       badge.setAttribute('data-reference', this.label);
@@ -185,17 +185,17 @@ class FileBadge extends WidgetType {
     const words = document.createElement('span');
     words.textContent = this.label;
     badge.appendChild(words);
-    if (opens) badge.onclick = () => this.onOpen!(this.picture!);
+    if (opens) badge.onclick = () => this.onOpen!(this.image!);
     return badge;
   }
 
   /**
-   * A picture's badge is a control and takes its own press; a path's is a
+   * An image's badge is a control and takes its own press; a path's is a
    * drawing of text the reader is still editing, so the editor takes every
    * event on it: a press places the caret, a copy copies its characters.
    */
   ignoreEvent(): boolean {
-    return Boolean(this.picture && this.onOpen);
+    return Boolean(this.image && this.onOpen);
   }
 }
 
@@ -252,7 +252,7 @@ function atelierBadges(state: EditorState, describe: DescribeReference | undefin
  * `z`. One pasted whole opens no menu and is drawn at once. And one that names
  * nothing on disk is never a badge: `@skill` left behind by Backspace is words.
  */
-function badges(state: EditorState, icon: IconSource, picture: (id: string) => DraftPicture | undefined, onOpen: (picture: DraftPicture) => void, describe: () => DescribeReference | undefined, isReal: IsReal): DecorationSet {
+function badges(state: EditorState, icon: IconSource, image: (id: string) => DraftImage | undefined, onOpen: (image: DraftImage) => void, describe: () => DescribeReference | undefined, isReal: IsReal): DecorationSet {
   const text = state.doc.toString();
   const menuOpen = completionStatus(state) !== null;
   const references = findReferences(text).filter((ref) => isReal(ref) && !(menuOpen && stillTyped(state, ref))).map((ref) =>
@@ -261,18 +261,18 @@ function badges(state: EditorState, icon: IconSource, picture: (id: string) => D
         ref.end,
       ),
     );
-  const pictures = Array.from(text.matchAll(/\[\[atelier-image:([a-zA-Z0-9_-]+)\]\]/g)).flatMap((match) => {
-    const found = picture(match[1]!);
+  const images = Array.from(text.matchAll(/\[\[atelier-image:([a-zA-Z0-9_-]+)\]\]/g)).flatMap((match) => {
+    const found = image(match[1]!);
     if (!found || match.index === undefined) return [];
     const kind = fileKind(found.alt);
-    // A press opens what there is something to open: a picture, a video, a
+    // A press opens what there is something to open: an image, a video, a
     // recording, a PDF, a file of words. An archive has nothing a browser can
     // show, so its badge lets the click through to place a caret instead of
     // opening an empty box (`attachment-look.ts`).
     const press = opensIt(found) ? onOpen : undefined;
     return [Decoration.replace({ widget: new FileBadge(found.alt, kind, icon, found, press) }).range(match.index, match.index + match[0].length)];
   });
-  return Decoration.set([...references, ...pictures, ...atelierBadges(state, describe())], true);
+  return Decoration.set([...references, ...images, ...atelierBadges(state, describe())], true);
 }
 
 /**
@@ -283,18 +283,18 @@ function badges(state: EditorState, icon: IconSource, picture: (id: string) => D
  * the end of one takes all of it. Without that, deleting a badge would eat one
  * character of a path that is no longer on screen to be read.
  */
-function referenceBadges(icon: IconSource, picture: (id: string) => DraftPicture | undefined, onOpen: (picture: DraftPicture) => void, describe: () => DescribeReference | undefined, isReal: IsReal): Extension {
+function referenceBadges(icon: IconSource, image: (id: string) => DraftImage | undefined, onOpen: (image: DraftImage) => void, describe: () => DescribeReference | undefined, isReal: IsReal): Extension {
   const drawn = ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
 
       constructor(view: EditorView) {
-        this.decorations = badges(view.state, icon, picture, onOpen, describe, isReal);
+        this.decorations = badges(view.state, icon, image, onOpen, describe, isReal);
       }
 
       update(update: ViewUpdate) {
-        if (update.docChanged || update.selectionSet || completionStatus(update.startState) !== completionStatus(update.state) || update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(RefreshPictures)))) {
-          this.decorations = badges(update.state, icon, picture, onOpen, describe, isReal);
+        if (update.docChanged || update.selectionSet || completionStatus(update.startState) !== completionStatus(update.state) || update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(RefreshImages)))) {
+          this.decorations = badges(update.state, icon, image, onOpen, describe, isReal);
         }
       }
     },
@@ -361,8 +361,8 @@ export interface ComposerEditorProps {
   onKey: (event: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => boolean;
   /** Files arriving by paste or by drop; both are the chat's to absorb. */
   onFiles: (files: File[], at: number) => void;
-  pictures?: DraftPicture[];
-  onOpenPicture?: (picture: DraftPicture) => void;
+  images?: DraftImage[];
+  onOpenImage?: (image: DraftImage) => void;
   placeholder?: string;
   /** bw-gr8y.7's seam: read once, when the view is built. */
   extra?: Extension;
@@ -394,7 +394,7 @@ const FileKindIcons = memo(function FileKindIcons() {
 });
 
 export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function ComposerEditor(
-  { value, onChange, onKey, onFiles, pictures = [], onOpenPicture = () => {}, placeholder, extra, describe, isReal, className, testId = 'composer' },
+  { value, onChange, onKey, onFiles, images = [], onOpenImage = () => {}, placeholder, extra, describe, isReal, className, testId = 'composer' },
   ref,
 ) {
   const host = useRef<HTMLDivElement | null>(null);
@@ -407,13 +407,13 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
   const changed = useRef(onChange);
   const keyed = useRef(onKey);
   const filed = useRef(onFiles);
-  const pictured = useRef(pictures);
-  const openPicture = useRef(onOpenPicture);
+  const latestImages = useRef(images);
+  const openImage = useRef(onOpenImage);
   changed.current = onChange;
   keyed.current = onKey;
   filed.current = onFiles;
-  pictured.current = pictures;
-  openPicture.current = onOpenPicture;
+  latestImages.current = images;
+  openImage.current = onOpenImage;
   const described = useRef(describe);
   described.current = describe;
   const real = useRef(isReal);
@@ -452,8 +452,8 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
         // DOM. One drawing of each kind, cloned as often as it is needed.
         referenceBadges(
           (kind) => icons.current?.querySelector(`[data-icon-kind="${kind}"]`)?.cloneNode(true) ?? null,
-          (id) => pictured.current.find((picture) => picture.id === id),
-          (picture) => openPicture.current(picture),
+          (id) => latestImages.current.find((image) => image.id === id),
+          (image) => openImage.current(image),
           () => described.current,
           (reference) => real.current?.(reference) ?? true,
         ),
@@ -474,7 +474,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
             closeCompletion(editorView);
             return false;
           },
-          // Pictures are taken and the event is left alone, so pasted TEXT still
+          // Images are taken and the event is left alone, so pasted TEXT still
           // lands in the box the ordinary way.
           paste: (event, editorView) => {
             // A card or a chat of this app, copied from the address bar, goes in
@@ -527,7 +527,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
     });
   }, [value]);
 
-  useEffect(() => { view.current?.dispatch({ effects: RefreshPictures.of() }); }, [pictures, describe, isReal]);
+  useEffect(() => { view.current?.dispatch({ effects: RefreshImages.of() }); }, [images, describe, isReal]);
 
   useImperativeHandle(ref, () => ({
     focus: () => view.current?.focus(),

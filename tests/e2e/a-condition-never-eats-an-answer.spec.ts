@@ -116,7 +116,7 @@ test('an answer a stored condition was filed against is drawn again', async ({ p
     await expect(page.getByTestId('chat-loading')).toBeHidden({ timeout: 120_000 });
 
     // Waited on by the question he asked, not by the answer: a build that eats
-    // the answer must still reach the picture rather than time out in front of
+    // the answer must still reach the screenshot rather than time out in front of
     // it, or the before shot is of a spinner and proves nothing.
     const transcript = page.getByTestId('virtual-transcript');
     await expect

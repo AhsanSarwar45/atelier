@@ -219,7 +219,7 @@ function eitherOf(theirs: AbortSignal | null | undefined, deadline: AbortSignal)
  * written without a deadline by forgetting to add one. A read that runs out of
  * time fails in words a screen can draw, rather than as an abort nobody prints.
  *
- * It is also where nothing is kept. Everything asked for here is a picture of
+ * It is also where nothing is kept. Everything asked for here is a snapshot of
  * work that changes while the reader is looking at it, and its address is the
  * same after anything moves as it was before — so there is no name a stale copy
  * could ever be asked about by. The server says so on every answer it gives;

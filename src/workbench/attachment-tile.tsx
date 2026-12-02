@@ -6,9 +6,9 @@
  * drawings of one idea is two chances for them to disagree about what a zip
  * looks like.
  *
- * Every tile is the SAME SQUARE, whatever it holds. A picture is drawn in it, a
+ * Every tile is the SAME SQUARE, whatever it holds. An image is drawn in it, a
  * video's own first frame is drawn in it, and everything else gets its kind's
- * icon over its name. They were laid out per kind first — the picture square,
+ * icon over its name. They were laid out per kind first — the image square,
  * the rest a wide pill of icon-then-name — and a row mixing the two did not
  * line up at all: the owner asked for one shape and he is right, a strip of
  * attachments reads as a set or it reads as a mess (bw-oamr.7).
@@ -66,7 +66,7 @@ function PlayBadge() {
  * is the same question in both, and asking it twice is how the two drawings of
  * a zip come to disagree (bw-oamr.9).
  *
- * A picture and a video fill the box with themselves; everything else stacks
+ * An image and a video fill the box with themselves; everything else stacks
  * its kind's icon over its name, which is the only thing there is to say about
  * a zip.
  *
@@ -81,7 +81,7 @@ export function AttachmentFace({ file, fit = 'cover' }: { file: ImagePayload; fi
   const src = attachmentSrc(file);
   const how = fit === 'contain' ? 'object-contain' : 'object-cover';
 
-  if (look === 'picture') {
+  if (look === 'image') {
     return <StoredImage src={src} alt={file.alt} className={cn('size-full', how)} />;
   }
   if (look === 'video') {
@@ -154,7 +154,7 @@ export function AttachmentTile({ file, onOpen, onRemove }: AttachmentTileProps) 
           /* Its own twenty pixels on a phone as well as a desktop. The
              coarse-pointer floor would take it to 44 square, which is bigger
              than the corner of the tile it is pinned to: it covered the
-             picture, so the one press a reader has removed the attachment
+             image, so the one press a reader has removed the attachment
              instead of opening it, and the cross drew "far too big"
              (bw-e9p5.2). What the thumb is aiming at here is the tile, which is
              already well over the floor; the reasoning is written where the

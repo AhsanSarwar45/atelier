@@ -27,10 +27,10 @@ import { cn } from '@/lib/utils';
 import { mediaUrl, presentationAssetUrl } from '@/workbench/attachment-store';
 import { ClaimShapeLink, ProposalCells, TaskCells } from '@/workbench/grids/task-cells';
 import { ImageComparisonView } from '@/workbench/image-comparison';
+import { ImageViewer } from '@/workbench/image-viewer';
 import { useLiveSessions } from '@/workbench/live';
 import { onWorkbench } from '@/workbench/live-wire';
 import { NotesView } from '@/workbench/notes';
-import { PictureViewer } from '@/workbench/picture-viewer';
 import type { LookableImage, SessionState } from '@/workbench/protocol';
 import { CheckDiffView, CheckFlagsPanel, CheckGateProvider, FlagLines, ItemChecks, PlanChecks, useCheckGate, type CheckGate } from '@/workbench/tasks/check-views';
 import { checkDiff, flagsFor, itemChecks, planChecks, readFlags, tallyLine, withoutChecks } from '@/workbench/tasks/checks';
@@ -142,7 +142,7 @@ const VIDEO = /\.(webm|mp4|mov)$/i;
 const ASSET = /^[a-f0-9]{64}\.(png|jpg|gif|webp)$/;
 
 /**
- * Where a picture or video named in a result is read from. The server stores
+ * Where an image or video named in a result is read from. The server stores
  * an uploaded one as its served address (docs/tasks.md, "Evidence"); any other
  * path is read from disk, a relative one against the session's folder.
  */
@@ -155,7 +155,7 @@ export function shotUrl(path: string, cwd: string | null | undefined): string {
   return mediaUrl(`${cwd.replace(/[\\/]+$/, '')}/${path.replace(/^\.\//, '')}`);
 }
 
-/** Evidence: words, a `file:line`, a test name, or a picture or video shown inline. */
+/** Evidence: words, a `file:line`, a test name, or an image or video shown inline. */
 function Evidence({ value, cwd }: { value: string; cwd?: string | null }) {
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -266,7 +266,7 @@ export function ShotPair({ name, before, after, reference, cwd, inline = false }
           {reference && <Still name={name} caption="Reference" src={shotUrl(reference, cwd)} />}
         </div>
       )}
-      {looking && <PictureViewer image={looking} onClose={() => setLooking(null)} />}
+      {looking && <ImageViewer image={looking} onClose={() => setLooking(null)} />}
     </div>
   );
 }

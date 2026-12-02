@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
 import { backend, command, openChatTab } from './fixture-external';
 
 /**
- * Pictures of the close chat window with a deep process tree, on a desktop and
+ * Screenshots of the close chat window with a deep process tree, on a desktop and
  * on a phone (bw-5etd7). The list of what is running is a fixed answer, so the
  * window always has the same tree to draw: an agent with a test run under it,
  * a dev server whose shell has gone, and a container.

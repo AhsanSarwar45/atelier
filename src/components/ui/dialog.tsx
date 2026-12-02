@@ -51,7 +51,7 @@ const dialogVariants = cva(
     variants: {
       still: {
         false: FADE,
-        // Opens and closes at once. The fullscreen picture used to fade in, and
+        // Opens and closes at once. The fullscreen image used to fade in, and
         // a click or wheel during that fade could leave it stuck half
         // transparent (bw-ux93q).
         true: "",
@@ -80,7 +80,7 @@ const dialogVariants = cva(
         // wears them from here (bw-6ecp.3).
         sheet: `${BOX} ${SHEET_ON_A_PHONE}`,
         // Fills the window and paints nothing, so the dim behind it is the
-        // overlay's and the picture is the only thing on it (bw-dks8.13).
+        // overlay's and the image is the only thing on it (bw-dks8.13).
         screen: "inset-0",
       },
     },

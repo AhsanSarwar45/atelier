@@ -9,17 +9,17 @@
  * what the transcript read back to decide whose words a message was, which is
  * how an image-first message came to be hidden outright (bw-oamr.1).
  *
- * So the prose is gone, the position travels as a number on the picture, and
+ * So the prose is gone, the position travels as a number on the image, and
  * the chip is drawn from it. The grid above is untouched: the chip is an
- * addition to the message, never a replacement for the picture.
+ * addition to the message, never a replacement for the image.
  */
-import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
-import { TranscriptRow } from '@/workbench/transcript-rows';
+import type { Mentions } from '@/components/markdown-body';
 import type { TranscriptItem } from '@/workbench/fold';
 import type { ImagePayload } from '@/workbench/protocol';
-import type { Mentions } from '@/components/markdown-body';
+import { TranscriptRow } from '@/workbench/transcript-rows';
 
 /** Words drawn as words: nothing in these messages is a path or a card. */
 const PLAINLY: Mentions = { split: (text) => [{ kind: 'text', text }] };
@@ -67,7 +67,7 @@ function inOrder(container: HTMLElement): string[] {
       drawn.push(`<${node.textContent?.trim()}>`);
       return;
     }
-    // The pictures above the words are their own thing and are asserted on
+    // The images above the words are their own thing and are asserted on
     // their own; they are not part of the sentence being read here.
     if (node.dataset.testid === 'attachment-grid') return;
     for (const kid of Array.from(node.childNodes)) walk(kid);
@@ -108,8 +108,8 @@ describe('an attachment with a place', () => {
     expect(screen.getAllByTestId('message-attachment-badge')).toHaveLength(1);
   });
 
-  it('leaves the picture in the grid above, chip or no chip', () => {
-    // The chip says where it was attached; the picture is still the picture.
+  it('leaves the image in the grid above, chip or no chip', () => {
+    // The chip says where it was attached; the image is still the image.
     // Drawing one instead of the other is what made the owner ask twice.
     const { container } = draw(sent('look at this', [shot('shot.png', 0)]));
     const grid = container.querySelector('[data-testid="attachment-grid"]')!;
@@ -124,7 +124,7 @@ describe('an attachment with a place', () => {
 });
 
 describe('an attachment with no place', () => {
-  it('keeps its picture and simply goes without a chip', () => {
+  it('keeps its image and simply goes without a chip', () => {
     // A chat this app only follows, or a message recorded before any of this.
     const { container } = draw(sent('read this back', [shot('shot.png')]));
     const grid = container.querySelector('[data-testid="attachment-grid"]')!;
@@ -132,9 +132,9 @@ describe('an attachment with no place', () => {
     expect(screen.queryAllByTestId('message-attachment-badge')).toHaveLength(0);
   });
 
-  it('keeps its picture when the offset cannot be trusted', () => {
+  it('keeps its image when the offset cannot be trusted', () => {
     // A proposed plan is taken out of the drawn text, which moves everything
-    // after it. Going without the chip is fine; losing the picture is not.
+    // after it. Going without the chip is fine; losing the image is not.
     const text = '<proposed_plan>do the thing</proposed_plan>after the plan';
     const { container } = draw(sent(text, [shot('shot.png', text.length)]));
     const grid = container.querySelector('[data-testid="attachment-grid"]')!;

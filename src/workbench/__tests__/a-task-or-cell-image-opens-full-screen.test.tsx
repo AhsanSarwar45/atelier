@@ -1,5 +1,5 @@
 /**
- * A picture on a task card or a grid cell is the chat's own picture: the same
+ * An image on a task card or a grid cell is the chat's own image: the same
  * zoom badge and the same full-screen viewer on a click; a before and after
  * pair is the chat's comparison, opening the viewer's comparison.
  */
@@ -36,13 +36,13 @@ beforeEach(() => {
   cell.mockReset();
 });
 
-/** Opens the picture named `alt` and checks the viewer shows that picture. */
+/** Opens the image named `alt` and checks the viewer shows that image. */
 function opensFullScreen(alt: string, src: string) {
-  expect(screen.queryByTestId('picture-viewer')).toBeNull();
+  expect(screen.queryByTestId('image-viewer')).toBeNull();
   const button = screen.getByRole('button', { name: `Open ${alt} to zoom` });
   expect(button.closest('[data-testid="zoomable-image"]')).not.toBeNull();
   fireEvent.click(button);
-  const viewer = screen.getByTestId('picture-viewer');
+  const viewer = screen.getByTestId('image-viewer');
   expect(viewer).toBeVisible();
   expect(within(viewer).getByAltText(alt)).toHaveAttribute('src', src);
 }
@@ -55,8 +55,8 @@ const renderPlan = {
   ],
 };
 
-describe('a picture on a task card', () => {
-  it('a new item shows its after as the chat picture, opening full screen', () => {
+describe('an image on a task card', () => {
+  it('a new item shows its after as the chat image, opening full screen', () => {
     const task = makeTask({ type: 'render_feature', status: 'in_progress', plan: renderPlan, checks: { scenes: [{ id: 'yard', after: asset('d') }] } });
     render(<TaskCard task={task} />);
     fireEvent.click(screen.getByRole('button', { name: 'Show after' }));
@@ -64,13 +64,13 @@ describe('a picture on a task card', () => {
     opensFullScreen('Yard after', asset('d'));
   });
 
-  it('a before and after is the chat comparison, and the reference the chat picture', () => {
+  it('a before and after is the chat comparison, and the reference the chat image', () => {
     const task = makeTask({ type: 'render_feature', status: 'in_progress', plan: renderPlan, checks: { scenes: [{ id: 'hall', before: asset('a'), after: asset('b'), reference: asset('c') }] } });
     render(<TaskCard task={task} />);
     fireEvent.click(screen.getByRole('button', { name: 'Show before, after and reference' }));
     expect(screen.getByTestId('image-comparison')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open Great hall after comparison to zoom' }));
-    expect(screen.getByTestId('picture-viewer-comparison')).toBeVisible();
+    expect(screen.getByTestId('image-viewer-comparison')).toBeVisible();
     fireEvent.keyDown(document, { key: 'Escape' });
   });
 
@@ -81,7 +81,7 @@ describe('a picture on a task card', () => {
     opensFullScreen('Great hall reference', asset('c'));
   });
 
-  it('a picture named as evidence opens full screen', () => {
+  it('an image named as evidence opens full screen', () => {
     const task = makeTask({
       type: 'feature', status: 'in_progress',
       plan: { outcome: 'Export', criteria: [{ id: 'a', text: 'Export button' }] },
@@ -105,7 +105,7 @@ describe('a picture on a task card', () => {
   });
 });
 
-describe('a picture on a grid cell', () => {
+describe('an image on a grid cell', () => {
   it('evidence opens full screen', async () => {
     const detail = makeCellDetail();
     cell.mockResolvedValue({ ...detail, cell: { ...detail.cell, proof: { ...detail.cell.proof!, evidence: [asset('f')] } } });

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { discardFixture, makeFixtureProject } from './fixture-project';
-import { raggedChatSaidWithPictures, writeLongChat } from './fixture-record';
+import { raggedChatSaidWithImages, writeLongChat } from './fixture-record';
 
 const HELLO_MS = 120_000;
 const RUN = join(__dirname, '..', '.workbench-run-evidence');
@@ -36,7 +36,7 @@ test('the row he is reading is where it was, before the page and after it', asyn
   const made = await request.post('/api/projects', { data: { name: 'workbench-evidence', path: project } });
   expect(made.status(), await made.text()).toBe(201);
   const { id } = (await made.json()) as { id: string };
-  const chat = writeLongChat({ cwd: project, sessionId: randomUUID(), count: 200, said: raggedChatSaidWithPictures });
+  const chat = writeLongChat({ cwd: project, sessionId: randomUUID(), count: 200, said: raggedChatSaidWithImages });
   try {
     await page.goto(`/project?id=${id}&tab=chat`);
     await expect(page.getByTestId('chat-sidebar')).toBeVisible({ timeout: HELLO_MS });

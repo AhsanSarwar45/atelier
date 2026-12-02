@@ -63,7 +63,7 @@ const CHATS: Seeded[] = [
     says: { state: 'idle', label: '', detail: '' },
   },
   // Asleep: the second line is a time and nothing else, which is the row the
-  // manager's picture is mostly made of.
+  // manager's screenshot is mostly made of.
   {
     id: 'cccccccc-3333-4333-8333-cccccccccccc',
     title: 'Nobody is in this one',
@@ -129,7 +129,7 @@ test('a chat row sits square in its own box, with its two lines a line apart', a
       ).toBeVisible({ timeout: 60_000 });
     }
 
-    // Taken before anything is asserted, so a red run still leaves the picture
+    // Taken before anything is asserted, so a red run still leaves the screenshot
     // of what the manager was looking at.
     mkdirSync(SHOTS, { recursive: true });
     await page.waitForTimeout(500);

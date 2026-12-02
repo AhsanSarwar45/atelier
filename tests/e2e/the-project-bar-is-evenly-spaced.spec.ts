@@ -11,15 +11,15 @@ import { expect, test } from '@playwright/test';
  * gaps" (bw-r8dg).
  *
  * One `gap-2` between every child of the bar is what produced three different
- * distances. An icon button is a 36px box around a 16px picture, so it carries
+ * distances. An icon button is a 36px box around a 16px icon, so it carries
  * ten pixels of its own padding on each side: between two of them the eye sees
  * 8 + 10 + 10 = 28px, between one of them and the name 8 + 10 = 18px, and the
  * buttons at the end were given `gap-1` to paper over the difference. Equal
- * class names, unequal picture.
+ * class names, unequal icon.
  *
  * So what is checked here is what the eye actually measures — the distance from
  * one drawn thing to the next drawn thing, along the whole bar — and that those
- * distances are all the same. The pictures are measured rather than the boxes,
+ * distances are all the same. The icons are measured rather than the boxes,
  * because the boxes were never the complaint.
  *
  *   scripts/workbench-e2e.sh tests/e2e/the-project-bar-is-evenly-spaced.spec.ts
@@ -56,13 +56,13 @@ test('the bar leaves the same gap between each of its controls', async ({ page, 
     });
     await expect(page.getByTestId('project-menu')).toBeVisible({ timeout: 60_000 });
 
-    // Taken before anything is asserted, so a red run still leaves the picture
+    // Taken before anything is asserted, so a red run still leaves the screenshot
     // of the bar the manager was looking at.
     mkdirSync(SHOTS, { recursive: true });
     await page.waitForTimeout(500);
     await bar.screenshot({ path: join(SHOTS, 'project-bar-spacing.png') });
 
-    // Each control named by what the reader sees of it: the picture inside the
+    // Each control named by what the user sees of it: the icon inside the
     // button, not the button. The name is its own text. The run ends at the
     // project menu: what follows it is the free space of the bar, which is
     // meant to be there and is not a gap between neighbours.
@@ -78,8 +78,8 @@ test('the bar leaves the same gap between each of its controls', async ({ page, 
     const drawn = [];
     for (const step of RUN) {
       const box = await page.getByTestId(step.of).evaluate((el, whole) => {
-        const picture = whole ? el : (el.querySelector('svg') ?? el);
-        const r = picture.getBoundingClientRect();
+        const icon = whole ? el : (el.querySelector('svg') ?? el);
+        const r = icon.getBoundingClientRect();
         return { left: r.left, right: r.right };
       }, Boolean(step.whole));
       drawn.push({ ...step, ...box });
@@ -105,7 +105,7 @@ test('the bar leaves the same gap between each of its controls', async ({ page, 
         `(all of them: ${gaps.map((g) => `${g.between} ${g.size.toFixed(1)}px`).join(', ')})`,
     ).toBeLessThanOrEqual(TOLERANCE);
 
-    // What the tightening costs must not be the press itself. Each picture is
+    // What the tightening costs must not be the press itself. Each icon is
     // painted small and given an invisible band instead, so the reach is
     // checked rather than the paint — and each control must own its own
     // middle, because bands this close overlap at their edges.

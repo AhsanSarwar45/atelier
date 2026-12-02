@@ -80,7 +80,7 @@ async function openTheGitTab(page: Page, projectId: string, chatId: string): Pro
 async function openMore(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'More actions' }).click();
   await expect(page.getByRole('menu')).toBeVisible();
-  // Done opening, so a picture of it is not of a menu half faded in.
+  // Done opening, so a screenshot of it is not of a menu half faded in.
   await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
 }
 

@@ -1,12 +1,14 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
 import { newId } from '@/workbench/protocol';
 
 // A phone opens the app over plain HTTP on the same network, where
 // `crypto.randomUUID` does not exist. Calling it there throws, and the button
 // that called it does nothing: sending a message on Firefox mobile did exactly
-// that (bw-fe8vm), as attaching a picture did before (bw-8ig7).
+// that (bw-fe8vm), as attaching an image did before (bw-8ig7).
 describe('naming things on a plain-HTTP page', () => {
   afterEach(() => vi.unstubAllGlobals());
 

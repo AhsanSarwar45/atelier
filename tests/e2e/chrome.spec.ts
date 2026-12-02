@@ -261,7 +261,7 @@ test.describe('chrome', () => {
    * Drawn strongly enough to be found, on every skin.
    *
    * Two ways this went wrong and neither shows up in a colour comparison: the
-   * button style dims any picture inside it to 60%, and a share of the quiet
+   * button style dims any icon inside it to 60%, and a share of the quiet
    * ink that reads clearly over this app's darkest pane is a step of about six
    * percent over a pale one. So the bar's controls and the rail are measured
    * against what is actually behind them, in every skin.
@@ -309,7 +309,7 @@ test.describe('chrome', () => {
           }
           return [0, 0, 0];
         };
-        /** Ink as drawn: the button dims the picture inside it, so opacity counts. */
+        /** Ink as drawn: the button dims the icon inside it, so opacity counts. */
         const drawn = (el: Element) => {
           const ink = num(getComputedStyle(el).color).slice(0, 3);
           const o = Number(getComputedStyle(el.querySelector('svg') ?? el).opacity);

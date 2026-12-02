@@ -7,7 +7,7 @@ import { quadrantPng } from './fixture-png';
 
 /**
  * Steering the chat you are in: the permission mode, the model, the commands and
- * skills behind `/`, and looking at a picture.
+ * skills behind `/`, and looking at an image.
  *
  * Every case opens a fresh chat and sends NO prompt, so a run costs nothing: the
  * menus are what the session announces about itself when it starts
@@ -359,7 +359,7 @@ test.describe('steering the chat you are in', () => {
     await expect(page.getByTestId('steer-error')).toBeHidden();
   });
 
-  test('a picture opens full size when it is clicked', async ({ page, request }) => {
+  test('an image opens full size when it is clicked', async ({ page, request }) => {
     await freshChat(request, page);
 
     await page.getByTestId('image-input').setInputFiles({
@@ -372,11 +372,11 @@ test.describe('steering the chat you are in', () => {
     await thumb.waitFor({ timeout: 30_000 });
     await thumb.click();
 
-    const viewer = page.getByTestId('picture-viewer');
+    const viewer = page.getByTestId('image-viewer');
     await viewer.waitFor({ timeout: 30_000 });
     // Full size means bigger than the 48px it was in the tray.
-    const box = await page.getByTestId('picture-viewer-image').boundingBox();
-    expect(box!.width, 'the picture opened no larger than its thumbnail').toBeGreaterThan(100);
+    const box = await page.getByTestId('image-viewer-image').boundingBox();
+    expect(box!.width, 'the image opened no larger than its thumbnail').toBeGreaterThan(100);
 
     await page.keyboard.press('Escape');
     await expect(viewer).toBeHidden({ timeout: 10_000 });

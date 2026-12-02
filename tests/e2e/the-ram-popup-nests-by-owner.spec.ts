@@ -95,7 +95,7 @@ test('each chat and the app are one entry that opens to what they hold', async (
     await badge.click();
     const popup = page.getByTestId('memory-popup');
     await expect(popup).toBeVisible();
-    // The popover fades in; a picture taken mid-fade shows the chat through it.
+    // The popover fades in; a screenshot taken mid-fade shows the chat through it.
     await expect(popup).toHaveCSS('opacity', '1');
     await page.screenshot({ path: join(SHOTS, 'closed.png'), clip: { x: 288, y: 96, width: 560, height: 720 } });
 

@@ -144,7 +144,7 @@ export interface TranscriptTool {
   /** The opening window carries the readable title, not the potentially huge
    * body. The body is asked for only when this row is opened. */
   detailsDeferred?: boolean;
-  /** What the call answered with, when it answered with a picture rather than
+  /** What the call answered with, when it answered with an image rather than
    * with words. A screenshot tool's whole answer used to be dropped: the row
    * said it succeeded and showed nothing (bw-t26l.20). */
   images?: ImagePayload[];
@@ -755,7 +755,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       // refresh the row already standing rather than add a second one below it
       // (bw-jaoz.5).
       // A re-announcement REFRESHES the row; it does not empty it. What the
-      // call answered with arrives on its own events -- a diff, a picture --
+      // call answered with arrives on its own events -- a diff, an image --
       // and rebuilding the row from the announcement alone threw those away
       // the moment the agent said one more thing about the call (bw-t26l.20).
       const twice = items.some((it) => it.kind === 'tool' && it.id === e.toolCallId);

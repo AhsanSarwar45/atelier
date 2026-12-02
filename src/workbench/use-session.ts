@@ -17,11 +17,11 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { request } from '@/lib/api';
 import { keepFile } from '@/workbench/attachment-store';
-import { looksLikeAPicture } from '@/workbench/composer-attachments';
+import { looksLikeAnImage } from '@/workbench/composer-attachments';
 import { asView, EMPTY, reduce, type SessionView, type TranscriptItem } from '@/workbench/fold';
+import { imageShape } from '@/workbench/image-shape';
 import { onChat } from '@/workbench/live-wire';
 import { kitSpoke } from '@/workbench/machine-words';
-import { pictureShape } from '@/workbench/picture-shape';
 import type { ImagePayload, SessionFacts, SessionState, WbpCommand, WbpEvent } from '@/workbench/protocol';
 
 export {
@@ -44,7 +44,7 @@ export {
 export function readImage(file: File): Promise<ImagePayload> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error('could not read the picture'));
+    reader.onerror = () => reject(reader.error ?? new Error('could not read the image'));
     reader.onload = () =>
       resolve({ mime: file.type, dataUrl: String(reader.result), alt: file.name });
     reader.readAsDataURL(file);
@@ -59,9 +59,9 @@ export function readImage(file: File): Promise<ImagePayload> {
  * on the way out — what is sent, and so what the log keeps, is the name alone
  * (`promptFromDraft`).
  *
- * A picture the store cannot take is not fatal: it keeps its own bytes and
+ * An image the store cannot take is not fatal: it keeps its own bytes and
  * behaves exactly as it did before there was a store, which is worse but is not
- * nothing. Nothing else gets that fallback. A picture is small and is drawn
+ * nothing. Nothing else gets that fallback. An image is small and is drawn
  * from what it carries; a refused archive or video would be a hundred megabytes
  * of base64 riding in the record for a file the reader cannot even see, which
  * is the thing bw-oamr.5 took out of it. So it is refused out loud instead.
@@ -71,12 +71,12 @@ export async function readAndKeep(file: File): Promise<ImagePayload> {
   // Measured here, while the bytes are still in hand: once it is in the store
   // there is no header left to read, and an image with no dimensions cannot
   // have its space reserved before it decodes (bw-cdav.3). Only an image has them.
-  const shape = pictureShape(read.dataUrl);
+  const shape = imageShape(read.dataUrl);
   try {
     const kept = await keepFile(file.name || 'the attached file', read.dataUrl);
     return { ...read, asset: kept.asset, size: kept.size, ...(shape ?? {}) };
   } catch (e) {
-    if (!looksLikeAPicture(file)) throw e;
+    if (!looksLikeAnImage(file)) throw e;
     return read;
   }
 }
@@ -98,7 +98,7 @@ async function refusal(res: Response, command: string): Promise<string> {
     // Not JSON: the raw body is all there is.
   }
   // Some refusals come from the layer beneath ours and carry no words meant for
-  // a reader. A person attaching pictures was shown 'prompt.send failed: 413
+  // a reader. A person attaching images was shown 'prompt.send failed: 413
   // Failed to buffer the request body: length limit exceeded' — the web
   // server's own words for a rule this app never set, naming an internal
   // command, with nothing in it to act on (bw-ad3r.4). Those are said again
@@ -115,7 +115,7 @@ const PLAINLY: Record<number, string> = {
   // no longer be reachable from the writing box. It stays because the thing it
   // guards against — a request too large for something between here and the
   // server — is not ours to promise away.
-  413: 'That was too large to send. Try it with fewer pictures attached.',
+  413: 'That was too large to send. Try it with fewer images attached.',
   401: 'This app no longer recognises you. Reload the page.',
   403: 'This chat is not yours to write to at the moment.',
   404: 'That chat is no longer there.',

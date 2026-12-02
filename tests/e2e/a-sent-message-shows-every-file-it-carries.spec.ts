@@ -16,7 +16,7 @@ import type { ImagePayload, WbpEvent } from '../../src/workbench/protocol';
  * vanish: the sent message the user saw was not the message they wrote.
  *
  * The user's own message shows everything it carries. The agent's shows only what
- * there is something to look at — a picture, a video, a recording — because a
+ * there is something to look at — an image, a video, a recording — because a
  * row of icons for every file an agent mentioned would be a second, worse copy
  * of what it already said in words.
  *
@@ -28,7 +28,7 @@ const SHOTS = join(process.cwd(), 'tests', 'results');
 const FIXTURES = join(__dirname, '..', 'fixtures', 'files-preview');
 
 const CARRIED = [
-  { name: 'shot.png', look: 'picture' },
+  { name: 'shot.png', look: 'image' },
   { name: 'clip.mp4', look: 'video' },
   { name: 'song.mp3', look: 'audio' },
   { name: 'contract.pdf', look: 'pdf' },

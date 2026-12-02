@@ -30,7 +30,7 @@ pub fn kept_for(path: &str) -> &'static str {
 /// What a browser may keep of an answer about the work itself: none of it.
 ///
 /// A board, a card, the counts on the project list, the health line — each is a
-/// picture of something that changes while the reader is looking at it, and
+/// snapshot of something that changes while the user is looking at it, and
 /// none of them has a name a stale copy could answer to. The address of a board
 /// is the same after a card moves as it was before, so `no-cache` and a tag
 /// would only invite a browser to keep a copy it can never be told is wrong.

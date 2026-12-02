@@ -147,8 +147,8 @@ test.describe('the chat screen', () => {
     for (let i = 0; i < count; i++) {
       const tool = tools.nth(i);
       const name = (await tool.getAttribute('aria-label')) ?? '';
-      expect(name, `tool ${i} has no name for anyone who cannot see the picture`).not.toBe('');
-      expect(await tool.locator('svg').count(), `"${name}" is drawn as words, not a picture`).toBeGreaterThan(0);
+      expect(name, `tool ${i} has no name for anyone who cannot see the icon`).not.toBe('');
+      expect(await tool.locator('svg').count(), `"${name}" is drawn as words, not an icon`).toBeGreaterThan(0);
       expect((await tool.innerText()).trim(), `"${name}" still spells itself out on the bar`).toBe('');
     }
   });
@@ -178,7 +178,7 @@ test.describe('the chat screen', () => {
    * three points smaller and in another typeface that put its middle visibly
    * below the middle of the name beside it. Measured where he saw it — in the
    * browser, with the fonts actually loaded — because a shared baseline is a
-   * true statement about the markup and still the wrong picture.
+   * true statement about the markup and still the wrong screenshot.
    */
   test('the time sits on the name own line', async ({ page, request }) => {
     const id = await projectId(request);

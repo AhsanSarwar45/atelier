@@ -1532,11 +1532,11 @@ async fn a_merge_is_marked_as_one_and_shows_what_it_brought_in() {
 }
 
 #[tokio::test]
-async fn a_commit_that_changed_a_picture_says_so_and_carries_no_lines() {
+async fn a_commit_that_changed_an_image_says_so_and_carries_no_lines() {
     let repo = a_repo();
     let at = repo.path();
-    fs::write(at.join("logo.png"), [0u8, 1, 2, 0, 3, 4, 0, 255]).expect("a picture is written");
-    let sha = save_all(at, "a picture");
+    fs::write(at.join("logo.png"), [0u8, 1, 2, 0, 3, 4, 0, 255]).expect("an image is written");
+    let sha = save_all(at, "an image");
 
     let (code, body) = shown(&repo, &sha).await;
     assert_eq!(code, StatusCode::OK);
@@ -2499,7 +2499,7 @@ fn the_file<'a>(body: &'a Value, path: &str) -> &'a Value {
 }
 
 /// Every kind of change at once, against a real repository: what the route is
-/// for is the whole picture in one read, so it is asserted as one.
+/// for is everything in one read, so it is asserted as one.
 #[tokio::test]
 async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() {
     let repo = a_repo();
@@ -2507,7 +2507,7 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
     put(repo.path(), "gone.txt", "deleted line\n");
     put(repo.path(), "was-here.txt", "moved, unchanged\n");
     // Bytes no editor would show and git will not diff as text.
-    fs::write(repo.path().join("picture.bin"), [0u8, 1, 2, 0, 255, 0]).expect("the bytes");
+    fs::write(repo.path().join("photo.bin"), [0u8, 1, 2, 0, 255, 0]).expect("the bytes");
     save_all(repo.path(), "the starting point");
 
     // Modified, and left unstaged.
@@ -2523,7 +2523,7 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
     // Renamed, with the content left alone so git scores it a pure rename.
     run(repo.path(), &["mv", "was-here.txt", "now-here.txt"]);
     // Binary, changed.
-    fs::write(repo.path().join("picture.bin"), [0u8, 9, 9, 0, 7, 0]).expect("the bytes");
+    fs::write(repo.path().join("photo.bin"), [0u8, 9, 9, 0, 7, 0]).expect("the bytes");
 
     let (code, body) = diff_of(&repo).await;
     assert_eq!(code, StatusCode::OK, "{body}");
@@ -2541,7 +2541,7 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
             "gone.txt",
             "never-told.txt",
             "now-here.txt",
-            "picture.bin",
+            "photo.bin",
             "staged-new.txt",
         ]
     );
@@ -2623,7 +2623,7 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
     assert_eq!(renamed["binary"], false);
     assert_eq!(renamed["hunks"].as_array().expect("hunks").len(), 0);
 
-    let binary = the_file(&body, "picture.bin");
+    let binary = the_file(&body, "photo.bin");
     assert_eq!(binary["status"], "modified");
     assert_eq!(binary["binary"], true);
     assert_eq!(binary["additions"], 0);

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Mentions } from '@/components/markdown-body';
-import { PictureViewer } from '@/workbench/chat-tab';
+import { ImageViewer } from '@/workbench/chat-tab';
 import type { TranscriptMessage } from '@/workbench/fold';
 import { INLINE_MEDIA_BOUNDS } from '@/workbench/media-bounds';
 import type { ImageComparison, ImagePayload } from '@/workbench/protocol';
@@ -66,9 +66,9 @@ describe('structured image comparisons in chat', () => {
   });
 
   it('opens a comparison as two large images side by side', () => {
-    render(<PictureViewer image={{ mode: 'side_by_side', before: image('Large before'), after: image('Large after') }} onClose={vi.fn()} />);
+    render(<ImageViewer image={{ mode: 'side_by_side', before: image('Large before'), after: image('Large after') }} onClose={vi.fn()} />);
 
-    expect(screen.getByTestId('picture-viewer-comparison')).toBeVisible();
+    expect(screen.getByTestId('image-viewer-comparison')).toBeVisible();
     expect(screen.getByAltText('Large before')).toBeVisible();
     expect(screen.getByAltText('Large after')).toBeVisible();
   });

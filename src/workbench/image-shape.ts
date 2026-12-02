@@ -1,18 +1,18 @@
 /**
- * How big a picture is, read out of the picture itself.
+ * How big an image is, read out of the image itself.
  *
- * A chat carries its pictures in the record, so the bytes are already in hand —
+ * A chat carries its images in the record, so the bytes are already in hand —
  * but an `<img>` is laid out at nothing until the browser has decoded them, and
  * a row measured in that state is measured wrong. Every one of these formats
  * writes its width and height in the first few bytes, so the shape can be known
- * before the picture is drawn and the row can be given its full height from the
+ * before the image is drawn and the row can be given its full height from the
  * start (bw-cdav.3).
  *
- * Only the header is read. A picture that says nothing intelligible gets no
+ * Only the header is read. An image that says nothing intelligible gets no
  * answer, and the caller falls back to letting the browser decide.
  */
 
-export interface PictureShape {
+export interface ImageShape {
   width: number;
   height: number;
 }
@@ -48,19 +48,19 @@ const be32 = (b: Uint8Array, at: number): number =>
 const le16 = (b: Uint8Array, at: number): number => b[at]! | (b[at + 1]! << 8);
 const le24 = (b: Uint8Array, at: number): number => b[at]! | (b[at + 1]! << 8) | (b[at + 2]! << 16);
 
-function png(b: Uint8Array): PictureShape | null {
+function png(b: Uint8Array): ImageShape | null {
   if (b.length < 24 || b[0] !== 0x89 || !says(b, 1, 'PNG')) return null;
   // The IHDR is required to come first, so its width and height are at a fixed
   // place: eight bytes of signature, four of length, four of type.
   return { width: be32(b, 16), height: be32(b, 20) };
 }
 
-function gif(b: Uint8Array): PictureShape | null {
+function gif(b: Uint8Array): ImageShape | null {
   if (b.length < 10 || !says(b, 0, 'GIF8')) return null;
   return { width: le16(b, 6), height: le16(b, 8) };
 }
 
-function jpeg(b: Uint8Array): PictureShape | null {
+function jpeg(b: Uint8Array): ImageShape | null {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
   // The size lives in whichever start-of-frame marker comes first, and how far
   // in that is depends on how much the encoder put before it.
@@ -89,7 +89,7 @@ function jpeg(b: Uint8Array): PictureShape | null {
   return null;
 }
 
-function webp(b: Uint8Array): PictureShape | null {
+function webp(b: Uint8Array): ImageShape | null {
   if (b.length < 30 || !says(b, 0, 'RIFF') || !says(b, 8, 'WEBP')) return null;
   if (says(b, 12, 'VP8X')) return { width: le24(b, 24) + 1, height: le24(b, 27) + 1 };
   if (says(b, 12, 'VP8L')) {
@@ -104,8 +104,8 @@ function webp(b: Uint8Array): PictureShape | null {
   return null;
 }
 
-/** The picture's own size, or nothing if its header does not say. */
-export function pictureShape(dataUrl: string): PictureShape | null {
+/** The image's own size, or nothing if its header does not say. */
+export function imageShape(dataUrl: string): ImageShape | null {
   const b = bytesOf(dataUrl);
   if (!b) return null;
   const shape = png(b) ?? gif(b) ?? webp(b) ?? jpeg(b);

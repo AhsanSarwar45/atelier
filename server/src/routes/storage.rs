@@ -367,7 +367,7 @@ mod tests {
     }
 
     /// A data folder with 22,000 files under the account profiles, 50 chats
-    /// naming 1,000 stored pictures, and 500 pictures nothing names.
+    /// naming 1,000 stored images, and 500 images nothing names.
     async fn data_folder(data: &std::path::Path) -> StorageState {
         for profile in 0..400 {
             let folder = data.join(format!("profiles/claude/{profile}/projects/p"));
@@ -381,7 +381,7 @@ mod tests {
         let old = std::time::SystemTime::now() - Duration::from_secs(30 * 86_400);
         for n in 0..1_500usize {
             let path = media.join(format!("{n:064x}.png"));
-            std::fs::write(&path, b"picture").unwrap();
+            std::fs::write(&path, b"image").unwrap();
             std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
         }
         let chats_db = data.join("workbench.db");
@@ -423,7 +423,7 @@ mod tests {
 
         // A file nothing names turns up; within the window nothing is walked.
         let path = state.cleaner.media.as_ref().unwrap().join(format!("{:064x}.png", 9_999));
-        std::fs::write(&path, b"picture").unwrap();
+        std::fs::write(&path, b"image").unwrap();
         let old = std::time::SystemTime::now() - Duration::from_secs(30 * 86_400);
         std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
         assert_eq!(ask().await.unwrap().unused_files.files, 500);

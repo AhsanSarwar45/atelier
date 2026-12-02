@@ -12,8 +12,8 @@
  * So both are stored here, keyed by the chat's id, outside the component
  * lifecycle.
  *
- * The line and the pictures are kept in different browser stores on purpose.
- * A line fits in localStorage. Pictures arrive as their own bytes spelled out
+ * The line and the images are kept in different browser stores on purpose.
+ * A line fits in localStorage. Images arrive as their own bytes spelled out
  * in text and one screenshot runs to megabytes, so they live in IndexedDB,
  * whose quota is meant for blobs and records of that size.
  */
@@ -26,7 +26,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 
-import type { DraftPicture } from '@/workbench/composer-attachments';
+import type { DraftImage } from '@/workbench/composer-attachments';
+import { OLD_UNSENT_IMAGES_DATABASE } from '@/workbench/legacy-names';
 
 /** Where one chat's unsent line is kept, under its own id. */
 const LINE = 'workbench.unsent-line.';
@@ -52,37 +53,77 @@ const ORDER = 'workbench.unsent-order';
  */
 const KEEP = 50;
 
-const PICTURES = 'workbench-unsent-pictures';
-const TRAYS = new Map<string, DraftPicture[]>();
+const IMAGES = 'workbench-unsent-images';
+const TRAYS = new Map<string, DraftImage[]>();
 
-/** One empty tray, so a chat with no pictures draws the same value every pass. */
-const NO_PICTURES: DraftPicture[] = [];
+/** One empty tray, so a chat with no images draws the same value every pass. */
+const NO_IMAGES: DraftImage[] = [];
 
-function pictureStore(): Promise<IDBDatabase | null> {
+function imageStore(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
-    const request = indexedDB.open(PICTURES, 1);
+    const request = indexedDB.open(IMAGES, 1);
     request.onupgradeneeded = () => request.result.createObjectStore('drafts');
     request.onerror = () => resolve(null);
     request.onsuccess = () => resolve(request.result);
   });
 }
 
-async function readPictures(sessionId: string): Promise<DraftPicture[]> {
-  const database = await pictureStore();
-  if (!database) return TRAYS.get(sessionId) ?? NO_PICTURES;
+function readFrom(database: IDBDatabase, sessionId: string): Promise<DraftImage[]> {
   return new Promise((resolve) => {
     const request = database.transaction('drafts').objectStore('drafts').get(sessionId);
-    request.onerror = () => resolve(NO_PICTURES);
-    request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : NO_PICTURES);
+    request.onerror = () => resolve(NO_IMAGES);
+    request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : NO_IMAGES);
   });
 }
 
-async function writePictures(sessionId: string, pictures: DraftPicture[]): Promise<void> {
-  const database = await pictureStore();
+/**
+ * The database an older build kept unsent images in, or null when there is
+ * none. Opening it never creates it: the upgrade that would create it is
+ * aborted.
+ */
+function oldImageStore(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const request = indexedDB.open(OLD_UNSENT_IMAGES_DATABASE);
+    request.onupgradeneeded = () => request.transaction?.abort();
+    request.onerror = () => resolve(null);
+    request.onsuccess = () => {
+      const database = request.result;
+      if (database.objectStoreNames.contains('drafts')) resolve(database);
+      else {
+        database.close();
+        resolve(null);
+      }
+    };
+  });
+}
+
+/** A chat's unsent images from the older build's database, moved into the current one. */
+async function moveOldImages(sessionId: string): Promise<DraftImage[]> {
+  const old = await oldImageStore();
+  if (!old) return NO_IMAGES;
+  const images = await readFrom(old, sessionId);
+  if (images.length) {
+    await writeImages(sessionId, images);
+    old.transaction('drafts', 'readwrite').objectStore('drafts').delete(sessionId);
+  }
+  old.close();
+  return images;
+}
+
+async function readImages(sessionId: string): Promise<DraftImage[]> {
+  const database = await imageStore();
+  if (!database) return TRAYS.get(sessionId) ?? NO_IMAGES;
+  const images = await readFrom(database, sessionId);
+  return images.length ? images : moveOldImages(sessionId);
+}
+
+async function writeImages(sessionId: string, images: DraftImage[]): Promise<void> {
+  const database = await imageStore();
   if (!database) return;
   const draftStore = database.transaction('drafts', 'readwrite').objectStore('drafts');
-  if (pictures.length) draftStore.put(pictures, sessionId);
+  if (images.length) draftStore.put(images, sessionId);
   else draftStore.delete(sessionId);
 }
 
@@ -246,39 +287,39 @@ export function useUnsentLine(sessionId: string): [string, Dispatch<SetStateActi
 }
 
 /**
- * The pictures he has attached to this chat and not sent, and the way to change
+ * The images the user has attached to this chat and not sent, and the way to change
  * them. Gone when the window closes; see the note at the top for why.
  */
-export function useUnsentPictures(
+export function useUnsentImages(
   sessionId: string,
-): [DraftPicture[], Dispatch<SetStateAction<DraftPicture[]>>] {
-  const [tray, setTray] = useState<DraftPicture[]>(() => TRAYS.get(sessionId) ?? NO_PICTURES);
+): [DraftImage[], Dispatch<SetStateAction<DraftImage[]>>] {
+  const [tray, setTray] = useState<DraftImage[]>(() => TRAYS.get(sessionId) ?? NO_IMAGES);
 
   useEffect(() => {
     if (TRAYS.has(sessionId)) {
-      setTray(TRAYS.get(sessionId) ?? NO_PICTURES);
+      setTray(TRAYS.get(sessionId) ?? NO_IMAGES);
       return;
     }
-    setTray(NO_PICTURES);
+    setTray(NO_IMAGES);
     let current = true;
-    void readPictures(sessionId).then((pictures) => {
+    void readImages(sessionId).then((images) => {
       if (!current) return;
       const currentTray = TRAYS.get(sessionId);
       if (currentTray) setTray(currentTray);
       else {
-        TRAYS.set(sessionId, pictures);
-        setTray(pictures);
+        TRAYS.set(sessionId, images);
+        setTray(images);
       }
     });
     return () => { current = false; };
   }, [sessionId]);
 
-  const write = useCallback<Dispatch<SetStateAction<DraftPicture[]>>>(
+  const write = useCallback<Dispatch<SetStateAction<DraftImage[]>>>(
     (next) => {
       setTray((was) => {
         const now = typeof next === 'function' ? next(was) : next;
         TRAYS.set(sessionId, now);
-        void writePictures(sessionId, now);
+        void writeImages(sessionId, now);
         return now;
       });
     },
@@ -293,7 +334,10 @@ export function forgetEveryDraft(): void {
   TRAYS.clear();
   OURS.clear();
   for (const watching of WATCHERS.values()) for (const told of watching) told();
-  if (typeof indexedDB !== 'undefined') indexedDB.deleteDatabase(PICTURES);
+  if (typeof indexedDB !== 'undefined') {
+    indexedDB.deleteDatabase(IMAGES);
+    indexedDB.deleteDatabase(OLD_UNSENT_IMAGES_DATABASE);
+  }
   const kept = store();
   if (!kept) return;
   const gone: string[] = [ORDER];

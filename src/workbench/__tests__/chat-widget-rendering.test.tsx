@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-
 import { describe, expect, it, vi } from 'vitest';
+
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
 import type { ChatWidget } from '@/workbench/chat-widgets';
 
@@ -86,17 +86,17 @@ describe('chat widget rendering', () => {
   it('opens durable images and either side of a comparison in the zoom viewer', () => {
     const { rerender } = render(<ChatWidgetView widget={widgets[7]!} />);
     fireEvent.click(screen.getByRole('button', { name: 'Open Architecture diagram to zoom' }));
-    expect(screen.getByTestId('picture-viewer')).toBeVisible();
+    expect(screen.getByTestId('image-viewer')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
-    expect(screen.getByTestId('picture-zoom-level')).toHaveTextContent('150%');
-    fireEvent.click(screen.getByRole('button', { name: 'Close the picture' }));
+    expect(screen.getByTestId('image-zoom-level')).toHaveTextContent('150%');
+    fireEvent.click(screen.getByRole('button', { name: 'Close the image' }));
 
     const wipe = widgets[8] as Extract<ChatWidget, { type: 'image_compare' }>;
     rerender(<ChatWidgetView widget={{ ...wipe, mode: 'side_by_side' }} />);
     for (const side of ['Before', 'After']) {
       fireEvent.click(screen.getByRole('button', { name: `Open ${side} comparison to zoom` }));
-      expect(screen.getByTestId('picture-viewer-comparison')).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: 'Close the picture' }));
+      expect(screen.getByTestId('image-viewer-comparison')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Close the image' }));
     }
   });
 });

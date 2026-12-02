@@ -51,19 +51,19 @@ export function acrossFor(count: number): number {
  *
  * His own message shows everything it carries, because he put it there and the
  * strip is the one he wrote it with. The agent's shows only what there is
- * something to look at: a picture, a video, a recording. A row of icons for
+ * something to look at: an image, a video, a recording. A row of icons for
  * every file an agent mentioned would be a second, worse copy of what it
  * already said in words — the manager asked for exactly this split.
  */
 export function shownFrom(role: 'user' | 'assistant', files: ImagePayload[]): ImagePayload[] {
   if (role === 'user') return files;
-  return files.filter((file) => ['picture', 'video', 'audio'].includes(lookOf(file)));
+  return files.filter((file) => ['image', 'video', 'audio'].includes(lookOf(file)));
 }
 
 /**
  * How wide the whole block may get, whatever the bubble around it allows.
  *
- * A message is words with files in it, not a gallery: past this the picture is
+ * A message is words with files in it, not a gallery: past this the image is
  * the message. Three across inside it still leaves each thumbnail wide enough
  * to recognise a screenshot by.
  */
@@ -103,17 +103,17 @@ export function AttachmentGrid({ files, onLook }: AttachmentGridProps): JSX.Elem
         const openable = opens(file);
         const press = openable ? () => onLook(file, set) : undefined;
 
-        // A picture keeps the drawing it has always had, and the reason is a
-        // layout one rather than a drawing one: a picture ALONE has a shape of
+        // An image keeps the drawing it has always had, and the reason is a
+        // layout one rather than a drawing one: an image ALONE has a shape of
         // its own worth keeping, and a screenshot cropped for nothing is a
         // screenshot half lost. Nothing else in here has a shape — a zip is an
         // icon and a name at whatever size the cell is — so everything else
         // takes the common cell and `AttachmentFace` fills it.
-        if (look === 'picture') {
+        if (look === 'image') {
           return (
-            // The picture is inside a button rather than clicked itself, so a
+            // The image is inside a button rather than clicked itself, so a
             // keyboard can reach it and a screen reader hears it as something to
-            // press; the picture keeps its own name, which is the button's too.
+            // press; the image keeps its own name, which is the button's too.
             <Tooltip key={i} label="Open full size">
               <Button
                 type="button"

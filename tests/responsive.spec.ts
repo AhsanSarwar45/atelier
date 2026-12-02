@@ -14,8 +14,8 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
  * cut off with no sign that they were, or a control is too small to hit with a
  * thumb.
  *
- * It also saves a picture of each screen under tests/results/responsive/,
- * because the manager signs this work off by looking at the pictures rather
+ * It also saves a screenshot of each screen under tests/results/responsive/,
+ * because the manager signs this work off by looking at the screenshots rather
  * than by reading a pass line (bw-81wt).
  *
  * Run it against the preview serving the copy of the code you are changing:
@@ -30,7 +30,7 @@ const NARROW = { width: 360, height: 740 };
 /** A tablet upright — wide enough for two columns, too narrow for a desktop. */
 const TABLET = { width: 768, height: 1024 };
 
-/** Where the pictures the manager looks at are written. */
+/** Where the screenshots the manager looks at are written. */
 const SHOTS = 'tests/results/responsive';
 
 /**
@@ -189,7 +189,7 @@ async function tooSmall(page: Page, floor: number): Promise<string[]> {
       // A control the app has marked for reach is the same case as the chip
       // above, and marked so that a rule can find it: `data-reach` says the
       // painted box is deliberately the size of the thing it sits on — a line
-      // of text, a picture's corner — and that what a thumb lands on is an
+      // of text, an image's corner — and that what a thumb lands on is an
       // invisible box grown around it, or the larger target it is pinned to
       // (globals.css, the coarse-pointer block). The painted rectangle is
       // therefore the wrong question here for exactly the reason it is wrong
@@ -284,7 +284,7 @@ async function shoot(page: Page, name: string) {
 /**
  * Everything one screen is judged on, in one call.
  *
- * `where` names the picture and every failure, so a red run says which screen
+ * `where` names the screenshot and every failure, so a red run says which screen
  * at which width without anybody opening the test.
  */
 async function judge(page: Page, where: string, opts: { tap?: boolean } = {}) {
@@ -626,7 +626,7 @@ test.describe('chat', () => {
     expect(where.width, 'the label is drawn as a sliver').toBeGreaterThan(20);
   });
 
-  test('a button with a picture and words keeps them apart', async ({ page }) => {
+  test('a button with an icon and words keeps them apart', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await openProject(page, 'chat');
     await page.locator('[data-testid="chat-rail-toggle"]').first().click();
@@ -641,8 +641,8 @@ test.describe('chat', () => {
       return Math.round(range.getBoundingClientRect().left - icon.getBoundingClientRect().right);
     });
 
-    expect(gap, 'the New Chat button has no picture and words to keep apart').not.toBeNull();
-    expect(gap!, `the picture and the words are ${gap}px apart, which reads as one jammed-together lump`).toBeGreaterThanOrEqual(4);
+    expect(gap, 'the New Chat button has no icon and words to keep apart').not.toBeNull();
+    expect(gap!, `the icon and the words are ${gap}px apart, which reads as one jammed-together lump`).toBeGreaterThanOrEqual(4);
   });
 
   test('chat screen fits a phone', async ({ page }) => {

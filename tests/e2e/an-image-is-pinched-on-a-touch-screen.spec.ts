@@ -7,10 +7,10 @@ import { expect, test, type APIRequestContext, type CDPSession, type Locator, ty
 import { ruledPng } from './fixture-png';
 
 /**
- * A picture is pinched and dragged with fingers, not only wheeled with a mouse
+ * An image is pinched and dragged with fingers, not only wheeled with a mouse
  * (bw-e3dw.4).
  *
- * The survey found it at 390px: two fingers spreading over a picture left the
+ * The survey found it at 390px: two fingers spreading over an image left the
  * zoom at 100%, because `useZoomPan` tracked exactly one pointer and had no
  * idea what a second one meant. The wheel half was already right and already
  * anchored, so the fix is the same maths reached by another gesture rather
@@ -26,16 +26,16 @@ import { ruledPng } from './fixture-png';
  *   app's own listeners run and `setPointerCapture` works. Synthesised
  *   `PointerEvent`s from `page.evaluate` would have neither.
  * - The claim is not "a number went up". It is that the pinch is ANCHORED:
- *   the point of the picture under the midpoint of the two fingers is still
+ *   the point of the image under the midpoint of the two fingers is still
  *   under it afterwards. That is measured off bounding boxes, the same way the
  *   wheel case measures it.
  *
- * Both surfaces and both file kinds: the Files tab draws a raster picture and
+ * Both surfaces and both file kinds: the Files tab draws a raster image and
  * an SVG through the same stage since bw-e3dw.15, and the chat has a viewer of
  * its own; all three come through `useZoomPan`, so all three owe the same
  * answer and a pinch that only works on one of them is not done.
  *
- * Run: PINCH_STAGE=before scripts/workbench-e2e.sh tests/e2e/a-picture-is-pinched-on-a-touch-screen.spec.ts
+ * Run: PINCH_STAGE=before scripts/workbench-e2e.sh tests/e2e/an-image-is-pinched-on-a-touch-screen.spec.ts
  */
 
 const STAGE = process.env.PINCH_STAGE ?? 'now';
@@ -115,7 +115,7 @@ async function oneFinger(touch: CDPSession, from: { x: number; y: number }, by: 
 }
 
 /**
- * The whole claim, asked of one picture on one surface.
+ * The whole claim, asked of one image on one surface.
  *
  * `at` is chosen well off the centre of the box on purpose: a zoom about the
  * middle is right about the middle by accident, and would pass a test that
@@ -126,15 +126,15 @@ async function pinchesAndPans(
   touch: CDPSession,
   what: string,
   stage: Locator,
-  picture: Locator,
+  image: Locator,
   shot: string,
 ): Promise<void> {
   const box = (await stage.boundingBox())!;
-  const resting = (await picture.boundingBox())!;
+  const resting = (await image.boundingBox())!;
   const startScale = Number(await stage.getAttribute('data-scale'));
   await page.screenshot({ path: join(SHOTS, `${shot}-01-resting.png`), animations: 'disabled' });
 
-  // Off centre, and over the picture: a third of the way across and down.
+  // Off centre, and over the image: a third of the way across and down.
   const at = {
     x: Math.round(box.x + box.width * 0.32),
     y: Math.round(box.y + box.height * 0.36),
@@ -146,11 +146,11 @@ async function pinchesAndPans(
   await page.waitForTimeout(400);
 
   const zoomed = Number(await stage.getAttribute('data-scale'));
-  const after = (await picture.boundingBox())!;
+  const after = (await image.boundingBox())!;
   const drift = { x: after.x + across * after.width - at.x, y: after.y + down * after.height - at.y };
   note(
     `${what}: two fingers spread from 80px to 260px about (${at.x}, ${at.y}) — `
-    + `scale ${startScale} -> ${zoomed}, the picture ${Math.round(resting.width)}px -> ${Math.round(after.width)}px wide, `
+    + `scale ${startScale} -> ${zoomed}, the image ${Math.round(resting.width)}px -> ${Math.round(after.width)}px wide, `
     + `and the point that was under the midpoint moved ${Math.round(drift.x)}px across, ${Math.round(drift.y)}px down`,
   );
   await page.screenshot({ path: join(SHOTS, `${shot}-02-pinched.png`), animations: 'disabled' });
@@ -160,20 +160,20 @@ async function pinchesAndPans(
   expect(Math.abs(drift.y), `${what}: the pinch is not anchored on the midpoint of the fingers`).toBeLessThan(4);
 
   // One finger moves it, and moves it exactly as far as the finger went.
-  const before = (await picture.boundingBox())!;
+  const before = (await image.boundingBox())!;
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await oneFinger(touch, middle, { x: -90, y: -60 });
   await page.waitForTimeout(300);
-  const moved = (await picture.boundingBox())!;
+  const moved = (await image.boundingBox())!;
   note(`${what}: one finger dragged 90px left and 60px up moved it ${Math.round(moved.x - before.x)}px across, ${Math.round(moved.y - before.y)}px down`);
   await page.screenshot({ path: join(SHOTS, `${shot}-03-dragged.png`), animations: 'disabled' });
-  expect(moved.x, `${what}: one finger did not move the picture`).toBeCloseTo(before.x - 90, 0);
-  expect(moved.y, `${what}: one finger did not move the picture`).toBeCloseTo(before.y - 60, 0);
+  expect(moved.x, `${what}: one finger did not move the image`).toBeCloseTo(before.x - 90, 0);
+  expect(moved.y, `${what}: one finger did not move the image`).toBeCloseTo(before.y - 60, 0);
 
   // And squeezing takes it back down, so the gesture is not one way only. About
   // the middle of the box this time, because 260px of fingers about a point a
   // third of the way across a 390px screen puts one of them past the left edge,
-  // where it never lands on the picture at all.
+  // where it never lands on the image at all.
   await pinch(touch, { x: Math.round(box.x + box.width / 2), y: at.y }, 260, 80);
   await page.waitForTimeout(400);
   const squeezed = Number(await stage.getAttribute('data-scale'));
@@ -183,7 +183,7 @@ async function pinchesAndPans(
   // The page itself never moved: `touch-action: none` on the stage is what
   // stops the browser taking the gesture and scrolling instead.
   const carried = await page.evaluate(() => ({
-    action: getComputedStyle(document.querySelector('[data-testid="file-preview-image-stage"], [data-testid="picture-zoom-viewport"]')!).touchAction,
+    action: getComputedStyle(document.querySelector('[data-testid="file-preview-image-stage"], [data-testid="image-zoom-viewport"]')!).touchAction,
     scrolled: window.scrollX,
   }));
   note(`${what}: the stage declares touch-action: ${carried.action}, and the page has scrolled ${carried.scrolled}px sideways`);
@@ -191,7 +191,7 @@ async function pinchesAndPans(
   expect(carried.scrolled, `${what}: the gesture scrolled the page instead`).toBe(0);
 }
 
-test('a picture is pinched and dragged with fingers, on every surface that shows one', async ({ page, request }) => {
+test('an image is pinched and dragged with fingers, on every surface that shows one', async ({ page, request }) => {
   await showTestProjects(page);
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(FIXTURE, { recursive: true });
@@ -214,14 +214,14 @@ test('a picture is pinched and dragged with fingers, on every surface that shows
     for (const [kind, file, shot] of [['image', png, 'png'], ['svg', svg, 'svg']] as const) {
       await page.goto(`/project?id=${project.id}&tab=files&file=${encodeURIComponent(file)}`);
       await expect(page.getByTestId('file-preview')).toHaveAttribute('data-kind', kind, { timeout: WAIT });
-      const picture = page.getByTestId('file-preview-image');
-      await expect(picture).toBeVisible({ timeout: WAIT });
-      await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete), { timeout: WAIT }).toBe(true);
+      const image = page.getByTestId('file-preview-image');
+      await expect(image).toBeVisible({ timeout: WAIT });
+      await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete), { timeout: WAIT }).toBe(true);
       await page.waitForTimeout(600);
-      await pinchesAndPans(page, touch, `the Files tab, a ${kind}`, page.getByTestId('file-preview-image-stage'), picture, shot);
+      await pinchesAndPans(page, touch, `the Files tab, a ${kind}`, page.getByTestId('file-preview-image-stage'), image, shot);
     }
   } finally {
-    const report = ['', `======== A PICTURE PINCHED ON A TOUCH SCREEN (${STAGE}) ========`, '', ...measured.map((one) => `   * ${one}`), ''].join('\n');
+    const report = ['', `======== A IMAGE PINCHED ON A TOUCH SCREEN (${STAGE}) ========`, '', ...measured.map((one) => `   * ${one}`), ''].join('\n');
     console.log(report);
     writeFileSync(join(SHOTS, 'measurements.txt'), report);
     await request.delete(`/api/projects/${project.id}`);

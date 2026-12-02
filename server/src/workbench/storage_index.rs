@@ -1,5 +1,5 @@
 //! What each chat holds on disk: the bytes of its rows, and the stored
-//! pictures and files they name.
+//! images and files they name.
 //!
 //! Kept in a database of its own beside the chats (`storage.db`), filled the
 //! way the search index is filled: by reading `workbench.db` and never writing
@@ -7,7 +7,7 @@
 //! it was last measured, so the storage screen and the cleanup rules can
 //! answer "how much would this free" without reading every chat again.
 //!
-//! Also where the cleanup writes down which of a chat's pictures or files it
+//! Also where the cleanup writes down which of a chat's images or files it
 //! has removed: the events that named them are left as they were, so the
 //! names stay in the chat, and only the mark says they no longer hold a file.
 
@@ -71,7 +71,7 @@ pub struct Indexed {
     /// Event bytes and the newest event read, by chat.
     pub chats: HashMap<String, (i64, i64)>,
     pub refs: Vec<AssetRef>,
-    /// Through which event a chat's pictures or files were removed.
+    /// Through which event a chat's images or files were removed.
     pub cleared: HashMap<(String, Kind), i64>,
     /// Files another copy of the app on this computer still shows, from the
     /// list the copies keep beside the shared store (`AssetReferences`).
@@ -425,7 +425,7 @@ impl StorageIndex {
     }
 
     /// Measure one chat afresh, as of its event numbered `newest`: the bytes
-    /// of its rows, the pictures and files they name with the seq that last
+    /// of its rows, the images and files they name with the seq that last
     /// named each, and the calls' output a trim would shorten.
     fn measure(&self, chats: &Connection, index: &mut Connection, id: &str, newest: i64) -> rusqlite::Result<()> {
         let bytes: i64 = chats.query_row(
@@ -562,7 +562,7 @@ impl StorageIndex {
         })
     }
 
-    /// Write down that these chats' pictures or files are removed through the
+    /// Write down that these chats' images or files are removed through the
     /// event given.
     pub fn mark_cleared(&self, cleared: &[(String, Kind, i64)]) -> Result<(), String> {
         let text = |e: rusqlite::Error| e.to_string();
@@ -816,7 +816,7 @@ mod tests {
         references
             .publish(&b_folder.join("workbench.db"), &b.read().unwrap()).unwrap();
 
-        // Copy A has cleared its own chat's pictures: only B keeps the PNG.
+        // Copy A has cleared its own chat's images: only B keeps the PNG.
         let mut seen_by_a = a.read().unwrap();
         a.mark_cleared(&[("c".into(), Kind::Images, 9), ("c".into(), Kind::Files, 9)]).unwrap();
         seen_by_a.cleared = a.read().unwrap().cleared;
@@ -886,7 +886,7 @@ mod tests {
         let chats = chats_db(&dir.path().join("workbench.db"));
         chats.chat("a");
         chats.chat("b");
-        chats.say("a", 1, "notice", serde_json::json!({"text": "a picture", "images": [{"asset": PNG}]}));
+        chats.say("a", 1, "notice", serde_json::json!({"text": "an image", "images": [{"asset": PNG}]}));
         chats.say("a", 2, "notice", serde_json::json!({"text": "hi"}));
         chats.say("b", 1, "notice", serde_json::json!({"text": format!(r#"```atelier-widget {{"asset":"{PDF}"}}```"#)}));
         let index = StorageIndex::new(dir.path().join("storage.db"), dir.path().join("workbench.db"));

@@ -16,7 +16,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * that goes and LOOKS. Every screen the app has is driven at 390x844 with touch
  * emulation, and at two more widths besides, and what it finds is written down:
  * what runs off the side, what is smaller than a thumb, what cannot be reached
- * at all. A picture is taken of each. The findings are printed at the end and
+ * at all. A screenshot is taken of each. The findings are printed at the end and
  * left in tests/results/phone-survey/, which is what the epic's map is made of.
  *
  * It is deliberately not red on the findings themselves: a survey that stops at
@@ -122,7 +122,7 @@ async function seeTestProjects(page: Page): Promise<void> {
   });
 }
 
-/** A picture, its path remembered so the note on the epic can point at it. */
+/** A screenshot, its path remembered so the note on the epic can point at it. */
 async function shoot(page: Page, name: string): Promise<void> {
   const path = `${SHOTS}/${name}.png`;
   await page.screenshot({ path, animations: 'disabled' });
@@ -606,7 +606,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       await survey(page, `the Files tab, ${path} previewed`, name);
     }
 
-    // 13. A picture under two fingers.
+    // 13. An image under two fingers.
     await named('assets/shot.png').click();
     await expect(page.getByTestId('file-preview')).toHaveAttribute('data-kind', 'image', { timeout: WAIT });
     await page.waitForTimeout(1500);
@@ -637,9 +637,9 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       await page.waitForTimeout(800);
       const after = await page.getByTestId('file-preview-zoom-level').textContent().catch(() => null);
       note(
-        'a picture under two fingers',
+        'an image under two fingers',
         `pinching moved the zoom from ${before ?? 'no reading'} to ${after ?? 'no reading'}${
-          before === after ? ' — the picture did not answer the pinch' : ''
+          before === after ? ' — the image did not answer the pinch' : ''
         }`,
       );
       const moved = await stage.evaluate((el, mid) => {
@@ -665,10 +665,10 @@ test('every screen at a phone width, and what it does there', async ({ page, req
         return { was, now: shown() };
       }, at);
       note(
-        'a picture under two fingers',
+        'an image under two fingers',
         `one finger dragging left the transform ${moved.was === moved.now ? 'UNCHANGED' : 'changed'} (${moved.now})`,
       );
-      await survey(page, 'a picture under two fingers', '17-picture-touch');
+      await survey(page, 'an image under two fingers', '17-image-touch');
     }
 
     // 14. The same screens at two other widths, so the breakpoint is chosen
@@ -704,7 +704,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       }
       lines.push(`   * ${found.what}`);
     }
-    lines.push('', 'Pictures:', ...shots.map((one) => `   ${one}`), '');
+    lines.push('', 'Screenshots:', ...shots.map((one) => `   ${one}`), '');
     const report = lines.join('\n');
     console.log(report);
     writeFileSync(`${SHOTS}/findings.txt`, report);

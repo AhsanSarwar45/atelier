@@ -60,8 +60,8 @@ import { AttachmentViewer } from '@/workbench/attachment-viewer';
 import { ChatRightRail, useGitDiff, useGitPanel, useLeftRail, useRightRail, type RailView } from '@/workbench/chat-right-rail';
 import { ChatSidebar } from '@/workbench/chat-sidebar';
 import { chatState, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
-import { imageIds, imageMarker, pictureId, promptFromDraft, promptParts, whyNot } from '@/workbench/composer-attachments';
-import type { DraftPicture } from '@/workbench/composer-attachments';
+import { imageIds, imageMarker, imageId, promptFromDraft, promptParts, whyNot } from '@/workbench/composer-attachments';
+import type { DraftImage } from '@/workbench/composer-attachments';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import { commandFeed, mentionCompletions } from '@/workbench/composer-files';
 import { draftFiles, withoutFile } from '@/workbench/draft-files';
@@ -69,7 +69,7 @@ import {
   readUnsentLine,
   useTypedSomething,
   useUnsentLineText,
-  useUnsentPictures,
+  useUnsentImages,
   writeUnsentLine,
 } from '@/workbench/drafts';
 import { DrawnTranscript } from '@/workbench/drawn-transcript';
@@ -137,7 +137,7 @@ function cannotMoveTo(provider: Provider, from: Provider): string | null {
   return null;
 }
 
-export { PictureViewer } from '@/workbench/picture-viewer';
+export { ImageViewer } from '@/workbench/image-viewer';
 
 // The handle between the rails and the transcript lives beside the Files tab's
 // copy of the same handle. Re-exported because this is where every caller has
@@ -204,7 +204,7 @@ interface RecallablePrompt {
   /** The id the prompt was sent under, which is what Stop takes back. */
   messageId: string;
   text: string;
-  images: DraftPicture[];
+  images: DraftImage[];
   itemsBeforeSend: Set<string>;
 }
 
@@ -977,8 +977,8 @@ const ComposerBody = memo(function ComposerBody({
   sessionId: string;
   where: Rooted;
   disk: Disk;
-  attached: DraftPicture[];
-  setAttached: Dispatch<SetStateAction<DraftPicture[]>>;
+  attached: DraftImage[];
+  setAttached: Dispatch<SetStateAction<DraftImage[]>>;
   onLook: OnLook;
   steerError: string | null;
   sendError: string | null;
@@ -1028,7 +1028,7 @@ const ComposerBody = memo(function ComposerBody({
               file={named.file}
               onOpen={() => onLook(named.file, trayFiles)}
               onRemove={() => {
-                if (named.picture) setAttached((all) => all.filter((picture) => picture.id !== named.picture!.id));
+                if (named.image) setAttached((all) => all.filter((image) => image.id !== named.image!.id));
                 setDraft((text) => withoutFile(text, named));
               }}
             />
@@ -1050,7 +1050,7 @@ const ComposerBody = memo(function ComposerBody({
           paperclip's click reached nothing and attaching on a phone looked
           simply broken (bw-ad3r.5). The same argument the writing box makes
           for its own mirror at composer-editor.tsx. The value is cleared on
-          the way out so choosing the same picture twice running still
+          the way out so choosing the same image twice running still
           raises a change event. */}
       <input
         ref={picker}
@@ -1077,16 +1077,16 @@ const ComposerBody = memo(function ComposerBody({
           // follow, and the screen redrew the whole conversation because a
           // character was typed — which is the cost this job is about
           // (bw-zez4).
-          setAttached((pictures) => {
-            if (!pictures.length) return pictures;
+          setAttached((images) => {
+            if (!images.length) return images;
             const kept = new Set(imageIds(text));
-            const left = pictures.filter((picture) => kept.has(picture.id));
-            return left.length === pictures.length ? pictures : left;
+            const left = images.filter((image) => kept.has(image.id));
+            return left.length === images.length ? images : left;
           });
         }}
         onFiles={(files, at) => absorb(files, at)}
-        pictures={attached}
-        onOpenPicture={onLook}
+        images={attached}
+        onOpenImage={onLook}
         onKey={onKey}
         extra={completeFiles}
         describe={describe}
@@ -1251,10 +1251,10 @@ function PhoneChatTools({ sessionId, off, onChange, projectId, projectPath }: {
   );
 }
 
-/** A message as the writing box holds one: its words and its pictures. */
+/** A message as the message input holds one: its words and its images. */
 interface Written {
   draft: string;
-  pictures: DraftPicture[];
+  images: DraftImage[];
 }
 
 export default function ChatTab({ projectId, projectPath, openSessionId }: ChatTabProps) {
@@ -1587,8 +1587,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     (next) => writeUnsentLine(chatId, next),
     [chatId],
   );
-  const [attached, setAttached] = useUnsentPictures(sessionId ?? '');
-  /** The picture being looked at, from the tray or from a message. */
+  const [attached, setAttached] = useUnsentImages(sessionId ?? '');
+  /** The image being looked at, from the tray or from a message. */
   const [looking, setLookingAt] = useState<{ image: LookableImage; set?: readonly ImagePayload[] } | null>(null);
   const setLooking = useCallback<OnLook>((image, set) => setLookingAt({ image, set }), []);
   /** Which subagent's own conversation is open, by the call that started it. */
@@ -2331,10 +2331,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * way as one typed, but leaves whatever is in the box alone.
    */
   async function submit(given?: Written) {
-    // The words and the pictures come out of the draft together: each picture
+    // The words and the images come out of the draft together: each image
     // carries where its badge sat, so the sent message can draw it there.
     const draft = given ? given.draft : draftNow();
-    const files = given ? given.pictures : attached;
+    const files = given ? given.images : attached;
     const { text, images } = promptFromDraft(draft, files);
     if ((!text && files.length === 0) || !sessionId) return;
     if (cannotSend) {
@@ -2404,7 +2404,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    */
   async function hold(given?: Written) {
     const draft = given ? given.draft : draftNow();
-    const carried = given ? given.pictures : attached;
+    const carried = given ? given.images : attached;
     const { text, images } = promptFromDraft(draft, carried);
     if ((!text && carried.length === 0) || !sessionId) return;
     const written = draft;
@@ -2447,13 +2447,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     };
     return {
       // Sent the way Enter sends: queued when a reply is still being written.
-      resend: (draft, pictures) => {
+      resend: (draft, images) => {
         const now = replying.current;
-        void (now.midTurn ? now.hold({ draft, pictures }) : now.submit({ draft, pictures }));
+        void (now.midTurn ? now.hold({ draft, images }) : now.submit({ draft, images }));
       },
-      edit: (draft, pictures) => {
+      edit: (draft, images) => {
         add(draft);
-        replying.current.setAttached((carried) => [...carried, ...pictures]);
+        replying.current.setAttached((carried) => [...carried, ...images]);
       },
       quote: (text) => add(quoted(text)),
       linkTo: (messageId) => {
@@ -2546,7 +2546,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * land in the same tray, whatever kind of file they are.
    *
    * Any file at all can be attached. There used to be two hand-written lists of
-   * extensions here — one of pictures, one of things readable as words — and a
+   * extensions here — one of images, one of things readable as words — and a
    * file in neither was announced as having nowhere to go in a message and
    * dropped. A video, an audio recording, a PDF, a zip, a spreadsheet: all of
    * them are files a person may reasonably want to hand an agent, and none of
@@ -2556,7 +2556,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    *
    * A text file goes in as a badge like everything else rather than being
    * unrolled into the writing box as a fenced block. The block was the only way
-   * to get a file to an agent back when nothing but a picture could be carried;
+   * to get a file to an agent back when nothing but an image could be carried;
    * with a name on disk there is no longer any reason for the reader's own
    * sentence to be buried under the contents of a file they can already see the
    * name of.
@@ -2571,10 +2571,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     const taking = chosen.filter((file) => whyNot(file) === null);
     if (refused.length) setSendError(refused.join(' '));
     if (!taking.length) return;
-    let read: DraftPicture[];
+    let read: DraftImage[];
     try {
       read = await Promise.all(
-        taking.map(async (file) => ({ ...(await readAndKeep(file)), id: pictureId() })),
+        taking.map(async (file) => ({ ...(await readAndKeep(file)), id: imageId() })),
       );
     } catch (e) {
       setSendError(`That could not be attached. ${e instanceof Error ? e.message : String(e)}`);
@@ -2584,7 +2584,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     setAttached((prev) => [...prev, ...read]);
     // The badge goes into the box rather than beside it, so it sits where it
     // belongs in the sentence the person is writing (bw-ad3r.7).
-    const markers = read.map((picture) => imageMarker(picture.id)).join(' ');
+    const markers = read.map((image) => imageMarker(image.id)).join(' ');
     setDraft((was) => `${was.slice(0, at)}${markers}${was.slice(at)}`);
   }
   // Steady identities so the memoized composer and send buttons skip the
@@ -3043,7 +3043,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           <WorkflowStageChip stage={workflowStage} testId="chat-workflow-stage" className="max-w-60 shrink" />
         )}
         {/* Keep the header to the two glanceable controls: the context gauge
-            opens the complete token picture (including total task usage), and
+            opens the complete token usage (including total task usage), and
             plan usage opens the account allowance. The total does not need a
             second, read-only copy beside its own way in (bw-fpuk.1). */}
         <div className={cn('ml-auto flex shrink-0 items-center', CHIP_GAP)}>
@@ -3086,13 +3086,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           <div className="mt-1.5 flex items-center gap-1 [container-name:composer] [container-type:inline-size]">
             {/* A plain button, not the toolbar's: that one speaks through a
                 tooltip and only works inside the bar that hosts one. */}
-            <Tooltip label="Attach a picture or a file">
+            <Tooltip label="Attach an image or a file">
               <Button
                 variant="ghost"
                 mode="icon"
                 size="sm"
-                aria-label="Attach a picture or a file"
-                data-testid="attach-picture"
+                aria-label="Attach an image or a file"
+                data-testid="attach-image"
                 radius="full" className="text-muted-foreground"
                 onClick={() => picker.current?.click()}
               >
@@ -3559,7 +3559,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
 
       {/* The far right of the bar, mirroring the chat list's button on the far
           left: the two panels of this screen, each reached from its own edge.
-          Both toggles are pictures a reader learns once; a bar of words for six
+          Both toggles are icons a user learns once; a bar of words for six
           controls is the bar that put "New Chat" off the edge of a 390px
           screen (bw-81wt.5, .8). */}
       {barTrail}
@@ -3704,7 +3704,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       >
         {paths.menu}
         {/* One box around the whole conversation, whose height is what says the
-            conversation grew — a picture arriving late or a line still being
+            conversation grew — an image arriving late or a line still being
             typed moves it without a row being added, and the reader watching
             the end must stay at the end through both. */}
         <div ref={contentRef} data-testid="transcript-rows" className="mx-auto flex w-full max-w-[110ch] flex-col gap-3 px-4 py-4">

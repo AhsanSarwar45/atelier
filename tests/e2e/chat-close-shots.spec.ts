@@ -8,12 +8,12 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import { backend, command, openChatTab } from './fixture-external';
 
 /**
- * The two pictures for the manager's page — a chat list with the pointer on a
+ * The two screenshots for the manager's page — a chat list with the pointer on a
  * row, and the same list after that chat is closed — taken on the running app
  * (bw-cnxh, decision D4: the proof of this one is the running app, not a
  * passing test).
  *
- * A case like any other, and it runs with the rest: the pictures are its
+ * A case like any other, and it runs with the rest: the screenshots are its
  * by-product, so the page can be given new ones by re-running it rather than by
  * somebody driving the app by hand. Two chats, so the reader can see the one
  * being closed against a living one beside it — and can see that the control

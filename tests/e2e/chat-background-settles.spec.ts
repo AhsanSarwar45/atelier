@@ -52,7 +52,7 @@ test('a finished reply reads Background working while its command runs, then Rea
   await expect(row).toHaveAttribute('data-state', 'idle', { timeout: 20_000 });
   await expect(shell).toHaveAttribute('data-state', 'done');
   await expect(page.getByTestId('stop-button')).toHaveCount(0);
-  // The same wait the baseline is given before its picture.
+  // The same wait the baseline is given before its screenshot.
   await page.waitForTimeout(15_000);
   await page.screenshot({ path: 'tests/results/bw-1fw6-after.png' });
 

@@ -12,7 +12,7 @@
  *
  * The clause went with them, and came back. Dropping it was right only while
  * the one cut available was the browser's, at the end; the manager's own
- * picture of 2026-08-25 shows what that width does to a long one — "ing for
+ * screenshot of 2026-08-25 shows what that width does to a long one — "ing for
  * NothingShowing|KindFilter in workbench/chat-", with both ends gone. It is cut
  * in the middle now, so 288px carries what it is on and what it is on is worth
  * reading (bw-gnzl).

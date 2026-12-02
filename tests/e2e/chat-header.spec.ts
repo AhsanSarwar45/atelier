@@ -15,7 +15,7 @@ import { writeChatWithSubagent } from './fixture-record';
  *
  * It is measured rather than looked at, because the way this line failed leaves
  * every box in the right place: a chip squeezed under its own text keeps its
- * position and spills the words sideways over its neighbour, so a picture shows
+ * position and spills the words sideways over its neighbour, so a screenshot shows
  * two names on top of each other while the rectangles are all still in a row
  * (bw-7ks.22.15). Hence both readings — where the boxes are, and whether each
  * one still holds its own words.

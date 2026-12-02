@@ -91,7 +91,7 @@ test('a site with a mark of its own draws the mark in the globe\'s place', async
   ];
   const snapshot = foldAll(events);
 
-  // Three sites answer with a mark; the fourth has none, so one picture holds
+  // Three sites answer with a mark; the fourth has none, so one screenshot holds
   // both what a site with a mark draws and what a site without one draws.
   await page.route((url) => url.pathname.endsWith('/favicon.ico') && url.search === CARRIED, (route) => {
     const mark = MARKS[new URL(route.request().url()).hostname];
@@ -148,7 +148,7 @@ test('a site with a mark of its own draws the mark in the globe\'s place', async
 
     // One icon per badge, whichever way its mark went: the three sites that
     // have one draw it INSTEAD of the globe, and the one that has none keeps
-    // the globe and draws no broken picture beside it.
+    // the globe and draws no broken image beside it.
     for (const index of [0, 1, 2]) {
       await expect(badges.nth(index).getByTestId('external-favicon')).toBeVisible();
       await expect(badges.nth(index).locator('svg')).toHaveCount(0);

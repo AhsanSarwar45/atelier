@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { SPENT_NOTHING, type TaskSpend } from '@/workbench/token-picture';
+import { SPENT_NOTHING, type TaskSpend } from '@/workbench/task-spend';
 import { big, pct, resetLine, splitRows, stripesOf } from '@/workbench/token-view';
 import type { WindowNow } from '@/workbench/window-now';
 

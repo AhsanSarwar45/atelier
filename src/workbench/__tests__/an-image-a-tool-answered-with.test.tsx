@@ -1,5 +1,5 @@
 /**
- * A tool that answers with a picture rather than with words.
+ * A tool that answers with an image rather than with words.
  *
  * A screenshot tool, a chart renderer, a page fetcher: ACP carries the answer
  * as an image content block, and every reader here took the four content kinds
@@ -10,12 +10,12 @@
  * replay are two paths to one conversation and a difference between them is a
  * chat that changes when you reload it.
  */
-import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
 import { EMPTY, foldAll, reduce, type TranscriptTool } from '@/workbench/fold';
-import { ToolRow } from '@/workbench/transcript-rows';
 import type { WbpEvent } from '@/workbench/protocol';
+import { ToolRow } from '@/workbench/transcript-rows';
 
 let stamped = 0;
 type Said<T> = T extends unknown ? Omit<T, 'seq' | 'sessionId' | 'at'> : never;
@@ -44,7 +44,7 @@ const took = (): WbpEvent[] => [
   said({ type: 'tool.completed', toolCallId: 'call-1', ok: true, output: '' }),
 ];
 
-describe('a picture a tool answered with', () => {
+describe('an image a tool answered with', () => {
   it('hangs off the call that took it, on both folds', () => {
     const live = took().reduce((view, event) => reduce(view, event), EMPTY);
     const replayed = foldAll(took());

@@ -92,7 +92,7 @@ test('edit paths open in the Files tab at the first changed line', async ({ page
     for (const what of ['files', 'editor', 'reveal', 'copy-path', 'copy-reference']) {
       await expect(menu.getByTestId(`path-menu-${what}`)).toBeVisible();
     }
-    // The menu fades in, so the picture is taken once it has finished arriving.
+    // The menu fades in, so the screenshot is taken once it has finished arriving.
     await page.waitForTimeout(400);
     await page.screenshot({ path: 'tests/results/chat-edit-links-menu.png', fullPage: false });
     await page.keyboard.press('Escape');

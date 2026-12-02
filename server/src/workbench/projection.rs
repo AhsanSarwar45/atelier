@@ -180,7 +180,7 @@ fn find(items: &[Value], kind: &str, id: &str) -> Option<usize> {
 /// Add one thing to a list a row keeps, making the list if the row has none.
 ///
 /// A message row is born with its lists already empty, but a call's row is not:
-/// a call is announced before anyone knows it will answer with a picture, so
+/// a call is announced before anyone knows it will answer with an image, so
 /// the list has to be made when the first one lands.
 fn push_onto(row: &mut Value, list: &str, entry: Value) {
     match row.get_mut(list).and_then(Value::as_array_mut) {
@@ -328,10 +328,10 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 copy_if_present(&mut row, event, "from");
                 items.push(Value::Object(row));
             }
-            // A picture a CALL answered with belongs to the call's own row:
+            // An image a CALL answered with belongs to the call's own row:
             // `toolCallId` names it and `messageId` is null. The browser's own
             // fold has always known that (src/workbench/fold.ts, the `image`
-            // case), but this replay looked only for a message, so a picture an
+            // case), but this replay looked only for a message, so an image an
             // agent had read was on the screen while the chat was live and gone
             // the moment the chat was reopened (bw-343e.1).
             EventKind::Image if !string(event, "toolCallId").is_empty() => {
@@ -401,7 +401,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 let mut row = Value::Object(row);
                 // A re-announcement REFRESHES the row; it does not empty it.
                 // What the call answered with arrives on its own events -- a
-                // diff, a picture -- and rebuilding the row from the
+                // diff, an image -- and rebuilding the row from the
                 // announcement alone throws those away. The browser's fold
                 // carries both forward (src/workbench/fold.ts, the `twice`
                 // branch); this replay has to agree, or a reopened chat loses
@@ -873,20 +873,20 @@ mod tests {
         assert_eq!(on_the_computers_own.view["profile"], Value::Null);
     }
 
-    /// A picture a call answered with is still there when the chat is reopened.
+    /// An image a call answered with is still there when the chat is reopened.
     ///
     /// The manager's report: "images dont show when we reload a chat (the
-    /// images that usually show when agent reads an image)". The picture is
+    /// images that usually show when agent reads an image)". The image is
     /// attached to the CALL, not to a message -- `toolCallId` names it and
     /// `messageId` is null -- and this replay looked only for a message, so the
-    /// picture was on the screen for as long as the chat was live and gone the
+    /// image was on the screen for as long as the chat was live and gone the
     /// moment it was read back (bw-343e.1).
     ///
     /// The call is announced twice on purpose: a reader who looks away and back
     /// is told about the same call again, and rebuilding its row from that
-    /// second announcement is the other way the picture went missing.
+    /// second announcement is the other way the image went missing.
     #[test]
-    fn a_picture_a_call_answered_with_survives_reopening_the_chat() {
+    fn an_image_a_call_answered_with_survives_reopening_the_chat() {
         let event = |seq: i64, value: Value| -> Event {
             let mut value = value;
             let object = value.as_object_mut().unwrap();
@@ -895,14 +895,14 @@ mod tests {
             object.insert("at".into(), json!("2026-09-18T12:00:00Z"));
             serde_json::from_value(value).unwrap()
         };
-        let picture = json!({
+        let image = json!({
             "mime":"image/png",
             "dataUrl":"data:image/png;base64,iVBORw0KGgo=",
             "alt":"Tool image"
         });
         let told = vec![
             event(1, json!({"type":"tool.started","toolCallId":"call","name":"Read","title":"Read screenshot.png"})),
-            event(2, json!({"type":"image","messageId":null,"toolCallId":"call","image":picture})),
+            event(2, json!({"type":"image","messageId":null,"toolCallId":"call","image":image})),
             event(3, json!({"type":"tool.started","toolCallId":"call","name":"Read","title":"Read screenshot.png"})),
             event(4, json!({"type":"tool.completed","toolCallId":"call","ok":true})),
         ];
@@ -914,13 +914,13 @@ mod tests {
             .expect("the call has a row");
         assert_eq!(
             call["images"],
-            json!([picture]),
-            "the picture the call answered with is read back onto the call's own row"
+            json!([image]),
+            "the image the call answered with is read back onto the call's own row"
         );
         assert_eq!(
             rows.len(),
             1,
-            "the picture does not become a row of its own: {rows:?}"
+            "the image does not become a row of its own: {rows:?}"
         );
     }
 

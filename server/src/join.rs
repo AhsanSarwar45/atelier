@@ -29,7 +29,8 @@ const RETIRED: &[&str] = &[
     "board-status-gate.py", "wait-gate.py", "board-touch.py",
     "board-prime.py", "board-push.py", "completion-gate.py", "board-gate.py",
     "landing-gate.py",
-    "report-gate.py", "publish-gate.py", "plan-doc-lint.py", "picture-gate.py",
+    "report-gate.py", "publish-gate.py", "plan-doc-lint.py",
+    crate::workbench::store::legacy_names::OLD_IMAGE_HOOK,
     "agent-fence.py", "slice-gate.py", "helper-proof.py", "habit-reading.py",
 ];
 

@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 const KEPT: usize = 4_000;
 const COMMAND_KEPT: usize = 20_000;
-const PICTURE_KEPT: usize = 1_000_000;
+const IMAGE_KEPT: usize = 1_000_000;
 const DEFAULT_WINDOW: i64 = 200_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1082,8 +1082,8 @@ fn result_images(content: &Value) -> Vec<Value> {
         .collect()
 }
 
-fn result_image_events(call_id: &str, pictures: Vec<Value>, parent: Option<&str>) -> Vec<Value> {
-    if pictures.is_empty() {
+fn result_image_events(call_id: &str, images: Vec<Value>, parent: Option<&str>) -> Vec<Value> {
+    if images.is_empty() {
         return Vec::new();
     }
     let message_id = format!("{call_id}:images");
@@ -1094,7 +1094,7 @@ fn result_image_events(call_id: &str, pictures: Vec<Value>, parent: Option<&str>
         started["parentToolCallId"] = json!(parent);
     }
     let mut events = vec![started];
-    events.extend(pictures.into_iter().map(|image| {
+    events.extend(images.into_iter().map(|image| {
         let mut event = json!({"type":"image", "messageId":message_id, "image":image});
         if let Some(parent) = parent {
             event["parentToolCallId"] = json!(parent);
@@ -1117,7 +1117,7 @@ fn message_id(row: &Value, index: usize) -> String {
 
 fn images(message: &Value) -> (String, Vec<Value>) {
     let mut text = message_text(message);
-    let mut pictures = Vec::new();
+    let mut images = Vec::new();
     let mut undrawn = Vec::new();
     for block in message["content"].as_array().into_iter().flatten() {
         if block["type"] != "image" {
@@ -1128,18 +1128,18 @@ fn images(message: &Value) -> (String, Vec<Value>) {
             .unwrap_or("image/png");
         let data = block["source"]["data"].as_str();
         if block["source"]["type"] == "base64"
-            && data.is_some_and(|data| data.len() <= PICTURE_KEPT)
+            && data.is_some_and(|data| data.len() <= IMAGE_KEPT)
         {
-            pictures.push(json!({
+            images.push(json!({
                 "mime": mime,
                 "dataUrl": format!("data:{mime};base64,{}", data.unwrap()),
-                "alt": format!("Picture {}", pictures.len() + 1)
+                "alt": format!("Image {}", images.len() + 1)
             }));
         } else {
             undrawn.push(format!("[{mime}, {}]", measured(data)));
         }
     }
-    if !pictures.is_empty() || !undrawn.is_empty() {
+    if !images.is_empty() || !undrawn.is_empty() {
         text = text
             .lines()
             .filter_map(|line| {
@@ -1161,7 +1161,7 @@ fn images(message: &Value) -> (String, Vec<Value>) {
             .trim()
             .to_string();
     }
-    (text, pictures)
+    (text, images)
 }
 
 #[derive(Clone, Default)]
@@ -1540,15 +1540,15 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
         }
         let role = row["type"].as_str().unwrap();
         let id = message_id(row, index);
-        let (text, pictures) = images(&row["message"]);
-        if human_words(&text) || !pictures.is_empty() {
+        let (text, images) = images(&row["message"]);
+        if human_words(&text) || !images.is_empty() {
             let mut opened = json!({"type":"message.started", "messageId":id, "role":role});
             if let Some(parent) = parent {
                 opened["parentToolCallId"] = json!(parent);
             }
             events.push(opened);
             events.extend(
-                pictures
+                images
                     .into_iter()
                     .map(|image| json!({"type":"image", "messageId":id, "image":image})),
             );
@@ -1608,9 +1608,9 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
             // the command is still running, not that it failed with empty
             // output. The follower will append the completion when the
             // matching `tool_result` lands.
-            if let Some((output, ok, pictures, ended)) = results.remove(call_id) {
+            if let Some((output, ok, images, ended)) = results.remove(call_id) {
                 events.push(completed(call_id, ok, output, ended));
-                events.extend(result_image_events(call_id, pictures, parent));
+                events.extend(result_image_events(call_id, images, parent));
             }
             // Work the call handed off rather than did. Only the chat's own
             // calls: the panel this feeds is the chat's, and a subagent's
@@ -1645,9 +1645,9 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
     // row already on screen.
     let mut unmatched = results.into_iter().collect::<Vec<_>>();
     unmatched.sort_by(|a, b| a.0.cmp(&b.0));
-    for (call_id, (output, ok, pictures, ended)) in unmatched {
+    for (call_id, (output, ok, images, ended)) in unmatched {
         events.push(completed(&call_id, ok, output, ended));
-        events.extend(result_image_events(&call_id, pictures, parent));
+        events.extend(result_image_events(&call_id, images, parent));
     }
     events
 }
@@ -2933,13 +2933,13 @@ mod tests {
             ),
             (12, 3, 15)
         );
-        let picture = token_spend(&record).unwrap();
+        let image = token_spend(&record).unwrap();
         assert_eq!(
-            picture["own"],
+            image["own"],
             json!({"input":5,"cacheWrite":0,"cacheRead":7,"output":3,"thinking":0,"total":15})
         );
-        assert_eq!(picture["turns"], 1);
-        assert_eq!(picture["toolCalls"], 1);
+        assert_eq!(image["turns"], 1);
+        assert_eq!(image["toolCalls"], 1);
         assert!(history.events.iter().any(|event| event["type"] == "image"));
         assert!(history
             .events
@@ -3218,12 +3218,12 @@ mod tests {
         let result = json!({
             "type":"user","uuid":"result","message":{"content":[{
                 "type":"tool_result","tool_use_id":"call-image","content":[
-                    {"type":"text","text":"two pictures"},
+                    {"type":"text","text":"two images"},
                     {"type":"image","source":{
                         "type":"base64","media_type":"image/png","data":"YWJj"
                     }},
                     {"type":"image","source":{
-                        "type":"url","media_type":"image/jpeg","url":"https://example.test/picture.jpg"
+                        "type":"url","media_type":"image/jpeg","url":"https://example.test/image.jpg"
                     }}
                 ]
             }]}
@@ -3258,7 +3258,7 @@ mod tests {
             );
             assert_eq!(
                 image_events[1]["image"]["dataUrl"],
-                "https://example.test/picture.jpg"
+                "https://example.test/image.jpg"
             );
             assert!(events.iter().any(|event| {
                 event["type"] == "message.started"

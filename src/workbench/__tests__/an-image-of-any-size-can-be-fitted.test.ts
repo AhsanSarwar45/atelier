@@ -10,9 +10,9 @@ import { fitScale } from '@/workbench/zoom-pan';
  * The owner met it in the running app: "for images we arent able to zoom out
  * below 25%, large images cant be fit into view as such". The floor was
  * `ZOOMS[0]`, a constant, and whether a constant is far enough out depends on
- * the picture's size against the stage — which is exactly the thing a constant
+ * the image's size against the stage — which is exactly the thing a constant
  * cannot know. The sizes below are the ones from the report: a phone stage, and
- * pictures that clear the old floor, miss it, and miss it by a factor of eight.
+ * images that clear the old floor, miss it, and miss it by a factor of eight.
  */
 
 /** The Files tab's stage on a 390px phone, and on a desktop pane. */
@@ -20,10 +20,10 @@ const PHONE = { width: 390, height: 620 };
 const DESKTOP = { width: 1000, height: 700 };
 
 /** What file-preview derives, kept in one line so the shape of it is visible. */
-const floor = (stage: { width: number; height: number }, picture: { width: number; height: number }) =>
-  Math.min(0.25, fitScale(stage, picture));
+const floor = (stage: { width: number; height: number }, image: { width: number; height: number }) =>
+  Math.min(0.25, fitScale(stage, image));
 
-describe('how far out a picture may be zoomed', () => {
+describe('how far out an image may be zoomed', () => {
   it('is the scale that fits it, whenever that is further out than the ladder goes', () => {
     // 1200 wide on a 390 stage: the old fixed floor happened to clear it.
     expect(fitScale(PHONE, { width: 1200, height: 900 })).toBeCloseTo(0.325, 3);
@@ -41,7 +41,7 @@ describe('how far out a picture may be zoomed', () => {
     expect(fitScale(DESKTOP, { width: 4000, height: 700 })).toBeCloseTo(0.25, 6);
   });
 
-  it('never goes below the ladder for a picture that already fits', () => {
+  it('never goes below the ladder for an image that already fits', () => {
     // A 32px icon on a desktop pane fits many times over. Zooming out further
     // than the ladder would only make it smaller for no reason.
     expect(fitScale(DESKTOP, { width: 32, height: 32 })).toBeGreaterThan(1);
@@ -49,7 +49,7 @@ describe('how far out a picture may be zoomed', () => {
   });
 
   it('is the fixed floor until the numbers are real, never zero', () => {
-    // Before layout, and before the picture has loaded, an unmeasured box
+    // Before layout, and before the image has loaded, an unmeasured box
     // answers 1 — so the floor is the ladder's, not nothing at all.
     expect(fitScale({ width: 0, height: 0 }, { width: 4000, height: 3000 })).toBe(1);
     expect(fitScale(PHONE, null)).toBe(1);

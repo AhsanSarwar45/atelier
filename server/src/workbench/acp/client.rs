@@ -1649,16 +1649,16 @@ async fn elicitation(
     }))
 }
 
-/// The base64 payload and the media type of one attached picture.
+/// The base64 payload and the media type of one attached image.
 ///
-/// The app carries a picture as `{mime, dataUrl}`: that is the shape the writing
+/// The app carries an image as `{mime, dataUrl}`: that is the shape the writing
 /// box sends, the shape the transcript is drawn from, and the shape every other
-/// reader of a picture in this tree expects. ACP wants the two halves apart, so
+/// reader of an image in this tree expects. ACP wants the two halves apart, so
 /// the data URL has to be taken apart here — and reading `data`, `base64` and
 /// `mimeType` keys that nothing in the app has ever set meant the payload came
 /// back empty every time, the block was dropped by the emptiness guard, and the
-/// prompt went out as text alone. The picture sat in the person's own bubble
-/// looking delivered while the agent answered "there was no picture attached to
+/// prompt went out as text alone. The image sat in the user's own bubble
+/// looking delivered while the agent answered "there was no image attached to
 /// your message" and went looking for one on disk instead (bw-t26l.20).
 ///
 /// The older key names are still read first, so a caller that already holds the
@@ -1746,7 +1746,7 @@ fn attachment_mime(attachment: &Value, fallback: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Carries {
     /// `promptCapabilities.image`.
-    pub pictures: bool,
+    pub images: bool,
     /// `promptCapabilities.audio`.
     pub audio: bool,
     /// `promptCapabilities.embeddedContext`.
@@ -1756,29 +1756,29 @@ pub(crate) struct Carries {
 impl Default for Carries {
     /// What is assumed of an agent that has said nothing.
     ///
-    /// Pictures yes, the other two no, and the asymmetry is deliberate. A block
+    /// Images yes, the other two no, and the asymmetry is deliberate. A block
     /// the agent cannot take fails the entire `session/prompt` and takes the
     /// sentence the owner typed down with it (bw-t26l.20), so the only safe
-    /// default is the one with a fallback behind it. Pictures have none — a
+    /// default is the one with a fallback behind it. Images have none — a
     /// screenshot is the thing being discussed, and every agent this app
     /// bundles can take one, so an agent that declares nothing is not thereby
     /// refusing. Audio and embedded context both fall back to a resource link,
     /// which every agent MUST support, so there is nothing to gain by guessing.
     fn default() -> Self {
-        Self { pictures: true, audio: false, embedded: false }
+        Self { images: true, audio: false, embedded: false }
     }
 }
 
 impl Carries {
     /// The three flags as one word, so a send reads them without a lock.
     pub(crate) fn packed(self) -> u8 {
-        u8::from(self.pictures) | u8::from(self.audio) << 1 | u8::from(self.embedded) << 2
+        u8::from(self.images) | u8::from(self.audio) << 1 | u8::from(self.embedded) << 2
     }
 
     /// The three flags back out of that word.
     pub(crate) fn unpacked(word: u8) -> Self {
         Self {
-            pictures: word & 1 != 0,
+            images: word & 1 != 0,
             audio: word & 2 != 0,
             embedded: word & 4 != 0,
         }
@@ -1790,7 +1790,7 @@ impl Carries {
             initialized.pointer(&format!("/agentCapabilities/promptCapabilities/{what}"))
         };
         Self {
-            pictures: said("image") != Some(&Value::Bool(false)),
+            images: said("image") != Some(&Value::Bool(false)),
             audio: said("audio") == Some(&Value::Bool(true)),
             embedded: said("embeddedContext") == Some(&Value::Bool(true)),
         }
@@ -1812,7 +1812,7 @@ const EMBED_LIMIT: u64 = 256 * 1024;
 /// what is sent follows what the file IS and what the agent SAID, never which
 /// provider is on the other end.
 ///
-/// A picture goes as a picture and a recording as a recording, where the agent
+/// An image goes as an image and a recording as a recording, where the agent
 /// takes them, because that is the form a model can actually look at or listen
 /// to. Everything else — a PDF, a spreadsheet, an archive, a page of notes —
 /// goes as a resource link, which every agent MUST support: a name and a
@@ -1828,7 +1828,7 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
     let name = attachment["alt"].as_str().unwrap_or("the attached file");
     let mime = attachment_mime(attachment, "application/octet-stream");
 
-    if mime.starts_with("image/") && carries.pictures {
+    if mime.starts_with("image/") && carries.images {
         if let Some(data) = attached_bytes(attachment) {
             return Ok(ContentBlock::Image(ImageContent::new(data, mime)));
         }
@@ -1842,10 +1842,10 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
     // Everything below needs the file itself, which only the store has. Without
     // it there is no URI to point the agent at, and the only thing left is to
     // say so — which is why the reason names the capability when there was one:
-    // a picture stopped here was stopped by what the agent said, not by us.
+    // an image stopped here was stopped by what the agent said, not by us.
     let Some(path) = attachment["asset"].as_str().and_then(kept_file) else {
-        return Err(if mime.starts_with("image/") && !carries.pictures {
-            format!("{name} (this agent says it cannot be sent pictures, and the file was not kept)")
+        return Err(if mime.starts_with("image/") && !carries.images {
+            format!("{name} (this agent says it cannot be sent images, and the file was not kept)")
         } else if mime.starts_with("audio/") && !carries.audio {
             format!("{name} (this agent says it cannot be sent audio, and the file was not kept)")
         } else {
@@ -1906,10 +1906,10 @@ fn prompt_content(command: &Command, carries: Carries) -> Result<Vec<ContentBloc
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    // A part says where a picture sits between the words; the picture itself
+    // A part says where an image sits between the words; the image itself
     // rides once in `images`, which is also what the record is written from.
     // Pairing them here by id keeps one copy of the base64 in the request
-    // instead of two (bw-ad3r.3). A part that still carries the whole picture
+    // instead of two (bw-ad3r.3). A part that still carries the whole image
     // inline is honoured as it always was, so a page that has not reloaded
     // since the change keeps working.
     let named = |part: &Value| -> Option<Value> {
@@ -1919,7 +1919,7 @@ fn prompt_content(command: &Command, carries: Carries) -> Result<Vec<ContentBloc
         let wanted = part["id"].as_str()?;
         attachments
             .iter()
-            .find(|picture| picture["id"].as_str() == Some(wanted))
+            .find(|image| image["id"].as_str() == Some(wanted))
             .cloned()
     };
     let parts = command.fields.get("parts").and_then(Value::as_array);
@@ -2373,7 +2373,7 @@ pub struct AcpDriver {
     ///
     /// ACP gates image, audio and embedded-resource blocks on the matching
     /// `promptCapabilities` flag. We never read any of them and always sent the
-    /// block, so attaching a picture to a chat on an agent that cannot take one
+    /// block, so attaching an image to a chat on an agent that cannot take one
     /// failed the whole `session/prompt` — losing what he had typed along with
     /// the attachment, under a red error that named neither (bw-t26l.20). Set
     /// from the initialize answer; see `Carries::default` for what is assumed
@@ -4237,7 +4237,7 @@ mod tests {
 
     fn prompt_with_images(images: Value) -> Command {
         let mut fields = serde_json::Map::new();
-        fields.insert("text".into(), json!("what is in this picture?"));
+        fields.insert("text".into(), json!("what is in this image?"));
         fields.insert("images".into(), images);
         Command {
             kind: CommandKind::PromptSend,
@@ -4245,32 +4245,32 @@ mod tests {
         }
     }
 
-    /// The writing box attaches a picture as `{mime, dataUrl, alt}`, so that is
+    /// The message input attaches an image as `{mime, dataUrl, alt}`, so that is
     /// the shape the prompt has to survive. It used to be read for `data` and
     /// `base64` keys that the app has never sent: the block was dropped, the
-    /// prompt went out as text alone, and the agent — with the picture sitting
-    /// in the person's own bubble looking delivered — answered that no picture
+    /// prompt went out as text alone, and the agent — with the image sitting
+    /// in the user's own bubble looking delivered — answered that no image
     /// had been attached (bw-t26l.20).
     #[test]
-    fn an_attached_picture_reaches_the_agent() {
+    fn an_attached_image_reaches_the_agent() {
         let command = prompt_with_images(json!([{
             "mime": "image/png",
             "dataUrl": "data:image/png;base64,iVBORw0KGgo=",
             "alt": "a screenshot",
         }]));
         let content = prompt_content(&command, Carries::default()).unwrap();
-        assert_eq!(content.len(), 2, "the text and the picture both go out");
+        assert_eq!(content.len(), 2, "the text and the image both go out");
         match &content[1] {
             ContentBlock::Image(image) => {
                 assert_eq!(image.data, "iVBORw0KGgo=");
                 assert_eq!(image.mime_type, "image/png");
             }
-            other => panic!("the picture must go as an image block, got {other:?}"),
+            other => panic!("the image must go as an image block, got {other:?}"),
         }
     }
 
     #[test]
-    fn attached_pictures_keep_their_places_between_the_words() {
+    fn attached_images_keep_their_places_between_the_words() {
         let mut command = prompt_with_images(json!([]));
         command.fields.insert(
             "parts".into(),
@@ -4292,12 +4292,12 @@ mod tests {
         assert!(matches!(&content[4], ContentBlock::Text(text) if text.text == " after"));
     }
 
-    /// The writing box names each picture in its parts and sends the picture
+    /// The message input names each image in its parts and sends the image
     /// itself once, in `images`. Carrying the base64 in both put every
     /// attachment on the wire twice and halved what one message could hold
     /// before the request was refused (bw-ad3r.3).
     #[test]
-    fn a_part_names_its_picture_and_the_picture_travels_once() {
+    fn a_part_names_its_image_and_the_image_travels_once() {
         let mut command = prompt_with_images(json!([
             {"id":"two", "mime":"image/jpeg", "dataUrl":"data:image/jpeg;base64,REVG", "alt":"two.jpg"},
             {"id":"one", "mime":"image/png", "dataUrl":"data:image/png;base64,QUJD", "alt":"one.png"},
@@ -4318,10 +4318,10 @@ mod tests {
         assert!(matches!(&content[2], ContentBlock::Image(image) if image.data == "REVG"));
     }
 
-    /// A page open across the change still sends the whole picture inside its
+    /// A page open across the change still sends the whole image inside its
     /// parts. It keeps working rather than losing the attachment on reload.
     #[test]
-    fn a_part_still_carrying_its_whole_picture_is_honoured() {
+    fn a_part_still_carrying_its_whole_image_is_honoured() {
         let mut command = prompt_with_images(json!([]));
         command.fields.insert(
             "parts".into(),
@@ -4335,14 +4335,14 @@ mod tests {
         assert!(matches!(&content[0], ContentBlock::Image(image) if image.data == "QUJD"));
     }
 
-    /// A picture that names its file instead of carrying it still reaches the
+    /// An image that names its file instead of carrying it still reaches the
     /// agent whole: the bytes are read back out of the store (bw-oamr.5).
     ///
     /// This is what makes it safe for the message — and so the event log — to
     /// hold only the name. If the read-back ever broke, the agent would be
-    /// handed a message with the picture silently missing from it.
+    /// handed a message with the image silently missing from it.
     #[test]
-    fn a_picture_kept_in_the_store_is_read_back_for_the_agent() {
+    fn an_image_kept_in_the_store_is_read_back_for_the_agent() {
         let _turn = THE_STORE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let root = tempfile::tempdir().unwrap();
         std::env::set_var("ATELIER_PRESENTATION_MEDIA_DIR", root.path());
@@ -4355,25 +4355,25 @@ mod tests {
         let content = prompt_content(&command, Carries::default()).unwrap();
         assert!(
             content.iter().any(|block| matches!(block, ContentBlock::Image(image) if image.data == "QUJD")),
-            "the picture did not reach the agent: {content:?}",
+            "the image did not reach the agent: {content:?}",
         );
 
         // A name the store has nothing under is left out rather than sent as an
-        // empty picture.
+        // empty image.
         let missing = prompt_with_images(json!([
             {"id":"one", "mime":"image/png", "dataUrl":"", "alt":"one.png", "asset":format!("{}.png", "b".repeat(64))},
         ]));
         assert!(
             !prompt_content(&missing, Carries::default()).unwrap().iter().any(|block| matches!(block, ContentBlock::Image(_))),
-            "a picture the store does not have became a block anyway",
+            "an image the store does not have became a block anyway",
         );
         std::env::remove_var("ATELIER_PRESENTATION_MEDIA_DIR");
     }
 
-    /// A part naming a picture that is not in `images` leaves the sentence
+    /// A part naming an image that is not in `images` leaves the sentence
     /// alone rather than becoming an empty block the agent has to puzzle over.
     #[test]
-    fn a_part_naming_no_picture_we_hold_is_dropped() {
+    fn a_part_naming_no_image_we_hold_is_dropped() {
         let mut command = prompt_with_images(json!([
             {"id":"one", "mime":"image/png", "dataUrl":"data:image/png;base64,QUJD", "alt":"one.png"},
         ]));
@@ -4392,9 +4392,9 @@ mod tests {
 
     /// A caller that already holds the two halves apart does not have to build a
     /// data URL to hand them over, and one that sends neither is not turned into
-    /// an empty picture the agent has to make sense of.
+    /// an empty image the agent has to make sense of.
     #[test]
-    fn a_picture_is_read_from_whichever_half_the_caller_holds() {
+    fn an_image_is_read_from_whichever_half_the_caller_holds() {
         let command = prompt_with_images(json!([
             {"base64": "QUJD", "mimeType": "image/jpeg"},
             {"mime": "image/gif", "dataUrl": "not-a-data-url"},
@@ -4406,12 +4406,12 @@ mod tests {
                 assert_eq!(image.data, "QUJD");
                 assert_eq!(image.mime_type, "image/jpeg");
             }
-            other => panic!("the picture must go as an image block, got {other:?}"),
+            other => panic!("the image must go as an image block, got {other:?}"),
         }
         // The other two have neither bytes nor a file in the store, so there is
         // nothing to send. They are named in one closing line rather than
         // dropped in silence: the agent must not answer about what never came.
-        assert_eq!(content.len(), 3, "the two empty pictures must be accounted for: {content:?}");
+        assert_eq!(content.len(), 3, "the two empty images must be accounted for: {content:?}");
         match &content[2] {
             ContentBlock::Text(text) => {
                 assert!(text.text.starts_with("[Left off: "), "{text:?}");
@@ -4421,34 +4421,34 @@ mod tests {
         }
     }
 
-    /// An agent that says it cannot take pictures still gets the sentence.
+    /// An agent that says it cannot take images still gets the sentence.
     ///
     /// ACP gates an image block on `promptCapabilities.image`, and an agent
     /// that has not advertised it refuses the whole `session/prompt` when one
-    /// arrives. We sent it regardless, so attaching a picture in such a chat
+    /// arrives. We sent it regardless, so attaching an image in such a chat
     /// lost the words the owner had typed along with it, under an error that
-    /// named neither. The picture cannot be delivered either way; his turn can.
+    /// named neither. The image cannot be delivered either way; the user's turn can.
     #[test]
-    fn a_picture_an_agent_cannot_take_does_not_take_the_message_down_with_it() {
+    fn an_image_an_agent_cannot_take_does_not_take_the_message_down_with_it() {
         let command = prompt_with_images(json!([{
             "mime": "image/png",
             "dataUrl": "data:image/png;base64,iVBORw0KGgo=",
             "alt": "a screenshot",
         }]));
 
-        let content = prompt_content(&command, Carries { pictures: false, ..Carries::default() }).unwrap();
+        let content = prompt_content(&command, Carries { images: false, ..Carries::default() }).unwrap();
         let words = content
             .iter()
             .map(|block| match block {
                 ContentBlock::Text(text) => text.text.clone(),
-                other => panic!("nothing but words may go to an agent that takes no pictures, got {other:?}"),
+                other => panic!("nothing but words may go to an agent that takes no images, got {other:?}"),
             })
             .collect::<Vec<_>>();
-        assert_eq!(words[0], "what is in this picture?");
+        assert_eq!(words[0], "what is in this image?");
         // And he is told, in the turn itself, why the thing he attached is not
-        // in it. Silence would have the agent answer about a picture it never
+        // in it. Silence would have the agent answer about an image it never
         // received, which is the failure this replaced.
-        assert!(words[1].contains("cannot be sent pictures"), "{words:?}");
+        assert!(words[1].contains("cannot be sent images"), "{words:?}");
 
         // The same command to an agent that can take one is unchanged.
         let taken = prompt_content(&command, Carries::default()).unwrap();
@@ -4543,7 +4543,7 @@ mod tests {
     }
 
     /// What an agent takes is read off its own initialize answer, and an agent
-    /// that said nothing is assumed to take a picture and nothing else.
+    /// that said nothing is assumed to take an image and nothing else.
     #[test]
     fn what_an_agent_takes_is_read_off_its_own_answer() {
         let said = |capabilities: Value| Carries::read(&json!({"agentCapabilities":{"promptCapabilities":capabilities}}));
@@ -4552,15 +4552,15 @@ mod tests {
         assert_eq!(said(json!({})), Carries::default());
         assert_eq!(
             said(json!({"image": false, "audio": false, "embeddedContext": false})),
-            Carries { pictures: false, audio: false, embedded: false },
+            Carries { images: false, audio: false, embedded: false },
         );
         assert_eq!(
             said(json!({"image": true, "audio": true, "embeddedContext": true})),
-            Carries { pictures: true, audio: true, embedded: true },
+            Carries { images: true, audio: true, embedded: true },
         );
-        // Anything but a plain no leaves pictures on: they are the one kind
+        // Anything but a plain no leaves images on: they are the one kind
         // with no link to fall back to inside the conversation.
-        assert!(said(json!({"image": "yes"})).pictures);
+        assert!(said(json!({"image": "yes"})).images);
 
         // And the three facts survive the word they are carried in.
         for word in 0..8u8 {

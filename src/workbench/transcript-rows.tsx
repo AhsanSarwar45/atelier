@@ -758,7 +758,7 @@ export const ToolRow = memo(function ToolRow({
           ))}
         </div>
       )}
-      {/* What the call answered with, when it answered with a picture. Under
+      {/* What the call answered with, when it answered with an image. Under
           the row rather than behind its click: a screenshot IS the answer, and
           an answer nobody can see without knowing to open the row is the
           failure this replaced (bw-t26l.20). */}
@@ -1279,15 +1279,15 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
  * attached. A sent message drew the thumbnail and not the chip — in its place
  * were the app's own `[Image: name]` words, which is what the owner reported.
  * So the chip is drawn here too, from the offset the composer recorded
- * (bw-oamr.4). The pictures keep the grid above regardless; the chip is an
- * addition to the message, never a replacement for the picture.
+ * (bw-oamr.4). The images keep the grid above regardless; the chip is an
+ * addition to the message, never a replacement for the image.
  *
  * The offsets only mean anything against the text they were taken from, and
  * the drawn text is not always it: `withoutProposedPlans` takes a plan out and
  * trims the ends, either of which moves everything after. Trimming is a fixed
  * shift and is worked around; a plan actually taken out is not, and those
  * attachments simply go without a chip. Nothing is lost either way, because the
- * picture itself is in the grid above and never depended on this.
+ * image itself is in the grid above and never depended on this.
  */
 function chipsInPlace(item: Extract<TranscriptItem, { kind: 'message' }>): { at: number; image: ImagePayload }[] {
   const drawn = withoutProposedPlans(item.text);

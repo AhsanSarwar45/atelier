@@ -30,7 +30,7 @@ BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
   node scripts/chat-shows-its-work.mjs
 ```
 
-`SHOT=<path>` saves a picture of the first working second; `ASK=` replaces the
+`SHOT=<path>` saves a screenshot of the first working second; `ASK=` replaces the
 prompt. It spends one small turn.
 
 ## `chat-wakes-on-send.py`
@@ -134,9 +134,9 @@ Starts a session and sends no turn to it.
 
 ## `shoot-chat-everything.mjs`
 
-Not a check — the one picture the chat work is judged on, and both halves of the
+Not a check — the one screenshot the chat work is judged on, and both halves of the
 claim are in it: a command opened onto what it ran and what it printed, and the
-line the compact answer gave. It was two pictures, and the named one carried
+line the compact answer gave. It was two screenshots, and the named one carried
 half (bw-1u1.29); it now refuses to save anything unless the command row really
 is open onto its output.
 

@@ -14,8 +14,8 @@ import { restartInstance } from './restart';
  * The unit cases under src/workbench/__tests__ and workbench/src/__tests__
  * prove the merge and the markup on their own. This one proves the two ends are
  * joined through the real server, the real sidecar and a real agent — that what
- * the install knows is what the reader is offered, and that the picture the job
- * is signed off on is a picture of the running app.
+ * the install knows is what the user is offered, and that the screenshot the job
+ * is signed off on is a screenshot of the running app.
  *
  * Run with the hermetic adapters and installed-provider stand-ins:
  * BEADS_E2E_ACP_ADAPTERS="$PWD/tests/fixtures/acp-adapters" \

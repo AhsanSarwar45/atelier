@@ -46,7 +46,7 @@ function git(at: string, ...args: string[]): void {
   execFileSync('git', args, { cwd: at, stdio: 'pipe' });
 }
 
-/** Ten numbered lines, so a line's number is readable in the picture. */
+/** Ten numbered lines, so a line's number is readable in the screenshot. */
 const SOURCE = `${Array.from({ length: 10 }, (_, at) => `const line${at + 1} = ${at + 1};`).join('\n')}\n`;
 
 /** The four lines the reader will select, as they are written in the file. */

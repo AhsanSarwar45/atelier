@@ -504,7 +504,7 @@ test.describe('how a chat scrolls', () => {
   });
 
   /**
-   * Growth that adds no message: a picture waiting to be sent grows the box he
+   * Growth that adds no message: an image waiting to be sent grows the box the user
    * types in under the conversation, and the window itself changes size. Both
    * move the end without a word being said, and both must leave him wherever he
    * is looking — at the end if that is where he was, and on his own row if not.
@@ -516,7 +516,7 @@ test.describe('how a chat scrolls', () => {
       await openChatList(page, kept.projectId);
       await readChat(page, chat);
 
-      // A picture waiting to go: the tray under the typing box appears and the
+      // An image waiting to go: the tray under the typing box appears and the
       // conversation above it loses that much room.
       await page.getByTestId('image-input').setInputFiles({
         name: 'dot.png',

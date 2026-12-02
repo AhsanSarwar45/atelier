@@ -475,7 +475,7 @@ const BadgeDot = React.forwardRef<HTMLSpanElement, BadgeDotOwnProps>(function Ba
  * CodeMirror draws the writing box's contents itself: a badge standing in for
  * an attachment or a path is a `WidgetType`, whose `toDOM` hands back an
  * element, so there is no React there to render `<Badge>` into. That one seam
- * is how the composer's picture chip came to be a SECOND chip — it borrowed
+ * is how the composer's image chip came to be a SECOND chip — it borrowed
  * `badgeVariants` but not the component, and so shipped without the icon, the
  * file kind's colour, and, worst, without the `data-slot` below. The floor in
  * `globals.css` exempts chips from the 44px touch minimum BY that attribute,

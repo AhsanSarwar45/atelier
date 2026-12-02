@@ -8,15 +8,15 @@ import { expect, test, type Page } from '@playwright/test';
 import { ruledPng } from './fixture-png';
 
 /**
- * A picture opened from a chat is drawn fully opaque at once, however soon it
+ * An image opened from a chat is drawn fully opaque at once, however soon it
  * is touched (bw-ux93q).
  *
  * The viewer used to fade in. A wheel or click during that fade often left the
- * picture stuck half transparent. The viewer no longer fades, so this case
+ * image stuck half transparent. The viewer no longer fades, so this case
  * opens it, works it at once, and checks that nothing on it is animating and
  * that the window and the dim behind it are at full opacity.
  *
- * Run: scripts/workbench-e2e.sh tests/e2e/a-picture-opens-fully-drawn.spec.ts
+ * Run: scripts/workbench-e2e.sh tests/e2e/an-image-opens-fully-drawn.spec.ts
  */
 
 const SHOTS = join(__dirname, '..', 'results');
@@ -30,7 +30,7 @@ function recordDir(projectPath: string): string {
   return join(config, 'projects', projectPath.replace(/[^a-zA-Z0-9]/g, '-'));
 }
 
-function aChatWithAPicture(projectPath: string) {
+function aChatWithAnImage(projectPath: string) {
   const id = randomUUID();
   const dir = recordDir(projectPath);
   mkdirSync(dir, { recursive: true });
@@ -59,7 +59,7 @@ function aChatWithAPicture(projectPath: string) {
 /** What is still moving on the viewer, and how opaque its window and dim are. */
 async function drawnState(page: Page) {
   return page.evaluate(() => {
-    const viewer = document.querySelector('[data-testid="picture-viewer"]') as HTMLElement;
+    const viewer = document.querySelector('[data-testid="image-viewer"]') as HTMLElement;
     const overlay = viewer.previousElementSibling as HTMLElement;
     return {
       running: [viewer, overlay].flatMap((el) => el.getAnimations()).length,
@@ -69,7 +69,7 @@ async function drawnState(page: Page) {
   });
 }
 
-test('a picture opened from a chat is fully drawn however soon it is touched', async ({ page, request }) => {
+test('an image opened from a chat is fully drawn however soon it is touched', async ({ page, request }) => {
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const url = new URL(route.request().url());
@@ -83,7 +83,7 @@ test('a picture opened from a chat is fully drawn however soon it is touched', a
   const made = await request.post('/api/projects', { data: { name: 'opens-drawn', path: FIXTURE, isTest: true } });
   expect(made.status(), await made.text()).toBe(201);
   const project = (await made.json()) as { id: string };
-  const chat = aChatWithAPicture(FIXTURE);
+  const chat = aChatWithAnImage(FIXTURE);
   try {
     const opened = await request.post('/api/workbench/command', {
       data: { type: 'session.open', externalId: chat.id, provider: 'claude', projectId: project.id, projectPath: FIXTURE },
@@ -97,16 +97,16 @@ test('a picture opened from a chat is fully drawn however soon it is touched', a
 
     for (let round = 0; round < 5; round += 1) {
       await thumbnail.click();
-      const viewer = page.getByTestId('picture-viewer');
+      const viewer = page.getByTestId('image-viewer');
       await expect(viewer).toBeVisible();
       // Straight away, inside what used to be the fade.
       expect(await drawnState(page)).toEqual({ running: 0, viewer: '1', overlay: '1' });
-      const box = (await page.getByTestId('picture-zoom-viewport').boundingBox())!;
+      const box = (await page.getByTestId('image-zoom-viewport').boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.wheel(0, -200);
       await page.mouse.dblclick(box.x + box.width / 3, box.y + box.height / 3);
       expect(await drawnState(page)).toEqual({ running: 0, viewer: '1', overlay: '1' });
-      if (round === 0) await page.screenshot({ path: join(SHOTS, 'picture-opens-fully-drawn.png') });
+      if (round === 0) await page.screenshot({ path: join(SHOTS, 'image-opens-fully-drawn.png') });
       await page.keyboard.press('Escape');
       await expect(viewer).toHaveCount(0);
     }

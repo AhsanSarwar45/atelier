@@ -52,7 +52,7 @@ const panelVariants = cva('', {
        */
       nested: 'border-border/60 bg-background/50',
       /**
-       * Floats over a picture: dark whatever the theme, because what is under
+       * Floats over an image: dark whatever the theme, because what is under
        * it could be any colour, so white controls on it always read.
        */
       media: 'border-white/10 bg-black/70 text-white',

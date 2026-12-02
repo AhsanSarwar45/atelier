@@ -3,7 +3,7 @@
  *
  * On a phone these panels ARE the screen — no dimmed page around the edge to
  * tap, and a small cross in one corner. Two of the four had no key out at all:
- * a reader who did not spot the cross was stuck looking at a token picture with
+ * a reader who did not spot the cross was stuck looking at a token usage with
  * their conversation somewhere behind it (bw-81wt.18).
  *
  * So the shell every panel wears owns the way out, and this asks each panel for

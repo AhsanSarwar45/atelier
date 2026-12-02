@@ -91,7 +91,7 @@ beforeEach(() => {
   // the rest are answered plainly so nothing else goes red.
   answering.mockImplementation(async (cmd: { type: string }) =>
     cmd.type === 'session.stop' ? stopping() : { model: null, effort: null });
-  // The live store and the picture loader both reach for the browser's own
+  // The live store and the image loader both reach for the browser's own
   // things, which a bench has none of. Neither is what this is about.
   vi.stubGlobal('WebSocket', class {
     onmessage: ((e: { data: string }) => void) | null = null;

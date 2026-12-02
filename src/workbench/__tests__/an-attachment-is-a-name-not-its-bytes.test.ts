@@ -16,12 +16,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { attachmentSrc } from '@/workbench/attachment-store';
-import { promptFromDraft, type DraftPicture } from '@/workbench/composer-attachments';
+import { promptFromDraft, type DraftImage } from '@/workbench/composer-attachments';
 import { inlineMediaBounds } from '@/workbench/media-bounds';
 
 const BYTES = 'data:image/png;base64,iVBORw0KGgo=';
 
-const kept = (over: Partial<DraftPicture> = {}): DraftPicture => ({
+const kept = (over: Partial<DraftImage> = {}): DraftImage => ({
   id: 'one',
   mime: 'image/png',
   dataUrl: BYTES,
@@ -31,21 +31,21 @@ const kept = (over: Partial<DraftPicture> = {}): DraftPicture => ({
 });
 
 describe('what is sent', () => {
-  it('leaves a kept picture’s bytes behind', () => {
+  it('leaves a kept image’s bytes behind', () => {
     const { images } = promptFromDraft('look [[atelier-image:one]]', [kept()]);
     expect(images).toHaveLength(1);
     expect(images[0]!.asset).toBe(`${'a'.repeat(64)}.png`);
     expect(images[0]!.dataUrl, 'the bytes went out with the message anyway').toBe('');
   });
 
-  it('keeps the bytes of a picture the store never took', () => {
-    // The store refusing is not a reason to lose the picture: without its own
+  it('keeps the bytes of an image the store never took', () => {
+    // The store refusing is not a reason to lose the image: without its own
     // bytes there would be nothing left of it at all.
     const { images } = promptFromDraft('look [[atelier-image:one]]', [kept({ asset: undefined })]);
     expect(images[0]!.dataUrl).toBe(BYTES);
   });
 
-  it('still says where the picture sat in the words', () => {
+  it('still says where the image sat in the words', () => {
     const { text, images } = promptFromDraft('before [[atelier-image:one]] after', [kept()]);
     expect(text).toBe('before  after');
     expect(images[0]!.at).toBe('before '.length);
@@ -53,7 +53,7 @@ describe('what is sent', () => {
 });
 
 describe('what is drawn', () => {
-  it('fetches a kept picture from the store', () => {
+  it('fetches a kept image from the store', () => {
     expect(attachmentSrc(kept())).toContain(`/api/presentation-assets/${'a'.repeat(64)}.png`);
   });
 
@@ -61,8 +61,8 @@ describe('what is drawn', () => {
     expect(attachmentSrc({ dataUrl: BYTES })).toBe(BYTES);
   });
 
-  it('holds a kept picture’s place open from its recorded shape', () => {
-    // Nothing here can read a header any more, so a picture with no recorded
+  it('holds a kept image’s place open from its recorded shape', () => {
+    // Nothing here can read a header any more, so an image with no recorded
     // shape is the one that jumps (bw-cdav.3) — hence it is carried.
     const sized = inlineMediaBounds({ dataUrl: '', width: 600, height: 300 });
     expect(sized.aspectRatio).toBe('600 / 300');

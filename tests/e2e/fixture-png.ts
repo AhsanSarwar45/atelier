@@ -2,7 +2,7 @@ import { crc32, deflateSync } from 'node:zlib';
 
 /**
  * A real PNG, encoded here rather than committed as a binary or pulled from a
- * library: the test needs a picture that is obviously a picture on screen, and
+ * library: the test needs an image that is obviously an image on screen, and
  * one it can regenerate byte-for-byte.
  */
 function chunk(type: string, data: Buffer): Buffer {
@@ -54,14 +54,14 @@ export function quadrantPng(size = 120): Buffer {
 }
 
 /**
- * A big picture with a fine grid on it, for proving a zoom is anchored.
+ * A big image with a fine grid on it, for proving a zoom is anchored.
  *
  * "The pixel under the pointer stayed under the pointer" is a claim about one
  * point, and a flat colour cannot carry it: the eye needs a landmark it can
  * find again after the scale changed. So this is ruled every `step` pixels,
  * with a heavier line every fifth one and the colour walking across the
- * picture, which makes every crossing distinguishable from every other. It is
- * also deliberately larger than any viewport, so the picture overflows its box
+ * image, which makes every crossing distinguishable from every other. It is
+ * also deliberately larger than any viewport, so the image overflows its box
  * and there is somewhere to pan to.
  */
 export function ruledPng(width: number, height: number, step = 40): Buffer {

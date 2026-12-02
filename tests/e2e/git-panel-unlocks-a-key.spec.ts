@@ -6,7 +6,7 @@ import { expect, test, type APIRequestContext, type Locator } from '@playwright/
 
 import { command } from './fixture-external';
 
-/** Wait until a dialog has finished fading in, so a picture of it is honest. */
+/** Wait until a dialog has finished fading in, so a screenshot of it is honest. */
 async function settled(dialog: Locator): Promise<void> {
   await expect
     .poll(async () => dialog.evaluate((box) => getComputedStyle(box).opacity), { timeout: 10_000 })
@@ -15,8 +15,8 @@ async function settled(dialog: Locator): Promise<void> {
 
 /**
  * The same for a toast, which slides up from under the window rather than
- * fading: a picture taken while it is still on its way shows it half off the
- * bottom of the screen, which is a picture of the animation and not of the
+ * fading: a screenshot taken while it is still on its way shows it half off the
+ * bottom of the screen, which is a screenshot of the animation and not of the
  * app. Waited for by where it has come to rest, since its opacity is 1 for the
  * whole of the journey.
  */
@@ -269,7 +269,7 @@ test.describe('a push that needs the key unlocked', () => {
       // The whole window, not the rail: the asking is the app's own modal
       // dialog now (bw-ahf2.1) and is drawn over the page rather than inside
       // the rail, so a crop of the rail would prove nothing about it. Waited
-      // for first — a dialog caught in the middle of its own fade is a picture
+      // for first — a dialog caught in the middle of its own fade is a screenshot
       // of a half-drawn app, not of what a reader sees.
       await settled(asking);
       await page.screenshot({ path: `${SHOTS}/a-locked-key-is-asked-about.png` });
@@ -314,7 +314,7 @@ test.describe('a push that needs the key unlocked', () => {
       // A second in, with the push still running: the one moment the whole of
       // bw-8qrr.2 is about, photographed before anything is asserted about it
       // so that the same line can be run against the code as it was and the
-      // two pictures put side by side.
+      // two screenshots put side by side.
       await page.waitForTimeout(1_200);
       await page.screenshot({ path: `${SHOTS}/the-moment-after-the-passphrase.png` });
 

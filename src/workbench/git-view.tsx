@@ -243,7 +243,7 @@ function Section({
  *
  * The letter used to be the whole of it, and every letter was drawn in the one
  * grey the section headings were drawn in — RGB(161,161,170), measured off the
- * screen — so an added file, a changed one and a new one were the same picture
+ * screen — so an added file, a changed one and a new one looked the same
  * and telling them apart meant reading the heading above the row instead of
  * glancing at the row (bw-8dp8.10). Every other git client colours these.
  *

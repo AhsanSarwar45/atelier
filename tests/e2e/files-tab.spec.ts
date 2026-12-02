@@ -21,7 +21,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * for, and it deliberately does not repeat what the cards below it already say.
  *
  * The project is a real one on the disk: a nested tree, a folder git ignores, a
- * file changed since the commit, and a picture, a video, an SVG and a Markdown
+ * file changed since the commit, and an image, a video, an SVG and a Markdown
  * file. Nothing here is mocked but the agent's own words, because there is no
  * agent — the chat is a fixture snapshot, and what "sent" means is asserted
  * against the exact command the app puts on the wire.
@@ -36,7 +36,7 @@ const CHAT = 'files-tab-round-trip';
 
 test.use({ deviceScaleFactor: 2, viewport: { width: 1440, height: 900 } });
 
-/** Ten numbered lines, so a line named in a message is readable in the picture. */
+/** Ten numbered lines, so a line named in a message is readable in the screenshot. */
 const DEEP = `${Array.from({ length: 10 }, (_, at) => `const line${at + 1} = ${at + 1};`).join('\n')}\n`;
 
 const MARKDOWN = `# The project, read in place
@@ -329,7 +329,7 @@ test('a path in a message opens the file at its line, and lines copied there go 
     const sentId = (commands.find((command) => command.type === 'prompt.send') as { messageId?: string }).messageId ?? 'asked';
 
     // The agent's side of it, pushed back the way the server would have, so the
-    // last picture is the conversation the reader ends up looking at.
+    // last screenshot is the conversation the user ends up looking at.
     await page.evaluate((view) => {
       (window as unknown as { pushChatSnapshot: (data: unknown) => void }).pushChatSnapshot(view);
     }, foldAll([

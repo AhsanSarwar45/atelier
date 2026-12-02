@@ -9,7 +9,7 @@ import { aChatSomebodyElseIsIn, aProjectOfItsOwn, openChatTab } from './fixture-
 /**
  * The shared search, drawn for chats and files, on a desktop and on a
  * phone: every control reachable, nothing said twice, results readable
- * (bw-ac7z.1). SEARCH_SHOTS names the set of pictures taken.
+ * (bw-ac7z.1). SEARCH_SHOTS names the set of screenshots taken.
  */
 const SIZES = [
   { name: 'desktop', viewport: { width: 1440, height: 900 }, touch: false },

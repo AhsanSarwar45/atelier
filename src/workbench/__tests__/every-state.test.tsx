@@ -393,7 +393,7 @@ describe('the last thing written in a record', () => {
     expect(answerOwed(person([{ type: 'text', text: 'run the tests' }]))).toBe(true);
   });
 
-  it('the person sent a picture and no words: an answer is owed', () => {
+  it('the user sent an image and no words: an answer is owed', () => {
     expect(answerOwed(person([{ type: 'image', source: {} }]))).toBe(true);
   });
 

@@ -12,7 +12,7 @@ use std::path::Path;
 const IMAGE_LIMIT: usize = 25 * 1024 * 1024;
 /// What one attached file may weigh.
 ///
-/// Far above the picture limit because this is the ceiling for a video, and a
+/// Far above the image limit because this is the ceiling for a video, and a
 /// short screen recording is tens of megabytes before anyone has done anything
 /// unusual. It is a ceiling rather than an absence of one: the bytes cross the
 /// wire base64'd, which costs a third again, and a file with no limit at all is
@@ -1114,7 +1114,7 @@ pub fn widget_specs(text: &str) -> Vec<Value> {
         .collect()
 }
 
-fn picture(cwd: &Path, named: &Value, fallback: &str) -> Option<Value> {
+fn image(cwd: &Path, named: &Value, fallback: &str) -> Option<Value> {
     let root = fs::canonicalize(cwd).ok()?;
     let path = fs::canonicalize(root.join(named["path"].as_str()?)).ok()?;
     let allowed = path.starts_with(&root)
@@ -1139,7 +1139,7 @@ fn picture(cwd: &Path, named: &Value, fallback: &str) -> Option<Value> {
     )
 }
 pub fn comparison_specs(text: &str, cwd: &Path) -> Vec<Value> {
-    fenced(text,"atelier-image-compare").into_iter().filter_map(|source|serde_json::from_str::<Value>(source).ok()).filter_map(|spec|{let mode=spec["mode"].as_str().unwrap_or("side_by_side");if !matches!(mode,"side_by_side"|"wipe"){return None}Some(serde_json::json!({"mode":mode,"before":picture(cwd,&spec["before"],"Before")?,"after":picture(cwd,&spec["after"],"After")?}))}).collect()
+    fenced(text,"atelier-image-compare").into_iter().filter_map(|source|serde_json::from_str::<Value>(source).ok()).filter_map(|spec|{let mode=spec["mode"].as_str().unwrap_or("side_by_side");if !matches!(mode,"side_by_side"|"wipe"){return None}Some(serde_json::json!({"mode":mode,"before":image(cwd,&spec["before"],"Before")?,"after":image(cwd,&spec["after"],"After")?}))}).collect()
 }
 
 fn option<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, String> {
@@ -1305,10 +1305,10 @@ pub fn png_dimensions(bytes: &[u8]) -> Option<Dimensions> {
 
 /// The shape of a PNG, GIF, WebP or JPEG, read off its header.
 ///
-/// The same reading `picture-shape.ts` does in the browser. A picture sent as a
+/// The same reading `image-shape.ts` does in the browser. An image sent as a
 /// name rather than bytes has nothing there to read, so the shape travels with
-/// the name, and the page can hold the picture's place before it arrives.
-pub fn picture_dimensions(b: &[u8]) -> Option<Dimensions> {
+/// the name, and the page can hold the image's place before it arrives.
+pub fn image_dimensions(b: &[u8]) -> Option<Dimensions> {
     let be16 = |at: usize| Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?) as u32);
     let le16 = |at: usize| Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) as u32);
     let le24 = |at: usize| {
@@ -1552,7 +1552,7 @@ mod tests {
     #[test]
     fn an_attached_file_is_kept_under_the_digest_of_its_bytes() {
         let root = tempfile::tempdir().unwrap();
-        let bytes = b"not a picture at all".to_vec();
+        let bytes = b"not an image at all".to_vec();
         let asset = import_attachment(&bytes, "notes.md", root.path()).unwrap();
         let (digest_part, extension) = asset.split_once('.').unwrap();
         assert_eq!(digest_part.len(), 64, "kept under a sha256 of its bytes");

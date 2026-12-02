@@ -16,20 +16,20 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * `[Image: name]` prose in its place, so what he read back was not what he
  * wrote.
  *
- * The place travels as a number on the picture now, so the sent message wears
- * the same chip in the same spot, and the pictures keep the grid above the
+ * The place travels as a number on the image now, so the sent message wears
+ * the same chip in the same spot, and the images keep the grid above the
  * words they always had.
  *
  * Set BADGE_IN_PLACE_BEFORE to seed the same message the old way — the prose in
- * the text, no position on either picture — which is how the "before" half of
+ * the text, no position on either image — which is how the "before" half of
  * the evidence is taken.
  */
 
 const CHAT = 'badge-in-place-fixture';
 
-// A 160x100 checkerboard. Big enough to be seen in the evidence: a picture
+// A 160x100 checkerboard. Big enough to be seen in the evidence: an image
 // too small to make out proves the count and nothing a reader can check.
-const PICTURE =
+const IMAGE =
   'data:image/png;base64,' +
   'iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAAAAAAk3WRTAAAAbklEQVR42u3ZMQ0AMAwDsMIp' +
   'fyhDNAK5u6ly7hx+o9QJ6ZBXvQIEBAQEBAQEBAQEXA38CZN6gICAgICAgICAgIC7gVYdICAg' +
@@ -43,13 +43,13 @@ test('a sent message wears its attachment chip where the badge sat', async ({ pa
 
   const before = process.env.BADGE_IN_PLACE_BEFORE;
   // How the composer used to write it: its own prose where each badge stood,
-  // and nothing anywhere saying where the pictures belonged.
+  // and nothing anywhere saying where the images belonged.
   const oldText = 'Here is the board [Image: board.png] and here is the chat [Image: chat.png] beside it';
-  // And how it writes it now: his words only, with the place on the picture.
+  // And how it writes it now: the user's words only, with the place on the image.
   const newText = 'Here is the board  and here is the chat  beside it';
   const text = before ? oldText : newText;
-  const board = { mime: 'image/png', dataUrl: PICTURE, alt: 'board.png', ...(before ? {} : { at: newText.indexOf(' and here') + 1 }) };
-  const chat = { mime: 'image/png', dataUrl: PICTURE, alt: 'chat.png', ...(before ? {} : { at: newText.indexOf(' beside it') + 1 }) };
+  const board = { mime: 'image/png', dataUrl: IMAGE, alt: 'board.png', ...(before ? {} : { at: newText.indexOf(' and here') + 1 }) };
+  const chat = { mime: 'image/png', dataUrl: IMAGE, alt: 'chat.png', ...(before ? {} : { at: newText.indexOf(' beside it') + 1 }) };
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
@@ -98,7 +98,7 @@ test('a sent message wears its attachment chip where the badge sat', async ({ pa
     await expect(page.getByText('Here is the board')).toBeVisible();
 
     const message = page.locator('[data-testid="user-message"]');
-    // The pictures keep their grid above the words, whichever way it was sent.
+    // The images keep their grid above the words, whichever way it was sent.
     await expect(message.locator('[data-testid="attachment-grid"]')).toHaveCount(1);
     await expect(message.locator('[data-testid="message-image"]')).toHaveCount(2);
 

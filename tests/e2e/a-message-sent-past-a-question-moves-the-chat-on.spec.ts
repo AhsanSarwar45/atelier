@@ -16,7 +16,7 @@
  *   BEADS_E2E_ACP_ADAPTERS="$PWD/tests/fixtures/acp-adapters" \
  *     scripts/workbench-e2e.sh tests/e2e/a-message-sent-past-a-question-moves-the-chat-on.spec.ts
  *
- * THE_CHAT_STICKS=1 takes the picture of the build before the fix.
+ * THE_CHAT_STICKS=1 takes the screenshot of the build before the fix.
  */
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

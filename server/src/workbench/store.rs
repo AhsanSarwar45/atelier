@@ -46,7 +46,7 @@ pub fn import_recipe(provider: &str) -> i64 {
 /// once kept its rows again from the event log; there is no log now, so a fold
 /// change must carry the rows it changes forward itself.
 ///
-/// 1: a picture a call answered with is kept on the call's row (bw-343e.1).
+/// 1: an image a call answered with is kept on the call's row (bw-343e.1).
 /// 2: a call's row keeps when it began and ended (bw-iavgo.1).
 /// 3: a call's row keeps the widgets the presenter printed (bw-yh4nu).
 const TRANSCRIPT_FOLD_VERSION: i64 = 3;
@@ -1420,7 +1420,7 @@ fn belongs_to_its_project(
             }
         }
         let mut json = serde_json::to_string(event).map_err(json_error)?;
-        if carries_pictures(event.kind) && json.len() > BASE64_KEPT {
+        if carries_images(event.kind) && json.len() > BASE64_KEPT {
             let mut value = serde_json::to_value(event).map_err(json_error)?;
             if scrub_base64(&mut value) > 0 {
                 json = serde_json::to_string(&value).map_err(json_error)?;
@@ -3294,9 +3294,9 @@ fn projection_items_for_event(
             .unwrap_or_default()
     };
     let keys: Vec<String> = match event.kind {
-        // A picture a call answered with names the call, not a message, and
+        // An image a call answered with names the call, not a message, and
         // the row it has to reach is that call's. Asking for `message:` with
-        // nothing after the colon loaded no row at all, so the picture had
+        // nothing after the colon loaded no row at all, so the image had
         // nowhere to land even once the fold knew where to put it (bw-343e.1).
         EventKind::Image if !field("toolCallId").is_empty() => {
             vec![format!("tool:{}", field("toolCallId"))]
@@ -3402,14 +3402,14 @@ pub(crate) fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
 ///
 /// A screenshot or a PDF read came back from the agent as base64, and the
 /// tool event kept it: the raw ACP echo holds it twice (`rawOutput` and
-/// `content`), each progress report again, and the picture itself is already
+/// `content`), each progress report again, and the image itself is already
 /// its own `image` event. One PDF read of twenty pages stored 5 MB per event;
 /// the manager's record reached 11 GB, and reading it filled the page cache
 /// the service is limited by (bw-xeeqg.14). Nothing reads these runs back —
 /// the transcript shows the `image` event — so they are kept as a note.
 const BASE64_KEPT: usize = 4096;
 
-fn carries_pictures(kind: EventKind) -> bool {
+fn carries_images(kind: EventKind) -> bool {
     matches!(
         kind,
         EventKind::ToolStarted | EventKind::ToolProgress | EventKind::ToolCompleted
@@ -4268,21 +4268,21 @@ mod tests {
     }
 
     #[test]
-    fn tool_events_keep_no_base64_pictures() {
+    fn tool_events_keep_no_base64_images() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("workbench.db");
         let store = Store::open(&path).unwrap();
         store
             .create_session(&session("chat", "claude", None, "2026-09-27T00:00:00Z"))
             .unwrap();
-        let picture = "/9j/".to_string() + &"A".repeat(200_000);
-        let data_url = format!("data:image/png;base64,{picture}");
+        let image = "/9j/".to_string() + &"A".repeat(200_000);
+        let data_url = format!("data:image/png;base64,{image}");
         let completed = |seq: i64| -> Event {
             serde_json::from_value(json!({
                 "type":"tool.completed", "sessionId":"chat", "seq":seq, "at":"now",
                 "toolCallId":format!("call-{seq}"), "ok":true, "output":"read 1 page",
-                "acp":{"rawOutput":[{"type":"image","source":{"type":"base64","data":picture}}],
-                       "content":[{"content":{"type":"image","data":picture}}]}
+                "acp":{"rawOutput":[{"type":"image","source":{"type":"base64","data":image}}],
+                       "content":[{"content":{"type":"image","data":image}}]}
             }))
             .unwrap()
         };
@@ -4303,7 +4303,7 @@ mod tests {
         assert!(stored(1).len() < 1_000, "{} bytes stored", stored(1).len());
         assert_eq!(fresh["acp"]["rawOutput"][0]["source"]["data"], "[200004 bytes of base64 not stored]");
         assert_eq!(fresh["output"], "read 1 page");
-        assert!(stored(2).len() > 200_000, "the picture itself is kept");
+        assert!(stored(2).len() > 200_000, "the image itself is kept");
 
         assert!(!is_base64_run(&"word ".repeat(2_000)));
     }
@@ -5596,7 +5596,7 @@ mod tests {
     /// Opening a chat reads the events of the rows it shows and no others.
     ///
     /// The first page picked its events by the ids inside each event's JSON,
-    /// so it read every tool result, progress report and picture the chat had
+    /// so it read every tool result, progress report and image the chat had
     /// ever stored: a gigabyte on the owner's busiest chat, on the one thread
     /// every send and stop waits behind. An old call's result is stored here
     /// as text that is not JSON at all, so a page that so much as looks inside
@@ -5638,16 +5638,16 @@ mod tests {
         assert_eq!(parent_of("child"), Some(json!("task")));
     }
 
-    /// Reopening a chat still shows the picture an agent read.
+    /// Reopening a chat still shows the image an agent read.
     ///
     /// The manager's report: "images dont show when we reload a chat (the
     /// images that usually show when agent reads an image)". The read goes
     /// through the stored rows, not through the browser's own fold, and the
-    /// picture rides an event that names the CALL rather than a message. This
+    /// image rides an event that names the CALL rather than a message. This
     /// is the whole road -- record the events, then read the page back the way
     /// a reopened chat does (bw-343e.1).
     #[test]
-    fn a_picture_an_agent_read_is_still_there_when_the_chat_is_reopened() {
+    fn an_image_an_agent_read_is_still_there_when_the_chat_is_reopened() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let mut seq = 0;
@@ -5661,13 +5661,13 @@ mod tests {
                 .append_event(&serde_json::from_value(Value::Object(object)).unwrap())
                 .unwrap());
         };
-        let picture = json!({
+        let image = json!({
             "mime":"image/png",
             "dataUrl":"data:image/png;base64,iVBORw0KGgo=",
             "alt":"Tool image"
         });
         append(json!({"type":"tool.started","toolCallId":"read","name":"Read","title":"Read shot.png"}));
-        append(json!({"type":"image","messageId":null,"toolCallId":"read","image":picture}));
+        append(json!({"type":"image","messageId":null,"toolCallId":"read","image":image}));
         append(json!({"type":"tool.completed","toolCallId":"read","ok":true}));
 
         let page = store.transcript_items("looked", None, 40).unwrap();
@@ -5678,13 +5678,13 @@ mod tests {
             .expect("the call is on the page");
         assert_eq!(
             call["images"],
-            json!([picture]),
-            "the picture is read back onto the call that answered with it: {call:?}"
+            json!([image]),
+            "the image is read back onto the call that answered with it: {call:?}"
         );
 
         // The other road into the same chat: the folded rows the store keeps as
         // a cache. Paging back through an open chat is served from there, and
-        // it dropped the picture for its own separate reason.
+        // it dropped the image for its own separate reason.
         let cached: Vec<Value> = store
             .connection
             .prepare("SELECT json FROM transcript_item WHERE session_id='looked'")
@@ -5699,8 +5699,8 @@ mod tests {
             .expect("the call has a folded row");
         assert_eq!(
             folded["images"],
-            json!([picture]),
-            "the folded row keeps the picture too: {folded:?}"
+            json!([image]),
+            "the folded row keeps the image too: {folded:?}"
         );
     }
 

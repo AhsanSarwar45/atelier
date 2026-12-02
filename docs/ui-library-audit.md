@@ -41,7 +41,7 @@ it are moved onto it.
 | Spinner, and a loading state on `Button` | about 40 `Loader2 animate-spin` in 25 files | `Spinner` (`spinner.tsx`), `Button loading` |
 | Switch | shared-library | `Switch` (`switch.tsx`) |
 | Collapsible (disclosure) | shared-library, active-guidance, bead-detail, transcript-rows, subagent-panel, git-diff-view, chat-tab todo panel, mcp-servers-panel | `Collapsible`, `CollapsibleTriggerRow`, `CollapsibleContent` (`collapsible.tsx`) |
-| Toggle group (segmented single choice) | file-preview, commit-search, picture-viewer, visual-artifact-view, start-from-card, where-to-work, chat-tab, catalogue category bars, search scope | `ToggleGroup`, `ToggleGroupItem` (`toggle-group.tsx`) |
+| Toggle group (segmented single choice) | file-preview, commit-search, image-viewer, visual-artifact-view, start-from-card, where-to-work, chat-tab, catalogue category bars, search scope | `ToggleGroup`, `ToggleGroupItem` (`toggle-group.tsx`) |
 | Button group (split button) | chat-sidebar, chat-tab | `ButtonGroup` (`button-group.tsx`) |
 | Tiny button size (20 px) | file-viewer, file-preview, commit-details, filter-tree, chat-tab, terminal-tabs | `Button size="2xs"` (with `mode="icon"` for icon-only) |
 | Input with icon slots and a size | commit-search, mcp-catalogue, plugin-catalogue (`QueryBox` in `src/search/parts.tsx` already does this) | `Input size="sm"` with `start` / `end`; `QueryBox` now wraps it |
@@ -68,7 +68,7 @@ drawing but use library parts for any ordinary control inside them.
 
 - The code editor, terminal pane, diff cells, status donut, token bar and
   diagram nodes in chat widgets.
-- The before/after wipe handle in image-comparison and picture-viewer.
+- The before/after wipe handle in image-comparison and image-viewer.
 - Draggable dividers (`split-column`, `resize-divider`), and the drag and
   resize handles of the terminal's floating window. The window's frame is the
   library's `FloatingWindow`.
@@ -129,7 +129,7 @@ drawing but use library parts for any ordinary control inside them.
 - `update-banner.tsx` "Update & Restart" → `Button mode="link" variant="success"`; "Skip this version" and "Details" beside it → `Button mode="link" variant="dim"`
 - `commit-details.tsx` "More" / "Less" and the parent commits → `Button mode="link" variant="foreground" size="2xs"`
 - `copyable-text.tsx` clickable `<span>` → `Button mode="link" size="inherit"`, with the band reach on a phone
-- `attachment-grid.tsx` clickable `<img>` → the picture inside a `Button`
+- `attachment-grid.tsx` clickable `<img>` → the image inside a `Button`
 - `path-chip.tsx` link chip → `Button mode="link" size="inherit"`; the chips built into painted HTML are the same button spelled out from `buttonVariants`; the listener is unchanged
 - `git-view.tsx` file name → `Button mode="link" size="inherit"` with the row reach; the listener is unchanged
 
@@ -176,7 +176,7 @@ drawing but use library parts for any ordinary control inside them.
 
 ### Panels and banners repainted (done in bw-weih.11)
 
-`Panel` gained `shape="strip"` (a notice across the top of a pane, edged only underneath), the tones `accent` (the chosen box), `nested` (a box inside a box) and `media` (controls over a picture), and the insets `bar` (a row of buttons) and `xs` (one line of small print).
+`Panel` gained `shape="strip"` (a notice across the top of a pane, edged only underneath), the tones `accent` (the chosen box), `nested` (a box inside a box) and `media` (controls over an image), and the insets `bar` (a row of buttons) and `xs` (one line of small print).
 
 - `agent-files-browser.tsx` save error and "First 2 MB" → `Panel shape="strip"`, `danger` and `attention`
 - `chat-sidebar.tsx` restore error and stale-server notice → `Panel shape="strip"`, `danger` and `attention`
@@ -185,7 +185,7 @@ drawing but use library parts for any ordinary control inside them.
 - `mcp-catalogue.tsx`, `plugin-catalogue.tsx`, `accounts-settings.tsx` bordered lists → `Panel asChild tone="frame" inset="none"` around the list
 - `visual-artifact-view.tsx` mock-up card → `Panel tone` (`accent`, `default`, `success`, `attention`) with `inset="md"`; the reset / full-screen bar → `Panel tone="overlay" inset="bar"`
 - `transcript-rows.tsx` plan text inside the proposal → `Panel tone="nested"`; the custom answer → `Panel tone="accent"` while chosen
-- `picture-viewer.tsx` zoom and comparison bars → `Panel tone="media" inset="bar"`
+- `image-viewer.tsx` zoom and comparison bars → `Panel tone="media" inset="bar"`
 - `transcript-rows.tsx` question options → `Panel asChild` around the label, `accent` when chosen and `frame` when not
 - `token-view.tsx` local `Card` → renamed `TitledPanel`; nothing shadows the library's `Card`
 - `add-project-dialog.tsx` Local boards choices → `Button variant="outline"`, no Panel classes
@@ -193,7 +193,7 @@ drawing but use library parts for any ordinary control inside them.
 ### Tabs, toggles, switches and disclosures (done in bw-weih.7)
 
 - Tab strips built from `role="tab"` → `Tabs`: the open-files strip and the terminal's shells are now the library's tab strip; an editor tab can wear a mark in place of its cross.
-- Single choice from primary/outline `Button`s → toggle group or `RadioGroup`: Source / Preview, the picture comparison's layout, the commit filter's time windows, an animation's named states, the card's agent, where a new chat works and on which branch, a new chat's agent and account, and the shared library's categories are `ToggleGroup`s (it gained `outline`, `media` and `optional`); what to do with a plan is a `RadioGroup`.
+- Single choice from primary/outline `Button`s → toggle group or `RadioGroup`: Source / Preview, the image comparison's layout, the commit filter's time windows, an animation's named states, the card's agent, where a new chat works and on which branch, a new chat's agent and account, and the shared library's categories are `ToggleGroup`s (it gained `outline`, `media` and `optional`); what to do with a plan is a `RadioGroup`.
 - `Checkbox` used for a single-choice question → `RadioGroup`: a question with one answer is a `RadioGroup`, its own-words answer one more option.
 - Hand-drawn switch → `Switch`: the shared library's "On for this project" is the library `Switch` beside its words.
 - `<details>` disclosures → Collapsible: a card's Design and Notes, the guidance diagnostics, every fold in the shared library (Supporting material and Advanced settings keep their panel heading as the trigger), an option's preview, and an MCP server's launch command, which was a button flipping its own state.
@@ -207,9 +207,9 @@ Buttons resized, recoloured or rounded by `className` now take the library's
 size, variant and radius props.
 
 - Round buttons (the composer's controls, queued messages, a chat's menus) are `radius="full"`.
-- The twenty-pixel pane-toolbar buttons (the file viewer's save, reload and keep; the picture zoom; a commit's sha; the rename pencil; the tree's fold; the terminal's plus and history) are `size="2xs"`, with `mode="icon"` when square. The file viewer's four icon buttons are `ToolButton`s, so their hover words are a `Tooltip` rather than `title=`. The `xs` and `sm` icon sizes had a `[[` typo that left their icons unsized; it is fixed.
+- The twenty-pixel pane-toolbar buttons (the file viewer's save, reload and keep; the image zoom; a commit's sha; the rename pencil; the tree's fold; the terminal's plus and history) are `size="2xs"`, with `mode="icon"` when square. The file viewer's four icon buttons are `ToolButton`s, so their hover words are a `Tooltip` rather than `title=`. The `xs` and `sm` icon sizes had a `[[` typo that left their icons unsized; it is fixed.
 - The settings back arrow is a `ToolButton`; the approve button is the `success` variant; the question note toggle is `dim`.
-- A picture's zoom and close are the new `media` variant, as the toggle group already had.
+- An image's zoom and close are the new `media` variant, as the toggle group already had.
 - The tags "Create" and "Cancel", the usage and token closes, and the copy-code button use sizes from the library; the image widget is `size="none"`.
 - A branch chip's cross is `BadgeButton`, which is now a real `<button>`.
 - Every `Loader2 animate-spin` is `Spinner`, sized by its prop (`chat-state-chip` keeps Loader2 as an icon in its table of states).

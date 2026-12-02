@@ -76,7 +76,7 @@ function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void 
         {/*
           A bell with a count on it, the same on every width. It used to be the
           words "Waiting on you" on an outlined button, which is a sentence in a
-          bar of pictures — and on a phone that sentence took the room the bar
+          bar of icons — and on a phone that sentence took the room the bar
           needed for the project's own name (bw-rpgh.2). The words are not lost:
           they are the button's label, so the tooltip says them and a screen
           reader hears them along with the count.

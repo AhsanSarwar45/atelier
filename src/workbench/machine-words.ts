@@ -991,7 +991,7 @@ export const SPOKEN_KINDS: string[] = KIT_SPEAKS.map((spoken) => spoken.kind);
  * whole automated background-task event, five paragraphs long and opening "NOT
  * A MESSAGE FROM THE USER", was drawn as five paragraphs he had typed —
  * twenty-one times. A worker fork's briefing, the same. The kit's note about
- * the size of a picture he pasted was drawn as an interrupt, seven times, each
+ * the size of an image the user pasted was drawn as an interrupt, seven times, each
  * one telling him to multiply coordinates by 1.76.
  *
  * Recognised by SHAPE and never by wording, for the reason the bracket rule
@@ -1071,13 +1071,13 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: ['user/pasted_image'],
     means:
-      "the kit's note about a picture he pasted, written for the model that has to point at things inside it. It is one bracketed line, so the rule under this one drew it as an interrupt",
+      "the SDK's note about an image the user pasted, written for the model that has to point at things inside it. It is one bracketed line, so the rule under this one drew it as an interrupt",
     knownBy: /^\[Image: /,
     read: (text) => ({
       kind: 'user/pasted_image',
       rank: 'detail',
       audience: 'machine',
-      text: 'You pasted a picture.',
+      text: 'You pasted an image.',
       body: text,
     }),
   },
@@ -1174,7 +1174,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
 /**
  * A message standing in his name, read — or `null` when he really did type it.
  *
- * Order is the rule: the picture note and the agent report are both bracketed
+ * Order is the rule: the image note and the agent report are both bracketed
  * and the bracket rule would swallow either, so the shapes that say something
  * specific are asked first.
  */

@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { fullness } from '@/workbench/context-window';
-import { NOTHING, spendIn, splitOf, taskSpend, turnsIn } from '@/workbench/token-picture';
+import { NOTHING, spendIn, splitOf, taskSpend, turnsIn } from '@/workbench/task-spend';
 
 /** One recorded line, as the kit writes one. */
 const line = (
@@ -83,11 +83,11 @@ describe('the whole task', () => {
   ];
 
   it('counts turns, calls and the times the chat forgot itself', () => {
-    const picture = taskSpend(record);
-    expect(picture.turns).toBe(3);
-    expect(picture.toolCalls).toBe(3);
-    expect(picture.forgettings).toBe(2);
-    expect(picture.total.total).toBe(3_390);
+    const spend = taskSpend(record);
+    expect(spend.turns).toBe(3);
+    expect(spend.toolCalls).toBe(3);
+    expect(spend.forgettings).toBe(2);
+    expect(spend.total.total).toBe(3_390);
   });
 
   it('spans every forgetting: the summaries are inside the record, not a new one', () => {
@@ -96,19 +96,19 @@ describe('the whole task', () => {
   });
 
   it('names what its subagents cost, apart and folded in', () => {
-    const picture = taskSpend(record, [
+    const spend = taskSpend(record, [
       { model: 'claude-opus-5', spend: splitOf({ input_tokens: 1, output_tokens: 9 }) },
       { model: 'claude-haiku-4-5', spend: splitOf({ cache_read_input_tokens: 500 }) },
     ]);
-    expect(picture.subagentCount).toBe(2);
-    expect(picture.subagents.total).toBe(510);
-    expect(picture.own.total).toBe(3_390);
-    expect(picture.total.total).toBe(3_900);
+    expect(spend.subagentCount).toBe(2);
+    expect(spend.subagents.total).toBe(510);
+    expect(spend.own.total).toBe(3_390);
+    expect(spend.total.total).toBe(3_900);
   });
 
   it('gives one row per model, the biggest spender first', () => {
-    const picture = taskSpend(record, [{ model: 'claude-haiku-4-5', spend: splitOf({ cache_read_input_tokens: 5 }) }]);
-    expect(picture.models.map((m) => [m.model, m.spend.total, m.turns])).toEqual([
+    const spend = taskSpend(record, [{ model: 'claude-haiku-4-5', spend: splitOf({ cache_read_input_tokens: 5 }) }]);
+    expect(spend.models.map((m) => [m.model, m.spend.total, m.turns])).toEqual([
       ['claude-opus-5', 2_260, 2],
       ['claude-sonnet-5', 1_130, 1],
       ['claude-haiku-4-5', 5, 0],

@@ -1,39 +1,40 @@
 'use client';
 
 import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+
 import { ZoomIn } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
-import type { ImageComparison } from '@/workbench/protocol';
-import { inlineMediaBounds } from '@/workbench/media-bounds';
 import { attachmentSrc } from '@/workbench/attachment-store';
+import { inlineMediaBounds } from '@/workbench/media-bounds';
+import type { ImageComparison } from '@/workbench/protocol';
 
 /**
- * The line between the two pictures, drawn so it can be found on either.
+ * The line between the two images, drawn so it can be found on either.
  *
- * A single-coloured line is only ever visible on half the pictures it could be
+ * A single-coloured line is only ever visible on half the images it could be
  * drawn over: the theme's own line vanished into the dark chip strip the
  * manager was comparing, and a white one vanishes just as completely into a
  * screenshot of a white page (bw-kcri). Two tones, taken from the same pair the
  * theme already uses for a surface and the ink on it, means one of them always
- * contrasts — the core carries it on a pale picture and the outline on a dark
+ * contrasts — the core carries it on a pale image and the outline on a dark
  * one, in either theme.
  */
 const DIVIDER = 'w-0.5 bg-background ring-1 ring-foreground';
 
 /**
- * Why the wheel does nothing here, while it zooms every other picture surface
+ * Why the wheel does nothing here, while it zooms every other image surface
  * (bw-gy6z).
  *
  * This is the thumbnail sitting inside a message, not the viewer. Two things
  * are already spoken for on it: the drag is the wipe's split, which is the only
- * way to move the line, and the wheel is the transcript's scroll. A picture
- * that ate the wheel would be a picture the reader could not scroll past — the
+ * way to move the line, and the wheel is the transcript's scroll. An image
+ * that ate the wheel would be an image the user could not scroll past — the
  * transcript would snag every time the pointer crossed one, which is worse than
  * anything zooming here would buy. So the gesture lives one level up, in
- * `picture-viewer.tsx`, which this opens through `onLook` — the same route the
- * picture grid takes, so there is one zoomable surface rather than three.
+ * `image-viewer.tsx`, which this opens through `onLook` — the same route the
+ * image grid takes, so there is one zoomable surface rather than three.
  */
 
 export function ImageComparisonView({ comparison, onLook }: {
@@ -57,7 +58,10 @@ export function ImageComparisonView({ comparison, onLook }: {
               className="block h-auto w-full whitespace-normal p-0" onClick={() => onLook(comparison)}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={attachmentSrc(image)} alt={image.alt} className="cursor-zoom-in rounded border border-border/60 object-contain transition-opacity hover:opacity-90" style={inlineMediaBounds(image)} />
-            </Button> : <img src={attachmentSrc(image)} alt={image.alt} className="rounded border border-border/60 object-contain" style={inlineMediaBounds(image)} />}
+            </Button> : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={attachmentSrc(image)} alt={image.alt} className="rounded border border-border/60 object-contain" style={inlineMediaBounds(image)} />
+            )}
             <figcaption className="mt-1 text-xs text-muted-foreground">{image.alt}</figcaption>
           </figure>
         ))}
@@ -65,16 +69,16 @@ export function ImageComparisonView({ comparison, onLook }: {
     );
   }
 
-  // A wipe's labels and its zoom control sit UNDER the picture, not on it.
-  // Laid over it they were readable only while the picture was big enough to
+  // A wipe's labels and its zoom control sit UNDER the image, not on it.
+  // Laid over it they were readable only while the image was big enough to
   // have spare room, and a comparison is often the opposite of that: the proof
   // of a spacing change is a strip of chips a few dozen pixels tall. On the one
   // the manager was looking at, the two labels — each a whole sentence, because
-  // a label here is the alt text the agent wrote — were wider than the picture
+  // a label here is the alt text the agent wrote — were wider than the image
   // and hid all of it, and the round zoom button pinned to the top corner was
-  // taller than the picture, so the frame's own overflow cut it in half
-  // (bw-7v5c). Below it, neither can cover the picture and nothing clips them,
-  // whatever shape the picture turns out to be.
+  // taller than the image, so the frame's own overflow cut it in half
+  // (bw-7v5c). Below it, neither can cover the image and nothing clips them,
+  // whatever shape the image turns out to be.
   //
   // Which side is which then has to be said in words. Side by side, position
   // says it; a wipe draws both halves in one box, so the caption names them.

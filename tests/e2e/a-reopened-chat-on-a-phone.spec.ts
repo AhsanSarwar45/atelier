@@ -7,14 +7,14 @@ import { expect, test } from '@playwright/test';
 import { quadrantPng } from './fixture-png';
 
 /**
- * A reopened chat on a phone: the picture a call answered with is still there,
+ * A reopened chat on a phone: the image a call answered with is still there,
  * and a table too wide for the screen is pushed sideways instead of crushed.
  *
  * Both are the manager's own report. "images dont show when we reload a chat
- * (the images that usually show when agent reads an image)" -- the picture
+ * (the images that usually show when agent reads an image)" -- the image
  * rides an event that names the CALL and leaves `messageId` null, and every
  * road a reopened chat takes into the record looked for a message, so the
- * picture was on the screen while the chat was live and gone the moment it was
+ * image was on the screen while the chat was live and gone the moment it was
  * read back (bw-343e.1). "tables arr too cramped cureently on mobile ... the
  * columns should be horizontally scrollable inside the table" -- a table never
  * narrows past its min-content width, so on a phone every column collapsed to
@@ -28,12 +28,12 @@ const CHAT = 'aa11bb22-cc33-dd44-ee55-ff6677889900';
 const SHOTS = join(process.cwd(), 'tests', 'results');
 
 /**
- * The picture, the shape a call answers with: a mime type, the bytes, a word.
+ * The image, the shape a call answers with: a mime type, the bytes, a word.
  *
  * Four coloured quadrants, so a screenshot cannot be argued with -- a blank
- * square proves nothing about whether a picture was drawn or merely reserved.
+ * square proves nothing about whether an image was drawn or merely reserved.
  */
-const PICTURE = {
+const IMAGE = {
   mime: 'image/png',
   dataUrl: `data:image/png;base64,${quadrantPng(180).toString('base64')}`,
   alt: 'Tool image',
@@ -70,9 +70,9 @@ function seed(project: { id: string; path: string }): void {
     );
     const told: Record<string, unknown>[] = [
       { type: 'tool.started', toolCallId: 'read', name: 'Read', title: 'Read board.png' },
-      // The picture names the CALL. `messageId` is null, and that is the whole
+      // The image names the CALL. `messageId` is null, and that is the whole
       // of what went missing.
-      { type: 'image', messageId: null, toolCallId: 'read', image: PICTURE },
+      { type: 'image', messageId: null, toolCallId: 'read', image: IMAGE },
       { type: 'tool.completed', toolCallId: 'read', ok: true },
       { type: 'message.started', messageId: 'said', role: 'assistant' },
       { type: 'text.delta', messageId: 'said', text: `Here is what the board holds:\n\n${TABLE}\n` },
@@ -88,7 +88,7 @@ function seed(project: { id: string; path: string }): void {
   }
 }
 
-test('a reopened chat on a phone keeps its picture and pushes its table sideways', async ({
+test('a reopened chat on a phone keeps its image and pushes its table sideways', async ({
   page,
   request,
 }) => {
@@ -123,14 +123,14 @@ test('a reopened chat on a phone keeps its picture and pushes its table sideways
     await expect(page.getByTestId('chat-loading')).toBeHidden({ timeout: 120_000 });
 
     // Taken before anything is asserted, so a run on a build without the fix
-    // still leaves the picture of what the manager was looking at.
+    // still leaves the screenshot of what the manager was looking at.
     mkdirSync(SHOTS, { recursive: true });
     await page.waitForTimeout(1_000);
     await page.screenshot({ path: join(SHOTS, 'reopened-on-a-phone.png'), fullPage: true });
 
-    // The picture the call answered with, drawn on the call's own row.
-    const picture = page.locator(`img[src="${PICTURE.dataUrl}"]`);
-    await expect(picture).toBeVisible({ timeout: 60_000 });
+    // The image the call answered with, drawn on the call's own row.
+    const image = page.locator(`img[src="${IMAGE.dataUrl}"]`);
+    await expect(image).toBeVisible({ timeout: 60_000 });
     expect(broke, `the transcript threw while drawing: ${broke.join('; ')}`).toEqual([]);
 
     // The table scrolls INSIDE itself: it is wider than its own box, and the

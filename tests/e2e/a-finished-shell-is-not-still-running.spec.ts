@@ -20,7 +20,7 @@ import { writeChatWithSubagent } from './fixture-record';
  *
  * Proved off a written record, because that is the reading a reopened chat
  * gets. Two shells: one the kit has written an ending for, one it has not, so
- * the picture shows the two apart — done with its exit code, against the
+ * the screenshot shows the two apart — done with its exit code, against the
  * lost-sight row an asleep chat draws for work nobody reported on.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/a-finished-shell-is-not-still-running.spec.ts
@@ -151,7 +151,7 @@ test('a shell the kit has written an ending for is over on the panel, beside one
     });
     await expect(still, 'a shell nobody has ended was finished by guesswork').toHaveAttribute('data-state', 'stopped');
 
-    // Finished rows live behind the panel's fold; open it so the picture shows
+    // Finished rows live behind the panel's fold; open it so the screenshot shows
     // both, then let the fold land before the shot.
     await page.getByTestId('toggle-stopped-agents').click();
     // A shell's row carries no result paragraph (subagent-panel.tsx, bw-sb5g.2), so

@@ -7,7 +7,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { discardFixture, makeFixtureProject } from './fixture-project';
 import {
   raggedChatSaid,
-  raggedChatSaidWithPictures,
+  raggedChatSaidWithImages,
   writeLongChat,
   type LongChat,
   type Spoken,
@@ -353,11 +353,11 @@ test.describe('scrolling up through a long chat', () => {
   }
 
   test('the row being read stays where it is while older messages arrive above it', async ({ page, request }) => {
-    const ground = await makeGround(request, 'pictures', raggedChatSaidWithPictures);
+    const ground = await makeGround(request, 'images', raggedChatSaidWithImages);
     try {
       const worst = await walksUp(page, ground);
       // eslint-disable-next-line no-console
-      console.log('with pictures', JSON.stringify(worst));
+      console.log('with images', JSON.stringify(worst));
       const jumped = worst.filter((w) => w.moved === null || Math.abs(w.moved - WHEEL) > STILL);
       expect(
         jumped,
@@ -379,7 +379,7 @@ test.describe('scrolling up through a long chat', () => {
    *
    * Every pixel of every row is therefore known the moment the row is drawn, so
    * anything that moves the reader here is the chat measuring a row it had only
-   * guessed at — not a picture arriving late, which is a different fault on a
+   * guessed at — not an image arriving late, which is a different fault on a
    * different card (bw-cdav.3). The rows are as ragged as before: a one-line
    * answer above a forty-line one, so the guesses are wrong by hundreds of
    * pixels and the correction has something to correct.

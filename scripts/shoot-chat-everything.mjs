@@ -1,5 +1,5 @@
 /**
- * The picture this job is judged on: a command opened onto its own output, and
+ * The screenshot this job is judged on: a command opened onto its own output, and
  * the line carrying the answer `/compact` gave.
  *
  * Runs one small turn in a fresh chat, opens everything, and saves the foot of
@@ -38,7 +38,7 @@ const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
 await page.goto(`${screen}/project?id=${project.id}&tab=chat&chat=${started.id}`);
 await page.getByTestId('mode-picker').waitFor({ timeout: 120_000 });
 
-// Let it run without stopping to ask, so the picture has a command in it.
+// Let it run without stopping to ask, so the screenshot has a command in it.
 await page.getByTestId('mode-picker').click();
 await page.locator('[data-testid="mode-picker-option"][data-value="bypassPermissions"]').click();
 await page.waitForTimeout(1500);
@@ -55,7 +55,7 @@ const row = page.getByTestId('tool-row').first();
 await row.waitFor({ timeout: 180_000 });
 await page.waitForTimeout(6000);
 
-// Both halves in ONE picture, because one picture is what the job is judged on:
+// Both halves in ONE screenshot, because one screenshot is what the job is judged on:
 // a command opened onto what it printed AND the line the compact answer gave.
 // Taking them separately left the named file carrying half the claim (bw-1u1.29).
 await say('/compact');
@@ -70,7 +70,7 @@ await page.waitForTimeout(500);
 await row.evaluate((el) => el.scrollIntoView({ block: 'start' }));
 await page.waitForTimeout(800);
 
-// Both halves have to be ON the picture, not merely on the page: the named file
+// Both halves have to be ON the screenshot, not merely on the page: the named file
 // carried the command half and the compact half was saved elsewhere (bw-1u1.29).
 const view = page.viewportSize();
 const printed = await row.getByTestId('tool-output').first().boundingBox();

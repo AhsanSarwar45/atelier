@@ -56,7 +56,7 @@ const RETIRED_RULE_FILES: &[&str] = &[
     "machinery/skills/atelier/references/visual-artifacts.md",
     // Moved to the atelier-browser skill.
     "machinery/skills/atelier-reference/references/screen-check.md",
-    "machinery/hooks/picture-gate.py",
+    crate::workbench::store::legacy_names::OLD_IMAGE_HOOK_FILE,
     "machinery/hooks/agent-fence.py",
     "machinery/hooks/session-context.py",
     // Retired with the board.

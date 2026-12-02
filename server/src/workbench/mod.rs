@@ -62,7 +62,7 @@ pub mod registry;
 pub mod screen_check;
 pub mod search_index;
 pub mod search_query;
-pub mod transcript_pictures;
+pub mod transcript_images;
 pub mod session_policy;
 pub mod signin;
 pub mod storage_index;

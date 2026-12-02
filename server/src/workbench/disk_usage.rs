@@ -34,7 +34,7 @@ pub struct AgeGroup {
     pub chats: usize,
     /// The chats' own records in the chat database.
     pub bytes: u64,
-    /// Pictures and files the chats show.
+    /// Images and files the chats show.
     pub media: u64,
 }
 

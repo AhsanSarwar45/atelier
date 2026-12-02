@@ -1,12 +1,12 @@
 'use client';
 
 /**
- * One picture that opens full size: the chat's `image` widget, and every
- * single picture a task card or a grid cell shows (a before and after pair is
- * `ImageComparisonView`'s). One implementation, so a picture looks and behaves
+ * One image that opens full size: the chat's `image` widget, and every
+ * single image a task card or a grid cell shows (a before and after pair is
+ * `ImageComparisonView`'s). One implementation, so an image looks and behaves
  * the same wherever it is drawn: a zoom badge in its corner, "Open full size"
  * on hover, the full-screen viewer on a click, and a plain box saying so when
- * the picture is gone (a cleanup rule removed the stored file).
+ * the image is gone (a cleanup rule removed the stored file).
  */
 import { useState } from 'react';
 
@@ -15,13 +15,13 @@ import { ZoomIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { PictureViewer } from '@/workbench/picture-viewer';
+import { ImageViewer } from '@/workbench/image-viewer';
 import { StoredImage } from '@/workbench/stored-image';
 
 /**
- * In a task card or a grid cell a picture sits among lines of text, so it is
+ * In a task card or a grid cell an image sits among lines of text, so it is
  * kept to their scale: its own width, at most 12rem tall, framed like the
- * other pictures there. A click still opens it full screen.
+ * other images there. A click still opens it full screen.
  */
 const COMPACT_BUTTON = 'inline-block w-auto max-w-full align-top';
 const COMPACT_IMAGE = 'max-h-48 w-auto rounded border border-border/60';
@@ -29,15 +29,15 @@ const COMPACT_IMAGE = 'max-h-48 w-auto rounded border border-border/60';
 export function ZoomableImage({ src, alt, caption, className, compact = false }: {
   src: string;
   alt: string;
-  /** Shown under the picture. */
+  /** Shown under the image. */
   caption?: string;
-  /** The figure around the picture. */
+  /** The figure around the image. */
   className?: string;
   /** Kept small, for a card or a cell rather than a chat message. */
   compact?: boolean;
 }) {
   const [looking, setLooking] = useState(false);
-  // A picture a cleanup rule removed has nothing to open full size.
+  // An image a cleanup rule removed has nothing to open full size.
   const [gone, setGone] = useState(false);
   return (
     <figure className={className} data-testid="zoomable-image">
@@ -54,7 +54,7 @@ export function ZoomableImage({ src, alt, caption, className, compact = false }:
         </Tooltip>
       )}
       {caption && <figcaption className="mt-2 text-xs text-muted-foreground">{caption}</figcaption>}
-      {looking && <PictureViewer image={{ mime: 'image/*', dataUrl: src, alt }} onClose={() => setLooking(false)} />}
+      {looking && <ImageViewer image={{ mime: 'image/*', dataUrl: src, alt }} onClose={() => setLooking(false)} />}
     </figure>
   );
 }

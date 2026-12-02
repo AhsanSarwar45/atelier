@@ -555,7 +555,7 @@ test.describe('a chat another program is in', () => {
       expect(filled).toBeLessThan(80);
       expect(await bar.getAttribute('data-capped'), 'a run inside its estimate is not overrunning').toBe('false');
 
-      // The picture the manager judges this by, beside the one he sent.
+      // The screenshot the manager judges this by, beside the one they sent.
       mkdirSync('tests/results', { recursive: true });
       await page.screenshot({ path: 'tests/results/chat-summarising-bar.png', fullPage: false });
     } finally {
@@ -566,7 +566,7 @@ test.describe('a chat another program is in', () => {
   });
 
   /**
-   * The five states side by side, which is the picture the job is judged by.
+   * The five states side by side, which is the screenshot the job is judged by.
    *
    * The manager's screenshot, 2026-08-22: one chat, one word, `Working 1h 38m`.
    * Everything a chat could be doing arrived on the screen as that word, because
@@ -583,7 +583,7 @@ test.describe('a chat another program is in', () => {
   test('says which of the five things it is doing, each with its own word and mark', async ({ page, request }) => {
     test.setTimeout(300_000);
     const project = await aFixtureProject(request);
-    /** What each of the five looks like, in the order the picture reads. */
+    /** What each of the five looks like, in the order the screenshot reads. */
     const FIVE = [
       { doing: 'summarising', word: 'Summarising', mark: 'summarising', detail: 'auto', ago: 62_000, bar: true },
       { doing: 'thinking', word: 'Thinking', mark: 'thinking', detail: null, ago: 14_000, bar: false },
@@ -633,7 +633,7 @@ test.describe('a chat another program is in', () => {
         }
       }
 
-      // The picture the manager judges the job by: five rows, five states.
+      // The screenshot the manager judges the job by: five rows, five states.
       mkdirSync('tests/results', { recursive: true });
       await page.screenshot({ path: 'tests/results/chat-five-states.png', fullPage: false });
 

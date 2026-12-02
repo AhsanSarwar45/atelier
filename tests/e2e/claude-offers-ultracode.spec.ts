@@ -10,7 +10,7 @@
  *     scripts/workbench-e2e.sh tests/e2e/claude-offers-ultracode.spec.ts
  *
  * Against a bundle without the patch, ULTRACODE_BEFORE=1 records the menu
- * without the row, for the before picture.
+ * without the row, for the before screenshot.
  */
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

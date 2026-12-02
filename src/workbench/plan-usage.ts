@@ -182,7 +182,7 @@ export interface ResetOutcome {
   message: string;
 }
 
-/** The whole picture, as the app holds it. */
+/** All plan usage, as the app holds it. */
 export interface PlanUsage {
   /**
    * False on an API key, on Bedrock, on Vertex — anywhere a claude.ai plan is

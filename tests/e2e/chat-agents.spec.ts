@@ -44,7 +44,7 @@ import { restartInstance } from './restart';
  * The wait is a Python sleep rather than the shell's own, because a rule on
  * this machine blocks a bare `sleep` and the subagent inherits it: told to sleep,
  * it spent its minute working around the refusal instead of waiting, and the
- * picture this case leaves behind carried a red failed command that had nothing
+ * screenshot this case leaves behind carried a red failed command that had nothing
  * to do with what is being proved (measured 2026-08-20).
  *
  * Reasoning is not asserted here, and that is a limit of the machine rather
@@ -77,7 +77,7 @@ const SUBAGENT_WAITS = 45;
  *
  * It says nothing until it has finished something. Asked to write a sentence
  * and then wait, one run went straight to the command and its only words
- * arrived a second before the call that sent it ended — so the picture meant to
+ * arrived a second before the call that sent it ended — so the screenshot meant to
  * show a subagent's words under a call still running showed a finished block
  * instead (bw-7ks.22.32). A short wait first puts its words on the screen with
  * the long wait still ahead of it.
@@ -87,9 +87,9 @@ const SUBAGENT_SPEAKS_AFTER = 5;
 /**
  * How long a subagent that is READ while it works is told to wait. Longer than
  * the one above, because everything else in that turn has to have happened
- * first and every poll before the picture eats into what is left of the wait.
+ * first and every poll before the screenshot eats into what is left of the wait.
  * At forty-five seconds the subagent was already finished by the time the shutter
- * fell, and the committed picture showed a finished block where it claimed to
+ * fell, and the committed screenshot showed a finished block where it claimed to
  * show one still going (bw-7ks.22.32).
  */
 const SUBAGENT_WAITS_LONGER = 120;
@@ -321,31 +321,31 @@ test.describe('the subagents a chat starts', () => {
     await expect(page.locator('[data-testid="assistant-message"]:not([data-sent-by])').first()).toBeVisible();
 
     /**
-     * That the subagent is STILL WORKING is the whole claim of the picture, so it
+     * That the subagent is STILL WORKING is the whole claim of the screenshot, so it
      * is read on both sides of the shutter rather than assumed from the polls
      * above. A single check before would leave the window the shot falls in
-     * unguarded — and unguarded is exactly how the committed picture came to
+     * unguarded — and unguarded is exactly how the committed screenshot came to
      * show the call already OK, the row already done, and a second command
      * running loose below it that belonged to nobody on the screen
      * (bw-7ks.22.32).
      */
     const stillWorking = async (when: string): Promise<void> => {
-      await expect(sender, `the call that sent the subagent was over ${when} the picture`).toHaveAttribute(
+      await expect(sender, `the call that sent the subagent was over ${when} the screenshot`).toHaveAttribute(
         'data-tool-status',
         'running',
       );
       // One running call, and it is that one. A second top-level row with a
       // spinner is either work the chat did itself after being told not to, or
       // a subagent's own command drawn outside the row that sent it — and the
-      // picture would be saying something it does not mean either way.
-      expect(await running.count(), `a second call was running ${when} the picture`).toBe(1);
+      // screenshot would be saying something it does not mean either way.
+      expect(await running.count(), `a second call was running ${when} the screenshot`).toBe(1);
     };
 
-    // Taken while the subagent is still working, because that is the picture
+    // Taken while the subagent is still working, because that is the screenshot
     // this case is about: a call still running, a line under it saying what
     // the subagent is doing now, and none of the subagent's own rows in between.
     //
-    // The spinning line at the foot of the picture is not a fourth row and not
+    // The spinning line at the foot of the screenshot is not a fourth row and not
     // a loose call: it is the chat's own working line, which names whatever the
     // chat is doing this second and carries the same words as the chip in the
     // bar above. It is checked by its own case; the count above is what keeps a
@@ -364,7 +364,7 @@ test.describe('the subagents a chat starts', () => {
    *
    * The order in the prompt is the order it has to be in: a command left in the
    * background does not block, a small run of agents finishes while the chat
-   * waits, and the subagent is sent last and told to wait — so the picture this
+   * waits, and the subagent is sent last and told to wait — so the screenshot this
    * leaves behind is one row still running, one parked in the background and
    * one finished and quiet, which is the whole claim.
    *
@@ -394,9 +394,9 @@ test.describe('the subagents a chat starts', () => {
     );
 
     // Three rows at once, one of them over and one of them still going, which
-    // is the picture — and it only exists while the subagent sent last is still
+    // is the screenshot — and it only exists while the subagent sent last is still
     // working. Waited for as one condition rather than four, because each of
-    // them alone is true at moments when the picture is not there.
+    // them alone is true at moments when the screenshot is not there.
     //
     // The subagent's model is part of what is waited for, not something read off
     // afterwards: a row appears the instant the call that sent it does, and its
@@ -905,7 +905,7 @@ test.describe('the subagents a chat starts', () => {
    * The three agents are three different agents, and that is the other half of
    * this case. A panel of rows written from one template proves nothing about
    * the drawing: three identical rows are exactly what a screen drawing the
-   * first row three times would look like, and so is a static picture repeated.
+   * first row three times would look like, and so is a static screenshot repeated.
    * So each one here was asked something else, ran on another model, took its
    * own time and cost its own money — and every row is checked against its own line,
    * with one of them opened into its own conversation to prove the row leads
@@ -943,21 +943,21 @@ test.describe('the subagents a chat starts', () => {
       const folded = page.getByTestId('toggle-stopped-agents');
       if (await folded.isVisible()) await folded.click();
 
-      // The whole of it remains in the token picture: the chat's own turns AND
+      // The whole of it remains in the token usage: the chat's own turns AND
       // every one of theirs, without repeating that total in the header.
       await expect(page.getByTestId('cost-chip')).toHaveCount(0);
       await page.getByTestId('context-chip-open').click();
       const total = page.getByTestId('token-spent-total');
       await expect(total).toBeVisible();
       await expect(total).toHaveAttribute('data-total', String(written.spend.total));
-      await page.screenshot({ path: `${SHOTS}/token-picture-with-total.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/token-usage-with-total.png`, fullPage: false });
       // Said as a sum rather than as one number, so a failure says which half
       // went missing: the delegated work is most of this chat's bill.
       expect(written.spend.total, 'the fixture spent nothing on its subagents').toBe(
         written.spend.own + written.spend.subagents,
       );
       expect(written.spend.subagents, 'nothing was delegated, so nothing is being proved').toBeGreaterThan(0);
-      // And the chat's own turns alone are not what the picture reports.
+      // And the chat's own turns alone are not what the screenshot reports.
       expect(Number(await total.getAttribute('data-total'))).toBeGreaterThan(written.spend.own);
       await page.getByTestId('token-close').click();
 

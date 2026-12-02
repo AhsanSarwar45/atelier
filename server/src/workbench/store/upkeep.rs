@@ -23,7 +23,7 @@ use super::Store;
 const NOT_ARCHIVED: [&str; 4] = ["turn", "summary_run", "event_rewrite", "chat_change"];
 
 /// The columns of a chat's rows that hold what it said, which its size and
-/// the pictures and files it names are read from.
+/// the images and files it names are read from.
 const SAID: [(&str, &str); 6] = [
     ("transcript_item", "json"),
     ("chat_notice", "json"),
@@ -56,7 +56,7 @@ pub struct ArchivedChat {
     pub bytes: u64,
     /// Bytes of the archive file.
     pub size: u64,
-    /// Stored pictures and files its events name, kept while it is archived.
+    /// Stored images and files its events name, kept while it is archived.
     pub assets: Vec<String>,
     /// The cards it is linked to.
     #[serde(default)]
@@ -428,7 +428,7 @@ impl Store {
     }
 
     /// Shorten every tool output in one chat longer than `TRIM_OVER`, keeping
-    /// its start and end. Output that names a stored picture or file, or
+    /// its start and end. Output that names a stored image or file, or
     /// carries a widget, is left whole. How many outputs were shortened, and
     /// by how many bytes. The chat's items keep only the start of each
     /// output already; this shortens the whole one a call's details show.
@@ -499,7 +499,7 @@ impl Store {
 }
 
 /// Whether a long text is one an old chat can do without: anything but a
-/// picture's or file's name, or a widget, which the chat still draws.
+/// image's or file's name, or a widget, which the chat still draws.
 /// How many bytes `trim_tool_output` would take out of one call's output, so
 /// what is counted as trimmable is exactly what a trim shortens.
 pub fn trim_saves(json: &str) -> u64 {
@@ -611,10 +611,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(&dir.path().join("workbench.db")).unwrap();
         store.create_session(&session("c")).unwrap();
-        let picture = format!("{}.png", "a".repeat(64));
+        let image = format!("{}.png", "a".repeat(64));
         event(&store, "c", 1, "message", &json!({"text": "hello"}).to_string());
         event(&store, "c", 2, "message.started", &json!({"messageId": "m", "role": "assistant"}).to_string());
-        event(&store, "c", 3, "image", &json!({"messageId": "m", "image": {"asset": picture}}).to_string());
+        event(&store, "c", 3, "image", &json!({"messageId": "m", "image": {"asset": image}}).to_string());
         // A link from the retired board travels with the chat and comes back.
         store
             .connection
@@ -626,7 +626,7 @@ mod tests {
 
         let archives = dir.path().join("archive");
         let summary = store.archive_session("c", &archives, "2026-02-01T00:00:00.000Z").unwrap();
-        assert_eq!(summary.assets, vec![picture.clone()]);
+        assert_eq!(summary.assets, vec![image.clone()]);
         assert_eq!(summary.title.as_deref(), Some("Old chat"));
         assert_eq!(summary.cards, vec!["bw-1".to_string()]);
         assert_eq!(archived_session(&archives, "c").unwrap().title.as_deref(), Some("Old chat"));
@@ -666,20 +666,20 @@ mod tests {
     }
 
     #[test]
-    fn long_tool_output_keeps_its_ends_and_pictures_are_left_whole() {
+    fn long_tool_output_keeps_its_ends_and_images_are_left_whole() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(&dir.path().join("workbench.db")).unwrap();
         store.create_session(&session("c")).unwrap();
-        // Words, not one long run a base64 scrub would take for a picture.
+        // Words, not one long run a base64 scrub would take for an image.
         let long = format!("START{}END", "a line of output\n".repeat(2_500));
-        let picture = format!("see {}.png {}", "b".repeat(64), "y".repeat(40_000));
+        let image = format!("see {}.png {}", "b".repeat(64), "y".repeat(40_000));
         let tool = |kind: &str, id: &str, fields: Value| {
             let mut value = json!({"type": kind, "sessionId": "c", "toolCallId": id, "seq": 0});
             value.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
             value.to_string()
         };
         event(&store, "c", 1, "tool.completed", &tool("tool.completed", "t1", json!({"output": long, "acp": {"rawOutput": long}})));
-        event(&store, "c", 2, "tool.completed", &tool("tool.completed", "t2", json!({"output": picture})));
+        event(&store, "c", 2, "tool.completed", &tool("tool.completed", "t2", json!({"output": image})));
         event(&store, "c", 3, "tool.started", &tool("tool.started", "t3", json!({"input": long})));
         let cached = |store: &Store| -> i64 {
             store
@@ -697,7 +697,7 @@ mod tests {
         let output = output.as_str().unwrap();
         assert!(output.starts_with("START") && output.ends_with("END") && output.contains("removed by cleanup"));
         let whole = store.tool_details("c", "t2").unwrap().unwrap()["output"].clone();
-        assert_eq!(whole.as_str().unwrap().len(), picture.len(), "a picture's output is left whole");
+        assert_eq!(whole.as_str().unwrap().len(), image.len(), "an image's output is left whole");
         let rewrites: i64 = store
             .connection
             .query_row("SELECT generation FROM event_rewrite WHERE session_id = 'c'", [], |r| r.get(0))

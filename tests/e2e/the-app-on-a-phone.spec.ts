@@ -17,18 +17,18 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * The epic's acceptance is one sentence, "every screen is usable at a 390px
  * viewport, with no horizontal scrolling and no control out of reach", so every
  * screen the app has is driven here with touch and asked exactly that, and a
- * picture is kept of each.
+ * screenshot is kept of each.
  *
  * It does not restate the nine cases under the epic. Each of those proves one
  * card in depth — that the diff breaks no word (the-git-diff-on-a-phone), that
  * a chip keeps its painted height (a-chip-stays-a-chip), that the zoom floor is
- * derived (a-picture-of-any-size-fits-the-view). What this one owns is the
+ * derived (an-image-of-any-size-fits-the-view). What this one owns is the
  * property that belongs to no single card: that the whole app, screen by
  * screen, fits a phone screen.
  *
  * Two lists sit at the top of this file and they mean opposite things. EXEMPT
  * is what the survey found to be the design and not a fault — a fenced code
- * block, a picture at its own pixel size — each
+ * block, an image at its own pixel size — each
  * written by name with its reason and each proved to still be what it claims.
  * KNOWN is what this walk found to be a real fault and could not fix here, with
  * the card it was filed under. Neither is a loosened assertion: anything not on
@@ -73,7 +73,7 @@ const EXEMPT: { what: string; because: string }[] = [
   {
     what: 'file-preview-image-stage',
     because:
-      'a picture opens at its real pixel size and may be larger than the phone: the stage clips it and the zoom moves it, so the picture never moves the page (bw-e3dw.17)',
+      'an image opens at its real pixel size and may be larger than the phone: the stage clips it and the zoom moves it, so the image never moves the page (bw-e3dw.17)',
   },
   {
     what: 'pre',
@@ -875,19 +875,19 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
     expect(fenced!.right, 'and the block itself stays inside the screen').toBeLessThanOrEqual(fenced!.window + 1);
 
     await open('assets/drawing.svg', '16-preview-svg', 'the Files tab, an SVG preview');
-    await open('assets/shot.png', '17-preview-image', 'the Files tab, a picture');
+    await open('assets/shot.png', '17-preview-image', 'the Files tab, an image');
 
-    // The exemption above says a picture opens at its real size and may be
+    // The exemption above says an image opens at its real size and may be
     // clipped. Prove the stage is what clips it, and that the Fit button is
-    // there to bring the whole picture back (bw-e3dw.17).
+    // there to bring the whole image back (bw-e3dw.17).
     const stage = await page.getByTestId('file-preview-image-stage').evaluate((el) => ({
       overflowX: getComputedStyle(el).overflowX,
       scale: el.getAttribute('data-scale'),
       right: Math.round(el.getBoundingClientRect().right),
       window: window.innerWidth,
     }));
-    note(`   the picture's stage clips with overflow-x: ${stage.overflowX} at scale ${stage.scale}`);
-    expect(stage.overflowX, 'the stage keeps an oversized picture to itself').not.toBe('visible');
+    note(`   the image's stage clips with overflow-x: ${stage.overflowX} at scale ${stage.scale}`);
+    expect(stage.overflowX, 'the stage keeps an oversized image to itself').not.toBe('visible');
     expect(stage.right, 'and the stage itself stays inside the screen').toBeLessThanOrEqual(stage.window + 1);
     await page.getByTestId('file-preview-fit').click();
     await page.waitForTimeout(800);
@@ -895,9 +895,9 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
       const box = el.getBoundingClientRect();
       return { width: Math.round(box.width), window: window.innerWidth };
     });
-    note(`   pressing Fit brings the picture to ${fitted.width}px in a ${fitted.window}px window`);
-    expect(fitted.width, 'Fit means the whole picture is on the screen').toBeLessThanOrEqual(fitted.window + 1);
-    await judge(page, 'the Files tab, a picture fitted to the screen', '18-preview-image-fitted');
+    note(`   pressing Fit brings the image to ${fitted.width}px in a ${fitted.window}px window`);
+    expect(fitted.width, 'Fit means the whole image is on the screen').toBeLessThanOrEqual(fitted.window + 1);
+    await judge(page, 'the Files tab, an image fitted to the screen', '18-preview-image-fitted');
 
     await open('assets/clip.mp4', '19-preview-video', 'the Files tab, a video');
 
@@ -960,7 +960,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
       faults.length ? `${faults.length} fault(s):` : 'No faults.',
       ...faults.map((one) => `   ${one.screen}: ${one.what}`),
       '',
-      'Pictures:',
+      'Screenshots:',
       ...shots.map((one) => `   ${one}`),
       '',
     ];

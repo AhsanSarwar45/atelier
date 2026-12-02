@@ -181,7 +181,7 @@ fn read_zsh(text: &str) -> Vec<Ran> {
 /// Only `cmd` and `when` are wanted, and fish writes them in that order, one
 /// entry to a `- cmd:` line. The escapes are fish's own — it writes `\n` for a
 /// newline and `\\` for a backslash — and they are undone here so that a
-/// command is the command and not a picture of one.
+/// command is the command and not an escaped copy of it.
 fn read_fish(text: &str) -> Vec<Ran> {
     let mut out: Vec<Ran> = Vec::new();
     for line in text.lines() {

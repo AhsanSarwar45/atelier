@@ -150,7 +150,7 @@ test('a chat stopped by its limit says so once, and says when it lifts', async (
     await expect(notice).toHaveCount(1, { timeout: 30_000 });
 
     // Taken before the reading below, so a build that draws this wrong leaves
-    // the picture of what it drew rather than only the sentence that failed.
+    // the screenshot of what it drew rather than only the sentence that failed.
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: join(SHOTS, 'bw-gao7-limit-after.png'), fullPage: false });
 

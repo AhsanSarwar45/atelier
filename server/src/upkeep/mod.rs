@@ -1,6 +1,6 @@
 //! Work nobody asked for runs here, and nowhere else.
 //!
-//! The server does things by itself: it strips pictures from finished agent
+//! The server does things by itself: it strips images from finished agent
 //! records, indexes chats for search, measures what its database holds. Each
 //! of those once had a thread and a timer of its own and no limit, so a start
 //! read gigabytes while the desktop waited for the disk. Now there is one

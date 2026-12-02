@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils"
  *   toolbar.
  * - `outline`: each choice a bordered button, the taken one filled with the
  *   accent — a dialog's choice of agent or worktree, a filter's time window.
- * - `media`: white on the dark bar laid over a picture.
+ * - `media`: white on the dark bar laid over an image.
  */
 type ToggleGroupSize = VariantProps<typeof buttonVariants>["size"]
 

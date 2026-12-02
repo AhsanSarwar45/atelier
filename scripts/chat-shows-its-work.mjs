@@ -18,7 +18,7 @@
  *   BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
  *     node scripts/chat-shows-its-work.mjs
  *
- * It starts a chat and spends one small turn. SHOT= writes a picture of the
+ * It starts a chat and spends one small turn. SHOT= writes a screenshot of the
  * first working second; ASK= replaces the prompt.
  */
 import { chromium } from 'playwright';
@@ -91,12 +91,12 @@ for (let i = 0; i < SECONDS; i++) {
   const ask = page.getByTestId('permission-allow_once');
   if (await ask.first().isVisible().catch(() => false)) await ask.first().click();
 
-  // The picture is of a chat at work: the first second the foot has something to
+  // The screenshot is of a chat at work: the first second the foot has something to
   // say and the agent is not merely waiting on him.
   if (!shot && seen.working && seen.state !== 'waiting_permission') {
     await page.screenshot({ path: SHOT });
     shot = true;
-    console.log('   (picture of a working chat ->', SHOT, ')');
+    console.log('   (screenshot of a working chat ->', SHOT, ')');
   }
   await new Promise((r) => setTimeout(r, 1000));
 }

@@ -169,7 +169,7 @@ export interface TodoItem {
   status: 'pending' | 'in_progress' | 'completed';
 }
 
-/** An attachment on a message: a picture, or any other file it carries. */
+/** An attachment on a message: an image, or any other file it carries. */
 /**
  * A message the reader wrote while the agent was working and chose to hold.
  *
@@ -227,7 +227,7 @@ export interface ImagePayload {
   /** How many bytes it is, when the store has weighed it. */
   size?: number;
   /**
-   * The shape of the picture, in pixels, read off its header when it was
+   * The shape of the image, in pixels, read off its header when it was
    * attached.
    *
    * Carried rather than worked out on the spot, because once the bytes live in
@@ -238,20 +238,20 @@ export interface ImagePayload {
   width?: number;
   height?: number;
   /**
-   * Where this picture belongs in the message's text, as an offset into it.
+   * Where this image belongs in the message's text, as an offset into it.
    *
    * Set by the composer, which is the only place that knows where the badge sat
-   * in the writing box. Absent on a picture from anywhere else — a chat the app
+   * in the message input. Absent on an image from anywhere else — a chat the app
    * only follows, or a record written before this — and those still draw above
-   * the words, as every picture used to (bw-oamr.2).
+   * the words, as every image used to (bw-oamr.2).
    */
   at?: number;
 }
 
 /**
- * Where a picture sits between the words of a prompt.
+ * Where an image sits between the words of a prompt.
  *
- * A part names its picture; the picture itself rides once, in the prompt's own
+ * A part names its image; the image itself rides once, in the prompt's own
  * `images`, and the server pairs the two by id. Carrying the whole `dataUrl`
  * here as well put every attachment on the wire twice in one document, which
  * halved what a message could hold before the server refused it (bw-ad3r.3).
@@ -270,7 +270,7 @@ export interface ImageComparison {
   after: ImagePayload;
 }
 
-/** Anything the transcript can open in the full-screen picture viewer. */
+/** Anything the transcript can open in the full-screen image viewer. */
 export type LookableImage = ImagePayload | ImageComparison;
 
 /**
@@ -686,8 +686,8 @@ export type WbpEvent = EventBase &
     | ({ type: 'diff'; toolCallId: string; path: string; before: string; after: string; line?: number } & Partial<EditChange>)
     | { type: 'todo'; items: TodoItem[] }
     /**
-     * One picture. `messageId` names the message it belongs to; `toolCallId`
-     * names the call instead, for a tool that answered with a picture rather
+     * One image. `messageId` names the message it belongs to; `toolCallId`
+     * names the call instead, for a tool that answered with an image rather
      * than with words -- a screenshot, a rendered chart, a page it fetched.
      * Exactly one of the two is set.
      */

@@ -1,5 +1,5 @@
 /**
- * Reading a picture's size out of its first few bytes.
+ * Reading an image's size out of its first few bytes.
  *
  * The chat needs the shape before the browser has decoded anything, so it reads
  * the header itself. Each format is built here by hand rather than taken from a
@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { pictureShape } from '../picture-shape';
+import { imageShape } from '../image-shape';
 
 function url(bytes: Buffer, mime = 'image/png'): string {
   return `data:${mime};base64,${bytes.toString('base64')}`;
@@ -55,31 +55,31 @@ function riff(kind: string, body: Buffer): Buffer {
   return b;
 }
 
-describe('the size a picture says it is', () => {
+describe('the size an image says it is', () => {
   it('reads a PNG out of its header', () => {
-    expect(pictureShape(url(png(1280, 720)))).toEqual({ width: 1280, height: 720 });
+    expect(imageShape(url(png(1280, 720)))).toEqual({ width: 1280, height: 720 });
   });
 
   it('reads a GIF, which writes its size the other way round', () => {
-    expect(pictureShape(url(gif(300, 200), 'image/gif'))).toEqual({ width: 300, height: 200 });
+    expect(imageShape(url(gif(300, 200), 'image/gif'))).toEqual({ width: 300, height: 200 });
   });
 
   it('walks a JPEG past whatever the encoder put before the frame', () => {
-    expect(pictureShape(url(jpeg(1024, 768), 'image/jpeg'))).toEqual({ width: 1024, height: 768 });
+    expect(imageShape(url(jpeg(1024, 768), 'image/jpeg'))).toEqual({ width: 1024, height: 768 });
   });
 
   it('reads an extended WebP, whose size is a pair of three-byte counts', () => {
     const body = Buffer.alloc(18);
     body.writeUIntLE(1919, 4, 3);
     body.writeUIntLE(1079, 7, 3);
-    expect(pictureShape(url(riff('VP8X', body), 'image/webp'))).toEqual({ width: 1920, height: 1080 });
+    expect(imageShape(url(riff('VP8X', body), 'image/webp'))).toEqual({ width: 1920, height: 1080 });
   });
 
   it('reads a lossless WebP, whose size is packed into fourteen bits each', () => {
     const body = Buffer.alloc(24);
     body[0] = 0x2f;
     body.writeUInt32LE(((640 - 1) & 0x3fff) | (((480 - 1) & 0x3fff) << 14), 1);
-    expect(pictureShape(url(riff('VP8L', body), 'image/webp'))).toEqual({ width: 640, height: 480 });
+    expect(imageShape(url(riff('VP8L', body), 'image/webp'))).toEqual({ width: 640, height: 480 });
   });
 
   it('reads a lossy WebP, which hides its size behind a start code', () => {
@@ -89,17 +89,17 @@ describe('the size a picture says it is', () => {
     body[5] = 0x2a;
     body.writeUInt16LE(800, 6);
     body.writeUInt16LE(600, 8);
-    expect(pictureShape(url(riff('VP8 ', body), 'image/webp'))).toEqual({ width: 800, height: 600 });
+    expect(imageShape(url(riff('VP8 ', body), 'image/webp'))).toEqual({ width: 800, height: 600 });
   });
 
   it('says nothing about anything it does not recognise, rather than guessing', () => {
-    expect(pictureShape('data:image/png;base64,bm90IGEgcGljdHVyZSBhdCBhbGw=')).toBeNull();
-    expect(pictureShape('https://example.test/picture.png')).toBeNull();
-    expect(pictureShape('data:image/png,not-base64-at-all')).toBeNull();
-    expect(pictureShape('')).toBeNull();
+    expect(imageShape('data:image/png;base64,bm90IGEgcGljdHVyZSBhdCBhbGw=')).toBeNull();
+    expect(imageShape('https://example.test/image.png')).toBeNull();
+    expect(imageShape('data:image/png,not-base64-at-all')).toBeNull();
+    expect(imageShape('')).toBeNull();
   });
 
   it('says nothing about a header that claims no size', () => {
-    expect(pictureShape(url(png(0, 0)))).toBeNull();
+    expect(imageShape(url(png(0, 0)))).toBeNull();
   });
 });

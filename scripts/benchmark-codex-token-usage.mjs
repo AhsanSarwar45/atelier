@@ -3,7 +3,7 @@
 import inspector from 'node:inspector';
 import { performance } from 'node:perf_hooks';
 
-import { codexTokenPictureStats } from '../workbench/src/codex-token-picture-stats.ts';
+import { codexTokenUsageStats } from '../workbench/src/codex-token-usage-stats.ts';
 
 const EVENT_COUNT = 20_000;
 const PASSES = 10;
@@ -58,8 +58,8 @@ async function trial(name, operation) {
 try {
   for (let index = 0; index < TRIALS; index += 1) {
     const order = index % 2 === 0
-      ? [['before', before], ['after', () => codexTokenPictureStats(events)]]
-      : [['after', () => codexTokenPictureStats(events)], ['before', before]];
+      ? [['before', before], ['after', () => codexTokenUsageStats(events)]]
+      : [['after', () => codexTokenUsageStats(events)], ['before', before]];
     for (const [name, operation] of order) await trial(name, operation);
   }
 } finally {

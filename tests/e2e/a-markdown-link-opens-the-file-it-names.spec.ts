@@ -129,10 +129,10 @@ test('a README opens the files its own links name', async ({ page, request }) =>
     await expect(prose.locator('a[href="#reading-a-readme-in-place"]')).toHaveAttribute('data-testid', 'markdown-link');
     await expect(prose.getByTestId('markdown-web-badge')).toHaveAttribute('href', 'https://commonmark.org');
 
-    // A picture written the same way is the same problem, and is drawn.
-    const picture = prose.locator('img[data-testid=markdown-local-image]');
+    // An image written the same way is the same problem, and is drawn.
+    const image = prose.locator('img[data-testid=markdown-local-image]');
     await expect
-      .poll(() => picture.evaluate((element: HTMLImageElement) => element.naturalWidth), { timeout: WAIT })
+      .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth), { timeout: WAIT })
       .toBe(160);
 
     await page.screenshot({ path: `${SHOTS}/bw-ewem1-readme.png`, animations: 'disabled' });

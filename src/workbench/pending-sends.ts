@@ -90,7 +90,7 @@ function drawnAsSent(line: Pick<PendingSend, 'id' | 'text' | 'images'>): Transcr
  *
  * Only the user's own rows are hidden. An assistant message legitimately
  * begins empty and fills as it is written, and watching it do that is the point.
- * A row carrying pictures says something without words, and one that has
+ * A row carrying images says something without words, and one that has
  * finished is as complete as it will ever be.
  */
 export function worthDrawing(item: TranscriptItem): boolean {

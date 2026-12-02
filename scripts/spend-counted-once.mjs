@@ -12,12 +12,12 @@
  *   node --experimental-strip-types scripts/spend-counted-once.mjs \
  *     ~/.claude/projects/<project>/<session>.jsonl
  *
- * The durable check is the unit suite (src/workbench/__tests__/token-picture.test.ts);
+ * The durable check is the unit suite (src/workbench/__tests__/task-spend.test.ts);
  * this is the one that can be pointed at the manager's own day.
  */
 import { readFileSync } from 'node:fs';
 
-import { splitOf, taskSpend } from '../src/workbench/token-picture.ts';
+import { splitOf, taskSpend } from '../src/workbench/task-spend.ts';
 
 const path = process.argv[2];
 if (!path) {
@@ -44,19 +44,19 @@ for (const line of lines) {
   if (usage) overLines += splitOf(usage).total;
 }
 
-const picture = taskSpend(lines);
+const spend = taskSpend(lines);
 const n = (x) => x.toLocaleString('en-US');
 
 console.log(`record      ${path}`);
 console.log(`lines       ${n(lines.length)}`);
-console.log(`turns       ${n(picture.turns)}, ${n(picture.toolCalls)} tool calls, ${picture.forgettings} compactions`);
+console.log(`turns       ${n(spend.turns)}, ${n(spend.toolCalls)} tool calls, ${spend.forgettings} compactions`);
 console.log(`line total  ${n(overLines)}`);
-console.log(`task total  ${n(picture.total.total)}`);
+console.log(`task total  ${n(spend.total.total)}`);
 console.log(
-  `            input ${n(picture.total.input)} · cache writes ${n(picture.total.cacheWrite)} · cached input ${n(
-    picture.total.cacheRead,
-  )} · output ${n(picture.total.output)}`,
+  `            input ${n(spend.total.input)} · cache writes ${n(spend.total.cacheWrite)} · cached input ${n(
+    spend.total.cacheRead,
+  )} · output ${n(spend.total.output)}`,
 );
-const high = overLines - picture.total.total;
-console.log(`gap         ${n(high)} (${((high / picture.total.total) * 100).toFixed(1)}% high)`);
-for (const model of picture.models) console.log(`  ${model.model.padEnd(28)} ${n(model.spend.total)}`);
+const high = overLines - spend.total.total;
+console.log(`gap         ${n(high)} (${((high / spend.total.total) * 100).toFixed(1)}% high)`);
+for (const model of spend.models) console.log(`  ${model.model.padEnd(28)} ${n(model.spend.total)}`);

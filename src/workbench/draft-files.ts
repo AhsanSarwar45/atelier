@@ -4,7 +4,7 @@
  * The strip of tiles above the writing box and the badges inside it are two
  * drawings of ONE list — the files this message carries — and they were built
  * from two different readings of the draft. The tray read the attached
- * pictures; the badges read the attached pictures AND every `@path` typed in
+ * images; the badges read the attached images AND every `@path` typed in
  * the line. So a path the reader wrote had a badge and no tile, and the tray
  * and the box disagreed about what was going with the message (bw-oamr.8).
  *
@@ -16,7 +16,7 @@
  * `path` is what points at it. `attachmentSrc` knows all three ways an
  * attachment can say where it is, so a tile does not care which kind it holds.
  */
-import { MARKER, type DraftPicture } from '@/workbench/composer-attachments';
+import { MARKER, type DraftImage } from '@/workbench/composer-attachments';
 import { resolvePath, type Rooted } from '@/workbench/paths';
 import type { ImagePayload } from '@/workbench/protocol';
 import { findReferences } from '@/workbench/references';
@@ -28,7 +28,7 @@ export interface DraftFile {
   /** What to draw: a name, and where its bytes are. */
   file: ImagePayload;
   /** The attached file this stands for, when it stands for one. */
-  picture?: DraftPicture;
+  image?: DraftImage;
   /** The first character of what names it in the draft. */
   from: number;
   /** One past the last. */
@@ -48,14 +48,14 @@ export function baseName(path: string): string {
  * relative name written before the chat has said where it is working — is
  * left out. It is words, not a file, so it has neither a tile nor a badge.
  */
-export function draftFiles(draft: string, pictures: DraftPicture[], where: Rooted, real: (absolute: string) => boolean): DraftFile[] {
-  const byId = new Map(pictures.map((picture) => [picture.id, picture]));
+export function draftFiles(draft: string, images: DraftImage[], where: Rooted, real: (absolute: string) => boolean): DraftFile[] {
+  const byId = new Map(images.map((image) => [image.id, image]));
   const found: DraftFile[] = [];
 
   for (const match of draft.matchAll(MARKER)) {
-    const picture = byId.get(match[1]!);
-    if (!picture || match.index === undefined) continue;
-    found.push({ key: picture.id, file: picture, picture, from: match.index, to: match.index + match[0].length });
+    const image = byId.get(match[1]!);
+    if (!image || match.index === undefined) continue;
+    found.push({ key: image.id, file: image, image, from: match.index, to: match.index + match[0].length });
   }
 
   for (const reference of findReferences(draft)) {

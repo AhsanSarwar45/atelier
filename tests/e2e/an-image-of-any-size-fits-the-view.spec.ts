@@ -7,36 +7,36 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { ruledPng } from './fixture-png';
 
 /**
- * A picture of any size can be zoomed out until the whole of it is in the room
+ * An image of any size can be zoomed out until the whole of it is in the room
  * (bw-e3dw.17).
  *
  * The owner, from the running app: "for images we arent able to zoom out below
  * 25%, large images cant be fit into view as such, we need much more zoom out".
  * The floor was `ZOOMS[0]`, a constant — and a constant is an absolute answer
- * to a relative question. A 4000px picture on a 390px phone stage needs 0.0975
+ * to a relative question. A 4000px image on a 390px phone stage needs 0.0975
  * to fit, so 25% was not a floor the reader could stop at, it was a wall they
  * stopped against.
  *
  * The claim is therefore not "the number went lower". It is that after asking,
- * the drawn picture is INSIDE the stage — measured as two boxes on the glass,
+ * the drawn image is INSIDE the stage — measured as two boxes on the glass,
  * on a phone and on a desktop, because the stage is the other half of the
  * question and it is a different size in each.
  *
- * The picture opens at its real pixel size, and that is kept: bw-e3dw.5 and
+ * The image opens at its real pixel size, and that is kept: bw-e3dw.5 and
  * bw-e3dw.15 both recorded it deliberately, and it is precisely why a reachable
  * fit is necessary rather than optional. So the first thing each case measures
- * is that the picture opened larger than the room.
+ * is that the image opened larger than the room.
  *
- * Run: scripts/workbench-e2e.sh tests/e2e/a-picture-of-any-size-fits-the-view.spec.ts
+ * Run: scripts/workbench-e2e.sh tests/e2e/an-image-of-any-size-fits-the-view.spec.ts
  */
 
 /** Where this case's evidence goes; the run script points it at a fresh dir. */
-const SHOTS = join(__dirname, '..', 'results', 'picture-fits', process.env.FITS_RUN ?? 'run');
+const SHOTS = join(__dirname, '..', 'results', 'image-fits', process.env.FITS_RUN ?? 'run');
 const WAIT = 60_000;
 
 /**
  * Four times the width of a phone stage and well past the old floor: at 25% a
- * 4000px picture is still 1000px wide, which is two and a half phone screens.
+ * 4000px image is still 1000px wide, which is two and a half phone screens.
  */
 const BIG = { width: 4000, height: 3000 };
 
@@ -63,7 +63,7 @@ async function showTestProjects(page: Page): Promise<void> {
 }
 
 /** A project containing one very large image, opened in the Files tab. */
-async function openTheBigPicture(page: Page, request: APIRequestContext, where: string) {
+async function openTheBigImage(page: Page, request: APIRequestContext, where: string) {
   await showTestProjects(page);
   rmSync(where, { recursive: true, force: true });
   mkdirSync(where, { recursive: true });
@@ -82,7 +82,7 @@ async function openTheBigPicture(page: Page, request: APIRequestContext, where: 
   await expect(page.getByTestId('file-preview-dimensions')).toHaveText(`${BIG.width} × ${BIG.height}`, { timeout: WAIT });
 }
 
-/** The two boxes the whole card is about: the picture as drawn, and its room. */
+/** The two boxes the whole card is about: the image as drawn, and its room. */
 async function measured(page: Page) {
   const stage = (await page.getByTestId('file-preview-image-stage').boundingBox())!;
   const drawn = (await page.getByTestId('file-preview-image').boundingBox())!;
@@ -91,7 +91,7 @@ async function measured(page: Page) {
 }
 
 function say(what: string, m: Awaited<ReturnType<typeof measured>>): string {
-  return `${what}: ${Math.round(m.scale * 1000) / 10}% — the picture is drawn `
+  return `${what}: ${Math.round(m.scale * 1000) / 10}% — the image is drawn `
     + `${Math.round(m.drawn.width)}×${Math.round(m.drawn.height)} in a stage of `
     + `${Math.round(m.stage.width)}×${Math.round(m.stage.height)}`;
 }
@@ -135,13 +135,13 @@ for (const screen of [
   test.describe(`on ${screen.name}`, () => {
     test.use({ viewport: screen.viewport, hasTouch: screen.hasTouch, deviceScaleFactor: 2 });
 
-    test(`records how far out a ${BIG.width}px picture can be taken on ${screen.name}`, async ({ page, request }) => {
-      await openTheBigPicture(page, request, join(__dirname, '..', `.picture-fits-${screen.dir}-record`));
+    test(`records how far out a ${BIG.width}px image can be taken on ${screen.name}`, async ({ page, request }) => {
+      await openTheBigImage(page, request, join(__dirname, '..', `.image-fits-${screen.dir}-record`));
 
       // It opens at its real pixel size, which is the decision this card keeps.
       const opened = await measured(page);
-      expect(opened.scale, 'the picture did not open at its real pixel size').toBeCloseTo(1, 3);
-      expect(opened.drawn.width, 'the picture did not open larger than its room').toBeGreaterThan(opened.stage.width);
+      expect(opened.scale, 'the image did not open at its real pixel size').toBeCloseTo(1, 3);
+      expect(opened.drawn.width, 'the image did not open larger than its room').toBeGreaterThan(opened.stage.width);
       record(`${screen.dir}-record`, say(`${screen.name}, opened`, opened));
       await page.screenshot({ path: join(SHOTS, `${screen.dir}-opened.png`), animations: 'disabled' });
 
@@ -150,20 +150,20 @@ for (const screen of [
       await page.screenshot({ path: join(SHOTS, `${screen.dir}-zoomed-out.png`), animations: 'disabled' });
     });
 
-    test(`fits a ${BIG.width}px picture into the stage on ${screen.name}`, async ({ page, request }) => {
-      await openTheBigPicture(page, request, join(__dirname, '..', `.picture-fits-${screen.dir}-judge`));
+    test(`fits a ${BIG.width}px image into the stage on ${screen.name}`, async ({ page, request }) => {
+      await openTheBigImage(page, request, join(__dirname, '..', `.image-fits-${screen.dir}-judge`));
       const opened = await measured(page);
 
       // 1. Zooming out on its own reaches a fit. This is the owner's own route
       //    — press the minus until it stops — and it is the one that failed.
       const out = await zoomedAllTheWayOut(page);
-      expect(out.drawn.width, say('zoomed out, the picture is still wider than its room', out))
+      expect(out.drawn.width, say('zoomed out, the image is still wider than its room', out))
         .toBeLessThanOrEqual(out.stage.width + 1);
-      expect(out.drawn.height, say('zoomed out, the picture is still taller than its room', out))
+      expect(out.drawn.height, say('zoomed out, the image is still taller than its room', out))
         .toBeLessThanOrEqual(out.stage.height + 1);
 
       // 2. And the whole of it is there: fitting is not cropping. The long side
-      //    touches its edge, so nothing was thrown away to make the picture small.
+      //    touches its edge, so nothing was thrown away to make the image small.
       const filled = Math.max(out.drawn.width / out.stage.width, out.drawn.height / out.stage.height);
       expect(filled, `fitted, but only filling ${Math.round(filled * 100)}% of the stage's long side`).toBeGreaterThan(0.9);
 
@@ -184,7 +184,7 @@ for (const screen of [
       record(`${screen.dir}-judge`, say(`${screen.name}, one press of Fit`, fitted));
       await page.screenshot({ path: join(SHOTS, `${screen.dir}-fitted.png`), animations: 'disabled' });
 
-      // 5. Fit never enlarges: the app's decision is that a picture is opened at
+      // 5. Fit never enlarges: the app's decision is that an image is opened at
       //    its own pixels, so a small one is left alone rather than blown up.
       expect(fitted.scale).toBeLessThanOrEqual(1);
     });

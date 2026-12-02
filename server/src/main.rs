@@ -505,9 +505,9 @@ async fn serve(open_browser: bool) {
         .expect("Failed to resolve the Claude config directory");
     let codex_home = workbench::profiles::system_dir("codex")
         .expect("Failed to resolve the Codex home directory");
-    // Pictures leave every conversation as names in the same store, so a
-    // snapshot carries words and a phone fetches each picture once.
-    workbench::wire::keep_pictures_in(
+    // Images leave every conversation as names in the same store, so a
+    // snapshot carries words and a phone fetches each image once.
+    workbench::wire::keep_images_in(
         identity::presentation_media_dir()
             .expect("Failed to resolve the presentation media directory"),
     );
@@ -568,17 +568,17 @@ async fn serve(open_browser: bool) {
         Err(error) => tracing::warn!(%error, "search index unavailable; searching messages only"),
     }
 
-    // Tool events stored before pictures were kept out of them still hold
+    // Tool events stored before images were kept out of them still hold
     // their base64; clean them a batch at a time, so the cleaning is never
     // the heavy read it removes (bw-xeeqg.14).
 
-    // Records of chats an agent ran keep every picture the provider saw or
-    // made, as base64, for good; a picture generator's runs filled 31 GB in a
-    // week. Once a run has been left alone for an hour its pictures go
+    // Records of chats an agent ran keep every image the provider saw or
+    // made, as base64, for good; an image generator's runs filled 31 GB in a
+    // week. Once a run has been left alone for an hour its images go
     // (bw-zubih.1).
-    upkeep_jobs.push(workbench::transcript_pictures::job(
+    upkeep_jobs.push(workbench::transcript_images::job(
         data_dir.join("profiles"),
-        data_dir.join("records-without-pictures.json"),
+        data_dir.join("transcripts-without-images.json"),
     ));
 
     // What tells a phone whose app is closed that a chat is waiting. The page

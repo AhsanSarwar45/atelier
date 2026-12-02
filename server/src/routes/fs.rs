@@ -885,7 +885,7 @@ pub async fn create_path(Json(body): Json<FsCreateBody>) -> Response {
 /// The name a copy of `name` takes: `notes copy.txt`, then `notes copy 2.txt`.
 ///
 /// The suffix goes before the extension and not after, so a duplicated `.png`
-/// is still a picture to everything that opens a file by its name — which is
+/// is still an image to everything that opens a file by its name — which is
 /// most of the point of duplicating it. A name beginning with a dot is all name
 /// and no extension (`.gitignore copy`), the way every file manager treats one.
 fn copy_named(name: &str, taken: impl Fn(&str) -> bool) -> String {
@@ -2470,7 +2470,7 @@ mod tests {
         let media = root.path().join("media");
         std::fs::create_dir(&media).unwrap();
         let name = format!("{}.png", "b".repeat(64));
-        std::fs::write(media.join(&name), b"picture").unwrap();
+        std::fs::write(media.join(&name), b"image").unwrap();
         assert_eq!(presentation_asset_path(&media, &name), Some(media.join(&name)));
 
         #[cfg(unix)]

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 /**
- * An SVG is a picture, and zooms and pans like one (bw-e3dw.15).
+ * An SVG is an image, and zooms and pans like one (bw-e3dw.15).
  *
  * The owner met this in the running app — "svg doesnt seem zoombable" — and it
  * was worse than a touch gap: `file-preview.tsx` drew the `image` kind through
@@ -20,14 +20,14 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
  * the numbers only a live gesture can produce.
  *
  * Two SVGs, because they differ in the one way that matters to a viewer that
- * draws a picture at its own pixel size: `sized.svg` declares how big it is,
+ * draws an image at its own pixel size: `sized.svg` declares how big it is,
  * `unsized.svg` carries only a `viewBox`. The second is the one worth asking
  * about, because a viewer that reads its size off `naturalWidth` would show
  * nothing at all if the answer came back zero. It does not — a browser falls
  * back to the default object size of 300 x 150 fitted to the viewBox — and
  * this case is what says so, rather than a guess in the source.
  *
- * Run: SVG_ZOOM_STAGE=before scripts/workbench-e2e.sh tests/e2e/an-svg-zooms-like-any-other-picture.spec.ts
+ * Run: SVG_ZOOM_STAGE=before scripts/workbench-e2e.sh tests/e2e/an-svg-zooms-like-any-other-image.spec.ts
  */
 
 const STAGE = process.env.SVG_ZOOM_STAGE ?? 'now';
@@ -85,7 +85,7 @@ async function stageState(stage: Locator) {
   };
 }
 
-test('an svg zooms under the wheel and pans under the hand, like every other picture', async ({ page, request }) => {
+test('an svg zooms under the wheel and pans under the hand, like every other image', async ({ page, request }) => {
   await showTestProjects(page);
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(FIXTURE, { recursive: true });
@@ -108,19 +108,19 @@ test('an svg zooms under the wheel and pans under the hand, like every other pic
     await expect(page.getByTestId('file-preview')).toHaveAttribute('data-kind', 'svg', { timeout: WAIT });
 
     const stage = page.getByTestId('file-preview-image-stage');
-    const picture = page.getByTestId('file-preview-image');
-    await expect(picture).toBeVisible({ timeout: WAIT });
+    const image = page.getByTestId('file-preview-image');
+    await expect(image).toBeVisible({ timeout: WAIT });
     await expect
-      .poll(() => picture.evaluate((img: HTMLImageElement) => img.complete), { timeout: WAIT })
+      .poll(() => image.evaluate((img: HTMLImageElement) => img.complete), { timeout: WAIT })
       .toBe(true);
     await page.waitForTimeout(400);
 
     const resting = await stageState(stage);
-    const drawnAtRest = (await picture.boundingBox())!;
+    const drawnAtRest = (await image.boundingBox())!;
     note(
       `the svg stage at rest: data-scale=${resting.scale ?? 'ABSENT'}, `
       + `data-pan-x=${resting.panX ?? 'ABSENT'}, data-pannable=${resting.pannable ?? 'ABSENT'}; `
-      + `the picture is drawn ${Math.round(drawnAtRest.width)}x${Math.round(drawnAtRest.height)}`,
+      + `the image is drawn ${Math.round(drawnAtRest.width)}x${Math.round(drawnAtRest.height)}`,
     );
     await page.screenshot({ path: join(SHOTS, '01-svg-resting.png'), animations: 'disabled' });
 
@@ -132,14 +132,14 @@ test('an svg zooms under the wheel and pans under the hand, like every other pic
     await page.mouse.wheel(0, -400);
     await page.waitForTimeout(300);
     const zoomed = Number(await stage.getAttribute('data-scale'));
-    const after = (await picture.boundingBox())!;
+    const after = (await image.boundingBox())!;
     const drift = {
       x: after.x + 0.3 * after.width - at.x,
       y: after.y + 0.3 * after.height - at.y,
     };
     note(
-      `after four wheel notches over the picture: scale ${resting.scale ?? '(none)'} -> ${zoomed || 'unchanged'}, `
-      + `the picture is drawn ${Math.round(after.width)}x${Math.round(after.height)}, `
+      `after four wheel notches over the image: scale ${resting.scale ?? '(none)'} -> ${zoomed || 'unchanged'}, `
+      + `the image is drawn ${Math.round(after.width)}x${Math.round(after.height)}, `
       + `and the point that was under the pointer moved ${Math.round(drift.x)}px across, ${Math.round(drift.y)}px down`,
     );
     await page.screenshot({ path: join(SHOTS, '02-svg-wheel-zoomed.png'), animations: 'disabled' });
@@ -155,13 +155,13 @@ test('an svg zooms under the wheel and pans under the hand, like every other pic
 
     // 2. The hand moves it.
     const box = (await stage.boundingBox())!;
-    const before = (await picture.boundingBox())!;
+    const before = (await image.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 - 150, box.y + box.height / 2 - 80, { steps: 8 });
     await expect(stage).toHaveAttribute('data-dragging', 'true');
     await page.mouse.up();
-    const moved = (await picture.boundingBox())!;
+    const moved = (await image.boundingBox())!;
     note(`one drag of 150px left: the svg moved ${Math.round(moved.x - before.x)}px on the glass, data-pan-x=${await stage.getAttribute('data-pan-x')}`);
     await page.screenshot({ path: join(SHOTS, '03-svg-panned.png'), animations: 'disabled' });
     expect(moved.x, 'the drag did not move the svg').toBeCloseTo(before.x - 150, 0);
@@ -175,7 +175,7 @@ test('an svg zooms under the wheel and pans under the hand, like every other pic
     await page.getByTestId('file-preview-zoom-level').click();
 
     // 4. An SVG is still legibly source as well: the switch it always had is
-    //    still there, sharing the picture's own bar rather than a second one.
+    //    still there, sharing the image's own bar rather than a second one.
     const bars = await page.getByTestId('file-preview-bar').count();
     note(`the svg preview draws ${bars} bar(s), carrying both the zoom and the Source/Preview switch`);
     expect(bars, 'the switch and the zoom are on two stacked bars').toBe(1);
@@ -203,7 +203,7 @@ test('an svg zooms under the wheel and pans under the hand, like every other pic
     note(`the same svg under four wheel notches: scale ${unsizedZoom}`);
     expect(unsizedZoom, 'an svg with no intrinsic size does not zoom').toBeGreaterThan(1.2);
   } finally {
-    const report = ['', `======== AN SVG ZOOMS LIKE ANY OTHER PICTURE (${STAGE}) ========`, '', ...measured.map((one) => `   * ${one}`), ''].join('\n');
+    const report = ['', `======== AN SVG ZOOMS LIKE ANY OTHER IMAGE (${STAGE}) ========`, '', ...measured.map((one) => `   * ${one}`), ''].join('\n');
     console.log(report);
     writeFileSync(join(SHOTS, 'measurements.txt'), report);
     await request.delete(`/api/projects/${project.id}`);

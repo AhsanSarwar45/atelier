@@ -96,9 +96,9 @@ test.describe('the row the list lights', () => {
     await page.getByTestId('new-chat-provider-dialog').getByRole('button', { name: 'Start chat' }).click();
 
     // A quarter of the hold in: the chat has been made and its row is in the
-    // list, and nothing that follows can be the answer arriving. The picture is
+    // list, and nothing that follows can be the answer arriving. The screenshot is
     // taken before anything is asserted, so a tree with the fault in it still
-    // leaves the picture that shows the fault.
+    // leaves the screenshot that shows the fault.
     await page.waitForTimeout(RESPONSE_DELAY_MS / 4);
     await expect(page.getByTestId('chat-starting')).toContainText('Starting Claude chat…');
     await expect(page.getByTestId('new-chat-provider-dialog')).toHaveCount(0);

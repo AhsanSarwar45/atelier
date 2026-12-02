@@ -98,7 +98,7 @@ test('a new chat is offered the project, a worktree of it, or one made here', as
 
     // The base is picked by typing at it rather than by scrolling a list: the
     // repository has seven branches here and a real one has hundreds
-    // (bw-ov7a.7). The popover is drawn outside the dialog, so the picture is
+    // (bw-ov7a.7). The popover is drawn outside the dialog, so the screenshot is
     // of the page.
     await dialog.getByTestId('where-base').click();
     await page.getByTestId('where-base-search').fill('feature');

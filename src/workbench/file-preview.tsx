@@ -3,9 +3,9 @@
 /**
  * A file that is not text, shown as the thing it is (bw-g3o3.14).
  *
- * A picture opened as a wall of bytes, or a video opened as nothing at all, is
+ * An image opened as a wall of bytes, or a video opened as nothing at all, is
  * the moment a reader gives up on the Files tab and reaches for a file manager.
- * So the kind decides the view: a picture on a checkerboard with its real pixel
+ * So the kind decides the view: an image on a checkerboard with its real pixel
  * size and a zoom, a video and a sound in the elements the browser already
  * knows how to scrub, a PDF in a frame, and SVG and Markdown in whichever of
  * the two ways the reader wants them — because both are files you sometimes
@@ -13,7 +13,7 @@
  *
  * The kinds themselves come from `file-kinds.ts`, the one table the badges and
  * the tree already share. Only the handful of extensions whose *view* differs
- * from their badge — an SVG is a picture but also source, a PDF and a Markdown
+ * from their badge — an SVG is an image but also source, a PDF and a Markdown
  * file are both filed under text — are named here.
  *
  * The bytes come from `/api/fs/media`, which answers Range requests with a 206
@@ -87,7 +87,7 @@ function folderOf(path: string): string {
 
 
 /**
- * The light and dark squares behind a picture, so a transparent PNG reads as
+ * The light and dark squares behind an image, so a transparent PNG reads as
  * transparent rather than as whatever colour the app happens to be wearing.
  */
 const CHECKERBOARD = {
@@ -110,39 +110,39 @@ const SMALLEST_RUNG = ZOOMS[0];
 const MAX_ZOOM = ZOOMS[ZOOMS.length - 1];
 
 /**
- * How far out this picture may be zoomed, on this stage.
+ * How far out this image may be zoomed, on this stage.
  *
  * Derived rather than written down: at MOST the smallest rung of the ladder, so
- * an ordinary picture still stops where it always did, and at LEAST the scale
- * that fits the whole picture in the stage, so a picture of any size can be
+ * an ordinary image still stops where it always did, and at LEAST the scale
+ * that fits the whole image in the stage, so an image of any size can be
  * made to fit. The owner's report was a 25% floor met while zooming out of a
  * large image: "large images cant be fit into view as such" (bw-e3dw.17).
  *
- * It moves when either half of it moves — a new picture, or a stage that has
+ * It moves when either half of it moves — a new image, or a stage that has
  * changed size because the phone was rotated or the Files tree sheet opened —
  * which is why it is computed in render from measured numbers rather than
  * settled once when the file loads.
  */
-function zoomFloor(stage: Size | null, picture: Size | null): number {
-  return Math.min(SMALLEST_RUNG, fitScale(stage, picture));
+function zoomFloor(stage: Size | null, image: Size | null): number {
+  return Math.min(SMALLEST_RUNG, fitScale(stage, image));
 }
 
 /**
- * The scale the "Fit" button asks for: the whole picture in the stage, but
+ * The scale the "Fit" button asks for: the whole image in the stage, but
  * never blown up past its own pixels.
  *
- * The app decided deliberately that a picture OPENS at its real pixel size
+ * The app decided deliberately that an image OPENS at its real pixel size
  * rather than fitted (bw-e3dw.5, bw-e3dw.15), so fit is something the reader
  * asks for, and asking for it must never enlarge a 32px icon to fill the room —
  * that is the thing the opening decision exists to prevent.
  */
-function fitZoom(stage: Size | null, picture: Size | null): number {
-  return Math.min(1, fitScale(stage, picture));
+function fitZoom(stage: Size | null, image: Size | null): number {
+  return Math.min(1, fitScale(stage, image));
 }
 
 /**
  * The next rung of the ladder in the direction pressed — strictly past where
- * the picture is now, and the floor or the ceiling when there is no rung left.
+ * the image is now, and the floor or the ceiling when there is no rung left.
  *
  * The old version indexed the ladder and added one, which meant that from a
  * derived floor of 3% a press of `+` jumped to 50% (past the 25% rung it was
@@ -190,10 +190,10 @@ export function SourceSwitch({ showing, onChange }: { showing: 'source' | 'previ
 }
 
 /**
- * A picture at its real pixel size, zoomed and moved the way any image viewer
+ * An image at its real pixel size, zoomed and moved the way any image viewer
  * does it: the wheel scales about the pointer and the hand drags it around.
  *
- * Every picture the app draws comes through here — a raster one and an SVG
+ * Every image the app draws comes through here — a raster one and an SVG
  * alike. The SVG used to have a stage of its own a few lines below, a plain
  * `<img>` in an `overflow-auto` box, which meant an SVG could not be zoomed by
  * ANY pointer while the PNG beside it zoomed under the wheel. Nothing caught
@@ -203,30 +203,30 @@ export function SourceSwitch({ showing, onChange }: { showing: 'source' | 'previ
  * fails a second source file that draws another under this name.
  *
  * It used to be a −/%/+ trio over a scrolling box and nothing else, so a
- * zoomed-in picture was a picture you could not look around — the reader who
+ * zoomed-in image was an image you could not look around — the user who
  * asked for this had just met that in the Files tab (bw-gy6z). The gesture is
- * `useZoomPan`, the same one the chat's picture viewer uses, so it is one
+ * `useZoomPan`, the same one the chat's image viewer uses, so it is one
  * behaviour rather than two that drift.
  *
  * The buttons still step through the ladder of round percentages a person
  * actually asks for, and the percentage itself is still the button that puts
- * the picture back — now returning the position along with the scale, because
- * a reset that leaves the picture off in a corner has not reset anything.
+ * the image back — now returning the position along with the scale, because
+ * a reset that leaves the image off in a corner has not reset anything.
  *
  * How far OUT it goes is not on the ladder, though, and that is the point of
- * `zoomFloor`: the picture opens at its real pixel size, so a large one opens
+ * `zoomFloor`: the image opens at its real pixel size, so a large one opens
  * bigger than the room, and the way back to seeing all of it must exist for a
- * picture of any size rather than for pictures that happen to clear 25%. The
- * chat's viewer (`picture-viewer.tsx`) floors at 1 for the same reason and not
- * a different one — it draws its picture with `object-contain`, so its scale 1
+ * image of any size rather than for images that happen to clear 25%. The
+ * chat's viewer (`image-viewer.tsx`) floors at 1 for the same reason and not
+ * a different one — it draws its image with `object-contain`, so its scale 1
  * already IS the fitted size, and there is nothing below fit to go to. Both
- * surfaces stop at "the whole picture is in the room"; only one of them has to
+ * surfaces stop at "the whole image is in the room"; only one of them has to
  * work out what number that is.
  */
 function ImagePreview({ path, src, swap }: { path: string; src?: string; swap?: ReactNode }) {
   const [shape, setShape] = useState<{ width: number; height: number } | null>(null);
   const [transform, setTransform] = useState<ImageTransform>(NO_TRANSFORM);
-  // A new file is a new picture: its size is not known again until it loads,
+  // A new file is a new image: its size is not known again until it loads,
   // and a zoom carried over from the last one is a reader's setting applied to
   // something they never chose it for.
   useEffect(() => {
@@ -237,7 +237,7 @@ function ImagePreview({ path, src, swap }: { path: string; src?: string; swap?: 
   // The stage's own size, watched rather than read once: it changes when the
   // window does, when the phone is turned, and when the Files tree sheet opens
   // over the pane — and each of those changes what "far enough out to fit"
-  // means for the picture already on screen.
+  // means for the image already on screen.
   const [stage, setStage] = useState<Size | null>(null);
 
   const zoom = transform.scale;
@@ -289,16 +289,16 @@ function ImagePreview({ path, src, swap }: { path: string; src?: string; swap?: 
             <Plus />
           </Button>
           {/* The other half of a reachable fit. A floor low enough to fit a
-              12000px picture is 3%, and reaching 3% by wheeling — on a phone,
+              12000px image is 3%, and reaching 3% by wheeling — on a phone,
               by pinching — is not reaching it. One press, and the whole
-              picture is in the room. */}
+              image is in the room. */}
           <Button
             type="button"
             variant="ghost"
             size="2xs"
             mode="icon"
             data-testid="file-preview-fit"
-            aria-label="Fit picture to view"
+            aria-label="Fit image to view"
             onClick={() => setTransform({ scale: fitted, x: 0, y: 0 })}
           >
             <Maximize />
@@ -356,7 +356,7 @@ function ImagePreview({ path, src, swap }: { path: string; src?: string; swap?: 
  * the quick view over a path, a file attached to a message — and the file
  * VIEWER, which is the Files tab, where the same words can also be typed
  * (bw-tzg0.1). It is one component so that the two cannot drift into two
- * different readings of one file, which is the trap the picture stage fell
+ * different readings of one file, which is the trap the image stage fell
  * into and the reason there is now only one of those too (bw-e3dw.15).
  */
 export function MarkdownPane({ path, text, className }: { path: string; text: string; className?: string }) {
@@ -371,11 +371,11 @@ export function MarkdownPane({ path, text, className }: { path: string; text: st
 }
 
 /**
- * The kinds that are legibly a picture AND legibly source, with the switch
+ * The kinds that are legibly an image AND legibly source, with the switch
  * between the two.
  *
  * The switch is handed to the preview rather than drawn above it, because a
- * preview may already have a bar of its own — an SVG's is the picture's
+ * preview may already have a bar of its own — an SVG's is the image's
  * dimensions and its zoom — and two bars stacked is 44px of chrome on a 390px
  * screen saying less than one bar would (bw-e3dw.15). The source view has no
  * bar of its own, so this draws it one.
@@ -423,7 +423,7 @@ export interface FilePreviewProps {
    * In the Files tab a clip sits at its own size beside the tree, which is the
    * honest drawing of it. Opened full screen from a message it is the only
    * thing on the screen, and a 320x240 clip in the middle of a 1280px window is
-   * a postage stamp — while the picture beside it in the same strip opens
+   * a postage stamp — while the image beside it in the same strip opens
    * filling the screen (bw-oamr.7). `object-contain` keeps its shape.
    */
   fills?: boolean;
@@ -457,7 +457,7 @@ export function FilePreview({ path, kind, text = '', src: from, autoPlay = false
         <iframe data-testid="file-preview-pdf" src={src} title={path} className="min-h-0 flex-1 border-0 bg-white" />
       ) : kind === 'svg' ? (
         /* The same stage as a PNG, and for the same reason the wheel and the
-           hand live in one hook: an SVG is a picture, and a reader who has just
+           hand live in one hook: an SVG is an image, and a reader who has just
            zoomed into one file should not find the next one frozen because it
            happened to be drawn by a different branch (bw-e3dw.15). */
         <TwoWays path={path} text={text} preview={(swap) => <ImagePreview path={path} src={src} swap={swap} />} />

@@ -20,7 +20,7 @@
  *     scripts/workbench-e2e.sh tests/e2e/an-answered-question-stops-saying-it-is-waiting.spec.ts
  *
  * The other half of the pair is the same case against the build before the
- * fix — THE_ANSWERED_LINE_LINGERS=1 says which picture is being taken and what
+ * fix — THE_ANSWERED_LINE_LINGERS=1 says which screenshot is being taken and what
  * the screen is expected to say.
  */
 import { mkdirSync, rmSync } from 'node:fs';
@@ -35,7 +35,7 @@ const SHOTS = 'tests/results';
 /** The question the scripted agent asks, drawn from its schema. */
 const HEADER = 'Direction';
 const CHOSEN = 'Prompt for the passphrase in the UI';
-/** The build that left the line standing, which is the picture of the complaint. */
+/** The build that left the line standing, which is the screenshot of the complaint. */
 const LINGERS = Boolean(process.env.THE_ANSWERED_LINE_LINGERS);
 
 test('the waiting line goes when the answer is given, not when the agent next speaks', async ({ page, request }) => {

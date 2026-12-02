@@ -11,7 +11,7 @@
  * a reply row of its own right after it, containing those widgets.
  *
  * It is a reply rather than part of the command's row so that switching
- * commands off in the chat filter keeps the pictures. A block the agent did
+ * commands off in the chat filter keeps the images. A block the agent did
  * paste into a later reply is drawn there instead, once.
  *
  * An `atelier task` or `atelier grid` call that drew its card is not drawn as

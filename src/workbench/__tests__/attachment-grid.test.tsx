@@ -1,5 +1,5 @@
 /**
- * How the pictures of one message are laid out.
+ * How the images of one message are laid out.
  *
  * Stacked at full bubble width, two screenshots pushed the words off the screen
  * and five were a page of their own. The rule the manager asked for is the one
@@ -9,7 +9,7 @@
  * jsdom has no layout, so it cannot report where a thumbnail renders. These
  * tests check the rule instead: how many columns, how many rows that makes,
  * and that the block is bounded. Where they actually land is read
- * off the running screen instead (tests/e2e/chat-picture.spec.ts, bw-uu9x.11).
+ * off the running screen instead (tests/e2e/chat-image.spec.ts, bw-uu9x.11).
  */
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -23,20 +23,20 @@ import { inlineMediaBounds } from '../media-bounds';
 const PIXEL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-/** As many pictures as a message is being said to hold. */
-function pictures(count: number): ImagePayload[] {
+/** As many images as a message is being said to hold. */
+function images(count: number): ImagePayload[] {
   return Array.from({ length: count }, (_, i) => ({
     mime: 'image/png',
     dataUrl: PIXEL,
-    alt: `Picture ${i + 1}`,
+    alt: `Image ${i + 1}`,
   }));
 }
 
-/** What one message of this many pictures draws, on a page of its own. */
+/** What one message of this many images draws, on a page of its own. */
 function drawn(count: number) {
   cleanup();
   const looked = vi.fn();
-  render(<AttachmentGrid files={pictures(count)} onLook={looked} />);
+  render(<AttachmentGrid files={images(count)} onLook={looked} />);
   const grid = screen.getByTestId('attachment-grid');
   return {
     grid,
@@ -46,7 +46,7 @@ function drawn(count: number) {
   };
 }
 
-describe('the rule for laying out one message’s pictures', () => {
+describe('the rule for laying out one message’s images', () => {
   it('puts one on its own, two side by side and three across', () => {
     expect(acrossFor(1)).toBe(1);
     expect(acrossFor(2)).toBe(2);
@@ -63,7 +63,7 @@ describe('the rule for laying out one message’s pictures', () => {
     expect(acrossFor(12)).toBe(3);
   });
 
-  it('never leaves a message a column of pictures a scroll long', () => {
+  it('never leaves a message a column of images a scroll long', () => {
     // Whatever the count, the rows it makes are the count over the width — and
     // that is what stops a dozen screenshots becoming a dozen rows.
     for (const count of [1, 2, 3, 4, 5, 6, 7, 9, 12]) {
@@ -73,12 +73,12 @@ describe('the rule for laying out one message’s pictures', () => {
   });
 });
 
-describe('a message’s pictures on the page', () => {
-  it('draws every picture the message holds, whatever the count', () => {
+describe('a message’s images on the page', () => {
+  it('draws every image the message holds, whatever the count', () => {
     for (const count of [1, 2, 3, 4, 5, 6, 7]) {
       const { thumbs, across } = drawn(count);
-      expect(thumbs, `${count} pictures`).toHaveLength(count);
-      expect(across, `${count} pictures`).toBe(acrossFor(count));
+      expect(thumbs, `${count} images`).toHaveLength(count);
+      expect(across, `${count} images`).toBe(acrossFor(count));
     }
   });
 
@@ -91,20 +91,20 @@ describe('a message’s pictures on the page', () => {
     expect(grid.className).toContain('max-w-[24rem]');
   });
 
-  it('lets a lone picture keep its own shape and crops the rest to line up', () => {
-    const picture = drawn(1).thumbs[0]!;
-    expect(picture.className).toContain('object-contain');
-    expect(picture.className).not.toContain('aspect-');
-    expect(picture).toHaveStyle({ ...inlineMediaBounds(PIXEL) });
+  it('lets a lone image keep its own shape and crops the rest to line up', () => {
+    const image = drawn(1).thumbs[0]!;
+    expect(image.className).toContain('object-contain');
+    expect(image.className).not.toContain('aspect-');
+    expect(image).toHaveStyle({ ...inlineMediaBounds(PIXEL) });
   });
 
-  it('gives a lone picture its shape before the browser has decoded it', () => {
+  it('gives a lone image its shape before the browser has decoded it', () => {
     // The one-pixel PNG above is square, and its header says so — so the style
     // holds a square open, and the row is the height it will still be once the
-    // picture is drawn rather than flat until then (bw-cdav.3).
-    const picture = drawn(1).thumbs[0]!;
-    expect(picture).toHaveStyle({ aspectRatio: '1 / 1' });
-    expect(picture).toHaveStyle({ width: '1px', maxWidth: '100%' });
+    // image is drawn rather than flat until then (bw-cdav.3).
+    const image = drawn(1).thumbs[0]!;
+    expect(image).toHaveStyle({ aspectRatio: '1 / 1' });
+    expect(image).toHaveStyle({ width: '1px', maxWidth: '100%' });
   });
 
   it('crops two or more to a common shape, because a ragged row reads as a mess', () => {
@@ -114,21 +114,21 @@ describe('a message’s pictures on the page', () => {
     }
   });
 
-  it('opens the picture that was clicked, not the first one', () => {
+  it('opens the image that was clicked, not the first one', () => {
     const { thumbs, looked } = drawn(5);
     fireEvent.click(thumbs[4]!);
-    expect(looked).toHaveBeenCalledWith(expect.objectContaining({ alt: 'Picture 5' }), expect.any(Array));
+    expect(looked).toHaveBeenCalledWith(expect.objectContaining({ alt: 'Image 5' }), expect.any(Array));
   });
 
-  it('holds each picture in a button named for it, so a keyboard can open it too', () => {
+  it('holds each image in a button named for it, so a keyboard can open it too', () => {
     const { looked } = drawn(2);
-    const second = screen.getByRole('button', { name: 'Picture 2' });
+    const second = screen.getByRole('button', { name: 'Image 2' });
     expect(second.querySelector('img[data-testid="message-image"]')).not.toBeNull();
     fireEvent.click(second);
-    expect(looked).toHaveBeenCalledWith(expect.objectContaining({ alt: 'Picture 2' }), expect.any(Array));
+    expect(looked).toHaveBeenCalledWith(expect.objectContaining({ alt: 'Image 2' }), expect.any(Array));
   });
 
-  it('draws nothing at all for a message with no pictures in it', () => {
+  it('draws nothing at all for a message with no images in it', () => {
     render(<AttachmentGrid files={[]} onLook={vi.fn()} />);
     expect(screen.queryByTestId('attachment-grid')).toBeNull();
   });

@@ -91,14 +91,14 @@ function split(path: string): { name: string; folder: string } {
 }
 
 /**
- * The entry's own picture, the one the file tree draws for the same file.
+ * The entry's own image, the one the file tree draws for the same file.
  *
  * A name material has nothing for still gets the plain file or folder icon
  * rather than nothing: the tree can fall back to a Lucide glyph because it is
  * React, but a completion row is plain DOM, and a row with no icon at all sits
  * half a centimetre left of every other row in the list.
  */
-function picture(found: FsFoundPath): Node {
+function image(found: FsFoundPath): Node {
   const { name } = split(found.path);
   const icon =
     found.kind === 'dir'
@@ -200,7 +200,7 @@ function tabKey(step: 1 | -1, placeOf: () => MentionPlace) {
   };
 }
 
-/** Each tab's picture: the one its kind's badge carries, and an @ for all. */
+/** Each tab's image: the one its kind's badge carries, and an @ for all. */
 const SCOPE_ICONS: Record<Scope, LucideIcon> = {
   all: AtSign,
   file: File,
@@ -238,7 +238,7 @@ function hint(keys: string[], says: string): HTMLElement {
  * it each time.
  *
  * The head is the app's segmented tabs, the look of the Chat, Tasks and Files
- * switch, one per kind with the picture that kind's badge carries. The foot
+ * switch, one per kind with the image that kind's badge carries. The foot
  * names the keys, since Tab switching tabs is not something anyone would guess.
  * The menu is marked with the lit tab, so the list's own heading, which only
  * repeats it, is shown only under All.
@@ -1254,7 +1254,7 @@ export function mentionCompletions(
             }
             if (completion.type === 'nothing') return null;
             const path = completion.label.slice(1);
-            return picture({ path, kind: completion.type === 'folder' ? 'dir' : 'file' });
+            return image({ path, kind: completion.type === 'folder' ? 'dir' : 'file' });
           },
         },
       ],

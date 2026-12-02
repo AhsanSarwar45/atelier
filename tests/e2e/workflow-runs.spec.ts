@@ -412,7 +412,7 @@ test('on a phone the row badges wrap onto two lines without overlapping', async 
   const row = page.getByTestId('restore-row').filter({ hasText: 'KEY-24' });
   const line = row.getByTestId('row-line-status');
   await expect(line.getByTestId('row-workflow-stage'), 'the row does not name the stage').toHaveText(LONG, { timeout: 15_000 });
-  // Taken before anything is asserted, so a failing run still leaves the picture.
+  // Taken before anything is asserted, so a failing run still leaves the screenshot.
   await row.screenshot({ path: join(results, process.env.ROW_SHOT ?? 'phone-row-wrap.png'), animations: 'disabled' });
   const chips = await line.locator('[data-testid^="row-"]').evaluateAll((els) =>
     els.map((el) => { const b = el.getBoundingClientRect(); return { id: el.getAttribute('data-testid'), x: b.x, y: b.y, r: b.right, bottom: b.bottom }; }));

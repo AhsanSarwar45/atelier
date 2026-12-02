@@ -9,4 +9,4 @@
    * Files tab at 390px: the document is 390px in 390px; nothing scrolls sideways
    * Files tab, a text file at 390px: the tree sits at x=0; the code pane shows 102px of a 399px line; [file-viewer-header] holds 252px in 102px
    * Files tab, README.md previewed at 390px: its heading is 54px wide and 432px tall
-   * Files tab, a picture at 390px: the stage is 102px and the picture 160px
+   * Files tab, an image at 390px: the stage is 102px and the image 160px

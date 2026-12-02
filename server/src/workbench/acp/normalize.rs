@@ -118,7 +118,7 @@ pub struct AcpNormalizer {
     /// How many of a message's finished visuals have already been sent on.
     ///
     /// Per message, because a widget is drawn from an event and the fence in
-    /// the words is only how it was written: no event, no picture, just the
+    /// the words is only how it was written: no event, no image, just the
     /// JSON in a code block. They used to be read at the end of the TURN, and
     /// an agent's turn runs as long as it keeps working — the manager watched
     /// three of them sit as raw JSON on his screen while the turn that wrote
@@ -146,12 +146,12 @@ pub struct AcpNormalizer {
     /// would let the first of two overlapping runs end both. Empty is the
     /// ordinary case and means nothing is folding itself up.
     compactions: Vec<String>,
-    /// How many of a call's pictures have already been sent on.
+    /// How many of a call's images have already been sent on.
     ///
     /// A tool's content arrives whole on every ping, not as a delta, so a call
     /// that answers with a screenshot and then keeps running would send the
     /// same screenshot again on each update and once more on the close.
-    tool_pictures: HashMap<String, usize>,
+    tool_images: HashMap<String, usize>,
     /// Each running command's terminal, kept whole across the pings that
     /// describe it. See {@link AcpNormalizer::terminal_of}.
     terminals: HashMap<String, Value>,
@@ -203,7 +203,7 @@ impl Default for AcpNormalizer {
             said_standing: None,
             signal_standing: None,
             compactions: Vec::new(),
-            tool_pictures: HashMap::new(),
+            tool_images: HashMap::new(),
             terminals: HashMap::new(),
             tool_starts: HashMap::new(),
             subagent_tools: HashSet::new(),
@@ -432,7 +432,7 @@ impl AcpNormalizer {
     /// "ACP sent resource_link content" — is not something anyone can follow.
     /// A resource carried whole is its text under the name of where it came
     /// from, fenced, because a file quoted into a message is not the speaker's
-    /// prose. Pictures and sound are not words; `content_picture` takes the
+    /// prose. Images and sound are not words; `content_image` takes the
     /// ones it can draw and the rest stay notes (bw-t26l.20).
     fn content_words(content: &Value) -> Option<String> {
         match content["type"].as_str() {
@@ -458,10 +458,10 @@ impl AcpNormalizer {
         }
     }
 
-    /// A content block as a picture, drawn from the block itself or from a
+    /// A content block as an image, drawn from the block itself or from a
     /// resource carried whole whose bytes are an image. Anything else — sound,
     /// a PDF, a blob of an unnamed kind — has no drawing here and stays a note.
-    fn content_picture(content: &Value) -> Option<(String, String)> {
+    fn content_image(content: &Value) -> Option<(String, String)> {
         let (mime, data, uri) = match content["type"].as_str() {
             Some("image") => (
                 content["mimeType"].as_str().unwrap_or("image/png"),
@@ -1831,7 +1831,7 @@ impl AcpNormalizer {
         role: &str,
         content: &Value,
     ) -> Vec<Event> {
-        if Self::content_words(content).is_none() && Self::content_picture(content).is_none() {
+        if Self::content_words(content).is_none() && Self::content_image(content).is_none() {
             let content_kind = content["type"].as_str().unwrap_or("unknown");
             return vec![self.opaque_note(
                 session_id,
@@ -1956,13 +1956,13 @@ impl AcpNormalizer {
                 } else if text.contains('`') && self.root_assistant_messages.contains(&id) {
                     // Only when the chunk carries a backtick: a block that has
                     // just closed closed on one, and reading a comparison
-                    // means reading its two pictures off the disk — not work
+                    // means reading its two images off the disk — not work
                     // to redo for every word an agent says afterwards.
                     let said = self.message_text.get(&id).cloned().unwrap_or_default();
                     events.extend(self.visuals(session_id, provider, raw, &id, &said));
                 }
             }
-        } else if let Some((mime, data_url)) = Self::content_picture(content) {
+        } else if let Some((mime, data_url)) = Self::content_image(content) {
             events.push(self.envelope(
                 session_id,
                 provider,
@@ -2250,22 +2250,22 @@ impl AcpNormalizer {
                     .and_then(|started| started["title"].as_str())
                     .unwrap_or_default()
                     .to_string();
-                // A tool that answers with a picture -- a screenshot, a
+                // A tool that answers with an image -- a screenshot, a
                 // rendered chart, a page it fetched -- had that answer thrown
                 // away: the summary above reads the four content kinds that are
-                // words, and a picture is none of them. The row said the call
+                // words, and an image is none of them. The row said the call
                 // succeeded and showed nothing (bw-t26l.20).
-                let pictures = update["content"].as_array().into_iter().flatten()
+                let images = update["content"].as_array().into_iter().flatten()
                     .filter_map(|row| row.get("content"))
-                    .filter_map(|content| Self::content_picture(content).map(|shot| (content, shot)))
+                    .filter_map(|content| Self::content_image(content).map(|shot| (content, shot)))
                     .map(|(content, (mime, data_url))| json!({
                         "type":"image", "messageId":Value::Null, "toolCallId":id,
                         "image":{"mime":mime, "dataUrl":data_url,
                             "alt":content["alt"].as_str().unwrap_or("Tool image")}
                     }))
                     .collect::<Vec<_>>();
-                let already = self.tool_pictures.insert(id.clone(), pictures.len()).unwrap_or(0);
-                let pictures = pictures.into_iter().skip(already)
+                let already = self.tool_images.insert(id.clone(), images.len()).unwrap_or(0);
+                let images = images.into_iter().skip(already)
                     .map(|shot| self.envelope(session_id, provider, raw, shot))
                     .collect::<Vec<_>>();
                 // The terminal this call is running, if it is running one.
@@ -2298,7 +2298,7 @@ impl AcpNormalizer {
                     self.open_tools.remove(&id);
                     self.running_calls.retain(|call| call != &id);
                     self.tool_starts.remove(&id);
-                    self.tool_pictures.remove(&id);
+                    self.tool_images.remove(&id);
                     self.terminals.remove(&id);
                     // A call that is over was running a command that is over,
                     // unless the whole point of it was to outlive the call.
@@ -2325,7 +2325,7 @@ impl AcpNormalizer {
                     };
                     let mut events = refinements;
                     events.extend(diffs);
-                    events.extend(pictures);
+                    events.extend(images);
                     events.push(self.envelope(
                         session_id,
                         provider,
@@ -2397,7 +2397,7 @@ impl AcpNormalizer {
                 } else {
                     let mut events = refinements;
                     events.extend(diffs);
-                    events.extend(pictures);
+                    events.extend(images);
                     events.push(self.envelope(
                         session_id,
                         provider,
@@ -2745,7 +2745,7 @@ impl AcpNormalizer {
         for id in std::mem::take(&mut self.running_calls) {
             self.open_tools.remove(&id);
             self.tool_starts.remove(&id);
-            self.tool_pictures.remove(&id);
+            self.tool_images.remove(&id);
             self.terminals.remove(&id);
             events.push(self.envelope(session_id, provider, raw, json!({
                 "type":"tool.completed", "toolCallId":id, "ok":false,
@@ -3661,12 +3661,12 @@ mod tests {
         assert_eq!(completed["summary"], "Applied one edit.");
     }
 
-    /// A tool that answers with a picture had its whole answer thrown away, and
+    /// A tool that answers with an image had its whole answer thrown away, and
     /// a thought that quoted a file had the whole thought thrown away: both
     /// paths read one content kind out of the five ACP carries. A screenshot
     /// tool's row said "ok" and showed nothing (bw-t26l.20).
     #[test]
-    fn a_picture_a_tool_answered_with_reaches_the_row_that_asked_for_it() {
+    fn an_image_a_tool_answered_with_reaches_the_row_that_asked_for_it() {
         let mut normalizer = AcpNormalizer::default();
         let shot = json!({"sessionId":"remote","update":{
             "sessionUpdate":"tool_call_update",
@@ -3680,17 +3680,17 @@ mod tests {
             "sessionUpdate":"tool_call", "toolCallId":"call-1", "title":"Screenshot", "status":"pending"
         }}));
         let events = normalizer.update("local", "claude", &shot);
-        let picture = events
+        let image = events
             .iter()
             .map(|event| serde_json::to_value(event).unwrap())
             .find(|event| event["type"] == "image")
-            .expect("the tool's picture is the tool's answer");
+            .expect("the tool's image is the tool's answer");
         // Hung off the call, not off a message: there is no message here, and a
-        // picture keyed to one that does not exist is a picture nobody draws.
-        assert_eq!(picture["toolCallId"], "call-1");
-        assert_eq!(picture["messageId"], Value::Null);
-        assert_eq!(picture["image"]["alt"], "the board");
-        assert!(picture["image"]["dataUrl"].as_str().unwrap().starts_with("data:image/png;base64,"));
+        // image keyed to one that does not exist is an image nobody draws.
+        assert_eq!(image["toolCallId"], "call-1");
+        assert_eq!(image["messageId"], Value::Null);
+        assert_eq!(image["image"]["alt"], "the board");
+        assert!(image["image"]["dataUrl"].as_str().unwrap().starts_with("data:image/png;base64,"));
 
         // Content arrives whole on every ping, not as a delta. The same
         // screenshot on the close is the same screenshot, and it is not drawn
@@ -3885,10 +3885,10 @@ mod tests {
         assert!(text.contains("```\nfn one() {}\n```"), "{text}");
     }
 
-    /// A picture carried as a resource is a picture. Sound is not, and has
+    /// An image carried as a resource is an image. Sound is not, and has
     /// nowhere to be drawn, so it stays the lossless note it always was.
     #[test]
-    fn an_embedded_picture_is_drawn_and_sound_stays_a_note() {
+    fn an_embedded_image_is_drawn_and_sound_stays_a_note() {
         let mut normalizer = AcpNormalizer::default();
         let drawn = normalizer.update("local", "codex", &json!({"sessionId":"remote","update":{
             "sessionUpdate":"agent_message_chunk",

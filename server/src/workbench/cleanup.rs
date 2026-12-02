@@ -1,7 +1,7 @@
 //! Clearing old chats by the owner's rules.
 //!
 //! A rule names an age, what to do with chats older than that — delete the
-//! whole chat, archive it, remove only its pictures or only its other files,
+//! whole chat, archive it, remove only its images or only its other files,
 //! or shorten its long tool output — and optionally one project. Rules are
 //! kept in the settings table as one list (`storage.cleanup.rules`); none are
 //! set by default, and with none set nothing is ever removed.
@@ -10,7 +10,7 @@
 //! rule says it will do is what it does. Whole chats go through the same
 //! delete a person's own delete takes, provider record included. An archived
 //! chat leaves the record for a compressed file of its own and can be put
-//! back; a rule that deletes chats deletes archives of that age too. Pictures
+//! back; a rule that deletes chats deletes archives of that age too. Images
 //! and files are marked removed in the storage index and their stored file is
 //! deleted once no chat still shows it. Chats linked to a card that is still
 //! open are left alone unless the owner turns that off.
@@ -49,7 +49,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(3600);
 const RUN_EVERY: chrono::Duration = chrono::Duration::hours(23);
 
 /// A stored file no chat shows is only called unused once it is this old, so
-/// a picture on its way into a chat is never taken.
+/// an image on its way into a chat is never taken.
 const UNUSED_AFTER: Duration = Duration::from_secs(7 * 24 * 3600);
 
 /// How recently the installed copy must have said what it shows before any
@@ -197,7 +197,7 @@ pub struct Effect {
     pub id: String,
     /// Chats the rule deletes or archives, or chats it removes from.
     pub chats: usize,
-    /// Pictures or files removed, or tool outputs shortened.
+    /// Images or files removed, or tool outputs shortened.
     pub items: usize,
     /// About how many bytes it frees.
     pub bytes: u64,
@@ -214,7 +214,7 @@ pub struct Plan {
     pub drop: Vec<String>,
     /// Chats whose long tool output is shortened.
     pub trim: Vec<String>,
-    /// Pictures or files to mark removed, through the chat's newest event.
+    /// Images or files to mark removed, through the chat's newest event.
     pub clear: Vec<(String, Kind, i64)>,
     /// Stored files no chat would show once the rest is done.
     pub free: Vec<String>,
@@ -396,7 +396,7 @@ pub struct BigChat {
     pub last_at: String,
     /// Its events in the chat record.
     pub bytes: u64,
-    /// Pictures and files only it shows.
+    /// Images and files only it shows.
     pub media: u64,
     pub active: bool,
 }
@@ -452,7 +452,7 @@ impl Cleaner {
     /// Whether this copy may delete files from the store: always, unless the
     /// store is shared with the installed copy and that copy has not said
     /// what it shows lately. A copy too old to say so would otherwise lose
-    /// the pictures its chats show without anything saying it.
+    /// the images its chats show without anything saying it.
     pub fn may_delete_files(&self) -> bool {
         match (&self.owner, &self.media) {
             (Some(owner), Some(media)) => AssetReferences::beside(media).published_lately(owner, OWNER_FRESH),
@@ -682,7 +682,7 @@ impl Cleaner {
     /// Delete these stored files where no chat or archive of any copy still
     /// shows them, read again now so a file a chat began to show meanwhile is
     /// kept. Nothing is deleted while `may_delete_files` says no. How many
-    /// pictures and other files went.
+    /// images and other files went.
     pub async fn free_files(&self, candidates: HashSet<String>) -> Result<(usize, usize), String> {
         let Some(media) = self.media.clone() else {
             return Ok((0, 0));
@@ -1227,7 +1227,7 @@ mod tests {
         assert_eq!(plan.archive, vec!["recent"]);
         assert!(plan.delete.is_empty());
         assert_eq!(plan.drop, vec!["old"]);
-        // The archived chat keeps its picture; the deleted archive frees its own.
+        // The archived chat keeps its image; the deleted archive frees its own.
         assert_eq!(plan.free, vec![B.to_string()]);
         assert_eq!(plan.effects[0], Effect { id: "delete".into(), chats: 1, items: 0, bytes: 27 });
         assert_eq!(plan.effects[1], Effect { id: "archive".into(), chats: 1, items: 0, bytes: 700 });
@@ -1248,7 +1248,7 @@ mod tests {
     }
 
     #[test]
-    fn chat_rules_go_first_and_a_shared_picture_is_kept_while_a_chat_shows_it() {
+    fn chat_rules_go_first_and_a_shared_image_is_kept_while_a_chat_shows_it() {
         let now = Utc::now();
         let chats = vec![
             chat("old", "p", 100, now),
@@ -1267,7 +1267,7 @@ mod tests {
         assert_eq!(plan.effects[0], Effect { id: "images".into(), chats: 1, items: 1, bytes: 0 });
         assert_eq!(plan.effects[1], Effect { id: "chats".into(), chats: 1, items: 0, bytes: 20 });
         // A is still shown by `new`; B is gone from both chats that showed it;
-        // the PDF is not a picture.
+        // the PDF is not an image.
         assert_eq!(plan.free, vec![B.to_string()]);
         assert_eq!(plan.clear, vec![("mid".to_string(), Kind::Images, 5)]);
     }
@@ -1287,7 +1287,7 @@ mod tests {
     }
 
     #[test]
-    fn pictures_already_removed_are_not_counted_again() {
+    fn images_already_removed_are_not_counted_again() {
         let now = Utc::now();
         let mut indexed = refs(&[(A, "c", 2)]);
         indexed.cleared.insert(("c".into(), Kind::Images), 2);
@@ -1411,11 +1411,11 @@ mod tests {
         }))
         .unwrap();
         database.append(shown).await.unwrap();
-        // A picture the chat shows, and one nothing shows; both old enough.
+        // An image the chat shows, and one nothing shows; both old enough.
         let old = SystemTime::now() - Duration::from_secs(30 * 86_400);
         for name in [A, B] {
             let path = media.join(name);
-            std::fs::write(&path, b"picture").unwrap();
+            std::fs::write(&path, b"image").unwrap();
             std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
         }
 
@@ -1430,7 +1430,7 @@ mod tests {
         let unused = cleaner.unused(&found).await;
         assert_eq!((unused.files, unused.allowed), (1, true));
 
-        // Archived: the chat leaves the list, its picture stays through a sweep.
+        // Archived: the chat leaves the list, its image stays through a sweep.
         let done = cleaner.clear_chats(&registry, &["c".into()], true).await.unwrap();
         assert_eq!(done["done"], 1, "{done}");
         assert_eq!(chat_store::archived_chats(&archive).len(), 1);
@@ -1439,13 +1439,13 @@ mod tests {
         assert!(media.join(A).exists());
         assert!(!media.join(B).exists());
 
-        // Restored whole, picture and all.
+        // Restored whole, image and all.
         cleaner.restore(&registry, "c").await.unwrap();
         assert!(database.get_session("c".into()).await.unwrap().is_some());
         assert!(chat_store::archived_chats(&archive).is_empty());
         assert!(media.join(A).exists());
 
-        // Deleted by hand: the picture only it showed goes too.
+        // Deleted manually: the image only it showed goes too.
         let done = cleaner.clear_chats(&registry, &["c".into()], false).await.unwrap();
         assert_eq!(done["done"], 1, "{done}");
         assert!(database.get_session("c".into()).await.unwrap().is_none());

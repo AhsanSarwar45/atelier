@@ -173,7 +173,7 @@ describe('task card rendering', () => {
     expect(prefill).toHaveBeenCalledWith('@task bug: Fix the layout thrash — Scroll is still slow');
   });
 
-  it('draws a UI change in review with its before and after pictures shown, read from the chat folder, and the answer before them', () => {
+  it('draws a UI change in review with its before and after images shown, read from the chat folder, and the answer before them', () => {
     detail(uiChange);
     // What is reviewed is looked at: no Show all, no toggle per screen.
     expect(screen.queryByTestId('task-result-all')).toBeNull();

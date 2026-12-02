@@ -138,7 +138,7 @@ const FAMILY_LABELS: Record<MachineFamily, string> = {
  */
 const KIND_LABELS: Record<string, string> = {
   'user/synthetic': 'Interrupts',
-  'user/pasted_image': 'Pictures you pasted',
+  'user/pasted_image': 'Images you pasted',
   'user/command_output': 'What a command printed',
   'user/fork_brief': 'Chats handed to a worker',
   'user/note': 'The chat’s own notes',

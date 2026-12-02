@@ -12,7 +12,7 @@
  *     "uri": "a22f34ef-a523-4ad5-a87b-1db7aec91a41"
  *   }
  *
- * The manager, with a picture of it: "sometime i get this error. error should
+ * The manager, with a screenshot of it: "sometime i get this error. error should
  * be user understandable. but such an error shouldnt occur in firat place"
  * (bw-m15v).
  *
@@ -22,7 +22,7 @@
  *   BEADS_E2E_LIVE_PROVIDERS=1 scripts/workbench-e2e.sh tests/e2e/a-forgotten-session-sends-anyway.spec.ts
  *
  * The other half of the pair is the same run against the build before the fix
- * — THE_CHAT_DREW_THE_WIRES_REFUSAL=1 says which picture is being taken and
+ * — THE_CHAT_DREW_THE_WIRES_REFUSAL=1 says which screenshot is being taken and
  * what the screen is expected to say.
  */
 import { mkdirSync, rmSync } from 'node:fs';

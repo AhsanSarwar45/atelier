@@ -1217,7 +1217,7 @@ pub fn router(state: WorkbenchState) -> Router {
         .route("/workflow-runs", get(workflow_runs::list).post(workflow_runs::act))
         .route("/workflow-stages", get(workflow_runs::stages))
         .route("/workflow-run", post(workflow_runs::report))
-        // A prompt carries its pictures inline, as base64 inside the JSON, and
+        // A prompt carries its images inline, as base64 inside the JSON, and
         // there is no ceiling on how many a person may attach to one message.
         // Axum otherwise buffers every body under a 2 MiB default nobody here
         // chose, which refuses the request in the extractor before any handler

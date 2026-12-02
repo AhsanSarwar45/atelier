@@ -126,7 +126,7 @@ function TabStrip({ searching, onSearch }: { searching: boolean; onSearch: () =>
             * a full-screen terminal does not always have one.
             */}
           <ToolButton
-            // Its own name, not a picture of one. `^C` is what a terminal prints
+            // Its own name, not an icon for it. `^C` is what a terminal prints
             // when it takes an interrupt and what every person who has ever
             // needed one is looking for; no glyph carries that, and the drawing
             // this started as — a bare diagonal stroke — said nothing at all.

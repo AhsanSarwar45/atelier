@@ -44,7 +44,7 @@ function settle(repo: string): void {
   git(repo, 'config', '--local', 'core.hooksPath', join(FIXTURE, 'no-hooks'));
 }
 
-/** Twenty numbered lines, so that a line's number is readable in the picture. */
+/** Twenty numbered lines, so that a line's number is readable in the screenshot. */
 function twentyLines(): string {
   return `${Array.from({ length: 20 }, (_, at) => `const line${at + 1} = ${at + 1};`).join('\n')}\n`;
 }

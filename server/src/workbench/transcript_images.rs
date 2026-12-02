@@ -1,19 +1,19 @@
-//! Pictures leave the transcripts of chats an agent ran, once the run is over.
+//! Images leave the transcripts of chats an agent ran, once the run is over.
 //!
-//! A provider writes every picture it sees or makes into its own record as
+//! A provider writes every image it sees or makes into its own record as
 //! base64, and Codex writes each one twice — the tool's answer and the item
 //! that finished. Scripts that run `codex exec` from an Atelier chat use the
-//! app's profile, so their records land in the app's data: one picture
-//! generator filled 31 GB in a week, every byte of it pictures nobody reads
+//! app's profile, so their records land in the app's data: one image
+//! generator filled 31 GB in a week, every byte of it images nobody reads
 //! again (bw-zubih.1). Nobody opens or resumes those chats; they are out of
 //! the chat list (bw-6usxb). So once a record has been left alone for a while,
-//! each picture in it is swapped for a one-pixel stand-in. The record stays a
+//! each image in it is swapped for a one-pixel stand-in. The record stays a
 //! record: every line still parses, every other line is byte for byte what the
-//! provider wrote, and a picture field still holds a picture.
+//! provider wrote, and an image field still holds an image.
 //!
 //! Only records in the app's own profiles are touched, and only ones an agent
 //! began — Codex threads `begun_by` calls the agents', and Claude's subagent
-//! records. A person's chats keep their pictures.
+//! records. A person's chats keep their images.
 
 use base64::Engine;
 use serde_json::{json, Value};
@@ -24,9 +24,9 @@ use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// Below this a string is not a picture worth the rewrite.
-const PICTURE_KEPT: usize = 8 * 1024;
-/// A transparent one-pixel PNG: still a picture to anything that reads one.
+/// Below this a string is not an image worth the rewrite.
+const IMAGE_KEPT: usize = 8 * 1024;
+/// A transparent one-pixel PNG: still an image to anything that reads one.
 const STAND_IN: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const DEPTH: usize = 12;
@@ -38,7 +38,7 @@ pub struct Swept {
     pub freed: u64,
 }
 
-/// Records already read and found with no pictures, by length and change
+/// Records already read and found with no images, by length and change
 /// time, so a record is read once: not again ten minutes later, and not
 /// again after a restart. The list is kept in a file beside the app's data;
 /// kept only in memory, every start read every finished record in full, and
@@ -60,7 +60,7 @@ pub struct Sweeper {
     passing: bool,
 }
 
-/// How long a record is left alone before its pictures go.
+/// How long a record is left alone before its images go.
 const LEFT_ALONE: Duration = Duration::from_secs(3600);
 /// How long after one pass the next begins.
 const PASS_EVERY: Duration = Duration::from_secs(600);
@@ -68,8 +68,9 @@ const PASS_EVERY: Duration = Duration::from_secs(600);
 /// The upkeep job that sweeps the records under `profiles`, one record a
 /// turn, remembering in `store` which it found with nothing to strip.
 pub fn job(profiles: PathBuf, store: PathBuf) -> crate::upkeep::Job {
+    crate::workbench::store::legacy_names::rename_image_sweep_file(&store);
     let mut sweeper = Sweeper::kept_in(store);
-    crate::upkeep::Job::new("agent records' pictures", PASS_EVERY, move |pace| {
+    crate::upkeep::Job::new("agent records' images", PASS_EVERY, move |pace| {
         match sweeper.turn(&profiles, LEFT_ALONE, pace) {
             None => crate::upkeep::Turn::More,
             Some(swept) => {
@@ -77,7 +78,7 @@ pub fn job(profiles: PathBuf, store: PathBuf) -> crate::upkeep::Job {
                     tracing::info!(
                         records = swept.records,
                         freed = swept.freed,
-                        "pictures stripped from agent records"
+                        "images stripped from agent records"
                     );
                 }
                 crate::upkeep::Turn::Done
@@ -127,7 +128,7 @@ impl Sweeper {
             .and_then(|bytes| fs::write(&beside, bytes))
             .and_then(|()| fs::rename(&beside, store));
         if let Err(error) = written {
-            tracing::warn!(%error, "could not keep the list of records with no pictures");
+            tracing::warn!(%error, "could not keep the list of records with no images");
         }
     }
 
@@ -167,8 +168,8 @@ impl Sweeper {
             if self.clean.get(&path) == Some(&(meta.len(), modified)) {
                 continue;
             }
-            // A record shorter than one picture holds none, and is not read.
-            if meta.len() <= PICTURE_KEPT as u64 {
+            // A record shorter than one image holds none, and is not read.
+            if meta.len() <= IMAGE_KEPT as u64 {
                 self.clean.insert(path, (meta.len(), modified));
                 self.unsaved += 1;
                 continue;
@@ -190,7 +191,7 @@ impl Sweeper {
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(path = %path.display(), %error, "pictures not stripped from record")
+                    tracing::warn!(path = %path.display(), %error, "images not stripped from record")
                 }
             }
             if self.unsaved >= SAVED_EVERY {
@@ -254,9 +255,9 @@ fn jsonl_under(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// Rewrite one record with its pictures swapped out, and say how many bytes
+/// Rewrite one record with its images swapped out, and say how many bytes
 /// that freed — `None` when the record was left for a later sweep. A record
-/// with no pictures is left as it is, and frees nothing. A record that
+/// with no images is left as it is, and frees nothing. A record that
 /// changes while it is read — a run resumed after all — is left for the next
 /// sweep rather than losing what was written meanwhile.
 pub fn strip(path: &Path) -> std::io::Result<Option<u64>> {
@@ -287,11 +288,11 @@ pub fn strip_at(path: &Path, pace: &Pace) -> std::io::Result<Option<u64>> {
         if length == 0 {
             break;
         }
-        let stripped = (line.len() > PICTURE_KEPT)
+        let stripped = (line.len() > IMAGE_KEPT)
             .then(|| stripped_line(&line))
             .flatten();
         if stripped.is_some() && writer.is_none() {
-            // The first picture: everything before it is copied as it was.
+            // The first image: everything before it is copied as it was.
             let mut fresh = BufWriter::new(File::create(&temporary)?);
             let head = Paced::new(File::open(path)?, pace);
             std::io::copy(&mut head.take(read), &mut fresh)?;
@@ -396,20 +397,20 @@ fn strip_value(value: &mut Value, depth: usize) -> bool {
     }
 }
 
-/// The stand-in for a string that is a picture, in the same form: a data URL
-/// for a data URL, bare base64 for bare base64. Anything else is not a picture.
+/// The stand-in for a string that is an image, in the same form: a data URL
+/// for a data URL, bare base64 for bare base64. Anything else is not an image.
 fn stand_in_for(text: &str) -> Option<String> {
-    if text.len() < PICTURE_KEPT {
+    if text.len() < IMAGE_KEPT {
         return None;
     }
     if let Some(rest) = text.strip_prefix("data:image/") {
         let (_, data) = rest.split_once(";base64,")?;
-        return is_picture(data).then(|| format!("data:image/png;base64,{STAND_IN}"));
+        return is_image(data).then(|| format!("data:image/png;base64,{STAND_IN}"));
     }
-    is_picture(text).then(|| STAND_IN.to_string())
+    is_image(text).then(|| STAND_IN.to_string())
 }
 
-fn is_picture(data: &str) -> bool {
+fn is_image(data: &str) -> bool {
     let head = data.get(..16).unwrap_or_default();
     data.bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
@@ -424,7 +425,7 @@ fn is_picture(data: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn picture() -> String {
+    fn image() -> String {
         let mut png = vec![137, 80, 78, 71, 13, 10, 26, 10];
         png.extend(std::iter::repeat_n(7u8, 30_000));
         base64::engine::general_purpose::STANDARD.encode(png)
@@ -437,31 +438,31 @@ mod tests {
         text
     }
 
-    fn rollout(source: &str, picture: &str) -> Vec<Value> {
+    fn rollout(source: &str, image: &str) -> Vec<Value> {
         vec![
             json!({"type":"session_meta","payload":{"id":"t","source":source}}),
             json!({"type":"response_item","payload":{"type":"custom_tool_call_output",
-                "output":[{"type":"input_image","image_url":format!("data:image/png;base64,{picture}")}]}}),
+                "output":[{"type":"input_image","image_url":format!("data:image/png;base64,{image}")}]}}),
             json!({"type":"event_msg","payload":{"type":"item_completed",
-                "item":{"type":"imageGeneration","result":picture}}}),
+                "item":{"type":"imageGeneration","result":image}}}),
             json!({"type":"event_msg","payload":{"type":"agent_message","message":"done"}}),
         ]
     }
 
     #[test]
-    fn an_agents_finished_record_loses_its_pictures_and_nothing_else() {
+    fn an_agents_finished_record_loses_its_images_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
         let profiles = dir.path();
-        let picture = picture();
+        let image = image();
         let agent = profiles.join("codex/me/sessions/2026/10/04/rollout-a.jsonl");
         let person = profiles.join("codex/me/sessions/2026/10/04/rollout-b.jsonl");
         let subagent = profiles.join("claude/me/projects/-work/chat/subagents/agent-1.jsonl");
         let main = profiles.join("claude/me/projects/-work/chat.jsonl");
-        write(&agent, &rollout("exec", &picture));
-        let kept_person = write(&person, &rollout("cli", &picture));
+        write(&agent, &rollout("exec", &image));
+        let kept_person = write(&person, &rollout("cli", &image));
         let claude = vec![
             json!({"type":"user","isSidechain":true,"message":{"content":[{"type":"tool_result",
-            "content":[{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":picture}}]}]}}),
+            "content":[{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":image}}]}]}}),
         ];
         write(&subagent, &claude);
         let kept_main = write(&main, &claude);
@@ -481,8 +482,8 @@ mod tests {
             format!("data:image/png;base64,{STAND_IN}")
         );
         assert_eq!(lines[2]["payload"]["item"]["result"], STAND_IN);
-        // A line with no picture is the provider's own bytes.
-        let original = rollout("exec", &picture);
+        // A line with no image is the provider's own bytes.
+        let original = rollout("exec", &image);
         assert_eq!(text.lines().next().unwrap(), original[0].to_string());
         assert_eq!(text.lines().nth(3).unwrap(), original[3].to_string());
         assert_eq!(fs::metadata(&agent).unwrap().modified().unwrap(), modified);
@@ -492,17 +493,17 @@ mod tests {
         assert_eq!(source["data"], STAND_IN);
         assert_eq!(source["media_type"], "image/png");
 
-        // A person's chats keep their pictures.
+        // A person's chats keep their images.
         assert_eq!(fs::read_to_string(&person).unwrap(), kept_person);
         assert_eq!(fs::read_to_string(&main).unwrap(), kept_main);
     }
 
-    /// What a start found with no pictures, the next start does not read.
+    /// What a start found with no images, the next start does not read.
     #[test]
     fn a_record_found_clean_is_not_read_again_after_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let profiles = dir.path().join("profiles");
-        let store = dir.path().join("records-without-pictures.json");
+        let store = dir.path().join("transcripts-without-images.json");
         let record = profiles.join("claude/me/projects/-work/chat/subagents/agent-1.jsonl");
         let line = json!({"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"x".repeat(4000)}]}});
         write(&record, &vec![line; 256]);
@@ -527,7 +528,7 @@ mod tests {
         let agent = dir
             .path()
             .join("codex/me/sessions/2026/10/09/rollout-a.jsonl");
-        let kept = write(&agent, &rollout("exec", &picture()));
+        let kept = write(&agent, &rollout("exec", &image()));
         let swept = Sweeper::default().sweep(dir.path(), Duration::from_secs(3600));
         assert_eq!(swept, Swept::default());
         assert_eq!(fs::read_to_string(&agent).unwrap(), kept);
@@ -539,7 +540,7 @@ mod tests {
         let agent = dir
             .path()
             .join("codex/me/sessions/2026/10/04/rollout-a.jsonl");
-        write(&agent, &rollout("exec", &picture()));
+        write(&agent, &rollout("exec", &image()));
         let mut writer = fs::OpenOptions::new().append(true).open(&agent).unwrap();
         writeln!(
             writer,
@@ -551,17 +552,17 @@ mod tests {
         assert_eq!(sweeper.sweep(dir.path(), Duration::ZERO), Swept::default());
         drop(writer);
         // Once the writer lets go, the same sweeper — which has not written the
-        // record off as clean — takes the pictures and keeps the line written.
+        // record off as clean — takes the images and keeps the line written.
         assert_eq!(sweeper.sweep(dir.path(), Duration::ZERO).records, 1);
         let text = fs::read_to_string(&agent).unwrap();
-        assert!(text.contains("later") && !text.contains(&picture()));
+        assert!(text.contains("later") && !text.contains(&image()));
     }
 
     #[test]
-    fn long_text_that_is_not_a_picture_is_kept() {
+    fn long_text_that_is_not_an_image_is_kept() {
         let text = "A".repeat(20_000);
         assert_eq!(stand_in_for(&text), None);
         assert_eq!(stand_in_for(&format!("data:image/png;base64,{text}")), None);
-        assert!(stand_in_for(&picture()).is_some());
+        assert!(stand_in_for(&image()).is_some());
     }
 }

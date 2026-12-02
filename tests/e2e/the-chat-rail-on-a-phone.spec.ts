@@ -121,7 +121,7 @@ test('a row on a phone keeps its clock and drops the control a thumb cannot summ
     for (const row of rows) await expect(row.getByTestId('row-name')).toBeVisible({ timeout: 60_000 });
 
     // Taken before anything is asserted, so a run on a build without this
-    // leaves the picture of what the manager was looking at either way.
+    // leaves the screenshot of what the manager was looking at either way.
     mkdirSync(SHOTS, { recursive: true });
     await page.waitForTimeout(500);
     await rail.screenshot({ path: join(SHOTS, 'rail-on-a-phone.png') });

@@ -119,7 +119,7 @@ describe('typing @ in the composer', () => {
     expect(menu[1]!.detail).toBe('docs');
     expect(menu[1]!.type).toBe('folder');
 
-    // The picture is the material icon, the same one `file-icon.tsx` picks for
+    // The icon is the material icon, the same one `file-icon.tsx` picks for
     // the same name, so one file does not wear two faces in one window.
     const drawn = await waitFor(() => {
       const icon = document.querySelector('.cm-tooltip-autocomplete img.cm-fileIcon');

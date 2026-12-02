@@ -5,7 +5,7 @@
  * Both halves are here because both are about *which* thing ends up where, and
  * a screenshot cannot tell one from another: whether the second single click
  * replaced the preview slot or grew the strip, whether a double click stopped
- * the tab being replaceable, and whether an `.svg` is drawn as a picture while
+ * the tab being replaceable, and whether an `.svg` is drawn as an image while
  * an `.md` is drawn as prose. The screenshots prove the previews are legible;
  * these prove they are the right ones.
  */

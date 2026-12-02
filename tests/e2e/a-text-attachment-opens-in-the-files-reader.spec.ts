@@ -88,7 +88,7 @@ test('an attached source file opens highlighted, in the reader the Files tab use
   await openTheBox(page, request);
 
   const chooser = page.waitForEvent('filechooser', { timeout: WAIT });
-  await page.getByTestId('attach-picture').click();
+  await page.getByTestId('attach-image').click();
   await (await chooser).setFiles([join(FIXTURES, 'module.ts')]);
 
   const tiles = page.getByTestId('attachment-thumb');
@@ -122,7 +122,7 @@ test('a plain text attachment still opens, and says what it says', async ({ page
   await openTheBox(page, request);
 
   const chooser = page.waitForEvent('filechooser', { timeout: WAIT });
-  await page.getByTestId('attach-picture').click();
+  await page.getByTestId('attach-image').click();
   await (await chooser).setFiles([join(FIXTURES, 'notes.txt')]);
 
   await page.getByTestId('attachment-thumb').first().click();

@@ -254,7 +254,7 @@ test.describe('workbench', () => {
    * the live-turn test, and cards in between would push the six things being
    * judged off one screen.
    */
-  test('transcript shows tools, a diff, a picture and a subagent', async ({ page, request }) => {
+  test('transcript shows tools, a diff, an image and a subagent', async ({ page, request }) => {
     test.setTimeout(600_000);
 
     const RUN_DIR = fixtureFor('transcript');
@@ -270,17 +270,17 @@ test.describe('workbench', () => {
     // Deliberately outside the project the agent is working in. Left inside it,
     // an agent that never received the attachment can still open the file off
     // disk and answer about it — which is exactly what happened, and is how a
-    // prompt that dropped every attached picture on the floor went unnoticed:
-    // the picture was drawn in the person's own bubble, so it looked delivered,
+    // prompt that dropped every attached image on the floor went unnoticed:
+    // the image was drawn in the user's own bubble, so it looked delivered,
     // and the agent's answer about it was right for the wrong reason
     // (bw-t26l.20). Out here, the answer can only come from the attachment.
-    // In the run's own scratch folder rather than beside the pictures a run
+    // In the run's own scratch folder rather than beside the screenshots a run
     // commits as evidence: this one is scaffolding the test draws for itself,
     // and evidence is what a reader is meant to find in there.
     const scratch = join(__dirname, '..', '.artifacts');
     mkdirSync(scratch, { recursive: true });
-    const picture = join(scratch, 'attached-quadrants.png');
-    writeFileSync(picture, quadrantPng(120));
+    const image = join(scratch, 'attached-quadrants.png');
+    writeFileSync(image, quadrantPng(120));
 
     const project = await projectAt(request, FIXTURE);
 
@@ -301,7 +301,7 @@ test.describe('workbench', () => {
       await openChatTab(page);
       await expect(page.getByTestId('chat-tab')).toBeVisible({ timeout: 30_000 });
 
-      await page.getByTestId('image-input').setInputFiles(picture);
+      await page.getByTestId('image-input').setInputFiles(image);
       await expect(page.getByTestId('attachment-tray')).toBeVisible();
 
       await page.getByTestId('composer').fill(
@@ -311,7 +311,7 @@ test.describe('workbench', () => {
           '2. Use the Task tool to launch a general-purpose subagent that reads wheels.md and brakes.md',
           '   and reports what they say.',
           '3. Use Edit on notes.txt to change the line "beta" to "BETA" and add a line "HELLO" after "gamma".',
-          '4. Finish by saying, in one sentence, what colours the attached picture has.',
+          '4. Finish by saying, in one sentence, what colours the attached image has.',
         ].join('\n'),
       );
       await page.getByTestId('send-button').click();
@@ -326,7 +326,7 @@ test.describe('workbench', () => {
       const diff = page.getByTestId('diff-view').first();
       await expect(diff).toBeVisible();
       await expect(diff.locator('[data-diff-kind="changed"], [data-diff-kind="added"]').first()).toBeVisible();
-      // 3. the picture, in the user's own bubble — and in the agent's hands
+      // 3. the image, in the user's own bubble — and in the agent's hands
       await expect(page.getByTestId('user-message').getByTestId('message-image').first()).toBeVisible();
       // The four quadrants are red, blue, green and yellow, and the file is not
       // in the project, so nothing but the attachment itself can have told it.
@@ -343,7 +343,7 @@ test.describe('workbench', () => {
           return COLOURS.filter((colour) => said.includes(colour));
         }, {
           timeout: 240_000,
-          message: 'the agent should have seen the attached picture',
+          message: 'the agent should have seen the attached image',
         })
         .toEqual(COLOURS);
       // 4. the subagent: a row on the rail, and — opened — the reading it
@@ -365,8 +365,8 @@ test.describe('workbench', () => {
       await expect(subagent.getByTestId('subagent-result')).toContainText(/wheels|brakes|round|hot/i);
 
       // The subagent's pane first, on the window this run was given, and the tall
-      // picture of the whole conversation after it. The other way round the
-      // panel's picture is a lie: a capture taller than the browser's own
+      // screenshot of the whole conversation after it. The other way round the
+      // panel's screenshot is a lie: a capture taller than the browser's own
       // window paints `position: fixed` layers over only the first window's
       // worth of it and leaves the rest unlayered, and the emulation stays
       // wrong after the window is put back — so an open panel photographed
@@ -400,7 +400,7 @@ test.describe('workbench', () => {
       // Settled before it is photographed. The panel and the dim behind it
       // both fade in over 200ms (`data-[state=open]:fade-in-0` in
       // src/components/ui/dialog.tsx) and `page.screenshot` does not wait for
-      // an animation, so a picture taken the moment the rows appear catches
+      // an animation, so a screenshot taken the moment the rows appear catches
       // both half-drawn — the conversation underneath showing straight through
       // the panel, undimmed. Waiting for the two of them to reach full opacity
       // is also the assertion that the panel is opaque and does dim what it
@@ -411,7 +411,7 @@ test.describe('workbench', () => {
       await expect(page.getByTestId('agent-view')).toHaveCSS('opacity', '1');
       await page.screenshot({ path: join(SHOTS, 'transcript-subagent.png'), fullPage: false });
 
-      // Shut, and then a tall window so one picture carries all six of the
+      // Shut, and then a tall window so one screenshot carries all six of the
       // things above rather than a scrolled slice of them.
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('agent-view')).toBeHidden();

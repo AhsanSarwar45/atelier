@@ -142,7 +142,7 @@ test.describe('the days over the chat list', () => {
       afternoon.agentAnswers();
 
       // First that the list has heard him at all — a second day is drawn,
-      // whichever way round. The picture is taken here, so a run that draws
+      // whichever way round. The screenshot is taken here, so a run that draws
       // them the wrong way round leaves the proof of it rather than only a
       // failure (bw-hgd2).
       await expect(days, 'the day he spoke on never reached the list').toHaveCount(2, { timeout: LISTED_MS });

@@ -69,7 +69,7 @@ export const SUBAGENT_TURNS = 3;
  *
  * A panel of three rows written from one template proves nothing: three
  * identical rows are what a screen drawing the FIRST row three times would look
- * like, and so are three rows drawn from a static picture. So each subagent here
+ * like, and so are three rows drawn from a static image. So each subagent here
  * is asked something else, runs on another model, takes its own time and costs
  * its own money, and a case can hold every row to its own line (bw-7ks.22.29).
  *
@@ -674,24 +674,24 @@ export function raggedChatSaid(n: number): string {
 }
 
 /**
- * The same, with a picture in every eighth message.
+ * The same, with an image in every eighth message.
  *
- * A picture is the one thing in a chat whose row is one height when it is first
- * drawn and another once the picture itself has arrived — and a row that is
+ * An image is the one thing in a chat whose row is one height when it is first
+ * drawn and another once the image itself has arrived — and a row that is
  * measured, and then changes, is the case that prose alone cannot make. One
- * picture per message on purpose: two or more are cropped to a shape agreed in
- * advance and so already stand their own ground, and it is the LONE picture
- * that is drawn at whatever height it turns out to want (picture-grid.tsx).
+ * image per message on purpose: two or more are cropped to a shape agreed in
+ * advance and so already stand their own ground, and it is the LONE image
+ * that is drawn at whatever height it turns out to want (image-grid.tsx).
  */
-export function raggedChatSaidWithPictures(n: number): Spoken {
+export function raggedChatSaidWithImages(n: number): Spoken {
   const words = raggedChatSaid(n);
   if (n % 8 !== 0) return words;
   // Three shapes in turn, so the height a row gains is a different number each
   // time and a case cannot pass by correcting for one of them — and every one a
-  // picture the browser has never seen, because a repeated data URL is decoded
+  // image the browser has never seen, because a repeated data URL is decoded
   // once and every later copy of it is laid out at its full size the instant it
   // is put on the page. Real screenshots are all different, and a case built on
-  // three that are not cannot see what a picture does on its way in (bw-cdav.3).
+  // three that are not cannot see what an image does on its way in (bw-cdav.3).
   const size = [160, 340, 620][(n / 8) % 3]! + n;
   return [
     { type: 'text', text: `${words}\n\n[Image #1]` },

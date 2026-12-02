@@ -71,7 +71,7 @@ test('provider formatting differences share typed file badges', async ({ page, r
     await expect(page.locator('[data-testid="markdown-web-badge"][data-web-kind="site"]')).toHaveCount(1);
     // No mark reaches this site here — the driver fails any request for
     // `/favicon.ico` of its own accord — so the badge stands on the globe it
-    // falls back to, with no half-drawn picture beside it. That a mark REPLACES
+    // falls back to, with no half-drawn image beside it. That a mark REPLACES
     // that globe when one does arrive is proved in site-badge-mark.spec.ts.
     await expect(page.locator('[data-testid="markdown-web-badge"][data-web-kind="site"] svg')).toHaveCount(1);
     await expect(page.getByTestId('external-favicon')).toHaveCount(0);

@@ -2714,7 +2714,7 @@ impl WorkbenchRegistry {
                 if let Some(external_id) = session.external_id.clone() {
                     super::acp::client::delete_session(&session).await?;
                     // Codex's delete only archives the thread; its rows,
-                    // rollout and pictures stay unless removed here. The chat
+                    // rollout and images stay unless removed here. The chat
                     // is gone either way, so a failure is only logged.
                     if session.provider == "codex" {
                         let home = self.account_dir("codex", session.profile.as_deref());

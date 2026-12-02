@@ -176,7 +176,7 @@ async function keyboardUp(page: Page, takes: number): Promise<void> {
     Object.defineProperty(vv, 'pageTop', { configurable: true, get: () => 0 });
     vv.dispatchEvent(new Event('resize'));
 
-    // A keyboard nobody can see is a picture nobody can read: the point of the
+    // A keyboard nobody can see is a screenshot nobody can read: the point of the
     // shot is where the menu is in relation to the glass the keyboard is on,
     // so the band is drawn. It takes no clicks and nothing measures it.
     const band = document.createElement('div');

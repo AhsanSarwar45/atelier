@@ -163,7 +163,7 @@ function conversation(): WbpEvent[] {
  */
 const OTHERS = 40;
 
-/** The app-wide picture: the chat being read, and the ones beside it. */
+/** The app-wide snapshot: the chat being read, and the ones beside it. */
 function everySession(projectId: string, projectPath: string) {
   const one = (id: string, title: string, state: string) => ({
     id,
@@ -217,7 +217,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
 
   const events = conversation();
   const lastSeq = events[events.length - 1].seq;
-  // Made before the page exists, because the app-wide picture pushed into the
+  // Made before the page exists, because the app-wide snapshot pushed into the
   // socket names the project every chat in it belongs to.
   const project = await fixtureProject(request, 'typing-while-streaming', fixture);
   const sessions = everySession(project.id, fixture);
@@ -237,7 +237,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
           if (new URL(url).searchParams.get('chat') !== chat) return;
           const push = (frame: unknown) =>
             this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(frame) }));
-          // The app-wide picture FIRST, and it must contain the chat being
+          // The app-wide snapshot FIRST, and it must contain the chat being
           // read. The store drops an event about a session it has never heard
           // of, so a case that skipped this would leave the whole app-wide
           // half of the app asleep and measure only the transcript's own

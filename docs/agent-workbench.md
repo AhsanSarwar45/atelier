@@ -868,7 +868,7 @@ subagents and 872 on the kit's own note of the last prompt.
 | --- | --- | --- | --- |
 | `user`, string content — the person typed it | 3,553 | An answer is owed | Drawn: the chat is working |
 | `user`, `text` blocks — the person typed it | 11 | An answer is owed | Drawn: the chat is working |
-| `user`, `image` — he pasted a picture and said nothing | 122 | An answer is owed: a line with nothing readable on it is still him putting something there | Drawn |
+| `user`, `image` — the user pasted an image and said nothing | 122 | An answer is owed: a line with nothing readable on it is still the user putting something there | Drawn |
 | `user`, `tool_result` — a tool answered back | 89,599 | An answer is owed, whatever else is on the line — the kit stops reading a line at the first one, for the same reason | Drawn: mid-turn |
 | `user`, `tool_result` with `is_error` — a command refused or failed | within the above | An answer is owed: the agent still has to say what it does about it | Drawn: mid-turn |
 | `user`, `[Request interrupted by user]` / `…for tool use` — the person stopped the turn | 594, and the last word in 93 records | **Nothing is owed.** Matched with the kit's own pattern | Fault filed and fixed (bw-96is.30): it read as working for ever |
@@ -981,7 +981,7 @@ what it has touched.
 
 Why: measured 2026-08-16 (bw-p61.3), one chat's 26 card chips made a row 2277 px
 wide in a pane about 700 px wide, and the model and permission text was squeezed
-to 37 px — three words stacked in a column, which is the picture the manager
+to 37 px — three words stacked in a column, which is the screenshot the manager
 sent back.
 
 **Superseded, 2026-08-20 (bw-7ks.22.10).** The first answer was to draw the
@@ -1006,7 +1006,7 @@ Constraint: while the agent owes an answer, the foot of the transcript says what
 it is doing, and it changes. Three things stand there, in one line, immediately
 above the writing box:
 
-- a moving mark, so a still screen and a working one are never the same picture;
+- a moving mark, so a still screen and a working one never look the same;
 - what it is doing **in its own words** — the tool call being run, or Thinking,
   or the command it is answering;
 - how long it has been at it, in seconds, taken from the kit's own
@@ -1055,7 +1055,7 @@ settings already say. Those settings are read and never written (bw-7ojj).
   there (bw-7ojj).
 - **`/`** at the start of the box opens the command and skill menu (§7),
   filtered as he types, arrow keys and Enter to pick.
-- A **picture** — one waiting in the tray or one already sent — opens at full
+- A **image** — one waiting in the tray or one already sent — opens at full
   size over the chat when clicked, and closes on Escape or a click away.
 
 A chat that has a past is resumed on the model that past was answering on, read
@@ -1285,9 +1285,9 @@ word. It is kept now, with the arguments from `tool.started`, and the row opens
 on a click. That is the manager's "i don't get output in chat for that".
 
 A result that is not plain text is named and measured rather than pasted in: the
-kit hands back blocks, and a block carrying a picture carries its bytes as
+kit hands back blocks, and a block carrying an image carries its bytes as
 base64. Turning the lot into JSON put thousands of characters of encoding where
-the picture belongs — invisible while the browser was discarding output, and
+the image belongs — invisible while the browser was discarding output, and
 unmissable the moment the row started opening onto it (bw-1u1.30).
 
 **There is no control that opens everything.** There was: Ctrl+O opened every
@@ -1370,7 +1370,7 @@ both answers together: **the English sentence it draws, and who it is for.**
 | states over 18 of those kinds | 59 | `allowed_warning`, `error_max_budget_usd` |
 | kinds deliberately silent, each with its reason | 4 | a guess at what he might type next belongs in the writing box |
 | sentences the kit writes in the chat's own voice | 6 | "You've hit your session limit" (§8.2.4.2) |
-| shapes the kit writes in HIS name | 8 | a background agent's report, a note about a picture he pasted (§8.2.4.3) |
+| shapes the SDK writes in the user's name | 8 | a background agent's report, a note about an image the user pasted (§8.2.4.3) |
 
 And then the table itself: every kind, every state of it, the line a reader
 actually gets, and whose line it is. It is **printed by the check, not typed** —
@@ -1593,18 +1593,18 @@ the page, his colour, his name on it — and writing something itself.
 One shape of them was recognised: a single line in square brackets. So a whole
 background-task report, five paragraphs long and opening "SYSTEM NOTIFICATION -
 NOT USER INPUT", was drawn as five paragraphs he had typed — twenty-one times.
-The kit's note about a picture he pasted was drawn as a grey interrupt chip,
+The SDK's note about an image the user pasted was drawn as a grey interrupt chip,
 seven times, each one telling him to multiply coordinates by 1.76.
 
 Eight shapes, each recognised by its **shape and never by its wording** — the
 wordings are the kit's and change without us — and asked in this order, because
-the picture note and the agent report are both bracketed and a bracket rule would
+the image note and the agent report are both bracketed and a bracket rule would
 swallow either:
 
 | what it is | filed as | the line he gets |
 |---|---|---|
 | a subagent reporting back | `system/task_notification` | what the agent said, and to the user only when it FAILED |
-| the kit's note about a picture he pasted | `user/pasted_image` | "You pasted a picture." |
+| the SDK's note about an image the user pasted | `user/pasted_image` | "You pasted an image." |
 | a marker where something of his interrupted the run | `user/synthetic` | "You stopped this run." |
 | a slash command he ran | — *his* | the command, with the kit's tags off |
 | what that command printed | `user/command_output` | its first line, terminal colours stripped |
@@ -1620,7 +1620,7 @@ things gets wrong. The briefing is the sharpest case: filing the whole thing as
 the machine's would have hidden the question he actually asked along with it.
 
 Over his own record: 59 filed as machine lines — 30 stops, 21 agent reports (17
-of them the machine's, 4 his because they failed), 7 pictures, 1 command's
+of them the machine's, 4 his because they failed), 7 images, 1 command's
 output — and 4 given back to him as his own words.
 
 The check cannot ask `notHisWords` whether a line is the kit's, because it would
@@ -1884,7 +1884,7 @@ which is a way of getting it wrong (kit 2.1.237, measured 2026-08-20):
   the typed words in the box, because emptying the box is how the pane says they
   went (bw-7ks.22.34).
 
-**Four faults this closes on the way past**, each of which is why the picture is
+**Four faults this closes on the way past**, each of which is why the data is
 missing today rather than merely thin:
 
 - a subagent's messages are never forwarded, because the driver does not ask for them
@@ -1997,7 +1997,7 @@ control is hidden and nothing is faked (decision 13).
 
 Constraint: the chat's own line says how much of the account's five-hour window
 is gone and when it comes back, and how much of the week is gone beside it, and
-clicking either opens the whole usage picture — the week scoped to a model,
+clicking either opens the whole usage view — the week scoped to a model,
 credits, and what the spending has gone on.
 
 Both figures are drawn, and each carries its own colour: the week is what a run
@@ -2059,7 +2059,7 @@ sends no severity cannot draw a calm chip at 99%.
 **The chips are buttons, because they are the only door.** A `Badge` renders a
 `<span>`, and a click handler on a span is reachable by mouse and by nothing
 else — no tab stop, no Enter, nothing for a screen reader to press. These chips
-are the only way into the usage picture anywhere in the app, so each is a real
+are the only way into the usage view anywhere in the app, so each is a real
 `<button>` inside the badge (the pattern `ReportChip` already uses) and
 announces the whole sentence rather than its own shorthand: `wk 56%` read aloud
 is not a sentence. `scripts/shoot-plan-usage.mjs` proves it the way a reader
@@ -2162,7 +2162,7 @@ a closed laptop, not a compaction — and a chat killed mid-run writes nothing,
 since a run that never ended has no length.
 
 **The mark is the same mark, ours or somebody else's.** A spinner, the verb in
-its own words, and the seconds — the picture §8.2.2 defines for our own agent —
+its own words, and the seconds — the display §8.2.2 defines for our own agent —
 is what a chat a terminal holds draws too, because to a reader those are the
 same fact. A chat waiting on the reader wears a different mark, a hand, since it
 is not working and saying so is the point.
@@ -2441,7 +2441,7 @@ reads as a million (bw-3ug7.12).
 
 Both this panel and the plan-usage panel beside it stand at the height of the
 screen and scroll their own bodies. They were each one growing box with
-`overflow-y-auto` and no ceiling, so a long picture ran off the bottom of the
+`overflow-y-auto` and no ceiling, so a long panel ran off the bottom of the
 window with its last rows unreachable (bw-3ug7.13, bw-3ug7.14).
 
 The chip's test hook belongs on the painted pill, not on the button inside it.
@@ -2451,7 +2451,7 @@ what is drawn — which would have kept that check passing straight through the
 overlap it exists to catch (bw-3ug7.9). The button carries a hook of its own,
 `context-chip-open`, as the plan chips do.
 
-**Ever — what the task has spent.** `src/workbench/token-picture.ts`, over the
+**Ever — what the task has spent.** `src/workbench/task-spend.ts`, over the
 chat's own record file, whole. Two traps, both measured on record `bde56edd`:
 
 1. One answer is written as SEVERAL lines — thinking, words, each tool call —
@@ -2470,7 +2470,7 @@ Subagents are added in from their own files (`subagentsOf`), so subagent work is
 counted rather than lost with the agent that did it.
 
 **One route, both halves.** `GET /api/workbench/tokens?session=<id>` returns
-`TokenPicture`: `window` with `windowNote`, `spent` with `spentNote`. Either
+`TokenUsage`: `window` with `windowNote`, `spent` with `spentNote`. Either
 half may be null, and when it is, the note is a sentence a manager can read —
 the panel prints it rather than inventing a reason. Read once on open: neither
 number moves fast enough to follow, and the click pays for both.
@@ -2542,7 +2542,7 @@ change and it gets said out loud, not absorbed.
 
 `workbench/` (the sidecar), `server/src/routes/workbench.rs` (proxy +
 supervisor), `src/workbench/**` (protocol types, store, chat UI, tray, strip,
-search, spend, plan usage, the token picture, report viewer), `tests/e2e/workbench.spec.ts`,
+search, spend, plan usage, the token usage, report viewer), `tests/e2e/workbench.spec.ts`,
 `tests/e2e/chat-settings.spec.ts`, this document.
 
 ### 9.3 Declared shortcuts
@@ -2565,7 +2565,7 @@ search, spend, plan usage, the token picture, report viewer), `tests/e2e/workben
 - The Claude terminal-session project guess reads the directory name as
   `cwd` with `/`→`-`. Observed on this machine, not documented; it degrades
   to "Unknown project", never to a wrong project silently.
-- A picture is inlined as a data URL in the event that carries it, so the
+- An image is inlined as a data URL in the event that carries it, so the
   transcript stays self-contained. A habit of pasting large images would grow
   the event log fast; the fix, when it is needed, is a blob beside the database
   with the event storing a reference.
@@ -2738,7 +2738,7 @@ always a screen, per the owner's standing rule on this job.
 
 1. **Sidecar, proxy and the Claude driver, end to end: one live conversation with a clickable permission ask.** | On `/project?id=<p>` → Chat tab, two screenshots one second apart during a turn show the same assistant message grown longer, with a Stop button beside it; a permission card reads "Allow Edit on `<path>`?" with Allow once / Allow always / Deny; after clicking Allow once the card collapses to "Allowed" and the tool row in the feed turns complete.
 
-2. **The rest of the transcript vocabulary: tool feed, diffs, images, todo list, subagents, cost.** | One screenshot of a finished turn shows all six at once — a row per tool call with name and summary, an expanded Edit row with before and after side by side and the changed lines marked, a pasted PNG rendered as a picture in the user's own bubble, the todo checklist with at least one item ticked and one running, an indented subagent block under its parent row, and a dollar cost chip in the turn footer.
+2. **The rest of the transcript vocabulary: tool feed, diffs, images, todo list, subagents, cost.** | One screenshot of a finished turn shows all six at once — a row per tool call with name and summary, an expanded Edit row with before and after side by side and the changed lines marked, a pasted PNG rendered as an image in the user's own bubble, the todo checklist with at least one item ticked and one running, an indented subagent block under its parent row, and a dollar cost chip in the turn footer.
 
 3. **Reports inline and in a modal.** | A screenshot of a report rendered as an inline preview card in the transcript, and after a click the same report filling a modal over the app.
 
@@ -2754,4 +2754,4 @@ always a screen, per the owner's standing rule on this job.
 
 9. **The phone layout.** | A 390×844 screenshot of a chat is readable with no horizontal scrolling and the composer in reach.
 
-10. **The acceptance run.** | `npx playwright test tests/e2e/workbench.spec.ts` reports 0 failures, and the screenshots the run saves under `tests/results/` show, one per assertion: an answer streaming in, a picture inline and a report open large.
+10. **The acceptance run.** | `npx playwright test tests/e2e/workbench.spec.ts` reports 0 failures, and the screenshots the run saves under `tests/results/` show, one per assertion: an answer streaming in, an image inline and a report open large.

@@ -9,9 +9,9 @@ import { aChatSomebodyElseIsIn } from './fixture-external';
 /**
  * What the navigation looks like once it fits a phone (bw-rpgh).
  *
- * This case takes pictures rather than measurements: each of the six changes in
+ * This case takes screenshots rather than measurements: each of the six changes in
  * the job is a thing a reader either sees or does not, and the manager reads
- * them off the shots. It still asserts, because a picture of the wrong screen
+ * them off the shots. It still asserts, because a screenshot of the wrong screen
  * proves nothing — every step waits for the control it is about to photograph.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/the-phone-nav-shots.spec.ts

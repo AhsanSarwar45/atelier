@@ -24,7 +24,7 @@ export function presentationAssetUrl(asset: string): string {
  * Where to point at an attachment's bytes.
  *
  * A kept file is fetched from the store; anything written before this — or a
- * picture still being read in the writing box, before its upload has answered —
+ * image still being read in the message input, before its upload has answered —
  * still carries its own bytes and is used as it stands.
  */
 export function attachmentSrc(image: Pick<ImagePayload, 'dataUrl'> & { asset?: string; path?: string }): string {

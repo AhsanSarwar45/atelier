@@ -186,7 +186,7 @@ export interface SubagentSpend {
 }
 
 /**
- * The whole picture, from the chat's record and its subagents' files.
+ * The whole task's spend, from the chat's record and its subagents' files.
  *
  * `forgettings` counts the summaries the kit writes when it compacts: the
  * moments the conversation started again from a paragraph about itself. It is

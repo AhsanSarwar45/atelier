@@ -1,5 +1,5 @@
 /**
- * The scrollbars, measured, coloured and pictured in a browser with a real window.
+ * The scrollbars, measured, coloured and screenshotted in a browser with a real window.
  *
  * Headless chromium draws overlay rails: a pane that scrolls reports
  * `offsetWidth - clientWidth === 0` and no rail ever lands in a screenshot. So a
@@ -7,11 +7,11 @@
  * is how the app once shipped a 15px default rail behind a check that read
  * "thin" off the document. This opens a window off the side of the screen,
  * reports the width every scrolling pane actually gets, reads the rail's colour
- * back out of the picture it took, and saves the picture.
+ * back out of the screenshot it took, and saves the screenshot.
  *
  * The theme matters to what this proves. The default palette's quiet ink is a
  * neutral grey, and a grey rail is one no browser default can be told apart
- * from — so the picture would show the rail got thinner and nothing about whose
+ * from — so the screenshot would show the rail got thinner and nothing about whose
  * colour it is. A theme with a tinted quiet ink is the default here, and the
  * sampled colour is checked against what that theme's ink comes to over the
  * pane behind it.
@@ -26,7 +26,7 @@
  * ENGINE  chromium (the default) or firefox. The two read different halves of
  *         the rules, so a claim about the rail holds for one engine only until
  *         it has been looked at in the other.
- * OUT     where the picture goes; a close-up of one rail is saved beside it
+ * OUT     where the screenshot goes; a close-up of one rail is saved beside it
  */
 import { readFileSync } from 'node:fs';
 
@@ -55,7 +55,7 @@ if (!project) {
 }
 
 // Off the side of the screen: this is run while someone is working, and a window
-// that steals the front is worse than no picture.
+// that steals the front is worse than no screenshot.
 const browser =
   ENGINE === 'firefox'
     ? // Firefox takes no window-placement switches, and headless Firefox hides
@@ -98,11 +98,11 @@ console.log(JSON.stringify(rails.map(({ box, thumbLength, ...rest }) => rest), n
 
 await page.screenshot({ path: OUT });
 
-// The colour, read back out of the picture rather than off the rules: the rules
+// The colour, read back out of the screenshot rather than off the rules: the rules
 // say what was asked for, the pixels say what the reader sees.
 // The pane with the longest thumb, out of the ones wholly on screen: a close-up
 // of a twenty-pixel thumb shows nothing, a rail past the edge of the window is
-// not in the picture at all, and every pane's rail is drawn the same way.
+// not in the screenshot at all, and every pane's rail is drawn the same way.
 const seen = page.viewportSize();
 const down = rails
   .filter(
@@ -153,7 +153,7 @@ if (down) {
 
       // What the theme's quiet ink comes to at a quarter strength over what is
       // actually drawn beside the rail — both sides of the comparison read off
-      // the picture, not off the rules.
+      // the screenshot, not off the rules.
       const behind = at(box.x + box.width - across - 3, box.y + box.height / 2);
       const probe = document.createElement('span');
       probe.style.color = `hsl(${getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim()})`;
@@ -182,7 +182,7 @@ if (down) {
   const { band, ...said } = colour;
   console.log(JSON.stringify(said, null, 2));
 
-  // A close-up pointed at the thumb, because six pixels in a picture of a whole
+  // A close-up pointed at the thumb, because six pixels in a screenshot of a whole
   // screen is not a thing anyone can look at.
   const view = page.viewportSize();
   const top = band ? band.top : down.box.y + down.box.height * 0.1;
@@ -198,5 +198,5 @@ if (down) {
   console.log(`close-up: ${CLOSE_UP}`);
 }
 
-console.log(`picture: ${OUT}`);
+console.log(`screenshot: ${OUT}`);
 await browser.close();

@@ -1,15 +1,16 @@
 'use client';
 
 import { useRef, useState, type ReactNode } from 'react';
+
 import { GripVertical, Minus, Plus, RotateCcw, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Panel } from '@/components/ui/panel';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { attachmentSrc } from '@/workbench/attachment-store';
 import type { ImageComparison, ImagePayload, LookableImage } from '@/workbench/protocol';
 import { NO_TRANSFORM, clampScale, useZoomPan, type ImageTransform } from '@/workbench/zoom-pan';
-import { attachmentSrc } from '@/workbench/attachment-store';
 
 export type { ImageTransform };
 
@@ -17,14 +18,14 @@ const RESET = NO_TRANSFORM;
 /**
  * 1 is this viewer's FITTED size, not merely its hundred percent.
  *
- * The picture below is drawn `object-contain` in the box, so at scale 1 the
+ * The image below is drawn `object-contain` in the box, so at scale 1 the
  * whole of it is already in the room and there is nothing further out to go and
- * see — zooming below 1 would only shrink a fitted picture inside a box it
+ * see — zooming below 1 would only shrink a fitted image inside a box it
  * already fits. That is why this floor is a constant while the Files tab's is
  * derived (`zoomFloor` in file-preview.tsx): the two agree that the floor is
- * "the whole picture fits", and differ only in who does the fitting. Here CSS
+ * "the whole image fits", and differ only in who does the fitting. Here CSS
  * does it; there the reader is looking at real pixels, so the number has to be
- * worked out from the picture and the stage (bw-e3dw.17).
+ * worked out from the image and the stage (bw-e3dw.17).
  */
 const MIN_SCALE = 1;
 const MAX_SCALE = 5;
@@ -50,11 +51,11 @@ function TransformLayer({ transform, children, testId }: { transform: ImageTrans
 }
 
 /**
- * The box a picture is looked at through: the wheel zooms it about the pointer,
+ * The box an image is looked at through: the wheel zooms it about the pointer,
  * the hand moves it, and a double click toggles between fitted and doubled.
  *
  * All of that is `useZoomPan`, which the Files tab's preview uses too, so a
- * reader who learns the gesture on one picture already knows it on the other.
+ * reader who learns the gesture on one image already knows it on the other.
  */
 function ZoomViewport({ transform, onChange, children, testId }: {
   transform: ImageTransform;
@@ -90,9 +91,9 @@ function ZoomViewport({ transform, onChange, children, testId }: {
 
 function Controls({ transform, onChange }: { transform: ImageTransform; onChange: (transform: ImageTransform) => void }) {
   return (
-    <Panel tone="media" inset="bar" className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 gap-1" data-testid="picture-zoom-controls">
+    <Panel tone="media" inset="bar" className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 gap-1" data-testid="image-zoom-controls">
       <Button variant="media" mode="icon" size="sm" aria-label="Zoom out" disabled={transform.scale === MIN_SCALE} onClick={() => onChange(changedScale(transform, -0.5))}><Minus /></Button>
-      <span className="flex min-w-14 items-center justify-center text-xs text-white" data-testid="picture-zoom-level">{Math.round(transform.scale * 100)}%</span>
+      <span className="flex min-w-14 items-center justify-center text-xs text-white" data-testid="image-zoom-level">{Math.round(transform.scale * 100)}%</span>
       <Button variant="media" mode="icon" size="sm" aria-label="Zoom in" disabled={transform.scale === MAX_SCALE} onClick={() => onChange(changedScale(transform, 0.5))}><Plus /></Button>
       <Button variant="media" mode="icon" size="sm" aria-label="Reset zoom and position" disabled={transform.scale === MIN_SCALE && transform.x === 0 && transform.y === 0} onClick={() => onChange(RESET)}><RotateCcw /></Button>
     </Panel>
@@ -100,31 +101,32 @@ function Controls({ transform, onChange }: { transform: ImageTransform; onChange
 }
 
 /**
- * The picture takes the pointer, so a right click lands on the image itself and
+ * The image takes the pointer, so a right click lands on the image itself and
  * the browser offers Copy image and Save image. It used to be
  * `pointer-events-none`, which sent the click to the viewport behind it and left
  * only the page's own menu (bw-1fhx). Panning is unaffected: the press bubbles
  * to the viewport, and `draggable={false}` stops the browser's own image drag.
  */
-function Picture({ image, testId }: { image: ImagePayload; testId?: string }) {
+function ViewerImage({ image, testId }: { image: ImagePayload; testId?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
   return <img data-testid={testId} src={attachmentSrc(image)} alt={image.alt} className="h-full w-full select-none object-contain" draggable={false} />;
 }
 
 function Single({ image, transform, onChange }: { image: ImagePayload; transform: ImageTransform; onChange: (value: ImageTransform) => void }) {
   return (
-    <ZoomViewport transform={transform} onChange={onChange} testId="picture-zoom-viewport">
-      <TransformLayer transform={transform} testId="picture-transform"><Picture image={image} testId="picture-viewer-image" /></TransformLayer>
+    <ZoomViewport transform={transform} onChange={onChange} testId="image-zoom-viewport">
+      <TransformLayer transform={transform} testId="image-transform"><ViewerImage image={image} testId="image-viewer-image" /></TransformLayer>
     </ZoomViewport>
   );
 }
 
 function SideBySide({ comparison, transform, onChange }: { comparison: ImageComparison; transform: ImageTransform; onChange: (value: ImageTransform) => void }) {
   return (
-    <div data-testid="picture-viewer-comparison" data-mode="side_by_side" className="grid min-h-0 w-full flex-1 grid-cols-1 grid-rows-2 gap-3 sm:grid-cols-2 sm:grid-rows-1">
+    <div data-testid="image-viewer-comparison" data-mode="side_by_side" className="grid min-h-0 w-full flex-1 grid-cols-1 grid-rows-2 gap-3 sm:grid-cols-2 sm:grid-rows-1">
       {[comparison.before, comparison.after].map((side, index) => (
         <figure key={`${index}:${attachmentSrc(side)}`} className="flex min-h-0 min-w-0 flex-col gap-2">
           <ZoomViewport transform={transform} onChange={onChange} testId={`comparison-zoom-viewport-${index}`}>
-            <TransformLayer transform={transform} testId={`comparison-transform-${index}`}><Picture image={side} /></TransformLayer>
+            <TransformLayer transform={transform} testId={`comparison-transform-${index}`}><ViewerImage image={side} /></TransformLayer>
           </ZoomViewport>
           <figcaption className="text-center text-sm text-white">{side.alt}</figcaption>
         </figure>
@@ -134,7 +136,7 @@ function SideBySide({ comparison, transform, onChange }: { comparison: ImageComp
 }
 
 /**
- * The line between the two pictures, and the thing you take hold of to move it.
+ * The line between the two images, and the thing you take hold of to move it.
  *
  * It used to be neither: the line was `pointer-events-none` and the split was
  * moved by a bare range input sitting in the caption row below, which drew as
@@ -143,12 +145,12 @@ function SideBySide({ comparison, transform, onChange }: { comparison: ImageComp
  * control now, which is where the hand goes anyway.
  *
  * Its two tones are the theme's surface and ink, so the line can be found over
- * a pale picture and a dark one alike (bw-kcri.2).
+ * a pale image and a dark one alike (bw-kcri.2).
  *
  * The visible line is two pixels wide, so the strip that takes the pointer is
  * widened around it and the knob marks where to grab. `stopPropagation` on the
  * way down is what settles it against the viewport behind, which pans the
- * picture on the same gesture once it is zoomed in.
+ * image on the same gesture once it is zoomed in.
  */
 function Split({ pct, onChange }: { pct: number; onChange: (value: number) => void }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -189,18 +191,18 @@ function Split({ pct, onChange }: { pct: number; onChange: (value: number) => vo
 function Wipe({ comparison, transform, onChange }: { comparison: ImageComparison; transform: ImageTransform; onChange: (value: ImageTransform) => void }) {
   const [pct, setPct] = useState(50);
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col gap-3" data-testid="picture-viewer-comparison" data-mode="wipe">
+    <div className="flex min-h-0 w-full flex-1 flex-col gap-3" data-testid="image-viewer-comparison" data-mode="wipe">
       <ZoomViewport transform={transform} onChange={onChange} testId="comparison-zoom-viewport">
-        <TransformLayer transform={transform} testId="comparison-transform-after"><Picture image={comparison.after} /></TransformLayer>
+        <TransformLayer transform={transform} testId="comparison-transform-after"><ViewerImage image={comparison.after} /></TransformLayer>
         {/* The clip also clips hit testing, so a right click left of the line
-            reaches the before picture and one right of it the after picture. */}
+            reaches the before image and one right of it the after image. */}
         <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 ${100 - pct}% 0 0)` }}>
-          <TransformLayer transform={transform} testId="comparison-transform-before"><Picture image={comparison.before} /></TransformLayer>
+          <TransformLayer transform={transform} testId="comparison-transform-before"><ViewerImage image={comparison.before} /></TransformLayer>
         </div>
         <Split pct={pct} onChange={setPct} />
       </ZoomViewport>
       {/* The same two columns the inline widget captions itself with, so the
-          picture the reader clicked and the one that opened read alike. Full
+          image the user clicked and the one that opened read alike. Full
           width: squeezed into a centred `max-w-xl` beside the old slider, two
           sentence-long labels broke into a stack of short ragged lines. */}
       <div className="flex w-full items-start gap-6 px-2 text-xs text-white">
@@ -216,13 +218,13 @@ function Wipe({ comparison, transform, onChange }: { comparison: ImageComparison
 }
 
 /**
- * `children` is drawn inside the dialog, over the picture — which is where the
- * steps to the next and the previous picture go (`attachment-viewer.tsx`).
+ * `children` is drawn inside the dialog, over the image — which is where the
+ * steps to the next and the previous image go (`attachment-viewer.tsx`).
  * Drawn outside, they would sit behind the dialog's overlay and take no click.
  */
-export function PictureViewer({ image, onClose, children }: { image: LookableImage; onClose: () => void; children?: ReactNode }) {
+export function ImageViewer({ image, onClose, children }: { image: LookableImage; onClose: () => void; children?: ReactNode }) {
   const [transform, setTransform] = useState<ImageTransform>(RESET);
-  // A step to another picture starts it fitted: the zoom was taken for the
+  // A step to another image starts it fitted: the zoom was taken for the
   // last one and means nothing on this.
   const [shown, setShown] = useState(image);
   if (shown !== image) {
@@ -235,8 +237,8 @@ export function PictureViewer({ image, onClose, children }: { image: LookableIma
   const label = comparison ? `${comparison.before.alt} and ${comparison.after.alt}` : single?.alt;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent shape="screen" still hideClose overlayClassName="bg-black/80" aria-describedby={undefined} aria-label={label || 'Picture'} data-testid="picture-viewer" className="flex h-full w-full flex-col items-center justify-center p-2 pb-16 pt-16 sm:p-6 sm:pb-16 sm:pt-16">
-        <DialogTitle className="sr-only">{label || 'Picture'}</DialogTitle>
+      <DialogContent shape="screen" still hideClose overlayClassName="bg-black/80" aria-describedby={undefined} aria-label={label || 'Image'} data-testid="image-viewer" className="flex h-full w-full flex-col items-center justify-center p-2 pb-16 pt-16 sm:p-6 sm:pb-16 sm:pt-16">
+        <DialogTitle className="sr-only">{label || 'Image'}</DialogTitle>
         <Controls transform={transform} onChange={setTransform} />
         {comparison && <Panel asChild tone="media" inset="bar">
           <ToggleGroup type="single" variant="media" size="sm" className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 gap-1" aria-label="Comparison layout" value={comparisonMode ?? ''} onValueChange={(mode) => setComparisonMode(mode as ImageComparison['mode'])}>
@@ -248,7 +250,7 @@ export function PictureViewer({ image, onClose, children }: { image: LookableIma
         {comparison && comparisonMode === 'wipe' && <Wipe comparison={comparison} transform={transform} onChange={setTransform} />}
         {single && <Single image={single} transform={transform} onChange={setTransform} />}
         {children}
-        <Button variant="media" mode="icon" size="sm" aria-label="Close the picture" data-testid="picture-viewer-close" className="absolute right-4 top-4 z-20" onClick={onClose}><X /></Button>
+        <Button variant="media" mode="icon" size="sm" aria-label="Close the image" data-testid="image-viewer-close" className="absolute right-4 top-4 z-20" onClick={onClose}><X /></Button>
       </DialogContent>
     </Dialog>
   );

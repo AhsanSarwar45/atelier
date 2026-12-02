@@ -11,7 +11,7 @@
  * one shape of them was recognised: a single line in square brackets. So a
  * whole background-task report, five paragraphs long and opening "NOT USER
  * INPUT", was drawn as five paragraphs he had typed — twenty-one times. The
- * kit's note about a picture he pasted was drawn as an interrupt, seven times.
+ * SDK's note about an image the user pasted was drawn as an interrupt, seven times.
  *
  * Recognised by SHAPE and never by wording: the wordings are the kit's and
  * change without us. And three of these are HIS after all, wrapped — a slash
@@ -83,11 +83,11 @@ describe('a background agent reporting back', () => {
 });
 
 describe('the kit’s own notes in his colour', () => {
-  it('says he pasted a picture, rather than reading its size out at him', () => {
+  it('says the user pasted an image, rather than reading its size out at him', () => {
     expect(drawn('[Image: 1512x982 image/png]')).toMatchObject({
       row: 'machine',
       kind: 'user/pasted_image',
-      text: 'You pasted a picture.',
+      text: 'You pasted an image.',
     });
   });
 

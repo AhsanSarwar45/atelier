@@ -17,7 +17,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * proves nothing here. What it does is shatter: two 169px monospace gutters
  * with `break-all` in them, so every identifier is cut in the middle of itself
  * and read down the screen a syllable at a time. So this case measures
- * READABILITY, in three numbers a person can check against the picture:
+ * READABILITY, in three numbers a person can check against the screenshot:
  *
  *  * how many gutters of line numbers there are — two columns of numbers means
  *    two columns of code, and neither of them is wide enough to read;
@@ -268,7 +268,7 @@ test('the git diff on a phone: one column of readable lines, and side by side le
 
     // The diff is drawn across the whole 390px, where the transcript is — but
     // the app only draws it while the Git rail is open, and on a phone that
-    // rail is a 288px sheet lying over it, so the first picture is 102px of a
+    // rail is a 288px sheet lying over it, so the first screenshot is 102px of a
     // full-width table. The sheet is a `fixed` overlay and takes no width from
     // the table under it, so hiding it for one frame changes nothing about the
     // layout being measured and shows the table as it is actually laid out.

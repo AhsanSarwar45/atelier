@@ -69,7 +69,7 @@ test.describe('usage resets', () => {
     const asking = page.getByTestId('usage-reset-confirmation');
     await expect(asking).toContainText('Use this reset now?');
     await expect(page.getByRole('alertdialog')).toBeVisible();
-    // Let the dialog finish fading in, so the picture shows it as it rests.
+    // Let the dialog finish fading in, so the screenshot shows it as it rests.
     await page.waitForFunction(() =>
       document.getAnimations().every((a) => a.playState !== 'running'),
     );

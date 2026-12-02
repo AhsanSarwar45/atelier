@@ -236,11 +236,11 @@ describe('the icon beside a name', () => {
     folder(ROOT, entry(`${ROOT}/src`, 'dir'), entry(`${ROOT}/main.ts`, 'file'), entry(`${ROOT}/notes.wibble`, 'file'));
     await tree();
 
-    const picture = row(`${ROOT}/main.ts`).querySelector('img')!;
-    expect(picture.getAttribute('src')).toBe('/file-icons/typescript.svg');
+    const icon = row(`${ROOT}/main.ts`).querySelector('img')!;
+    expect(icon.getAttribute('src')).toBe('/file-icons/typescript.svg');
     expect(row(`${ROOT}/src`).querySelector('[data-icon="folder-src"]')).not.toBeNull();
     // Nothing in the table matches, so the app's own glyph stands in — an
-    // outline, not a gap where a picture should be.
+    // outline, not a gap where an icon should be.
     expect(row(`${ROOT}/notes.wibble`).querySelector('[data-icon="lucide"]')).not.toBeNull();
   });
 });

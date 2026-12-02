@@ -112,7 +112,7 @@ test('an attached file and a typed path stand in the strip together, in writing 
   await openTheBox(page, request);
 
   const chooser = page.waitForEvent('filechooser', { timeout: WAIT });
-  await page.getByTestId('attach-picture').click();
+  await page.getByTestId('attach-image').click();
   await (await chooser).setFiles([join(FIXTURES, 'shot.png')]);
 
   const tiles = page.getByTestId('attachment-thumb');
@@ -124,7 +124,7 @@ test('an attached file and a typed path stand in the strip together, in writing 
   await expect(tiles.nth(0)).toHaveAccessibleName('shot.png');
   await expect(tiles.nth(1)).toHaveAccessibleName('notes.txt');
 
-  // Taking the picture out takes its badge with it, and leaves the path alone.
+  // Taking the image out takes its badge with it, and leaves the path alone.
   await page.getByTestId('attachment-remove').first().click();
   await expect(tiles).toHaveCount(1, { timeout: WAIT });
   await expect(page.getByTestId('composer-image-badge')).toHaveCount(0);

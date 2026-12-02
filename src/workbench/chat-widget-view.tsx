@@ -19,8 +19,8 @@ import { ControlBody } from '@/workbench/controls/control-body';
 import { APP_CONTROLS } from '@/workbench/controls.generated';
 import { GridCard } from '@/workbench/grids/grid-card';
 import { ImageComparisonView } from '@/workbench/image-comparison';
+import { ImageViewer } from '@/workbench/image-viewer';
 import { useOpenPath } from '@/workbench/open-path';
-import { PictureViewer } from '@/workbench/picture-viewer';
 import type { LookableImage } from '@/workbench/protocol';
 import { RootGrantCard } from '@/workbench/root-access/root-grant-card';
 import { ProposalCard, TaskCard } from '@/workbench/tasks/task-card';
@@ -325,7 +325,7 @@ export function ChatWidgetView({ widget }: { widget: ChatWidget }) {
     } as const;
     return <WidgetFrame kind="image_compare" title={widget.title}>
       <ImageComparisonView comparison={comparison} onLook={setLooking} />
-      {looking && <PictureViewer image={looking} onClose={() => setLooking(null)} />}
+      {looking && <ImageViewer image={looking} onClose={() => setLooking(null)} />}
     </WidgetFrame>;
   }
   if (widget.type === 'video') return (

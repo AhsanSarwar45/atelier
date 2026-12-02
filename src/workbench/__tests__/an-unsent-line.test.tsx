@@ -19,14 +19,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { DraftPicture } from '@/workbench/composer-attachments';
-import { forgetEveryDraft, rememberUnsentLine, useUnsentLine, useUnsentPictures } from '@/workbench/drafts';
+import type { DraftImage } from '@/workbench/composer-attachments';
+import { forgetEveryDraft, rememberUnsentLine, useUnsentLine, useUnsentImages } from '@/workbench/drafts';
 
 const ONE = 'chat-one';
 const TWO = 'chat-two';
 
-/** A picture, small enough to read in a failure message. */
-const SNAP: DraftPicture = { id: 'snap', mime: 'image/png', dataUrl: 'data:image/png;base64,AAA', alt: 'a snap' };
+/** An image, small enough to read in a failure message. */
+const SNAP: DraftImage = { id: 'snap', mime: 'image/png', dataUrl: 'data:image/png;base64,AAA', alt: 'a snap' };
 
 /** The writing box of one chat, opened. */
 function box(sessionId: string) {
@@ -131,17 +131,17 @@ describe('a line he typed and did not send', () => {
   });
 });
 
-describe('pictures he attached and did not send', () => {
+describe('images the user attached and did not send', () => {
   it('are still there when the screen has been taken down and built again', () => {
-    const tray = renderHook(() => useUnsentPictures(ONE));
+    const tray = renderHook(() => useUnsentImages(ONE));
     act(() => tray.result.current[1]((was) => [...was, SNAP]));
     tray.unmount();
 
-    expect(renderHook(() => useUnsentPictures(ONE)).result.current[0]).toEqual([SNAP]);
+    expect(renderHook(() => useUnsentImages(ONE)).result.current[0]).toEqual([SNAP]);
   });
 
   it('are not in the next chat he opens', () => {
-    const tray = renderHook(({ id }) => useUnsentPictures(id), { initialProps: { id: ONE } });
+    const tray = renderHook(({ id }) => useUnsentImages(id), { initialProps: { id: ONE } });
     act(() => tray.result.current[1]([SNAP]));
     act(() => tray.rerender({ id: TWO }));
 
@@ -149,7 +149,7 @@ describe('pictures he attached and did not send', () => {
   });
 
   it('are kept out of the browser’s own store, which they would fill', () => {
-    const tray = renderHook(() => useUnsentPictures(ONE));
+    const tray = renderHook(() => useUnsentImages(ONE));
     act(() => tray.result.current[1]([SNAP]));
 
     const written = Object.values({ ...localStorage }).join('');

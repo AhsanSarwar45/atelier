@@ -1,8 +1,8 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
@@ -16,10 +16,15 @@ import { Overlay } from '@/components/ui/overlay';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useProject } from '@/hooks/use-project';
+import { useTasksOn } from '@/hooks/use-tasks-on';
 import { useTheme } from '@/hooks/use-theme';
 import { addressWith, showGrids, showTask, stepsOut, whereFrom } from '@/lib/address';
-import { cn, projectDir } from '@/lib/utils';
+import { projectDir } from '@/lib/utils';
 import { SearchOpener } from '@/search/opener';
+import { WorkbenchStatus } from '@/workbench/globals';
+import { PathsOpenProvider } from '@/workbench/open-path';
+import { useShowingFolder } from '@/workbench/terminal-shells';
+import { TasksTabCount } from '@/workbench/waiting-count';
 // Each tab's code is fetched when that tab is first shown, so the task list
 // does not wait on the chat's editor and transcript or the files view (bw-fbzd.4).
 // The chat is fetched ahead once the screen is idle, so switching to it is
@@ -33,11 +38,6 @@ const TasksTab = dynamic(() => import('@/workbench/tasks/tasks-tab'), { ssr: fal
 const ProjectSettingsScreen = dynamic(() => import('@/components/project-settings-screen').then((m) => m.ProjectSettingsScreen), { ssr: false });
 const SearchPanel = dynamic(() => import('@/workbench/search-panel').then((m) => m.SearchPanel), { ssr: false });
 const FileSearchPanel = dynamic(() => import('@/workbench/file-search').then((m) => m.FileSearchPanel), { ssr: false });
-import { WorkbenchStatus } from '@/workbench/globals';
-import { TasksTabCount } from '@/workbench/waiting-count';
-import { useTasksOn } from '@/hooks/use-tasks-on';
-import { PathsOpenProvider } from '@/workbench/open-path';
-import { useShowingFolder } from '@/workbench/terminal-shells';
 
 /**
  * The three project tabs on a phone.
@@ -173,14 +173,14 @@ function ProjectTabs() {
               inside it.
 
               Ten pixels before it on top of the bar's own eight: the name is
-              a WORD and the house before it is a picture carrying ten pixels
+              a WORD and the house before it is an icon carrying ten pixels
               of its own padding, so this is what makes the gap before the name
-              the same as the gap between two pictures — twenty-eight from one
+              the same as the gap between two icons — twenty-eight from one
               drawn thing to the next (bw-r8dg.1). None after it: the dots are
               the name's own menu, and the full twenty-eight set them as far
               from their arrow as the house is from the back arrow, which read
               as a stray button on a phone (bw-weih.10). Eight between the two
-              pictures and no less: their invisible thumb bands are 44px around
+              icons and no less: their invisible thumb bands are 44px around
               a 36px paint, so anything tighter has one band reaching over its
               neighbour's middle.
 

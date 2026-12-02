@@ -29,7 +29,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * A caret blinks, so nothing here waits to catch it lit: the colour is read off
  * the element with `getComputedStyle`, which the blink animation does not
  * touch (it moves opacity on the layer above, not the border colour). The
- * pictures are taken with animations disabled, which freezes the blink at its
+ * screenshots are taken with animations disabled, which freezes the blink at its
  * first frame — fully opaque — so the caret is in every shot.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/the-caret-is-visible.spec.ts
@@ -37,7 +37,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 
 const STAGE = process.env.CARET_STAGE ?? 'after';
 const SHOTS = `tests/results/caret/${STAGE}`;
-/** The band's own pictures, kept apart from bw-axtp.1's evidence. */
+/** The band's own screenshots, kept apart from bw-axtp.1's evidence. */
 const BANDS = `tests/results/selection/${STAGE}`;
 const WAIT = 60_000;
 const CHAT = 'caret-chat';
@@ -216,7 +216,7 @@ async function look(page: Page, which: string): Promise<Reading> {
  * The band against the box is not text and WCAG has no rule for it. 1.2:1 is
  * the floor taken here, and it is set from what was measured rather than
  * chosen first: the tightest of the eight readings is the Default Dark box,
- * whose surface is nearly black, at 1.21:1 — and the picture beside this file
+ * whose surface is nearly black, at 1.21:1 — and the screenshot beside this file
  * (tests/results/selection/after/default-a-line-selected.png) shows a band
  * that is plainly there. The ratio understates a difference at that end of the
  * range: its +0.05 term is most of both sides of the fraction when the darker

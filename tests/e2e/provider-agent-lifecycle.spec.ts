@@ -168,7 +168,7 @@ test.describe('native provider child-agent lifecycle', () => {
           const sheet = page.getByTestId('agent-view');
           await expect(sheet.getByTestId('agent-view-model')).toHaveText(/^(Opus|Sonnet|Haiku|Fable) \d/);
           await expect(sheet.getByTestId('agent-view-effort')).toHaveText(/\S/);
-          await page.waitForTimeout(500); // let the sheet finish opening before the picture
+          await page.waitForTimeout(500); // let the sheet finish opening before the screenshot
           await sheet.locator('header').first().screenshot({ path: `${SHOTS}/provider-agent-view-model-effort-${testCase.provider}.png` });
           await page.keyboard.press('Escape');
           await expect(sheet).toHaveCount(0);

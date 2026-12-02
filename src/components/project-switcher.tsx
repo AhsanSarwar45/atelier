@@ -104,7 +104,7 @@ export function ProjectSwitcher({
       {projectId && <WaitingCount projectId={projectId} />}
       <ChevronDown
         // The arrow turns over while the list is up, so the control says which
-        // of its two states it is in without a second picture.
+        // of its two states it is in without a second icon.
         className={cn('size-4 shrink-0 text-t-tertiary transition-transform', open && 'rotate-180')}
         aria-hidden
       />

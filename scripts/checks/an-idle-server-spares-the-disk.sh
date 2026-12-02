@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A server nobody is using spares the disk.
 #
-# The server does work nobody asked for: it sweeps agent records for pictures,
+# The server does work nobody asked for: it sweeps agent records for images,
 # indexes chats for search, measures and tidies its database. This check starts
 # a real server on its own data, with old agent records for that work to find,
 # opens no window, and watches what each of the server's threads reads

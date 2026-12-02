@@ -7,7 +7,7 @@
  * It hangs off the point that was pressed, the way the path chips' menu does
  * (`path-menu.tsx`), and stays out of the way of what already has a menu of its
  * own: a file chip keeps the chip's menu, a link keeps the browser's, which
- * is where "Open in new tab" lives, and so does a picture, which is where
+ * is where "Open in new tab" lives, and so does an image, which is where
  * "Copy image" and "Save image as" live.
  *
  * What it offers is decided when it opens rather than when it is drawn: text
@@ -43,7 +43,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { PointerAnchor } from '@/components/ui/point-anchor';
 import { copyAndSay, copyRichAndSay } from '@/lib/clipboard';
 import { htmlToMarkdown, markdownToHtml, markdownToPlain } from '@/lib/markdown-html';
-import { imageMarker, pictureId, type DraftPicture } from '@/workbench/composer-attachments';
+import { imageMarker, imageId, type DraftImage } from '@/workbench/composer-attachments';
 import type { TranscriptItem } from '@/workbench/fold';
 import { chipUnder } from '@/workbench/path-chip';
 
@@ -51,10 +51,10 @@ type Message = Extract<TranscriptItem, { kind: 'message' }>;
 
 /** What the open chat lets a message do to it. */
 export interface MessageReplies {
-  /** Send these words and pictures again, as a new message. */
-  resend: (draft: string, pictures: DraftPicture[]) => void;
+  /** Send these words and images again, as a new message. */
+  resend: (draft: string, images: DraftImage[]) => void;
   /** Put them in the writing box, after anything already written there. */
-  edit: (draft: string, pictures: DraftPicture[]) => void;
+  edit: (draft: string, images: DraftImage[]) => void;
   /** Put this text in the writing box as a quote. */
   quote: (text: string) => void;
   /** The address that opens this chat at the message. */
@@ -65,22 +65,22 @@ export const MessageRepliesContext = createContext<MessageReplies | null>(null);
 
 /**
  * A sent message as the writing box holds one: its words, with a marker
- * wherever a picture sat, and the pictures under fresh ids. Sending that again
- * goes through the same steps as typing it, pictures in their places.
+ * wherever an image sat, and the images under fresh ids. Sending that again
+ * goes through the same steps as typing it, images in their places.
  */
-export function messageAsDraft(item: Pick<Message, 'text' | 'images'>): { draft: string; pictures: DraftPicture[] } {
-  const pictures = item.images.map((image) => ({ ...image, id: pictureId() }));
-  const placed = pictures
-    .filter((picture) => picture.at !== undefined)
-    .map((picture) => ({ picture, at: Math.max(0, Math.min(item.text.length, picture.at!)) }))
+export function messageAsDraft(item: Pick<Message, 'text' | 'images'>): { draft: string; images: DraftImage[] } {
+  const images = item.images.map((image) => ({ ...image, id: imageId() }));
+  const placed = images
+    .filter((image) => image.at !== undefined)
+    .map((image) => ({ image, at: Math.max(0, Math.min(item.text.length, image.at!)) }))
     .sort((a, b) => a.at - b.at);
   let draft = '';
   let from = 0;
-  for (const { picture, at } of placed) {
-    draft += item.text.slice(from, at) + imageMarker(picture.id);
+  for (const { image, at } of placed) {
+    draft += item.text.slice(from, at) + imageMarker(image.id);
     from = at;
   }
-  return { draft: draft + item.text.slice(from), pictures };
+  return { draft: draft + item.text.slice(from), images };
 }
 
 /** The text as a quote: every line marked, then a line to answer on. */
@@ -111,7 +111,7 @@ interface Selected {
 
 const NOTHING_SELECTED: Selected = { text: '', html: '', markdown: '' };
 
-/** The attributes a selection's HTML keeps: what a link, picture or table means. */
+/** The attributes a selection's HTML keeps: what a link, image or table means. */
 const KEPT_ATTRIBUTES = new Set(['href', 'src', 'alt', 'title', 'start', 'colspan', 'rowspan']);
 
 /** Text selected inside `box` right now, or nothing. */
@@ -263,15 +263,15 @@ export function useMessageActions(item: Message): MessageActions {
               {item.role === 'user' && !item.parentId && (
                 <>
                   <DropdownMenuItem data-testid="message-menu-edit" onSelect={() => {
-                    const { draft, pictures } = messageAsDraft(item);
-                    replies.edit(draft, pictures);
+                    const { draft, images } = messageAsDraft(item);
+                    replies.edit(draft, images);
                   }}>
                     <Pencil />
                     Edit and resend
                   </DropdownMenuItem>
                   <DropdownMenuItem data-testid="message-menu-resend" onSelect={() => {
-                    const { draft, pictures } = messageAsDraft(item);
-                    replies.resend(draft, pictures);
+                    const { draft, images } = messageAsDraft(item);
+                    replies.resend(draft, images);
                   }}>
                     <RotateCcw />
                     Resend

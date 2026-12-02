@@ -401,7 +401,7 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
     expect(heading!.height, 'the Markdown heading is still being broken up').toBeLessThan(120);
     await shoot(page, '08-files-markdown');
 
-    // And a picture, which had a 102px stage to fit 160px into.
+    // And an image, which had a 102px stage to fit 160px into.
     await tree(page, 'open');
     await named('assets').click();
     await page.waitForTimeout(500);
@@ -413,11 +413,11 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
       const img = document.querySelector('[data-testid="file-preview-image-stage"] img') as HTMLElement | null;
       return {
         stage: el ? Math.round(el.getBoundingClientRect().width) : -1,
-        picture: img ? Math.round(img.getBoundingClientRect().width) : -1,
+        image: img ? Math.round(img.getBoundingClientRect().width) : -1,
       };
     });
-    note(`Files tab, a picture at 390px: the stage is ${stage.stage}px and the picture ${stage.picture}px`);
-    expect(stage.stage, 'the picture has nowhere to be shown').toBeGreaterThanOrEqual(stage.picture);
+    note(`Files tab, an image at 390px: the stage is ${stage.stage}px and the image ${stage.image}px`);
+    expect(stage.stage, 'the image has nowhere to be shown').toBeGreaterThanOrEqual(stage.image);
     await shoot(page, '09-files-image');
 
     // And the same tab on a wide screen, which must be exactly what it was: a

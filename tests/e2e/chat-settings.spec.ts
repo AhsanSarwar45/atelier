@@ -120,7 +120,7 @@ test.describe('a chat the app starts', () => {
     await expect(model).toHaveAttribute('data-current', SET.model, { timeout: HELLO_MS });
     await expect(model).not.toHaveText('Model');
 
-    // The whole writing box, not the two chips alone: what the picture has to
+    // The whole writing box, not the two chips alone: what the screenshot has to
     // show is a chat nobody has touched, already standing in his own settings.
     const frame = (await page.getByTestId('composer-frame').boundingBox())!;
     await page.screenshot({

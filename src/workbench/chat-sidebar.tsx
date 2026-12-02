@@ -851,7 +851,7 @@ export const ChatSidebar = memo(function ChatSidebar({
     const spokenFor = unlisted([], liveNow.current, projectId);
     // Rows already in the durable store do not wait behind provider process
     // startup or a scan of every external record. Provider discovery still
-    // runs on the same load and replaces this local picture when it completes.
+    // runs on the same load and replaces this local list when it completes.
     void askLocal(generation);
     try {
       const res = await request(`/api/workbench/restore?${listKey}`);
