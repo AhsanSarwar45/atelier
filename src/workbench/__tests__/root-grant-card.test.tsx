@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
 import type { ChatWidget } from '@/workbench/chat-widgets';
 import { onTheComputer } from '@/workbench/root-access/passkey';
+import { RootAccessBar } from '@/workbench/root-access/root-access-bar';
 
 // Whether the page is open on the computer Atelier runs on: there the user
 // approves with their password, elsewhere with a passkey.
@@ -13,7 +14,8 @@ vi.mock('@/workbench/root-access/passkey', async (original) => ({
 }));
 
 /**
- * Root access asked for by an agent is drawn as a card in the chat. It lists
+ * Root access asked for by an agent is pinned in the chat's Root access bar,
+ * and the transcript keeps one line for it. It lists
  * exactly what the agent may do as root, and the user approves it once, with
  * a passkey from another device or with their password on the computer
  * Atelier runs on, narrows it, or denies it. The app's API and the browser's
@@ -69,12 +71,42 @@ afterEach(() => {
 });
 
 const widget = { type: 'root-grant', id: 'g1' } as unknown as ChatWidget;
+/** The chat's bar with this one grant in it. */
+const pinned = () => render(<RootAccessBar ids={['g1']} />);
+
+describe('the root access bar', () => {
+  it('opens a waiting grant itself, and folds it to one line once approved', async () => {
+    pinned();
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Root access/ })).toHaveAttribute('aria-expanded', 'true');
+    grant = { ...waiting(), state: 'approved', endsAt: new Date(Date.now() + 45 * 60_000).toISOString() };
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Root access/ })).toHaveAttribute('aria-expanded', 'false'));
+    expect(screen.getByRole('button', { name: /^Root access/ })).toHaveTextContent(/45 min left|44 min left/);
+    expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
+  });
+
+  it('draws nothing once the grant has ended', async () => {
+    grant = { ...waiting(), state: 'ended' };
+    pinned();
+    await waitFor(() => expect(sent.some((body) => body.type === 'sudo.status')).toBe(true));
+    expect(screen.getByTestId('root-access-bar').closest('[hidden]')).not.toBeNull();
+  });
+});
+
+describe('the root access line in the transcript', () => {
+  it('is one line with the title and state, not the whole grant', async () => {
+    render(<ChatWidgetView widget={widget} />);
+    expect(await screen.findByTestId('root-grant-line')).toHaveTextContent('Fix audio after the kernel update');
+    expect(screen.getByTestId('root-grant-line')).toHaveTextContent('Needs input');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+});
 
 describe('root access card', () => {
   it('lists what the agent asked for and why', async () => {
-    render(<ChatWidgetView widget={widget} />);
-    const card = await screen.findByTestId('chat-widget');
-    expect(card).toHaveAttribute('data-widget', 'root-grant');
+    pinned();
+    const card = await screen.findByTestId('root-access-bar');
     expect(await screen.findByText('Fix audio after the kernel update')).toBeVisible();
     expect(screen.getByText('wireplumber crashes on the new kernel')).toBeVisible();
     for (const item of ['pipewire', '/etc/pipewire/pipewire.conf', '/etc/modprobe.d/alsa-base.conf']) {
@@ -86,7 +118,7 @@ describe('root access card', () => {
   });
 
   it('approves with a passkey over the grant\'s own challenge', async () => {
-    render(<ChatWidgetView widget={widget} />);
+    pinned();
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.approve', id: 'g1' })));
     expect(challenges).toEqual([decode('Y2hhbGxlbmdlLTE')]);
@@ -96,7 +128,7 @@ describe('root access card', () => {
 
   it('on the computer, approves with the password window for the grant as shown, with no passkey prompt', async () => {
     vi.mocked(onTheComputer).mockReturnValue(true);
-    render(<ChatWidgetView widget={widget} />);
+    pinned();
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(sent).toContainEqual({ type: 'sudo.approve', id: 'g1', challenge: 'Y2hhbGxlbmdlLTE' }));
     expect(challenges).toEqual([]);
@@ -104,7 +136,7 @@ describe('root access card', () => {
 
   it('on the computer, approves less after an item is unticked, naming the narrowed grant', async () => {
     vi.mocked(onTheComputer).mockReturnValue(true);
-    render(<ChatWidgetView widget={widget} />);
+    pinned();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '/etc/modprobe.d/alsa-base.conf' }));
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
@@ -113,7 +145,7 @@ describe('root access card', () => {
   });
 
   it('approves less after an item is unticked', async () => {
-    render(<ChatWidgetView widget={widget} />);
+    pinned();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '/etc/modprobe.d/alsa-base.conf' }));
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
@@ -125,7 +157,7 @@ describe('root access card', () => {
   });
 
   it('denies without asking for a passkey', async () => {
-    render(<ChatWidgetView widget={widget} />);
+    pinned();
     fireEvent.click(await screen.findByRole('button', { name: 'Deny' }));
     await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.deny', id: 'g1' })));
     expect(challenges).toEqual([]);
@@ -133,14 +165,14 @@ describe('root access card', () => {
 
   it('says plainly when full access has no rollback', async () => {
     grant = { ...waiting(), scope: 'anything', rollback: 'none', packages: null, services: [], files: [] };
-    render(<ChatWidgetView widget={widget} />);
+    pinned();
     expect(await screen.findByText('No rollback on this system')).toBeVisible();
   });
 
   it('asks only for the items added to an approved grant', async () => {
     grant = { ...waiting(), state: 'approved', endsAt: new Date(Date.now() + 45 * 60_000).toISOString(),
       added: { packages: { install: ['alsa-ucm'] }, challenge: 'bW9yZQ' } };
-    render(<ChatWidgetView widget={widget} />);
+    pinned();
     expect(await screen.findByText('Wants 1 more', { exact: false })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.approve', id: 'g1' })));
@@ -149,7 +181,8 @@ describe('root access card', () => {
 
   it('can be revoked while it is running', async () => {
     grant = { ...waiting(), state: 'approved', endsAt: new Date(Date.now() + 45 * 60_000).toISOString() };
-    render(<ChatWidgetView widget={widget} />);
+    pinned();
+    fireEvent.click(await screen.findByRole('button', { name: /^Root access/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.revoke', id: 'g1' })));
   });
@@ -159,7 +192,9 @@ describe('root access card', () => {
       { kind: 'package', action: 'install', target: 'pipewire' },
       { kind: 'file', action: 'write', target: '/etc/pipewire/pipewire.conf' },
     ] };
+    // An ended grant has left the bar; its line in the transcript opens to it.
     render(<ChatWidgetView widget={widget} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Root access.*Ended/ }));
     const card = await screen.findByTestId('chat-widget');
     expect(await within(card).findByText('/etc/pipewire/pipewire.conf', { exact: false })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Undo all' }));

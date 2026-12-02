@@ -22,7 +22,7 @@ import { ImageComparisonView } from '@/workbench/image-comparison';
 import { ImageViewer } from '@/workbench/image-viewer';
 import { useOpenPath } from '@/workbench/open-path';
 import type { LookableImage } from '@/workbench/protocol';
-import { RootGrantCard } from '@/workbench/root-access/root-grant-card';
+import { RootGrantLine } from '@/workbench/root-access/root-access-bar';
 import { ProposalCard, TaskCard } from '@/workbench/tasks/task-card';
 import { TaskEventRow } from '@/workbench/tasks/task-event-row';
 import { TaskTypesCard } from '@/workbench/tasks/task-types-card';
@@ -290,11 +290,9 @@ export function ChatWidgetView({ widget }: { widget: ChatWidget }) {
     </WidgetFrame>
   );
   if (widget.type === 'explainer') return <Explainer widget={widget} />;
-  if (widget.type === 'root-grant') return (
-    <WidgetFrame kind="root-grant">
-      <RootGrantCard id={widget.id} />
-    </WidgetFrame>
-  );
+  // The grant itself is pinned in the chat's Root access bar; here, where
+  // the agent asked, it is one line.
+  if (widget.type === 'root-grant') return <RootGrantLine id={widget.id} />;
   if (widget.type === 'control') return (
     <WidgetFrame kind="control" control={widget.control} title={APP_CONTROLS.find((c) => c.id === widget.control)?.title}>
       <ControlBody widget={widget} />

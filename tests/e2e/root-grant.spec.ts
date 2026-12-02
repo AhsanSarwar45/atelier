@@ -143,13 +143,11 @@ test('an agent\'s grant is approved in the chat with the computer password, and 
     files: ['/etc/pipewire/pipewire.conf'],
   }))) as { id: string };
   await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
-  await expect(card(page).getByText('Fix audio after the kernel update')).toBeVisible();
-  await card(page).screenshot({ path: join(results, 'card-waiting.png') });
+  await expect(page.getByTestId('root-access-bar').getByText('Fix audio after the kernel update')).toBeVisible();
 
   expect(() => sudo(['package', 'install', grant.id, 'pipewire'])).toThrow();
-  await card(page).getByRole('button', { name: 'Approve' }).click();
-  await expect(card(page).getByRole('button', { name: 'Revoke' })).toBeVisible();
-  await card(page).screenshot({ path: join(results, 'card-approved.png') });
+  await page.getByTestId('root-access-bar').getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(page.getByTestId('root-access-bar').getByText('Approved')).toBeVisible();
 
   sudo(['package', 'install', grant.id, 'pipewire']);
   expect(() => sudo(['package', 'install', grant.id, 'openssh-server'])).toThrow();
@@ -158,7 +156,7 @@ test('an agent\'s grant is approved in the chat with the computer password, and 
 });
 
 for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]] as const) {
-  test(`the card fits on a ${name}`, async ({ page }) => {
+  test(`the transcript line fits on a ${name}`, async ({ page }) => {
     await page.setViewportSize(size);
     const grant = JSON.parse(sudo(['request', '--json'], JSON.stringify({
       title: 'Reinstall the graphics driver and rebuild the initramfs after a failed kernel update', why: 'the NVIDIA module did not build for 6.12', minutes: 60, scope: 'listed',
@@ -166,11 +164,11 @@ for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', 
       services: [], files: ['/etc/modprobe.d/nvidia-installer-disable-nouveau.conf'],
     }))) as { id: string };
     await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
-    const box = card(page);
-    await expect(box.getByRole('button', { name: 'Approve' })).toBeVisible();
+    const box = page.getByTestId('root-grant-line');
+    await expect(box).toContainText('Reinstall the graphics driver');
     const overflow = await box.evaluate((el) => [...el.querySelectorAll('*')].some((child) => child.scrollWidth > child.clientWidth + 1 && getComputedStyle(child).overflowX === 'visible'));
     expect(overflow).toBe(false);
-    await page.screenshot({ path: join(results, `card-${name}.png`) });
+    await page.screenshot({ path: join(results, `line-${name}.png`) });
   });
 }
 
@@ -202,11 +200,11 @@ test('a waiting grant is pinned above the transcript, which shows one line for i
 
 test('once approved, the bar folds to one line with the time left and stays in view', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const grant = ask('Pinned: approve and fold');
+  const grant = ask('Pinned: fold once answered');
   await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
   await bar(page).getByRole('button', { name: 'Approve' }).click();
   await expect(barToggle(page)).toHaveAttribute('aria-expanded', 'false');
-  await expect(barToggle(page)).toContainText(/min left/);
+  await expect(barToggle(page)).toContainText(/\d+ (h|min)( \d+ min)? left/);
   await expect(bar(page).getByRole('button', { name: 'Revoke' })).toBeHidden();
   await expect(bar(page)).toBeInViewport();
   await page.screenshot({ path: join(results, 'bar-approved.png') });
