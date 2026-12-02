@@ -621,6 +621,39 @@ mod tests {
         assert_eq!(store.newest_seq("old").unwrap(), 9);
     }
 
+    /// What a chat was asked reads Atelier's own lines from the item rows:
+    /// one that carries no request is left out, the owner's words are kept.
+    #[test]
+    fn asks_leave_out_atelier_lines_that_ask_nothing() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let mut seq = 0;
+        for (id, from, text) in [
+            ("a", Value::Null, "fix the login"),
+            ("b", json!({"kind":"ledger"}), "a ledger summary"),
+            ("c", json!({"kind":"tell","asks":1}), "also check the logout"),
+        ] {
+            let mut started = json!({"type":"message.started","sessionId":"s","messageId":id,"role":"user"});
+            if !from.is_null() {
+                started["from"] = from;
+            }
+            for mut value in [
+                started,
+                json!({"type":"text.delta","sessionId":"s","messageId":id,"text":text}),
+                json!({"type":"message.completed","sessionId":"s","messageId":id}),
+            ] {
+                seq += 1;
+                value["seq"] = json!(seq);
+                value["at"] = json!(format!("2026-01-01T00:00:{seq:02}Z"));
+                store.append_event(&event(value)).unwrap();
+            }
+            // The message table is filled by the chat's actor beside the events.
+            store.open_message("s", id, "user", &format!("2026-01-01T00:00:{seq:02}Z")).unwrap();
+            store.grow_message("s", id, text).unwrap();
+        }
+        assert_eq!(store.asks("s").unwrap(), vec!["fix the login", "also check the logout"]);
+    }
+
     /// A database an older build left is moved off its event log on open:
     /// every chat's items, notices, call details, view and count are filled
     /// from it, and the log is dropped.

@@ -2558,10 +2558,10 @@ fn held_in_its_project(
         let mut statement = self.connection.prepare(
             "SELECT m.text FROM message m WHERE m.session_id=?1 AND m.role='user' AND m.text<>''
                AND NOT EXISTS (
-                 SELECT 1 FROM event e WHERE e.session_id=m.session_id AND e.type='message.started'
-                   AND json_extract(e.json, '$.messageId')=m.message_id
-                   AND json_extract(e.json, '$.from') IS NOT NULL
-                   AND COALESCE(json_extract(e.json, '$.from.asks'), 0)<>1)
+                 SELECT 1 FROM transcript_item i WHERE i.session_id=m.session_id
+                   AND i.item_key='message:'||m.message_id
+                   AND json_extract(i.json, '$.from') IS NOT NULL
+                   AND COALESCE(json_extract(i.json, '$.from.asks'), 0)<>1)
              ORDER BY m.at ASC",
         )?;
         let texts = statement
