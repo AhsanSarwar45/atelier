@@ -96,7 +96,11 @@ export function AgentCard({
           aria-label={openLabel}
           data-testid={openTestId}
           onClick={onOpen}
-          className="flex min-w-0 flex-col gap-1"
+          // `overflow-hidden` because this is a <button>, and some phone
+          // browsers lay a button's contents out at their full text width
+          // whatever the button's own width is. There the name and the status
+          // line ran past the card's border; clipped here, they stop at it.
+          className="flex min-w-0 flex-col gap-1 overflow-hidden"
         >
           <div className="flex min-w-0 items-center gap-1.5">
             <span data-slot="agent-card-icon" className="flex shrink-0 items-center text-muted-foreground">
