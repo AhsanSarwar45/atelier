@@ -1167,7 +1167,10 @@ fn index_session(
         chats
             .prepare_cached(
                 "SELECT 1 FROM transcript_item WHERE session_id=?1 AND item_key >= 'message:' AND item_key < 'message;'
-                   AND json_extract(json,'$.text') <> '' LIMIT 1",
+                   AND json_extract(json,'$.text') <> ''
+                 UNION ALL
+                 SELECT 1 FROM held_piece WHERE session_id=?1 AND item_key >= 'message:' AND item_key < 'message;'
+                 LIMIT 1",
             )
             .and_then(|mut statement| statement.exists([&session.id]))
             .map_err(text)?
@@ -1181,7 +1184,12 @@ fn index_session(
         (Some(Kind::Events), known.map(|known| known.mark.clone()).unwrap_or_default(), None)
     } else if spoken {
         let seq: i64 = chats
-            .prepare_cached("SELECT COALESCE((SELECT projected_seq FROM transcript_projection WHERE session_id=?1), 0)")
+            .prepare_cached(
+                // A reply still arriving is held aside until it is folded in
+                // (`held_piece`); its words count as said.
+                "SELECT MAX(COALESCE((SELECT projected_seq FROM transcript_projection WHERE session_id=?1), 0),
+                            COALESCE((SELECT MAX(seq) FROM held_piece WHERE session_id=?1), 0))",
+            )
             .and_then(|mut statement| statement.query_row([&session.id], |row| row.get(0)))
             .map_err(text)?;
         (Some(Kind::Events), seq.to_string(), None)
@@ -1260,22 +1268,41 @@ fn index_session(
                 }
                 let mut statement = chats
                     .prepare_cached(
-                        "SELECT item.json, COALESCE(message.at, '') FROM transcript_item AS item
+                        "SELECT item.json, COALESCE(message.at, ''), item.item_key FROM transcript_item AS item
                            LEFT JOIN message ON message.session_id = item.session_id
                                 AND message.message_id = substr(item.item_key, 9)
                                 AND item.item_key >= 'message:' AND item.item_key < 'message;'
-                          WHERE item.session_id=?1 AND item.updated_seq>?2 AND item.parent_id IS NULL
+                          WHERE item.session_id=?1 AND item.parent_id IS NULL
+                            AND (item.updated_seq>?2 OR item.item_key IN
+                                  (SELECT item_key FROM held_piece WHERE session_id=?1))
                             AND item.visible = 1
                             AND ((item.item_key >= 'message:' AND item.item_key < 'message;')
                               OR (item.item_key >= 'tool:' AND item.item_key < 'tool;'))
                           ORDER BY item.position",
                     )
                     .map_err(text)?;
+                let mut held: HashMap<String, String> = HashMap::new();
+                {
+                    let mut pieces = chats
+                        .prepare_cached("SELECT item_key, text FROM held_piece WHERE session_id=?1 ORDER BY seq")
+                        .map_err(text)?;
+                    let mut rows = pieces.query([&session.id]).map_err(text)?;
+                    while let Some(row) = rows.next().map_err(text)? {
+                        let key: String = row.get(0).map_err(text)?;
+                        let piece: String = row.get(1).map_err(text)?;
+                        held.entry(key).or_default().push_str(&piece);
+                    }
+                }
                 let mut rows = statement.query(params![session.id, after.unwrap_or(0)]).map_err(text)?;
                 while let Some(row) = rows.next().map_err(text)? {
                     let json: String = row.get(0).map_err(text)?;
                     let at: String = row.get(1).map_err(text)?;
-                    if let Ok(item) = serde_json::from_str::<Value>(&json) {
+                    let key: String = row.get(2).map_err(text)?;
+                    if let Ok(mut item) = serde_json::from_str::<Value>(&json) {
+                        if let Some(piece) = held.get(&key) {
+                            let said = item["text"].as_str().unwrap_or_default().to_string() + piece;
+                            item["text"] = json!(said);
+                        }
                         words.item(&item, &at)?;
                     }
                 }
