@@ -583,6 +583,14 @@ const CONNECTION_PRAGMAS: &str = "PRAGMA cache_size = -65536; PRAGMA mmap_size =
 
 impl Store {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
+        let store = Self::open_unmoved(path)?;
+        store.convert_event_log()?;
+        Ok(store)
+    }
+
+    /// `open` without moving an older database off its event log: for the
+    /// move's own scratch databases, which must never run a move of their own.
+    fn open_unmoved(path: &Path) -> rusqlite::Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
@@ -609,7 +617,6 @@ impl Store {
             growing: Default::default(),
             growing_at_batch: Default::default(),
         };
-        store.convert_event_log()?;
         Ok(store)
     }
 

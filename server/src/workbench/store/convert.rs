@@ -21,7 +21,21 @@ const KEPT_KINDS: &str = "'provider.message','notice','tool.started','tool.compl
 
 impl Store {
     /// Convert every chat in the event log to rows, then drop the log.
+    ///
+    /// One move at a time: a lock file beside the database keeps a second
+    /// process from moving, or dropping, while this one moves. The log is
+    /// dropped only once every chat in it is checked as moved, in the same
+    /// write transaction as the drop, so nothing can be appended between.
     pub(super) fn convert_event_log(&self) -> rusqlite::Result<()> {
+        if !table_exists(&self.connection, "event")? {
+            return Ok(());
+        }
+        let source = self.connection.path().filter(|path| !path.is_empty()).map(PathBuf::from);
+        let _lock = match &source {
+            Some(source) => Some(move_lock(source)?),
+            None => None,
+        };
+        // Another process may have finished the move while this one waited.
         if !table_exists(&self.connection, "event")? {
             return Ok(());
         }
@@ -34,25 +48,56 @@ impl Store {
             chats.retain(|chat| !converted.exists([chat]).unwrap_or(false));
         }
         tracing::info!(chats = chats.len(), "moving chats off the event log");
-        let source = self.connection.path().filter(|path| !path.is_empty()).map(PathBuf::from);
-        match source {
-            Some(source) if chats.len() > 1 => self.move_in_parallel(&source, &chats)?,
+        match &source {
+            Some(source) if chats.len() > 1 => self.move_in_parallel(source, &chats)?,
             _ => {
                 for chat in &chats {
                     self.move_chat(chat)?;
                 }
             }
         }
-        tracing::info!(seconds = started.elapsed().as_secs(), "chats moved, dropping the event log");
-        self.connection.execute_batch(
+        let transaction =
+            rusqlite::Transaction::new_unchecked(&self.connection, rusqlite::TransactionBehavior::Immediate)?;
+        let unmoved = self.unmoved_chats()?;
+        if !unmoved.is_empty() {
+            // Moved again on the next open; the log stays until then.
+            for chat in &unmoved {
+                transaction.execute("DELETE FROM log_converted WHERE session_id=?1", [chat])?;
+            }
+            transaction.commit()?;
+            tracing::error!(unmoved = unmoved.len(), first = %unmoved[0], "chats not moved off the event log; keeping it");
+            return Ok(());
+        }
+        tracing::info!(seconds = started.elapsed().as_secs(), "every chat checked as moved, dropping the event log");
+        transaction.execute_batch(
             "DROP TABLE IF EXISTS event;
              DROP TABLE IF EXISTS event_ref;
              DROP TABLE IF EXISTS event_ref_filled;
              DROP TABLE IF EXISTS event_scrub;
              DROP TABLE IF EXISTS log_converted;",
         )?;
+        transaction.commit()?;
         tracing::info!(seconds = started.elapsed().as_secs(), "the event log is gone");
         Ok(())
+    }
+
+    /// Every chat in the log that is not marked moved, or whose rows stop
+    /// short of its newest event.
+    fn unmoved_chats(&self) -> rusqlite::Result<Vec<String>> {
+        let mut newest = self.connection.prepare("SELECT MAX(seq) FROM event WHERE session_id=?1")?;
+        let mut moved = self.connection.prepare(
+            "SELECT p.projected_seq FROM log_converted c JOIN transcript_projection p USING (session_id)
+              WHERE c.session_id=?1",
+        )?;
+        let mut unmoved = Vec::new();
+        for chat in self.logged_chats()? {
+            let newest: i64 = newest.query_row([&chat], |row| row.get(0))?;
+            let reached: Option<i64> = moved.query_row([&chat], |row| row.get(0)).optional()?;
+            if reached.is_none_or(|reached| reached < newest) {
+                unmoved.push(chat);
+            }
+        }
+        Ok(unmoved)
     }
 
     /// Fill one chat's rows from its log and mark it done. Says whether its
@@ -380,6 +425,17 @@ fn move_share(
     Ok(())
 }
 
+/// Hold the move's lock file beside `source` until the guard drops,
+/// waiting while another process holds it.
+fn move_lock(source: &Path) -> rusqlite::Result<std::fs::File> {
+    let mut name = source.as_os_str().to_os_string();
+    name.push(".move-lock");
+    let io = |error: std::io::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(error));
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(name).map_err(io)?;
+    file.lock().map_err(io)?;
+    Ok(file)
+}
+
 fn scratch_path(source: &Path, worker: usize, batch: usize) -> PathBuf {
     let mut name = source.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".move-{worker}-{batch}"));
@@ -400,9 +456,11 @@ fn remove_scratch(path: &Path) {
 /// existing rows from the source.
 fn open_scratch(path: &Path, source: &Path) -> rusqlite::Result<(Store, Vec<String>)> {
     remove_scratch(path);
-    let store = Store::open(path)?;
+    let store = Store::open_unmoved(path)?;
+    // Dropped so that `event` names the source's log.
     store.connection.execute_batch(
-        "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -16384;
+        "DROP TABLE IF EXISTS event;
+         PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -16384;
          CREATE TABLE IF NOT EXISTS log_converted (session_id TEXT PRIMARY KEY) WITHOUT ROWID;
          CREATE TABLE IF NOT EXISTS built (session_id TEXT PRIMARY KEY) WITHOUT ROWID;",
     )?;
@@ -505,6 +563,64 @@ mod tests {
         ]
     }
 
+    fn chats_events(chats: usize) -> Vec<Event> {
+        (0..chats)
+            .flat_map(|chat| {
+                chat_events().into_iter().map(move |event| {
+                    let mut value = serde_json::to_value(&event).unwrap();
+                    value["sessionId"] = json!(format!("chat-{chat}"));
+                    serde_json::from_value::<Event>(value).unwrap()
+                })
+            })
+            .collect()
+    }
+
+    /// Two opens of one older database at once, as two processes would: one
+    /// moves while the other waits, and every chat comes through.
+    #[test]
+    fn two_opens_at_once_move_every_chat() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        drop(Store::open(&path).unwrap());
+        write_old_log(&path, &chats_events(40));
+
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| drop(Store::open(&path).unwrap()));
+            }
+        });
+        let store = Store::open(&path).unwrap();
+        assert!(!table_exists(&store.connection, "event").unwrap());
+        for chat in 0..40 {
+            let items = store.transcript_items(&format!("chat-{chat}"), None, 40).unwrap().items;
+            assert!(items.iter().any(|item| item["text"] == "find the bug"), "chat-{chat}: {items:?}");
+        }
+    }
+
+    /// A chat marked moved whose rows stop short of its log keeps the log:
+    /// it is unmarked, nothing is dropped, and the next open moves it.
+    #[test]
+    fn the_log_stays_until_every_chat_is_moved() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        let store = Store::open(&path).unwrap();
+        write_old_log(&path, &chat_events());
+        store
+            .connection
+            .execute_batch(
+                "CREATE TABLE log_converted (session_id TEXT PRIMARY KEY) WITHOUT ROWID;
+                 INSERT INTO log_converted VALUES ('old');",
+            )
+            .unwrap();
+
+        store.convert_event_log().unwrap();
+        assert!(table_exists(&store.connection, "event").unwrap(), "a chat short of its log keeps it");
+
+        store.convert_event_log().unwrap();
+        assert!(!table_exists(&store.connection, "event").unwrap());
+        assert_eq!(store.newest_seq("old").unwrap(), 9);
+    }
+
     /// A database an older build left is moved off its event log on open:
     /// every chat's items, notices, call details, view and count are filled
     /// from it, and the log is dropped.
@@ -578,11 +694,12 @@ mod tests {
         write_old_log(&path, &other);
         {
             // As a first open that moved only "old" before it stopped.
-            let connection = Connection::open(&path).unwrap();
-            connection
-                .execute_batch("CREATE TABLE log_converted (session_id TEXT PRIMARY KEY) WITHOUT ROWID;
-                                INSERT INTO log_converted VALUES ('old');")
+            let first = Store::open_unmoved(&path).unwrap();
+            first
+                .connection
+                .execute_batch("CREATE TABLE log_converted (session_id TEXT PRIMARY KEY) WITHOUT ROWID;")
                 .unwrap();
+            first.move_chat("old").unwrap();
         }
         let store = Store::open(&path).unwrap();
         assert_eq!(store.newest_seq("other").unwrap(), 9);
