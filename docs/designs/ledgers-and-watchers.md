@@ -81,8 +81,12 @@ replaces an earlier one it contradicts.
 
 ## What a chat is told
 
-The ledger summary (the latest 30 entries per topic, with status, and how
-to search the rest) is sent:
+The ledger summary is short: each topic's entry count by type, its latest
+8 entry titles (each cut to 100 characters, about 2,000 characters in all),
+and the commands that read the rest. `atelier tool ledger search SLUG WORDS`
+finds entries, and `atelier tool ledger context` prints the latest 30 of each
+topic in full. A full dump on every compaction filled a chat's context with
+entries it might never need. The summary is sent:
 
 - when a chat attaches to a topic that has entries;
 - with a worker's brief, when it starts;
@@ -189,6 +193,9 @@ no watcher reads it.
   Resume, Run now, Stop (while it checks), Account and model, and Delete
   (after a confirmation). Opening it opens its chat. Add watcher offers the presets, and Edit presets… opens the
   project settings at Watchers.
+- The Watchers section and the Ledger view say "Loading…" until their
+  first read arrives, never "No watchers" or "No entries". If that read
+  fails, they say so and offer Retry.
 - Settings → Watchers, in the project and the app settings, lists the
   presets like workflows: name, triggers and where each comes from (Built
   in, All projects, Edited, Custom). One opens in an editor of settings

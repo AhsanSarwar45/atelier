@@ -317,7 +317,8 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "context" => {
             let session = place.session.clone().ok_or_else(|| ApiError::from("session is required".to_string()))?;
-            Ok(Json(json!({"text": context_for(&state, &session).await})))
+            let found = sections(&state, &session).await?;
+            Ok(Json(json!({"text": ledger::context_full(&found)})))
         }
         "suggest" => {
             let session = place.session.clone().ok_or_else(|| ApiError::from("session is required".to_string()))?;

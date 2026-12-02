@@ -16,7 +16,7 @@ something, and record the result when you have one.
 | List the project's topics | `atelier tool ledger topic list` |
 | Find topics about some text | `atelier tool ledger suggest TEXT` |
 | Attach this chat to a topic, or detach | `atelier tool ledger attach SLUG`, `atelier tool ledger detach SLUG` |
-| Read what this chat's ledger holds | `atelier tool ledger context` |
+| Read every entry of this chat's ledger in full | `atelier tool ledger context` |
 | Record an entry (JSON on stdin) | `atelier tool ledger add SLUG [--file FILE]` |
 | List or search a topic | `atelier tool ledger list SLUG [--type TYPE]`, `atelier tool ledger search SLUG WORDS [--type TYPE]` |
 | Dispute an entry | `atelier tool ledger contest SLUG N --reason TEXT --evidence TEXT` |
