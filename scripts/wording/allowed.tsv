@@ -1,5 +1,5 @@
 # path (ERE)	line (ERE)	reason
 ^server/src/workbench/store/legacy_names\.rs$	held_message|held_piece|held_at|\bheld\b|holders|"brand"	Old SQLite table and column names, read once to migrate
-^server/tests/it/queued_message_migration\.rs$	held_message|held_piece|held_at	The migration test seeds a database with the old table names
+^server/tests/it/queued_message_migration\.rs$	held_message|held_piece|held_at|"held"	The migration test seeds a database with the old table names
 ^server/src/	alias = "brand"	Reads settings files saved before the rename
 ^server/assets/mcp-catalogue\.json$	https?://\S*/[Bb]rand/|media brands	Third-party MCP server icon URLs and descriptions from the registry, where brand means a company brand
