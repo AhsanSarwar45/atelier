@@ -248,6 +248,12 @@ impl Store {
             fold == TRANSCRIPT_FOLD_VERSION && held_reset == reset_seq && projected >= newest_seq
         };
         if held.is_some_and(current) {
+            // Items an older build already folded may predate the column
+            // that says how far the chat has gone.
+            self.connection.execute(
+                "UPDATE transcript_projection SET event_seq=MAX(event_seq,?2) WHERE session_id=?1",
+                params![session_id, newest_seq],
+            )?;
             return Ok(true);
         }
         *built = true;

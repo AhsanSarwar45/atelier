@@ -1416,6 +1416,9 @@ struct Words<'a> {
     connection: &'a Connection,
     session_id: &'a str,
     parts: HashMap<String, Part>,
+    /// The parts in the order the chat said them, which is the order they
+    /// are written in: lines of one time are read back in this order.
+    order: Vec<String>,
     gone: HashSet<String>,
     helpers: HashSet<String>,
     reset: bool,
@@ -1427,6 +1430,7 @@ impl<'a> Words<'a> {
             connection,
             session_id,
             parts: HashMap::new(),
+            order: Vec::new(),
             gone: HashSet::new(),
             helpers: HashSet::new(),
             reset: false,
@@ -1435,6 +1439,7 @@ impl<'a> Words<'a> {
 
     fn reset(&mut self) {
         self.parts.clear();
+        self.order.clear();
         self.gone.clear();
         self.reset = true;
     }
@@ -1466,6 +1471,7 @@ impl<'a> Words<'a> {
                     .map_err(text)?
             };
             self.gone.remove(id);
+            self.order.push(id.to_string());
             self.parts.insert(
                 id.to_string(),
                 stored.unwrap_or(Part {
@@ -1598,7 +1604,7 @@ impl<'a> Words<'a> {
                    WHERE doc.text<>excluded.text OR doc.field<>excluded.field"#,
             )
             .map_err(text)?;
-        for (id, part) in &self.parts {
+        for (id, part) in self.order.iter().filter_map(|id| self.parts.get(id).map(|part| (id, part))) {
             let words = part.text.trim();
             if words.is_empty() {
                 continue;

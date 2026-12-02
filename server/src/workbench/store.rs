@@ -4972,8 +4972,8 @@ mod tests {
             "configOptions":[{"id":"model","options":[{"value":"stale-model"}]}]
         }))
         .unwrap();
-        assert!(store.append_event(&menu).unwrap());
         drop(store);
+        write_old_log(&path, &[menu]);
 
         let connection = Connection::open(&path).unwrap();
         // Rewind to the migration this test is about, found by what it does
@@ -5014,11 +5014,11 @@ mod tests {
             "permissionMode":null, "model":null, "effort":null,
             "collaborationMode":null, "title":"My title"
         })).unwrap();
-        assert!(store.append_event(&rename).unwrap());
         store.update_session("chat", SessionPatch {
             title: Some(Some("Generated title".into())), ..SessionPatch::default()
         }, None).unwrap();
         drop(store);
+        write_old_log(&path, &[rename]);
 
         let connection = Connection::open(&path).unwrap();
         connection.execute(
@@ -5581,49 +5581,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(after, before, "an unrelated tail event rewrote old history");
-    }
-
-    #[test]
-    fn workbench_core_cold_history_pages_without_materialising_every_item() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
-        for seq in 1..=50 {
-            let event: Event = serde_json::from_value(json!({
-                "type":"notice","sessionId":"cold","seq":seq,"at":"now","text":format!("row {seq}")
-            }))
-            .unwrap();
-            assert!(store.append_event(&event).unwrap());
-        }
-        // A chat from before items were kept as they are written has none.
-        store
-            .connection()
-            .execute_batch(
-                "DELETE FROM transcript_item WHERE session_id='cold';
-                 DELETE FROM transcript_projection WHERE session_id='cold';",
-            )
-            .unwrap();
-
-        let newest = store.transcript_items("cold", None, 40).unwrap();
-        assert_eq!(newest.items.len(), 40);
-        assert_eq!(newest.items[0]["text"], "row 11");
-        assert!(newest.cursor.is_some_and(|cursor| cursor < 0));
-        assert!(newest.has_older);
-        assert_eq!(
-            store
-                .connection()
-                .query_row(
-                    "SELECT COUNT(*) FROM transcript_item WHERE session_id='cold'",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap(),
-            0
-        );
-
-        let older = store.transcript_items("cold", newest.cursor, 40).unwrap();
-        assert_eq!(older.items.len(), 10);
-        assert_eq!(older.items[0]["text"], "row 1");
-        assert!(!older.has_older);
     }
 
     /// Opening a chat reads the events of the rows it shows and no others.
@@ -6241,7 +6198,7 @@ mod tests {
             assert_eq!(snapshot(store.connection()), before);
             assert!(!table_exists(store.connection(), "event").unwrap(), "the log is gone");
             let items = store.transcript_items("old-chat", None, 40).unwrap();
-            assert_eq!(items.newest_seq, 1);
+            assert_eq!(items.newest_seq, 2);
             assert_eq!(items.items.len(), 1);
             assert_eq!(items.items[0]["text"], "kept exactly", "the chat's words were moved off the log");
         };

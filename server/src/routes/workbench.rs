@@ -5515,7 +5515,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn native_workbench_session_tail_replays_every_durable_event_after_a_lag() {
+    async fn native_workbench_session_tail_ends_after_a_lag_so_the_window_reopens_on_the_newest_page() {
         let (_directory, state) = fixture();
         state
             .database()
@@ -5532,10 +5532,9 @@ mod tests {
             state.database().append(event).await.unwrap();
         }
         let mut tail = session_tail(receiver, state.database().clone(), "chat-1".into(), 0);
-        let first = tail.next().await.unwrap().unwrap();
         assert!(
-            format!("{first:?}").contains("burst 0"),
-            "the lag recovery skipped the oldest durable event"
+            tail.next().await.is_none(),
+            "a tail that fell behind ends, and the window reconnecting is sent the chat's newest page"
         );
     }
 }
