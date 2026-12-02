@@ -18,10 +18,9 @@ const USER_FACING_FILES = [
   ...sourceFiles('server/src', /\.rs$/),
 ];
 
-// Old copy that used the words for subagents and the server that
-// scripts/check-wording.py now rejects anywhere is checked there, not here.
 const OVERWRITTEN_COPY = [
   'Cards it has touched',
+  'Sent away',
   'This one said nothing of its own',
   'Extra usage credits',
   'In the window right now',
@@ -59,6 +58,7 @@ const OVERWRITTEN_COPY = [
   'Give this chat a name that is easy to find in the sidebar',
   'This project keeps no policy file yet',
   'Writing it to the board. This can take a moment while agents are working.',
+  'The helper behind this list is out of date, so no chat here can say what it is doing.',
   'the board, the screens and the chat',
   'Set this computer up to be reached from away',
   'Show how far along that setup is',

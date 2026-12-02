@@ -1,7 +1,9 @@
 # path (ERE)	line (ERE)	reason
-^server/src/workbench/store/legacy_names\.rs$	held_message|held_piece|held_at|\bheld\b|holders|"brand"|"helper"	Old SQLite table and column names, read once to migrate
+^server/src/workbench/store/legacy_names\.rs$	held_message|held_piece|held_at|\bheld\b|holders|"brand"|"helper"|records-without-pictures|picture-gate	Old SQLite table and column names, read once to migrate
 ^server/tests/it/queued_message_migration\.rs$	held_message|held_piece|held_at|"held"	The migration test seeds a database with the old table names
 ^server/src/	alias = "brand"	Reads settings files saved before the rename
 ^server/assets/mcp-catalogue\.json$	https?://\S*/[Bb]rand/|media brands	Third-party MCP server icon URLs and descriptions from the registry, where brand means a company brand
 ^server/src/join\.rs$	helper-proof\.py	A retired hook file that older versions wrote into projects; matched by name to remove it
 	atelier-root-helper	The installed root helper program path; renaming it would break existing installs
+^src/workbench/legacy-names\.ts$	workbench-unsent-pictures	The old browser database name, read once to move unsent images
+^src/workbench/__tests__/concise-copy\.test\.ts$	^\s+'.*',$	A list of old phrases the test bans from the app
