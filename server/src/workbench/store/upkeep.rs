@@ -667,7 +667,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(&dir.path().join("workbench.db")).unwrap();
         store.create_session(&session("c")).unwrap();
-        let long = format!("START{}END", "x".repeat(40_000));
+        // Words, not one long run a base64 scrub would take for a picture.
+        let long = format!("START{}END", "a line of output\n".repeat(2_500));
         let picture = format!("see {}.png {}", "b".repeat(64), "y".repeat(40_000));
         let tool = |kind: &str, id: &str, fields: Value| {
             let mut value = json!({"type": kind, "sessionId": "c", "toolCallId": id, "seq": 0});

@@ -6642,14 +6642,17 @@ mod tests {
             let store = Store::open(&path).unwrap();
             store.create_session(&session("working", "claude", None, "2026-08-20T00:00:00Z")).unwrap();
             store.create_session(&session("silent", "claude", None, "2026-08-20T00:00:00Z")).unwrap();
-            for (seq, state) in [(1, "dormant"), (2, "streaming")] {
-                let event: Event = serde_json::from_value(json!({
-                    "type":"session.state", "sessionId":"working", "seq":seq,
-                    "at":"2026-08-20T00:00:01Z", "state":state, "label":""
-                }))
-                .unwrap();
-                assert!(store.append_event(&event).unwrap());
-            }
+            let said: Vec<Event> = [(1, "dormant"), (2, "streaming")]
+                .into_iter()
+                .map(|(seq, state)| {
+                    serde_json::from_value(json!({
+                        "type":"session.state", "sessionId":"working", "seq":seq,
+                        "at":"2026-08-20T00:00:01Z", "state":state, "label":""
+                    }))
+                    .unwrap()
+                })
+                .collect();
+            convert::write_old_log(&path, &said);
             store
                 .connection
                 .execute_batch(

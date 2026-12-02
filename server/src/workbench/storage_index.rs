@@ -823,7 +823,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let chats = chats_db(&dir.path().join("workbench.db"));
         chats.chat("a");
-        chats.call("a", 1, &"x".repeat(TRIM_OVER + 1000));
+        chats.call("a", 1, &"a line of output\n".repeat(TRIM_OVER / 17 + 100));
         // Long, but a trim leaves a widget whole, so it is not counted.
         chats.call("a", 3, &format!("atelier-widget {}", "x".repeat(TRIM_OVER + 1000)));
         let index = StorageIndex::new(dir.path().join("storage.db"), dir.path().join("workbench.db"));
@@ -851,7 +851,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let chats = chats_db(&dir.path().join("workbench.db"));
         chats.chat("a");
-        chats.call("a", 1, &"x".repeat(TRIM_OVER + 1000));
+        chats.call("a", 1, &"a line of output\n".repeat(TRIM_OVER / 17 + 100));
         let index = StorageIndex::new(dir.path().join("storage.db"), dir.path().join("workbench.db"));
         index.refresh().unwrap();
         // As the older build left it: chat measured, no long output counted.
