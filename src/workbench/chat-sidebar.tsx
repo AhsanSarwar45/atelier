@@ -65,8 +65,8 @@ import { useProviders, whyUnavailable } from '@/workbench/providers';
 import { formatAtelierReference } from '@/workbench/references';
 import { heldElsewhere, sessionOwnership } from '@/workbench/running';
 import { sendCommand } from '@/workbench/use-session';
-import { clockTime, dayHeading } from '@/workbench/when';
 import { badgeWord, useWaiting, waitingInChat } from '@/workbench/waiting';
+import { clockTime, dayHeading } from '@/workbench/when';
 import { WorkflowStageChip, useWorkflowStage } from '@/workbench/workflow-stage-chip';
 
 /**
@@ -154,7 +154,7 @@ function rowKey(row: RestoreRow): string {
  * and the menu greys its Close chat item by it — so it is a function rather
  * than a line inside the loop.
  */
-function canClose(row: RestoreRow): boolean {
+export function canClose(row: RestoreRow): boolean {
   return Boolean(row.sessionId) && row.state !== 'dormant' && !row.runningElsewhere;
 }
 

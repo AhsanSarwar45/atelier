@@ -171,19 +171,32 @@ const worker = (id: string, state: string) =>
 it('workers and watchers put finished ones behind the same toggle subagents use', () => {
   render(
     <>
-      <WorkersList workers={[worker('a', 'running_tool'), worker('b', 'stopped'), worker('c', 'errored')]} onOpen={vi.fn()} />
+      <WorkersList workers={[worker('a', 'running_tool'), worker('b', 'stopped'), worker('c', 'dormant'), worker('d', 'dormant')]} onOpen={vi.fn()} />
       <WatchersList
         watchers={[WATCHER, { ...WATCHER, id: 'scribe', name: 'Scribe', paused: true }]}
         onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} {...MORE}
       />
     </>,
   );
-  expect(screen.getAllByTestId('agent-card')).toHaveLength(2);
+  expect(screen.getAllByTestId('agent-card')).toHaveLength(3);
   const toggles = screen.getAllByTestId('toggle-stopped-agents');
-  expect(toggles.map((t) => t.textContent?.trim())).toEqual(['Show 2 completed', 'Show 1 paused']);
+  expect(toggles.map((t) => t.textContent?.trim())).toEqual(['Show 2 asleep', 'Show 1 paused']);
   for (const toggle of toggles) fireEvent.click(toggle);
-  expect(screen.getAllByTestId('agent-card')).toHaveLength(5);
-  expect(screen.getAllByTestId('toggle-stopped-agents').map((t) => t.textContent?.trim())).toEqual(['Hide 2 completed', 'Hide 1 paused']);
+  expect(screen.getAllByTestId('agent-card')).toHaveLength(6);
+  expect(screen.getAllByTestId('toggle-stopped-agents').map((t) => t.textContent?.trim())).toEqual(['Hide 2 asleep', 'Hide 1 paused']);
+});
+
+it('a stopped or failed worker still holds its process, so it stays in the list with the loaded ones', () => {
+  render(<WorkersList workers={[worker('b', 'stopped'), worker('c', 'errored'), worker('d', 'idle')]} onOpen={vi.fn()} />);
+  expect(screen.getAllByTestId('agent-card').map((card) => card.getAttribute('aria-label'))).toEqual(['Worker b', 'Worker c', 'Worker d']);
+  expect(screen.queryByTestId('toggle-stopped-agents')).toBeNull();
+});
+
+it('a worker with a process offers Close chat, as the chat list does; an asleep one does not', () => {
+  render(<WorkersList workers={[worker('a', 'idle'), worker('b', 'stopped'), worker('c', 'dormant')]} onOpen={vi.fn()} />);
+  fireEvent.click(screen.getByTestId('toggle-stopped-agents'));
+  const cards = screen.getAllByTestId('agent-card');
+  expect(cards.map((card) => within(card).queryByRole('button', { name: 'Close chat' }) !== null)).toEqual([true, true, false]);
 });
 
 it('a long list of workers or watchers is virtualised like a long list of subagents', () => {

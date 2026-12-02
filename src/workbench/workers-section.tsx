@@ -14,13 +14,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useSearchParams } from 'next/navigation';
 
-import { Clock, Cpu, Square } from 'lucide-react';
+import { Clock, Cpu, Power, Square } from 'lucide-react';
 
 import { addressWith } from '@/lib/address';
 import { request } from '@/lib/api';
 import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList } from '@/workbench/agent-card';
 import { BrandIcon } from '@/workbench/brand-icon';
+import { canClose } from '@/workbench/chat-sidebar';
 import { chatState, workingAsOne } from '@/workbench/chat-state';
+import { CloseChatDialog } from '@/workbench/close-chat-dialog';
 import { forHowLong } from '@/workbench/elapsed';
 import { useLiveSessions } from '@/workbench/live';
 import type { RestoreRow, SessionState } from '@/workbench/protocol';
@@ -31,8 +33,12 @@ import { modelName } from '@/workbench/what-it-runs';
 /** Mid-turn, as the server counts it (status::is_mid_turn). */
 const MID_TURN: readonly SessionState[] = ['starting', 'thinking', 'streaming', 'running_tool', 'waiting_permission', 'summarising'];
 
-/** A worker whose chat has ended: drawn behind the "completed" toggle. */
-const OVER: readonly SessionState[] = ['stopped', 'errored'];
+/**
+ * A worker whose process is closed: drawn behind the "asleep" toggle. A
+ * stopped or failed worker keeps its process, and its memory, until it is
+ * closed, so it stays in the list with the ones still loaded.
+ */
+const asleep = (row: RestoreRow) => row.state === 'dormant';
 
 /** The project's chats, read once per chat opened and again when one of its workers changes. */
 function useProjectRows(projectId: string, projectPath: string, sessionId: string, liveKey: string): RestoreRow[] {
@@ -140,7 +146,7 @@ export function useStopWorkers(workers: RestoreRow[]) {
 }
 
 /** One worker, drawn as every agent beside the chat is: the shared card. */
-function WorkerCard({ row, now, onOpen }: { row: RestoreRow; now: number; onOpen: (id: string) => void }) {
+function WorkerCard({ row, now, onOpen, onClose }: { row: RestoreRow; now: number; onOpen: (id: string) => void; onClose: (row: RestoreRow) => void }) {
   const id = row.sessionId!;
   const [stopping, setStopping] = useState(false);
   const since = row.busySince ? Date.parse(row.busySince) : null;
@@ -163,7 +169,7 @@ function WorkerCard({ row, now, onOpen }: { row: RestoreRow; now: number; onOpen
       label={row.name}
       openLabel={`Open ${row.name}`}
       onOpen={() => onOpen(id)}
-      quiet={OVER.includes(row.state)}
+      quiet={asleep(row)}
       state={state}
       stats={
         <>
@@ -180,17 +186,21 @@ function WorkerCard({ row, now, onOpen }: { row: RestoreRow; now: number; onOpen
         </>
       }
       actions={
-        working ? (
+        working || canClose(row) ? (
           <CardActions>
-            <CardAction
-              label="Stop worker"
-              icon={Square}
-              disabled={stopping}
-              onClick={() => {
-                setStopping(true);
-                void sendCommand({ type: 'session.stop', sessionId: id }).finally(() => setStopping(false));
-              }}
-            />
+            {working && (
+              <CardAction
+                label="Stop worker"
+                icon={Square}
+                disabled={stopping}
+                onClick={() => {
+                  setStopping(true);
+                  void sendCommand({ type: 'session.stop', sessionId: id }).finally(() => setStopping(false));
+                }}
+              />
+            )}
+            {/* The chat list's own close: the process goes, the chat stays, asleep. */}
+            {canClose(row) && <CardAction label="Close chat" icon={Power} testId="worker-close" onClick={() => onClose(row)} />}
           </CardActions>
         ) : undefined
       }
@@ -199,17 +209,35 @@ function WorkerCard({ row, now, onOpen }: { row: RestoreRow; now: number; onOpen
 }
 
 export function WorkersList({ workers, onOpen }: { workers: RestoreRow[]; onOpen: (id: string) => void }) {
-  const live = workers.filter((row) => !OVER.includes(row.state));
-  const finished = workers.filter((row) => OVER.includes(row.state));
+  const live = workers.filter((row) => !asleep(row));
+  const finished = workers.filter(asleep);
   const now = useNow(workers.some((row) => MID_TURN.includes(row.state)));
+  const [closing, setClosing] = useState<RestoreRow | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   return (
-    <GroupedCardList
-      testId="workers-list"
-      live={live}
-      finished={finished}
-      keyOf={(row) => row.sessionId!}
-      draw={(row) => <WorkerCard key={row.sessionId} row={row} now={now} onOpen={onOpen} />}
-    />
+    <>
+      <GroupedCardList
+        testId="workers-list"
+        live={live}
+        finished={finished}
+        finishedWord="asleep"
+        keyOf={(row) => row.sessionId!}
+        draw={(row) => <WorkerCard key={row.sessionId} row={row} now={now} onOpen={onOpen} onClose={setClosing} />}
+      />
+      <CloseChatDialog
+        chat={closing?.sessionId ? { sessionId: closing.sessionId, name: closing.name } : null}
+        onCancel={() => setClosing(null)}
+        onClosed={(failures) => {
+          setClosing(null);
+          setFailed(failures.length ? `Some items did not stop: ${failures.join('; ')}` : null);
+        }}
+      />
+      {failed && (
+        <p role="alert" data-testid="worker-close-error" className="text-[11px] text-red-500">
+          {failed}
+        </p>
+      )}
+    </>
   );
 }
 
