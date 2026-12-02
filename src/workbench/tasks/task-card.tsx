@@ -32,12 +32,12 @@ import { useLiveSessions } from '@/workbench/live';
 import { onWorkbench } from '@/workbench/live-wire';
 import { NotesView } from '@/workbench/notes';
 import type { LookableImage, SessionState } from '@/workbench/protocol';
-import { CheckDiffView, CheckFlagsPanel, CheckGateProvider, FlagLines, ItemChecks, PlanChecks, useCheckGate, type CheckGate } from '@/workbench/tasks/check-views';
+import { CheckDiffView, CheckFlagsPanel, CheckStateProvider, FlagLines, ItemChecks, PlanChecks, useCheckState, type CheckState } from '@/workbench/tasks/check-views';
 import { checkDiff, flagsFor, itemChecks, planChecks, readFlags, tallyLine, withoutChecks } from '@/workbench/tasks/checks';
 import { useComposerPrefill } from '@/workbench/tasks/composer-prefill';
 import { openTaskDetail } from '@/workbench/tasks/open-task';
 import { fieldName, planDiff } from '@/workbench/tasks/plan-diff';
-import { ITEM_LISTS, VISUAL_TYPES, entryOutcome, gated, itemCounts, itemProgress, itemText, recordedEntries, shapeOf, withCheckedEntries, type ItemProgress } from '@/workbench/tasks/progress';
+import { ITEM_LISTS, VISUAL_TYPES, entryOutcome, hasChecks, itemCounts, itemProgress, itemText, recordedEntries, shapeOf, withCheckedEntries, type ItemProgress } from '@/workbench/tasks/progress';
 import {
   STATUS_LABEL,
   followupLine,
@@ -347,17 +347,17 @@ function PlanItem({ type, item, entries, cwd, text, children }: {
   text: ReactNode;
   children?: ReactNode;
 }) {
-  const gate = useCheckGate();
+  const checkState = useCheckState();
   const detailed = useContext(EntryDetailShown);
   const id = str(item.id);
   const checks = itemChecks(item);
   const raw = entries?.get(id);
   // An item with checks is ticked by them alone: the server's `checkMet`,
   // never an entry, and one that fails stays open with its tally.
-  const byChecks = checks.length > 0 || gate?.met?.[id] !== undefined;
+  const byChecks = checks.length > 0 || checkState?.met?.[id] !== undefined;
   const entry = raw && !(byChecks && Array.isArray(raw.checks)) ? raw : undefined;
-  const ok = byChecks && gate?.met
-    ? (gate.met[id] === true ? true : null)
+  const ok = byChecks && checkState?.met
+    ? (checkState.met[id] === true ? true : null)
     : entry ? entryOutcome(type, item, entry).state === 'met' : null;
   return (
     <CheckRow testId="task-plan-item" itemId={id} ok={ok} text={text} full={typeof text === 'string' ? text : undefined}>
@@ -1396,7 +1396,7 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
   const shape = shapeOf(task);
   const checked = useMemo(() => recordedEntries({ type: shape, result: null, checks: task.checks }), [shape, task.checks]);
   const flags = useMemo(() => readFlags(task.checkFlags), [task.checkFlags]);
-  const gate = useMemo<CheckGate | null>(() => (gated(task) || flags.length
+  const checkState = useMemo<CheckState | null>(() => (hasChecks(task) || flags.length
     ? { runs: task.checkRuns, met: task.checkMet ?? {}, baseline: task.checkBaseline, flags }
     : null), [task, flags]);
 
@@ -1477,7 +1477,7 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
       <div data-testid="task-plan-items" className="min-w-0">
         <PlanSection type={shape}>
           <EntryDetailShown.Provider value={detailed}>
-            <CheckGateProvider gate={gate}><PlanView type={shape} plan={task.plan} entries={entries} cwd={cwd} /></CheckGateProvider>
+            <CheckStateProvider checkState={checkState}><PlanView type={shape} plan={task.plan} entries={entries} cwd={cwd} /></CheckStateProvider>
           </EntryDetailShown.Provider>
           {!result && <FlagLines flags={flagsFor(flags, undefined)} />}
         </PlanSection>
@@ -1538,7 +1538,7 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
   const [proposal, setProposal] = useState<TaskProposal>(() => (snapshot.status === 'pending' && lastProposal.get(`${snapshot.projectId}:${snapshot.id}`)) || snapshot);
   const pending = proposal.status === 'pending';
   const { projectId, id } = snapshot;
-  const proposalGate = useMemo<CheckGate>(() => ({ flags: readFlags(proposal.checkFlags) }), [proposal.checkFlags]);
+  const proposalCheckState = useMemo<CheckState>(() => ({ flags: readFlags(proposal.checkFlags) }), [proposal.checkFlags]);
 
   // A card printed long ago may have been answered since, here or elsewhere:
   // read it while it is still waiting, and again whenever tasks change.
@@ -1576,8 +1576,8 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
       </header>
       <ProposalSummary proposal={proposal} />
       <PlanSection type={shapeOf(proposal)}>
-        <CheckGateProvider gate={proposalGate}><PlanView type={shapeOf(proposal)} plan={proposal.plan} /></CheckGateProvider>
-        <FlagLines flags={flagsFor(proposalGate.flags ?? [], undefined)} />
+        <CheckStateProvider checkState={proposalCheckState}><PlanView type={shapeOf(proposal)} plan={proposal.plan} /></CheckStateProvider>
+        <FlagLines flags={flagsFor(proposalCheckState.flags ?? [], undefined)} />
       </PlanSection>
       <ProposalCells proposal={proposal} />
       {pending ? (

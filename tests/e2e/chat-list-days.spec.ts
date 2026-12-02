@@ -30,7 +30,7 @@ import { writeChatSpokenAt } from './fixture-record';
 /** Where a run leaves its proof. */
 const SHOTS = 'tests/results';
 
-/** Reading the chats off disk is a scan of the kit's own records. */
+/** Reading the chats off disk is a scan of the SDK's own records. */
 const LISTED_MS = 120_000;
 
 /** A folder of this case's own, so it never reads anybody's real work. */

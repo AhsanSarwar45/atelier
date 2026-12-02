@@ -1,6 +1,6 @@
 //! What a chat says it is doing, written by the program itself.
 //!
-//! The screens draw five states — summarising, thinking, waiting on a
+//! The screens draw five states — compacting, thinking, waiting on a
 //! permission prompt, retrying, a subagent working — and two of them cannot be
 //! read off a chat's own record at all. A compaction and a permission prompt
 //! are only visible from inside the session, as events, so the session has to
@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! <CLAUDE_CONFIG_DIR>/sessions/<session_id>.doing.json
-//! {"doing":"summarising","since":1787138400000,"detail":"auto"}
+//! {"doing":"compacting","since":1787138400000,"detail":"auto"}
 //! ```
 //!
 //! That line used to be written by `workbench/hooks/session-doing.py`, which
@@ -20,13 +20,12 @@
 //! every chat read Working forever. The binary is the one thing that is always
 //! present, so the binary writes the line (bw-14ij.1).
 //!
-//! Two halves, and they meet at a word:
+//! Two parts, joined by the hook name:
 //!
-//!   * `atelier hook doing` is the gate, fed one event on standard input.
-//!   * `join::install` writes that command into the PROJECT's own
-//!     `.claude/settings.json` when somebody runs `atelier init`, beside every
-//!     other gate this program registers, and `join::remove` takes it out
-//!     again.
+//!   * `atelier hook doing` is the hook, fed one event on standard input.
+//!   * `join::install` writes that command into the project's own
+//!     `.claude/settings.json` when `atelier init` runs, beside every other
+//!     hook this program registers, and `join::remove` removes it again.
 //!
 //! It used to write itself into the reader's global `~/.claude/settings.json`
 //! at every startup instead. That is one file for every project on the
@@ -41,9 +40,9 @@
 //!
 //! Two rules hold throughout:
 //!
-//! **Never fail.** A gate that exits non-zero or writes to standard output
-//! interrupts the session it is describing, and no status line is worth that.
-//! Every path through the gate ends in 0 with nothing said.
+//! **Never fail.** A hook that exits non-zero or writes to standard output
+//! interrupts the session it reports on, and no status line is worth that.
+//! Every path through the hook exits 0 with no output.
 //!
 //! **Never widen.** Only a state the app has a word for is written, and only
 //! when this event is the moment it begins. Everything else is left to the
@@ -55,15 +54,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The word a settings file names, and the one gate this program answers to
+/// The hook name a settings file uses, and the one hook this program runs
 /// itself rather than looking for on disk.
-pub const GATE: &str = "doing";
+pub const HOOK_NAME: &str = "doing";
 
-/// The states this gate is allowed to claim. The app's vocabulary is wider —
-/// thinking, retrying, a subagent working — but those are read off the record,
-/// and a gate writing a word the reader would have worked out anyway only adds
-/// a way for the two to disagree.
-const SUMMARISING: &str = "summarising";
+/// The states this hook may report. The app has more states (thinking,
+/// retrying, a subagent working), but those are read from the transcript, and
+/// a hook that also wrote them would only add a way for the two to disagree.
+const COMPACTING: &str = "compacting";
 const WAITING: &str = "waiting";
 
 /// The one notification that is a state rather than a nudge. `idle_prompt`
@@ -81,7 +79,7 @@ const ASKING: &str = "needs your permission to use ";
 /// A detail is a few words on a chip, never a paragraph.
 const MOST: usize = 80;
 
-/// The two events this gate answers to.
+/// The two events this hook handles.
 ///
 /// One per state, and no event whose only job is to take a state back. A
 /// claim ends when the conversation writes its next line, which the reader
@@ -91,8 +89,8 @@ const MOST: usize = 80;
 /// settings file (bw-t26l.20).
 ///
 /// `join::install` is what registers them, in the project's own settings; this
-/// list is here because it is this module's business which events it needs, and
-/// `join`'s table names them beside every other gate.
+/// list is here because this module decides which events it needs, and
+/// `join`'s table lists them beside every other hook.
 pub const EVENTS: [(&str, bool); 2] = [
     // A compaction begins. It ends when the record's boundary line lands.
     ("PreCompact", true),
@@ -101,12 +99,12 @@ pub const EVENTS: [(&str, bool); 2] = [
     ("Notification", true),
 ];
 
-/// Is this the gate the program answers to itself?
+/// Is this the hook the program runs itself?
 pub fn is_ours(name: &str) -> bool {
-    name == GATE
+    name == HOOK_NAME
 }
 
-/// Run the gate: one event on standard input, one line written or removed.
+/// Run the hook: one event on standard input, one line written or removed.
 ///
 /// Gives back what to exit with, which is always 0.
 pub fn run(heard: &str) -> i32 {
@@ -146,7 +144,7 @@ fn note(heard: &str, sessions: &Path) {
     match data.get("hook_event_name").and_then(Value::as_str) {
         // Its own word for why: `manual` is him typing /compact and watching,
         // `auto` is the window filling up, and the screen says which.
-        Some("PreCompact") => say(sessions, id, SUMMARISING, a_word(&data, &["trigger", "matcher"])),
+        Some("PreCompact") => say(sessions, id, COMPACTING, a_word(&data, &["trigger", "matcher"])),
         // Six seconds after the prompt goes up, not the instant it does: the
         // tool holds this notification back that long and drops it entirely if
         // he answers first, so a wait the screen names is a wait he is actually
@@ -240,13 +238,13 @@ fn next() -> u64 {
     COUNT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Take this gate back out of the reader's global Claude settings.
+/// Remove this hook from the user's global Claude settings.
 ///
 /// Older copies of this program wrote themselves in there at every startup.
 /// Nothing does now — the registration belongs to the project, written by
 /// `atelier init` — so what those runs left behind is removed here rather than
-/// left pointing at a binary that may not even be there. Only entries that are
-/// this gate are touched; everything else in the file is written back exactly
+/// left pointing at a binary that may not even be there. Only entries that run
+/// this hook are touched; everything else in the file is written back exactly
 /// as it was found, and a file that cannot be read is left alone.
 ///
 /// Says how many registrations it took out, which is 0 on every computer that
@@ -317,9 +315,9 @@ fn unwire(settings: &Path) -> Result<usize, String> {
     Ok(taken)
 }
 
-/// Is this command line this gate, whichever copy of the program it names?
+/// Does this command line run this hook, whichever copy of the program it names?
 fn ours(command: &str) -> bool {
-    command.trim_end().ends_with(&format!("hook {GATE}"))
+    command.trim_end().ends_with(&format!("hook {HOOK_NAME}"))
 }
 
 /// Write the settings whole, or leave what was there.
@@ -391,7 +389,7 @@ mod tests {
                         {"type": "command", "command": "\"/opt/atelier\" hook doing"}
                     ]}],
                     "Stop": [{"hooks": [
-                        {"type": "command", "command": "their-own-gate.py"},
+                        {"type": "command", "command": "their-own-hook.py"},
                         {"type": "command", "command": "\"/opt/atelier\" hook doing"}
                     ]}]
                 }
@@ -407,8 +405,8 @@ mod tests {
             after["model"], json!("opus"), "a setting of theirs was dropped");
         assert_eq!(
             commands(&after, "Stop"),
-            vec!["their-own-gate.py".to_string()],
-            "their own gate went with ours"
+            vec!["their-own-hook.py".to_string()],
+            "their own hook was removed with ours"
         );
         assert!(
             after["hooks"].get("PreCompact").is_none(),
@@ -459,7 +457,7 @@ mod tests {
         );
 
         let said = line(&sessions).expect("a line");
-        assert_eq!(said["doing"], json!("summarising"));
+        assert_eq!(said["doing"], json!("compacting"));
         assert_eq!(said["detail"], json!("auto"));
         assert!(said["since"].as_u64().unwrap_or(0) > 1_700_000_000_000);
     }
@@ -506,9 +504,8 @@ mod tests {
 
     #[test]
     fn the_events_it_asks_to_be_wired_to_are_the_ones_it_answers() {
-        // Every registration costs a line in somebody's settings file, so a
-        // gate that asks for an event it does nothing with is asking for
-        // nothing. The two it asks for are the two states it can claim.
+        // Every registration adds a line to the user's settings file, so a
+        // hook must not register for an event it does nothing with. The two it asks for are the two states it can claim.
         let home = tempfile::tempdir().expect("a folder");
         let sessions = home.path().join("sessions");
 
@@ -546,7 +543,7 @@ mod tests {
 
         assert_eq!(
             line(&sessions).expect("the compaction to still stand")["doing"],
-            json!("summarising"),
+            json!("compacting"),
             "an event it no longer asks for still moved the line"
         );
     }

@@ -10,7 +10,7 @@
  * in the same rail, at the same moment. A live run would have to start a real
  * agent and stop it to reach that pair, and what is under test here is the
  * drawing rather than the driving. The record and the agent's own file are
- * moved the way the kit moves them, so the running row is a row whose answer
+ * moved the way the SDK moves them, so the running row is a row whose answer
  * genuinely has not arrived yet, not one a mock declared to be running.
  *
  * "Stopped" here is the reader's word for *no longer running*. The split the

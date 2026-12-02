@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ATELIER_COMMANDS } from '@/workbench/atelier-commands.generated';
-import { RAN_KINDS, toolTitle, whatACommandDid } from '@/workbench/said-what-it-ran';
+import { RAN_KINDS, toolTitle, whatACommandDid } from '@/workbench/tool-call-summary';
 
 describe('every atelier command has a label', () => {
   it.each(ATELIER_COMMANDS.map((command) => [command.path, command] as const))('atelier %s', (_path, command) => {

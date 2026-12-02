@@ -20,7 +20,7 @@ const { isCodeModeEnvelope, normalizeCommands } = await import('../src/workbench
 const { auditCommandLabel, commandLabelProfile } = await import('../src/workbench/command-label-audit.ts');
 const { commandStructure, topLevelShellCommands } = await import('../src/workbench/command-structure.ts');
 const { normalizeServiceAction } = await import('../src/workbench/service-action.ts');
-const { whatACommandDid, whatItRan } = await import('../src/workbench/said-what-it-ran.ts');
+const { whatACommandDid, whatItRan } = await import('../src/workbench/tool-call-summary.ts');
 
 const JSON_OUT = process.argv.includes('--json');
 const VERIFY_LABELS = process.argv.includes('--verify-labels');

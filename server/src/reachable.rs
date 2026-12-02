@@ -344,9 +344,8 @@ pub fn usable_port(number: u16) -> bool {
 /// The address to type on this computer's own network, when there is one.
 ///
 /// The name before the number, because the name still works next week and a
-/// leased address does not. Nothing when this program answers only here:
-/// there is no home network address then, and printing one would be a lie the
-/// reader finds out about from their phone.
+/// leased address does not. `None` when the server listens only on loopback:
+/// there is no local network address then.
 pub fn home_address(host: &str, port: u16, network: Option<IpAddr>, name: Option<&str>) -> Option<String> {
     match Listening::from(host) {
         Listening::OnlyHere => None,

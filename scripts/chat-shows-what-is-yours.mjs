@@ -12,7 +12,7 @@
  * So this reads his real record and answers three questions, using the real
  * sorting and the real driver rather than a copy of either:
  *
- *  1. Of every machine line ever written here, which kinds are they, who is
+ *  1. Of every system message ever written here, which kinds are they, who is
  *     each for, and how many reach his screen unasked?
  *  2. Does any kind draw its own wire name where its sentence should be?
  *  3. Does a chat that has only just opened announce a mode or a model it has
@@ -44,8 +44,8 @@ import './at-alias.mjs';
 process.removeAllListeners('warning');
 
 const { drawnRows, FAMILIES, forWhom, KINDS_WITH_AN_AUDIENCE, KNOWN_KINDS, OFF_BY_DEFAULT } =
-  await import('../src/workbench/machine-lines.ts');
-const { KIT_SPEAKS, kitSpoke, SAID_NOTHING, WORDS } = await import('../src/workbench/machine-words.ts');
+  await import('../src/workbench/system-messages.ts');
+const { SDK_TEXT_MESSAGES, sdkMessageKind, SAID_NOTHING, WORDS } = await import('../src/workbench/sdk-message-text.ts');
 const { ClaudeDriver } = await import('../workbench/src/drivers/claude.ts');
 const { claudeProgram, NAMED } = await import('../workbench/src/claude-program.ts');
 
@@ -63,7 +63,7 @@ const say = console.log;
 if (printing) console.log = () => {};
 
 /* ------------------------------------------------------------------ *
- * 1. His own record: every machine line, who it is for, what he sees.
+ * 1. His own record: every system message, who it is for, what he sees.
  * ------------------------------------------------------------------ */
 
 /**
@@ -166,7 +166,7 @@ const wide = (s, n) => String(s).padEnd(n);
 const num = (n, w) => String(n).padStart(w);
 
 console.log(`Read ${STORE}`);
-console.log(`${chats.size} chats, ${lines} machine lines, folded to ${rowsAll} rows.\n`);
+console.log(`${chats.size} chats, ${lines} system messages, folded to ${rowsAll} rows.\n`);
 console.log(`  ${wide('kind', 34)}${wide('for', 9)}${wide('family', 12)}${num('lines', 6)}${num('rows', 6)}${num('drawn', 7)}`);
 for (const seen of [...tally.values()].sort((a, b) => b.lines - a.lines || a.kind.localeCompare(b.kind))) {
   console.log(
@@ -223,7 +223,7 @@ function bodyOf(source, declaration, ends) {
  * Three places know of one, and all three are asked. The sorting function names
  * the kinds somebody has written a sentence for. The one that follows subagent
  * work names more, and the ones it does not finish with fall through to a line.
- * And his own record names whatever the kit has actually sent this machine,
+ * And his own record names whatever the SDK has actually sent this machine,
  * including kinds nobody here has ever heard of — which is the only place the
  * two nameless ones showed up.
  */
@@ -262,7 +262,7 @@ function notesFrom(messages) {
   return { said, broke };
 }
 
-// Only the kit's own side of the record is asked back of the driver: a line
+// Only the SDK's own side of the record is asked back of the driver: a line
 // the app wrote itself (`app/notice`) never passed through a driver at all, and
 // feeding one to this driver would invent a kind it has never been sent.
 const known = kindsThatReachALine(
@@ -300,13 +300,13 @@ const onOpening = modeRows(OPENING);
 const afterSwitch = modeRows(SWITCHED) - onOpening;
 
 /* ------------------------------------------------------------------ *
- * 4. The kit's own type file: is every kind, and every state, named?
+ * 4. The SDK's own type file: is every kind, and every state, named?
  * ------------------------------------------------------------------ */
 
 /**
- * The kit's types, read as text.
+ * The SDK's types, read as text.
  *
- * As text on purpose. The point is to catch the day the kit grows a state
+ * As text on purpose. The point is to catch the day the SDK grows a state
  * nobody here has read — and a check that imported the types would compile
  * happily against exactly that, because a new member of a union is not a type
  * error anywhere until something switches on it.
@@ -316,7 +316,7 @@ const KIT = readFileSync(
   'utf8',
 );
 
-/** One type declaration out of the kit's file, whole. */
+/** One type declaration out of the SDK's file, whole. */
 function declared(name) {
   const opens = `declare type ${name} = `;
   const at = KIT.indexOf(opens);
@@ -329,7 +329,7 @@ function declared(name) {
   return shut < 0 ? KIT.slice(body) : KIT.slice(body, shut);
 }
 
-/** Every string the kit spells out for one property, following one alias. */
+/** Every string the SDK spells out for one property, following one alias. */
 function statesTheKitDeclares(typeName, field) {
   const block = declared(typeName);
   if (block === null) return null;
@@ -345,10 +345,10 @@ function statesTheKitDeclares(typeName, field) {
 }
 
 /**
- * Every kind of message the kit says it can send.
+ * Every kind of message the SDK says it can send.
  *
  * Read off the SDKMessage union and then out of each member's own declaration,
- * so a kind the kit adds is a kind this check knows about the day it lands.
+ * so a kind the SDK adds is a kind this check knows about the day it lands.
  */
 function kindsTheKitDeclares() {
   const union = declared('SDKMessage');
@@ -373,7 +373,7 @@ function kindsTheKitDeclares() {
 }
 
 /**
- * Every kind the kit's type file names ANYWHERE, union or no union.
+ * Every kind the SDK's type file names ANYWHERE, union or no union.
  *
  * The union above answers "would a chat reading SDKMessage know about this?".
  * This answers the different question "is it written down at all?" — and the
@@ -391,9 +391,9 @@ function kindsTheKitNamesAnywhere() {
 }
 
 /**
- * The kit's shipped program, read as text as well.
+ * The SDK's shipped program, read as text as well.
  *
- * The union above is what the kit SAYS a chat receives; this is what it hands
+ * The union above is what the SDK SAYS a chat receives; this is what it hands
  * one. Its read loop eats some kinds where they arrive and hands the rest on
  * to whoever is iterating the run — including four the SDKMessage union does
  * not carry, so reading that union alone finds none of them (bw-cx70).
@@ -405,7 +405,7 @@ function kindsTheKitNamesAnywhere() {
  * iterator is typed with. The other three are named nowhere in the file at
  * all. Neither file stands in for the other, so both are read (bw-cx70.7).
  */
-const KIT_PROGRAM = readFileSync(
+const SDK_PROGRAM = readFileSync(
   join(REPO, 'workbench', 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'sdk.mjs'),
   'utf8',
 );
@@ -424,7 +424,7 @@ function balanced(text, at, open, shut) {
 }
 
 /**
- * Every kind the kit's own read loop hands on to whoever is reading it.
+ * Every kind the SDK's own read loop hands on to whoever is reading it.
  *
  * The loop is a chain of tests on the message's type. A few end the round
  * themselves — a keep-alive, the control channel, the transcript mirror — and
@@ -432,13 +432,13 @@ function balanced(text, at, open, shut) {
  * counts as handed on unless its own branch drops it, which is why this reads
  * the branch bodies rather than a list of names copied out by hand.
  *
- * A loop it cannot find is a fault and not an empty answer: the day the kit
+ * A loop it cannot find is a fault and not an empty answer: the day the SDK
  * ships a differently built program, this check has to say so rather than
  * quietly fall back to the type file it was already reading.
  */
 function kindsTheKitHandsOn() {
-  const at = KIT_PROGRAM.indexOf('async readMessages(){');
-  const loop = at < 0 ? null : balanced(KIT_PROGRAM, KIT_PROGRAM.indexOf('{', at), '{', '}');
+  const at = SDK_PROGRAM.indexOf('async readMessages(){');
+  const loop = at < 0 ? null : balanced(SDK_PROGRAM, SDK_PROGRAM.indexOf('{', at), '{', '}');
   if (loop === null) return { handedOn: [], loopFound: false };
   const handedOn = new Set();
   for (const test of loop.body.matchAll(/if\(/g)) {
@@ -463,8 +463,8 @@ function kindsTheKitHandsOn() {
 /**
  * The program that actually writes these messages, and what it declares.
  *
- * The kit is a pipe, not the author. Four of the kinds it hands on are written
- * by Claude Code itself, and three of those the kit's type file never names —
+ * The SDK is a pipe, not the author. Four of the kinds it hands on are written
+ * by Claude Code itself, and three of those the SDK's type file never names —
  * so where do the field names in the table come from? Read out of the program
  * that produces them: it ships its own schemas, each field beside a sentence
  * saying what it holds, and this reads them there rather than taking anyone's
@@ -545,7 +545,7 @@ function fieldsOfSample(sample) {
 }
 
 /**
- * Kinds that never become a machine line, because the chat draws them as
+ * Kinds that never become a system message, because the chat draws them as
  * something better. Each one is answered somewhere else on the screen, and the
  * reason is written beside it so that "it does not appear" can be told from
  * "nobody thought about it" — which is the whole fault this check exists for.
@@ -562,9 +562,9 @@ const DRAWN_ELSEWHERE = {
 
 const kitDeclared = kindsTheKitDeclares();
 const { handedOn, loopFound } = kindsTheKitHandsOn();
-/** What the kit says it sends, and what its program is caught sending. */
+/** What the SDK says it sends, and what its program is caught sending. */
 const kitKinds = [...new Set([...kitDeclared, ...handedOn])];
-/** Handed to a chat, and outside the union the kit's own iterator is typed with. */
+/** Handed to a chat, and outside the union the SDK's own iterator is typed with. */
 const undeclared = handedOn.filter((kind) => !kitDeclared.includes(kind));
 /** Of those, the ones the type file does not name anywhere at all. */
 const unwritten = undeclared.filter((kind) => !kindsTheKitNamesAnywhere().includes(kind));
@@ -573,7 +573,7 @@ const unwritten = undeclared.filter((kind) => !kindsTheKitNamesAnywhere().includ
  * 4c. A field name nobody can be caught inventing.
  *
  * The three kinds the type file never names had their shapes read off the
- * program that writes them — and until this gate, nothing said so twice. The
+ * program that writes them — and until this check, nothing said so twice. The
  * fixtures under them use the same names as the code they exercise, so a name
  * read wrong would pass every test, pass this check, and quietly send every
  * real message of that kind to the fallback line: the reader would see "the
@@ -582,7 +582,7 @@ const unwritten = undeclared.filter((kind) => !kindsTheKitNamesAnywhere().includ
  *
  * So every field the table's own fixture carries has to appear in the shape the
  * producing program declares for that kind. A kind whose shape cannot be found
- * fails, and so does a machine with no Claude Code on it: a gate that reports
+ * fails, and so does a machine with no Claude Code on it: a check that reports
  * green because it found nothing to read is the fault this check was built
  * against.
  */
@@ -616,7 +616,7 @@ const undecided = kitKinds.filter(
  * Read out of the driver's own switch: a case that calls `saidOf` has no
  * wording of its own worth the name, only a fallback for a state nobody has
  * met. So a kind that asks the table and is not in it draws that fallback at
- * every reader, forever, and no other gate here would say so — the states
+ * every reader, forever, and no other check here would say so — the states
  * sweep walks the table, and a kind missing from the table is a kind it never
  * reaches (bw-cx70).
  */
@@ -639,7 +639,7 @@ const wordless = kindsThatAskTheTable().filter((kind) => !(kind in WORDS));
 /**
  * A kind that reaches a line and nobody has filed.
  *
- * The list above asks the kit what it sends; this asks the app what it draws,
+ * The list above asks the SDK what it sends; this asks the app what it draws,
  * which is the half a driver case can fake. A case is not a ruling: the family
  * a line lands in is read off `BY_KIND` as it is drawn, and its reader off
  * `FOR` or off the state's own word — so a kind with a sentence and neither
@@ -653,15 +653,15 @@ const unruled = known.filter((kind) => {
   return !filed || !read;
 });
 
-/** A state the kit spells out that this app has no word and no ruling for. */
+/** A state the SDK spells out that this app has no word and no ruling for. */
 const unnamed = [];
-/** A state this app names that the kit no longer declares, and never called its own. */
+/** A state this app names that the SDK no longer declares, and never called its own. */
 const invented = [];
 for (const [kind, words] of Object.entries(WORDS)) {
   const ours = new Set(Object.keys(words.ours));
   const theirs = words.kit === null ? null : statesTheKitDeclares(words.kit.type, words.kit.field);
   if (words.kit !== null && theirs === null) {
-    unnamed.push(`${kind}: the kit no longer declares ${words.kit.type}.${words.kit.field}`);
+    unnamed.push(`${kind}: the SDK no longer declares ${words.kit.type}.${words.kit.field}`);
     continue;
   }
   for (const state of theirs ?? []) {
@@ -679,7 +679,7 @@ for (const [kind, words] of Object.entries(WORDS)) {
 /**
  * A word that could only have come off the wire.
  *
- * Not a list of the kit's own strings, because half of them are ordinary
+ * Not a list of the SDK's own strings, because half of them are ordinary
  * English a sentence is entitled to — a subagent really did fail, a rule really
  * did run. What no sentence ever wants is a word SHAPED like an identifier:
  * one with an underscore inside it, or a capital letter inside it. That is
@@ -757,7 +757,7 @@ const wiredKinds = [...new Set(drawnWired.map((d) => `${d.kind} (${d.word})`))];
 
 
 /* ------------------------------------------------------------------ *
- * 5b. The fields the kit itself spells out as code words.
+ * 5b. The fields the SDK itself spells out as code words.
  * ------------------------------------------------------------------ */
 
 /**
@@ -765,12 +765,12 @@ const wiredKinds = [...new Set(drawnWired.map((d) => `${d.kind} (${d.word})`))];
  *
  * The kinds sweep above sends each kind a message carrying no fields, so a line
  * that pastes a field in draws an empty gap and passes — which is how "Shutting
- * down: host_exit" sat there through every gate this check has (bw-iiv6.19).
- * One class of field cannot be let through that gap: the ones the kit's own
+ * down: host_exit" sat there through every step this check has (bw-iiv6.19).
+ * One class of field cannot be let through that gap: the ones the SDK's own
  * comment spells out with a code word — "a short snake_case reason set by the
  * host CLI", `host_exit`, `remote_control_disabled`. They are read out of the
- * type file with the kit's own example, so the day it documents another one
- * this gate covers it without being told.
+ * type file with the SDK's own example, so the day it documents another one
+ * this check covers it without being told.
  */
 function codeWordFields() {
   const found = [];
@@ -791,7 +791,7 @@ function codeWordFields() {
 
 const codeWords = codeWordFields();
 
-/** Each of them, carrying the kit's own example, through the real driver. */
+/** Each of them, carrying the SDK's own example, through the real driver. */
 const pasted = [];
 for (const { kind, field, example } of codeWords) {
   const { said } = notesFrom([{ ...wireFor(kind), [field]: example }]);
@@ -829,7 +829,7 @@ function tableOfEveryLine() {
   for (const [kind, why] of Object.entries(SAID_NOTHING)) {
     rows.push(`| \`${kind}\` | — | *nothing, on purpose: ${why}* | — |`);
   }
-  for (const spokenWords of KIT_SPEAKS) {
+  for (const spokenWords of SDK_TEXT_MESSAGES) {
     const opening = spokenWords.opens[0];
     rows.push(`| \`${spokenWords.kind}\` | — | *quoted whole* — "${opening}…" | ${forWhom(spokenWords.kind, 'note')} |`);
   }
@@ -852,14 +852,14 @@ const inTheDoc = /<!-- every-line-says -->\n([\s\S]*?)\n<!-- \/every-line-says -
 const docStale = (inTheDoc?.[1] ?? null) !== EVERY_LINE_SAYS;
 
 /* ------------------------------------------------------------------ *
- * 6. The kit talking in the chat's own voice.
+ * 6. The SDK talking in the chat's own voice.
  * ------------------------------------------------------------------ */
 
 /**
- * The openings the kit declares for its own sentences, read out of the same
+ * The openings the SDK declares for its own sentences, read out of the same
  * file and for the same reason: these are the lines it writes INTO a
  * conversation rather than about one, so nothing about them has a kind on it
- * and the sentence is the only thing to go on. The kit publishes four lists of
+ * and the sentence is the only thing to go on. The SDK publishes four lists of
  * them and tells a consumer to route each list somewhere different; this app
  * is that consumer (bw-iiv6.12).
  */
@@ -874,21 +874,21 @@ function openingsTheKitDeclares(name) {
   );
 }
 
-/** An opening the kit declares that no sentence here recognises. */
+/** An opening the SDK declares that no sentence here recognises. */
 const unspoken = [];
-/** An opening this app watches for that the kit has stopped declaring. */
+/** An opening this app watches for that the SDK has stopped declaring. */
 const dropped = [];
-/** A sentence of the kit's own that draws without a family or without a reader. */
+/** A sentence of the SDK's own that draws without a family or without a reader. */
 const unfiled = [];
 
-for (const spoken of KIT_SPEAKS) {
+for (const spoken of SDK_TEXT_MESSAGES) {
   const theirs = spoken.kit === null ? null : openingsTheKitDeclares(spoken.kit);
   if (spoken.kit !== null && theirs === null) {
-    dropped.push(`${spoken.kind}: the kit no longer declares ${spoken.kit}`);
+    dropped.push(`${spoken.kind}: the SDK no longer declares ${spoken.kit}`);
     continue;
   }
   for (const opening of theirs ?? []) {
-    if (kitSpoke(`${opening} — and the rest of the line`) !== spoken.kind) unspoken.push(`${spoken.kit}: ${opening}`);
+    if (sdkMessageKind(`${opening} — and the rest of the line`) !== spoken.kind) unspoken.push(`${spoken.kit}: ${opening}`);
   }
   for (const opening of spoken.opens) {
     if (theirs !== null && !theirs.includes(opening)) dropped.push(`${spoken.kind}: ${opening}`);
@@ -961,7 +961,7 @@ function spokenInTheRecord() {
 const spokenHere = spokenInTheRecord();
 
 console.log(
-  `\n  The kit talking in a chat's own voice: ${spokenHere.lines} sentences in ${spokenHere.chats} chats, folded to ${spokenHere.rows} rows, ${spokenHere.his} of them his.`,
+  `\n  The SDK talking in a chat's own voice: ${spokenHere.lines} sentences in ${spokenHere.chats} chats, folded to ${spokenHere.rows} rows, ${spokenHere.his} of them his.`,
 );
 for (const [kind, count] of [...spokenHere.byKind.entries()].sort((a, b) => b[1] - a[1])) {
   console.log(`  ${wide(kind, 34)}${wide(forWhom(kind, 'note'), 9)}${num(count, 6)}`);
@@ -969,21 +969,21 @@ for (const [kind, count] of [...spokenHere.byKind.entries()].sort((a, b) => b[1]
 
 
 /* ------------------------------------------------------------------ *
- * 6b. What the kit writes in HIS name.
+ * 6b. What the SDK writes in HIS name.
  * ------------------------------------------------------------------ */
 
 /**
  * Text nobody types.
  *
  * Deliberately NOT the table's own list of shapes: a check that asked
- * `notHisWords` whether a line was the kit's could only ever agree with it.
+ * `notHisWords` whether a line was the SDK's could only ever agree with it.
  * These are six structural tells instead, each one read off his own record
  * and not one of them a wording — a message that IS one tagged block, one
  * that OPENS with a tagged block and carries his own line after it, a message
  * that is one bracketed marker, a shouted disclaimer in capitals, a
  * terminal's own colour codes, and prose that writes about him in the third
  * person while standing in his name. A person sending one of these as an
- * entire message is rare enough to cost him one grey chip; the kit sends 63
+ * entire message is rare enough to cost him one grey chip; the SDK sends 63
  * of them.
  */
 const NOT_TYPED = [
@@ -1000,10 +1000,10 @@ const NOT_TYPED = [
  * standing in his name did he never write, and how many of those does a chat
  * now draw as something other than words he typed.
  *
- * A message the kit only WRAPPED — a slash command, something he sent
+ * A message the SDK only WRAPPED — a slash command, something he sent
  * mid-turn — is his, and passes by having the wrapper taken off. So the
  * question asked here is whether the drawn text is still the stored text, not
- * whether a machine line came back.
+ * whether a system message came back.
  *
  * One message at a time on purpose: folding is about a line's neighbours, and
  * this is about the line.
@@ -1043,7 +1043,7 @@ function inHisNameInTheRecord() {
 const hisName = inHisNameInTheRecord();
 
 console.log(
-  `\n  Messages standing in his name: ${hisName.his + hisName.notHis}, and ${hisName.notHis} of them are the kit's — ${hisName.filed} drawn as machine lines, ${hisName.unwrapped} unwrapped back to what he typed.`,
+  `\n  Messages standing in his name: ${hisName.his + hisName.notHis}, and ${hisName.notHis} of them are the SDK's — ${hisName.filed} drawn as system messages, ${hisName.unwrapped} unwrapped back to what he typed.`,
 );
 for (const [at, count] of [...hisName.byKind.entries()].sort((a, b) => b[1] - a[1])) {
   const [kind, who] = at.split(' ');
@@ -1060,14 +1060,14 @@ const faults = [];
 if (leaked.length > 0) faults.push(`${leaked.length} kinds on the machine's own side are drawn unasked`);
 if (nameless.length > 0) faults.push(`${nameless.length} kinds draw their own wire name`);
 if (broke.length > 0) faults.push(`${broke.length} kinds crashed the driver`);
-if (undecided.length > 0) faults.push(`${undecided.length} kinds the kit sends, nobody has decided about`);
+if (undecided.length > 0) faults.push(`${undecided.length} kinds the SDK sends, nobody has decided about`);
 if (unruled.length > 0) faults.push(`${unruled.length} kinds reach a line with no family or no reader ruled for them`);
 if (wordless.length > 0) faults.push(`${wordless.length} kinds ask the words table for a sentence it does not hold`);
 if (!loopFound) {
-  faults.push("the kit's own read loop could not be found in its program — the bundle is built differently now");
+  faults.push("the SDK's own read loop could not be found in its program — the bundle is built differently now");
 }
-if (unnamed.length > 0) faults.push(`${unnamed.length} states the kit declares have no words here`);
-if (invented.length > 0) faults.push(`${invented.length} states are named here that the kit does not declare`);
+if (unnamed.length > 0) faults.push(`${unnamed.length} states the SDK declares have no words here`);
+if (invented.length > 0) faults.push(`${invented.length} states are named here that the SDK does not declare`);
 if (wired.length > 0) faults.push(`${wired.length} states draw a word off the wire`);
 if (hollow.length > 0) {
   faults.push(
@@ -1076,9 +1076,9 @@ if (hollow.length > 0) {
 }
 if (silent.length > 0) faults.push(`${silent.length} states draw no line at all`);
 if (misfiled.length > 0) faults.push(`${misfiled.length} states land in front of the wrong reader`);
-if (unspoken.length > 0) faults.push(`${unspoken.length} sentences the kit speaks are unrecognised here`);
-if (dropped.length > 0) faults.push(`${dropped.length} sentences are watched for that the kit no longer speaks`);
-if (unfiled.length > 0) faults.push(`${unfiled.length} of the kit's own sentences draw as ordinary answers`);
+if (unspoken.length > 0) faults.push(`${unspoken.length} sentences the SDK speaks are unrecognised here`);
+if (dropped.length > 0) faults.push(`${dropped.length} sentences are watched for that the SDK no longer speaks`);
+if (unfiled.length > 0) faults.push(`${unfiled.length} of the SDK's own sentences draw as ordinary answers`);
 if (drawnWired.length > 0) faults.push(`${drawnWired.length} rows of the record draw a word off the wire`);
 if (docStale) {
   faults.push(
@@ -1091,9 +1091,9 @@ if (wireNamed.size > 0) {
   faults.push(`${[...wireNamed.values()].reduce((n, c) => n + c, 0)} rows of the record draw their own wire name`);
 }
 if (hisName.stillDrawnAsHis.length > 0)
-  faults.push(`${hisName.stillDrawnAsHis.length} messages the kit wrote in his name are drawn as words he typed`);
+  faults.push(`${hisName.stillDrawnAsHis.length} messages the SDK wrote in his name are drawn as words he typed`);
 if (pasted.length > 0)
-  faults.push(`${pasted.length} lines paste in a field the kit itself spells out as a code word`);
+  faults.push(`${pasted.length} lines paste in a field the SDK itself spells out as a code word`);
 if (guessed.length > 0)
   faults.push(`${guessed.length} fields the table reads are in no shape the program that writes them declares`);
 if (producer === null)
@@ -1115,19 +1115,19 @@ console.log(
   }`,
 );
 console.log(
-  `  ${mark(undecided.length === 0 && unnamed.length === 0 && invented.length === 0 && unruled.length === 0 && wordless.length === 0)} Every kind and state the kit sends is named, and every kind that draws a line is filed — ${kitKinds.length} kinds, ${everyState.length} states over ${Object.keys(WORDS).length} of them.${
+  `  ${mark(undecided.length === 0 && unnamed.length === 0 && invented.length === 0 && unruled.length === 0 && wordless.length === 0)} Every kind and state the SDK sends is named, and every kind that draws a line is filed — ${kitKinds.length} kinds, ${everyState.length} states over ${Object.keys(WORDS).length} of them.${
     [...undecided, ...unnamed, ...invented, ...unruled, ...wordless].length === 0
       ? ''
       : ` — ${[...undecided, ...unnamed, ...invented, ...unruled, ...wordless].join(', ')}`
   }`,
 );
 console.log(
-  `  ${mark(loopFound)} The kit's own program is read as well as its types — ${handedOn.length} kinds its read loop hands on, ${undeclared.length} of them outside the union its own iterator declares, ${unwritten.length} named in the type file nowhere at all.${
+  `  ${mark(loopFound)} The SDK's own program is read as well as its types — ${handedOn.length} kinds its read loop hands on, ${undeclared.length} of them outside the union its own iterator declares, ${unwritten.length} named in the type file nowhere at all.${
     loopFound ? (undeclared.length === 0 ? '' : ` — ${undeclared.join(', ')}`) : ' — its read loop could not be found'
   }`,
 );
 console.log(
-  `  ${mark(producer !== null && unreadable.length === 0 && guessed.length === 0)} Every field the table reads off a kind outside the kit's own union is one the program that writes it declares — ${OUTSIDE_THE_TYPE_FILE.length} kinds, read out of ${producer ?? 'no Claude Code this machine could find'}.${
+  `  ${mark(producer !== null && unreadable.length === 0 && guessed.length === 0)} Every field the table reads off a kind outside the SDK's own union is one the program that writes it declares — ${OUTSIDE_THE_TYPE_FILE.length} kinds, read out of ${producer ?? 'no Claude Code this machine could find'}.${
     producer === null
       ? ` — set ${NAMED} or put one on the path`
       : [...guessed, ...unreadable].length === 0
@@ -1151,7 +1151,7 @@ console.log(
   `  ${mark(onOpening === 0 && afterSwitch === 1)} A chat that just opened announces no mode; switching it says so once. — opened ${onOpening}, switched ${afterSwitch}`,
 );
 console.log(
-  `  ${mark(unspoken.length === 0 && dropped.length === 0 && unfiled.length === 0)} Every sentence the kit speaks in the chat's own voice is filed by what it means.${
+  `  ${mark(unspoken.length === 0 && dropped.length === 0 && unfiled.length === 0)} Every sentence the SDK speaks in the chat's own voice is filed by what it means.${
     [...unspoken, ...dropped, ...unfiled].length === 0 ? '' : ` — ${[...unspoken, ...dropped, ...unfiled].join(', ')}`
   }`,
 );
@@ -1163,12 +1163,12 @@ console.log(
   }`,
 );
 console.log(
-  `  ${mark(pasted.length === 0)} No line pastes in a field the kit itself spells out as a code word — ${codeWords.length} of them.${
+  `  ${mark(pasted.length === 0)} No line pastes in a field the SDK itself spells out as a code word — ${codeWords.length} of them.${
     pasted.length === 0 ? '' : ` — ${pasted.map((n) => `${n.kind}.${n.field}`).join(', ')}`
   }`,
 );
 console.log(
-  `  ${mark(hisName.stillDrawnAsHis.length === 0)} Nothing the kit writes in his name is drawn as words he typed — ${hisName.notHis} of his ${hisName.his + hisName.notHis} messages are the kit's.${
+  `  ${mark(hisName.stillDrawnAsHis.length === 0)} Nothing the SDK writes in his name is drawn as words he typed — ${hisName.notHis} of his ${hisName.his + hisName.notHis} messages are the SDK's.${
     hisName.stillDrawnAsHis.length === 0 ? '' : ` — ${hisName.stillDrawnAsHis.slice(0, 3).join('; ')}`
   }`,
 );

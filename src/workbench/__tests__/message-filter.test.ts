@@ -153,7 +153,7 @@ describe('which switch a row answers to', () => {
     expect(above(audienceKind('machine'))).toBe(STATUS);
   });
 
-  it('reads a line the kit wrote in his name as the machine talking, not as him', () => {
+  it('reads a line the SDK wrote in his name as the machine talking, not as him', () => {
     // The complaint this job began with: stopping a turn put
     // "[Request interrupted by user]" on the page wearing his own colour.
     expect(kindOf(said('user', '[Request interrupted by user]'))).toBe(
@@ -435,7 +435,7 @@ describe('when nothing is left standing', () => {
   });
 
   it('speaks for a kind he switched off on top of the quiet start', () => {
-    // His own line and a machine line: the machine's went by default, his went
+    // His own line and a system message: the machine's went by default, his went
     // because he said so, and what is left is an empty window he made.
     const items = [said('user', 'go'), filed()];
     const off = flipped(remembered(), items, 'you');

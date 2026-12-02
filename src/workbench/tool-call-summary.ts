@@ -29,7 +29,7 @@
  * than the raw shell it replaced, because a reader cannot tell a wrong sentence
  * from a right one. So a grave stage always takes one of the three shown slots.
  *
- * Nothing is imported here at run time — the same reason `machine-words.ts`
+ * Nothing is imported here at run time — the same reason `sdk-message-text.ts`
  * imports nothing — so `scripts/chat-says-what-it-ran.mjs` can replay the real
  * table over the real record instead of keeping a copy of it that goes stale.
  * What each kind LOOKS like is next door in `ran-look.ts`, and that split is
@@ -738,13 +738,13 @@ function ordinaryGitArgs(argv: string[], at: number): string[] {
 }
 
 const CARGO: Record<string, string> = {
-  build: 'Built the Rust side',
+  build: 'Built the Rust project',
   test: 'Ran the Rust tests',
   run: 'Ran the Rust binary',
-  check: 'Checked the Rust side',
-  clippy: 'Linted the Rust side',
-  fmt: 'Formatted the Rust side',
-  bench: 'Benchmarked the Rust side',
+  check: 'Checked the Rust project',
+  clippy: 'Linted the Rust project',
+  fmt: 'Formatted the Rust project',
+  bench: 'Benchmarked the Rust project',
   doc: 'Built the Rust docs',
   add: 'Added a Rust dependency',
   update: 'Updated the Rust dependencies',
@@ -1081,9 +1081,9 @@ const HEADS: Record<string, Rule> = {
     say: (a) => {
       const sub = a[1] ?? '';
       if (sub === 'test') return 'Ran the Go tests';
-      if (sub === 'build') return 'Built the Go side';
+      if (sub === 'build') return 'Built the Go project';
       if (sub === 'run') return 'Ran the Go binary';
-      if (sub === 'vet') return 'Vetted the Go side';
+      if (sub === 'vet') return 'Vetted the Go project';
       return sub ? `Ran go ${sub}` : null;
     },
   },
@@ -2011,7 +2011,7 @@ const BROWSER: Record<string, string> = {
   performance_start_trace: 'Started measuring the page',
   performance_stop_trace: 'Stopped measuring the page',
   lighthouse_audit: 'Audited the page',
-  emulate: 'Pretended to be another device',
+  emulate: 'Emulated a device',
 };
 
 /** `mcp__chrome-devtools__take_screenshot` → what that actually is. */
@@ -2037,9 +2037,9 @@ function mcpSaid(name: string, input: Record<string, unknown>): Ran | null {
 /**
  * Every tool the chat can call that is not a shell command.
  *
- * `Grep`, `Glob` and `WebFetch` are the kit's own names for these, and a row
+ * `Grep`, `Glob` and `WebFetch` are the SDK's own names for these, and a row
  * that prints one is showing the reader the machine's word rather than his —
- * the same fault `machine-words.ts` answers for the machine's states.
+ * the same fault `sdk-message-text.ts` answers for the machine's states.
  */
 const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
   Read: (i) => ({ said: `Read ${file(i, 'file_path', 'notebook_path')}`, kind: 'read', grave: false }),

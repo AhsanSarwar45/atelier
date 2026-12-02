@@ -32,7 +32,7 @@ describe('image positions in a draft', () => {
 
   it('puts an image attached before the first word at the very start', () => {
     // The case that disappeared: attach, then type. Nothing is left in front of
-    // his words for the transcript to mistake for one of the kit's own notes.
+    // the user's text for the transcript to mistake for one of the SDK's own notes.
     const draft = `${imageMarker(one.id)} what is wrong with this?`;
     const { text, images } = promptFromDraft(draft, [one]);
     expect(text).toBe('what is wrong with this?');

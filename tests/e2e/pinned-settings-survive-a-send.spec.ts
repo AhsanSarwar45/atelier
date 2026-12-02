@@ -13,7 +13,7 @@ import { restartInstance } from './restart';
  * threw the picks away. Sending to a chat with no agent running starts one, and
  * a started agent comes up at its own defaults; Atelier read those defaults
  * back over the picks and sent them to the chips, so the mode snapped to
- * "Ask first" and the effort to its default a moment after the message went.
+ * "Default" and the effort to its default a moment after the message went.
  * The picks were gone from the record too, not just the screen (bw-l4fr.1).
  *
  * The agent here is a fixture that forgets on purpose, so anything the chips

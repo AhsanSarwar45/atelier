@@ -29,12 +29,12 @@ export interface WorkingLineNow {
   /**
    * What the bar fills against, in milliseconds — this project's own median
    * once the app has watched enough of its runs, null for the machine-wide one
-   * (summarising.ts).
+   * (compaction-progress.ts).
    */
   typicalMs: number | null;
   /**
    * Which of the things a chat does this is, off the one reading — so the line
-   * can draw what a word cannot. Summarising is the state that gets a bar
+   * can draw what a word cannot. Compacting is the state that gets a bar
    * (bw-jaoz.14.5); everything else is open-ended and gets a clock.
    */
   doing: Doing;
@@ -84,7 +84,7 @@ export function workingLine(now: {
   /** The one reading, as the chip beside it draws it (chat-state.ts). */
   state: ChatState;
   running: CallInFlight | null;
-  /** How long this project's summarising runs take, when it has enough of its own. */
+  /** How long this project's compacting runs take, when it has enough of its own. */
   typicalMs?: number | null;
 }): WorkingLineNow | null {
   const reported = now.running?.seconds ?? 0;

@@ -15,7 +15,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * Attaching an image and then typing put the composer's own `[Image: name]`
  * substitution at the head of the message text. The transcript worked out who
  * wrote a message by reading it — one of the shapes it matches on is the prefix
- * `[Image: ` — so an image-first message was filed as a line the kit had
+ * `[Image: ` — so an image-first message was filed as a line the SDK had
  * written in his name, given the machine audience, and hidden by the default
  * filters. The user's words and image both disappeared, with nothing on screen
  * to say a message had been sent at all.

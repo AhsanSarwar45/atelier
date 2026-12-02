@@ -5,8 +5,8 @@ import { resolve } from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { ModelModeChips } from '@/workbench/model-mode-chips';
 import { ProviderBadge } from '@/workbench/provider-icon';
-import { WhatItRuns } from '@/workbench/what-it-runs';
 
 const source = (name: string) => readFileSync(resolve(__dirname, `../${name}`), 'utf8');
 
@@ -21,7 +21,7 @@ describe('compact workbench vertical alignment', () => {
   it('uses the same icon scale and gap on status badges', () => {
     render(<>
       <ProviderBadge provider="codex" />
-      <WhatItRuns model="gpt-5.6-sol" permissionMode="default" models={[]} />
+      <ModelModeChips model="gpt-5.6-sol" permissionMode="default" models={[]} />
     </>);
 
     const provider = screen.getByTestId('session-provider');
@@ -42,7 +42,7 @@ describe('compact workbench vertical alignment', () => {
   it('centers chip labels from the shared badge rather than caller by caller', () => {
     render(<>
       <ProviderBadge provider="codex" />
-      <WhatItRuns model="gpt-5.6-sol" permissionMode="default" effort="high" models={[]} />
+      <ModelModeChips model="gpt-5.6-sol" permissionMode="default" effort="high" models={[]} />
     </>);
 
     for (const id of ['session-provider', 'chat-model-chip', 'chat-mode-chip', 'chat-effort-chip']) {
@@ -66,7 +66,7 @@ describe('compact workbench vertical alignment', () => {
   it('spells the correction in exactly one place', () => {
     const badge = readFileSync(resolve(__dirname, '../../components/ui/badge.tsx'), 'utf8');
     expect(badge).toContain(SHARED);
-    for (const name of ['provider-icon.tsx', 'what-it-runs.tsx', 'chat-tab.tsx']) {
+    for (const name of ['provider-icon.tsx', 'model-mode-chips.tsx', 'chat-tab.tsx']) {
       const withoutComments = source(name).replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
       expect(withoutComments, `${name} must not hand-nudge a chip label`).not.toContain('relative top-px');
     }

@@ -1,18 +1,18 @@
 /**
  * How full the conversation is.
  *
- * An agent's memory of its own job is finite, and the moment it fills the kit
+ * An agent's memory of its own job is finite, and the moment it fills the SDK
  * compacts it — the session keeps running but forgets most of what it worked
  * out. A reader watching one work had no way to see that coming, so a chat
  * would quietly lose its thread mid-job with nothing on screen to explain it
  * (bw-4wcd.4).
  *
  * Shared: the sidecar reads this off the live stream, and reads the same fields
- * out of the kit's own record for a chat that began in a terminal. It therefore
+ * out of the SDK's own record for a chat that began in a terminal. It therefore
  * imports nothing — the sidecar runs it through Node's strip-only TypeScript.
  */
 
-/** What the kit reports it spent on one call. Every field may be missing. */
+/** What the SDK reports it spent on one call. Every field may be missing. */
 export interface Usage {
   input_tokens?: number | null;
   output_tokens?: number | null;
@@ -20,22 +20,22 @@ export interface Usage {
   cache_creation_input_tokens?: number | null;
 }
 
-/** What a Claude model holds, unless the kit says otherwise. */
+/** What a Claude model holds, unless the SDK says otherwise. */
 export const WINDOW = 200_000;
 
-/** A message the kit may have stated the window on. */
+/** A message the SDK may have stated the window on. */
 interface Stated {
   context_usage?: { raw_max_tokens?: unknown } | null;
 }
 
 /**
- * The window the kit itself named, or null when this message does not name one.
+ * The window the SDK itself named, or null when this message does not name one.
  *
  * A model's name never carries it. This used to look for a `[1m]` suffix on the
- * name, on the belief that the kit spelled a wide context into it; the kit does
+ * name, on the belief that the SDK spelled a wide context into it; the SDK does
  * no such thing — it reports a plain model id, and the wide window is asked for
  * by a start option this app passes nowhere, so the test could only ever be
- * false (bw-4wcd.15). The one place the kit states the window outright is the
+ * false (bw-4wcd.15). The one place the SDK states the window outright is the
  * structured twin of its own context report, which rides beside a message
  * rather than inside it and gives the window it is itself measuring against —
  * a smaller compaction window included. Believe that when it comes, and use the
@@ -85,7 +85,7 @@ function scaled(n: number): string {
   return n >= 1_000_000 ? `${Number((n / 1_000_000).toFixed(1))}M` : `${Math.round(n / 1000)}k`;
 }
 
-/** Past this much of the window, the kit is close to compacting. */
+/** Past this much of the window, the SDK is close to compacting. */
 export const TIGHT = 0.8;
 
 /* ------------------------------------------------------------------ *
@@ -95,7 +95,7 @@ export const TIGHT = 0.8;
 /** As much of a recorded turn as this needs: what it spent and on what. */
 export interface Recorded {
   /**
-   * Whatever the kit calls a message. Deliberately unknown: the SDK's own
+   * Whatever the SDK calls a message. Deliberately unknown: the SDK's own
    * `SessionMessage` types this as `unknown`, and a shape declared here that
    * the SDK does not promise would be a lie the compiler enforced.
    */
@@ -122,7 +122,7 @@ function turnOf(message: unknown): Turn | null {
  */
 export function latest(messages: readonly Recorded[]): { used: number; window: number } | null {
   // The window is asked of the record as a whole, not of the turn that carries
-  // the count: the kit states it only when it was asked for its own context
+  // the count: the SDK states it only when it was asked for its own context
   // report, which is rarely the last thing in a chat (bw-4wcd.15).
   let window = WINDOW;
   for (let i = messages.length - 1; i >= 0; i--) {

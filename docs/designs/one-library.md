@@ -73,7 +73,7 @@ supposed to live. Any other exemption goes in `EXEMPT` with its reason and is
 printed in the summary, so a skipped screen is never a silent one. `EXEMPT` is
 empty, which is the honest state.
 
-## 4. The gate
+## 4. The CI check
 
 The check is a case in the project's own checks: `scripts/__tests__/
 one-library.test.ts` runs it over the whole of `src` and the listing it prints
@@ -82,7 +82,7 @@ turns `npm test` red on the spot, rather than waiting for somebody to remember
 a script. The other cases in that file plant one screen per rule in a throwaway
 folder, so the check itself is proved on markup nobody is about to edit.
 
-The gate also rejects visible raw form controls even when they paint nothing.
+The check also rejects visible raw form controls even when they paint nothing.
 Responsive hit targets, focus behavior, and semantics belong to the component
 library just as much as borders and colours do. Invisible mechanisms such as a
 file input behind an attachment button remain permitted because they are not a

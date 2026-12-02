@@ -20,12 +20,12 @@ let calls: Call[] = [];
 const listing = {
   types: [
     { name: 'ui_feature', code: true, review: true, custom: false, description: 'Add something new to the interface.', plan: '', result: '',
-      items: [], skills: ['ui-copy'] },
+      items: [], skills: ['standard-wording'] },
     { name: 'bug', code: true, review: false, custom: false, description: 'Something works wrong.', plan: '', result: '', items: [], skills: [] },
   ],
   off: [],
   library: [
-    { id: 'ui-copy', name: 'ui-copy', description: 'Write interface text' },
+    { id: 'standard-wording', name: 'standard-wording', description: 'Write interface text' },
     { id: 'web-qa', name: 'web-qa', description: 'Test a web change in a real browser' },
   ],
 };
@@ -52,7 +52,7 @@ describe('a task type\'s skills', () => {
   it('lists the skills a type names', async () => {
     render(<TaskTypesSettings />);
     const ui = await row('ui_feature');
-    expect(within(ui).getByRole('list', { name: 'ui_feature skills' })).toHaveTextContent('ui-copy');
+    expect(within(ui).getByRole('list', { name: 'ui_feature skills' })).toHaveTextContent('standard-wording');
   });
 
   it('adds a skill from the library', async () => {
@@ -61,13 +61,13 @@ describe('a task type\'s skills', () => {
     fireEvent.click(within(ui).getByRole('combobox', { name: 'Add a skill to ui_feature' }));
     fireEvent.click(await screen.findByRole('option', { name: /web-qa/ }));
     await waitFor(() => expect(posts()).toHaveLength(1));
-    expect(posts()[0]!.body).toEqual({ change: { action: 'edit', scope: 'install', name: 'ui_feature', skills: ['ui-copy', 'web-qa'] } });
+    expect(posts()[0]!.body).toEqual({ change: { action: 'edit', scope: 'install', name: 'ui_feature', skills: ['standard-wording', 'web-qa'] } });
   });
 
   it('removes a skill', async () => {
     render(<TaskTypesSettings />);
     const ui = await row('ui_feature');
-    fireEvent.click(within(ui).getByRole('button', { name: 'Remove ui-copy from ui_feature' }));
+    fireEvent.click(within(ui).getByRole('button', { name: 'Remove standard-wording from ui_feature' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]!.body).toEqual({ change: { action: 'edit', scope: 'install', name: 'ui_feature', skills: [] } });
   });

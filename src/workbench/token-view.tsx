@@ -6,7 +6,7 @@
  * a chat is not full of anything a reader can act on until it is broken into
  * the conversation, the tool schemas, the memory files and the skills, and only
  * then does "what could I take out" have an answer. Second, the number drops
- * back to almost nothing every time the kit compacts the conversation, so a
+ * back to almost nothing every time the SDK compacts the conversation, so a
  * reader watching the gauge through a long day sees a task that has cost half a
  * billion tokens reading 20k, with nothing on the screen saying otherwise
  * (bw-3ug7).
@@ -16,7 +16,7 @@
  * anywhere in this app (decision 12, docs/agent-workbench.md §8.4f).
  *
  * Everything here is read once, when the panel opens. The window figure comes
- * off the kit's own control channel and the spend off the chat's record on
+ * off the SDK's own control channel and the spend off the chat's record on
  * disk — a 30MB record reads in about a tenth of a second, which is a click,
  * not a beat, and neither number moves fast enough to be worth following.
  */
@@ -34,9 +34,9 @@ import { Progress } from '@/components/ui/progress';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import type { Inside, TokenUsage, Weight, WindowNow } from '@/workbench/context-breakdown';
 import { reads, TIGHT } from '@/workbench/context-window';
 import type { Split, TaskSpend } from '@/workbench/task-spend';
-import type { Inside, TokenUsage, Weight, WindowNow } from '@/workbench/window-now';
 
 
 
@@ -79,10 +79,10 @@ export interface Stripe {
 /**
  * The window drawn as one bar: every filled band in order, then what is left.
  *
- * The room is one segment and not the kit's two ("free space" and the buffer it
+ * The room is one segment and not the SDK's two ("free space" and the buffer it
  * keeps for compacting), because drawn, they are the same thing — space —
  * and the moment the buffer actually matters is drawn separately, as the mark
- * where the chat will forget itself.
+ * where the chat will auto-compact.
  */
 export function stripesOf(w: WindowNow): Stripe[] {
   const bar: Stripe[] = w.pieces.map((p) => ({
@@ -105,7 +105,7 @@ export interface SplitRow {
 }
 
 /**
- * A spend split the four ways the kit bills one.
+ * A spend split the four ways the SDK bills one.
  *
  * A fixed order rather than biggest-first: these four rows are read again every
  * time the panel is opened, and a list that reorders itself has to be re-read
@@ -157,7 +157,7 @@ export function resetLine(spent: TaskSpend | null, drewWindow = true): string {
 /**
  * One colour per band, taken from the theme's own semantic tokens.
  *
- * Not the kit's colours, which are ANSI names for a terminal, and not
+ * Not the SDK's colours, which are ANSI names for a terminal, and not
  * `--chart-1..5`, which the 10 custom skins never redefine and which would
  * therefore freeze at the default palette under every one of them
  * (src/components/report/tone.ts records the same finding). Complete literal
@@ -208,7 +208,7 @@ function Weights({ title, rows, of }: { title: string; rows: Weight[]; of: numbe
   );
 }
 
-/** What the conversation band itself is made of, when the kit will say. */
+/** What the conversation band itself is made of, when the SDK will say. */
 function Conversation({ inside }: { inside: Inside }) {
   const parts = [
     { name: 'Tool results', tokens: inside.answers },
@@ -233,7 +233,7 @@ function Conversation({ inside }: { inside: Inside }) {
   );
 }
 
-/** The window: what is in it this instant, and where it will forget itself. */
+/** The window: what is in it this instant, and where it will auto-compact. */
 function Window({ window: w }: { window: WindowNow }) {
   const bar = stripesOf(w);
   const mark = w.forgetsAt !== null ? Math.min(100, (w.forgetsAt / w.window) * 100) : null;
@@ -291,7 +291,7 @@ function Window({ window: w }: { window: WindowNow }) {
       {(w.memory.length > 0 || w.servers.length > 0 || w.waiting.length > 0) && (
         <div className="mt-3 grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-3">
           <Weights title="Memory files" rows={w.memory} of={w.window} />
-          <Weights title="Tool servers" rows={w.servers} of={w.window} />
+          <Weights title="MCP servers" rows={w.servers} of={w.window} />
           <Weights title="Pending" rows={w.waiting} of={w.window} />
         </div>
       )}

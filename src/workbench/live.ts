@@ -111,10 +111,10 @@ export function waitsOnYou(s: LiveSession): boolean {
 /** Working right now, as opposed to stopped for an answer or asleep. */
 export function isRunning(s: LiveSession): boolean {
   return s.state === 'thinking' || s.state === 'streaming' || s.state === 'waiting_for_agents' || s.state === 'running_tool'
-    // Folding itself up is work, and the longest of them: a chat mid-fold that
+    // Compacting counts as running, and is the longest state: a compacting chat that
     // read as not running dropped off the list of what is being worked on for
     // the two minutes it takes (bw-ryh3.1).
-    || s.state === 'summarising';
+    || s.state === 'compacting';
 }
 
 /**
@@ -792,7 +792,7 @@ export function useRunningSaidAt(): number | null {
  * drives: it has no session of ours to carry an event and no driver to publish
  * a state (§6.3.4).
  */
-export function useHolds(): Map<string, ExternalSession> | null {
+export function useExternalSessionMap(): Map<string, ExternalSession> | null {
   return useSyncExternalStore(
     subscribe,
     () => externalSessions,

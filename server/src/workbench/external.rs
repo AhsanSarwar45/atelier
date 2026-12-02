@@ -182,7 +182,7 @@ pub enum ExternalDoing {
     Thinking,
     Answering,
     Running,
-    Summarising,
+    Compacting,
     Waiting,
     Retrying,
     Helping,
@@ -798,11 +798,11 @@ pub fn terminate_pid(pid: u32) -> std::io::Result<()> {
 /// claim stands for the whole run and dies on the boundary.
 ///
 /// The grace is for the one line a state writes as it begins: typing `/compact`
-/// puts the command in the record at the same instant the gate fires, and which
-/// of the two lands first is a race nobody wins. Two seconds settles it and
+/// writes the command to the transcript at the same instant the hook fires, and
+/// either can land first. Two seconds settles it and
 /// costs nothing against a run of a hundred and fifty.
 ///
-/// This is why the gate is registered on two events rather than seven. It used
+/// This is why the hook is registered on two events rather than seven. It used
 /// to announce a state and then need `PostCompact`, `Stop`, `PostToolUse`,
 /// `UserPromptSubmit` and `SessionEnd` to take the announcement back, all of
 /// them saying only "something happened" — which the record already says
@@ -822,7 +822,7 @@ fn told(
     }
     // Keep the vocabulary and lifetime identical to the former shared reader:
     // every concrete status is valid, waiting has no expiry, and every other
-    // claim expires after fifteen minutes. Restricting this to summarising and
+    // claim expires after fifteen minutes. Restricting this to compacting and
     // waiting flattened thinking/running/retrying/helping back to "Working".
     let doing = marker_doing(&row.doing)?;
     if row.since > now_ms + 60_000 {
@@ -845,7 +845,8 @@ fn marker_doing(status: &str) -> Option<ExternalDoing> {
         "thinking" => ExternalDoing::Thinking,
         "answering" => ExternalDoing::Answering,
         "running" | "running_tool" => ExternalDoing::Running,
-        "summarising" | "summarizing" => ExternalDoing::Summarising,
+        "compacting" | "summarizing" => ExternalDoing::Compacting,
+        old if old == crate::workbench::store::legacy_names::OLD_COMPACTING_STATE => ExternalDoing::Compacting,
         "waiting" | "waiting_permission" => ExternalDoing::Waiting,
         "retrying" => ExternalDoing::Retrying,
         "helping" => ExternalDoing::Helping,
@@ -966,13 +967,12 @@ pub fn claude_external_sessions(config: &Path, proc_root: &Path, now_ms: i64,
     holds
 }
 
-/// Take away the lines left by sessions that are gone.
+/// Remove the files left by sessions that have ended.
 ///
-/// The gate that writes them cannot be relied on to remove them: a session that
-/// is killed, or whose machine loses power, fires no last event. Reading this
-/// directory is the moment we know which sessions are still there, so it is the
-/// moment to tidy — and the reader is the one that must not leave litter in
-/// somebody's home (bw-t26l.20).
+/// The hook that writes them cannot be relied on to remove them: a session that
+/// is killed, or whose machine loses power, fires no final event. Reading this
+/// directory shows which sessions still exist, so stale files are removed here
+/// rather than left in the user's home directory (bw-t26l.20).
 fn sweep_told(sessions: &Path, holds: &[ExternalSession]) {
     let Ok(entries) = fs::read_dir(sessions) else {
         return;
@@ -1438,7 +1438,7 @@ pub fn codex_activity_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -
             || item_kind.contains("summary")
         {
             return ProviderActivity {
-                doing: ExternalDoing::Summarising,
+                doing: ExternalDoing::Compacting,
                 detail: None,
                 since: event_millis(row),
                 turn_since,
@@ -1851,13 +1851,13 @@ mod tests {
         fs::write(sessions.join("42.json"), marker.to_string()).unwrap();
         fs::write(
             sessions.join(format!("{CHAT}.doing.json")),
-            serde_json::json!({"doing":"summarising","since":500,"detail":"auto"}).to_string(),
+            serde_json::json!({"doing":"compacting","since":500,"detail":"auto"}).to_string(),
         )
         .unwrap();
 
         let holds = claude_external_sessions(&config, &proc_root, 1_000);
         assert_eq!(holds.len(), 1);
-        assert_eq!(holds[0].doing, ExternalDoing::Summarising);
+        assert_eq!(holds[0].doing, ExternalDoing::Compacting);
         assert_eq!(holds[0].client, ExternalClient::Terminal);
         assert!(holds[0].told);
 
@@ -2254,7 +2254,7 @@ mod tests {
             &record,
             serde_json::json!({
                 "type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":{
-                    "description":"Work out why the summarising bar holds at the end"
+                    "description":"Work out why the compacting progress bar stays at the end"
                 }}]}
             })
             .to_string()
@@ -2264,7 +2264,7 @@ mod tests {
         let (_, _, detail) = record_doing(&record, i64::MAX).unwrap();
         assert_eq!(
             detail.as_deref(),
-            Some("Work out why the summarising bar holds at the…")
+            Some("Work out why the compacting progress bar stays…")
         );
     }
 
@@ -2278,7 +2278,7 @@ mod tests {
         let chat = "e9d5c0f6-1111-4222-8333-444455556666";
         fs::write(
             sessions.join(format!("{chat}.doing.json")),
-            serde_json::json!({"doing":"summarising","since":1_800_000_000_000i64,"detail":"auto"})
+            serde_json::json!({"doing":"compacting","since":1_800_000_000_000i64,"detail":"auto"})
                 .to_string(),
         )
         .unwrap();
@@ -2294,7 +2294,7 @@ mod tests {
         .unwrap();
         let before = record_spoke_at(&quiet);
         let (doing, _, detail) = told(&sessions, chat, now, before).expect("the claim to stand");
-        assert_eq!(doing, ExternalDoing::Summarising);
+        assert_eq!(doing, ExternalDoing::Compacting);
         assert_eq!(detail.as_deref(), Some("auto"));
 
         // The boundary line lands: the compaction is over, and nothing had to
@@ -2319,8 +2319,8 @@ mod tests {
         assert_eq!(record_spoke_at(&mixed), before);
     }
 
-    /// The gate cannot tidy after a session that was killed, so the reader
-    /// does. Nothing of ours is left in somebody's home folder.
+    /// The hook cannot clean up after a session that was killed, so the
+    /// directory scan does. No stale files are left in the user's home directory.
     #[test]
     fn a_line_left_by_a_chat_that_is_gone_is_taken_away() {
         let root = tempfile::tempdir().unwrap();

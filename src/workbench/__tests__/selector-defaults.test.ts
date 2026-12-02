@@ -85,7 +85,7 @@ describe('new-chat provider default', () => {
 });
 
 describe('the new-chat dialog’s three sections', () => {
-  const where = readFileSync('src/workbench/where-to-work.tsx', 'utf8');
+  const where = readFileSync('src/workbench/workspace-picker.tsx', 'utf8');
 
   it('titles each of them with the one heading, and none of them by hand', () => {
     // A dialog title over the agents, sentence case over the accounts and
@@ -113,14 +113,14 @@ describe('the new-chat dialog’s three sections', () => {
 describe('the screen with no chat on it', () => {
   it('asks nothing the dialog asks, and opens the dialog instead', () => {
     // It used to carry its own agent buttons, its own list of why one was
-    // grey, and its own where-to-work picker — the dialog's questions over
+    // grey, and its own workspace-picker picker — the dialog's questions over
     // again, in a second place that had to be kept answering them as the
     // dialog grew an account section (bw-5ihw.9).
     const empty = source.slice(source.indexOf('if (!sessionId) {'), source.indexOf('data-testid="chat-tab"'));
     expect(empty).toContain('onClick={() => newChat()}');
     expect(empty).toContain('New Chat');
     expect(empty).not.toContain('agent-${option.provider}');
-    expect(empty).not.toContain('<WhereToWork');
+    expect(empty).not.toContain('<WorkspacePicker');
     expect(empty).not.toContain('void start(');
   });
 

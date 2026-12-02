@@ -51,7 +51,7 @@ const renderPlan = {
   outcome: 'HDR sky lighting',
   scenes: [
     { id: 'hall', name: 'Great hall', scene: 'hall.gltf', camera: 'door', shows: 'Sky light', existed: true, reference: true },
-    { id: 'yard', name: 'Yard', scene: 'yard.gltf', camera: 'gate', shows: 'Moonlight' },
+    { id: 'yard', name: 'Yard', scene: 'yard.gltf', camera: 'fence', shows: 'Moonlight' },
   ],
 };
 

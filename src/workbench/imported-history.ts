@@ -30,8 +30,8 @@ export const IMPORTED_MESSAGES = 200;
  * change each edit made, so a chat begun in a terminal draws its edits as
  * red-and-green rather than as the new text alone (bw-4wcd.1). 4 adds how full
  * the conversation stands, which a chat begun in a terminal has no driver here
- * to say (bw-4wcd.4). 5 takes the window off what the kit states in the record
- * rather than off a marker in the model's name that the kit never writes
+ * to say (bw-4wcd.4). 5 takes the window off what the SDK states in the record
+ * rather than off a marker in the model's name that the SDK never writes
  * (bw-4wcd.15). 6 carries the images a message contained, which every reading
  * before it dropped on the floor — leaving the bare marker the harness writes
  * in their place and nothing to click (bw-uu9x.1). 7 reads the subagents the chat
@@ -388,7 +388,7 @@ export const COMMAND_KEPT = 20_000;
  *
  * Nothing is kept as nothing. A subagent stopped before it answered leaves a
  * finished line with no result at all, and asking that for its length threw
- * inside the loop reading the kit's messages — which killed the whole chat over
+ * inside the loop reading the SDK's messages — which killed the whole chat over
  * one cancelled subagent (bw-sxzv.1). What comes back is what went in: a body
  * still absent, never an empty string a row would draw as an answer.
  */
@@ -422,7 +422,7 @@ export function trimInput(input: Record<string, unknown>, depth = 4): Record<str
 /**
  * What a command printed, in a form a reader can read.
  *
- * A result comes back as a string or as the kit's blocks, and a block that is
+ * A result comes back as a string or as the SDK's blocks, and a block that is
  * not text — a screenshot, an image the agent read — carries its bytes encoded
  * as base64. Turning the lot into raw JSON put thousands of characters of that
  * encoding where the image belongs, which nobody saw while the browser was
@@ -579,7 +579,7 @@ export interface ToolDiff extends Partial<EditChange> {
  * The change a tool call carries, or null when it changed no file.
  *
  * One rule for both halves of the app: the live watcher reads it off the call as
- * it happens, and a chat read back out of the kit's own record reads it off the
+ * it happens, and a chat read back out of the SDK's own record reads it off the
  * same arguments. Without the second, a conversation begun in a terminal drew
  * every edit as bare text and never as a change — which is the whole of what the
  * manager was looking at (bw-4wcd.1).

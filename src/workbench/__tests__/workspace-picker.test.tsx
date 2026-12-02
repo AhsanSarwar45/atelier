@@ -19,13 +19,13 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }));
 
 const {
-  WhereToWork,
+  WorkspacePicker,
   basesAmong,
   folderName,
   suggestedBranch,
   whatIsMissing,
   worktreesAmong,
-} = await import('@/workbench/where-to-work');
+} = await import('@/workbench/workspace-picker');
 type Where = Parameters<typeof whatIsMissing>[0];
 
 function tree(name: string, extra: Partial<GitTree> = {}): GitTree {
@@ -123,7 +123,7 @@ describe('the picker on the screen', () => {
     const onChange = vi.fn();
     const onMissing = vi.fn();
     render(
-      <WhereToWork projectPath="/home/dev/app" value={value} onChange={onChange} onMissing={onMissing} />,
+      <WorkspacePicker projectPath="/home/dev/app" value={value} onChange={onChange} onMissing={onMissing} />,
     );
     return { onChange, onMissing };
   }
@@ -227,7 +227,7 @@ describe('the picker on the screen', () => {
       new ApiError('API error: 422 fatal: not a git repository', 422, { notARepository: true }),
     );
     draw();
-    await waitFor(() => expect(screen.queryByTestId('where-to-work')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('workspace-picker')).toBeNull());
     expect(screen.queryByTestId('where-unreadable')).toBeNull();
   });
 });

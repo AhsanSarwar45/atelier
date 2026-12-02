@@ -510,7 +510,7 @@ test.describe('a chat another program is in', () => {
   /**
    * A compaction, which is the one thing a chat does that has a length.
    *
-   * The manager's screenshot, 2026-08-22: a chat summarising itself drew a
+   * The manager's screenshot, 2026-08-22: a chat compacting itself drew a
    * spinner, a stale command and `Working 1h 38m`, so nothing on the screen
    * said what was happening or how much of it was left. Everything else a chat
    * does is open-ended and gets a word and a clock; this gets a bar, because
@@ -520,18 +520,18 @@ test.describe('a chat another program is in', () => {
    * have written is written here — the same file, the same shape, read by the
    * same code (`workbench/hooks/session-doing.py`, bw-jaoz.14.6).
    */
-  test('draws a filling bar while it summarises itself', async ({ page, request }) => {
+  test('draws a filling bar while it compacts', async ({ page, request }) => {
     test.setTimeout(180_000);
     const project = await aFixtureProject(request);
-    const opening = 'Summarise where we got to';
+    const opening = 'Recap where we got to';
     // Quiet since before the compaction began, which is what a record looks
     // like while one runs: measured at 97 to 186 seconds of silence on the
     // fourteen in this project's own longest record.
     const chat = aChatSomebodyElseIsIn(project.path, opening, { spokeAgo: 70_000 });
     const release = claimConversation(chat.id, { status: 'busy' });
     // Sixty-two seconds in: half of the middle run measured on this machine, so
-    // the bar is caught halfway rather than at either end (summarising.ts).
-    const quiet = saysItIsDoing(chat.id, 'summarising', { ago: 62_000, detail: 'auto' });
+    // the bar is caught halfway rather than at either end (compaction-progress.ts).
+    const quiet = saysItIsDoing(chat.id, 'compacting', { ago: 62_000, detail: 'auto' });
 
     try {
       await openChatTab(page, project);
@@ -543,12 +543,12 @@ test.describe('a chat another program is in', () => {
       // other, and the whole point of the line beside it is that this one is
       // named rather than guessed.
       const foot = page.getByTestId('working-line');
-      await expect(foot, 'the foot of a summarising chat says nothing').toBeVisible({ timeout: 30_000 });
-      await expect(foot, 'it is drawn as ordinary work, which is what it was').toContainText('Summarising', {
+      await expect(foot, 'the foot of a compacting chat says nothing').toBeVisible({ timeout: 30_000 });
+      await expect(foot, 'it is drawn as ordinary work, which is what it was').toContainText('Compacting', {
         timeout: 30_000,
       });
 
-      const bar = page.getByTestId('summarising-bar');
+      const bar = page.getByTestId('compaction-progress-bar');
       await expect(bar, 'the one run with a length gets the one bar').toBeVisible({ timeout: 30_000 });
       const filled = Number(await bar.getAttribute('data-fill'));
       expect(filled, 'caught mid-run: neither empty nor stuck at the top').toBeGreaterThan(20);
@@ -557,7 +557,7 @@ test.describe('a chat another program is in', () => {
 
       // The screenshot the manager judges this by, beside the one they sent.
       mkdirSync('tests/results', { recursive: true });
-      await page.screenshot({ path: 'tests/results/chat-summarising-bar.png', fullPage: false });
+      await page.screenshot({ path: 'tests/results/chat-compaction-progress-bar.png', fullPage: false });
     } finally {
       quiet();
       release();
@@ -585,7 +585,7 @@ test.describe('a chat another program is in', () => {
     const project = await aFixtureProject(request);
     /** What each of the five looks like, in the order the screenshot reads. */
     const FIVE = [
-      { doing: 'summarising', word: 'Summarising', mark: 'summarising', detail: 'auto', ago: 62_000, bar: true },
+      { doing: 'compacting', word: 'Compacting', mark: 'compacting', detail: 'auto', ago: 62_000, bar: true },
       { doing: 'thinking', word: 'Thinking', mark: 'thinking', detail: null, ago: 14_000, bar: false },
       { doing: 'waiting', word: 'Waiting for you', mark: 'waiting', detail: 'Bash', ago: 240_000, bar: false },
       { doing: 'retrying', word: 'Retrying', mark: 'retrying', detail: 'resets 4:40pm', ago: 30_000, bar: false },
@@ -639,18 +639,18 @@ test.describe('a chat another program is in', () => {
 
       // And the one of them with a length gets the bar, in its own chat, which
       // no other state may draw.
-      const summarising = made[0]!;
-      await rowFor(page, summarising.chat.id).getByTestId('row-name').click();
-      await expect(page.getByTestId('working-line')).toContainText('Summarising', { timeout: 30_000 });
-      await expect(page.getByTestId('working-line')).toContainText(summarising.detail!, { timeout: 30_000 });
-      await expect(page.getByTestId('summarising-bar')).toBeVisible({ timeout: 30_000 });
-      await page.screenshot({ path: 'tests/results/chat-state-summarising.png', fullPage: false });
+      const compacting = made[0]!;
+      await rowFor(page, compacting.chat.id).getByTestId('row-name').click();
+      await expect(page.getByTestId('working-line')).toContainText('Compacting', { timeout: 30_000 });
+      await expect(page.getByTestId('working-line')).toContainText(compacting.detail!, { timeout: 30_000 });
+      await expect(page.getByTestId('compaction-progress-bar')).toBeVisible({ timeout: 30_000 });
+      await page.screenshot({ path: 'tests/results/chat-state-compacting.png', fullPage: false });
 
       const thinking = made[1]!;
       await rowFor(page, thinking.chat.id).getByTestId('row-name').click();
       await expect(page.getByTestId('working-line')).toContainText('Thinking', { timeout: 30_000 });
       await expect(
-        page.getByTestId('summarising-bar'),
+        page.getByTestId('compaction-progress-bar'),
         'a think has no measured length, so it may not draw a bar',
       ).toHaveCount(0);
     } finally {

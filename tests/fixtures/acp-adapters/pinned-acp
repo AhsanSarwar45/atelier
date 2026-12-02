@@ -35,7 +35,7 @@ function note(method, params) {
 
 function availableModes() {
   return [
-    { id: 'default', name: 'Ask first' },
+    { id: 'default', name: 'Default' },
     { id: 'acceptEdits', name: 'Accept edits' },
     { id: 'bypassPermissions', name: 'Bypass permissions' },
     { id: 'plan', name: 'Plan only' },

@@ -89,7 +89,7 @@ direct facts; the decision preserves them for a detached chat.
 Prompt membership follows the actual future's lifetime through a `RequestLease`,
 including a failed spawn, cancellation, or unwinding. Generation IDs prevent an
 old request from representing a newer turn. A missing request causes the
-runtime reconciliation to settle leftover message/tool activity and orphaned
+runtime reconciliation to settle stale message/tool activity and orphaned
 questions even if its final status callback was missed. Sending chooses prompt
 versus steering from these same runtime request facts, never the saved status.
 

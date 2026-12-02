@@ -1,6 +1,6 @@
 //! The pace background work is limited to.
 //!
-//! The budget is in bytes read and written by the upkeep thread, as the
+//! The budget is in bytes read and written by the maintenance thread, as the
 //! kernel counts them for that thread (`/proc/thread-self/io`). A job does
 //! not have to count what it does and cannot forget to: reading a file,
 //! a database query, a rewrite all show up in the same number. Where the
@@ -8,7 +8,7 @@
 //! is used instead.
 //!
 //! Work is paid for after it is done: `settle` sleeps until the budget is
-//! back above zero. A job calls it between its steps, and the upkeep thread
+//! back above zero. A job calls it between its steps, and the maintenance thread
 //! calls it after every turn, so a job that never calls it still pays before
 //! the next one starts.
 
@@ -24,12 +24,12 @@ const PER_SECOND: u64 = 2 * 1024 * 1024;
 /// a burst.
 const SAVED_UP: u64 = 2 * 1024 * 1024;
 /// The share of the last ten seconds in which something waited for the disk,
-/// above which upkeep waits too (`some avg10` in `/proc/pressure/io`).
+/// above which maintenance waits too (`some avg10` in `/proc/pressure/io`).
 const BUSY_PERCENT: f32 = 10.0;
 /// How often a busy disk is looked at again.
 const LOOKS_AGAIN: Duration = Duration::from_secs(5);
 /// The longest one wait for a quiet disk. A disk that is never quiet must
-/// not stop upkeep for good: after this one more turn runs, at the same pace.
+/// not stop maintenance for good: after this one more turn runs, at the same pace.
 const LONGEST_WAIT: Duration = Duration::from_secs(600);
 
 pub struct Pace {
@@ -46,7 +46,7 @@ pub struct Pace {
 }
 
 impl Pace {
-    /// The pace of the upkeep thread, counted by the kernel.
+    /// The pace of the maintenance thread, counted by the kernel.
     pub(super) fn measured() -> Self {
         Self::of(PER_SECOND, thread_bytes, disk_busy_percent)
     }

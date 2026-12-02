@@ -4,7 +4,7 @@
 //! check changed), it still applies, and the agent is asked to make sure it
 //! does not. The owner can undo the last change.
 
-use atelier::workbench::tasks::{self, checks::{Gate, Run}, Outcome, TaskError};
+use atelier::workbench::tasks::{self, checks::{CheckResults, Run}, Outcome, TaskError};
 use crate::gaps::*;
 use serde_json::{json, Value};
 
@@ -44,17 +44,17 @@ const FILES: &[(&str, &str)] = &[("tests/a.rs", "a1"), ("tests/i.rs", "i1"), ("t
 const FAILING: &str = "test it ... FAILED";
 const REASON: &str = "\"i\" runs every test in the file, and one needs a GPU";
 
-fn measured(runs: &[(&str, &str, i32, &str)]) -> Gate {
-    let mut gate = Gate {
+fn measured(runs: &[(&str, &str, i32, &str)]) -> CheckResults {
+    let mut check_results = CheckResults {
         head: Some("abc1234".into()),
         hashes: FILES.iter().map(|(path, sha)| (path.to_string(), sha.to_string())).collect(),
         ..Default::default()
     };
     for (item, name, exit, output) in runs {
         let run = Run { command: format!("cargo test {name}"), exit: *exit, output: output.to_string(), output_tail: output.to_string(), ..Default::default() };
-        gate.runs.entry(item.to_string()).or_default().insert(name.to_string(), run);
+        check_results.runs.entry(item.to_string()).or_default().insert(name.to_string(), run);
     }
-    gate
+    check_results
 }
 
 fn started(store: &Db) -> i64 {
@@ -65,18 +65,18 @@ fn started(store: &Db) -> i64 {
     one
 }
 
-fn amend(store: &Db, number: i64, plan: Value, gate: Gate) -> Result<Outcome, TaskError> {
-    ask(store, "amend", Some(number), json!({"plan": plan, "reason": REASON}), Some(gate))
+fn amend(store: &Db, number: i64, plan: Value, check_results: CheckResults) -> Result<Outcome, TaskError> {
+    ask(store, "amend", Some(number), json!({"plan": plan, "reason": REASON}), Some(check_results))
 }
 
-fn owner(store: &Db, action: &str, number: i64, gate: Option<Gate>) -> Result<Outcome, TaskError> {
+fn owner(store: &Db, action: &str, number: i64, check_results: Option<CheckResults>) -> Result<Outcome, TaskError> {
     tasks::apply(&store.store, &tasks::Request {
         action: action.into(),
         actor: "owner".into(),
         project: "p".into(),
         number: Some(number),
         payload: json!({}),
-        gate,
+        check_results,
         now: 2,
         ..Default::default()
     })
@@ -89,12 +89,12 @@ fn an_amend_applies_at_once_and_its_checks_count_from_then() {
     let outcome = amend(&store, one, changed(), measured(&[("images", "i", 101, FAILING)])).unwrap();
     assert_eq!(outcome.task.plan, changed(), "the new plan is the task's plan at once: {}", outcome.summary);
     assert_eq!(outcome.task.pending_amend, None, "nothing waits for the owner");
-    let stored = outcome.task.gate.clone().unwrap();
+    let stored = outcome.task.check_state.clone().unwrap();
     assert_eq!(stored["runs"]["images"]["i"]["exit"], 101, "the amend's run is the changed check's red run: {stored}");
     assert_eq!(stored["met"]["images"], false, "{stored}");
     assert_eq!(stored["hashes"]["files"]["tests/i.rs"], "i1", "the changed check's file is locked: {stored}");
     let ticked = ask(&store, "check", Some(one), json!({"item": "images"}), Some(measured(&[("images", "i", 0, "ok")]))).unwrap();
-    assert_eq!(ticked.task.gate.unwrap()["met"]["images"], true, "check runs the new check: {}", ticked.summary);
+    assert_eq!(ticked.task.check_state.unwrap()["met"]["images"], true, "check runs the new check: {}", ticked.summary);
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn the_owner_can_undo_the_last_plan_change() {
     amend(&store, one, changed(), measured(&[("images", "i", 101, FAILING)])).unwrap();
     let undone = owner(&store, "undo_amend", one, None).unwrap();
     assert_eq!(undone.task.plan, plan(), "the plan is as it was: {}", undone.summary);
-    let stored = undone.task.gate.clone().unwrap();
+    let stored = undone.task.check_state.clone().unwrap();
     assert_eq!(stored["runs"]["images"]["i"]["outputTail"], "start run i FAILED", "the start's red run is back: {stored}");
     assert!(undone.task.pending_amend.is_none());
     assert_eq!(tasks::told_chat("owner", "undo_amend", &undone.task), Some("s1"), "the chat the task is assigned to is told");

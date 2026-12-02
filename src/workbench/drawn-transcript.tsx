@@ -14,9 +14,9 @@ import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 
 import type { Mentions } from '@/components/markdown-body';
 import { NEAR, type StickToBottom } from '@/hooks/use-stick-to-bottom';
-import type { DrawnRow } from '@/workbench/machine-lines';
 import type { OnLook } from '@/workbench/protocol';
-import { MachineLine, TranscriptRow } from '@/workbench/transcript-rows';
+import type { DrawnRow } from '@/workbench/system-messages';
+import { SystemMessageLine, TranscriptRow } from '@/workbench/transcript-rows';
 
 /** Two ordinary screens of complete transcript items per storage request. */
 export const SCREENFUL = 40;
@@ -429,7 +429,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   }, [goal, rows, onOlder, pages]);
 
   const draw = (row: DrawnRow) => row.row === 'machine' ? (
-    <MachineLine row={row} />
+    <SystemMessageLine row={row} />
   ) : (
     <TranscriptRow item={row.item} sessionId={sessionId} mentions={mentions} onLook={onLook} />
   );

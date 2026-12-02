@@ -769,9 +769,8 @@ pub fn asked_for() -> bool {
 /// Put serving back the way it was left, when the app starts.
 ///
 /// Doing nothing loudly rather than failing: the app coming up is not
-/// conditional on a mesh network being reachable, and a person who cannot
-/// reach it from away can open the settings screen to find out why. What is
-/// drawn there is read from Tailscale, so it will say so.
+/// conditional on a mesh network being reachable. When remote access does not
+/// work, the remote access settings show why, read from Tailscale.
 pub fn follow_the_app_up(port: u16) {
     if !asked_for() {
         return;
@@ -780,9 +779,9 @@ pub fn follow_the_app_up(port: u16) {
         return;
     }
     match set_serving(true, port) {
-        Ok(()) => tracing::info!("reachable from away: serving port {port} on the tailnet"),
+        Ok(()) => tracing::info!("remote access: serving port {port} on the tailnet"),
         Err(why) => tracing::warn!(
-            "reaching this from away is switched on but did not start: {}",
+            "remote access is enabled but could not start: {}",
             why.sentence()
         ),
     }
@@ -802,7 +801,7 @@ pub fn follow_the_app_down(port: u16) {
         return;
     }
     match set_serving(false, port) {
-        Ok(()) => tracing::info!("reachable from away: stopped serving port {port}"),
+        Ok(()) => tracing::info!("remote access: stopped serving port {port}"),
         Err(why) => tracing::warn!(
             "serving port {port} could not be stopped: {}",
             why.sentence()

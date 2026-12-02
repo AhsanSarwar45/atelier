@@ -34,16 +34,15 @@ pub enum Ask {
     DataDir,
     /// Print each outside program the app starts and whether it is here.
     Tools,
-    /// Set this computer up to be reached from away, or say how far along it
-    /// already is.
+    /// Set up remote access for this computer, or show its status.
     Remote(crate::remote::Ask),
     /// Root access for chats (`root_grant`), with the words after `sudo`.
     Sudo(Vec<String>),
     /// Set a project up: lay the working rules down and wire that project to
     /// them. The words after it are passed to the rules' own joining tool.
     Init(Vec<String>),
-    /// Run one session gate by name, on behalf of a project whose settings
-    /// name a word rather than a path.
+    /// Run one session hook by name, for a project whose settings name the
+    /// hook rather than a path.
     Hook { name: String, rest: Vec<String> },
     /// Run one public workflow tool from the machinery bundled with this
     /// installed application.
@@ -97,9 +96,9 @@ pub fn asked<I: IntoIterator<Item = String>>(args: I) -> Ask {
         // Everything after the word goes to the joining tool untouched, so
         // its flags do not have to be listed in two places to keep working.
         "init" => Ask::Init(args[1..].to_vec()),
-        // Not for typing. It is what a project's own settings file names, so
-        // the gates it runs are a word every machine has instead of one
-        // person's home folder (bw-8um.3.3).
+        // Not typed by the user. A project's settings file names hooks this
+        // way, so the command is the same on every machine instead of a path
+        // in one user's home folder (bw-8um.3.3).
         "hook" => match args.get(1) {
             Some(name) => Ask::Hook {
                 name: name.clone(),
@@ -332,11 +331,11 @@ mod tests {
     }
 
     #[test]
-    fn a_gate_is_run_by_name_and_carries_its_own_words() {
+    fn a_hook_is_run_by_name_and_carries_its_own_arguments() {
         assert_eq!(
-            ask(&["hook", "board-gate.py", "--why"]),
+            ask(&["hook", "project-hook.py", "--why"]),
             Ask::Hook {
-                name: "board-gate.py".to_string(),
+                name: "project-hook.py".to_string(),
                 rest: vec!["--why".to_string()]
             }
         );

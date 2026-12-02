@@ -11,8 +11,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { endpointWords } from '@/workbench/model-mode-chips';
 import type { ApiProvider } from '@/workbench/protocol';
-import { endpointWords } from '@/workbench/what-it-runs';
 
 const provider = (current: ApiProvider['current']): ApiProvider[] => [
   { providerId: 'main', supported: ['anthropic', 'bedrock', 'vertex'], required: false, current },

@@ -54,7 +54,7 @@ test('a new chat is offered the project, a worktree of it, or one made here', as
     await page.goto(`/project?id=${project.id}&tab=chat`);
     await page.getByTestId('new-chat-tool').click();
     const dialog = page.getByTestId('new-chat-provider-dialog');
-    await expect(dialog.getByTestId('where-to-work')).toBeVisible();
+    await expect(dialog.getByTestId('workspace-picker')).toBeVisible();
 
     // The project's own checkout is offered by that name; the folder is the
     // tooltip.
@@ -144,7 +144,7 @@ test('a project that is not a git repository is offered no worktree choice', asy
 
     // Worktrees are a git idea: with no repository there is nothing to pick
     // and git's own complaint is not the reader's business.
-    await expect(dialog.getByTestId('where-to-work')).toHaveCount(0);
+    await expect(dialog.getByTestId('workspace-picker')).toHaveCount(0);
     await expect(dialog.getByTestId('where-unreadable')).toHaveCount(0);
     await expect(dialog).not.toContainText('not a git repository');
     await dialog.screenshot({ path: 'tests/results/bw-cc1m3-a-plain-folder.png' });

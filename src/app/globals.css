@@ -286,7 +286,7 @@
  * no rail parts at all, only the two properties.
  *
  * So each engine is given exactly the one it reads, and Chrome must not see the
- * properties or it drops the block above. The gate is a Firefox-only property,
+ * properties or it drops the block above. The `@supports` condition is a Firefox-only property,
  * measured in both engines: asking whether the browser knows the rail parts is
  * useless, because Firefox answers yes to that for compatibility while drawing
  * none of them. `scrollbar-width` also does not inherit (`scrollbar-color`

@@ -1,14 +1,14 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { WhatItRuns } from '@/workbench/what-it-runs';
+import { ModelModeChips } from '@/workbench/model-mode-chips';
 
 import { hoverSays } from './hovering';
 
 describe('the active effort in the chat status line', () => {
   it('draws the provider-announced label as an accessible badge', async () => {
     render(
-      <WhatItRuns
+      <ModelModeChips
         model="opus"
         permissionMode="default"
         models={[{ value: 'opus', displayName: 'Opus' }]}
@@ -24,19 +24,19 @@ describe('the active effort in the chat status line', () => {
   });
 
   it('draws no effort badge when the provider has not reported an active value', () => {
-    render(<WhatItRuns model={null} permissionMode={null} models={[]} efforts={[]} />);
+    render(<ModelModeChips model={null} permissionMode={null} models={[]} efforts={[]} />);
     expect(screen.queryByTestId('chat-effort-chip')).toBeNull();
   });
 
   it('names the deepest level in words even when the provider announces no name for it', () => {
-    render(<WhatItRuns model={null} permissionMode={null} models={[]} effort="xhigh" efforts={[]} />);
+    render(<ModelModeChips model={null} permissionMode={null} models={[]} effort="xhigh" efforts={[]} />);
     const badge = screen.getByTestId('chat-effort-chip');
     expect(badge).toHaveTextContent('Extra high');
     expect(badge.textContent).not.toContain('xhigh');
   });
 
   it('keeps a newly introduced provider value readable before this app knows it', () => {
-    render(<WhatItRuns model={null} permissionMode={null} models={[]} effort="extra_deep" efforts={[]} />);
+    render(<ModelModeChips model={null} permissionMode={null} models={[]} effort="extra_deep" efforts={[]} />);
     expect(screen.getByTestId('chat-effort-chip')).toHaveTextContent('Extra deep');
   });
 });
@@ -44,7 +44,7 @@ describe('the active effort in the chat status line', () => {
 describe('the active collaboration mode in the chat status line', () => {
   it('uses the provider-announced name and keeps it distinct from permissions', () => {
     render(
-      <WhatItRuns
+      <ModelModeChips
         model="gpt-5.6-sol"
         permissionMode="on-request"
         models={[]}
@@ -60,7 +60,7 @@ describe('the active collaboration mode in the chat status line', () => {
   });
 
   it('draws no collaboration badge for providers that announce none', () => {
-    render(<WhatItRuns model={null} permissionMode={null} models={[]} />);
+    render(<ModelModeChips model={null} permissionMode={null} models={[]} />);
     expect(screen.queryByTestId('chat-collaboration-mode-chip')).toBeNull();
   });
 });

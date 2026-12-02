@@ -78,14 +78,13 @@ import { FileDropTarget } from '@/workbench/file-drop';
 import { KindFilter, NothingShowing } from '@/workbench/filter-tree';
 import type { SubagentRow } from '@/workbench/fold';
 import { GitDiffView, type DiffFocus } from '@/workbench/git-diff-view';
-import { useExternalSessionsStale, useHolds, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt } from '@/workbench/live';
-import { drawnRows } from '@/workbench/machine-lines';
-import { inWords, PERMISSION_MODE } from '@/workbench/machine-words';
+import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt } from '@/workbench/live';
 import { MemoryBadge } from '@/workbench/memory-badge';
 import { openableAsks, openableIn } from '@/workbench/mentions';
 import { EVERYTHING, hisDoing, remember, remembered, fromSubagent, showing as stillShowing, type KindId } from '@/workbench/message-filter';
 import { MessageRepliesContext, quoted, type MessageReplies } from '@/workbench/message-menu';
 import { ModelIcon } from '@/workbench/model-icon';
+import { CHIP_GAP, ModeMark, modelName, modelWords, modeWords } from '@/workbench/model-mode-chips';
 import { loadNewChatDefaults, NO_DEFAULTS, saveNewChatAutoApprove, saveNewChatProfile, saveNewChatProvider, type NewChatDefaults } from '@/workbench/new-chat-defaults';
 import { PathChip } from '@/workbench/path-chip';
 import { usePathActions } from '@/workbench/path-menu';
@@ -103,28 +102,29 @@ import { useDescribeReference, type DescribeReference } from '@/workbench/refere
 import { findReferences, parseDiffId, resolveReference, type AtelierKind, type Reference as FileReference } from '@/workbench/references';
 import { DEFAULT_PANEL_WIDTH, ResizeDivider, rememberedPanelWidth } from '@/workbench/resize-divider';
 import { conversationOf, openElsewhere, sessionOwnership, streamStillAnswers } from '@/workbench/running';
-import { whatItRan, whileItRuns } from '@/workbench/said-what-it-ran';
+import { inWords, PERMISSION_MODE } from '@/workbench/sdk-message-text';
 import { SearchPanel } from '@/workbench/search-panel';
 import { SectionHeading } from '@/workbench/section-heading';
 import { ChatAccount, useSignIn } from '@/workbench/sign-in-dialog';
 import { SplitPaths } from '@/workbench/split-paths';
 import { ChipRow } from '@/workbench/status-chips';
+import { drawnRows } from '@/workbench/system-messages';
 import { checklistForTasks, finished, type ChecklistItem } from '@/workbench/tasks/checklist';
 import { tallyLine } from '@/workbench/tasks/checks';
 import { ComposerPrefillContext, prefillChat } from '@/workbench/tasks/composer-prefill';
 import { startTaskIn, takeComposerFocus, takeNewChatLine } from '@/workbench/tasks/new-task';
 import { byNumber, LiveTasksContext, useTasks } from '@/workbench/tasks/use-tasks';
 import { ContextChip, TokenView } from '@/workbench/token-view';
+import { whatItRan, whileItRuns } from '@/workbench/tool-call-summary';
 import { WorkingLine, whatItWasAsked } from '@/workbench/transcript-rows';
 import { PlanChip, UsageView } from '@/workbench/usage-view';
 import { isBusy, isMidTurn, readAndKeep, sendCommand, useSession, useSessionFactsRead, useSessionView, useThinkingTokens, type TranscriptItem } from '@/workbench/use-session';
 import { useWaiting, waitingInChat } from '@/workbench/waiting';
 import { WaitingBar } from '@/workbench/waiting-bar';
-import { CHIP_GAP, ModeMark, modelName, modelWords, modeWords } from '@/workbench/what-it-runs';
-import { WhereToWork, folderName, type Where } from '@/workbench/where-to-work';
 import { useWorkerLinks } from '@/workbench/workers-section';
 import { WorkflowStageChip, useWorkflowStage } from '@/workbench/workflow-stage-chip';
 import { workingLine } from '@/workbench/working-line';
+import { WorkspacePicker, folderName, type Where } from '@/workbench/workspace-picker';
 import { WorktreeBadge } from '@/workbench/worktree-badge';
 import { FOLDER_FIXED, WorktreeMissing } from '@/workbench/worktree-missing';
 
@@ -1926,7 +1926,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   ), [view.items, offKinds, lines.sent]);
 
   /**
-   * The same rows as they are drawn: every machine line carrying the family that
+   * The same rows as they are drawn: every system message carrying the family that
    * decides its colour and its mark, and a run of one kind folded into a single
    * chip (bw-jkh2).
    */
@@ -2201,14 +2201,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const ownership = sessionOwnership(view.state, externalId, isOpenElsewhere);
   // What that program is doing, from the stream while it is connected and from
   // the chat's own facts until it has spoken (bw-96is).
-  const holds = useHolds();
+  const externalSessions = useExternalSessionMap();
   // Those facts were fetched when this chat was opened and are never fetched
   // again, so they answer for the moment before the stream speaks and for no
   // other. Once it has spoken and gone away they are the oldest thing on the
   // screen, and drawing them would restart the mark and count its seconds from
   // whenever the pane happened to be opened (bw-96is.22).
   const externalSessionsStale = useExternalSessionsStale();
-  const said = holds?.get(externalId ?? '') ?? (holds ? null : facts?.externalSession) ?? null;
+  const said = externalSessions?.get(externalId ?? '') ?? (externalSessions ? null : facts?.externalSession) ?? null;
   const external = !isOpenElsewhere || !externalId ? null : externalSessionsStale ? withoutActivity(said) : said;
 
   /**
@@ -2289,7 +2289,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     state,
     running,
     // Measured in this project, by the sidecar watching runs begin and end. Only
-    // the bar reads it, and only while summarising (bw-jaoz.14.9).
+    // the bar reads it, and only while compacting (bw-jaoz.14.9).
     typicalMs: external?.typicalMs ?? null,
   });
 
@@ -2804,7 +2804,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             </div>
           )}
           {projectPath && !moving && (
-            <WhereToWork
+            <WorkspacePicker
               projectPath={projectPath}
               value={newWhere}
               onChange={setNewWhere}
@@ -3111,7 +3111,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
               asleep={asleep}
               // The setting's own spelling is not a label: `bypassPermissions`
               // is what he has to read to know whether this chat still asks
-              // (src/workbench/machine-words.ts, bw-iiv6).
+              // (src/workbench/sdk-message-text.ts, bw-iiv6).
               options={composer.permissionModes.map((m) => ({
                 value: m,
                 label: PERMISSION_MODE[m]?.label ?? inWords(m),

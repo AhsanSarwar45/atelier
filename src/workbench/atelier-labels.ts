@@ -6,7 +6,7 @@
  * command added to the program without a sentence here does not compile.
  */
 import type { AtelierCommandPath } from './atelier-commands.generated.ts';
-import type { RanKind } from './said-what-it-ran.ts';
+import type { RanKind } from './tool-call-summary.ts';
 
 /** The words after a command's path, read for its objects. */
 export interface AtelierArgs {
@@ -71,7 +71,7 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'help': fixed('Read the Atelier help'),
   'version': fixed('Read the Atelier version'),
   'commands': fixed('Listed the Atelier commands'),
-  'hook': { kind: 'script', say: (a) => `Ran the ${nth(a, 0)} gate` },
+  'hook': { kind: 'script', say: (a) => `Ran the ${nth(a, 0)} hook` },
   'service status': fixed('Checked whether Atelier starts at login', 'system'),
   'service install': fixed('Set Atelier to start at login', 'system'),
   'service uninstall': fixed('Stopped Atelier from starting at login', 'system'),

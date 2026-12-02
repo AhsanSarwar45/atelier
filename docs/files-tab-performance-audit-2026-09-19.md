@@ -30,7 +30,7 @@ Harnesses added by this audit, all reusable:
 ## The short answer
 
 **The server is not the problem.** Reading a 1.9 MB file takes 7 ms and
-listing a directory takes 2 ms. The whole of the Rust side is comfortably
+listing a directory takes 2 ms. The whole Rust server is comfortably
 inside a single frame.
 
 The Files tab is slow for three reasons, all in the browser, and the worst one

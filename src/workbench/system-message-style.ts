@@ -1,19 +1,19 @@
 /**
- * What each family of machine line looks like: its colour and its mark.
+ * What each family of system message looks like: its colour and its mark.
  *
  * Split from the sorting next door so that reading the sorting costs nothing at
- * run time — see `machine-lines.ts`. Which family a line lands in is decided
+ * run time — see `system-messages.ts`. Which family a line lands in is decided
  * there; this file only says how that family is drawn.
  *
  * The classes are written out one family at a time and never built from the
  * family's name: Tailwind ships a class only when it read the literal string in
  * the source, which is exactly how the board's own state colours went grey
- * (src/lib/state-styles.ts, bw-ufso.2). `__tests__/machine-lines.test.tsx` runs
+ * (src/lib/state-styles.ts, bw-ufso.2). `__tests__/system-messages.test.tsx` runs
  * the real Tailwind over the real tree and fails if one stops coming out.
  */
 import { Bot, Circle, CircleStop, FoldVertical, RefreshCw, TriangleAlert, type LucideIcon } from 'lucide-react';
 
-import type { MachineFamily } from '@/workbench/machine-lines';
+import type { MachineFamily } from '@/workbench/system-messages';
 
 export interface FamilyLook {
   /** The row itself: its tint, its edge and the colour of its words. */

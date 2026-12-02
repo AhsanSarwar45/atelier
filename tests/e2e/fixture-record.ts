@@ -5,18 +5,18 @@ import { join } from 'node:path';
 import { quadrantPng } from './fixture-png';
 
 /**
- * A chat's record on disk, written the way the kit writes one, for a chat this
+ * A chat's record on disk, written the way the SDK writes one, for a chat this
  * app has never run.
  *
  * The one thing a live case cannot produce. Driving a real agent proves the
  * wire; what is proved here is the OTHER reading — a conversation that happened
  * somewhere else, found on disk afterwards, with a subagent it started whose
- * turns the kit filed in a second file beside it (bw-7ks.22.7). A chat the app
+ * turns the SDK filed in a second file beside it (bw-7ks.22.7). A chat the app
  * drove has an event log of its own and is replayed from that, so it can never
  * exercise this path however many times it is restarted.
  *
- * The shapes are the kit's own, taken from a record on this machine
- * (2026-08-20, kit 2.1.237): the chat's file names the subagent by one call and
+ * The shapes are the SDK's own, taken from a record on this machine
+ * (2026-08-20, SDK 2.1.237): the chat's file names the subagent by one call and
  * one answer, and everything the subagent itself said is in
  * `<chat>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` naming the
  * call that sent it off.
@@ -25,7 +25,7 @@ import { quadrantPng } from './fixture-png';
 /** The call in the chat that sends the subagent away. Named by both files. */
 export const SUBAGENT_CALL = 'toolu_01FixtureSentItOff';
 
-/** The kit's name for the piece of work, which is also its file's name. */
+/** The SDK's name for the piece of work, which is also its file's name. */
 export const SUBAGENT_AGENT = 'fixture-subagent-1';
 
 /** What the subagent was asked to do, in the sender's own words. */
@@ -109,12 +109,12 @@ const spentBy = (n: number): Record<string, number> => {
   };
 };
 
-/** Where the kit keeps its records, honouring a config dir set for a run. */
+/** Where the SDK keeps its records, honouring a config dir set for a run. */
 export function configDir(): string {
   return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
 }
 
-/** The folder the kit files a project's chats under: its path, punctuation flattened. */
+/** The folder the SDK files a project's chats under: its path, punctuation flattened. */
 export function projectSlug(cwd: string): string {
   return cwd.replace(/[/.]/g, '-');
 }
@@ -133,7 +133,7 @@ export interface WrittenSpend {
  * A subagent the chat starts AFTER somebody has opened it for reading
  * (bw-7ks.22.19).
  *
- * The two files move the way the kit moves them: the call goes into the chat's
+ * The two files move the way the SDK moves them: the call goes into the chat's
  * own record the moment it is sent, everything the agent says goes into its own
  * file beside it as it says it, and the answer comes back into the chat's
  * record last of all.
@@ -141,7 +141,7 @@ export interface WrittenSpend {
 export interface LaterSubagent {
   /** The call in the chat that sent it off. */
   call: string;
-  /** The kit's name for it, which is also its file's name. */
+  /** The SDK's name for it, which is also its file's name. */
   agentId: string;
   /** It says something of its own, into its own file and nowhere else. */
   says(text: string): void;
@@ -388,7 +388,7 @@ export function writeChatWithSubagent(opts: {
 
   // From here the chat is on disk and can be opened. What follows happens while
   // somebody is reading it: the record and the agents' own files are appended
-  // to, exactly as the kit appends to them.
+  // to, exactly as the SDK appends to them.
   let last = `fixture-u${many * 2 + 2}`;
   let later = 0;
   const now = (): string => new Date().toISOString();
@@ -550,7 +550,7 @@ export function writeChatSpokenAt(opts: {
   sessionId: string;
   /** When he last spoke in it, which is the clock the list runs on. */
   at: Date;
-  /** What the row is called. Written as the kit writes a chat's own name. */
+  /** What the row is called. Written as the SDK writes a chat's own name. */
   name: string;
   branch?: string;
 }): DatedChat {
@@ -722,7 +722,7 @@ export function writeLongChat(opts: {
     const uuid = `long-u${n}`;
     const parentUuid = last;
     last = uuid;
-    // A line of prose is written as one, the way the kit writes the ordinary
+    // A line of prose is written as one, the way the SDK writes the ordinary
     // case; anything else is already a list of blocks and goes down as it is.
     const blocks = typeof text === 'string' ? [{ type: 'text', text }] : text;
     const said =

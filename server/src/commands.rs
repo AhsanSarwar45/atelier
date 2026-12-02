@@ -3,7 +3,7 @@
 //! The chat's labels (`src/workbench/atelier-commands.generated.ts`), each
 //! command's `--help` and the agent guidance are all checked against this list, so a
 //! command cannot be added in one place and forgotten in the others. Dispatch
-//! goes through `gate` first: a path that is not here is refused, so a
+//! goes through `check_command` first: a path that is not here is refused, so a
 //! command handled somewhere further down but missing from the list cannot be
 //! reached at all.
 
@@ -58,7 +58,7 @@ pub const COMMANDS: &[Spec] = &[
     owner("help", "", "Show help", "atelier help", "read"),
     owner("version", "", "Show the version", "atelier version", "read"),
     agent(RULES, "commands", "[--json]", "List every atelier command", "atelier commands --json", "read"),
-    owner("hook", "NAME", "Run a session gate a project's settings name", "atelier hook doing", "run"),
+    owner("hook", "NAME", "Run a session hook named in a project's settings", "atelier hook doing", "run"),
     owner("service status", "", "Show whether Atelier starts at login", "atelier service status", "read"),
     owner("service install", "", "Start Atelier at login", "atelier service install", "write"),
     owner("service uninstall", "", "Stop starting Atelier at login", "atelier service uninstall", "write"),
@@ -294,7 +294,7 @@ fn area(words: &[String]) -> bool {
 }
 
 /// What happens before dispatch.
-pub enum Gate {
+pub enum CommandCheck {
     /// The list has nothing to say: hand the arguments on.
     Pass(Vec<String>),
     /// Answered here, with this exit code.
@@ -303,9 +303,9 @@ pub enum Gate {
 
 /// Answer `--help`, `commands`, an area with no command, and anything that is
 /// not listed, before any command runs.
-pub fn gate(args: &[String]) -> Gate {
+pub fn check_command(args: &[String]) -> CommandCheck {
     let words = canonical(args);
-    let Some(first) = words.first().cloned() else { return Gate::Pass(words) };
+    let Some(first) = words.first().cloned() else { return CommandCheck::Pass(words) };
     // The program's own flags are commands of their own.
     let words: Vec<String> = match first.as_str() {
         "--help" | "-h" => std::iter::once("help".to_string()).chain(words[1..].iter().cloned()).collect(),
@@ -316,7 +316,7 @@ pub fn gate(args: &[String]) -> Gate {
         let depth = spec.path.split(' ').count();
         if is_help(words.get(depth)) && !(spec.path == "help" && words.len() == 1) {
             print!("{}", help_for(spec));
-            return Gate::Done(0);
+            return CommandCheck::Done(0);
         }
         if spec.path == "commands" {
             match words.get(1).map(String::as_str) {
@@ -324,12 +324,12 @@ pub fn gate(args: &[String]) -> Gate {
                 None => COMMANDS.iter().for_each(|c| println!("{:<34} {}", usage_line(c).chars().take(34).collect::<String>(), c.summary)),
                 Some(other) => {
                     eprintln!("atelier: unknown command `{other}`.\n{}", help_for(spec));
-                    return Gate::Done(2);
+                    return CommandCheck::Done(2);
                 }
             }
-            return Gate::Done(0);
+            return CommandCheck::Done(0);
         }
-        return Gate::Pass(words);
+        return CommandCheck::Pass(words);
     }
     // An area alone, or asked for its help, lists what it holds. `service`
     // and `remote` alone ask for their status, as they always have.
@@ -341,22 +341,22 @@ pub fn gate(args: &[String]) -> Gate {
         let prefix = words[..depth].join(" ");
         let next = words.get(depth);
         if next.is_none() && matches!(prefix.as_str(), "service" | "remote") {
-            return Gate::Pass(words);
+            return CommandCheck::Pass(words);
         }
         if next.is_none() || is_help(next) {
             print!("{}", area_help(&prefix));
-            return Gate::Done(0);
+            return CommandCheck::Done(0);
         }
         // A flag where a command would be goes to the area itself
         // (`atelier tool screen-check --schema`).
         if next.is_some_and(|w| w.starts_with('-')) {
-            return Gate::Pass(words);
+            return CommandCheck::Pass(words);
         }
         eprintln!("atelier: unknown command `{}`.\n{}", next.unwrap(), area_help(&prefix));
-        return Gate::Done(2);
+        return CommandCheck::Done(2);
     }
     eprintln!("atelier: unknown command `{first}`.\nRun `atelier commands` to list every command.");
-    Gate::Done(2)
+    CommandCheck::Done(2)
 }
 
 #[cfg(test)]

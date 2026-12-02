@@ -80,11 +80,11 @@ pub fn keeps_notes(provider: &str) -> bool {
 /**
  * What a record says that the driver's wire never does, as events.
  *
- * A Claude record writes down when a shell or a watch the chat left running
- * ended — the kit tells itself in a queue row, and ACP carries no word of it,
+ * A Claude transcript records when a shell or a watch the chat left running
+ * ended — the SDK notifies itself in a queue row, and ACP does not carry it,
  * so without this a driven chat's shells stayed Running for hours after they
  * finished (bw-3cmk.1). Subagents are left out: ACP ends them with their own
- * answer, and the kit's one-line receipt would overwrite it. A Codex rollout
+ * result, and the SDK's one-line notification would overwrite it. A Codex rollout
  * says nothing its driver has not already said.
  */
 pub fn record_notes(provider: &str, rows: &[Value]) -> Vec<Value> {

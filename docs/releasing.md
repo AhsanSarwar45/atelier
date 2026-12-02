@@ -1,4 +1,4 @@
-# Release runtime gate
+# Release runtime checks
 
 An Atelier release is one platform executable. The React frontend is compiled
 and embedded before packaging; Node is a contributor/CI build tool, not an

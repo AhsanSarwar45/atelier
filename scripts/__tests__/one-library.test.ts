@@ -21,7 +21,7 @@ const CHECK = resolve(__dirname, "..", "one-library.py");
 
 let folder: string;
 
-/** What the check says about a folder, plus whether it would fail a gate. */
+/** What the check says about a folder, plus whether it would fail a CI check. */
 function run(path: string) {
   const out = spawnSync("python3", [CHECK, path], { encoding: "utf8" });
   return { said: `${out.stdout}${out.stderr}`, failed: out.status !== 0 };
@@ -180,7 +180,7 @@ describe("the one-library check", () => {
 
 describe("every screen in the app", () => {
   /**
-   * The gate itself. The cases above prove the check can still see an offence;
+   * The check itself, run as a test. The cases above prove the check can still see an offence;
    * this one runs it over the real app, so a screen that starts painting its
    * own control again turns the project's own checks red on the spot instead
    * of waiting for someone to remember to run a script (bw-dks8.9).

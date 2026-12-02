@@ -59,12 +59,12 @@ pub struct SnapshotParts {
     pub finished_agent_count: usize,
 }
 
-/// Upkeep the writer runs as one command: archiving, trimming, reclaiming.
-type Upkeep = Box<dyn FnOnce(&mut Store) -> Result<serde_json::Value, String> + Send>;
+/// Maintenance the writer runs as one command: archiving, trimming, reclaiming.
+type Maintenance = Box<dyn FnOnce(&mut Store) -> Result<serde_json::Value, String> + Send>;
 
 enum Command {
     CreateSession(Session, Reply<()>),
-    Upkeep(Upkeep, Reply<serde_json::Value>),
+    Maintenance(Maintenance, Reply<serde_json::Value>),
     /// Bring a chat's stored items up to date with its log, a run at a time
     /// while the writer has nothing else to do. Sent by an open that found
     /// them behind; nothing waits for it.
@@ -231,7 +231,7 @@ impl ChatDb {
     {
         let (reply, receive) = oneshot::channel();
         let job: ReadJob = Box::new(move |store, menus| {
-            let before = crate::upkeep::thread_bytes();
+            let before = crate::maintenance::thread_bytes();
             let answer = work(store, menus).map_err(|error| error.to_string());
             name_a_heavy_read(std::any::type_name::<W>(), before);
             let _ = reply.send(answer);
@@ -270,13 +270,13 @@ impl ChatDb {
             .await
     }
 
-    /// Run upkeep on the writer, between appends: archiving or restoring a
-    /// chat, trimming its output, handing unused pages back (`store/upkeep.rs`).
-    pub async fn upkeep(
+    /// Run maintenance on the writer, between appends: archiving or restoring a
+    /// chat, trimming its output, handing unused pages back (`store/maintenance.rs`).
+    pub async fn maintenance(
         &self,
         work: impl FnOnce(&mut Store) -> Result<serde_json::Value, String> + Send + 'static,
     ) -> Result<serde_json::Value, String> {
-        self.request(|reply| Command::Upkeep(Box::new(work), reply)).await
+        self.request(|reply| Command::Maintenance(Box::new(work), reply)).await
     }
 
     pub async fn get_session(&self, id: String) -> Result<Option<Session>, String> {
@@ -801,8 +801,8 @@ const HEAVY_READ: u64 = 16 * 1024 * 1024;
 /// Name a read in the log when it read a great deal, by the function that
 /// asked for it, so the reads that load the disk are found without a
 /// profiler. `before` is the thread's byte count when the read began.
-fn name_a_heavy_read(asked_by: &'static str, before: Option<crate::upkeep::Counted>) {
-    let Some(read) = crate::upkeep::thread_bytes().zip(before).map(|(now, before)| now.saturating_sub(before)) else {
+fn name_a_heavy_read(asked_by: &'static str, before: Option<crate::maintenance::Counted>) {
+    let Some(read) = crate::maintenance::thread_bytes().zip(before).map(|(now, before)| now.saturating_sub(before)) else {
         return;
     };
     if read >= HEAVY_READ {
@@ -1437,7 +1437,7 @@ fn run(
                 work(&store);
                 let _ = reply.send(Ok(()));
             }
-            Command::Upkeep(work, reply) => {
+            Command::Maintenance(work, reply) => {
                 let _ = reply.send(work(&mut store));
             }
             Command::GetSession(id, reply) => respond(reply, store.get_session(&id)),
@@ -2220,13 +2220,13 @@ mod tests {
             persist_event(&store, "chat-1", event, seq).unwrap();
         };
         let piece = "thirty characters of a reply. ".repeat(10);
-        let before = crate::upkeep::thread_bytes();
+        let before = crate::maintenance::thread_bytes();
         persist(said("message.started", json!({"messageId":"m1","role":"assistant"})));
         for _ in 0..2000 {
             persist(said("text.delta", json!({"messageId":"m1","text":piece})));
         }
         persist(said("message.completed", json!({"messageId":"m1"})));
-        let wrote = crate::upkeep::thread_bytes().zip(before).map(|(now, before)| now - before);
+        let wrote = crate::maintenance::thread_bytes().zip(before).map(|(now, before)| now - before);
 
         let found = store.search("thirty characters", 10).unwrap();
         assert_eq!(found[0].text.len(), piece.len() * 2000, "every piece is in the stored reply");

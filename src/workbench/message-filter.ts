@@ -29,7 +29,7 @@ import {
   OFF_BY_DEFAULT,
   type Audience,
   type MachineFamily,
-} from '@/workbench/machine-lines';
+} from '@/workbench/system-messages';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 /**
@@ -67,7 +67,7 @@ export const toolName = (id: KindId): string => id.slice('tool:'.length);
 export const isTool = (id: KindId): boolean => id.startsWith('tool:');
 
 /**
- * A machine line's switch: who it is for under status, its family under that,
+ * A system message's switch: who it is for under status, its family under that,
  * and its own kind under the family.
  *
  * Audience is the top of the three because it is the one the reader reaches
@@ -129,7 +129,7 @@ const FAMILY_LABELS: Record<MachineFamily, string> = {
 };
 
 /**
- * What each kind of machine line is called on screen.
+ * What each kind of system message is called on screen.
  *
  * The driver's own names are for the wire — `system/hook_started` is not a
  * thing to offer a reader. A kind with no entry here is drawn from its own
@@ -208,7 +208,7 @@ export function upward(id: KindId): KindId[] {
 /** Which switch one row of the conversation answers to. */
 export function kindOf(item: TranscriptItem): KindId {
   // Asked of the drawing first: an interrupt arrives shaped like something he
-  // typed and is drawn as a machine line, and the switch has to follow the
+  // typed and is drawn as a system message, and the switch has to follow the
   // page rather than the wire (bw-jkh2.12).
   const machine = machineIn(item);
   if (machine !== null) return statusOf(machine.audience, machine.family, machine.kind);
@@ -223,7 +223,7 @@ export function kindOf(item: TranscriptItem): KindId {
     case 'question':
     case 'plan':
       return QUESTIONS;
-    // Never reached: a note and a notice both draw as machine lines and were
+    // Never reached: a note and a notice both draw as system messages and were
     // answered above. Kept so the switch stays exhaustive over the kinds.
     case 'note':
     case 'notice':
@@ -439,7 +439,7 @@ function worthHisTranscript(item: TranscriptItem): boolean {
  * same rows or the count is a lie about a price (bw-qdim.12).
  */
 export function fromSubagent(item: TranscriptItem): boolean {
-  // Coalesced rather than tested against null alone: the kit leaves the field
+  // Coalesced rather than tested against null alone: the SDK leaves the field
   // off a call the chat made itself, so a row of the chat's own arrives carrying
   // `undefined` where the type promises `null`, and a strict test reads every
   // one of them as a subagent's.

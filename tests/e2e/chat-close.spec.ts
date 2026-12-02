@@ -264,7 +264,7 @@ test.describe('closing a chat with things still running', () => {
 
   test('lists them as a tree and stops only what stays ticked', async ({ page, request }) => {
     const { spawn, execFileSync } = await import('node:child_process');
-    const project = await aProjectToWorkIn(request, 'leftovers');
+    const project = await aProjectToWorkIn(request, 'orphaned-processes');
     const planted: number[] = [];
     let container: string | null = null;
     // A run started from inside an Atelier chat has that chat's Docker

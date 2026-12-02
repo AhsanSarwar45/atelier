@@ -58,7 +58,7 @@ async function withChats(request: APIRequestContext): Promise<{ project: Project
 async function openChatTab(page: Page, project: Project): Promise<void> {
   // Waiting for the LIST, not merely for a row: the rows of chats already
   // running are drawn from the live stream at once, while the list itself is a
-  // fetch that reads every conversation the kit knows about and lands seconds
+  // fetch that reads every conversation the SDK knows about and lands seconds
   // later. A case that starts as soon as one row exists is reading the wrong
   // list (bw-1u1.15).
   const listed = page.waitForResponse(

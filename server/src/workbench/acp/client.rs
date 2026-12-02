@@ -2371,10 +2371,10 @@ pub struct AcpDriver {
     elicitations: Arc<ElicitationBroker>,
     /// What this agent said it can be handed in a prompt.
     ///
-    /// ACP gates image, audio and embedded-resource blocks on the matching
-    /// `promptCapabilities` flag. We never read any of them and always sent the
+    /// ACP allows image, audio and embedded-resource blocks only when the matching
+    /// `promptCapabilities` flag is set. We never read any of them and always sent the
     /// block, so attaching an image to a chat on an agent that cannot take one
-    /// failed the whole `session/prompt` — losing what he had typed along with
+    /// failed the whole `session/prompt` — losing what the user had typed along with
     /// the attachment, under a red error that named neither (bw-t26l.20). Set
     /// from the initialize answer; see `Carries::default` for what is assumed
     /// of an agent that said nothing.
@@ -2827,8 +2827,9 @@ impl AcpDriver {
             let connection_stop_reply = stop_reply.clone();
             // Closing is answered once the connection has ended and dropping it
             // has killed the adapter's process group, not when the loop breaks:
-            // the kit writes the end of its turn to the record until then, and
-            // whoever hears "closed" hands that record back (bw-6n29).
+            // the SDK keeps writing the end of its turn to the transcript until
+            // then, and the caller that receives "closed" hands that transcript
+            // back (bw-6n29).
             let close_reply = Arc::new(Mutex::new(None::<(Reply, Result<Value, String>)>));
             let connection_close_reply = close_reply.clone();
             let stopped_normalizer = normalizer.clone();
@@ -3413,7 +3414,7 @@ impl AcpDriver {
                                     let result = if provider == "claude" {
                                         connection
                                             .send_request(UntypedMessage::new(
-                                                "_atelier/session/window-now",
+                                                "_atelier/session/context-breakdown",
                                                 json!({"sessionId":&remote_id}),
                                             )?)
                                             .block_task()
@@ -3875,14 +3876,13 @@ impl AcpDriver {
                         reply,
                     })
                     .await?;
-                // The kit answers a park with whether it actually moved the
-                // work, and a refusal is an answer: it has no live background
-                // task for this agent. Recorded regardless, the row said
-                // "background" about a subagent still running in the foreground
-                // — the one thing the button exists to tell the reader, said
-                // wrongly (bw-t26l.20).
+                // The SDK answers a background request with whether it actually
+                // moved the work; `parked: false` means it has no live background
+                // task for this agent. Recording the state anyway showed
+                // "background" for a subagent still running in the foreground
+                // (bw-t26l.20).
                 if result["parked"] == Value::Bool(false) {
-                    return Err("the kit has no background task for this agent".into());
+                    return Err("the SDK has no background task for this agent".into());
                 }
                 self.record_agent_control(agent_id, state).await?;
                 if matches!(command.kind, CommandKind::AgentStop) {
@@ -4423,10 +4423,10 @@ mod tests {
 
     /// An agent that says it cannot take images still gets the sentence.
     ///
-    /// ACP gates an image block on `promptCapabilities.image`, and an agent
+    /// ACP allows an image block only with `promptCapabilities.image`, and an agent
     /// that has not advertised it refuses the whole `session/prompt` when one
     /// arrives. We sent it regardless, so attaching an image in such a chat
-    /// lost the words the owner had typed along with it, under an error that
+    /// lost the text the user had typed along with it, under an error that
     /// named neither. The image cannot be delivered either way; the user's turn can.
     #[test]
     fn an_image_an_agent_cannot_take_does_not_take_the_message_down_with_it() {

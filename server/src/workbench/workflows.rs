@@ -103,7 +103,7 @@ pub struct Stage {
     pub auto: StageAuto,
 }
 
-/// The owner's gates an agent stage passes by itself. All off by default.
+/// The approvals an agent stage gives without asking the owner. All off by default.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageAuto {
     /// Approve the task the stage proposes.

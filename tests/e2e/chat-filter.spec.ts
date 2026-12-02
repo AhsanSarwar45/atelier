@@ -58,7 +58,7 @@ function pickProject(projects: Project[]): Project {
  *
  * Read rather than made: a chat with a real spread of kinds in it is what this
  * control exists for, and starting an agent to manufacture one costs a turn of
- * a live model per case. Asked of the screen rather than of the kit's record —
+ * a live model per case. Asked of the screen rather than of the SDK's record —
  * what the filter has to hide is what the screen DREW.
  */
 async function aBusyChat(request: APIRequestContext, page: Page): Promise<{ project: Project; id: string }> {

@@ -78,7 +78,7 @@ export interface TranscriptMessage {
   /**
    * Set when this app's own composer wrote the message. The transcript reads a
    * user row's provenance from here rather than guessing it from the words, so
-   * a message that happens to open like one of the kit's own notes is still
+   * a message that happens to open like one of the SDK's own notes is still
    * drawn as his (bw-oamr.1).
    */
   composedHere?: boolean;
@@ -167,7 +167,7 @@ export interface TranscriptTool {
   terminal?: TerminalRun;
   /** Classification survives deferred tool bodies so the collapsed row keeps
    * the same category, colour and icon as a live row. */
-  ranKind?: import('@/workbench/said-what-it-ran').RanKind;
+  ranKind?: import('@/workbench/tool-call-summary').RanKind;
   ranGrave?: boolean;
 }
 
@@ -293,7 +293,7 @@ export type TranscriptItem =
  * line in a transcript that only ever grows at the bottom.
  *
  * `startedAt` is when the chat let go of it, so a row can count its own seconds
- * between the kit's reports; `seconds` is the kit's own count, which is the one
+ * between the SDK's reports; `seconds` is the SDK's own count, which is the one
  * that is right when the two disagree.
  */
 export interface SubagentRow {
@@ -311,7 +311,7 @@ export interface SubagentRow {
   state: AgentState;
   /** Milliseconds since the epoch, from the event that started it. */
   startedAt: number;
-  /** How long the kit says it has been going. */
+  /** How long the SDK says it has been going. */
   seconds: number;
   tokens: number;
   calls: number;
@@ -377,7 +377,7 @@ function waited(agents: SubagentRow[], sentBy: string | null, waiting: boolean):
  * A chat with nothing driving it has nothing in flight.
  *
  * A row goes quiet when the SDK says so, and for work started in the
- * background the kit is the only thing that ever says so — so a chat that
+ * background the SDK is the only thing that ever says so — so a chat that
  * ends while a command is out leaves that row saying "working" with no
  * process, no driver and nothing left that could ever contradict it. Measured
  * on the owner's own board, 2026-09-04: 57 of the 75 rows still claiming to
@@ -822,7 +822,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       return next;
 
     case 'agent.started': {
-      // Named work: a kit that says the same thing twice — the level list and
+      // Named work: an SDK that says the same thing twice — the level list and
       // the edge, which the SDK's own note says may arrive in either order —
       // must not draw two rows for one subagent (bw-7ks.22.3).
       const known = view.agents.some((a) => a.id === e.agentId);
@@ -919,7 +919,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
         a.id === e.agentId
           ? {
               ...a,
-              // He stopped it, and that stays said. The kit ends a row twice
+              // He stopped it, and that stays said. The SDK ends a row twice
               // over — its own notification about the work, and the receipt of
               // the call that dispatched it — and an interrupted call's receipt
               // can land after the notification saying it was stopped. Taking
@@ -928,7 +928,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
               // (bw-7ks.22.27).
               state: a.state === 'stopped' ? 'stopped' : e.state,
               result: a.state === 'stopped' ? a.result : e.result,
-              // The kit's own numbers where it sent them, and what the row
+              // The SDK's own numbers where it sent them, and what the row
               // already had where it did not: a finished row that blanks its
               // spend is worse than one carrying the last figure it was given.
               seconds: e.seconds || a.seconds,
@@ -1131,7 +1131,7 @@ function providerMessageRow(e: { seq: number; signal: ProviderMessageSignal }): 
 /**
  * The change the wire worked out, lifted off an event that may not carry one.
  *
- * An event stored before the server began summarising diffs has none of these
+ * An event stored before the server began compacting diffs has none of these
  * fields, and a row built from it must come out the shape it always was rather
  * than one carrying a pile of undefineds (bw-vl3q.2).
  */

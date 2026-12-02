@@ -249,7 +249,7 @@ pub fn in_a_terminal(purpose: Purpose, program: impl AsRef<OsStr>) -> CommandBui
     CommandBuilder::new(program)
 }
 
-/// An agent reached over the agent client protocol; the kit starts its
+/// An agent reached over the agent client protocol; the SDK starts its
 /// process when the connection is made.
 pub fn acp_agent(config: AcpAgentConfig) -> AcpAgent {
     admit(Purpose::Agent, None);

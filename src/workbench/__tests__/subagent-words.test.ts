@@ -1,7 +1,7 @@
 /**
  * A subagent's own words, kept with the call that started it.
  *
- * The kit forwards a subagent's tool calls by default and nothing else, so a chat
+ * The SDK forwards a subagent's tool calls by default and nothing else, so a chat
  * that delegated its work drew a column of commands with no reasoning anywhere
  * near them. With the words arriving, they have to arrive ATTACHED: a subagent's
  * sentence loose in the transcript reads as the agent you are talking to saying

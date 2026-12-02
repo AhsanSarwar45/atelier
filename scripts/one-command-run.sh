@@ -260,10 +260,10 @@ SERVER=""
 
 say "And it opens the board"
 
-# A browser cannot be opened in a check, so the check stands in as one: the
-# program looks for a browser on PATH, and the first thing it finds here writes
-# down what it was asked to open instead of opening it. What matters is the
-# address — the reader must land on the port this run is really serving.
+# A browser cannot be opened in a check, so a shim stands in for one: the
+# server searches PATH for a browser, and the shim it finds first records the
+# URL it was asked to open instead of opening it. The URL must be the port this
+# run is serving.
 SHIM="$WORK/browser"
 OPENED="$WORK/opened.txt"
 mkdir -p "$SHIM"

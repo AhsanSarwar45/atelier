@@ -1,5 +1,5 @@
 /**
- * The kit's own sentences, written into a conversation as if the chat had said
+ * The SDK's own sentences, written into a conversation as if the chat had said
  * them, are read as what they are.
  *
  * The manager, 2026-08-21, on "You've hit your session limit · resets 3:50pm
@@ -19,9 +19,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { drawnRows, familyOf, forWhom, KNOWN_KINDS, KINDS_WITH_AN_AUDIENCE, saidBy } from '@/workbench/machine-lines';
-import { KIT_SPEAKS, kitSpoke, SPOKEN_KINDS } from '@/workbench/machine-words';
 import { EVERYTHING, QUIET, showing } from '@/workbench/message-filter';
+import { SDK_TEXT_MESSAGES, sdkMessageKind, SPOKEN_KINDS } from '@/workbench/sdk-message-text';
+import { drawnRows, familyOf, forWhom, KNOWN_KINDS, KINDS_WITH_AN_AUDIENCE, saidBy } from '@/workbench/system-messages';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 /** Something in the chat's own voice, which is how all of these arrive. */
@@ -41,7 +41,7 @@ const STOPPED = "You've hit your session limit · resets 3:50pm (Asia/Karachi)";
 /** What is drawn before he touches a switch. */
 const readerSees = (items: TranscriptItem[]) => showing(items, QUIET);
 
-describe('the kit talking in the chat’s own voice', () => {
+describe('the SDK talking in the chat’s own voice', () => {
   it('draws the line he sent as the stop it is, in his own half of the screen', () => {
     const rows = drawnRows([said(STOPPED)]);
     expect(rows).toHaveLength(1);
@@ -50,7 +50,7 @@ describe('the kit talking in the chat’s own voice', () => {
     if (row.row !== 'machine') return;
     expect(row.family).toBe('stopped');
     expect(row.audience).toBe('you');
-    // Quoted, never rewritten: the time it comes back is the kit's to know.
+    // Quoted, never rewritten: the time it comes back is the SDK's to know.
     expect(saidBy(row)).toBe(STOPPED);
   });
 
@@ -61,7 +61,7 @@ describe('the kit talking in the chat’s own voice', () => {
     expect(showing([said(STOPPED)], EVERYTHING)).toHaveLength(1);
   });
 
-  it('writes one stop once, however many times the kit says it', () => {
+  it('writes one stop once, however many times the SDK says it', () => {
     // One chat in the manager's record says it twice, seconds apart. Two rows
     // read as two separate stops.
     const rows = drawnRows([said(STOPPED, 'a'), said(STOPPED, 'b')]);
@@ -90,18 +90,18 @@ describe('the kit talking in the chat’s own voice', () => {
     // The price of reading too much is his own words vanishing into a chip, so
     // the guard is deliberately narrow: one short line, or it is an answer.
     const answer = said("You've used up most of the weekly window, so I stopped\nthe long checks and did the cheap ones first.");
-    expect(kitSpoke(answer.text)).toBeNull();
+    expect(sdkMessageKind(answer.text)).toBeNull();
     expect(drawnRows([answer])[0]!.row).toBe('other');
 
     const essay = said(`You've hit your ${'limit '.repeat(60)}`);
-    expect(kitSpoke(essay.text)).toBeNull();
+    expect(sdkMessageKind(essay.text)).toBeNull();
   });
 
   it('reads an expired login as the account being signed out (bw-lep5.1)', () => {
-    expect(kitSpoke('Failed to authenticate: OAuth session expired and could not be refreshed')).toBe('kit/signed_out');
+    expect(sdkMessageKind('Failed to authenticate: OAuth session expired and could not be refreshed')).toBe('kit/signed_out');
   });
 
-  it('has a family and a reader for every sentence the kit can speak', () => {
+  it('has a family and a reader for every sentence the SDK can speak', () => {
     expect(SPOKEN_KINDS.length).toBeGreaterThan(0);
     for (const kind of SPOKEN_KINDS) {
       expect(KNOWN_KINDS).toContain(kind);
@@ -110,11 +110,11 @@ describe('the kit talking in the chat’s own voice', () => {
   });
 
   it('recognises every opening the table names, and files it under its own kind', () => {
-    for (const spoken of KIT_SPEAKS) {
+    for (const spoken of SDK_TEXT_MESSAGES) {
       for (const opening of spoken.opens) {
-        expect(kitSpoke(`${opening} — and then some detail`)).toBe(spoken.kind);
+        expect(sdkMessageKind(`${opening} — and then some detail`)).toBe(spoken.kind);
       }
-      // A stop is a stop whichever way the kit worded it.
+      // A stop is a stop whichever way the SDK worded it.
       if (['kit/limit_reached', 'kit/org_blocked', 'kit/signed_out'].includes(spoken.kind)) {
         expect(familyOf(spoken.kind, 'note')).toBe('stopped');
         expect(forWhom(spoken.kind, 'note')).toBe('you');

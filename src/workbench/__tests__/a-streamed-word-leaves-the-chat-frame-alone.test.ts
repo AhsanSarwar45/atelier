@@ -42,7 +42,7 @@ describe('a chat keeps its shape while an answer streams in', () => {
     expect(onlyWordsGrew(view([answer('')]), view([answer('Hi')]))).toBe(false);
   });
 
-  it('moves when the words become the kit speaking', () => {
+  it('moves when the words become the SDK speaking', () => {
     expect(onlyWordsGrew(view([answer('You')]), view([answer("You've hit your limit")]))).toBe(false);
   });
 

@@ -245,7 +245,7 @@ describe.each(bothWays)('a chat %s', (_name, fold) => {
  * The card in the rail, which is where the work went.
  *
  * Its line is read from the subagent's own rows rather than from the progress the
- * kit sends about it: the kit reports about twice a minute, and a card a
+ * SDK sends about it: the SDK reports about twice a minute, and a card a
  * half-minute behind is a card that says a file is being read that was read
  * already.
  */
@@ -291,7 +291,7 @@ describe('what the subagent’s card says it is doing', () => {
     expect(chip.getAttribute('data-word')).toBe('Thinking');
   });
 
-  it('falls back to the kit’s own last word before the subagent has said anything', () => {
+  it('falls back to the SDK’s own last word before the subagent has said anything', () => {
     const chip = cardFor(asOf((e) => e.type === 'agent.started'), 'Getting started');
     expect(chip.textContent).toContain('Getting started');
   });

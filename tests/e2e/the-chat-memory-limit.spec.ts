@@ -170,7 +170,7 @@ test.describe('the chat memory limit', () => {
       await expect(page.getByText('do not run it the same way again', { exact: false })).toBeVisible();
 
       // The app's own notes are off by default and folded when they are on
-      // (machine-lines.ts). Switched on and opened, they say in one line why
+      // (system-messages.ts). Switched on and opened, they say in one line why
       // the chat stopped.
       await page.getByTestId('open-kind-filter').click();
       await page.getByTestId('show-every-kind').click();

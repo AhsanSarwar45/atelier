@@ -21,7 +21,7 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
  * exist in front of the tool itself.
  */
 
-/** The list is a read of every conversation the kit knows about. */
+/** The list is a read of every conversation the SDK knows about. */
 export const LISTED_MS = 120_000;
 
 export interface Project {
@@ -99,7 +99,7 @@ function ourProcStart(): string {
  */
 export interface ClaimOptions {
   status?: 'busy' | 'idle';
-  /** `cli` is a terminal; `sdk-ts` is another program driving through the kit. */
+  /** `cli` is a terminal; `sdk-ts` is another program driving through the SDK. */
   entrypoint?: string;
 }
 
@@ -134,7 +134,7 @@ export function claimConversation(conversation: string, how: ClaimOptions = {}):
 /**
  * What the session says about itself, in its own words, beside its marker.
  *
- * The marker carries one bit — busy or idle — so a chat summarising itself and a
+ * The marker carries one bit — busy or idle — so a chat compacting itself and a
  * chat halfway through a command look identical from outside. A hook installed
  * in the session writes this line the moment it enters a state worth naming
  * (`workbench/hooks/session-doing.py`), and the sidecar believes it over
@@ -164,7 +164,7 @@ export function saysItIsDoing(
   return () => rmSync(file, { force: true });
 }
 
-/** One line of a record, in the shape the tool writes and the kit reads back. */
+/** One line of a record, in the shape the tool writes and the SDK reads back. */
 function line(
   chat: { id: string; cwd: string },
   parent: string | null,
@@ -225,7 +225,7 @@ function blocks(
  *
  * Driving a second agent from a run to make one would be a test of that agent.
  * What this writes instead is a record the sidecar genuinely reads, by the same
- * kit call it uses for every other chat.
+ * SDK call it uses for every other chat.
  */
 export function aChatSomebodyElseIsIn(
   projectPath: string,

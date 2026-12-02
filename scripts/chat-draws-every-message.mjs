@@ -10,12 +10,12 @@
  * Two halves:
  *
  *  - a real chat, one short turn and then `/compact`, so the answer the manager
- *    never got has to arrive — and arrive once, not twice, because the kit sends
+ *    never got has to arrive — and arrive once, not twice, because the SDK sends
  *    it both as a status and as a message it wrote itself (bw-1u1)
  *  - a message of a kind this app has never heard of, handed straight to the
  *    driver, because that is the whole rule: no list of kinds it is willing to
  *    hear (docs/agent-workbench.md §8.2.4)
- *  - a message the kit wrote itself, a command carrying a whole file, and a
+ *  - a message the SDK wrote itself, a command carrying a whole file, and a
  *    quiet line longer than one line — the three shapes that were drawn wrong
  *    rather than not at all (bw-1u1.35, .33, .40, .39)
  *  - a mode the tool changed by itself, and the permission card for a big
@@ -69,17 +69,17 @@ await driver.send({ text: '/compact', images: [] });
 await settle();
 const sinceCompact = drawn.slice(beforeCompact);
 
-// However the kit chose to say it — a status carrying the reason, or a message
+// However the SDK chose to say it — a status carrying the reason, or a message
 // with no stream behind it — it reaches the chat, and it reaches it once.
 const compactLines = sinceCompact.map(loud).filter((t) => /compact/i.test(t));
 
 // A kind with no branch anywhere in the driver. Handed to the real loop, not to
 // a copy of its tables: this is the line the fault removes.
 const beforeUnknown = drawn.length;
-driver.draw({ type: 'a_kind_this_app_has_never_heard_of', text: 'something the kit invented today' });
+driver.draw({ type: 'a_kind_this_app_has_never_heard_of', text: 'something the SDK invented today' });
 const unknownDrew = drawn.length - beforeUnknown;
 
-// A message the kit wrote ITSELF — no stream behind it, its words only in
+// A message the SDK wrote ITSELF — no stream behind it, its words only in
 // `message.content`. That arm drew nothing at all before this job, and the live
 // half above cannot guard it: the same sentence arrives as a status first and
 // the second copy is deliberately not drawn twice (bw-1u1.35).
@@ -138,7 +138,7 @@ const modeSaidAgain = drawn.slice(beforeSameMode).map(loud).filter((t) => /Permi
 
 // The card that asks about a call carries the same arguments the call does, and
 // they were cut on the row and not on the card (bw-1u1.42). No agent is needed:
-// the driver's own permission handler is what the kit calls.
+// the driver's own permission handler is what the SDK calls.
 const beforeAsk = drawn.length;
 void driver.onPermissionRequest('Write', { file_path: '/tmp/big.txt', content: 'x'.repeat(60_000) }, {});
 const card = drawn.slice(beforeAsk).find((e) => e.type === 'ask.permission');

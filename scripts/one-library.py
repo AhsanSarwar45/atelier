@@ -11,7 +11,7 @@ the rest of the app.
 Nothing about a hand-painted control fails a test — it renders, it clicks, it
 just looks wrong beside everything else. So this reads the screens' own markup,
 names every raw element carrying paint of its own, and exits non-zero, so it can
-stand as a gate.
+run as a CI check.
 
 It reads markup, not intent: every visible raw form control is an offence,
 whether or not it paints itself, because shared behavior and responsive hit

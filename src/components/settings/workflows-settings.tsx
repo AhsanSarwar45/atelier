@@ -8,6 +8,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+
 import { Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -16,14 +17,15 @@ import { Spinner } from '@/components/ui/spinner';
 import { request } from '@/lib/api';
 import type { CommandInfo } from '@/workbench/protocol';
 
-import { Label, ListEmpty, ListGroup, ListHeader, ListRow } from './library-list';
 import { useOpenItem } from './item-page';
+import { Label, ListEmpty, ListGroup, ListHeader, ListRow } from './library-list';
 import { WorkflowEditor } from './workflows-editor';
+
 import type { WorkflowAgent } from './workflow-agent';
 
 export type StageKind = 'agent' | 'command' | 'wait' | 'approval';
 export interface Route { outcome: string; to: string }
-/** The owner's gates an agent stage passes by itself. */
+/** The approvals an agent stage gives without asking the owner. */
 export interface StageAuto { plan: boolean; done: boolean; questions: boolean }
 export interface Stage { id: string; name: string; kind: StageKind; prompt: string; max_attempts?: number; routes: Route[]; auto?: StageAuto }
 export interface Workflow {

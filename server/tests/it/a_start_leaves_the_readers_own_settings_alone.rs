@@ -2,11 +2,11 @@
 //! reader's own Claude settings: nothing.
 //!
 //! This file used to prove the opposite. A first start wrote this program's
-//! chat-status gate into `<CLAUDE_CONFIG_DIR>/settings.json` and said so
+//! chat status hook into `<CLAUDE_CONFIG_DIR>/settings.json` and said so
 //! (bw-14ij.4) — one file shared by every project on the computer, edited by a
 //! program the person had only started, and outliving the app that wrote it.
 //! That was taken out: the registration belongs to the PROJECT, written by
-//! `atelier init` beside every other gate, and `atelier init` also takes the
+//! `atelier init` beside every other hook, and `atelier init` also takes the
 //! old global ones back out (bw-t26l.20).
 //!
 //! The rule behind that removal is proved at a function, against a folder handed
@@ -162,12 +162,12 @@ fn a_start_leaves_settings_the_reader_already_had_exactly_as_they_were() {
     let home = tempfile::tempdir().expect("a folder");
     let data = tempfile::tempdir().expect("a folder for its own files");
     let settings = home.path().join("settings.json");
-    // A file with a gate of the reader's own in it, so a start that rewrites
+    // A file with a hook of the user's own in it, so a start that rewrites
     // the file at all — even to add nothing — is caught.
     let theirs = r#"{
   "model": "opus",
   "hooks": {
-    "PreCompact": [{"matcher": "", "hooks": [{"type": "command", "command": "their-own-gate.py"}]}]
+    "PreCompact": [{"matcher": "", "hooks": [{"type": "command", "command": "their-own-hook.py"}]}]
   }
 }
 "#;
@@ -179,6 +179,6 @@ fn a_start_leaves_settings_the_reader_already_had_exactly_as_they_were() {
     assert_eq!(after, theirs, "a start rewrote settings of the reader's own");
     assert!(
         !after.contains(OURS),
-        "a start wrote this program's gate into the reader's own file: {after}"
+        "a start wrote this program's hook into the user's own file: {after}"
     );
 }

@@ -1,7 +1,7 @@
 /**
- * How full the bar is while a chat is summarising itself.
+ * How full the bar is while a chat is compacting itself.
  *
- * Summarising is the one thing a chat does that a reader cannot see the end of
+ * Compacting is the one thing a chat does that a reader cannot see the end of
  * and cannot interrupt: no line is written while it runs, the command card
  * above it is whatever was last run, and the only honest thing on the screen is
  * a clock counting up. It is also the one thing whose length we can predict —
@@ -23,7 +23,7 @@
  * The middle of 453 runs measured on this machine, in milliseconds.
  *
  * A default, not a constant of nature: a slower machine or a longer
- * conversation summarises for longer, and callers with a measured length of
+ * conversation compacts for longer, and callers with a measured length of
  * their own should pass it.
  */
 export const SUMMARY_TYPICAL_MS = 124_000;
@@ -59,8 +59,8 @@ export const SUMMARY_RUNS_ENOUGH = 5;
  * taken enough of them.
  *
  * Null rather than a number, so the caller decides what to stand in — and so
- * "we have not watched this project summarise yet" is a different answer from
- * "this project summarises in 124 seconds".
+ * "no compaction has been timed in this project yet" is a different answer from
+ * "this project compacts in 124 seconds".
  */
 export function ownSummaryMedian(runs: number[], enough = SUMMARY_RUNS_ENOUGH): number | null {
   const sane = runs.filter((ms) => ms > 0).sort((a, b) => a - b);
@@ -72,7 +72,7 @@ export function ownSummaryMedian(runs: number[], enough = SUMMARY_RUNS_ENOUGH): 
 /**
  * What the bar should fill against for a project, given the runs it has taken.
  *
- * Every project summarises at its own length: a long conversation in a large
+ * Every project compacts at its own speed: a long conversation in a large
  * repository takes longer than a short one on the same machine, and the median
  * of 453 runs across all of them is nobody's number in particular. So a project
  * the app has watched enough of is measured against itself, and the

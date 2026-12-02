@@ -104,7 +104,7 @@ test('the instructions editor replaces the boxes that only became prompt text', 
   const { id, repo } = await project(request, 'Spoken For');
   try {
     await page.goto(`/project?id=${id}&settings=review`);
-    // The review section keeps only what a gate actually reads.
+    // The review section keeps only the settings the review check actually reads.
     await expect(page.getByRole('combobox', { name: 'External review' })).toBeVisible();
     await expect(page.getByLabel('Evidence required')).toHaveCount(0);
     await expect(page.getByLabel('Visual proof for interface changes')).toHaveCount(0);

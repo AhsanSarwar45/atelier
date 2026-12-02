@@ -5,7 +5,7 @@ import { canCompose, sessionOwnership } from '@/workbench/running';
 describe.each(['claude', 'codex'])('%s chat ownership', () => {
   it('does not confuse terminal origin with current external ownership', () => {
     const ownership = sessionOwnership('dormant', 'provider-session', false);
-    expect(ownership).toEqual({ kind: 'unheld', externalId: 'provider-session' });
+    expect(ownership).toEqual({ kind: 'unowned', externalId: 'provider-session' });
     expect(canCompose(ownership)).toBe(true);
   });
 

@@ -9,7 +9,7 @@
 
 use atelier::workbench::grids::{self, get_cell, load, proof, search, Prints};
 use atelier::workbench::store::Store;
-use atelier::workbench::tasks::checks::{Gate, Run};
+use atelier::workbench::tasks::checks::{CheckResults, Run};
 use crate::gaps::*;
 use serde_json::json;
 
@@ -62,7 +62,7 @@ fn task_on_glare_gpu(store: &Db) -> i64 {
         "plan": {"steps": [{"id": "a", "text": "Work on glare", "checks": [check]}]},
         "cells": [{"grid": "camera", "row": "glare", "col": "gpu"}]});
     let number = ask(store, "create", None, payload, None).unwrap().task.number;
-    let mut red = Gate::default();
+    let mut red = CheckResults::default();
     red.runs.entry("a".into()).or_default().insert("unit".into(),
         Run { command: "cargo test glare".into(), exit: 101, output: "FAILED".into(), output_tail: "FAILED".into(), ..Default::default() });
     ask(store, "start", Some(number), json!({}), Some(red)).unwrap();

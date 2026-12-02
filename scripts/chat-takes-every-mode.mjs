@@ -1,14 +1,14 @@
 /**
  * Every permission mode the chat's picker offers can actually be taken.
  *
- * The picker lists what the kit says it accepts, and one of those — bypass —
+ * The picker lists what the SDK says it accepts, and one of those — bypass —
  * came back as a 500 the first time the manager picked it: "Cannot set
  * permission mode to bypassPermissions because the session was not launched
  * with --dangerously-skip-permissions" (2026-08-17). A session is now started
  * with permission to switch while still starting in the mode it is pinned to
  * (bw-1u1, docs/agent-workbench.md §3.1).
  *
- * It drives THE DRIVER, not the kit: a copy of the launch options here would
+ * It drives THE DRIVER, not the SDK: a copy of the launch options here would
  * pass with its own flag set while the app's own session was refused, which is
  * exactly the fault this check exists for.
  *
@@ -45,7 +45,7 @@ for (const mode of CLAUDE_PERMISSION_MODES) {
   }
 }
 
-// The same decision, taken twice. A rule meant to stop the kit saying one thing
+// The same decision, taken twice. A rule meant to stop the SDK saying one thing
 // in two shapes used to swallow the second of these, so a mode he had just
 // picked changed in silence (bw-1u1.32).
 const beforeTwice = said.length;
@@ -55,7 +55,7 @@ try {
 } catch {
   // Already reported above if it cannot be set at all.
 }
-// Only the driver's own line for it: the kit has its own things to say about a
+// Only the driver's own line for it: the SDK has its own things to say about a
 // mode changing, and those are not what went missing.
 const twice = said.slice(beforeTwice).filter((line) => line.includes(`is now ${DEFAULT_PERMISSION_MODE}`)).length;
 await driver.close();

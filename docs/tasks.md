@@ -417,7 +417,7 @@ a type or an item off (`disabled`, `disabled_items`). The file:
 ```json
 {"types": [{"name": "api_change", "description": "…", "code": true, "review": false}],
  "items": {"ui_change": [{"id": "phone", "text": "Works on a phone screen", "checks": []}]},
- "skills": {"ui_feature": ["ui-copy", "web-qa"]},
+ "skills": {"ui_feature": ["standard-wording", "web-qa"]},
  "disabled": ["render_change"], "disabled_items": {"ui_change": ["long-text"]}}
 ```
 
@@ -426,7 +426,7 @@ shows) that an agent reads before working a task of the type. A project's
 list for a type replaces the install's; an empty list names none. The
 built-in types name none: the install sets them, from settings (**Task
 types**: each type's skills, **Add a skill** and remove) or with
-`atelier task types edit TYPE <<< '{"skills": ["ui-copy"]}'`. The reply to
+`atelier task types edit TYPE <<< '{"skills": ["standard-wording"]}'`. The reply to
 `create` and to `start` names the type's skills to read.
 `GET /api/workbench/task-types` gives each type's `skills` and the
 library's skills as `library: [{id, name, description}]`.
@@ -448,7 +448,7 @@ to use instead), and default items (`types.rs`, `TYPES`):
 |---|---|
 | `bug` | `repro-test`, `same-bug-elsewhere` |
 | `feature` | `edge-cases`, `docs-updated` |
-| `ui_change`, `ui_feature` | `existing-components`, `screen-sizes`, `ui-copy`, `edge-cases`, `keyboard` |
+| `ui_change`, `ui_feature` | `existing-components`, `screen-sizes`, `standard-wording`, `edge-cases`, `keyboard` |
 | `ui_bug` | `repro-test` and the five above |
 | `render_change`, `render_feature` | `same-view`, `frame-time`, `artifacts` |
 | `render_bug` | `repro-scene`, `same-view`, `frame-time` |
@@ -468,7 +468,7 @@ every type is there; the reasons are kept on the task for the owner.
 A type's default items are answered in `plan.requirements`, each
 `{id, text, checks}` or `{id, text, declined}` (a reason it does not apply).
 Agents' creates are refused while one is missing or unanswered. Items with
-checks are gate items like the plan's own. A task the owner makes from grid
+checks are checked like the plan's own items. A task the owner makes from grid
 cells gets the type's items, with their checks copied in; `start` waits
 until every other item has checks or a declined reason (`amend`). A task
 keeps the items it was created with.

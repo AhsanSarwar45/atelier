@@ -1,8 +1,8 @@
 /**
  * What each kind of thing an agent does looks like: its mark and its colour.
  *
- * Split from the rules next door for the same reason the machine lines are
- * split (`machine-look.ts`): `said-what-it-ran.ts` imports nothing at run time,
+ * Split from the rules next door for the same reason the system messages are
+ * split (`system-message-style.ts`): `tool-call-summary.ts` imports nothing at run time,
  * so a plain node script can read the real rules without dragging React and
  * lucide in behind them. Which kind a command lands in is decided there; this
  * file only says how that kind is drawn.
@@ -49,20 +49,20 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-import type { RanKind } from '@/workbench/said-what-it-ran';
+import type { RanKind } from '@/workbench/tool-call-summary';
 
 /**
  * The eight bands, loudest first.
  *
  * The order is the order a reader's eye should find them in: something was
- * deleted, a gate ran, the code changed, the board moved, the history moved,
+ * deleted, a build, test or lint ran, the code changed, the board moved, the history moved,
  * and then the three quiet ones — looking, running, and the machine's own
  * plumbing. Fifty-five of every hundred rows are those last three, which is
  * why they are grey rather than a colour competing with the delete.
  */
 export type RanBand =
   | 'deleting'
-  | 'gates'
+  | 'checks'
   | 'changing'
   | 'board'
   | 'history'
@@ -72,7 +72,7 @@ export type RanBand =
 
 export const RAN_BANDS: RanBand[] = [
   'deleting',
-  'gates',
+  'checks',
   'changing',
   'board',
   'history',
@@ -84,7 +84,7 @@ export const RAN_BANDS: RanBand[] = [
 /** The colour of a band. Spelled out, never interpolated — see the note above. */
 const BAND_COLOUR: Record<RanBand, string> = {
   deleting: 'text-danger',
-  gates: 'text-warning',
+  checks: 'text-warning',
   changing: 'text-success',
   board: 'text-epic',
   history: 'text-info',
@@ -96,9 +96,9 @@ const BAND_COLOUR: Record<RanBand, string> = {
 /** Which band each kind sits in. */
 const BAND_OF: Record<RanKind, RanBand> = {
   grave: 'deleting',
-  build: 'gates',
-  test: 'gates',
-  lint: 'gates',
+  build: 'checks',
+  test: 'checks',
+  lint: 'checks',
   edit: 'changing',
   board: 'board',
   vcs: 'history',

@@ -37,7 +37,7 @@ const FIXTURE = join(__dirname, '..', '.workbench-run-settings');
 /** The file this case writes, and the app reads back. */
 const SETTINGS = join(FIXTURE, '.claude', 'settings.json');
 
-/** What the owner has already set, in the kit's own spelling: plan only, on Sonnet. */
+/** What the owner has already set, in the SDK's own spelling: plan only, on Sonnet. */
 const SET = { model: 'sonnet', permissions: { defaultMode: 'plan' } };
 
 /** The width this is looked at, with both columns open. */
@@ -115,7 +115,7 @@ test.describe('a chat the app starts', () => {
     await expect(mode).toHaveText('Plan only');
 
     // The model likewise, and not the empty slot this used to be: the picker
-    // draws the name the settings hold whether or not the kit's own list has a
+    // draws the name the settings hold whether or not the SDK's own list has a
     // prettier one for it.
     await expect(model).toHaveAttribute('data-current', SET.model, { timeout: HELLO_MS });
     await expect(model).not.toHaveText('Model');

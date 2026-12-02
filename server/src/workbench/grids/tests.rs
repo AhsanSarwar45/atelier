@@ -117,7 +117,7 @@ fn task_create(store: &Store, session: &str, cells: Value) -> Result<tasks::Outc
     owner_says(store, session, "@task do these cells");
     let plan = cell_plan(store, &cells);
     tasks::apply(store, &tasks::Request { types: Default::default(), approval_off: false,
-        gate: None,
+        check_results: None,
         action: "create".into(),
         actor: "agent".into(),
         session: Some(session.into()),
@@ -134,7 +134,7 @@ fn task_create(store: &Store, session: &str, cells: Value) -> Result<tasks::Outc
 fn task(store: &Store, session: Option<&str>, actor: &str, action: &str, number: i64, payload: Value) -> Result<tasks::Outcome, TaskError> {
     let existing = tasks::get(store.connection(), "p", number).ok().flatten();
     tasks::apply(store, &tasks::Request { types: Default::default(), approval_off: false,
-        gate: tasks::gate::tests::simulated(existing.as_ref(), action),
+        check_results: tasks::check_state::tests::simulated(existing.as_ref(), action),
         action: action.into(),
         actor: actor.into(),
         session: session.map(str::to_string),
@@ -627,7 +627,7 @@ fn chat(store: &Store, id: &str, title: &str) {
 fn agent_create(store: &Store, session: &str, cells: Value) -> Result<tasks::Outcome, TaskError> {
     let plan = cell_plan(store, &cells);
     tasks::apply(store, &tasks::Request { types: Default::default(), approval_off: false,
-        gate: None,
+        check_results: None,
         action: "create".into(),
         actor: "agent".into(),
         session: Some(session.into()),

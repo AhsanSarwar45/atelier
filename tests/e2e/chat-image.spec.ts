@@ -18,7 +18,7 @@ import { quadrantPng } from './fixture-png';
  *
  * A real chat cannot be told to hold an image on cue, so the chat here is
  * written rather than waited for: a record in the shape the tool writes and the
- * kit reads back, under a fixture project of this run's own. That is the same
+ * SDK reads back, under a fixture project of this run's own. That is the same
  * ground the live-chat cases stand on (tests/e2e/chat-live.spec.ts), and it is
  * the only thing the app and the tool that wrote the record share.
  *
@@ -44,7 +44,7 @@ function recordDir(projectPath: string): string {
   return join(configDir(), 'projects', projectPath.replace(/[^a-zA-Z0-9]/g, '-'));
 }
 
-/** One line of a record, in the shape the tool writes and the kit reads back. */
+/** One line of a record, in the shape the tool writes and the SDK reads back. */
 function row(chat: { id: string; cwd: string }, parent: string | null, type: 'user' | 'assistant', content: unknown) {
   const uuid = randomUUID();
   return {

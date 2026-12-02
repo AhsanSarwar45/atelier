@@ -30,7 +30,7 @@ pub struct TaskType {
 const UI_ITEMS: &[(&str, &str)] = &[
     ("existing-components", "Uses the app's existing components and styles; nothing new is built where one already exists"),
     ("screen-sizes", "Screenshots at phone and desktop widths show nothing overflows, overlaps or is cut off"),
-    ("ui-copy", "New or changed text follows the ui-copy skill"),
+    ("standard-wording", "New or changed text follows the standard-wording skill"),
     ("edge-cases", "Long text, empty, loading and error states don't break the layout"),
     ("keyboard", "Every control works with the keyboard and has an accessible name"),
 ];
@@ -39,7 +39,7 @@ const UI_BUG_ITEMS: &[(&str, &str)] = &[
     ("repro-test", "A test reproduces the bug and fails before the fix"),
     ("existing-components", "Uses the app's existing components and styles; nothing new is built where one already exists"),
     ("screen-sizes", "Screenshots at phone and desktop widths show nothing overflows, overlaps or is cut off"),
-    ("ui-copy", "New or changed text follows the ui-copy skill"),
+    ("standard-wording", "New or changed text follows the standard-wording skill"),
     ("edge-cases", "Long text, empty, loading and error states don't break the layout"),
     ("keyboard", "Every control works with the keyboard and has an accessible name"),
 ];
@@ -149,7 +149,7 @@ pub const TYPES: &[TaskType] = &[
     TaskType { name: "chore", code: true, review: false,
         plan: "steps[] {id, text}",
         result: "steps[] {id, done, output?, reason?} (reason required when not done)",
-        description: "Upkeep with no change in behaviour: dependencies, config, build scripts, cleanup.",
+        description: "Maintenance with no change in behaviour: dependencies, config, build scripts, cleanup.",
         items: &[] },
     TaskType { name: "general", code: false, review: false,
         plan: "outcome, done_when[] {id, text}",

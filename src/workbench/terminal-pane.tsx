@@ -71,8 +71,8 @@ import { Terminal } from '@xterm/xterm';
 import { apiUrl } from '@/lib/api-base';
 import { cn } from '@/lib/utils';
 
-import { clipboardKeys, meansToOpen, openLink, resyncScrollbar, shellClipboard, touchScroll } from './terminal-habits';
 import { useTerminalShells } from './terminal-shells';
+import { clipboardKeys, meansToOpen, openLink, resyncScrollbar, shellClipboard, touchScroll } from './terminal-shortcuts';
 
 import '@xterm/xterm/css/xterm.css';
 
@@ -177,7 +177,7 @@ export function TerminalPane({
     // unreadable. The app's scale dresses the box around it instead.
     //
     // The rest is what a desktop terminal does without being asked:
-    // `terminal-habits.ts` says why each of those is here.
+    // `terminal-shortcuts.ts` says why each of those is here.
     let lastPointer = 'mouse';
     const opens = (event: MouseEvent, uri: string): void => {
       if (meansToOpen(event, lastPointer)) openLink(uri);

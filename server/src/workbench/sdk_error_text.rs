@@ -165,16 +165,16 @@ pub fn condition(provider: &str, text: &str) -> Option<Value> {
     }))
 }
 
-/// A whole answer that is nothing but the kit saying a usage limit is hit.
+/// A whole response that is only the SDK's usage limit message.
 ///
-/// While a chat is blocked by its usage limit the kit still runs the turns it starts
+/// While a chat is blocked by its usage limit the SDK still runs the turns it starts
 /// on its own — a background command finishing wakes it — and each one ends,
 /// cleanly, on that one sentence: `You've hit your session limit · resets
 /// 2:10am (Asia/Karachi)`. Read as an answer, it cleared the limit, the chat
 /// said Ready, and the resume planned for the reset was dropped (bw-uic5z).
 ///
-/// Narrow on purpose (bw-7pfr): the answer has to open with the kit's own
-/// words and be short, so an answer that only talks about a limit is still an
+/// Narrow on purpose (bw-7pfr): the response has to start with the SDK's
+/// message text and be short, so an answer that only talks about a limit is still an
 /// answer.
 pub fn limit_refusal(provider: &str, said: &str) -> Option<Value> {
     let said = said.trim().replace('\u{2019}', "'");
@@ -189,11 +189,11 @@ pub fn limit_refusal(provider: &str, said: &str) -> Option<Value> {
 
 /// A Claude allowance packet, read as the condition it reports.
 ///
-/// The one path that could ever set a real `retryAt`: this kit sends the reset
+/// The one path that could ever set a real `retryAt`: this SDK sends the reset
 /// as an epoch second, where the sentence beside it names a wall clock. It is
 /// unreached — nothing calls it but its own test — and it is kept rather than
-/// deleted because the packet is still what the kit sends and this is still
-/// the right reading of it (bw-d516).
+/// deleted because the SDK still sends this message and this is still the
+/// correct way to parse it (bw-d516).
 pub fn allowance(message: &Value) -> Value {
     let info = &message["rate_limit_info"];
     let state = if info["errorCode"] == "credits_required" {
@@ -259,7 +259,7 @@ mod tests {
         assert_eq!(signal["kind"], "usage_limit");
         assert_eq!(signal["resets"], "resets 9pm (Asia/Karachi)");
 
-        // What the kit adds after the time is a separate clause, not part of it.
+        // Text the SDK adds after the time is a separate clause, not part of it.
         assert_eq!(
             condition("claude", "You've hit your weekly limit · resets Aug 23, 1pm · progress saved").unwrap()
                 ["resets"],

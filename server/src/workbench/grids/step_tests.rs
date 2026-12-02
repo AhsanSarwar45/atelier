@@ -118,7 +118,7 @@ fn create(store: &Store, cells: &[(&str, &str)]) -> Result<tasks::Outcome, TaskE
 fn task(store: &Store, action: &str, number: i64, payload: Value) -> Result<tasks::Outcome, TaskError> {
     let current = tasks::get(store.connection(), "p", number).unwrap();
     tasks::apply(store, &tasks::Request {
-        gate: tasks::gate::tests::simulated(current.as_ref(), action),
+        check_results: tasks::check_state::tests::simulated(current.as_ref(), action),
         action: action.into(),
         actor: "agent".into(),
         session: Some("s1".into()),
@@ -225,7 +225,7 @@ fn order_refuses_unknown_cells_and_cycles_in_cell_prerequisites() {
 }
 
 /// A task may reference a cell whose prerequisites are not done: tasks
-/// never gate cells, and cells never gate tasks.
+/// never block cells, and cells never block tasks.
 #[test]
 fn a_task_may_reference_a_cell_whose_prerequisites_are_not_done() {
     let (_d, store) = store();

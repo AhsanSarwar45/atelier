@@ -331,7 +331,7 @@ describe('the whole vocabulary for what a chat is doing', () => {
    *
    * Written out here rather than read off the tables under test, so a table
    * edited by hand cannot quietly agree with itself. The manager's screenshot,
-   * 2026-08-22, is why there is more than one row: a two-minute summarising run
+   * 2026-08-22, is why there is more than one row: a two-minute compacting run
    * drawn as `Working 1h 38m`, which is what a reading with a single
    * busy-or-not signal has to say about every one of these.
    */
@@ -347,7 +347,7 @@ describe('the whole vocabulary for what a chat is doing', () => {
     { doing: 'thinking', word: 'Thinking', mark: 'thinking', counts: true, working: true },
     { doing: 'answering', word: 'Answering', mark: 'answering', counts: true, working: true },
     { doing: 'running', word: 'Running', mark: 'running', counts: true, working: true },
-    { doing: 'summarising', word: 'Summarising', mark: 'summarising', counts: true, working: true },
+    { doing: 'compacting', word: 'Compacting', mark: 'compacting', counts: true, working: true },
     { doing: 'retrying', word: 'Retrying', mark: 'retrying', counts: true, working: true },
     { doing: 'helping', word: 'Background working', mark: 'helping', counts: true, working: true },
     { doing: 'working', word: 'Working', mark: 'working', counts: true, working: true },
@@ -457,7 +457,7 @@ describe('the whole vocabulary for what a chat is doing', () => {
     // specific, and one we worked out is only as good as the tail of a file.
     expect(chatState({ state: 'thinking' }).told).toBe(true);
     expect(chatState({ state: 'dormant', externalSession: externalSession({ doing: 'working' }) }).told).toBe(false);
-    expect(chatState({ state: 'dormant', externalSession: externalSession({ doing: 'summarising', told: true }) }).told).toBe(true);
+    expect(chatState({ state: 'dormant', externalSession: externalSession({ doing: 'compacting', told: true }) }).told).toBe(true);
   });
 
   it('passes the external session’s own detail through, and null where there is none', () => {
@@ -468,7 +468,7 @@ describe('the whole vocabulary for what a chat is doing', () => {
   });
 
   it('forgets what a dropped chat was doing, and that it was ever told it', () => {
-    const stale = withoutActivity(externalSession({ doing: 'summarising', since: 1_000, detail: 'freeing up room', told: true }));
+    const stale = withoutActivity(externalSession({ doing: 'compacting', since: 1_000, detail: 'freeing up room', told: true }));
     expect(stale).toEqual({ ...externalSession(), doing: 'unknown', since: null, turnSince: null, detail: null, told: false });
   });
 });
@@ -477,15 +477,15 @@ describe('the order the two signals are combined in', () => {
   const now = 1_787_138_400_000;
 
   it('takes what the session said about itself over what we read off its record', () => {
-    // The one-sided failure this prevents: a summarising chat is silent for two
+    // The one-sided failure this prevents: a compacting chat is silent for two
     // minutes, so the record reads it as a chat somebody walked away from —
     // confidently, and wrongly, exactly when the screen matters most.
     expect(
       whatItIsDoing({
-        told: { doing: 'summarising', since: now - 40_000 },
+        told: { doing: 'compacting', since: now - 40_000 },
         read: { doing: 'idle', since: null },
       }),
-    ).toEqual({ doing: 'summarising', since: now - 40_000, detail: null, told: true });
+    ).toEqual({ doing: 'compacting', since: now - 40_000, detail: null, told: true });
   });
 
   it('never lets a guess override a told state, however sure the guess looks', () => {
@@ -558,7 +558,7 @@ describe('the order the two signals are combined in', () => {
  */
 describe('what the end of a record names outright', () => {
   /**
-   * A rate-limited turn, whole and verbatim off this disk — every field the kit
+   * A rate-limited turn, whole and verbatim off this disk — every field the SDK
    * wrote, down to the timestamp and the version that wrote it.
    */
   const LIMIT = String.raw`{"parentUuid":"ef400a78-ddbc-4c3b-88a4-00e0079e8cc3","isSidechain":false,"type":"assistant","uuid":"5b8cf753-2bf1-49d9-ae0a-c0f524914b5d","timestamp":"2026-07-27T09:34:40.248Z","message":{"id":"1a6329e6-3cdf-4d38-a2d9-c55822ffa708","container":null,"model":"<synthetic>","role":"assistant","stop_details":null,"stop_reason":"stop_sequence","stop_sequence":"","type":"message","usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":null,"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":null,"iterations":null,"speed":null},"content":[{"type":"text","text":"You've hit your session limit · resets 4:40pm (Asia/Karachi)"}],"context_management":null},"requestId":"req_011CdSLKM1m8WdMVJ82ChskD","error":"rate_limit","isApiErrorMessage":true,"apiErrorStatus":429,"session_id":"96fb6595-d318-4b42-9637-074a87e40701","userType":"external","entrypoint":"cli","cwd":"/home/ahsan/dev/aspen/services/api/src","sessionId":"96fb6595-d318-4b42-9637-074a87e40701","version":"2.1.220","gitBranch":"staging"}`;
@@ -566,11 +566,11 @@ describe('what the end of a record names outright', () => {
   /**
    * A subagent being started, verbatim but for the brief's own thousand words, which
    * are cut where the quoting shows. Every key, the tool's name and the shape
-   * around them are the kit's.
+   * around them are the SDK's.
    */
   const DISPATCH = String.raw`{"parentUuid":"d0f46e0b-aaad-4d37-8510-022647126544","isSidechain":false,"message":{"model":"claude-opus-5","id":"msg_011Cdc2AMuH8HFBoCMykLkR8","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_01XkpAoA87f6uJqFhZCJ5DW8","name":"Agent","input":{"subagent_type":"scout","description":"Locate quiz grade placeholder rendering","prompt":"In /home/ahsan/dev/aspen, find how the ProgramQuiz ${'`'}passCont"},"caller":{"type":"direct"}}],"stop_reason":"tool_use","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":4031,"cache_read_input_tokens":49293,"output_tokens":643,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":4031,"ephemeral_5m_input_tokens":0},"inference_geo":"not_available","iterations":[{"input_tokens":2,"output_tokens":643,"cache_read_input_tokens":49293,"cache_creation_input_tokens":4031,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":4031},"type":"message"}],"speed":"standard"},"diagnostics":null},"requestId":"req_011Cdc2AFwr8tuwtDTL3sYkp","type":"assistant","uuid":"51fc62b4-023c-43c3-9ac5-10a107fe4c79","timestamp":"2026-08-01T12:22:41.776Z","effort":"xhigh","session_id":"fcba6a02-3eca-44e4-b942-3912d37ecaa1","userType":"external","entrypoint":"cli","cwd":"/home/ahsan/dev/aspen","sessionId":"fcba6a02-3eca-44e4-b942-3912d37ecaa1","version":"2.1.220","gitBranch":"staging"}`;
 
-  /** The kit's own shape for a line it wrote in place of an answer. */
+  /** The SDK's own shape for a line it wrote in place of an answer. */
   function apiError(text: string) {
     return {
       type: 'assistant',
@@ -579,7 +579,7 @@ describe('what the end of a record names outright', () => {
     };
   }
 
-  /** A line starting one subagent, as the kit writes the call. */
+  /** A line starting one subagent, as the SDK writes the call. */
   function sends(name: string, input: Record<string, unknown>) {
     return {
       type: 'assistant',
@@ -596,7 +596,7 @@ describe('what the end of a record names outright', () => {
 
   it('keeps the time and drops what the reader already knows', () => {
     // All three wordings are on this disk. The zone is this machine's own — the
-    // kit prints the local one — and "progress saved" is reassurance rather than
+    // SDK prints the local one — and "progress saved" is reassurance rather than
     // a time. The date survives, because it is the only sign of a long wait.
     expect(tailState(apiError("You've hit your session limit · resets 5:40pm (Asia/Karachi) · progress saved"))).toEqual(
       { doing: 'retrying', detail: 'resets 5:40pm' },
@@ -610,7 +610,7 @@ describe('what the end of a record names outright', () => {
     ).toEqual({ doing: 'retrying', detail: 'resets Aug 23, 1pm' });
   });
 
-  it('claims no retry where the kit named no moment for one', () => {
+  it('claims no retry where the SDK named no moment for one', () => {
     // Every one of these is on this disk too, and not one of them says when
     // anything resumes. Drawing Retrying over them would promise a return that
     // is never coming; they are a turn that ended, which the timers say.
@@ -655,11 +655,11 @@ describe('what the end of a record names outright', () => {
   });
 
   it('cuts a brief too long to fit back to a whole word', () => {
-    const long = tailState(sends('Agent', { description: 'Work out why the summarising bar holds at the end' }));
+    const long = tailState(sends('Agent', { description: 'Work out why the compacting bar holds at the very end' }));
     expect(long?.doing).toBe('helping');
-    // Cut on the character it reads as broken — "holds at the e…" — so the
+    // Cut on the character it reads as broken — "holds at the ve…" — so the
     // part-word goes too. A brief is a person's sentence, not a field width.
-    expect(long?.detail).toBe('Work out why the summarising bar holds at the…');
+    expect(long?.detail).toBe('Work out why the compacting bar holds at the…');
     expect(long!.detail!.length).toBeLessThanOrEqual(48);
     const another = sends('Agent', { description: 'Reconcile every screen against the one reading of a chat' });
     expect(tailState(another)?.detail).toBe('Reconcile every screen against the one reading…');
@@ -678,7 +678,7 @@ describe('what the end of a record names outright', () => {
     expect(
       tailState({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }),
     ).toBeNull();
-    // A person's line is not the kit naming a state, whatever is written on it.
+    // A user line is not the SDK naming a state, whatever is written on it.
     expect(
       tailState({ type: 'user', message: { role: 'user', content: "You've hit your session limit · resets 4pm" } }),
     ).toBeNull();
@@ -795,7 +795,7 @@ describe('a state the record named, against the timers', () => {
 /**
  * One event, one reading, whoever is driving.
  *
- * A chat folding itself up used to be drawn three ways: Claude typed
+ * A compacting chat used to be drawn three ways: Claude typed
  * "Compacting..." into the middle of its own answer, Codex's own
  * compaction_update drew an "unrecognized update" note, and only a chat open
  * in an external session got the label, the mark and the bar. The normalizer
@@ -803,24 +803,24 @@ describe('a state the record named, against the timers', () => {
  * that: a chat of ours in that state reads exactly as an external session does
  * (bw-ryh3.2).
  */
-describe('a chat of ours folding itself up', () => {
+describe('a compacting chat started in the app', () => {
   it('reads the same as one somebody else holds', () => {
-    const ours = chatState({ state: 'summarising', label: '', since: 1_000, turnSince: 1_000 });
+    const ours = chatState({ state: 'compacting', label: '', since: 1_000, turnSince: 1_000 });
     const theirs = chatState({
       state: 'dormant',
       label: '',
-      externalSession: { id: 'x', client: 'program', doing: 'summarising', since: 1_000 },
+      externalSession: { id: 'x', client: 'program', doing: 'compacting', since: 1_000 },
     });
-    expect(ours.doing).toBe('summarising');
+    expect(ours.doing).toBe('compacting');
     expect(ours.word).toBe(theirs.word);
     expect(ours.mark).toBe(theirs.mark);
     expect(ours.working).toBe(theirs.working);
     expect(ours.working).toBe(true);
   });
 
-  it('counts the seconds it has been folding', () => {
-    const state = chatState({ state: 'summarising', label: '', since: 1_000, turnSince: 1_000 });
-    expect(counting('summarising')).toBe(true);
+  it('counts the seconds it has been compacting', () => {
+    const state = chatState({ state: 'compacting', label: '', since: 1_000, turnSince: 1_000 });
+    expect(counting('compacting')).toBe(true);
     expect(state.since).toBe(1_000);
   });
 
@@ -829,10 +829,10 @@ describe('a chat of ours folding itself up', () => {
    * disagree about what to call this — "Compacting" from one, nothing at all
    * from another — and the screen has had one word for it all along.
    */
-  it('says Summarising whatever the adapter calls it', () => {
-    expect(chatState({ state: 'summarising', label: 'Compacting', since: null }).doing).toBe(
-      'summarising',
+  it('says Compacting whatever the adapter calls it', () => {
+    expect(chatState({ state: 'compacting', label: 'Compacting', since: null }).doing).toBe(
+      'compacting',
     );
-    expect(chatState({ state: 'summarising', label: '', since: null }).word).toBe('Summarising');
+    expect(chatState({ state: 'compacting', label: '', since: null }).word).toBe('Compacting');
   });
 });

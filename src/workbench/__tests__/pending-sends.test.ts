@@ -46,7 +46,7 @@ describe('a line drawn before the server has spoken it back', () => {
   it('is drawn exactly as the server’s copy will be, so the swap shows nothing', () => {
     const [row] = linesInFlight([{ id: 'line-1', text: 'hello', images: [] }], [], []).sent;
     // `composedHere` among the fields: the server's copy carries it, and a row
-    // drawn without it would be filed as a machine line (bw-oamr.1).
+    // drawn without it would be filed as a system message (bw-oamr.1).
     expect(row).toEqual({ ...said('line-1', 'user'), text: 'hello', composedHere: true });
   });
 });

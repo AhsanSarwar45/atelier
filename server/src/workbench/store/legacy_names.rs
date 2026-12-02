@@ -33,6 +33,11 @@ const PROVIDER_KEYS: &[(&str, &str, &str)] = &[
     ("watcher", "config", "$.runsOn"),
 ];
 
+/// The old name of the `compacting` chat state. Older builds of `atelier hook
+/// doing` wrote it into the status files of external sessions, and
+/// `external::marker_doing` still reads it.
+pub(crate) const OLD_COMPACTING_STATE: &str = "summarising";
+
 fn columns(connection: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
     let mut statement = connection.prepare(&format!("PRAGMA table_info(\"{table}\")"))?;
     let names = statement.query_map([], |row| row.get::<_, String>(1))?;
@@ -301,6 +306,85 @@ pub fn rename_image_sweep_file(current: &std::path::Path) {
 pub const OLD_IMAGE_HOOK: &str = "picture-gate.py";
 pub const OLD_IMAGE_HOOK_FILE: &str = "machinery/hooks/picture-gate.py";
 
+/// Every hook name an older build wrote into a project's `.claude/settings.json`,
+/// `.codex/hooks.json`, Goose plugin or Git guard, as `atelier hook <name>` or
+/// as a script path, except `doing`, which is still current. `join::tidy`
+/// removes the hook entries that run one of these, and `rules::hook` exits 0
+/// silently for them until it does.
+pub(crate) const RETIRED_HOOKS: &[&str] = &[
+    "workflow-gate", "board-actor", "board-merge-gate", "board-status-gate",
+    "wait-gate", "board-touch", "board-prime", "board-push", "completion-gate",
+    "board-gate", "landing-gate",
+    "workflow-gate.py", "board-actor.py", "board-merge-gate.py",
+    "board-status-gate.py", "wait-gate.py", "board-touch.py",
+    "board-prime.py", "board-push.py", "completion-gate.py", "board-gate.py",
+    "landing-gate.py",
+    "report-gate.py", "publish-gate.py", "plan-doc-lint.py",
+    OLD_IMAGE_HOOK,
+    "agent-fence.py", "slice-gate.py", "helper-proof.py", "habit-reading.py",
+];
+
+/// Cache files in the app's data folder that older builds wrote under another
+/// name, as `(old name, current name)`: the binary fingerprints
+/// (`handover`) and the transcript scans (`claude::record_scan`).
+const RENAMED_DATA_FILES: &[(&str, &str)] = &[
+    ("program-looks.json", "binary-fingerprints.json"),
+    ("record-passes.json", "transcript-scans.json"),
+];
+
+/// Rename each file in `RENAMED_DATA_FILES` in `data_dir` to its current
+/// name, once. A file whose current name already exists is left alone.
+pub fn rename_data_files(data_dir: &std::path::Path) {
+    for (old, current) in RENAMED_DATA_FILES {
+        let old = data_dir.join(old);
+        let current = data_dir.join(current);
+        if !current.exists() && old.exists() {
+            let _ = std::fs::rename(&old, &current);
+        }
+    }
+}
+
+/// The old name of the `task.check_state` column, which keeps a task's
+/// recorded check state (`{hashes, runs, flags, met, startCommit, baseline}`),
+/// and of the key under which an `amended` task event keeps the check state
+/// the amend replaced.
+const OLD_CHECK_STATE: &str = "gate";
+
+/// Rename the old check state column of `task` to `check_state`. Called by
+/// `tasks::ensure_schema` after the task table is created and before missing
+/// columns are added; it does nothing on a database that has already been
+/// renamed.
+pub fn rename_check_state_column(connection: &Connection) -> rusqlite::Result<()> {
+    let names = columns(connection, "task")?;
+    if names.iter().any(|name| name == OLD_CHECK_STATE) && !names.iter().any(|name| name == "check_state") {
+        connection.execute_batch(&format!(
+            "ALTER TABLE task RENAME COLUMN \"{OLD_CHECK_STATE}\" TO check_state;"
+        ))?;
+    }
+    Ok(())
+}
+
+/// The check state an `amended` task event's `previous` kept: under
+/// `checkState`, or under the old key in events an older build wrote.
+pub fn previous_check_state(previous: &serde_json::Value) -> Option<&serde_json::Value> {
+    previous.get("checkState").or_else(|| previous.get(OLD_CHECK_STATE))
+}
+
+/// The old id of the `standard-wording` default item of the UI task types,
+/// and the old name of the `standard-wording` skill. Task type files saved by
+/// an older build may list it in `items`, `disabled_items` or `skills`.
+const OLD_STANDARD_WORDING: &str = "ui-copy";
+
+/// The current id of a task type item or skill read from a saved task type
+/// file.
+pub fn current_task_type_id(id: &str) -> &str {
+    if id == OLD_STANDARD_WORDING {
+        "standard-wording"
+    } else {
+        id
+    }
+}
+
 /// The current name of a column saved in an archive by an older build.
 pub fn current_column(name: &str) -> &str {
     if name == OLD_PROVIDER {
@@ -466,6 +550,75 @@ mod tests {
         std::fs::write(folder.path().join(OLD_IMAGE_SWEEP_FILE), b"[1]").unwrap();
         rename_image_sweep_file(&current);
         assert_eq!(std::fs::read(&current).unwrap(), b"[]", "an existing list is kept");
+    }
+
+    #[test]
+    fn a_database_with_the_old_check_state_column_is_renamed_on_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        let state = json!({"hashes": {"files": {}, "harness": []}, "runs": {}, "flags": [], "met": {"export": true}});
+        {
+            let store = Store::open(&path).unwrap();
+            let connection = store.connection();
+            connection
+                .execute_batch(&format!("ALTER TABLE task RENAME COLUMN check_state TO \"{OLD_CHECK_STATE}\";"))
+                .unwrap();
+            connection
+                .execute(
+                    &format!(
+                        "INSERT INTO task (project_id, number, type, title, why, status, plan, created_at, updated_at, \"{OLD_CHECK_STATE}\")
+                         VALUES ('p', 1, 'feature', 'T', 'W', 'todo', '{{}}', 1, 1, ?1)"
+                    ),
+                    [state.to_string()],
+                )
+                .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let connection = store.connection();
+        let names = columns(connection, "task").unwrap();
+        assert!(names.iter().any(|name| name == "check_state"), "{names:?}");
+        assert!(!names.iter().any(|name| name == OLD_CHECK_STATE), "{names:?}");
+        let task = crate::workbench::tasks::get(connection, "p", 1).unwrap().unwrap();
+        assert_eq!(task.check_state, Some(state));
+    }
+
+    #[test]
+    fn an_amend_event_with_the_old_check_state_key_still_reads() {
+        let state = json!({"met": {"a": true}});
+        assert_eq!(previous_check_state(&json!({"checkState": state})), Some(&state));
+        assert_eq!(previous_check_state(&json!({OLD_CHECK_STATE: state})), Some(&state));
+        assert_eq!(previous_check_state(&json!({"plan": {}})), None);
+    }
+
+    #[test]
+    fn the_old_standard_wording_id_takes_its_current_name() {
+        assert_eq!(current_task_type_id(OLD_STANDARD_WORDING), "standard-wording");
+        assert_eq!(current_task_type_id("web-qa"), "web-qa");
+    }
+
+    #[test]
+    fn a_task_types_file_with_the_old_standard_wording_id_still_loads() {
+        use crate::workbench::tasks::catalog::{self, Catalog};
+        let install = tempfile::tempdir().unwrap();
+        let saved = json!({
+            "items": {"ui_feature": [{"id": OLD_STANDARD_WORDING, "text": "Text follows the wording rules"}]},
+            "skills": {"ui_feature": [OLD_STANDARD_WORDING, "web-qa"]},
+            "disabled_items": {"ui_bug": [OLD_STANDARD_WORDING]},
+        });
+        std::fs::write(install.path().join(catalog::FILE), saved.to_string()).unwrap();
+        let types = Catalog::load(install.path(), None).unwrap();
+        let feature = types.find("ui_feature").unwrap();
+        let wording: Vec<&serde_json::Value> = feature.items.iter().filter(|item| item["id"] == "standard-wording").collect();
+        assert_eq!(wording.len(), 1, "the saved item replaces the built-in one: {:?}", feature.items);
+        assert_eq!(wording[0]["text"], "Text follows the wording rules");
+        assert!(!feature.items.iter().any(|item| item["id"] == OLD_STANDARD_WORDING));
+        assert_eq!(feature.skills, ["standard-wording", "web-qa"]);
+        assert!(!types.items("ui_bug").iter().any(|id| id == "standard-wording"), "the old id turns the item off");
+
+        catalog::change(install.path(), None, &json!({"action": "enable", "scope": "install", "name": "ui_bug", "item": "standard-wording"})).unwrap();
+        let types = Catalog::load(install.path(), None).unwrap();
+        assert!(types.items("ui_bug").iter().any(|id| id == "standard-wording"), "turning it on removes the old id");
     }
 
     #[test]

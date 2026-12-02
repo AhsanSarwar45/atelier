@@ -1,5 +1,5 @@
 /**
- * Every machine line is a sentence, and it is filed by what that sentence means.
+ * Every system message is a sentence, and it is filed by what that sentence means.
  *
  * A screenshot from 2026-08-21 showed one line: "Allowance: the seven-day
  * window is allowed_warning until 12:00 PM", rendered in the user's group.
@@ -9,18 +9,18 @@
  * user's work, so both were shown to the user.
  *
  * So the words and the reader are settled together, once, in a table read off
- * the kit's own types (machine-words.ts), the driver carries the answer on the
+ * the SDK's own types (sdk-message-text.ts), the driver carries the answer on the
  * note, and the lines already written are restated on the way to the screen.
- * This holds all three. What it cannot see — a kind the kit declares that the
+ * This holds all three. What it cannot see — a kind the SDK declares that the
  * table has never heard of — is the screen check's job
- * (scripts/chat-shows-what-is-yours.mjs), which reads the kit's types and his
+ * (scripts/chat-shows-what-is-yours.mjs), which reads the SDK's types and his
  * real record.
  */
 import { describe, expect, it } from 'vitest';
 
-import { drawnRows } from '@/workbench/machine-lines';
-import { inWords, KINDS_WITH_STATES, PERMISSION_MODE, saidOf, WORDS, whoFor } from '@/workbench/machine-words';
 import type { Audience, NoteRank } from '@/workbench/protocol';
+import { inWords, KINDS_WITH_STATES, PERMISSION_MODE, saidOf, WORDS, whoFor } from '@/workbench/sdk-message-text';
+import { drawnRows } from '@/workbench/system-messages';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 /** A word shaped like an identifier: an underscore inside it, or a capital. */
@@ -42,13 +42,13 @@ const note = (
   ...(audience ? { audience } : {}),
 });
 
-/** What one item is drawn as, or nothing if it is not a machine line at all. */
+/** What one item is drawn as, or nothing if it is not a system message at all. */
 const drawn = (item: TranscriptItem) => {
   const row = drawnRows([item])[0];
   return row.row === 'machine' ? row : null;
 };
 
-describe('what a machine line says', () => {
+describe('what a system message says', () => {
   it('writes every state the table names without using the wire\'s own word', () => {
     const wired: string[] = [];
     for (const kind of KINDS_WITH_STATES) {
@@ -132,9 +132,9 @@ describe('lines already in the record', () => {
       .toBe('This chat will now some new mode.');
   });
 
-  it('says an old rule line without the kit\u2019s name for the rule in it', () => {
+  it('says an old rule line without the SDK\u2019s name for the rule in it', () => {
     // Six hundred of these are in his record and every word of them was the
-    // wire's: the kit names a rule by the moment it runs at and what it
+    // wire's: the SDK names a rule by the moment it runs at and what it
     // matches, so `SessionStart:startup` handed him the moment twice \u2014 once
     // inside the name and once in the English after it (bw-iiv6.9).
     expect(drawn(note('system/hook_started', 'Hook SessionStart:startup (SessionStart)'))?.lines[0].text)

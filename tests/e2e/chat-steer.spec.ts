@@ -150,7 +150,7 @@ test.describe('steering the chat you are in', () => {
     //
     // The badge is asked, not the whole line, and it is asked for the mode it
     // carries rather than for its words: the words are the human label the app
-    // draws for that mode ('Edit freely' for acceptEdits), so a line searched
+    // draws for that mode ('Accept edits' for acceptEdits), so a line searched
     // for the wire spelling could never match, whatever the chat did
     // (bw-f7tu.2).
     const chip = page.getByTestId('chat-mode-chip');

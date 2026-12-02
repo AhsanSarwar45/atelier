@@ -246,7 +246,7 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
    *
    * A pointer is recorded whether or not the image can be dragged, because a
    * image that fits its box cannot be dragged and can still be pinched open.
-   * Gating this on `pannable` — which is what gates the drag below — would mean
+   * Conditioning this on `pannable`, as the drag below is, would mean
    * the second finger of a pinch on a fitted image was never seen at all.
    */
   const down = useRef(new Map<number, Point>());

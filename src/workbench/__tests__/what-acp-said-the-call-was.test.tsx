@@ -8,13 +8,13 @@
  * markless row, next to a chat that knew perfectly well what the call was. The
  * places were read by nobody at all (bw-t26l.20).
  */
-import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
 import { EMPTY, foldAll, reduce, type TranscriptTool } from '@/workbench/fold';
-import { ranOfAcp } from '@/workbench/said-what-it-ran';
-import { ToolRow } from '@/workbench/transcript-rows';
 import type { WbpEvent } from '@/workbench/protocol';
+import { ranOfAcp } from '@/workbench/tool-call-summary';
+import { ToolRow } from '@/workbench/transcript-rows';
 
 let stamped = 0;
 type Said<T> = T extends unknown ? Omit<T, 'seq' | 'sessionId' | 'at'> : never;

@@ -1,5 +1,5 @@
 /**
- * What every message the kit can send actually SAYS, and who it is for.
+ * What every message the SDK can send actually SAYS, and who it is for.
  *
  * The complaint this answers is the manager's, 2026-08-21, about a line drawn
  * in his own half of a chat: "Allowance: the seven-day window is
@@ -9,11 +9,11 @@
  *
  * Two faults, and they are different faults.
  *
- * The first is the wording. A line like that is built by dropping the kit's own
+ * The first is the wording. A line like that is built by dropping the SDK's own
  * word for a state into an English sentence, which is how `allowed_warning`,
  * `PreToolUse`, `error_max_turns` and `sticky` all reached his screen. Nobody
  * decided to show him those words; each one is simply what was to hand where a
- * sentence needed a verb. So every state the kit declares is written out here
+ * sentence needed a verb. So every state the SDK declares is written out here
  * in English, once, and the driver has no other way to name one.
  *
  * The second is who each line is for. The screen used to work that out from the
@@ -24,15 +24,15 @@
  * audience is settled HERE, at the state, and rides on the note
  * (docs/agent-workbench.md §8.2.4).
  *
- * Every state below is copied from the kit's own type file — the enums in
+ * Every state below is copied from the SDK's own type file — the enums in
  * `sdk.d.ts`, not from memory — and `scripts/chat-shows-what-is-yours.mjs`
- * re-reads that file on every run and fails when the kit has grown a kind or a
+ * re-reads that file on every run and fails when the SDK has grown a kind or a
  * state this table does not name. That is what stops the table from being a
  * snapshot of one afternoon's reading.
  *
  * Nothing is imported here at run time, so the check can read the real table
  * and drive the real driver rather than keeping a copy of either
- * (`machine-lines.ts` is the same bargain).
+ * (`system-messages.ts` is the same bargain).
  */
 import type { Audience, NoteRank } from './protocol';
 
@@ -52,23 +52,23 @@ export interface StateWord {
 
 /** Every state one kind can be in, and how to put a message into one. */
 export interface KindWords {
-  /** Where on the kit's message the state is read from. Prose, for the reader. */
+  /** Where on the SDK's message the state is read from. Prose, for the reader. */
   from: string;
   /**
-   * Where the kit DECLARES these states, so the check can hold this table to
+   * Where the SDK DECLARES these states, so the check can hold this table to
    * the type file instead of to whoever last read it: the name of the type in
-   * `sdk.d.ts` and the property inside it. `null` where the kit declares no
+   * `sdk.d.ts` and the property inside it. `null` where the SDK declares no
    * enum at all and the states below are this app's own reading of the message.
    */
   kit: { type: string; field: string } | null;
   /**
-   * States this table adds that the kit has no word for, and why each one is
+   * States this table adds that the SDK has no word for, and why each one is
    * real. Anything here is exempt from the check that every state comes from
    * the type file — which is the point of having to write the reason down.
    */
   ours: Record<string, string>;
   /**
-   * A message of this kind in that state, as the kit would shape it.
+   * A message of this kind in that state, as the SDK would shape it.
    *
    * The check builds one of these per state and puts it through the real
    * driver, so the sentence it grades is the sentence the chat draws rather
@@ -92,7 +92,7 @@ export const ALLOWANCE_WINDOW: Record<string, string> = {
  * Why there is no extra usage to fall back on, in words that say whose problem
  * it is.
  *
- * The kit carries a second, sibling status beside the allowance: whether paid
+ * The SDK carries a second, sibling status beside the allowance: whether paid
  * overflow can carry him past a full window, and when it cannot, which of
  * thirteen reasons it is. Every one of them is identifier-shaped —
  * `out_of_credits`, `org_level_disabled` — so this is the same wire-word fault
@@ -116,8 +116,8 @@ export const OVERAGE_BLOCKED: Record<string, string> = {
   org_service_level_disabled: 'your organisation has turned it off',
   seat_tier_level_disabled: 'your seat does not include it',
   member_level_disabled: 'it is turned off for you',
-  fetch_error: 'the kit could not find out why',
-  unknown: 'the kit does not say why',
+  fetch_error: 'the SDK could not get the reason',
+  unknown: 'the SDK gave no reason',
 };
 
 /**
@@ -139,9 +139,9 @@ export function extraUsage(status: string, why: string, onIt: boolean): string {
 /**
  * Why a chat's own program stopped, in English.
  *
- * The kit declares this field as "a short snake_case reason set by the host
+ * The SDK declares this field as "a short snake_case reason set by the host
  * CLI", with `host_exit` and `remote_control_disabled` for its examples — a
- * code word by the kit's own description, pasted straight into the line, and a
+ * code word by the SDK's own description, pasted straight into the line, and a
  * bare "Shutting down: " on the day it arrived empty (bw-iiv6.19). The list is
  * open, so a reason nobody here has met is put into words rather than quoted:
  * it is the host's wording, not anything he ever typed.
@@ -158,7 +158,7 @@ export function workerStopped(reason: string): string {
 }
 
 /**
- * When a rule of his runs. The kit's `hook_event` is an open string, so this is
+ * When a rule of his runs. The SDK's `hook_event` is an open string, so this is
  * every moment it declares today and an unnamed one simply goes unsaid rather
  * than printing itself.
  */
@@ -176,16 +176,16 @@ export const HOOK_MOMENT: Record<string, string> = {
   StopFailure: 'when a turn ends badly',
   SubagentStart: 'when a subagent starts',
   SubagentStop: 'when a subagent ends',
-  PreCompact: 'before the chat folds itself up',
-  PostCompact: 'after the chat folded itself up',
+  PreCompact: 'before the chat is compacted',
+  PostCompact: 'after the chat was compacted',
   PermissionRequest: 'when something asks permission',
   PermissionDenied: 'when something is refused',
   Setup: 'at setup',
   TeammateIdle: 'when a teammate goes idle',
   TaskCreated: 'when a piece of work is created',
   TaskCompleted: 'when a piece of work finishes',
-  Elicitation: 'when an add-on asks you something',
-  ElicitationResult: 'when you answer an add-on',
+  Elicitation: 'when an MCP server asks for input',
+  ElicitationResult: 'when you answer an MCP server',
   ConfigChange: 'when a setting changes',
   WorktreeCreate: 'when a working copy is cut',
   WorktreeRemove: 'when a working copy is removed',
@@ -199,7 +199,7 @@ export const HOOK_MOMENT: Record<string, string> = {
 /**
  * How a turn ended, on the chip that says what the chat is doing.
  *
- * The chip used to wear the kit's own subtype — `error_max_turns` sat where
+ * The chip used to wear the SDK's own subtype — `error_max_turns` sat where
  * "Ready" sits, in the one place on the screen a reader looks to know whether
  * he can type (bw-iiv6).
  */
@@ -232,13 +232,13 @@ export type ModeTone = 'secondary' | 'info' | 'warning' | 'destructive';
  * on the chat's own line says it (bw-ja9l.1).
  */
 export const PERMISSION_MODE: Record<string, { label: string; said: string; tone: ModeTone }> = {
-  default: { label: 'Ask first', said: 'ask before anything risky', tone: 'secondary' },
-  acceptEdits: { label: 'Edit freely', said: 'change files without asking', tone: 'warning' },
+  default: { label: 'Default', said: 'ask before anything risky', tone: 'secondary' },
+  acceptEdits: { label: 'Accept edits', said: 'change files without asking', tone: 'warning' },
   plan: { label: 'Plan only', said: 'plan only, and change nothing', tone: 'info' },
   dontAsk: { label: 'Do not ask', said: 'stop asking about tools', tone: 'warning' },
   auto: { label: 'Automatic', said: 'decide for itself', tone: 'warning' },
   bypassPermissions: {
-    label: 'Skip all checks',
+    label: 'Bypass permissions',
     said: 'skip every permission check',
     tone: 'destructive',
   },
@@ -247,7 +247,7 @@ export const PERMISSION_MODE: Record<string, { label: string; said: string; tone
 /**
  * A mode nobody here has written a row for.
  *
- * Quiet on purpose. The kit invents modes between our releases and this one's
+ * Quiet on purpose. The SDK invents modes between our releases and this one's
  * name is all that is known about it: painting it as a warning would be a claim
  * about a setting nothing has read, and painting it as safe would be worse.
  */
@@ -256,10 +256,10 @@ export const UNKNOWN_MODE_TONE: ModeTone = 'secondary';
 /**
  * A word off the wire, made readable, for the one case nothing better exists.
  *
- * The kit invents settings and states between our releases, and the choice then
+ * The SDK invents settings and states between our releases, and the choice then
  * is between printing `bypassPermissions` at a reader and printing nothing at
  * all. This is the third way: the same word with its seams opened up. It is a
- * fallback and never a substitute for writing the sentence — everything the kit
+ * fallback and never a substitute for writing the sentence — everything the SDK
  * declares today is written out above by hand.
  */
 export function inWords(wire: string): string {
@@ -300,7 +300,7 @@ const his = (said: string | null): StateWord => ({ said, who: 'you' });
  *
  * A kind with no states of its own is not here: its sentence never varies, so
  * there is nothing to read out of the message, and its audience is settled once
- * in `machine-lines.ts`. What IS here is every place the driver used to reach
+ * in `system-messages.ts`. What IS here is every place the driver used to reach
  * for the wire's word because the message had more than one thing it could
  * mean.
  */
@@ -319,7 +319,7 @@ export const WORDS: Record<string, KindWords> = {
     from: 'rate_limit_info.status, errorCode when it says credits are needed, and overageStatus when the window itself is fine',
     kit: { type: 'SDKRateLimitInfo', field: 'status' },
     ours: {
-      credits_required: 'the kit puts this on errorCode, beside a rejected status, not on status itself',
+      credits_required: 'the SDK puts this on errorCode, beside a rejected status, not on status itself',
       overage_low: 'the sibling overageStatus, which has the same three words as the window and had never been read at all',
       overage_blocked: 'the same sibling field saying there is no overflow, with overageDisabledReason for why',
     },
@@ -354,18 +354,18 @@ export const WORDS: Record<string, KindWords> = {
   },
 
   /**
-   * The chat's own state, and the answer to a fold-up he asked for.
+   * The chat's status, and the result of a /compact the user ran.
    *
    * `requesting` fires on every single request and `compacting` while the work
    * happens; both are the machine breathing. The answer to /compact is the one
    * thing here he asked a question and is owed an answer to.
    */
   'system/status': {
-    from: 'status, and compact_result when a fold-up has just finished',
+    from: 'status, and compact_result when compaction has just finished',
     kit: { type: 'SDKStatusMessage', field: 'status' },
     ours: {
-      idle: 'the kit writes a null status; nothing is happening',
-      compacted: 'the answer to a fold-up he asked for, which the kit puts on compact_result',
+      idle: 'the SDK writes a null status; nothing is happening',
+      compacted: 'the result of a /compact the user ran, which the SDK puts on compact_result',
       compact_failed: 'the same answer when it did not work',
     },
     sample: (state) =>
@@ -376,14 +376,14 @@ export const WORDS: Record<string, KindWords> = {
           : { type: 'system', subtype: 'status', status: state === 'idle' ? null : state },
     states: {
       requesting: machine('Asking the model'),
-      compacting: machine('Folding this chat up to make room'),
+      compacting: machine('Compacting this chat'),
       idle: machine('Sitting idle'),
       compacted: his('Compacted this chat.'),
       compact_failed: his('Could not compact this chat'),
     },
   },
 
-  /** Why the chat folded itself up. Either way it changes what the agent knows. */
+  /** Why the chat was compacted. Either trigger changes what the agent knows. */
   'system/compact_boundary': {
     from: 'compact_metadata.trigger',
     kit: { type: 'SDKCompactBoundaryMessage', field: 'trigger' },
@@ -394,8 +394,8 @@ export const WORDS: Record<string, KindWords> = {
       compact_metadata: { trigger: state, pre_tokens: 120000, post_tokens: 30000 },
     }),
     states: {
-      manual: his('You asked this chat to fold itself up'),
-      auto: his('This chat filled up and folded itself up'),
+      manual: his('Conversation compacted (manual)'),
+      auto: his('Conversation auto-compacted'),
     },
   },
 
@@ -425,12 +425,12 @@ export const WORDS: Record<string, KindWords> = {
     },
   },
 
-  /** An add-on being put in. Nothing here is his unless it would not go in. */
+  /** A plugin install. Only a failed install is shown to the user. */
   'system/plugin_install': {
     from: 'status',
     kit: { type: 'SDKPluginInstallMessage', field: 'status' },
     ours: {},
-    sample: (state) => ({ type: 'system', subtype: 'plugin_install', status: state, name: 'an add-on' }),
+    sample: (state) => ({ type: 'system', subtype: 'plugin_install', status: state, name: 'example-plugin' }),
     states: {
       started: machine('is being installed'),
       installed: machine('is installed'),
@@ -583,7 +583,7 @@ export const WORDS: Record<string, KindWords> = {
     from: 'whether anything is in failed',
     kit: null,
     ours: {
-      stored: 'the kit declares no state here; a message with an empty failed list is one where everything arrived',
+      stored: 'the SDK declares no state here; a message with an empty failed list is one where everything arrived',
       some_failed: 'the same message with anything in its failed list',
     },
     sample: (state) => ({
@@ -600,7 +600,7 @@ export const WORDS: Record<string, KindWords> = {
   },
 
   /*
-   * The four below are the kit's, and its declared union of messages carries
+   * The four below are the SDK's, and its declared union of messages carries
    * none of them: not `active_goal`, not `autocompact_state`, and neither of
    * these two system subtypes. Its shipped read loop hands all four to
    * whoever is reading the run — which is this app — so reading that union
@@ -610,19 +610,19 @@ export const WORDS: Record<string, KindWords> = {
    * difference decides where the shapes below come from (bw-cx70.7).
    * `active_goal` IS declared, fully and with a doc comment of its own, as
    * SDKActiveGoalMessage; it is reachable only through StdoutMessage, the
-   * transport's own union, and never through the one the kit's iterator is
+   * transport's own union, and never through the one the SDK's iterator is
    * typed with. The other three are named in the type file nowhere at all.
    *
    * Every field named below comes from the program that writes these messages
    * — Claude Code itself, which ships its own schemas with a sentence beside
-   * each field — and not from the kit, which is only the pipe they arrive
+   * each field — and not from the SDK, which is only the pipe they arrive
    * through. The check reads those schemas out of the very program the app
    * drives and fails on a field name that is in none of them, so a name read
    * wrong cannot pass by agreeing with the fixture written beside it
    * (bw-cx70.8).
    *
    * The check reads both files, and it counts the two cases separately, so the
-   * day the kit hands on a fifth this table is what fails.
+   * day the SDK hands on a fifth this table is what fails.
    */
 
   /**
@@ -636,8 +636,8 @@ export const WORDS: Record<string, KindWords> = {
     from: 'whether value carries a goal at all',
     kit: null,
     ours: {
-      chasing: "the kit's type for this carries no state of its own; a message whose value carries a condition is a goal still being worked towards",
-      cleared: "the same message with value null, which the kit's own note on the type calls the goal being cleared",
+      chasing: "the SDK's type for this carries no state of its own; a message whose value carries a condition is a goal still being worked towards",
+      cleared: "the same message with value null, which the SDK's own note on the type calls the goal being cleared",
     },
     sample: (state) => ({
       type: 'active_goal',
@@ -655,7 +655,7 @@ export const WORDS: Record<string, KindWords> = {
   },
 
   /**
-   * Whether this chat folds its own history up as the window fills.
+   * Whether auto-compact is on for this chat.
    *
    * A setting and not an event: it arrives when the run starts and again when
    * somebody changes it, and there is nothing in it for him to do. The fold
@@ -671,7 +671,7 @@ export const WORDS: Record<string, KindWords> = {
     from: 'value.enabled',
     kit: null,
     ours: {
-      on: "the kit declares no state here; a message whose value has enabled true, read off the program that writes it",
+      on: "the SDK declares no state here; a message whose value has enabled true, read off the program that writes it",
       off: 'the same message with enabled false, or with no value at all',
     },
     sample: (state) => ({
@@ -684,15 +684,15 @@ export const WORDS: Record<string, KindWords> = {
       session_id: 's',
     }),
     states: {
-      on: machine('This chat folds its own history up as the window fills.'),
-      off: machine('This chat does not fold its own history up.'),
+      on: machine('Auto-compact is on.'),
+      off: machine('Auto-compact is off.'),
     },
   },
 
   /**
-   * Where the turn ended, in the kit's own reading of it.
+   * Where the turn ended, in the SDK's own reading of it.
    *
-   * The kit classifies its own turn and says whether it is stopped waiting on
+   * The SDK classifies its own turn and says whether it is stopped waiting on
    * him, ready to be looked at, or failed. The stopped one is why this is
    * worth a line at all: nothing moves until he answers, and the message
    * carries the reason in English, which is the part the chat's own chip
@@ -702,8 +702,8 @@ export const WORDS: Record<string, KindWords> = {
     from: 'status_category',
     kit: null,
     ours: {
-      blocked: "the kit declares none of these; all four are read off the program that writes them, where its own classifier spells them",
-      need_input: 'the same state, reworded by the kit before it reaches anything that is not the terminal',
+      blocked: "the SDK declares none of these; all four are read off the program that writes them, where its own classifier spells them",
+      need_input: 'the same state, reworded by the SDK before it reaches anything that is not the terminal',
       review_ready: 'the turn ended with something to look at',
       failed: 'the turn ended badly',
     },
@@ -734,8 +734,8 @@ export const WORDS: Record<string, KindWords> = {
     from: 'whether detail carries anything',
     kit: null,
     ours: {
-      doing: "the kit declares no state here; a message whose detail carries a line, read off the program that writes it",
-      cleared: 'the same message with detail null, which the kit sends when the chat goes idle',
+      doing: "the SDK declares no state here; a message whose detail carries a line, read off the program that writes it",
+      cleared: 'the same message with detail null, which the SDK sends when the chat goes idle',
     },
     sample: (state) => ({
       type: 'system',
@@ -749,7 +749,7 @@ export const WORDS: Record<string, KindWords> = {
   },
 };
 
-/** Every kind this table has states for, for the check that reads the kit. */
+/** Every kind this table has states for, for the check that reads the SDK. */
 export const KINDS_WITH_STATES: string[] = Object.keys(WORDS);
 
 /**
@@ -767,9 +767,9 @@ export const SAID_NOTHING: Record<string, string> = {
 };
 
 /**
- * What to call one of his own rules, with the kit's naming taken off it.
+ * What to call one of his own rules, with the SDK's naming taken off it.
  *
- * The kit names a rule by the moment it runs at and what it matches —
+ * The SDK names a rule by the moment it runs at and what it matches —
  * `PreToolUse:Bash`, `SessionStart:startup`, or just `Stop` — so "Your
  * PreToolUse:Bash rule is running" hands him the wire's word for the moment
  * twice: once inside the name and once again in the English after it. The
@@ -824,7 +824,7 @@ export function saidOf(kind: string, state: string): string | null {
  * the state.
  *
  * Null rather than a guess: the caller falls back to the ruling for the whole
- * kind, and the check turns a null into a failure, so a state the kit adds is
+ * kind, and the check turns a null into a failure, so a state the SDK adds is
  * caught here instead of quietly landing in front of him.
  */
 export function whoFor(kind: string, state: string): Audience | null {
@@ -832,7 +832,7 @@ export function whoFor(kind: string, state: string): Audience | null {
 }
 
 /**
- * What the kit says in the CHAT'S OWN VOICE, rather than as a message about it.
+ * What the SDK says in the CHAT'S OWN VOICE, rather than as a message about it.
  *
  * The manager, 2026-08-21, on "You've hit your session limit · resets 3:50pm
  * (Asia/Karachi)" drawn as an ordinary grey paragraph: "this you hit your
@@ -840,7 +840,7 @@ export function whoFor(kind: string, state: string): Audience | null {
  * message". He is right, and it is a different fault from the one above.
  *
  * Everything in `WORDS` arrives as a message ABOUT the run — a kind, a state,
- * a shape the driver can read. These arrive as the run's own answer: the kit
+ * a shape the driver can read. These arrive as the run's own answer: the SDK
  * opens an assistant message, writes one sentence, and closes it. There is no
  * kind on it and no state beside it, so every rule this file makes is looking
  * at the other door, and the one line in the whole app that means nothing more
@@ -850,14 +850,14 @@ export function whoFor(kind: string, state: string): Audience | null {
  * carry it appears once in the manager's entire record against forty of these,
  * so waiting for the tidy one means the fault stays on his screen.
  *
- * Not guessed at: the kit declares four lists of these openings in `sdk.d.ts`
+ * Not guessed at: the SDK declares four lists of these openings in `sdk.d.ts`
  * — under `USAGE_LIMIT_ERROR_PREFIXES` and its three neighbours — for exactly
  * this, telling a consumer to "route these to org-disabled presentation, never
  * the usage-limit card". This app is a consumer and routed none of them. The
- * check re-reads those lists on every run, so an opening a new kit version
+ * check re-reads those lists on every run, so an opening a new SDK version
  * adds fails here rather than landing in front of him unsorted.
  *
- * The kit's own sentences are QUOTED, never rewritten. They are already
+ * The SDK's own sentences are QUOTED, never rewritten. They are already
  * written for a person, and they carry a time, a number or a link this app
  * cannot regenerate — and a rewrite would drift a little further from the
  * truth with every kit release. What this table decides is not the words, it
@@ -868,7 +868,7 @@ export interface SpokenWords {
   kind: string;
   /**
    * The list in `sdk.d.ts` these openings are copied from, so the check holds
-   * the table to the kit's own file. `null` where the kit declares no list and
+   * the table to the SDK's own file. `null` where the SDK declares no list and
    * the opening below is this app's own reading of the manager's record.
    */
   kit: string | null;
@@ -881,7 +881,7 @@ export interface SpokenWords {
   opens: string[];
 }
 
-export const KIT_SPEAKS: SpokenWords[] = [
+export const SDK_TEXT_MESSAGES: SpokenWords[] = [
   {
     kind: 'kit/limit_reached',
     kit: 'USAGE_LIMIT_ERROR_PREFIXES',
@@ -947,7 +947,7 @@ export const KIT_SPEAKS: SpokenWords[] = [
 ];
 
 /**
- * The longest one of the kit's own lines runs, and the guard against mistaking
+ * The longest one of the SDK's own lines runs, and the guard against mistaking
  * a real answer for one.
  *
  * Every one of the 91 in the manager's record is a single line, and the longest
@@ -961,20 +961,20 @@ const SPOKEN_AT_MOST = 240;
  * The kind a line of the chat's own text belongs to, or null when it is the
  * chat actually answering him.
  */
-export function kitSpoke(text: string): string | null {
+export function sdkMessageKind(text: string): string | null {
   const line = text.trim();
   if (line.length === 0 || line.length > SPOKEN_AT_MOST || line.includes('\n')) return null;
-  for (const spoken of KIT_SPEAKS) {
+  for (const spoken of SDK_TEXT_MESSAGES) {
     if (spoken.opens.some((opening) => line.startsWith(opening))) return spoken.kind;
   }
   return null;
 }
 
-/** Every kind the kit speaks in its own voice, for the check and the tests. */
-export const SPOKEN_KINDS: string[] = KIT_SPEAKS.map((spoken) => spoken.kind);
+/** Every kind the SDK speaks in its own voice, for the check and the tests. */
+export const SPOKEN_KINDS: string[] = SDK_TEXT_MESSAGES.map((spoken) => spoken.kind);
 
 /* ------------------------------------------------------------------ *
- * The third door: what the kit writes in HIS name.
+ * The third door: what the SDK writes in HIS name.
  * ------------------------------------------------------------------ */
 
 /**
@@ -982,23 +982,23 @@ export const SPOKEN_KINDS: string[] = KIT_SPEAKS.map((spoken) => spoken.kind);
  *
  * Two doors were shut before this one. A message ABOUT the run arrives with a
  * kind and a state on it, and the table above sorts it. A run's own answer that
- * is really one of the kit's own sentences is caught by `KIT_SPEAKS`. This is
- * the third: the kit opens a message with the role `user` — his side of the
+ * is really one of the SDK's own sentences is caught by `SDK_TEXT_MESSAGES`. This is
+ * the third: the SDK opens a message with the role `user` — his side of the
  * page, his colour — and writes something itself.
  *
  * Sixty-four of the 525 messages standing in the manager's name are these, and
  * one shape of them was recognised: a single line in square brackets. So a
  * whole automated background-task event, five paragraphs long and opening "NOT
  * A MESSAGE FROM THE USER", was drawn as five paragraphs he had typed —
- * twenty-one times. A worker fork's briefing, the same. The kit's note about
+ * twenty-one times. A worker fork's briefing, the same. The SDK's note about
  * the size of an image the user pasted was drawn as an interrupt, seven times, each
  * one telling him to multiply coordinates by 1.76.
  *
  * Recognised by SHAPE and never by wording, for the reason the bracket rule
- * already gave: the wordings are the kit's and change without us.
+ * already gave: the wordings are the SDK's and change without us.
  *
  * Two of these are his after all, and the only thing wrong with them is the
- * wrapper: a slash command he ran, and a message he typed mid-turn that the kit
+ * wrapper: a slash command he ran, and a message he typed mid-turn that the SDK
  * re-sent inside an explanation of how it re-sends things. Those come back as
  * his own words with the wrapper taken off, which is what `kind: null` means
  * below.
@@ -1030,7 +1030,7 @@ export interface NotHisWords {
 /** The colours a terminal writes around its own output. */
 const COLOUR_CODE = /\u001B\[[\d;]*[A-Za-z]/g;
 
-/** What one of the kit's tags holds, or an empty string. */
+/** What one of the SDK's tags holds, or an empty string. */
 const inside = (text: string, tag: string): string =>
   new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text)?.[1]?.trim() ?? '';
 
@@ -1038,7 +1038,7 @@ const inside = (text: string, tag: string): string =>
 const ended = (said: string): string => (/[.!?:]$/.test(said) ? said : `${said}.`);
 
 /**
- * The two stop markers the kit writes, in English.
+ * The two stop markers the SDK writes, in English.
  *
  * The bracket rule underneath catches any marker at all and quotes it. These
  * two are 30 of the 37 in his record, and both read better said than quoted.
@@ -1084,7 +1084,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: ['user/synthetic'],
     means:
-      'a marker the kit writes where something of his interrupted the run. Recognised by shape, so a marker this build has never met is still not drawn as words he typed',
+      'a marker the SDK writes where something of his interrupted the run. Recognised by shape, so a marker this build has never met is still not drawn as words he typed',
     knownBy: /^\[[^\n\]]+\]$/,
     read: (text) => ({
       kind: 'user/synthetic',
@@ -1097,7 +1097,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: [],
     means:
-      'a slash command he ran, wrapped in the kit’s own tags. He typed it, so the tags come off and the command stands as his message',
+      'a slash command he ran, wrapped in the SDK’s own tags. He typed it, so the tags come off and the command stands as his message',
     knownBy: /^<command-name>/,
     read: (text) => {
       const name = inside(text, 'command-name');
@@ -1129,7 +1129,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: ['user/fork_brief'],
     means:
-      'the briefing handed to a worker carrying this chat on: pages of standing orders to the machine, and then the one line he actually asked for. That line is his, so the briefing comes off and his own words stand. Should a later kit stop marking where the briefing ends, the whole thing files as a machine line rather than reaching him as pages of orders in his own colour',
+      'the briefing handed to a worker carrying this chat on: pages of standing orders to the machine, and then the one line he actually asked for. That line is his, so the briefing comes off and his own words stand. Should a later kit stop marking where the briefing ends, the whole thing files as a system message rather than reaching him as pages of orders in his own colour',
     knownBy: /^<fork-boilerplate>/,
     read: (text) => {
       const asked = /\n\s*Your directive:[ \t]*([\s\S]+)$/.exec(text)?.[1]?.trim() ?? '';
@@ -1146,7 +1146,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: [],
     means:
-      'something he typed while the run was working, which the kit re-sends wrapped in an explanation of how it re-sends things. The explanation is the machine’s; the words in the middle are his',
+      'something he typed while the run was working, which the SDK re-sends wrapped in an explanation of how it re-sends things. The explanation is the machine’s; the words in the middle are his',
     knownBy: /^The user sent a new message while you were working:\n/,
     read: (text) => {
       const said = text
@@ -1159,7 +1159,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: ['user/note'],
     means:
-      'any other message that is nothing but one of the kit’s own tagged blocks. The net under the six above, so a wrapper a new kit version invents arrives as a machine line rather than as markup in his own colour',
+      'any other message that is nothing but one of the SDK’s own tagged blocks. The net under the six above, so a wrapper a new SDK version invents arrives as a system message rather than as markup in his own colour',
     knownBy: /^<([a-z][\w-]*)(?:\s[^>]*)?>[\s\S]*<\/\1>$/,
     read: (text) => ({
       kind: 'user/note',
@@ -1187,5 +1187,5 @@ export function notHisWords(text: string): HisNameLine | null {
   return null;
 }
 
-/** Every kind the kit writes in his name, for the check and the tests. */
+/** Every kind the SDK writes in his name, for the check and the tests. */
 export const HIS_NAME_KINDS: string[] = Array.from(new Set(IN_HIS_NAME.flatMap((shape) => shape.kinds)));

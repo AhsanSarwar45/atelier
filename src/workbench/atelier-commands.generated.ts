@@ -79,7 +79,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "hook",
     "args": "NAME",
-    "summary": "Run a session gate a project's settings name",
+    "summary": "Run a session hook named in a project's settings",
     "example": "atelier hook doing",
     "effect": "run",
     "audience": "owner",

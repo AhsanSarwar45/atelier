@@ -4,5 +4,5 @@
  * refers to the old names.
  */
 
-/** The IndexedDB database that held unsent draft images. It is now `workbench-unsent-images`. */
+/** The IndexedDB database that stored unsent draft images. It is now `workbench-unsent-images`. */
 export const OLD_UNSENT_IMAGES_DATABASE = 'workbench-unsent-pictures';

@@ -1351,11 +1351,11 @@ fn settings(rows: &[Value]) -> ClaudeSettings {
 /**
  * A tool's answer, read for the work it handed off rather than for its words.
  *
- * The kit says where backgrounded work went in the tool's own answer, in the
- * same shape on both roads it reaches us by: over ACP as
- * `_meta.claudeCode.toolResponse`, and in the record as `toolUseResult`. A
+ * The SDK reports where backgrounded work went in the tool result, in the
+ * same shape on both paths: over ACP as
+ * `_meta.claudeCode.toolResponse`, and in the transcript as `toolUseResult`. A
  * shell command left running names a `backgroundTaskId`; everything else the
- * kit launches asynchronously reports `status: "async_launched"` beside its
+ * SDK launches asynchronously reports `status: "async_launched"` beside its
  * `taskId` and `taskType`. Measured 2026-09-03 against the pinned adapter and
  * the record it wrote, on a turn that left one command running and launched one
  * workflow (bw-t26l.20).
@@ -1365,10 +1365,10 @@ fn settings(rows: &[Value]) -> ClaudeSettings {
  * the panel counting it twice.
  */
 /**
- * The kit's own note that backgrounded work has ended, read off the prompt it
- * writes to itself.
+ * The SDK's notification that backgrounded work has ended, read from the prompt
+ * it queues for itself.
  *
- * ACP carries no word of it: the notification is injected into the kit's queue,
+ * ACP does not carry it: the notification is injected into the SDK's prompt queue,
  * answered by the model in ordinary prose, and nothing structured about it ever
  * reaches a client. The record keeps the block whole, which is the only place a
  * reader can be told the command it left running is done (bw-t26l.20).
@@ -1386,13 +1386,13 @@ fn task_notification(text: &str) -> Option<Value> {
         Some(text[from..to].trim().to_string())
     };
     let task = field("task-id").filter(|task| !task.is_empty())?;
-    // No `<status>` is not an ending. A watch (the kit's Monitor) writes a
+    // No `<status>` is not an ending. A watch (the SDK's Monitor tool) writes a
     // notification for every event it relays, with a `<summary>` and an
     // `<event>` and no status at all; read as a finish, a monitor was marked
     // failed the first time it had something to say (measured 2026-09-06 on
     // a record with seven such rows, bw-3cmk.1).
     let status = field("status")?;
-    // The kit writes `completed` for the good case, `killed` for one the owner
+    // The SDK writes `completed` on success, `killed` for one the user
     // stopped, and names the fault in the summary for the rest (bw-3cmk.1).
     let state = match status.as_str() {
         "completed" => "done",
@@ -1407,8 +1407,8 @@ fn task_notification(text: &str) -> Option<Value> {
 }
 
 /**
- * Every ending the kit wrote down for work it had in the background, read off
- * the record's queue rows.
+ * Every completion the SDK recorded for background work, read from the
+ * transcript's queue rows.
  *
  * Read on the enqueue alone: the same block is written again when the prompt
  * is delivered and again when it is removed, and a row cannot finish three
@@ -1433,8 +1433,8 @@ pub fn record_notices(rows: &[Value]) -> Vec<Value> {
  *
  * A subagent's ending reaches the panel with its own last words — over ACP as
  * `subagent_state_update`, on import from the subagent's own record — and the
- * kit's one-line notice for it (`Agent "…" finished`) landing afterwards would
- * overwrite that answer with a receipt. Told apart by the summary the kit
+ * SDK's one-line notification for it (`Agent "…" finished`) arriving afterwards would
+ * overwrite that result. Subagent notifications are identified by the summary the SDK
  * writes, the only place the notice says what kind of work it was: shells say
  * `Background command "…"`, watches `Monitor …` (measured 2026-09-06 across
  * 55 notices, bw-3cmk.1).
@@ -1557,17 +1557,17 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
             }
             events.push(json!({"type":"message.completed", "messageId":id}));
             if role == "assistant" {
-                // A row the kit marked as an error of its own, and only such a
+                // A row the SDK marked as an error, and only such a
                 // row. Reading the words for a condition is a guess about one
                 // vendor's habits and it belongs where the vendor has already
                 // said something went wrong: run over every assistant row, it
                 // filed an answer that discussed a limit — or signing in, or a
                 // context window — as that condition, and replaced the answer
-                // on the page with a notice naming it (bw-7pfr). The kit writes
+                // on the page with a notice naming it (bw-7pfr). The SDK writes
                 // `isApiErrorMessage` on the rows that are errors; the live
                 // path reads the ACP error for the same reason.
                 if parent.is_none() && row["isApiErrorMessage"] == true {
-                    if let Some(signal) = crate::workbench::kit_words::condition("claude", &text) {
+                    if let Some(signal) = crate::workbench::sdk_error_text::condition("claude", &text) {
                         // Drawn beside the row it was read from, never in place
                         // of it: `sourceMessageId` meant "delete this message",
                         // and nothing may mean that (bw-by3w).
@@ -2388,9 +2388,9 @@ pub fn replay_lines(lines: &[String]) -> Vec<Value> {
     // driver does or a running subagent becomes an anonymous command until the
     // chat is reopened and its subagent record imported.
     // And the other end of backgrounded work: nothing on the wire ever says a
-    // command left running has ended, because the kit tells ITSELF — it drops a
-    // `<task-notification>` into its own prompt queue, and that queue is
-    // written down here.
+    // command left running has ended, because the SDK only notifies itself: it
+    // adds a `<task-notification>` to its own prompt queue, and that queue is
+    // recorded in the transcript.
     events.extend(record_notices(&rows));
     for row in &rows {
         if row["type"] != "system" {
@@ -2977,7 +2977,7 @@ mod tests {
     /// A replayed answer is read as an answer, and only an error as an error.
     ///
     /// The live path had the same fault and it is the same fix: read the words
-    /// for a condition where the kit has already said something went wrong,
+    /// for a condition only where the SDK has already reported an error,
     /// never over every assistant row. Replay is the half that outlives a
     /// reload, so an answer miscategorised here came back miscategorised every
     /// time the chat was opened (bw-7pfr).
@@ -2997,8 +2997,8 @@ mod tests {
             "an answer quoting a limit was replayed as one"
         );
 
-        // The kit's own error row still reports the condition, and still names
-        // the sentence the notice stands in for.
+        // The SDK's error row still reports the condition and still includes
+        // the message the notice replaces.
         let failed = vec![
             json!({"type":"assistant","uuid":"a1","isApiErrorMessage":true,
                    "message":{"content":[{"type":"text","text":said}]}})
@@ -3015,8 +3015,8 @@ mod tests {
     }
 
     /// Work the chat left running is on the record twice: the tool's own
-    /// answer says where it went, and the kit's prompt queue says when it came
-    /// back. Read as a plain call, a chat that left a build running and a chat
+    /// result says where it went, and the SDK's prompt queue says when it
+    /// finished. Read as a plain call, a chat that left a build running and a chat
     /// that ran one to the end look identical (bw-t26l.20).
     #[test]
     fn a_command_left_running_opens_a_row_and_the_kits_own_note_closes_it() {

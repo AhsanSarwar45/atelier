@@ -56,7 +56,7 @@ struct Scans {
 static STORE: OnceLock<PathBuf> = OnceLock::new();
 static SCANS: OnceLock<Mutex<Scans>> = OnceLock::new();
 
-/// Keep what the passes find in `store`, read back at the next start.
+/// Save the transcript scan results to `store`, loaded again at the next start.
 pub fn keep_in(store: PathBuf) {
     let _ = STORE.set(store);
 }
@@ -77,7 +77,7 @@ fn scans() -> std::sync::MutexGuard<'static, Scans> {
 }
 
 /// Write what is known if anything is new and the last write is not recent.
-/// Called after a pass and by upkeep, so the last pass of a quiet spell is
+/// Called after a pass and by maintenance, so the last pass of a quiet spell is
 /// written too.
 pub fn save() {
     let Some(store) = STORE.get() else {
@@ -100,15 +100,15 @@ pub fn save() {
         .and_then(|bytes| fs::write(&beside, bytes))
         .and_then(|()| fs::rename(&beside, store));
     if let Err(error) = written {
-        tracing::warn!(%error, "could not keep what the record passes found");
+        tracing::warn!(%error, "couldn't save the transcript scan results");
     }
 }
 
-/// The upkeep job that writes down what the last passes found.
-pub fn job() -> crate::upkeep::Job {
-    crate::upkeep::Job::new("record passes", Duration::from_secs(60), |_| {
+/// The maintenance job that saves the latest transcript scan results.
+pub fn job() -> crate::maintenance::Job {
+    crate::maintenance::Job::new("transcript scan", Duration::from_secs(60), |_| {
         save();
-        crate::upkeep::Turn::Done
+        crate::maintenance::Turn::Done
     })
 }
 

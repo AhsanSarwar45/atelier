@@ -31,7 +31,7 @@ describe('the mobile chat chrome', () => {
     const chat = source('../chat-tab.tsx');
     const status = chat.slice(chat.indexOf('data-testid="chat-status-line"'), chat.indexOf('<MemoryBadge'));
     expect(status).not.toContain('<ProviderBadge');
-    expect(status).not.toContain('<WhatItRuns');
+    expect(status).not.toContain('<ModelModeChips');
     expect(chat).not.toContain('data-testid="cost-chip"');
     expect(chat.slice(chat.indexOf('<ContextChip'), chat.indexOf('<PlanChip'))).not.toContain('md:hidden');
   });

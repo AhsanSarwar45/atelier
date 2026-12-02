@@ -7,7 +7,7 @@
  * sixty characters, so the row he most wanted to skim was the one he had to
  * parse.
  *
- * The rules are in said-what-it-ran.ts and each one was written against a
+ * The rules are in tool-call-summary.ts and each one was written against a
  * number measured over his own record — 2,740 sessions, 68,827 shell commands.
  * This holds every rule to the sentence it promised. Three of them are not
  * taste and would each have put a wrong sentence in front of him:
@@ -35,7 +35,7 @@ import {
   whatACommandDid,
   whatItRan,
   whileItRuns,
-} from '@/workbench/said-what-it-ran';
+} from '@/workbench/tool-call-summary';
 
 /** A word that came off the wire rather than out of anyone's mouth. */
 const OFF_THE_WIRE = /\b\w*(?:_\w+|[a-z][A-Z])\w*\b/g;
@@ -69,7 +69,7 @@ const RULES: Array<[string, string]> = [
   ['const r = await tools.web__run({"search_query":[{"q":"Codex docs"}]})', 'Searched the web'],
   ["/bin/bash -lc 'git status'", 'Checked the working tree'],
   ["/bin/bash -lc 'sed -n \"1,240p\" .agents/skills/tasks/SKILL.md && git status'", 'Read part of tasks/SKILL.md, then checked the working tree'],
-  ['/bin/bash -lc "printf \'%s\' \'{\\"tool_name\\":\\"Bash\\"}\' | python3 machinery/hooks/workflow-gate.py"', 'Ran workflow-gate.py'],
+  ['/bin/bash -lc "printf \'%s\' \'{\\"tool_name\\":\\"Bash\\"}\' | python3 machinery/hooks/workflow-check.py"', 'Ran workflow-check.py'],
   ["/bin/bash -lc \"git status --short; rg -n 'review|merge' AGENTS.md\"", 'Checked the working tree, then searched for review|merge in AGENTS.md'],
   ["docker exec app sh -lc 'npm test'", 'Ran the tests'],
   ["/bin/bash -lc 'atelier tool present widget --input /tmp/widget.json'", 'Presented a widget'],
@@ -136,18 +136,18 @@ const RULES: Array<[string, string]> = [
   ['gh api /repos/a/b', 'Asked the GitHub API'],
 
   // Building, testing, linting — both sides of this repo.
-  ['cargo build --release', 'Built the Rust side'],
+  ['cargo build --release', 'Built the Rust project'],
   ['cargo test', 'Ran the Rust tests'],
   ['cargo run', 'Ran the Rust binary'],
-  ['cargo check', 'Checked the Rust side'],
-  ['cargo clippy', 'Linted the Rust side'],
-  ['cargo fmt', 'Formatted the Rust side'],
+  ['cargo check', 'Checked the Rust project'],
+  ['cargo clippy', 'Linted the Rust project'],
+  ['cargo fmt', 'Formatted the Rust project'],
   ['cargo fmt --check', 'Checked Rust formatting'],
   ['rg -n "providerHoldsNow" workbench/src | head -20', 'Searched for providerHoldsNow in workbench/src'],
   ["sed -n '1,80p' src/workbench/live.ts", 'Read part of workbench/live.ts'],
   ['BEADS_E2E_URL=http://127.0.0.1:3008 node scripts/codex-ownership-smoke.mjs p s', 'Checked Codex ownership in the browser'],
   ['go test ./...', 'Ran the Go tests'],
-  ['go build', 'Built the Go side'],
+  ['go build', 'Built the Go project'],
   ['make all', 'Built all'],
   ['pytest tests/', 'Ran the tests'],
   ['npm test', 'Ran the tests'],
@@ -215,7 +215,7 @@ const RULES: Array<[string, string]> = [
   ['unzip x.zip', 'Unpacked an archive'],
 
   // Running.
-  ['node scripts/gate.mjs', 'Ran gate.mjs'],
+  ['node scripts/check.mjs', 'Ran check.mjs'],
   ['node -e "console.log(1)"', 'Ran Node: console.log(1)'],
   ['python3 scripts/x.py', 'Ran x.py'],
   ['python3 -c "print(1)"', 'Ran Python: print(1)'],
@@ -729,10 +729,10 @@ describe('the tools that are not commands', () => {
     });
   });
 
-  it('never prints the kit\'s own name for a tool at him', () => {
-    // `Grep`, `Glob`, `MultiEdit` and `BashOutput` are the kit's words for
+  it('never prints the SDK\'s own name for a tool at him', () => {
+    // `Grep`, `Glob`, `MultiEdit` and `BashOutput` are the SDK's words for
     // these, and a row printing one is showing him the machine's name instead
-    // of his own — the same fault machine-words.ts answers for the states.
+    // of his own — the same fault sdk-message-text.ts answers for the states.
     for (const name of KNOWN_TOOLS) {
       const ran = whatItRan(name, {});
       expect(ran, name).not.toBeNull();

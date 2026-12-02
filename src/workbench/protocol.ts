@@ -36,11 +36,11 @@ export type SessionState =
   | 'waiting_for_agents'
   | 'waiting_permission'
   /**
-   * Folding itself up to make room. The one thing a chat does whose length can
+   * Compacting the context. The one chat state whose duration can
    * be predicted, and so the one that gets a bar rather than a clock
-   * (summarising.ts).
+   * (compaction-progress.ts).
    */
-  | 'summarising'
+  | 'compacting'
   | 'stopped'
   | 'errored'
   /** Known, not running: nothing wakes it but a click. */
@@ -555,7 +555,7 @@ export type WbpEvent = EventBase &
         /**
          * What ACP itself says this call is: `read`, `edit`, `execute` and the
          * rest of `ToolKind`. Null when the agent did not say. Every rule in
-         * `said-what-it-ran.ts` guesses this from the tool's NAME, which only
+         * `tool-call-summary.ts` guesses this from the tool's NAME, which only
          * works for names it has heard of (bw-t26l.20).
          */
         acpKind?: string | null;
@@ -621,7 +621,7 @@ export type WbpEvent = EventBase &
       }
     /**
      * The numbers on a row, refreshed while it runs. Every field is what the
-     * kit last said, not a delta: a reader that missed one is not wrong after
+     * SDK last said, not a delta: a reader that missed one is not wrong after
      * the next.
      *
      * `doing` is the subagent's own present-tense line, asked of its own
@@ -641,7 +641,7 @@ export type WbpEvent = EventBase &
         doing?: string;
         model?: string;
         effort?: string;
-        /** Set when the kit says this row is now running elsewhere, or is now in the background. */
+        /** Set when the SDK says this row is now running elsewhere, or is now in the background. */
         state?: AgentState;
       }
     /**
@@ -763,7 +763,7 @@ export type WbpEvent = EventBase &
      * A line the app says about the chat itself, not the agent's own words.
      *
      * It carries the family it is drawn as, because the app's own asides are
-     * the one kind of machine line whose meaning is not written anywhere else:
+     * the one kind of system message whose meaning is not written anywhere else:
      * a note has the driver's name for it to sort on, and an aside has only its
      * sentence. One written before there were families is drawn as the app
      * speaking, which is what it is (bw-jkh2.5).
@@ -794,7 +794,7 @@ export type WbpEvent = EventBase &
          * filling up and an allowance that has stopped his work are two states
          * of one kind that must land on different sides. The driver has the
          * state and settles it there; a note without this is one whose whole
-         * kind has a single reader, and `machine-lines.ts` says which
+         * kind has a single reader, and `system-messages.ts` says which
          * (bw-iiv6, docs/agent-workbench.md §8.2.4).
          */
         audience?: Audience;
@@ -814,10 +814,10 @@ export type WbpEvent = EventBase &
 /**
  * What kind of background work the chat started (docs/agent-workbench.md §8.2.7).
  *
- * The kit's own list of background work names four, and all four are work the
+ * The SDK's own list of background work names four, and all four are work the
  * chat is waiting on: `subagent` is an agent given a brief, `command` is a shell
  * command left running, `watch` is something reporting back on a change, `run`
- * is a script that drives agents of its own. Anything the kit invents later is
+ * is a script that drives agents of its own. Anything the SDK invents later is
  * drawn as `subagent`, which is what most of them are.
  */
 /**
@@ -878,14 +878,14 @@ export type AgentControl = 'stop' | 'park' | 'say';
 export type NoteRank = 'note' | 'detail';
 
 /**
- * Which of the six families a machine line is drawn as — its colour and its
- * mark. What lands in each is `src/workbench/machine-lines.ts`; the name is
+ * Which of the six families a system message is drawn as — its colour and its
+ * mark. What lands in each is `src/workbench/system-messages.ts`; the name is
  * here because the wire carries it (docs/agent-workbench.md §8.2.4).
  */
 export type MachineFamily = 'stopped' | 'failed' | 'waiting' | 'memory' | 'background' | 'breathing';
 
 /**
- * Who a machine line is for.
+ * Who a system message is for.
  *
  * The families answer how bad a line is, and that is a different question from
  * whether the reader has anything to do about it: an allowance window opening
@@ -896,7 +896,7 @@ export type MachineFamily = 'stopped' | 'failed' | 'waiting' | 'memory' | 'backg
  *
  * `you` is a line he would act on, chase, or has just caused. `machine` is the
  * chat keeping its own books. Which one a kind is, is
- * `src/workbench/machine-lines.ts`; the name is here because the wire carries
+ * `src/workbench/system-messages.ts`; the name is here because the wire carries
  * it on the app's own asides.
  */
 export type Audience = 'you' | 'machine';
@@ -1580,7 +1580,7 @@ export interface LinkedChat {
  * it was given.
  *
  * Enough for the screen to say the call in its own words — the one classifier
- * every card in a transcript is drawn through (`said-what-it-ran.ts`). Strings
+ * every card in a transcript is drawn through (`tool-call-summary.ts`). Strings
  * arrive cut short: this ends up on one line of a status, and a `Write` call's
  * argument is a whole file.
  */
@@ -1620,7 +1620,7 @@ export interface SessionSummary {
 
 /**
  * The model picker's own top row: not a model, but "whatever the provider would
- * have picked". The kit's model list carries it, the header shows it for a chat
+ * have picked". The SDK's model list carries it, the header shows it for a chat
  * nobody has pinned a model to, and choosing it takes the model key out of the
  * owner's settings rather than writing this word into them.
  */

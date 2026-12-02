@@ -17,7 +17,7 @@
 
 use base64::Engine;
 use serde_json::{json, Value};
-use crate::upkeep::{Pace, Paced};
+use crate::maintenance::{Pace, Paced};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
@@ -65,14 +65,14 @@ const LEFT_ALONE: Duration = Duration::from_secs(3600);
 /// How long after one pass the next begins.
 const PASS_EVERY: Duration = Duration::from_secs(600);
 
-/// The upkeep job that sweeps the records under `profiles`, one record a
+/// The maintenance job that sweeps the records under `profiles`, one record a
 /// turn, remembering in `store` which it found with nothing to strip.
-pub fn job(profiles: PathBuf, store: PathBuf) -> crate::upkeep::Job {
+pub fn job(profiles: PathBuf, store: PathBuf) -> crate::maintenance::Job {
     crate::workbench::store::legacy_names::rename_image_sweep_file(&store);
     let mut sweeper = Sweeper::kept_in(store);
-    crate::upkeep::Job::new("agent records' images", PASS_EVERY, move |pace| {
+    crate::maintenance::Job::new("agent records' images", PASS_EVERY, move |pace| {
         match sweeper.turn(&profiles, LEFT_ALONE, pace) {
-            None => crate::upkeep::Turn::More,
+            None => crate::maintenance::Turn::More,
             Some(swept) => {
                 if swept.records > 0 {
                     tracing::info!(
@@ -81,7 +81,7 @@ pub fn job(profiles: PathBuf, store: PathBuf) -> crate::upkeep::Job {
                         "images stripped from agent records"
                     );
                 }
-                crate::upkeep::Turn::Done
+                crate::maintenance::Turn::Done
             }
         }
     })
@@ -509,9 +509,9 @@ mod tests {
         write(&record, &vec![line; 256]);
         let len = fs::metadata(&record).unwrap().len();
         let read = |sweeper: &mut Sweeper| {
-            let before = crate::upkeep::thread_bytes();
+            let before = crate::maintenance::thread_bytes();
             sweeper.sweep(&profiles, Duration::ZERO);
-            crate::upkeep::thread_bytes().zip(before).map(|(now, before)| now - before)
+            crate::maintenance::thread_bytes().zip(before).map(|(now, before)| now - before)
         };
 
         let first = read(&mut Sweeper::kept_in(store.clone()));

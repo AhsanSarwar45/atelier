@@ -33,7 +33,7 @@ export function imageIds(text: string): string[] {
  * middle of his sentence and then left the transcript to work out, by matching
  * regexes against that prose, which parts of the message he had actually
  * written. An image attached before the first word put that prose at position
- * zero and the whole message was read as one of the kit's notes and hidden
+ * zero and the whole message was read as one of the SDK's notes and hidden
  * (bw-oamr.1). Structure the composer already has should not have to be guessed
  * back out of prose, so the position travels as a number on the image instead
  * of as words in the text.

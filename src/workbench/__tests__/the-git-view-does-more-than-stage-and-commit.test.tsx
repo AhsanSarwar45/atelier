@@ -3,7 +3,7 @@
  *
  * Each control is drawn only where it can work: nothing that talks to a remote
  * when there is none, no amend before the first commit, no stash to pop when
- * none is put away. The ones that throw work away ask first.
+ * none is put away. The destructive ones ask for confirmation.
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

@@ -889,10 +889,10 @@ impl WorkbenchState {
             beats.push(crate::workbench::summary::Beat {
                 id: hold.id.clone(),
                 project: project.clone(),
-                summarising: hold.doing == crate::workbench::external::ExternalDoing::Summarising,
+                compacting: hold.doing == crate::workbench::external::ExternalDoing::Compacting,
                 since: hold.since,
             });
-            if hold.doing == crate::workbench::external::ExternalDoing::Summarising
+            if hold.doing == crate::workbench::external::ExternalDoing::Compacting
                 && !project.is_empty()
             {
                 let runs = self
@@ -1251,15 +1251,15 @@ async fn terminate_memory_process(
 
 /// What a chat has running, for the window that closes it (bw-fbtyy.1).
 async fn session_running(Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
-    let running = crate::workbench::leftover_tree::running(&id).await?;
+    let running = crate::workbench::chat_processes::running(&id).await?;
     Ok(Json(serde_json::to_value(running).map_err(|error| error.to_string())?))
 }
 
 async fn stop_session_running(
     Path(id): Path<String>,
-    Json(request): Json<crate::workbench::leftover_tree::StopRequest>,
+    Json(request): Json<crate::workbench::chat_processes::StopRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let stopped = crate::workbench::leftover_tree::stop(&id, request).await?;
+    let stopped = crate::workbench::chat_processes::stop(&id, request).await?;
     Ok(Json(serde_json::to_value(stopped).map_err(|error| error.to_string())?))
 }
 
@@ -2396,10 +2396,10 @@ async fn restore(
         .into_iter()
         .map(|session| restore_row(session, &holds, &checkouts))
         .collect();
-    // Archived chats stay out until restored (store/upkeep.rs, `shelf`).
+    // Archived chats stay out until restored (store/maintenance.rs, `shelf`).
     let shelved: HashSet<String> = state
         .database()
-        .upkeep(|store| store.shelved_chats().map(|keys| json!(keys)).map_err(|e| e.to_string()))
+        .maintenance(|store| store.shelved_chats().map(|keys| json!(keys)).map_err(|e| e.to_string()))
         .await
         .ok()
         .and_then(|keys| serde_json::from_value(keys).ok())
@@ -4923,7 +4923,7 @@ mod tests {
         let archives = directory.path().join("chat-archive");
         state
             .database()
-            .upkeep(move |store| {
+            .maintenance(move |store| {
                 store.archive_session("c", &archives, "2026-02-01T00:00:00.000Z").map(|_| Value::Null).map_err(|e| e.to_string())
             })
             .await
@@ -4944,7 +4944,7 @@ mod tests {
         };
         assert!(load().await.is_none(), "an archived chat came back as a new one");
 
-        state.database().upkeep(|store| store.unshelve("c").map(|()| Value::Null).map_err(|e| e.to_string())).await.unwrap();
+        state.database().maintenance(|store| store.unshelve("c").map(|()| Value::Null).map_err(|e| e.to_string())).await.unwrap();
         assert!(load().await.is_some(), "with the archive gone the chat is taken in");
     }
 
@@ -4953,7 +4953,7 @@ mod tests {
      *
      * The sidebar asks on open, on focus and on every project switch, and each
      * ask used to start an ACP adapter per provider and read the provider's
-     * whole record beside it. What is asserted here is the gate that stops
+     * whole record beside it. This tests the cache that prevents
      * that: an answer inside its window is handed back as it stands, and one
      * past it is not (bw-t26l.20).
      */

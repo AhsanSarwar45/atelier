@@ -2,14 +2,13 @@
  * What a whole task has spent, read off its own record.
  *
  * The gauge on the chat's line answers "how much room is left NOW", and that
- * number drops back to almost nothing every time the kit compacts the
- * conversation — the chat forgets itself and carries on, and the reader
- * watching the gauge sees a long day's work reset to 20k with no sign of what
- * it cost to get there. This is the other number: everything the task has spent
+ * number drops back to almost nothing every time the SDK compacts the
+ * conversation, so a long day's work reads as 20k with no sign of what it cost
+ * to get there. This is the other number: everything the task has spent
  * from its first message, across every compaction, with its subagents' spend
  * counted in (bw-3ug7).
  *
- * Read off the record rather than asked of the kit, because the kit's own
+ * Read off the record rather than asked of the SDK, because the SDK's own
  * running total is per-run: a chat resumed this morning reports what this
  * morning cost. The file holds the whole task.
  *
@@ -18,7 +17,7 @@
  */
 import type { Recorded, Usage } from './context-window';
 
-/** One reading of spending, split the four ways the kit reports a call. */
+/** One reading of spending, split the four ways the SDK reports a call. */
 export interface Split {
   /** Words sent fresh this turn — the smallest part of a long conversation. */
   input: number;
@@ -57,7 +56,7 @@ export interface TaskSpend {
   turns: number;
   /** Tool calls the chat made, its subagents' excluded. */
   toolCalls: number;
-  /** How many times the kit compacted this conversation and it carried on. */
+  /** How many times the SDK compacted this conversation and it carried on. */
   forgettings: number;
   /** How many subagents it started. */
   subagentCount: number;
@@ -188,7 +187,7 @@ export interface SubagentSpend {
 /**
  * The whole task's spend, from the chat's record and its subagents' files.
  *
- * `forgettings` counts the summaries the kit writes when it compacts: the
+ * `forgettings` counts the compaction summaries the SDK writes: the
  * moments the conversation started again from a paragraph about itself. It is
  * the one thing that makes the gauge and this number disagree, so it is said
  * rather than left for the reader to infer from a small gauge and a large bill.
@@ -230,7 +229,7 @@ export function taskSpend(lines: readonly Recorded[], subagents: readonly Subage
     toolCalls,
     forgettings,
     subagentCount: subagents.length,
-    // A model that spent nothing is not a row: the kit files its own synthetic
+    // A model that spent nothing is not a row: the SDK files its own synthetic
     // turns under a model name and they cost nothing, and a zero in this list
     // reads as a model that was asked for and came back free.
     models: Array.from(byModel.values()).filter((m) => m.spend.total > 0).sort((a, b) => b.spend.total - a.spend.total),

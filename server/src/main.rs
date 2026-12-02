@@ -192,9 +192,9 @@ async fn run() {
     // Every command is in one list (commands.rs). Help, the list itself and
     // anything not in it are answered there, before a command runs.
     let args: Vec<String> = env::args().skip(1).collect();
-    let args = match atelier::commands::gate(&args) {
-        atelier::commands::Gate::Pass(args) => args,
-        atelier::commands::Gate::Done(code) => std::process::exit(code),
+    let args = match atelier::commands::check_command(&args) {
+        atelier::commands::CommandCheck::Pass(args) => args,
+        atelier::commands::CommandCheck::Done(code) => std::process::exit(code),
     };
     let asked = command_line::asked(args);
     // Root access answers before anything else is read or carried across: the
@@ -251,8 +251,8 @@ async fn run() {
                 std::process::exit(1);
             }
         },
-        // Not typed by a person. A joined project's settings name this, so the
-        // gates it runs are a word rather than one machine's folder.
+        // Run by a provider, not typed by the user. A project's settings name
+        // the hook as `atelier hook <name>` rather than a path on one machine.
         command_line::Ask::Hook { name, rest } => match rules::hook(&name, &rest) {
             Ok(code) => std::process::exit(code),
             Err(e) => {
@@ -438,10 +438,11 @@ async fn serve(open_browser: bool) {
     // request: reading the program's own bytes is the only honest way to tell
     // two builds of one version apart, and nobody should wait on it.
     //
-    // The bytes are read once per build, by upkeep, and remembered beside the
+    // The bytes are read once per build, by maintenance, and remembered beside the
     // app's data; a start reads none of them (`handover::learn_the_programs`).
     if let Some(data_dir) = identity::data_dir() {
-        handover::remember_looks_in(data_dir.join("program-looks.json"));
+        identity::rename_old_data_files(&data_dir);
+        handover::remember_fingerprints_in(data_dir.join("binary-fingerprints.json"));
     }
     let ours = handover::program().map(|p| p.display().to_string());
     info!(
@@ -469,8 +470,8 @@ async fn serve(open_browser: bool) {
         handover::stand_down_for_a_newer_build(registered);
     }
     // Everything the server does that nobody asked for is a job in this list
-    // and runs on the one upkeep thread, started below (`upkeep`).
-    let mut upkeep_jobs = vec![handover::learn_the_programs(registered)];
+    // and runs on the one maintenance thread, started below (`maintenance`).
+    let mut maintenance_jobs = vec![handover::learn_the_programs(registered)];
 
     // Configure CORS for development
     let cors = CorsLayer::new()
@@ -550,10 +551,10 @@ async fn serve(open_browser: bool) {
     // does not read every record again (bw-69sa.3).
     workbench::claude::history::keep_summaries_in(data_dir.join("claude-summaries.json"));
     workbench::codex::history::keep_answers_in(data_dir.join("codex-rollouts.json"));
-    // What a pass over a chat's record found, so opening the chat again
-    // reads only what was written since (workbench/claude/record_scan.rs).
-    workbench::claude::record_scan::keep_in(data_dir.join("record-passes.json"));
-    upkeep_jobs.push(workbench::claude::record_scan::job());
+    // The transcript scan results, so opening a chat again reads only the
+    // lines written since (workbench/claude/record_scan.rs).
+    workbench::claude::record_scan::keep_in(data_dir.join("transcript-scans.json"));
+    maintenance_jobs.push(workbench::claude::record_scan::job());
     let mut workbench_state =
         routes::workbench::WorkbenchState::new(registry).with_projects(database.clone());
     match workbench::search_index::SearchIndex::open(
@@ -562,7 +563,7 @@ async fn serve(open_browser: bool) {
         search_accounts,
     ) {
         Ok(index) => {
-            upkeep_jobs.push(index.job());
+            maintenance_jobs.push(index.job());
             workbench_state = workbench_state.with_search(index);
         }
         Err(error) => tracing::warn!(%error, "search index unavailable; searching messages only"),
@@ -576,7 +577,7 @@ async fn serve(open_browser: bool) {
     // made, as base64, for good; an image generator's runs filled 31 GB in a
     // week. Once a run has been left alone for an hour its images go
     // (bw-zubih.1).
-    upkeep_jobs.push(workbench::transcript_images::job(
+    maintenance_jobs.push(workbench::transcript_images::job(
         data_dir.join("profiles"),
         data_dir.join("transcripts-without-images.json"),
     ));
@@ -618,7 +619,7 @@ async fn serve(open_browser: bool) {
             data_dir.join("workbench.db"),
             data_dir.join("chat-archive"),
         ));
-        upkeep_jobs.push(workbench::cleanup::job(
+        maintenance_jobs.push(workbench::cleanup::job(
             cleaner.clone(),
             workbench_state.registry().clone(),
             tokio::runtime::Handle::current(),
@@ -626,7 +627,7 @@ async fn serve(open_browser: bool) {
         routes::storage::StorageState::new(cleaner, workbench_state.registry().clone(), data_dir.clone())
     };
 
-    atelier::upkeep::start(upkeep_jobs);
+    atelier::maintenance::start(maintenance_jobs);
 
     // A chat whose driver died with the last run of the server still has its
     // driven stretch ahead of its cursor; hand it back once, before a follower
@@ -684,8 +685,8 @@ async fn serve(open_browser: bool) {
             "/api",
             routes::new_chat::new_chat_routes().with_state(database.clone()),
         )
-        // Whether the board is reachable from away, and what it binds and
-        // calls itself. Same table, same guard (routes/remote_access.rs).
+        // Remote access settings: whether it is on, and what the server binds
+        // and calls itself. Same table, same guard (routes/remote_access.rs).
         .nest(
             "/api",
             routes::remote_access::remote_access_routes().with_state(database.clone()),
@@ -846,8 +847,8 @@ async fn serve(open_browser: bool) {
     }
     println!("Ready.");
 
-    // What a chat says it is doing is wired up by `atelier init`, in the
-    // project's own settings, beside every other gate this program registers.
+    // The chat status hook is registered by `atelier init`, in the project's
+    // own settings, beside every other hook this program registers.
     // Starting the app writes nothing to anybody's configuration (bw-t26l.20).
 
     if open_browser || env_flag("ATELIER_OPEN_BROWSER") || env_flag("BEADS_WEB_OPEN_BROWSER") {
@@ -856,8 +857,8 @@ async fn serve(open_browser: bool) {
         }
     }
 
-    // Reaching this from away was switched on once, on the settings screen,
-    // and is expected to still be on after a reboot. Nothing here waits on it:
+    // Remote access is turned on once, in settings, and is expected to still
+    // be on after a reboot. Nothing here waits on it:
     // the app coming up is not conditional on a mesh network answering
     // (bw-hdor.4).
     remote::follow_the_app_up(port);
@@ -899,7 +900,7 @@ async fn serve(open_browser: bool) {
     // Every chat's provider, and every command one was running, stops with
     // the server rather than running on with nothing to report to — even one
     // its provider started outside the adapter's process group (bw-s78t.1).
-    let stopped = tokio::task::spawn_blocking(workbench::leftovers::stop_what_this_server_started)
+    let stopped = tokio::task::spawn_blocking(workbench::orphaned_processes::stop_what_this_server_started)
         .await
         .unwrap_or(0);
     if stopped > 0 {

@@ -1610,7 +1610,7 @@ export interface StorageChat {
   active: boolean;
 }
 
-/** One archived chat (server/src/workbench/store/upkeep.rs). */
+/** One archived chat (server/src/workbench/store/maintenance.rs). */
 export interface ArchivedChat {
   id: string;
   title: string | null;

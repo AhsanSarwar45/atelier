@@ -20,8 +20,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AutoApprovePicker } from '@/workbench/chat-tab';
 import { asView, foldAll, reduce, EMPTY, type TranscriptAsk } from '@/workbench/fold';
-import { PERMISSION_MODE } from '@/workbench/machine-words';
 import { type AskOption, type WbpEvent } from '@/workbench/protocol';
+import { PERMISSION_MODE } from '@/workbench/sdk-message-text';
 import { PermissionCard } from '@/workbench/transcript-rows';
 
 const sendCommand = vi.hoisted(() => vi.fn(async () => ({})));

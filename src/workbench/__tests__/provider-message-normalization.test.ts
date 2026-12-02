@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { foldAll } from '@/workbench/fold';
-import { drawnRows } from '@/workbench/machine-lines';
 import type { WbpEvent } from '@/workbench/protocol';
 import { providerMessageReads, type ProviderMessageSignal } from '@/workbench/provider-messages';
+import { drawnRows } from '@/workbench/system-messages';
 
 const event = (signal: ProviderMessageSignal, seq = 1): WbpEvent => ({
   type: 'provider.message', signal, seq, sessionId: 'chat', at: '2026-08-30T08:00:00Z',

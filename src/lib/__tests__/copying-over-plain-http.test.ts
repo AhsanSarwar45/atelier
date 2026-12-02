@@ -66,7 +66,7 @@ describe('every copy goes through the one clipboard function', () => {
     });
     // The terminal's OSC 52 write is a program's, with no click behind it, so
     // the copy command could never carry it and it keeps the API alone.
-    const allowed = new Set(['lib/clipboard.ts', 'workbench/terminal-habits.ts']);
+    const allowed = new Set(['lib/clipboard.ts', 'workbench/terminal-shortcuts.ts']);
     const offenders = walk(root)
       .filter((path) => !allowed.has(relative(root, path)))
       .filter((path) => /navigator\.clipboard\??\.writeText/.test(readFileSync(path, 'utf8')))

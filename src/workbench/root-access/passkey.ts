@@ -63,7 +63,7 @@ export async function createPasskey(): Promise<{ credentialId: string; publicKey
  * Whether the page was opened on the computer Atelier runs on. There the
  * system's password window is in front of the owner, so it approves instead of
  * a passkey: a desktop browser often has no passkey store of its own, and a
- * password manager add-on may take the prompt over.
+ * password manager extension may take the prompt over.
  */
 export function onTheComputer(hostname = typeof location === 'undefined' ? '' : location.hostname): boolean {
   return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname);

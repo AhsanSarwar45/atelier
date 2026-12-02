@@ -117,7 +117,7 @@ export function basesAmong(branches: Branch[]): Branch[] {
   return branches.filter((branch) => !branch.isRemote);
 }
 
-export function WhereToWork({
+export function WorkspacePicker({
   projectPath,
   value,
   onChange,
@@ -215,7 +215,7 @@ export function WhereToWork({
   if (noRepository) return null;
 
   return (
-    <section className="flex flex-col gap-2" data-testid="where-to-work">
+    <section className="flex flex-col gap-2" data-testid="workspace-picker">
       <SectionHeading>Worktree</SectionHeading>
       <ToggleGroup
         type="single"

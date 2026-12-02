@@ -1,7 +1,7 @@
 /**
  * What a real record costs, counted both ways.
  *
- * The chat's spend used to be added up line by line, and the kit writes one
+ * The chat's spend used to be added up line by line, and the SDK writes one
  * answer as several lines — its thinking, its words, each of its calls — every
  * one of them repeating that answer's usage. So the old figure billed a turn
  * once per block it happened to be made of. This prints both readings of a real

@@ -84,7 +84,7 @@ project. Use `general` only when nothing else fits.
 
 ```
 atelier task types create       <<< '{"name":…,"description":…,"code":true,"review":false,"items":[{"id":…,"text":…,"checks":[…]}],"skills":[…]}'
-atelier task types edit TYPE    <<< '{"items":[…]}'   (or '{"skills":["ui-copy"]}')
+atelier task types edit TYPE    <<< '{"items":[…]}'   (or '{"skills":["standard-wording"]}')
 atelier task types disable TYPE [--item ID]
 atelier task types enable TYPE [--item ID]
 atelier task types undo

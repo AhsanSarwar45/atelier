@@ -2,7 +2,7 @@
  * A chat that said something, worked, and then ran into its usage limit is
  * still a chat blocked by that limit, and a resume is scheduled for it (bw-b8t8n).
  *
- * The kit says its limit in the agent's own voice, as an answer of its own:
+ * The SDK says its limit in the agent's own voice, as an answer of its own:
  * "You've hit your session limit · resets 3:20pm (Asia/Karachi)". A turn made
  * of nothing else was read as refused. A turn that first said "Finding it.",
  * ran a tool, and only then hit the limit was read whole — both answers joined

@@ -36,7 +36,7 @@ fn every_built_in_type_says_when_to_use_it() {
 #[test]
 fn ui_types_ask_for_components_screen_sizes_wording_and_edge_cases() {
     let catalog = built_in();
-    let wanted = ["existing-components", "screen-sizes", "ui-copy", "edge-cases", "keyboard"];
+    let wanted = ["existing-components", "screen-sizes", "standard-wording", "edge-cases", "keyboard"];
     let gaps: Vec<String> = ["ui_change", "ui_feature", "ui_bug"].iter().flat_map(|name| missing(&catalog, name, &wanted)).collect();
     assert!(gaps.is_empty(), "missing default items: {gaps:?}");
 }

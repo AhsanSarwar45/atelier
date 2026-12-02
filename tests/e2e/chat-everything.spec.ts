@@ -10,7 +10,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  *
  * The manager's fault, 2026-08-17: `/compact` answered and he saw nothing, the
  * commands the agent ran had no output on them, and picking bypass in the mode
- * menu came back as a 500. What must hold now is that nothing the kit sends is
+ * menu came back as a 500. What must hold now is that nothing the SDK sends is
  * dropped, that a command opens onto what it ran and printed, and that one
  * control opens the lot (docs/agent-workbench.md §8.2.4).
  *
@@ -47,12 +47,12 @@ interface PastChat {
 }
 
 /**
- * Which of these past chats ran something, by the kit's own record.
+ * Which of these past chats ran something, by the SDK's own record.
  *
- * Asked of the agent kit rather than guessed from the fact that a chat has
+ * Asked of the agent SDK rather than guessed from the fact that a chat has
  * words in it: a conversation that only ever talked owes the screen no command
  * rows, and demanding some of it failed a build that was behaving perfectly
- * (bw-1u1.25). The kit is the sidecar's dependency, not the app's, so it is
+ * (bw-1u1.25). The SDK is the sidecar's dependency, not the app's, so it is
  * resolved from where it actually lives.
  */
 async function thoseThatRanSomething(chats: PastChat[], dir: string): Promise<PastChat[]> {
@@ -130,7 +130,7 @@ async function freshChat(request: APIRequestContext, page: Page): Promise<{ proj
  * Lets this chat run a command without stopping to ask.
  *
  * Through the picker, because that is the path the manager uses and the mode
- * the kit refused outright before this job (§3.1) — a case that needs a command
+ * the SDK refused outright before this job (§3.1) — a case that needs a command
  * to have run is also the case that proves the switch took.
  */
 async function letItRun(page: Page): Promise<void> {
@@ -285,7 +285,7 @@ test.describe('the chat draws everything the agent does', () => {
     await bypass.waitFor({ timeout: 30_000 });
     await bypass.click();
 
-    // The mode the kit refused outright until the session was launched with
+    // The mode the SDK refused outright until the session was launched with
     // permission to switch (bw-1u1, §3.1).
     await expect.poll(async () => picker.getAttribute('data-current'), { timeout: 60_000 }).toBe('bypassPermissions');
     await expect(page.getByTestId('steer-error')).toBeHidden();
@@ -426,7 +426,7 @@ test.describe('the chat draws everything the agent does', () => {
     await freshChat(request, page);
     await say(page, '/compact');
 
-    // The answer the kit sent twice and the chat drew neither time. A chat this
+    // The answer the SDK sent twice and the chat drew neither time. A chat this
     // short cannot be compacted, so what must appear is the reason.
     await expect(page.getByTestId('note-row').filter({ hasText: /compact/i }).first()).toBeVisible({
       timeout: TURN_MS,
@@ -439,7 +439,7 @@ test.describe('the chat draws everything the agent does', () => {
     const answer = page.getByTestId('note-row').filter({ hasText: /not enough messages to compact/i });
     await answer.first().waitFor({ timeout: TURN_MS });
 
-    // The kit reports this in two shapes — a status carrying the reason, and a
+    // The SDK reports this in two shapes — a status carrying the reason, and a
     // message it wrote itself with the same sentence in it. Both are kept in
     // the log; exactly one is drawn (§8.2.4). It used to assert "at most one",
     // which zero satisfies, on a machine where the answer may never come at all
@@ -563,7 +563,7 @@ test.describe('the chat draws everything the agent does', () => {
     const project = pickProject(projects);
     const q = new URLSearchParams({ project: project.id, path: project.path });
     const rows = (await (await request.get(`${api}/api/workbench/restore?${q}`)).json()) as PastChat[];
-    // Every past chat of his the KIT's own record says ran something, rather
+    // Every past chat whose SDK record shows a tool call, rather
     // than whichever came first: a conversation that only ever talked owes the
     // screen no command rows (bw-1u1.25).
     const candidates = rows.filter((r) => r.origin === 'terminal' && r.externalId).slice(0, 8);

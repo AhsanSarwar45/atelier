@@ -4,7 +4,7 @@
  * Distinct from `context-window.ts`, which asks how full ONE conversation is.
  * This asks the other question a reader has while an agent works: how much of
  * the account's own allowance — the five-hour session window and the weekly
- * one — has already gone. The kit answers it in a terminal under `/usage` and
+ * one — has already gone. The SDK answers it in a terminal under `/usage` and
  * nowhere else, so the app showed a chat's dollars while the thing that
  * actually stops work was invisible until it stopped it (bw-malh).
  *
@@ -15,17 +15,17 @@
  * session, so a chat nobody is typing in shows what the account has spent
  * elsewhere (bw-dmoe).
  *
- * Shared: the sidecar normalises the kit's answer with this and the browser
+ * Shared: the sidecar normalises the SDK's answer with this and the browser
  * draws it with this. It therefore imports nothing — the sidecar runs it
  * through Node's strip-only TypeScript.
  */
 
 /* ------------------------------------------------------------------ *
- * What the kit hands back.
+ * What the SDK hands back.
  * ------------------------------------------------------------------ */
 
 /**
- * One allowance, as the kit's own `limits[]` spells it.
+ * One allowance, as the SDK's own `limits[]` spells it.
  *
  * Read in preference to the named `five_hour` / `seven_day` fields beside it,
  * because only this form carries the server's own `severity` and the model a
@@ -71,11 +71,11 @@ interface RawBehaviours {
 }
 
 /**
- * As much of the kit's `/usage` answer as this reads.
+ * As much of the SDK's `/usage` answer as this reads.
  *
  * Deliberately loose. The answer carries more than its own published type
  * admits — windows under names no plan of ours has, dollar figures that are
- * null on a subscription — and a shape declared here that the kit does not
+ * null on a subscription — and a shape declared here that the SDK does not
  * promise would be a lie the compiler enforced.
  */
 export interface RawPlanUsage {
@@ -124,7 +124,7 @@ export interface PlanWindow {
 export interface PlanCredits {
   enabled: boolean;
   percent: number | null;
-  /** Both in whole currency units. The kit sends minor units (cents). */
+  /** Both in whole currency units. The SDK sends minor units (cents). */
   used: number | null;
   limit: number | null;
   currency: string | null;
@@ -190,7 +190,7 @@ export interface PlanUsage {
    * rather than a zero, because a zero there reads as "nothing spent".
    */
   available: boolean;
-  /** 'pro', 'max', 'team', 'enterprise' — the kit's own word. */
+  /** 'pro', 'max', 'team', 'enterprise' — the SDK's own word. */
   plan: string | null;
   /** The five-hour window: what `/usage` calls the current session. */
   session: PlanWindow | null;
@@ -220,10 +220,10 @@ export const NOTHING_KNOWN: PlanUsage = {
 };
 
 /* ------------------------------------------------------------------ *
- * Reading the kit's answer.
+ * Reading the SDK's answer.
  * ------------------------------------------------------------------ */
 
-/** The kit's own words for what is driving the spend, in ours. */
+/** The SDK's own words for what is driving the spend, in ours. */
 const TRAIT_LABELS: Record<string, string> = {
   cache_miss: 'Requests without cached context',
   long_context: 'Long context requests',
@@ -293,7 +293,7 @@ function drivingFrom(span: 'day' | 'week', raw: RawBehaviours | null | undefined
 }
 
 /**
- * The kit's answer, as the app holds it.
+ * The SDK's answer, as the app holds it.
  *
  * `at` is passed in rather than taken from the clock, so the sidecar stamps it
  * once where it read it and every copy of the answer agrees.

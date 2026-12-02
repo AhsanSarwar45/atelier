@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { chord, shellClipboard, touchScroll } from '@/workbench/terminal-habits';
+import { chord, shellClipboard, touchScroll } from '@/workbench/terminal-shortcuts';
 
 import type { Terminal } from '@xterm/xterm';
 

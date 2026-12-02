@@ -59,7 +59,7 @@ Constraint: a part names a colour only through the theme variables in
 as a number and is mixed against the live theme; a finished colour inside a
 component is a defect.
 
-External reality: the kit these parts came from is written for Tailwind v4,
+External reality: the upstream component library these parts came from is written for Tailwind v4,
 whose colour names do not exist on the v3 this app builds with, and resolve to
 nothing rather than to an error (bw-ccm).
 
@@ -148,7 +148,7 @@ it. The chat's toolbar carries one control over all of it, opening a tree of
 switches: you and the agent at the top; the agent's replies, thinking, commands,
 status lines and questions beneath it; under commands one entry for
 every tool this conversation actually used, and under status lines one for every
-family of machine line it holds (bw-jkh2.14).
+family of system message it holds (bw-jkh2.14).
 
 Four rules make the tree behave the way a reader expects rather than the way a
 set of checkboxes does.

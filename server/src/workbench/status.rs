@@ -31,11 +31,11 @@ pub const ACTIVE_STATES: [&str; 7] = [
     "running_tool",
     "waiting_for_agents",
     "waiting_permission",
-    // A chat folding itself up is working, and for longer than most of the
-    // others: the middle run measured on this machine is 124 seconds. Left out
-    // of this list it is not active, so "Ready" is written over a fold that is
-    // still going and the chat drops off the working list while it runs.
-    "summarising",
+    // A compacting chat is working, and for longer than most of the
+    // others: the median compaction measured on this machine is 124 seconds. Left out
+    // of this list it is not active, so "Ready" is written over a compaction that is
+    // still running and the chat drops off the working list while it runs.
+    "compacting",
 ];
 
 pub fn is_active(state: &str) -> bool {
@@ -51,7 +51,7 @@ pub const MID_TURN_STATES: [&str; 5] = [
     "streaming",
     "running_tool",
     "waiting_permission",
-    "summarising",
+    "compacting",
 ];
 
 pub fn is_mid_turn(state: &str) -> bool {

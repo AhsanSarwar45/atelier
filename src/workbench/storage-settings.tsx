@@ -768,13 +768,13 @@ function FreeUpSpace({ usage, onChanged }: { usage: StorageUsage; onChanged: () 
       lasting: true,
       go: () => step('unused', () => storage.deleteUnused()),
     });
-  const shrink = () =>
+  const compactDatabase = () =>
     setAsking({
-      title: 'Shrink chat database?',
+      title: 'Compact chat database?',
       body: `This returns about ${bytesWords(spare)} of unused space to the disk. Chats can’t save while it runs, which can take a few minutes. After this, unused space is returned automatically.`,
-      action: 'Shrink',
+      action: 'Compact',
       lasting: false,
-      go: () => step('shrink', () => storage.compact()),
+      go: () => step('compact', () => storage.compact()),
     });
 
   return (
@@ -809,15 +809,15 @@ function FreeUpSpace({ usage, onChanged }: { usage: StorageUsage; onChanged: () 
           usage.reclaims
             ? 'Space from deleted chats is returned to the disk automatically.'
             : spare > 0
-              ? `${bytesWords(spare)} unused. Shrink the database to return it to the disk.`
-              : 'Shrink the database once to return space from deleted chats automatically.'
+              ? `${bytesWords(spare)} unused. Compact the database to return it to the disk.`
+              : 'Compact the database once to return space from deleted chats automatically.'
         }
         data-testid="storage-database"
       >
         {!usage.reclaims && (
-          <Button variant="outline" size="sm" data-testid="storage-shrink" disabled={busy !== null} onClick={shrink}>
-            {busy === 'shrink' && <Spinner size="sm" />}
-            {busy === 'shrink' ? 'Shrinking…' : 'Shrink'}
+          <Button variant="outline" size="sm" data-testid="storage-compact" disabled={busy !== null} onClick={compactDatabase}>
+            {busy === 'compact' && <Spinner size="sm" />}
+            {busy === 'compact' ? 'Compacting…' : 'Compact'}
           </Button>
         )}
       </SettingRow>

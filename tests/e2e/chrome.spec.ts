@@ -435,7 +435,7 @@ test.describe('chrome', () => {
     expect(alpha, `the thumb is louder than a quarter of the theme's muted ink: ${thumb.trim()}`).toBeLessThanOrEqual(
       0.25,
     );
-    // The properties exist for Firefox and must stay behind its own gate: loose
+    // The properties exist for Firefox and must stay inside the Firefox-only @supports block: loose
     // in the stylesheet, they take the hairline away from Chrome and Safari.
     const looseWidth = /(^|[^-])scrollbar-width\s*:/.test(css.replace(/@supports \(-moz-orient[^{]*\{[\s\S]*?\}\s*\}/g, ''));
     expect(looseWidth, 'scrollbar-width is set outside the Firefox-only block, which switches off the hairline').toBe(

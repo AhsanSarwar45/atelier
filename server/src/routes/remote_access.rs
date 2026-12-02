@@ -1,9 +1,9 @@
-//! Reaching the board from outside the house, as something a person switches
-//! on rather than a page of shell commands.
+//! Remote access, as a setting the user turns on rather than a page of shell
+//! commands.
 //!
 //! The board has no sign-in. Anything that can reach it can write to this
 //! computer's home directory, start agents on it and push with its git
-//! credentials, so the answer to "open it from away" is never a hole in a
+//! credentials, so remote access is never an open port on a
 //! router — it is a private network only this person's own devices are on.
 //! `docs/remote-access.md` says why at length.
 //!

@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { fullness } from '@/workbench/context-window';
 import { NOTHING, spendIn, splitOf, taskSpend, turnsIn } from '@/workbench/task-spend';
 
-/** One recorded line, as the kit writes one. */
+/** One recorded line, as the SDK writes one. */
 const line = (
   id: string,
   usage: Record<string, unknown> | null,
@@ -25,7 +25,7 @@ const line = (
 const spent = { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1_000, output_tokens: 20 };
 
 describe('counting a turn once', () => {
-  it('bills one answer once, however many lines the kit wrote it as', () => {
+  it('bills one answer once, however many lines the SDK wrote it as', () => {
     // Thinking, then a call, then another: three lines, one answer, its usage
     // repeated on each of them. This is the ordinary shape of a working turn,
     // not an edge case — which is why the old arithmetic read 36 percent high.
@@ -57,7 +57,7 @@ describe('counting a turn once', () => {
 });
 
 describe('the four ways a turn spends', () => {
-  it('splits one call the way the kit reports it, thinking inside the writing', () => {
+  it('splits one call the way the SDK reports it, thinking inside the writing', () => {
     expect(
       splitOf({ ...spent, output_tokens_details: { thinking_tokens: 12 } } as Record<string, number | object>),
     ).toEqual({ input: 10, cacheWrite: 100, cacheRead: 1_000, output: 20, thinking: 12, total: 1_130 });
@@ -82,7 +82,7 @@ describe('the whole task', () => {
     line('msg_3', spent, { content: [] }),
   ];
 
-  it('counts turns, calls and the times the chat forgot itself', () => {
+  it('counts turns, calls and the compactions', () => {
     const spend = taskSpend(record);
     expect(spend.turns).toBe(3);
     expect(spend.toolCalls).toBe(3);

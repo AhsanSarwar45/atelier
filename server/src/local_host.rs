@@ -53,7 +53,7 @@
 //! carrier-grade range, which is neither private nor loopback. So every route
 //! guarded here was refused at it — the terminal, a new chat, and the push
 //! endpoints a phone needs before a closed app can be notified at all, which
-//! is the whole point of reaching it from away (bw-ndlu.4).
+//! is the purpose of remote access (bw-ndlu.4).
 //!
 //! The allowance is the machine's own name and its own addresses, read from
 //! the daemon, and never the `.ts.net` suffix. Every tailnet in the world sits

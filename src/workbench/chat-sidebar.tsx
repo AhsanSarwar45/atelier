@@ -52,7 +52,7 @@ import {
   useHeardFromOutside,
   useExternalSessionsStale,
   useServerMismatch,
-  useHolds,
+  useExternalSessionMap,
   useLiveSessions,
   useRunningElsewhere,
   type LiveSession,
@@ -282,7 +282,7 @@ export function withLive(
    * set is what the writing box turns on, and this is what the row draws
    * (bw-96is).
    */
-  holds: ReadonlyMap<string, ExternalSession> | null = null,
+  externalSessions: ReadonlyMap<string, ExternalSession> | null = null,
   /**
    * The stream has spoken about all this before and has stopped, so each row's
    * own answer — fetched when the list was drawn and not since — is older than
@@ -343,7 +343,7 @@ export function withLive(
         return {
           ...r,
           runningElsewhere: theirs,
-          externalSession: theirs ? (holds ? (holds.get(r.externalId) ?? null) : r.externalSession) : null,
+          externalSession: theirs ? (externalSessions ? (externalSessions.get(r.externalId) ?? null) : r.externalSession) : null,
         };
       })
     : externalSessionsStale
@@ -693,7 +693,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
               // (bw-jaoz.14.14).
               //
               // The word without its clause is not a rich status:
-              // "Helping", "Retrying" or "Summarising" only becomes
+              // "Helping", "Retrying" or "Compacting" only becomes
               // actionable when the subagent, reset time, or current
               // work remains visible. ChatStateChip middle-ellipsizes
               // that clause rather than dropping it.
@@ -785,7 +785,7 @@ export const ChatSidebar = memo(function ChatSidebar({
   const [fetched, setFetched] = useState<RestoreRow[]>([]);
   const live = useLiveSessions();
   const running = useRunningElsewhere();
-  const holds = useHolds();
+  const externalSessions = useExternalSessionMap();
   const externalSessionsStale = useExternalSessionsStale();
   const outOfStep = useServerMismatch();
   const waiting = useWaiting();
@@ -794,8 +794,8 @@ export const ChatSidebar = memo(function ChatSidebar({
   const settled = useRef<SettledRow[]>([]);
   const [checkouts, setCheckouts] = useState<readonly string[]>([]);
   const rows = useMemo(
-    () => holdStill(withLive(fetched, live, running, holds, externalSessionsStale), settled.current),
-    [fetched, live, running, holds, externalSessionsStale],
+    () => holdStill(withLive(fetched, live, running, externalSessions, externalSessionsStale), settled.current),
+    [fetched, live, running, externalSessions, externalSessionsStale],
   );
   useEffect(() => {
     settled.current = asSettled(rows);

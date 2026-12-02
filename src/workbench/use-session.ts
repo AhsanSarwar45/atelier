@@ -21,8 +21,8 @@ import { looksLikeAnImage } from '@/workbench/composer-attachments';
 import { asView, EMPTY, reduce, type SessionView, type TranscriptItem } from '@/workbench/fold';
 import { imageShape } from '@/workbench/image-shape';
 import { onChat } from '@/workbench/live-wire';
-import { kitSpoke } from '@/workbench/machine-words';
 import type { ImagePayload, SessionFacts, SessionState, WbpCommand, WbpEvent } from '@/workbench/protocol';
+import { sdkMessageKind } from '@/workbench/sdk-message-text';
 
 export {
   EMPTY,
@@ -280,7 +280,7 @@ const QUIET_KEYS = new Set<keyof SessionView>(['items', 'lastSeq', 'thinkingToke
  * hung off the whole view, so each word ran all of them again (bw-j29w). A
  * change that could move anything but that row's own words — a row appearing,
  * one starting to show because it stopped being empty, a line that reads as
- * the kit speaking, a user's own message the sent line is matched against —
+ * the SDK speaking, a user's own message the sent line is matched against —
  * is a change of shape.
  */
 export function onlyWordsGrew(prev: SessionView, next: SessionView): boolean {
@@ -312,7 +312,7 @@ function wordsOnly(was: TranscriptItem, now: TranscriptItem): boolean {
   const before = (was as { text: string }).text;
   const after = (now as { text: string }).text;
   if (before.trim() === '' || after.trim() === '') return false;
-  return was.kind === 'thinking' || (kitSpoke(before) === null && kitSpoke(after) === null);
+  return was.kind === 'thinking' || (sdkMessageKind(before) === null && sdkMessageKind(after) === null);
 }
 
 const indexes = new WeakMap<readonly TranscriptItem[], Map<string, TranscriptItem>>();
@@ -557,11 +557,11 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
  * `resolve`), so there is no turn to cut into and nothing to wait for — the
  * chat takes the message straight away (bw-ekpt.1).
  *
- * A chat folding itself up is mid-turn: the fold happens inside a turn the
+ * A chat that is compacting is mid-turn: compaction happens inside a turn the
  * agent will carry on with afterwards.
  */
 export function isMidTurn(state: SessionState): boolean {
-  return state === 'thinking' || state === 'streaming' || state === 'running_tool' || state === 'waiting_permission' || state === 'summarising';
+  return state === 'thinking' || state === 'streaming' || state === 'running_tool' || state === 'waiting_permission' || state === 'compacting';
 }
 
 /**

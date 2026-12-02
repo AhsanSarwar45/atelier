@@ -2,7 +2,7 @@
  * What a session says about itself, in its own words, from beside its marker.
  *
  * The marker Claude Code writes carries one bit — busy or idle — and a chat
- * summarising itself, a chat stopped on a permission prompt and a chat halfway
+ * compacting itself, a chat stopped on a permission prompt and a chat halfway
  * through a command are all equally busy. That bit cannot be widened; it is the
  * tool's own file. What CAN be added is a line beside it, written by the
  * session itself as it enters a state worth naming, which is what a hook is
@@ -30,7 +30,7 @@ export interface ToldDoing {
 }
 
 /**
- * How long a told summarising claim is worth believing.
+ * How long a told compacting claim is worth believing.
  *
  * A compaction ends when the record's boundary line lands, and that is what
  * ends the claim; this is the backstop for a session killed mid-compaction,

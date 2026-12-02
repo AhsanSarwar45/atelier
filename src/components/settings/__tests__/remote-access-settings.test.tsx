@@ -304,7 +304,7 @@ describe('the Remote access section', () => {
     render(<RemoteAccessSettings />);
     const everyone = await screen.findByTestId('remote-reach-everyone');
     const here = screen.getByTestId('remote-reach-here');
-    // Nothing stored means the default, which lets the home network in.
+    // Nothing stored means the default, which allows the local network.
     expect(everyone).toBeChecked();
 
     fireEvent.click(here);

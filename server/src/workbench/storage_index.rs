@@ -465,7 +465,7 @@ impl StorageIndex {
         for (seq, text) in &said {
             note(*seq, text);
         }
-        // Counted only where a trim would shorten it (store/upkeep.rs).
+        // Counted only where a trim would shorten it (store/maintenance.rs).
         let (mut long, mut spare) = (0i64, 0i64);
         let outputs: Vec<String> = chats
             .prepare("SELECT output FROM tool_detail WHERE session_id=?1 AND octet_length(output) > ?2")?

@@ -41,7 +41,7 @@ it are moved onto it.
 | Spinner, and a loading state on `Button` | about 40 `Loader2 animate-spin` in 25 files | `Spinner` (`spinner.tsx`), `Button loading` |
 | Switch | shared-library | `Switch` (`switch.tsx`) |
 | Collapsible (disclosure) | shared-library, active-guidance, bead-detail, transcript-rows, subagent-panel, git-diff-view, chat-tab todo panel, mcp-servers-panel | `Collapsible`, `CollapsibleTriggerRow`, `CollapsibleContent` (`collapsible.tsx`) |
-| Toggle group (segmented single choice) | file-preview, commit-search, image-viewer, visual-artifact-view, start-from-card, where-to-work, chat-tab, catalogue category bars, search scope | `ToggleGroup`, `ToggleGroupItem` (`toggle-group.tsx`) |
+| Toggle group (segmented single choice) | file-preview, commit-search, image-viewer, visual-artifact-view, start-from-card, workspace-picker, chat-tab, catalogue category bars, search scope | `ToggleGroup`, `ToggleGroupItem` (`toggle-group.tsx`) |
 | Button group (split button) | chat-sidebar, chat-tab | `ButtonGroup` (`button-group.tsx`) |
 | Tiny button size (20 px) | file-viewer, file-preview, commit-details, filter-tree, chat-tab, terminal-tabs | `Button size="2xs"` (with `mode="icon"` for icon-only) |
 | Input with icon slots and a size | commit-search, mcp-catalogue, plugin-catalogue (`QueryBox` in `src/search/parts.tsx` already does this) | `Input size="sm"` with `start` / `end`; `QueryBox` now wraps it |
@@ -199,7 +199,7 @@ drawing but use library parts for any ordinary control inside them.
 - `<details>` disclosures → Collapsible: a card's Design and Notes, the guidance diagnostics, every fold in the shared library (Supporting material and Advanced settings keep their panel heading as the trigger), an option's preview, and an MCP server's launch command, which was a button flipping its own state.
 - Split buttons → button group: New Chat and its options in the sidebar; `chat-tab.tsx` already used `ButtonGroup`.
 - Native `<datalist>` → `Picker`: the landing branch is a `Picker` when the folder has branches, and stays a typed `Input` when it has none. `terminal-settings.tsx:138` keeps its datalist: a shell is any path the reader types, and the library has no free-text combobox yet.
-- Native `title=` hover text → `Tooltip`: where-to-work's project folder is a `Tooltip`.
+- Native `title=` hover text → `Tooltip`: workspace-picker's project folder is a `Tooltip`.
 
 ### Buttons restyled by class (done in bw-weih.8)
 

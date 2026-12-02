@@ -144,7 +144,7 @@ pub struct AcpNormalizer {
     /// A list rather than a flag because `compaction_update` is an upsert keyed
     /// by `compactionId` and the terminal update names which one ended; a flag
     /// would let the first of two overlapping runs end both. Empty is the
-    /// ordinary case and means nothing is folding itself up.
+    /// ordinary case and means no compaction is running.
     compactions: Vec<String>,
     /// How many of a call's images have already been sent on.
     ///
@@ -671,7 +671,7 @@ impl AcpNormalizer {
         let title = failure["title"]
             .as_str()
             .unwrap_or("The provider reported a problem");
-        let inferred = crate::workbench::kit_words::condition(provider, title);
+        let inferred = crate::workbench::sdk_error_text::condition(provider, title);
         // The category the extension states, before the title it wrote. It had
         // these the other way round, so a stated `limit` was overruled by a
         // guess at its own prose — and the guess is the part that can be wrong
@@ -825,9 +825,9 @@ impl AcpNormalizer {
     ///
     /// ACP names no usage limit, no rate limit and no retry — the whole of its
     /// vocabulary is the codes below and the stop reasons in
-    /// {@link stop_reason_signal}. A kit that has more to say puts it in
-    /// `data`, which the spec leaves implementation-defined, and reading that
-    /// is the kit's own business rather than the protocol's (bw-d516).
+    /// {@link stop_reason_signal}. An SDK that reports more puts it in
+    /// `data`, which the spec leaves implementation-defined, so reading it is
+    /// SDK-specific rather than part of the protocol (bw-d516).
     fn acp_error_signal(error: &Value) -> Option<Value> {
         let said = Self::acp_error_reads(error);
         match error["code"].as_i64()? as i32 {
@@ -851,7 +851,7 @@ impl AcpNormalizer {
     /// report writes it as a sentence — and the sentence arrives here, in the
     /// error, alongside whatever it put in `data`. Reading it is a guess about
     /// one vendor's habits, which is why it takes a provider and lives behind
-    /// `kit_words`.
+    /// `sdk_error_text`.
     ///
     /// The guess is confined to a turn the provider actually refused. It used
     /// to be made over the text of every message the agent completed, which is
@@ -869,7 +869,7 @@ impl AcpNormalizer {
     /// bare `Internal error` because only a turn was read this way.
     pub fn refusal_signal(provider: &str, error: &Value) -> Option<Value> {
         Self::acp_error_signal(error).or_else(|| {
-            crate::workbench::kit_words::condition(provider, &Self::acp_error_reads(error))
+            crate::workbench::sdk_error_text::condition(provider, &Self::acp_error_reads(error))
         })
     }
 
@@ -1310,7 +1310,7 @@ impl AcpNormalizer {
 
     /**
      * Which subagent a call belongs to, for a native subagent whose call
-     * the kit never announced.
+     * the SDK never announced.
      *
      * Claude's own subagents arrive twice over: once as `subagent_spawned`,
      * which names a session of its own, and then as work stamped with the
@@ -1354,7 +1354,7 @@ impl AcpNormalizer {
      * subagent that ran for four minutes said not a word about itself
      * (bw-t26l.20).
      *
-     * What the kit does send is the subagent's own work, each piece stamped with
+     * What the SDK does send is the subagent's own work, each piece stamped with
      * the call that sent it: the command it just started, the sentence it just
      * wrote. Those are what this line is built from, so it says only things
      * the subagent actually did.
@@ -1438,13 +1438,13 @@ impl AcpNormalizer {
     /// outside a turn is. The turn's own beginning and end are published by the
     /// driver and are not this reading's to overrule.
     fn standing_now(&self) -> Option<(&'static str, Option<String>, Option<Value>)> {
-        // A chat folding itself up, before anything else it might look like.
+        // Compaction takes precedence over every other state.
         // Nothing runs during a compaction, so the newest call and the last
         // open thought are both from before it began; read in the ordinary
         // order they would name a step that is over and hold a stale command
         // card up for the two minutes the fold actually takes (bw-ryh3.1).
         if !self.compactions.is_empty() {
-            return Some(("summarising", None, None));
+            return Some(("compacting", None, None));
         }
         if self.waiting_for_agents {
             return Some(("waiting_for_agents", None, None));
@@ -1697,7 +1697,7 @@ impl AcpNormalizer {
      *
      * A backgrounded shell command and a launched workflow reach the reader as
      * ordinary tool calls that simply COMPLETE: the call is over the moment the
-     * work is handed off, and every later word about it — the kit's own
+     * work is handed off, and every later update about it — the SDK's
      * `<task-notification>` — is injected into its prompt queue, where ACP
      * never carries it. Read as a plain call, a chat that left a build running
      * and a chat that ran one to the end look identical the second the call
@@ -1706,7 +1706,7 @@ impl AcpNormalizer {
      *
      * The launch itself is stated, though, in the tool's own answer rather than
      * in its prose: a shell command left running carries
-     * `toolResponse.backgroundTaskId`, and everything else the kit launches
+     * `toolResponse.backgroundTaskId`, and everything else the SDK launches
      * asynchronously carries `status: "async_launched"` beside its `taskId` and
      * `taskType`. Both measured against the pinned claude adapter on
      * 2026-09-03, on a turn that left one command running and launched one
@@ -1745,8 +1745,8 @@ impl AcpNormalizer {
     /// An unrecognised status is read as still running rather than as an error.
     /// `CompactionStatus` is deliberately an open string -- "Custom or future
     /// compaction status" -- and the kinds themselves are unstable, so a value
-    /// added upstream should leave the chat saying it is folding itself up,
-    /// which is true, instead of dropping the fold on the floor.
+    /// added upstream should leave the chat showing Compacting, which is
+    /// true, instead of dropping the compaction.
     ///
     /// Opening one reopens the turn. An auto-compaction begins when the window
     /// fills, which is not always inside a turn the app is watching, and a
@@ -1779,8 +1779,8 @@ impl AcpNormalizer {
     /// ACP's compaction kinds are unstable -- `schema/v2/schema.unstable.json`,
     /// "**UNSTABLE** This capability is not part of the spec yet, and may be
     /// removed or changed at any point" -- so an adapter built before them has
-    /// nowhere to put a fold and says it in the agent's own voice instead. The
-    /// one shipped for Claude switches on the kit's structured signal and then
+    /// nowhere to put a compaction and reports it as agent message text instead. The
+    /// one shipped for Claude switches on the SDK's structured signal and then
     /// throws that structure away at the ACP boundary:
     ///
     /// ```js
@@ -1812,7 +1812,7 @@ impl AcpNormalizer {
         if said == "Compacting completed." {
             return Some(json!({"compactionId":STOOD_IN, "status":"completed"}));
         }
-        // "." when the kit gave no reason for it, ": <reason>" when it did.
+        // "." when the SDK gave no reason, ": <reason>" when it did.
         // Anything else that merely starts with those words is the agent
         // talking about compaction, not the adapter reporting one.
         let why = said.strip_prefix("Compacting failed")?;
@@ -2161,7 +2161,7 @@ impl AcpNormalizer {
             Some("tool_call_update") => {
                 let id = update["toolCallId"].as_str().unwrap_or_default().to_string();
                 let status = update["status"].as_str().unwrap_or("in_progress");
-                // The kit finally says which call sent which native subagent.
+                // The SDK finally says which call started which native subagent.
                 // Late for the rows already drawn — `agent_for_call` guesses so
                 // they are not lost — but it settles the question for the rest,
                 // and it is the only place the two ids are ever stated together.
@@ -2662,7 +2662,7 @@ impl AcpNormalizer {
                     // The call that stood for it in the conversation ends here
                     // too, carrying what it answered. Only when this stream
                     // opened one: a subagent launched as an asynchronous call had
-                    // its row closed the moment the kit acknowledged the launch.
+                    // its row closed the moment the SDK acknowledged the launch.
                     self.running_calls.retain(|call| call != child);
                     if self.open_tools.remove(child) {
                         events.push(self.envelope(
@@ -2734,10 +2734,10 @@ impl AcpNormalizer {
         self.waiting_for_agents = false;
         self.said_standing = None;
         self.signal_standing = None;
-        // A fold the agent never closed does not outlive the turn it began in.
+        // A compaction the agent never closed does not outlive the turn it began in.
         // An adapter that dies mid-compaction sends no terminal update, and a
-        // chat left saying it is folding itself up for ever is worse than one
-        // that stops saying anything.
+        // chat stuck on Compacting forever is worse than one that shows no
+        // status.
         self.compactions.clear();
         let mut events = Vec::new();
         // Activity belongs to this turn. A tool whose final update was lost
@@ -2832,14 +2832,14 @@ impl AcpNormalizer {
         }
         self.started_messages.clear();
         events.extend(self.prompt_usage(session_id, provider, raw));
-        // A turn that ends on the kit saying its limit is hit was refused, not
-        // answered: the limit still stands (`kit_words::limit_refusal`). Its
+        // A turn that ends with the SDK reporting its usage limit was refused, not
+        // answered: the limit still stands (`sdk_error_text::limit_refusal`). Its
         // last answer is read, not the whole turn: a turn that spoke, worked,
         // and then ran into the limit ends the same way, and read whole it
         // passed for an answer, so no resume was planned (bw-b8t8n).
         let said = std::mem::take(&mut self.turn_said).pop().unwrap_or_default();
         let failure = match failure {
-            None if !errored => crate::workbench::kit_words::limit_refusal(provider, &said),
+            None if !errored => crate::workbench::sdk_error_text::limit_refusal(provider, &said),
             failure => failure,
         };
         let failed = errored
@@ -3050,7 +3050,7 @@ mod tests {
     }
 
     /// A chat blocked by its usage limit is still woken by its own background work, and
-    /// the kit answers each wake with the limit sentence alone. That is the
+    /// the SDK answers each wake with only the usage limit message. That is the
     /// limit standing, not the turn going through (bw-uic5z).
     #[test]
     fn a_turn_that_says_only_its_limit_keeps_the_limit_standing() {
@@ -3175,7 +3175,7 @@ mod tests {
             &json!({"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":said}}}),
         );
         // The error as ACP hands it over, which is how his own arrived:
-        // InternalError, the kit's sentence, and the kind it named in `data`.
+        // InternalError, the SDK's message, and the kind it named in `data`.
         let events = normalizer.fail_turn(
             "local",
             "claude",
@@ -3229,7 +3229,7 @@ mod tests {
              whole context window.",
         ] {
             assert!(
-                crate::workbench::kit_words::condition("claude", said).is_some(),
+                crate::workbench::sdk_error_text::condition("claude", said).is_some(),
                 "the prose reading no longer matches, so this proves nothing: {said}"
             );
             let mut normalizer = AcpNormalizer::default();
@@ -3373,7 +3373,7 @@ mod tests {
             "sessionUpdate":"compaction_update","compactionId":"c1","status":"in_progress"
         }));
         assert_eq!(kinds(&began), vec!["session.state"]);
-        assert_eq!(serde_json::to_value(&began[0]).unwrap()["state"], "summarising");
+        assert_eq!(serde_json::to_value(&began[0]).unwrap()["state"], "compacting");
 
         // The summary the fold retains is the fold's product, not the agent
         // answering: it draws nothing and it joins no message.
@@ -3404,7 +3404,7 @@ mod tests {
         let began = sent(&mut normalizer, "codex", json!({
             "sessionUpdate":"compaction_update","compactionId":"c1","status":"_vendor_pausing"
         }));
-        assert_eq!(serde_json::to_value(&began[0]).unwrap()["state"], "summarising");
+        assert_eq!(serde_json::to_value(&began[0]).unwrap()["state"], "compacting");
     }
 
     /// Two folds open at once: the first to finish must not end the second.
@@ -3422,7 +3422,7 @@ mod tests {
         }));
         // Still folding, so nothing changed and nothing was published.
         assert!(ended.is_empty());
-        assert_eq!(normalizer.standing_now().map(|s| s.0), Some("summarising"));
+        assert_eq!(normalizer.standing_now().map(|s| s.0), Some("compacting"));
         sent(&mut normalizer, "codex", json!({
             "sessionUpdate":"compaction_update","compactionId":"b","status":"cancelled"
         }));
@@ -3445,7 +3445,7 @@ mod tests {
             // Only the first one says anything; the rest are the same fold.
             assert!(beat.len() <= 1);
         }
-        assert_eq!(normalizer.standing_now().map(|s| s.0), Some("summarising"));
+        assert_eq!(normalizer.standing_now().map(|s| s.0), Some("compacting"));
         sent(&mut normalizer, "claude", json!({
             "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n\nCompacting completed."}
         }));
@@ -3477,7 +3477,7 @@ mod tests {
         .expect("the adapter's failure line to be read");
         assert_eq!(failed["status"], "failed");
         assert_eq!(failed["error"], "the summary would not fit");
-        // The kit gave no reason for this one.
+        // The SDK gave no reason for this one.
         let bare = AcpNormalizer::compaction_stand_in(
             &json!({"type":"text","text":"\n\nCompacting failed."}),
         )
@@ -3501,10 +3501,10 @@ mod tests {
         }
     }
 
-    /// An adapter that dies mid-fold sends no terminal update. The chat must
-    /// not be left folding itself up for ever.
+    /// An adapter that dies mid-compaction sends no terminal update. The chat must
+    /// not be left showing Compacting forever.
     #[test]
-    fn a_fold_does_not_outlive_the_turn_it_began_in() {
+    fn a_compaction_does_not_outlive_the_turn_it_began_in() {
         let mut normalizer = AcpNormalizer::default();
         sent(&mut normalizer, "codex", json!({
             "sessionUpdate":"compaction_update","compactionId":"c1","status":"in_progress"
@@ -3808,7 +3808,7 @@ mod tests {
             "title":"Bash", "rawInput":{"command":"cargo test"},
             "_meta":{"claudeCode":{"toolName":"KillShell"}}
         }})));
-        assert_eq!(claude["name"], "KillShell", "the kit's own name for its tool stands");
+        assert_eq!(claude["name"], "KillShell", "the SDK's own tool name is kept");
 
         // Codex announces an edit before it says which file, and its own title
         // -- "Editing files" -- says more than a sentence about no file at all.
@@ -5018,7 +5018,7 @@ mod tests {
 
     /**
      * The line saying what a background subagent is doing now, built from the only
-     * thing the kit actually sends about it.
+     * thing the SDK actually sends about it.
      *
      * The `Task` call's own updates carry an empty content list for as long as
      * the subagent runs, so the row's line was never drawn once — a four-minute
@@ -5535,7 +5535,7 @@ mod tests {
 
     /**
      * Two subagents out at once, and no honest way to tell whose call is whose
-     * until the kit says so. The guess is not made: the rows keep the call they
+     * until the SDK says so. The guess is not made: the rows keep the call they
      * came with rather than being filed under whichever agent was spawned first
      * (bw-t26l.20).
      */

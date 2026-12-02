@@ -20,7 +20,7 @@
  *   would be (externalSessionLine).
  *
  * The shapes a record's end can take are ground rather than invention: they
- * were counted over every record on this machine and set against the kit's own
+ * were counted over every record on this machine and set against the SDK's own
  * reader, and the table of them is docs/agent-workbench.md §6.3.5 (bw-96is.27).
  */
 import { cleanup, render, screen } from '@testing-library/react';
@@ -77,12 +77,12 @@ function body(state: ChatState, over: Partial<Parameters<typeof workingLine>[0]>
   });
 }
 
-/** A user line, the way the kit writes one. */
+/** A user line, the way the SDK writes one. */
 function person(content: unknown, over: Record<string, unknown> = {}) {
   return { type: 'user', message: { role: 'user', content }, ...over };
 }
 
-/** An assistant line, the way the kit writes one. */
+/** An assistant line, the way the SDK writes one. */
 function agent(content: unknown[]) {
   return { type: 'assistant', message: { role: 'assistant', content } };
 }
@@ -142,7 +142,7 @@ describe('a chat of ours, nobody else in it', () => {
       label: 'Reading',
       // A chat of ours has nothing beyond its own word to add.
       detail: null,
-      // Nor a measured compaction length: only a summarising chat carries one.
+      // Nor a measured compaction length: only a compacting chat carries one.
       typicalMs: null,
       // What it is, as well as what it says it is: the line draws a bar for one
       // of these and a clock for the rest (bw-jaoz.14.5).
@@ -459,7 +459,7 @@ describe('the last thing written in a record', () => {
     expect(answerOwed(agent([{ type: 'text', text: 'Done.' }]))).toBe(false);
   });
 
-  it('the turn failed and the kit wrote the error as the answer: the turn is over', () => {
+  it('the turn failed and the SDK wrote the error as the answer: the turn is over', () => {
     expect(answerOwed({ ...agent([{ type: 'text', text: 'API Error: 500' }]), isApiErrorMessage: true })).toBe(false);
   });
 

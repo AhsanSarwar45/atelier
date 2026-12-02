@@ -16,9 +16,9 @@ const CHATS = [
   {
     thread: '01a18560-0e7b-7a02-b871-d58e399ef001',
     turn: '01a18560-4b23-76b2-b68f-0f274341a001',
-    prompt: 'Ask the first chat something worth keeping.',
+    prompt: 'Tell the first chat something worth keeping.',
     answer: 'The first chat kept its answer.',
-    title: 'Ask First Chat Something Worth Keeping',
+    title: 'Tell First Chat Something Worth Keeping',
     at: '2026-09-02T05:00:00.000Z',
     file: 'rollout-2026-09-02T10-00-00-01a18560-0e7b-7a02-b871-d58e399ef001.jsonl',
   },

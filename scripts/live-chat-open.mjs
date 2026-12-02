@@ -34,7 +34,7 @@ const root = mkdtempSync(join(tmpdir(), 'live-chat-open-'));
 const config = join(root, 'claude');
 const project = join(root, 'project');
 const sessionId = randomUUID();
-// The kit names a project's folder after its working directory, every
+// The SDK names a project's folder after its working directory, every
 // character outside a word turned into a dash, and its own reader finds a
 // record only there.
 const folder = project.replace(/[^a-zA-Z0-9]/g, '-');

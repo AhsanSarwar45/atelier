@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two gates on every visible string in a report.
+"""Two checks on every visible string in a report.
 
 `jargon` — a word only a builder of the thing would use. The test is physical:
 a noun must be something the manager can see, click, buy or feel. Enforced from
@@ -54,7 +54,7 @@ def markup(text: str) -> list[str]:
 def jargon_hits(text: str, glossed: set[str]) -> list[dict]:
     """Every plain-words problem in this string, as data rather than a sentence.
 
-    `jargon` below is the gate: it turns each hit into the line a human reads
+    `jargon` below is the check: it turns each hit into the line a human reads
     on the page's build log. The facts document wants the same hits apart —
     the word and what to say instead — so this is the one place that finds
     them; `jargon` only formats what this returns.

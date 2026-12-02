@@ -125,12 +125,18 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Give cache files that older builds wrote to `data_dir` under another name
+/// their current names. Called once at startup, before they are read.
+pub fn rename_old_data_files(data_dir: &Path) {
+    crate::workbench::store::legacy_names::rename_data_files(data_dir);
+}
+
 /// The file that stores this machine's settings and its list of projects.
 pub fn settings_db() -> Option<PathBuf> {
     data_dir().map(|dir| dir.join("settings.db"))
 }
 
-/// Where the working rules live — the board tools, the session gates, and the
+/// Where the working rules live: the board tools, the session hooks, and the
 /// workers and skills a session reads.
 ///
 /// The product carries them and lays them down here, so setting a project up

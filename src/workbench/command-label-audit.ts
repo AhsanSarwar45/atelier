@@ -2,7 +2,7 @@
 import { ATELIER_COMMANDS } from './atelier-commands.generated.ts';
 import { ATELIER_LABELS, atelierArgs, BY_EFFECT } from './atelier-labels.ts';
 import { normalizeCommands } from './command-normalization.ts';
-import { matchAtelier, type Ran } from './said-what-it-ran.ts';
+import { matchAtelier, type Ran } from './tool-call-summary.ts';
 
 /**
  * Evidence about whether a command's friendly sentence agrees with an intent

@@ -9,7 +9,7 @@
 //!
 //! What touches the outside world (running, hashing, git) is async and is
 //! done by the route before the database writer; the writer only judges what
-//! it is handed (`Gate`).
+//! it is handed (`CheckResults`).
 
 use crate::workbench::grids::proof;
 use regex::Regex;
@@ -878,11 +878,11 @@ pub fn changed_for(approved: &Value, checks: &[Check], owned: &[String], current
     changed
 }
 
-/* -------------------------------------------------------------- the gate */
+/* ------------------------------------------------------- the check results */
 
 /// What the route found outside the writer, for the writer to judge.
 #[derive(Clone, Debug, Default)]
-pub struct Gate {
+pub struct CheckResults {
     /// HEAD in the task's folder.
     pub head: Option<String>,
     /// The sha256 of each locked path now (or, at approval, then).
@@ -962,33 +962,33 @@ pub fn changed_checks(kind: &str, old: &Value, new: &Value) -> Vec<(String, Vec<
 }
 
 /// Measure, in the task's folder, what `measure` needs for a task with
-/// checks whose stored gate is `stored` (`{hashes, startCommit?, baseline?}`).
-pub async fn measure(folder: &Path, kind: &str, plan: &Value, stored: &Value, measure: Measure, at: i64) -> Gate {
+/// checks whose stored check state is `stored` (`{hashes, startCommit?, baseline?}`).
+pub async fn measure(folder: &Path, kind: &str, plan: &Value, stored: &Value, measure: Measure, at: i64) -> CheckResults {
     let harness: Vec<String> =
         stored["hashes"]["harness"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-    let mut gate = Gate { harness: harness.clone(), ..Default::default() };
+    let mut check_results = CheckResults { harness: harness.clone(), ..Default::default() };
     if !folder.is_dir() {
-        gate.error = Some(format!("the task's folder {} is not there", folder.display()));
-        return gate;
+        check_results.error = Some(format!("the task's folder {} is not there", folder.display()));
+        return check_results;
     }
     let head = proof::head(folder).await;
-    gate.head = head.clone();
+    check_results.head = head.clone();
     let start = stored["startCommit"].as_str().map(str::to_string);
     match measure {
         Measure::Start => {
-            gate.hashes = hash_files(folder, &widened(folder, &locked_paths(kind, plan, &harness)));
+            check_results.hashes = hash_files(folder, &widened(folder, &locked_paths(kind, plan, &harness)));
             for (item, checks) in item_checks(kind, plan) {
-                gate.runs.insert(item, run_all(folder, &checks, head.as_deref(), at).await);
+                check_results.runs.insert(item, run_all(folder, &checks, head.as_deref(), at).await);
             }
         }
         Measure::Item(item) => {
-            gate.hashes = hash_files(folder, &widened(folder, &locked_paths(kind, plan, &harness)));
+            check_results.hashes = hash_files(folder, &widened(folder, &locked_paths(kind, plan, &harness)));
             if let Some(checks) = checks_of(kind, plan, &item) {
-                gate.runs.insert(item, run_all(folder, &checks, head.as_deref(), at).await);
+                check_results.runs.insert(item, run_all(folder, &checks, head.as_deref(), at).await);
             }
         }
         Measure::Done { test_command } => {
-            gate.hashes = hash_files(folder, &widened(folder, &locked_paths(kind, plan, &harness)));
+            check_results.hashes = hash_files(folder, &widened(folder, &locked_paths(kind, plan, &harness)));
             let items = item_checks(kind, plan);
             let mut green = true;
             for (item, checks) in &items {
@@ -997,7 +997,7 @@ pub async fn measure(folder: &Path, kind: &str, plan: &Value, stored: &Value, me
                     let baseline = stored["baseline"][item][&check.name]["p50"].as_f64();
                     runs.get(&check.name).is_some_and(|run| judge_green(check, run, baseline).is_ok())
                 });
-                gate.runs.insert(item.clone(), runs);
+                check_results.runs.insert(item.clone(), runs);
             }
             if let Some(command) = test_command.filter(|command| !command.trim().is_empty()) {
                 let (exit, output, ms) = shell(folder, &command, MAX_TIMEOUT_S).await;
@@ -1006,18 +1006,18 @@ pub async fn measure(folder: &Path, kind: &str, plan: &Value, stored: &Value, me
                     command: command.clone(), exit, output_tail: proof::tail(output.as_bytes(), proof::TAIL_LINES),
                     output, ms, commit: head.clone(), at, ..Default::default()
                 };
-                gate.test_command = Some((command, run));
+                check_results.test_command = Some((command, run));
             }
             // The audits only mean something once every check passes.
             if let (true, Some(start)) = (green, start.as_deref()) {
-                gate.flags.extend(diff_flags(folder, start).await);
+                check_results.flags.extend(diff_flags(folder, start).await);
             }
         }
         Measure::Amend { plan: new } => {
-            gate.hashes = hash_files(folder, &widened(folder, &locked_paths(kind, &new, &harness)));
+            check_results.hashes = hash_files(folder, &widened(folder, &locked_paths(kind, &new, &harness)));
         }
     }
-    gate
+    check_results
 }
 
 /// The project's `[tasks]` settings (harness, test_command), read from its
@@ -1032,9 +1032,9 @@ pub fn project_settings(project_folder: &Path) -> crate::project_manifest::TaskS
 /// What `create`, `propose` and each approval need for a plan with checks,
 /// taken in `folder`: the locked files' hashes, the check files that are
 /// missing, and the lint's flags (it reads the check files).
-pub fn draft_gate(folder: &Path, kind: &str, plan: &Value, harness: &[String]) -> Gate {
+pub fn draft_check_results(folder: &Path, kind: &str, plan: &Value, harness: &[String]) -> CheckResults {
     if !is_checked(plan) {
-        return Gate::default();
+        return CheckResults::default();
     }
     let paths = widened(folder, &locked_paths(kind, plan, harness));
     let hashes = hash_files(folder, &paths);
@@ -1048,7 +1048,7 @@ pub fn draft_gate(folder: &Path, kind: &str, plan: &Value, harness: &[String]) -
         })
         .collect();
     let flags = lint(kind, &item_checks(kind, plan), &texts);
-    Gate { hashes, harness: harness.to_vec(), flags, missing, ..Default::default() }
+    CheckResults { hashes, harness: harness.to_vec(), flags, missing, ..Default::default() }
 }
 
 /* ------------------------------------------------------------------- git */

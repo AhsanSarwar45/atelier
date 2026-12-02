@@ -3,7 +3,7 @@
 //! What belongs here is provider-neutral by construction: the shape of a
 //! condition, the standing it puts a chat in, the word the reader sees. What
 //! does not is any reading of a particular kit's prose or of the free-form
-//! `data` it hangs off an ACP error — that lives in `kit_words.rs`, which
+//! `data` it hangs off an ACP error — that lives in `sdk_error_text.rs`, which
 //! takes a provider, and the test at the foot of this file keeps the two apart
 //! (bw-d516).
 
@@ -130,7 +130,7 @@ mod tests {
     /// file: "you need to use proper acp integration, don't put any provider
     /// specific stuff". This is that line, drawn where it can be checked. A
     /// reading that needs a kit's habits needs a provider to go with it, and
-    /// `kit_words.rs` is where both live.
+    /// `sdk_error_text.rs` is where both live.
     #[test]
     fn native_workbench_services_the_neutral_core_speaks_no_kit_s_language() {
         let source = include_str!("provider_messages.rs");

@@ -1,8 +1,8 @@
 /**
  * Background tasks of a chat that has since gone to sleep.
  *
- * A row in the subagent panel goes quiet when the kit says so, and for a
- * command left running in the background the kit is the only thing that ever
+ * A row in the subagent panel goes quiet when the SDK says so, and for a
+ * command left running in the background the SDK is the only thing that ever
  * says so. So a chat that ends while a command is out leaves that row saying
  * "working" forever: no process, no driver, and nothing left that could
  * contradict it. Measured on the owner's own board, 2026-09-04: 75 rows still
@@ -79,7 +79,7 @@ describe('work nobody is watching', () => {
     }
   });
 
-  it('keeps what the kit actually said about a row it did close', () => {
+  it('keeps what the SDK actually said about a row it did close', () => {
     const answered = [
       ...subagentAndCommand(),
       said({

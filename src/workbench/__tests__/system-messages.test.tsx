@@ -16,6 +16,8 @@ import postcss from 'postcss';
 import tailwind from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import type { NoteRank } from '@/workbench/protocol';
+import { lookOf, markOf } from '@/workbench/system-message-style';
 import {
   drawnRows,
   familyOf,
@@ -23,10 +25,8 @@ import {
   forWhom,
   saidBy,
   type MachineFamily,
-} from '@/workbench/machine-lines';
-import { lookOf, markOf } from '@/workbench/machine-look';
-import type { NoteRank } from '@/workbench/protocol';
-import { MachineLine } from '@/workbench/transcript-rows';
+} from '@/workbench/system-messages';
+import { SystemMessageLine } from '@/workbench/transcript-rows';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 import config from '../../../tailwind.config';
@@ -130,7 +130,7 @@ const sentFromHere = (text: string): TranscriptItem => ({
 describe('his words are his, whatever they open with', () => {
   // Attaching an image before typing put the composer's own `[Image: name]`
   // at the head of the message. The image shape matches on that prefix, so
-  // the whole message was filed as a machine line and hidden by default — his
+  // the whole message was filed as a system message and hidden by default — his
   // words and the user's image both vanished from the transcript (bw-oamr.1).
   it('draws a message that opens with an image marker as his', () => {
     const rows = drawnRows([sentFromHere('[Image: shot.png] what is wrong with this?')]);
@@ -143,7 +143,7 @@ describe('his words are his, whatever they open with', () => {
     expect(rows.map((r) => r.row)).toEqual(['other']);
   });
 
-  it('does not file a bracketed line he typed himself as the kit\'s', () => {
+  it('does not file a bracketed line he typed himself as the SDK\'s', () => {
     const rows = drawnRows([sentFromHere('[Request interrupted by user]')]);
     expect(rows[0]!.row).toBe('other');
   });
@@ -222,7 +222,7 @@ const typed = (text: string): TranscriptItem => ({
   done: true,
 });
 
-describe('a line the kit wrote in his name', () => {
+describe('a line the SDK wrote in his name', () => {
   it('is the machine talking, and never his own message', () => {
     const rows = drawnRows([typed('[Request interrupted by user]')]);
     expect(rows).toHaveLength(1);
@@ -357,7 +357,7 @@ const machineRow = (items: TranscriptItem[]) => {
 
 describe('the chat draws them as rows', () => {
   it('carries its family, its mark and what it said', () => {
-    render(<MachineLine row={machineRow([note('user/synthetic', '[Request interrupted by user]')])} />);
+    render(<SystemMessageLine row={machineRow([note('user/synthetic', '[Request interrupted by user]')])} />);
     const row = screen.getByTestId('note-row');
     expect(row).toHaveAttribute('data-family', 'stopped');
     expect(row).toHaveAttribute('data-note-kind', 'user/synthetic');
@@ -371,25 +371,25 @@ describe('the chat draws them as rows', () => {
 
   it('says how many times a folded run happened, and only then', () => {
     const many = Array.from({ length: 8 }, (_, i) => note('system/api_retry', `Retrying (${i + 1} of 8)`));
-    const { unmount } = render(<MachineLine row={machineRow(many)} />);
+    const { unmount } = render(<SystemMessageLine row={machineRow(many)} />);
     expect(screen.getByTestId('note-times').textContent).toBe('8');
     expect(screen.getByTestId('note-row')).toHaveAttribute('data-times', '8');
     unmount();
 
-    render(<MachineLine row={machineRow([note('system/api_retry', 'Retrying (1 of 5)')])} />);
+    render(<SystemMessageLine row={machineRow([note('system/api_retry', 'Retrying (1 of 5)')])} />);
     expect(screen.queryByTestId('note-times')).toBeNull();
   });
 
   it('hands over every folded line once it is opened', () => {
     const many = Array.from({ length: 3 }, (_, i) => note('system/api_retry', `Retrying (${i + 1} of 3)`));
-    render(<MachineLine row={machineRow(many)} />);
+    render(<SystemMessageLine row={machineRow(many)} />);
     expect(screen.queryAllByTestId('note-body')).toHaveLength(0);
     fireEvent.click(screen.getByTestId('note-toggle'));
     expect(screen.getAllByTestId('note-body')).toHaveLength(3);
   });
 
   it('does not open a single line with nothing behind it', () => {
-    render(<MachineLine row={machineRow([note('conversation_reset', 'This chat was started over.')])} />);
+    render(<SystemMessageLine row={machineRow([note('conversation_reset', 'This chat was started over.')])} />);
     expect(screen.getByTestId('note-toggle')).toBeDisabled();
   });
 });

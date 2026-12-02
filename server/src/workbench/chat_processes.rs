@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn only_a_process_carrying_the_chat_id_is_stopped() {
         // Started through a shell that exits at once, so each sleep is left
-        // to the init process, as a real leftover is, and is no child of this
+        // to the init process, as a real orphaned process is, and is no child of this
         // test's own process, which the scan would take for the adapter.
         fn detached(id: Option<&str>) -> u32 {
             let mut command = std::process::Command::new("sh");
@@ -378,7 +378,7 @@ mod tests {
             let out = command.output().unwrap();
             String::from_utf8(out.stdout).unwrap().trim().parse().unwrap()
         }
-        let id = format!("leftover-test-{}", std::process::id());
+        let id = format!("orphaned-process-test-{}", std::process::id());
         let ours = detached(Some(&id));
         let other = detached(None);
         let listed = processes_of(&id);

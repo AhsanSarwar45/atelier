@@ -40,13 +40,12 @@ import type { Doing } from '@/workbench/chat-state';
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
 import { widgetSpecs } from '@/workbench/chat-widgets';
 import { languageOf, languagesOf, paint, paintLines } from '@/workbench/colouring';
+import { SUMMARY_FILL_CAP, summaryFill } from '@/workbench/compaction-progress';
 import { DiffTable } from '@/workbench/diff-table';
 import { forHowLong } from '@/workbench/elapsed';
 import type { TranscriptTool } from '@/workbench/fold';
 import { ImageComparisonView } from '@/workbench/image-comparison';
 import { diffLines, hunksToRows } from '@/workbench/line-diff';
-import { NEEDS_SIGNING_IN, opensOn, saidBy, type MachineRow } from '@/workbench/machine-lines';
-import { lookOf, markOf } from '@/workbench/machine-look';
 import { attachmentMarker, attachmentsIn } from '@/workbench/mentions';
 import { useMessageActions } from '@/workbench/message-menu';
 import { ownerAnswers } from '@/workbench/owner-answer';
@@ -55,10 +54,11 @@ import { withoutProposedPlans } from '@/workbench/proposed-plan';
 import type { AskOption, ImagePayload, OnLook } from '@/workbench/protocol';
 import { ANSWERED_BY_APP, NOBODY_ANSWERED, refuses } from '@/workbench/protocol';
 import { colourOfBand, lookOfRan, markOfRan } from '@/workbench/ran-look';
-import { ranOfAcp, whatItRan, whileItRuns } from '@/workbench/said-what-it-ran';
 import { ChatSignIn } from '@/workbench/sign-in-dialog';
 import { Chipped, Line, SplitPaths, withChips } from '@/workbench/split-paths';
-import { SUMMARY_FILL_CAP, summaryFill } from '@/workbench/summarising';
+import { lookOf, markOf } from '@/workbench/system-message-style';
+import { NEEDS_SIGNING_IN, opensOn, saidBy, type MachineRow } from '@/workbench/system-messages';
+import { ranOfAcp, whatItRan, whileItRuns } from '@/workbench/tool-call-summary';
 import { sendCommand, useLatestItem, type TranscriptItem } from '@/workbench/use-session';
 
 /**
@@ -444,7 +444,7 @@ function Body({
 /**
  * A body's text, coloured, keeping the line numbers a file read hands back.
  *
- * The kit returns a file the way `cat -n` does — the number, a tab, the line —
+ * The SDK returns a file the way `cat -n` does — the number, a tab, the line —
  * and colouring that whole thing paints every line number as a number literal.
  * The numbers are lifted out, drawn grey, and only the code is painted
  * (bw-4wcd.2).
@@ -772,11 +772,11 @@ export const ToolRow = memo(function ToolRow({
 });
 /**
  * A line about the chat's own machinery: you stopped it, a busy service being
- * ridden out, the conversation folding itself up, a rule of yours refusing the
+ * ridden out, the conversation being compacted, a rule of yours refusing the
  * turn, a subagent started, or a kind of message this app has no name for.
  *
  * It is a row of the same width and the same build as the commands around it,
- * in its family's colour (src/workbench/machine-lines.ts) — which is what makes
+ * in its family's colour (src/workbench/system-messages.ts) — which is what makes
  * an interrupt and a routine status ping tell themselves apart at a glance;
  * they used to be the same grey line (bw-jkh2, §8.2.4). It was tried as a small
  * chip centred on a hairline rule, which read as punctuation between the rows
@@ -791,8 +791,8 @@ export const ToolRow = memo(function ToolRow({
  * instead, which is what keeps a word arriving in a message from redrawing
  * every row above it (bw-uiyz.5).
  */
-export const MachineLine = memo(
-  function MachineLine({ row }: { row: MachineRow }) {
+export const SystemMessageLine = memo(
+  function SystemMessageLine({ row }: { row: MachineRow }) {
     const [open, setOpen] = useOpen();
     const look = lookOf(row.family);
     const Mark = markOf(row.family);
@@ -988,12 +988,12 @@ export function WorkingLine({
   detail?: string | null;
   /**
    * What the bar fills against, in milliseconds. Null falls back to the median
-   * measured across this whole machine (summarising.ts).
+   * measured across this whole machine (compaction-progress.ts).
    */
   typicalMs?: number | null;
   /**
-   * Which of the things a chat does this is. Only summarising draws a bar —
-   * see summarising.ts for why it is the only state that can have one.
+   * Which of the things a chat does this is. Only compacting draws a bar —
+   * see compaction-progress.ts for why it is the only state that can have one.
    */
   doing?: Doing;
   /** When the current step began, or null when nothing is owed. */
@@ -1026,7 +1026,7 @@ export function WorkingLine({
   const turnSeconds = turn ? Math.floor((Date.now() - turn) / 1000) : 0;
   // The one state whose end can be predicted, and the one state that writes
   // nothing at all while it runs, so the clock is otherwise all a reader has.
-  const filling = doing === 'summarising' && since ? summaryFill(Date.now() - since, typicalMs ?? undefined) : null;
+  const filling = doing === 'compacting' && since ? summaryFill(Date.now() - since, typicalMs ?? undefined) : null;
 
   const line = (
     <div
@@ -1083,7 +1083,7 @@ export function WorkingLine({
     <div className="flex flex-col gap-1">
       {line}
       <Progress
-        data-testid="summarising-bar"
+        data-testid="compaction-progress-bar"
         data-fill={Math.round(filling * 100)}
         data-capped={capped}
         aria-label="Compaction progress"
@@ -1779,8 +1779,8 @@ export const TranscriptRow = memo(function TranscriptRow({
       return <QuestionCard item={item} sessionId={sessionId} />;
     case 'plan':
       return <PlanProposalCard item={item} sessionId={sessionId} />;
-    // Notes, asides, and the lines the kit writes in the reader's name never
-    // reach here: the chat folds them into machine lines before it draws, which
+    // Notes, asides, and the lines the SDK writes in the reader's name never
+    // reach here: the chat folds them into system messages before it draws, which
     // is the only shape they have.
     case 'note':
     case 'notice':

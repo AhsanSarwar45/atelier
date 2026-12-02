@@ -18,7 +18,7 @@ import { restartInstance } from './restart';
  * there lost both lists. The composer then drew only "Default" and the chat's
  * own model, and no effort picker at all (bw-2m8so.1).
  *
- * The record is one the kit writes for a chat that started a subagent, which
+ * The record is one the SDK writes for a chat that started a subagent, which
  * is the record this app always reads itself rather than asking the agent to
  * replay — the path every such chat takes when it is reopened.
  *

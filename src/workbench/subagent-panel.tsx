@@ -9,12 +9,12 @@
  * its own.
  *
  * The numbers were always arriving and were always thrown away: elapsed, spend
- * and call count come from the kit's own progress messages, and the model from
+ * and call count come from the SDK's own progress messages, and the model from
  * the subagent's own messages. Nothing here asks for anything new.
  *
- * A row counts its own seconds between the kit's reports, because those arrive
+ * A row counts its own seconds between the SDK's reports, because those arrive
  * about twice a minute and a clock that moves in half-minute jumps reads as a
- * clock that has stopped. The kit's own count wins the moment it arrives: it
+ * clock that has stopped. The SDK's own count wins the moment it arrives: it
  * knows about pauses, and this does not.
  *
  * A finished row goes quiet — dimmed, its live line dropped — and keeps its
@@ -39,11 +39,11 @@ import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList, groupLab
 import { subagentState } from '@/workbench/chat-state';
 import { forHowLong } from '@/workbench/elapsed';
 import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
-import { effortInWords } from '@/workbench/machine-words';
+import { modelName } from '@/workbench/model-mode-chips';
 import type { AgentControl, AgentKind, AgentState } from '@/workbench/protocol';
 import { isOver } from '@/workbench/protocol';
+import { effortInWords } from '@/workbench/sdk-message-text';
 import { sendCommand } from '@/workbench/use-session';
-import { modelName } from '@/workbench/what-it-runs';
 
 export { isOver };
 
@@ -105,16 +105,16 @@ export function effortNamed(effort: string | null | undefined): string | null {
 }
 
 /**
- * How long this row has been going, live between the kit's own reports.
+ * How long this row has been going, live between the SDK's own reports.
  *
  * Exported because the row and the conversation opened from it must say the
  * same number: two accounts of one agent, differing by whatever has happened
- * since the kit last reported, is worse than one.
+ * since the SDK last reported, is worse than one.
  */
 export function liveSeconds(row: SubagentRow, now: number): number {
   if (isOver(row.state)) return row.seconds;
   const mine = row.startedAt ? (now - row.startedAt) / 1000 : 0;
-  // The kit's count knows about pauses and this one does not, so it wins
+  // The SDK's count knows about pauses and this one does not, so it wins
   // whenever it is the larger of the two.
   return Math.max(row.seconds, mine);
 }
@@ -296,7 +296,7 @@ function AgentRow({
         kindLabel={kind}
         kindTestId="subagent-kind"
         icon={<Icon className="h-3.5 w-3.5" aria-hidden="true" />}
-        // Which agent definition the kit was asked for, when it said one. Capped
+        // Which agent definition the SDK was asked for, when it said one. Capped
         // and truncated, its full name on the tooltip: this column is narrow.
         badge={
           row.agentType && (

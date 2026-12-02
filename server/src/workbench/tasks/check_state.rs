@@ -1,22 +1,22 @@
 //! The writer's half of checks (docs/tasks.md, "Checks"): judging what the
-//! route measured (`checks::Gate`) at start, check, done and an approved
-//! amend, and keeping the task's gate: `{hashes: {files, harness}, runs:
+//! route measured (`checks::CheckResults`) at start, check, done and an approved
+//! amend, and keeping the task's check state: `{hashes: {files, harness}, runs:
 //! {ITEM: {CHECK: run}}, flags, met: {ITEM: bool}, startCommit, baseline:
 //! {ITEM: {CHECK: {p50, samples}}}, testCommand?}`.
 //!
-//! A task is gated when its plan has checks; one made before checks keeps
-//! the old rules (an entry per item).
+//! A task has checks when its plan has checks or it has a check state; one
+//! made before checks keeps the old rules (an entry per item).
 
-use super::checks::{self, Check, Gate, Run};
+use super::checks::{self, Check, CheckResults, Run};
 use super::{record_check, refuse, TaskError, TaskRow};
 use serde_json::{json, Value};
 
-pub fn gated(task: &TaskRow) -> bool {
-    task.gate.is_some() || checks::is_checked(&task.plan)
+pub fn has_checks(task: &TaskRow) -> bool {
+    task.check_state.is_some() || checks::is_checked(&task.plan)
 }
 
-fn measured<'a>(gate: Option<&'a Gate>, action: &str) -> Result<&'a Gate, TaskError> {
-    let found = gate.ok_or_else(|| {
+fn measured<'a>(check_results: Option<&'a CheckResults>, action: &str) -> Result<&'a CheckResults, TaskError> {
+    let found = check_results.ok_or_else(|| {
         TaskError::Refused(format!("the server could not run the checks for {action}: the task's chat has no folder"))
     })?;
     if let Some(error) = &found.error {
@@ -26,7 +26,7 @@ fn measured<'a>(gate: Option<&'a Gate>, action: &str) -> Result<&'a Gate, TaskEr
 }
 
 fn stored(task: &TaskRow) -> Value {
-    let mut stored = task.gate.clone().unwrap_or_else(|| json!({}));
+    let mut stored = task.check_state.clone().unwrap_or_else(|| json!({}));
     for (key, empty) in [("hashes", json!({"files": {}, "harness": []})), ("runs", json!({})), ("flags", json!([])), ("met", json!({}))] {
         if stored.get(key).is_none_or(Value::is_null) {
             stored[key] = empty;
@@ -38,7 +38,7 @@ fn stored(task: &TaskRow) -> Value {
 /// The approved files that changed since the owner approved them: each
 /// item's check files, the test helpers beside them and the harness. Nothing is
 /// locked; done flags these for the owner to review.
-fn changed_files(stored: &Value, kind: &str, plan: &Value, found: &Gate) -> Vec<String> {
+fn changed_files(stored: &Value, kind: &str, plan: &Value, found: &CheckResults) -> Vec<String> {
     let owned = checks::check_files(kind, plan);
     let mut changed: Vec<String> = Vec::new();
     for (_, checks) in checks::item_checks(kind, plan) {
@@ -51,7 +51,7 @@ fn changed_files(stored: &Value, kind: &str, plan: &Value, found: &Gate) -> Vec<
     changed
 }
 
-fn run_of<'a>(found: &'a Gate, item: &str, check: &Check) -> Result<&'a Run, String> {
+fn run_of<'a>(found: &'a CheckResults, item: &str, check: &Check) -> Result<&'a Run, String> {
     found.runs.get(item).and_then(|runs| runs.get(&check.name)).ok_or_else(|| format!("{item}: \"{}\" was not run", check.name))
 }
 
@@ -73,8 +73,8 @@ fn recorded(run: &Run, passed: bool, reason: Option<&str>, phase: &str) -> Value
 
 /// `task start`: every check red for its stated reason (a characterisation check green). Stores the starting
 /// commit, the runs and each benchmark's baseline.
-pub fn start(task: &mut TaskRow, gate: Option<&Gate>) -> Result<Value, TaskError> {
-    let found = measured(gate, "start")?;
+pub fn start(task: &mut TaskRow, check_results: Option<&CheckResults>) -> Result<Value, TaskError> {
+    let found = measured(check_results, "start")?;
     let mut stored = stored(task);
     let mut problems = Vec::new();
     let mut runs = json!({});
@@ -119,12 +119,12 @@ pub fn start(task: &mut TaskRow, gate: Option<&Gate>) -> Result<Value, TaskError
     stored["baseline"] = baselines;
     stored["runs"] = runs;
     stored["met"] = json!({});
-    task.gate = Some(stored);
+    task.check_state = Some(stored);
     task.checks = None;
     Ok(json!({"red": count - kept, "kept": kept, "commit": found.head}))
 }
 
-/// What `task check N ITEM` found for a gated task.
+/// What `task check N ITEM` found for a task with checks.
 pub struct Checked {
     pub met: bool,
     pub passed: usize,
@@ -136,11 +136,11 @@ pub struct Checked {
 
 /// `task check N ITEM`: run the item's checks as they are; tick it when
 /// every one passes, untick it otherwise.
-pub fn check(task: &mut TaskRow, item: &str, gate: Option<&Gate>) -> Result<Checked, TaskError> {
+pub fn check(task: &mut TaskRow, item: &str, check_results: Option<&CheckResults>) -> Result<Checked, TaskError> {
     let ids: Vec<String> = checks::plan_items(&task.kind, &task.plan).into_iter().map(|(id, _)| id).collect();
     let checks = checks::checks_of(&task.kind, &task.plan, item)
         .ok_or_else(|| TaskError::Refused(format!("\"{item}\" is not an item in the plan (items with checks: {})", ids.join(", "))))?;
-    let found = measured(gate, "check")?;
+    let found = measured(check_results, "check")?;
     let mut stored = stored(task);
     let mut problems = Vec::new();
     let mut passed = 0;
@@ -163,8 +163,8 @@ pub fn check(task: &mut TaskRow, item: &str, gate: Option<&Gate>) -> Result<Chec
     let owned = checks::check_files(&task.kind, &task.plan);
     let edited = checks::changed_for(&stored["hashes"], &checks, &owned, &found.hashes);
     stored["met"][item] = json!(met);
-    task.gate = Some(stored);
-    // A requirement (a type's default item) is ticked in the gate only; the
+    task.check_state = Some(stored);
+    // A requirement (a type's default item) is ticked in the check state only; the
     // result lists answer the type's own items.
     if super::types::item_ids(&task.kind, &task.plan).iter().any(|id| id == item) {
         if met {
@@ -188,7 +188,7 @@ fn untick(task: &mut TaskRow, item: &str) {
 /// How many plan items are ticked by their checks, of how many.
 pub fn ticked(task: &TaskRow) -> (usize, usize) {
     let items = checks::plan_items(&task.kind, &task.plan);
-    let met = task.gate.as_ref().map(|gate| gate["met"].clone()).unwrap_or(Value::Null);
+    let met = task.check_state.as_ref().map(|state| state["met"].clone()).unwrap_or(Value::Null);
     (items.iter().filter(|(id, _)| met[id] == true).count(), items.len())
 }
 
@@ -196,8 +196,8 @@ pub fn ticked(task: &TaskRow) -> (usize, usize) {
 /// Stores the runs, and the diff scan's flags beside the lint's, with one
 /// `check-file-changed` flag per approved file that changed. Returns those
 /// files, so the agent is warned about them.
-pub fn done(task: &mut TaskRow, gate: Option<&Gate>) -> Result<Vec<String>, TaskError> {
-    let found = measured(gate, "done")?;
+pub fn done(task: &mut TaskRow, check_results: Option<&CheckResults>) -> Result<Vec<String>, TaskError> {
+    let found = measured(check_results, "done")?;
     let mut stored = stored(task);
     let mut problems = Vec::new();
     for (item, checks) in checks::item_checks(&task.kind, &task.plan) {
@@ -242,7 +242,7 @@ pub fn done(task: &mut TaskRow, gate: Option<&Gate>) -> Result<Vec<String>, Task
     }
     stored["flags"] = json!(flags);
     stored["doneCommit"] = json!(found.head);
-    task.gate = Some(stored);
+    task.check_state = Some(stored);
     Ok(edited)
 }
 
@@ -257,10 +257,10 @@ pub fn edited_warning(edited: &[String]) -> String {
     )
 }
 
-/// The agent files an amend of a gated task: a changed check must name files
+/// The agent files an amend of a task with checks: a changed check must name files
 /// in the chat's folder. Their hashes are kept for `apply_amend`.
-pub fn file_amend(task: &mut TaskRow, plan: &Value, gate: Option<&Gate>) -> Result<(), TaskError> {
-    let found = measured(gate, "the amend")?;
+pub fn file_amend(task: &mut TaskRow, plan: &Value, check_results: Option<&CheckResults>) -> Result<(), TaskError> {
+    let found = measured(check_results, "the amend")?;
     let mut stored = stored(task);
     let changed = checks::changed_checks(&task.kind, &task.plan, plan);
     let mut problems = Vec::new();
@@ -284,15 +284,15 @@ pub fn file_amend(task: &mut TaskRow, plan: &Value, gate: Option<&Gate>) -> Resu
         return refuse(format!("the amend cannot be filed: {}", problems.join("; ")));
     }
     stored["amendProof"] = json!({"files": files});
-    task.gate = Some(stored);
+    task.check_state = Some(stored);
     Ok(())
 }
 
-/// An amend of a gated task applies: its changed checks' files are recorded
+/// An amend of a task with checks applies: its changed checks' files are recorded
 /// anew, while the rest keep their approval.
-pub fn apply_amend(task: &mut TaskRow, plan: &Value, gate: Option<&Gate>) -> Result<(), TaskError> {
+pub fn apply_amend(task: &mut TaskRow, plan: &Value, check_results: Option<&CheckResults>) -> Result<(), TaskError> {
     checks::require_checks(&task.kind, plan)?;
-    let found = measured(gate, "the amend")?;
+    let found = measured(check_results, "the amend")?;
     let mut stored = stored(task);
     let changed = checks::changed_checks(&task.kind, &task.plan, plan);
     let proof = stored.as_object_mut().and_then(|stored| stored.remove("amendProof")).unwrap_or(Value::Null);
@@ -327,7 +327,7 @@ pub fn apply_amend(task: &mut TaskRow, plan: &Value, gate: Option<&Gate>) -> Res
     for (item, _) in &changed {
         stored["met"][item] = json!(false);
     }
-    task.gate = Some(stored);
+    task.check_state = Some(stored);
     Ok(())
 }
 
@@ -346,7 +346,7 @@ pub(crate) mod tests {
         (directory, store)
     }
 
-    fn ask(store: &Store, action: &str, number: Option<i64>, payload: Value, gate: Option<Gate>) -> Result<Outcome, TaskError> {
+    fn ask(store: &Store, action: &str, number: Option<i64>, payload: Value, check_results: Option<CheckResults>) -> Result<Outcome, TaskError> {
         let owner = matches!(action, "undo_amend");
         apply(store, &Request {
             action: action.into(),
@@ -355,7 +355,7 @@ pub(crate) mod tests {
             project: "p".into(),
             number,
             payload: crate::workbench::tasks::decided(payload),
-            gate,
+            check_results,
             now: 1,
             ..Default::default()
         })
@@ -389,29 +389,29 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// A gate as the route measures it: each check's run (exit, output).
-    pub(crate) fn measured(runs: &[(&str, &str, i32, &str)], changed: &[&str]) -> Gate {
-        let mut gate = Gate { head: Some("abc1234".into()), hashes: hashes(changed), harness: vec!["Cargo.toml".into()], ..Default::default() };
+    /// Check results as the route measures them: each check's run (exit, output).
+    pub(crate) fn measured(runs: &[(&str, &str, i32, &str)], changed: &[&str]) -> CheckResults {
+        let mut check_results = CheckResults { head: Some("abc1234".into()), hashes: hashes(changed), harness: vec!["Cargo.toml".into()], ..Default::default() };
         for (item, name, exit, output) in runs {
             let run = Run { command: format!("cargo test {name}"), exit: *exit, output: output.to_string(), output_tail: output.to_string(), commit: Some("abc1234".into()), ..Default::default() };
-            gate.runs.entry(item.to_string()).or_default().insert(name.to_string(), run);
+            check_results.runs.entry(item.to_string()).or_default().insert(name.to_string(), run);
         }
-        gate
+        check_results
     }
 
     const FAILING: &str = "test a ... FAILED";
 
-    /// For tests of other rules: what the route would measure for a gated
-    /// task's start (every check red) or check and done (every check green),
-    /// with no files locked.
-    pub(crate) fn simulated(task: Option<&TaskRow>, action: &str) -> Option<Gate> {
-        let task = task.filter(|task| gated(task))?;
+    /// For tests of other rules: what the route would measure for a task
+    /// with checks at start (every check red) or at check and done (every
+    /// check green), with no files locked.
+    pub(crate) fn simulated(task: Option<&TaskRow>, action: &str) -> Option<CheckResults> {
+        let task = task.filter(|task| has_checks(task))?;
         let exit = match action {
             "start" => 101,
             "check" | "done" => 0,
             _ => return None,
         };
-        let mut gate = Gate { head: Some("abc1234".into()), ..Default::default() };
+        let mut check_results = CheckResults { head: Some("abc1234".into()), ..Default::default() };
         for (item, checks) in checks::item_checks(&task.kind, &task.plan) {
             for check in checks {
                 let mut output = if exit == 0 { "ok".to_string() } else { format!("{FAILING}\n{}", check.red.clone().unwrap_or_default()) };
@@ -419,17 +419,17 @@ pub(crate) mod tests {
                     output = format!("CASE {case} {} - -", if exit == 0 { "PASS" } else { "FAIL" });
                 }
                 let run = Run { exit: if check.is_characterisation() { 0 } else { exit }, output: output.clone(), output_tail: output, ..Default::default() };
-                gate.runs.entry(item.clone()).or_default().insert(check.name, run);
+                check_results.runs.entry(item.clone()).or_default().insert(check.name, run);
             }
         }
-        Some(gate)
+        Some(check_results)
     }
 
-    fn red() -> Gate {
+    fn red() -> CheckResults {
         measured(&[("export", "a", 101, FAILING), ("export", "b", 101, FAILING), ("export", "c", 101, FAILING), ("images", "i", 101, FAILING)], &[])
     }
 
-    fn green(failing: &[&str]) -> Gate {
+    fn green(failing: &[&str]) -> CheckResults {
         let runs: Vec<(&str, &str, i32, &str)> = [("export", "a"), ("export", "b"), ("export", "c"), ("images", "i")]
             .into_iter()
             .map(|(item, name)| if failing.contains(&name) { (item, name, 101, FAILING) } else { (item, name, 0, "ok") })
@@ -447,18 +447,18 @@ pub(crate) mod tests {
         let (_d, store) = store();
         let one = created(&store, plan());
         assert!(refused(ask(&store, "start", Some(one), json!({}), None)).contains("could not run the checks"));
-        let mut gate = red();
-        gate.runs.get_mut("export").unwrap().insert("b".into(), Run { exit: 0, output: "ok".into(), ..Default::default() });
-        let message = refused(ask(&store, "start", Some(one), json!({}), Some(gate)));
+        let mut check_results = red();
+        check_results.runs.get_mut("export").unwrap().insert("b".into(), Run { exit: 0, output: "ok".into(), ..Default::default() });
+        let message = refused(ask(&store, "start", Some(one), json!({}), Some(check_results)));
         assert!(message.contains("export: \"b\" already passes, so it proves nothing"), "{message}");
-        let mut gate = red();
-        gate.runs.get_mut("images").unwrap().insert("i".into(), Run { exit: 1, output: "error[E0425]: cannot find value".into(), output_tail: "error[E0425]: cannot find value".into(), ..Default::default() });
-        let message = refused(ask(&store, "start", Some(one), json!({}), Some(gate)));
+        let mut check_results = red();
+        check_results.runs.get_mut("images").unwrap().insert("i".into(), Run { exit: 1, output: "error[E0425]: cannot find value".into(), output_tail: "error[E0425]: cannot find value".into(), ..Default::default() });
+        let message = refused(ask(&store, "start", Some(one), json!({}), Some(check_results)));
         assert!(message.contains("images: \"i\" failed for another reason: its output does not match red /FAILED|panicked/: error[E0425]"), "{message}");
         assert_eq!(get(store.connection(), "p", one).unwrap().unwrap().status, "todo");
         let outcome = ask(&store, "start", Some(one), json!({}), Some(red())).unwrap();
         assert_eq!(outcome.task.status, "in_progress");
-        let stored = outcome.task.gate.unwrap();
+        let stored = outcome.task.check_state.unwrap();
         assert_eq!(stored["startCommit"], "abc1234");
         assert_eq!((stored["runs"]["export"]["a"]["exit"].clone(), stored["runs"]["export"]["a"]["passed"].clone()), (json!(101), json!(false)));
         assert!(outcome.summary.contains("All 4 checks fail"), "{}", outcome.summary);
@@ -482,25 +482,25 @@ pub(crate) mod tests {
         let (_d, store) = store();
         let payload = json!({"type": "feature", "title": "T", "why": "W", "plan": plan()});
         let one = ask(&store, "create", None, payload, Some(measured(&[], &[]))).unwrap().task.number;
-        let mut gate = red();
-        gate.hashes = hashes(&["tests/b.rs", "Cargo.toml"]);
-        ask(&store, "start", Some(one), json!({}), Some(gate)).unwrap();
-        let mut gate = green(&[]);
-        gate.hashes = hashes(&["tests/a.rs"]);
-        let outcome = ask(&store, "check", Some(one), json!({"item": "export"}), Some(gate)).unwrap();
+        let mut check_results = red();
+        check_results.hashes = hashes(&["tests/b.rs", "Cargo.toml"]);
+        ask(&store, "start", Some(one), json!({}), Some(check_results)).unwrap();
+        let mut check_results = green(&[]);
+        check_results.hashes = hashes(&["tests/a.rs"]);
+        let outcome = ask(&store, "check", Some(one), json!({"item": "export"}), Some(check_results)).unwrap();
         assert_eq!(outcome.detail["met"], true, "{}", outcome.summary);
-        let mut gate = green(&[]);
-        gate.hashes = hashes(&["tests/i.rs"]);
-        ask(&store, "done", Some(one), json!({"summary": "s", "commits": ["abcdef1"], "result": {}}), Some(gate)).unwrap();
+        let mut check_results = green(&[]);
+        check_results.hashes = hashes(&["tests/i.rs"]);
+        ask(&store, "done", Some(one), json!({"summary": "s", "commits": ["abcdef1"], "result": {}}), Some(check_results)).unwrap();
         let task = get(store.connection(), "p", one).unwrap().unwrap();
-        let flagged: Vec<&str> = task.gate.as_ref().unwrap()["flags"].as_array().unwrap().iter()
+        let flagged: Vec<&str> = task.check_state.as_ref().unwrap()["flags"].as_array().unwrap().iter()
             .filter(|flag| flag["kind"] == "check-file-changed").filter_map(|flag| flag["path"].as_str()).collect();
         assert_eq!(flagged, ["tests/i.rs"], "only what differs at done");
     }
 
-    fn started(store: &Store, plan: Value, gate: Gate) -> i64 {
+    fn started(store: &Store, plan: Value, check_results: CheckResults) -> i64 {
         let one = created(store, plan);
-        ask(store, "start", Some(one), json!({}), Some(gate)).unwrap();
+        ask(store, "start", Some(one), json!({}), Some(check_results)).unwrap();
         one
     }
 
@@ -516,7 +516,7 @@ pub(crate) mod tests {
             "reason": "\"c\" fails (exit 101): test a ... FAILED"}));
         assert!(outcome.summary.contains("\"export\" is not met: 2 of 3 checks pass"), "{}", outcome.summary);
         assert!(outcome.task.checks.is_none(), "nothing is ticked");
-        let runs = &outcome.task.gate.as_ref().unwrap()["runs"]["export"];
+        let runs = &outcome.task.check_state.as_ref().unwrap()["runs"]["export"];
         assert_eq!((runs["a"]["passed"].clone(), runs["a"]["exit"].clone(), runs["a"]["commit"].clone()), (json!(true), json!(0), json!("abc1234")));
         assert_eq!((runs["c"]["passed"].clone(), runs["c"]["outputTail"].clone()), (json!(false), json!(FAILING)));
         let outcome = ask(&store, "check", Some(one), json!({"item": "export"}), Some(green(&[]))).unwrap();
@@ -527,7 +527,7 @@ pub(crate) mod tests {
         // A later failure unticks it.
         let outcome = ask(&store, "check", Some(one), json!({"item": "export"}), Some(green(&["a"]))).unwrap();
         assert!(outcome.task.checks.is_none());
-        assert_eq!(outcome.task.gate.unwrap()["met"]["export"], false);
+        assert_eq!(outcome.task.check_state.unwrap()["met"]["export"], false);
     }
 
     fn done_payload() -> Value {
@@ -540,21 +540,21 @@ pub(crate) mod tests {
         let one = started(&store, plan(), red());
         let message = refused(ask(&store, "done", Some(one), done_payload(), Some(green(&["i"]))));
         assert!(message.starts_with("done is refused while a check fails: images: \"i\" fails (exit 101)"), "{message}");
-        let mut gate = green(&[]);
+        let mut check_results = green(&[]);
         let failing = Run { exit: 2, output_tail: "error: 3 tests failed".into(), ..Default::default() };
-        gate.test_command = Some(("npm test".into(), failing));
-        let message = refused(ask(&store, "done", Some(one), done_payload(), Some(gate)));
+        check_results.test_command = Some(("npm test".into(), failing));
+        let message = refused(ask(&store, "done", Some(one), done_payload(), Some(check_results)));
         assert!(message.contains("the project's test command `npm test` fails (exit 2): error: 3 tests failed"), "{message}");
         // Item entries are not given: the checks met them.
         let mut given = done_payload();
         given["result"] = json!({"criteria": [{"id": "export", "met": true, "evidence": "e"}]});
         let message = refused(ask(&store, "done", Some(one), given, Some(green(&[]))));
         assert!(message.contains("criteria is not given for a task with checks"), "{message}");
-        let mut gate = green(&[]);
-        gate.test_command = Some(("npm test".into(), Run { exit: 0, ..Default::default() }));
-        let outcome = ask(&store, "done", Some(one), done_payload(), Some(gate)).unwrap();
+        let mut check_results = green(&[]);
+        check_results.test_command = Some(("npm test".into(), Run { exit: 0, ..Default::default() }));
+        let outcome = ask(&store, "done", Some(one), done_payload(), Some(check_results)).unwrap();
         assert_eq!(outcome.task.status, "done");
-        let stored = outcome.task.gate.unwrap();
+        let stored = outcome.task.check_state.unwrap();
         assert_eq!((stored["met"]["export"].clone(), stored["met"]["images"].clone()), (json!(true), json!(true)));
         assert_eq!((stored["testCommand"]["command"].clone(), stored["testCommand"]["passed"].clone()), (json!("npm test"), json!(true)));
     }
@@ -564,11 +564,11 @@ pub(crate) mod tests {
             "files": ["tests/a.rs"], "bench": {"value": "p50_ms=([0-9.]+)", "runs": 10, "budget": budget}})
     }
 
-    fn timed(p50: f64) -> Gate {
-        let mut gate = measured(&[], &[]);
+    fn timed(p50: f64) -> CheckResults {
+        let mut check_results = measured(&[], &[]);
         let run = Run { exit: 0, value: Some(p50), samples: Some(vec![p50; 10]), output: format!("p50_ms={p50}"), ..Default::default() };
-        gate.runs.entry("export".into()).or_default().insert("p50".into(), run);
-        gate
+        check_results.runs.entry("export".into()).or_default().insert("p50".into(), run);
+        check_results
     }
 
     #[test]
@@ -578,13 +578,13 @@ pub(crate) mod tests {
         let message = refused(ask(&store, "start", Some(one), json!({}), Some(timed(90.0))));
         assert!(message.contains("export: \"p50\" already meets its budget (p50 90 ms ≤ 100), so it proves nothing"), "{message}");
         let outcome = ask(&store, "start", Some(one), json!({}), Some(timed(150.0))).unwrap();
-        let stored = outcome.task.gate.unwrap();
+        let stored = outcome.task.check_state.unwrap();
         assert_eq!(stored["baseline"]["export"]["p50"]["p50"], 150.0);
         assert_eq!(stored["baseline"]["export"]["p50"]["samples"].as_array().unwrap().len(), 10);
         let message = refused(ask(&store, "done", Some(one), done_payload(), Some(timed(120.0))));
         assert!(message.contains("p50 120 ms is over the budget of 100"), "{message}");
         let outcome = ask(&store, "done", Some(one), done_payload(), Some(timed(95.0))).unwrap();
-        assert_eq!(outcome.task.gate.unwrap()["runs"]["export"]["p50"]["value"], 95.0);
+        assert_eq!(outcome.task.check_state.unwrap()["runs"]["export"]["p50"]["value"], 95.0);
     }
 
     #[test]
@@ -613,40 +613,40 @@ pub(crate) mod tests {
             "red": "value FAILED", "files": ["tests/value.sh"]});
         let plan = json!({"outcome": "o", "criteria": [{"id": "export", "text": "x", "checks": [check]}]});
         let (_d, store) = store();
-        let draft = checks::draft_gate(dir, "feature", &plan, &[]);
+        let draft = checks::draft_check_results(dir, "feature", &plan, &[]);
         let payload = json!({"type": "feature", "title": "T", "why": "W", "plan": plan});
         let one = ask(&store, "create", None, payload, Some(draft)).unwrap().task.number;
         let stored = |store: &Store| get(store.connection(), "p", one).unwrap().unwrap();
         let task = stored(&store);
-        let gate = checks::measure(dir, &task.kind, &task.plan, task.gate.as_ref().unwrap(), checks::Measure::Start, 1).await;
-        ask(&store, "start", Some(one), json!({}), Some(gate)).unwrap();
+        let check_results = checks::measure(dir, &task.kind, &task.plan, task.check_state.as_ref().unwrap(), checks::Measure::Start, 1).await;
+        ask(&store, "start", Some(one), json!({}), Some(check_results)).unwrap();
         commit_file(dir, "src/value.txt", "2\n");
         let task = stored(&store);
-        let gate = checks::measure(dir, &task.kind, &task.plan, task.gate.as_ref().unwrap(), checks::Measure::Item("export".into()), 2).await;
-        assert_eq!(ask(&store, "check", Some(one), json!({"item": "export"}), Some(gate)).unwrap().detail["met"], true);
+        let check_results = checks::measure(dir, &task.kind, &task.plan, task.check_state.as_ref().unwrap(), checks::Measure::Item("export".into()), 2).await;
+        assert_eq!(ask(&store, "check", Some(one), json!({"item": "export"}), Some(check_results)).unwrap().detail["met"], true);
         let task = stored(&store);
         let done = checks::Measure::Done { test_command: Some("test -f src/value.txt".into()) };
-        let gate = checks::measure(dir, &task.kind, &task.plan, task.gate.as_ref().unwrap(), done, 4).await;
-        assert!(gate.flags.is_empty(), "{:?}", gate.flags);
-        let outcome = ask(&store, "done", Some(one), done_payload(), Some(gate)).unwrap();
+        let check_results = checks::measure(dir, &task.kind, &task.plan, task.check_state.as_ref().unwrap(), done, 4).await;
+        assert!(check_results.flags.is_empty(), "{:?}", check_results.flags);
+        let outcome = ask(&store, "done", Some(one), done_payload(), Some(check_results)).unwrap();
         assert_eq!(outcome.task.status, "done");
     }
 
     #[test]
     fn done_keeps_the_lint_and_adds_diff_flags_for_the_owner() {
         let (_d, store) = store();
-        let mut gate = measured(&[], &[]);
-        gate.flags = vec![json!({"kind": "weak", "item": "export", "check": "a", "text": "\"a\" has no red pattern"})];
+        let mut check_results = measured(&[], &[]);
+        check_results.flags = vec![json!({"kind": "weak", "item": "export", "check": "a", "text": "\"a\" has no red pattern"})];
         let payload = json!({"type": "feature", "title": "T", "why": "W", "plan": plan()});
-        let one = ask(&store, "create", None, payload, Some(gate)).unwrap().task.number;
+        let one = ask(&store, "create", None, payload, Some(check_results)).unwrap().task.number;
         ask(&store, "start", Some(one), json!({}), Some(red())).unwrap();
-        let mut gate = green(&[]);
-        gate.flags = vec![
+        let mut check_results = green(&[]);
+        check_results.flags = vec![
             json!({"kind": "skip-added", "text": "src/a.test.ts adds a skip or only marker: it.skip('exports', () => {"}),
             json!({"kind": "exit-in-test", "text": "src/a.test.ts adds an exit call in a test file: process.exit(0)"}),
             json!({"kind": "test-deleted", "text": "the test file tests/old.rs was deleted"}),
         ];
-        let outcome = ask(&store, "done", Some(one), done_payload(), Some(gate)).unwrap();
+        let outcome = ask(&store, "done", Some(one), done_payload(), Some(check_results)).unwrap();
         let shown = super::super::to_json(&store, &outcome.task);
         let kinds: Vec<&str> = shown["checkFlags"].as_array().unwrap().iter().map(|f| f["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["weak", "skip-added", "exit-in-test", "test-deleted"]);
@@ -668,10 +668,10 @@ pub(crate) mod tests {
         assert!(message.contains("has no checks"), "{message}");
         let reason = "\"i\" runs every test in the file, and one needs a GPU";
         assert!(refused(ask(&store, "amend", Some(one), json!({"plan": new_plan, "reason": reason}), None)).contains("could not run the checks"));
-        let gate = measured(&[], &["tests/i.rs", "tests/a.rs"]);
-        let outcome = ask(&store, "amend", Some(one), json!({"plan": new_plan, "reason": reason}), Some(gate)).unwrap();
+        let check_results = measured(&[], &["tests/i.rs", "tests/a.rs"]);
+        let outcome = ask(&store, "amend", Some(one), json!({"plan": new_plan, "reason": reason}), Some(check_results)).unwrap();
         assert_eq!(outcome.detail["reason"], reason);
-        let stored = outcome.task.gate.clone().unwrap();
+        let stored = outcome.task.check_state.clone().unwrap();
         assert_eq!(stored["hashes"]["files"]["tests/i.rs"], "changed", "the changed check's file is locked anew");
         assert_eq!(stored["hashes"]["files"]["tests/a.rs"], "approved", "an unchanged check keeps its approval");
         assert_eq!(stored["met"], json!({"export": true, "images": false}));

@@ -24,15 +24,17 @@
  * comes from a token the app already owns, so nothing new was invented for this
  * and a red here is the red on the board.
  *
- * What each family LOOKS like is next door in `machine-look.ts`, and the split
+ * What each family LOOKS like is next door in `system-message-style.ts`, and the split
  * is load-bearing rather than tidy: this file names icons and Tailwind classes
  * nowhere, so it imports nothing at run time and a plain node script can read
  * the real sorting instead of keeping a copy of it that goes stale
  * (scripts/chat-shows-what-is-yours.mjs, bw-6jq5.4).
  */
+import type { Audience, MachineFamily, NoteRank } from '@/workbench/protocol';
+import { currentProviderMessages, providerMessageReads } from '@/workbench/provider-messages';
 import {
   inWords,
-  kitSpoke,
+  sdkMessageKind,
   notHisWords,
   PERMISSION_MODE,
   ruleFinished,
@@ -40,9 +42,7 @@ import {
   saidOf,
   whenItComesBack,
   whoFor,
-} from '@/workbench/machine-words';
-import type { Audience, MachineFamily, NoteRank } from '@/workbench/protocol';
-import { currentProviderMessages, providerMessageReads } from '@/workbench/provider-messages';
+} from '@/workbench/sdk-message-text';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 export type { Audience, MachineFamily };
@@ -82,7 +82,7 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   // The owner reached for Stop, the agent is going down, the chat begins again.
   'user/synthetic': 'stopped',
   'system/worker_shutting_down': 'stopped',
-  // The rest of what the kit writes in his own name (machine-words.ts,
+  // The rest of what the SDK writes in his own name (sdk-message-text.ts,
   // IN_HIS_NAME). None of it is a thing the user did: an image's measurements, a
   // slash command's output, the briefing handed to a worker, and any wrapper a
   // later kit invents. It is the chat's own paperwork, and it reads as that.
@@ -91,7 +91,7 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   'user/fork_brief': 'background',
   'user/note': 'breathing',
   conversation_reset: 'stopped',
-  // The kit speaking in the chat's own voice, and both of these mean the same
+  // The SDK speaking in the chat's own voice, and both of these mean the same
   // thing: nothing further happens here. An allowance can be waited out and a
   // rule of his organisation cannot, which is why they are two kinds and not
   // one (bw-iiv6.12).
@@ -124,7 +124,7 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   // is being paid for by the token from here on.
   'kit/paying_differently': 'background',
 
-  // The chat's own memory: folding itself up, and what it carries.
+  // The chat's own memory: compaction, and what it carries.
   'system/compact_boundary': 'memory',
   'system/memory_recall': 'memory',
   // `system/status` is a ping on every request and the answer to /compact both;
@@ -173,7 +173,7 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   // will never see, and he is the one who can send it again.
   'system/files_persisted': { note: 'failed', detail: 'breathing' },
 
-  // Four the kit's own iterator is not typed to carry and its program hands on
+  // Four the SDK's own iterator is not typed to carry and its program hands on
   // all the same — three of them written down nowhere, `active_goal` declared
   // but only in the transport's union (bw-cx70, bw-cx70.7). A goal of his going
   // away ends a loop nobody but him started; a turn stopped waiting on him is
@@ -193,7 +193,7 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
 export const KNOWN_KINDS: string[] = Object.keys(BY_KIND);
 
 /**
- * The family one machine line belongs to.
+ * The family one system message belongs to.
  *
  * A kind this build has never met is `background` when it had something to say
  * and `breathing` when it did not — the same split the driver makes when it
@@ -259,8 +259,8 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
   // work stopped once it is not. The driver ranks the closed one `note`.
   rate_limit_event: { note: 'you', detail: 'machine' },
 
-  // The chat's own memory. Folding up changes what the agent knows and is his;
-  // the recall behind it, and the ping on every request, are not.
+  // The chat's own memory. Compaction changes what the agent knows and is shown
+  // to the user; the recall behind it, and the ping on every request, are not.
   'system/compact_boundary': 'you',
   'system/status': { note: 'you', detail: 'machine' },
   'system/memory_recall': 'machine',
@@ -303,7 +303,7 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
   'system/session_state_changed': { note: 'you', detail: 'machine' },
   'system/files_persisted': { note: 'you', detail: 'machine' },
 
-  // The four the kit sends without declaring (bw-cx70), by the same question.
+  // The four the SDK sends without declaring (bw-cx70), by the same question.
   // A goal of his that has ended and a turn that is stopped waiting on him are
   // both his; the goal still being chased, the history setting and the running
   // commentary are the chat keeping its books.
@@ -322,12 +322,12 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
 export const KINDS_WITH_AN_AUDIENCE: string[] = Object.keys(FOR);
 
 /**
- * Who one kind of machine line is for.
+ * Who one kind of system message is for.
  *
  * A kind this build has never met is the machine's, whatever it says. That is
  * the opposite of the families' guess, and on purpose: a kind nobody has taught
  * the app is by definition one nobody has decided he needs, and the alternative
- * — every new thing the kit invents landing in the middle of his conversation —
+ * — every new thing the SDK invents landing in the middle of his conversation —
  * is the complaint this job began with. It is not lost, because the machine's
  * own group in the filter carries a count of what is in it (bw-6jq5).
  */
@@ -342,7 +342,7 @@ export function forWhom(kind: string, rank: NoteRank): Audience {
  * wording it was frozen with.
  *
  * One kind needs this and one only. An allowance line's whole meaning is its
- * state, and the state used to reach the page as the kit's own word inside the
+ * state, and the state used to reach the page as the SDK's own word inside the
  * sentence — "the seven-day window is allowed_warning" — while the only thing
  * this file was given to sort on was how loud the line was. Loud meant "not
  * simply open", so a window merely filling up and a window that had actually
@@ -412,8 +412,8 @@ function saidAgain(kind: string, text: string): string {
 
   if (kind === 'system/hook_started' || kind === 'system/hook_progress') {
     // "Hook SessionStart:startup (SessionStart)" — six hundred of these in the
-    // record, and every word of them the wire's: the kit's name for the hook,
-    // the kit's name for the moment, and the kit's own bracket telling him
+    // record, and every word of them the wire's: the SDK's name for the hook,
+    // the SDK's name for the moment, and the SDK's own bracket telling him
     // which is which.
     const was = /^Hook (\S+) \((\w+)\)$/.exec(text);
     return was ? ruleIsRunning(was[1]!, was[2]!) : text;
@@ -449,7 +449,7 @@ const ASIDE_FOR: Record<MachineFamily, Audience> = {
 };
 
 /**
- * One machine line on the page, and every line folded into it, oldest first.
+ * One system message on the page, and every line folded into it, oldest first.
  *
  * A bad ten minutes on a busy service is eight retries, which is one thing that
  * happened eight times rather than eight things — read as eight it buries the
@@ -479,7 +479,7 @@ export type DrawnRow = MachineRow | { row: 'other'; item: TranscriptItem };
 export const machineIn = (
   item: TranscriptItem,
 ): { family: MachineFamily; audience: Audience; kind: string } | null => {
-  const line = machineLine(item);
+  const line = systemMessageLine(item);
   return line === null ? null : { family: line.family, audience: line.audience, kind: line.kind };
 };
 
@@ -537,7 +537,7 @@ function saidBySignal(items: TranscriptItem[]): Set<string> {
 }
 
 /**
- * The conversation as it is drawn: every machine line carrying its family, and
+ * The conversation as it is drawn: every system message carrying its family, and
  * a run of one kind folded into a single row carrying all of them.
  *
  * Kind and loudness are what fold, never the wording: a retry counts up as it
@@ -564,7 +564,7 @@ export function drawnRows(
     // A notice that a condition cleared is not a line of its own: it is what
     // makes the notice before it no longer current.
     if (item.kind === 'provider_message' && item.signal.phase !== 'active') continue;
-    const line = machineLine(item);
+    const line = systemMessageLine(item);
     if (line !== null && alreadySaid.has(line.kind)) continue;
     if (!line) {
       rows.push({ row: 'other', item: hisOwnWords(item) });
@@ -598,16 +598,16 @@ export function drawnRows(
 
 /**
  * A message standing in the reader's name that he did not type, drawn as what
- * it really is — or, where the kit only wrapped his own words, unwrapped.
+ * it really is — or, where the SDK only wrapped his own words, unwrapped.
  *
  * Stopping a turn puts "[Request interrupted by user]" into the conversation as
  * a message FROM him, and that one shape was the whole of what this recognised.
- * It is not the whole of what the kit writes there: an automated background
+ * It is not the whole of what the SDK writes there: an automated background
  * event, a worker fork's briefing, a slash command, that command's output and
  * the note about an image the user pasted all arrive the same way, and all of them
  * were drawn in his colour, on his side of the page, as things he had said
  * (bw-iiv6.18). The shapes and what each one means are settled once, beside
- * every other sentence the app writes (`machine-words.ts`).
+ * every other sentence the app writes (`sdk-message-text.ts`).
  *
  * The live driver already flags the markers as they arrive; this is what
  * catches every one of them read back from a chat's own record, where nothing
@@ -628,7 +628,7 @@ export function hisOwnWords(item: TranscriptItem): TranscriptItem {
  * sidecar gave it; one recorded before there were families is the app speaking,
  * which is what an aside is.
  */
-function machineLine(item: TranscriptItem): {
+function systemMessageLine(item: TranscriptItem): {
   id: string;
   family: MachineFamily;
   audience: Audience;
@@ -653,13 +653,13 @@ function machineLine(item: TranscriptItem): {
       body: signal.detail ?? null,
     };
   }
-  // The kit talking in the chat's own voice: an answer-shaped message whose
-  // whole content is one of the sentences the kit writes itself. Filed by what
+  // The SDK talking in the chat's own voice: an answer-shaped message whose
+  // whole content is one of the sentences the SDK writes itself. Filed by what
   // it means and quoted as it stands, because it is already written for a
   // person and carries a time or a number this app cannot regenerate
-  // (`machine-words.ts`, bw-iiv6.12).
+  // (`sdk-message-text.ts`, bw-iiv6.12).
   if (item.kind === 'message' && item.role === 'assistant') {
-    const spoken = kitSpoke(item.text);
+    const spoken = sdkMessageKind(item.text);
     if (spoken !== null) {
       return {
         id: item.id,
@@ -672,7 +672,7 @@ function machineLine(item: TranscriptItem): {
       };
     }
   }
-  // The kit writing in HIS name. A shape with no kind is one where it only
+  // The SDK writing in HIS name. A shape with no kind is one where it only
   // wrapped words he really typed, and that is his message, not a line about
   // the machine — `hisOwnWords` takes the wrapper off on the way past.
   //
@@ -681,7 +681,7 @@ function machineLine(item: TranscriptItem): {
   // words back as the machine's: attaching an image before typing put the
   // composer's `[Image: name]` at the head of the text, the image shape below
   // matched on that prefix, and the whole message — the user's words and image
-  // both — was filed as a machine line and hidden by default (bw-oamr.1). The
+  // both — was filed as a system message and hidden by default (bw-oamr.1). The
   // shapes still run for a chat this app only follows, where the record is all
   // there is to go on.
   if (item.kind === 'message' && item.role === 'user' && item.composedHere !== true) {

@@ -1,7 +1,7 @@
 /**
  * Everything the chat handed to something else, as rows beside it.
  *
- * The kit was always saying this and the screen was always throwing it away: a
+ * The SDK was always saying this and the screen was always throwing it away: a
  * chat that started four subagents drew four grey commands and no answer to
  * "what is running, on which model, for how long, at what price"
  * (bw-7ks.22.3).
@@ -40,7 +40,7 @@ function said(e: Said<WbpEvent>): WbpEvent {
  */
 function backgroundWork(): WbpEvent[] {
   return [
-    // The subagent, named twice on purpose — the kit's level list and its edge
+    // The subagent, named twice on purpose — the SDK's level list and its edge
     // both name a task and the SDK says either may arrive first.
     said({
       type: 'agent.started',
@@ -96,7 +96,7 @@ function backgroundWork(): WbpEvent[] {
       model: 'claude-sonnet-4-5-20250929',
     }),
     said({ type: 'agent.progress', agentId: 'run-1', seconds: 45, tokens: 88_000, calls: 12, doing: 'Judging findings' }),
-    // Finished carrying nothing but the verdict, which is how the kit's own
+    // Finished carrying nothing but the verdict, which is how the SDK's own
     // notification arrives.
     said({
       type: 'agent.finished',
@@ -129,7 +129,7 @@ describe.each(bothWays)('what the chat started in the background, down %s', (_na
     expect(view.agents.map((a) => a.id)).toEqual(['task-1', 'bash-1', 'watch-1', 'run-1']);
   });
 
-  it('draws one row for a subagent the kit names twice', () => {
+  it('draws one row for a subagent the SDK names twice', () => {
     expect(view.agents.filter((a) => a.id === 'task-1')).toHaveLength(1);
     expect(row('task-1')).toMatchObject({
       toolCallId: 'call-1',
@@ -139,7 +139,7 @@ describe.each(bothWays)('what the chat started in the background, down %s', (_na
     });
   });
 
-  it('carries the kind, the clock and the spend the kit reported', () => {
+  it('carries the kind, the clock and the spend the SDK reported', () => {
     expect(row('task-1')).toMatchObject({ kind: 'subagent', state: 'running', seconds: 90, tokens: 20_100, calls: 9 });
     expect(row('task-1').startedAt).toBe(Date.parse(OFF));
   });
@@ -243,7 +243,7 @@ describe('the panel', () => {
     expect(subagent.querySelector('[data-testid="subagent-effort"]')).toHaveTextContent('Extra high');
     // Saying the effort keeps the kind it was already given.
     expect(subagent.querySelector('[data-testid="subagent-agent-type"]')).toHaveTextContent('general-purpose');
-    // The kit's own count, which is ahead of the row's: it knows about pauses.
+    // The SDK's own count, which is ahead of the row's: it knows about pauses.
     expect(subagent.querySelector('[data-testid="subagent-for"]')).toHaveTextContent('1m 30s');
     expect(subagent.querySelector('[data-testid="subagent-spend"]')).toHaveTextContent('20k');
     expect(subagent.querySelector('[data-testid="subagent-calls"]')).toHaveTextContent('9 calls');
@@ -255,17 +255,17 @@ describe('the panel', () => {
     expect(mark).toHaveTextContent('Reading the router');
   });
 
-  it('draws no agent definition, not even a placeholder, when the kit never named one', () => {
+  it('draws no agent definition, not even a placeholder, when the SDK never named one', () => {
     const rows = drawn();
     expect(rows['bash-1']!.querySelector('[data-testid="subagent-agent-type"]')).toBeNull();
   });
 
-  it('counts its own seconds between the kit’s reports', () => {
+  it('counts its own seconds between the SDK’s reports', () => {
     const rows = drawn();
     const command = rows['bash-1']!;
     const clock = () => command.querySelector('[data-testid="subagent-for"]')!.textContent;
 
-    // The kit last said 20s a minute ago, and a clock that jumps in
+    // The SDK last said 20s a minute ago, and a clock that jumps in
     // half-minutes reads as a clock that has stopped.
     expect(clock()).toBe('1m 02s');
     act(() => {
@@ -449,7 +449,7 @@ describe('the running ones on top, the finished ones behind a control', () => {
 /**
  * A row that is over stays as it ended (bw-7ks.22.30).
  *
- * Two writers end a row and a third keeps talking about it: the kit's own
+ * Two writers end a row and a third keeps talking about it: the SDK's own
  * notification, the receipt of the call that dispatched it, and the routine
  * status pings that go on arriving for a moment afterwards. The endings were
  * already settled between themselves; the pings were not, and a 'still running'

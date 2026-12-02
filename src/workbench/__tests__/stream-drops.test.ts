@@ -114,8 +114,8 @@ describe('when the live stream drops', () => {
   });
 
   it('stops reporting what each external session is doing, rather than freezing on the last status', async () => {
-    const { useHolds } = await freshModule();
-    const { result } = renderHook(() => useHolds());
+    const { useExternalSessionMap } = await freshModule();
+    const { result } = renderHook(() => useExternalSessionMap());
 
     act(() => opened[0].says(['open-in-another-program']));
     expect(result.current?.get('open-in-another-program')?.client).toBe('terminal');

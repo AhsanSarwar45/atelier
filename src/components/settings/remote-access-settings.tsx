@@ -142,14 +142,14 @@ const DOORS = [
   {
     value: "everyone",
     bindHost: "",
-    label: "Home network and Tailscale",
-    means: "Anyone on your Wi-Fi can open it",
+    label: "Local network and Tailscale",
+    means: "Anyone on your local network can open it",
   },
   {
     value: "here",
     bindHost: "127.0.0.1",
     label: "Tailscale only",
-    means: "No access from your Wi-Fi",
+    means: "No access from your local network",
   },
 ] as const;
 
@@ -301,7 +301,7 @@ export function RemoteAccessSettings() {
 
   const ready = access.standing === "ready";
   // A stored address that is neither door checks neither of them. Checking
-  // "Home network and Tailscale" would be a claim about who can reach this
+  // "Local network and Tailscale" would be a claim about who can reach this
   // board, made from a value that says something else; the row above says
   // what it really is instead.
   const openTo = shutsTheDoor(access.bindHost)
@@ -443,7 +443,7 @@ export function RemoteAccessSettings() {
       )}
 
       {access.homeAddress && (
-        <SettingRow label="Home network address" stack>
+        <SettingRow label="Local network address" stack>
           <AddressRow
             address={access.homeAddress}
             editLabel="Change the port"
@@ -535,7 +535,7 @@ export function RemoteAccessSettings() {
       >
         <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle>Home network address</DialogTitle>
+            <DialogTitle>Local network address</DialogTitle>
           </DialogHeader>
           <SettingRow label="Port" stack className="px-0 py-0">
             <div className="w-full space-y-1.5">

@@ -300,7 +300,7 @@ async fn delete_unused(State(state): State<StorageState>) -> Result<Json<Value>,
     Ok(Json(json!({"images": images, "files": files})))
 }
 
-/// POST /api/storage/compact — shrink the chat database.
+/// POST /api/storage/compact — compact the chat database.
 async fn compact(State(state): State<StorageState>) -> Result<Json<Value>, Refusal> {
     let done = state
         .cleaner

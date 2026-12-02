@@ -127,7 +127,7 @@ describe('the mark says what kind of thing it was', () => {
     expect(screen.getByTestId('tool-toggle').textContent).toContain('deleted files');
   });
 
-  it('leaves a gate that deleted nothing in its own colour', () => {
+  it('leaves a test run that deleted nothing in its own colour', () => {
     const { row } = shell('npm test');
     expect(row).not.toHaveAttribute('data-grave');
     expect(screen.getByTestId('tool-mark').getAttribute('class')).toContain('text-warning');

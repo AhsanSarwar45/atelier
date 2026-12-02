@@ -59,13 +59,13 @@ export interface ItemProgress {
   declined?: string;
 }
 
-type Gated = Pick<Task, 'checked' | 'checkMet' | 'checkRuns'>;
+type CheckFields = Pick<Task, 'checked' | 'checkMet' | 'checkRuns'>;
 
 /**
  * Whether a task's items are ticked by its checks rather than by the agent's
  * entries: the server ran them, and `checkMet` says which pass.
  */
-export function gated(task: Partial<Gated>): boolean {
+export function hasChecks(task: Partial<CheckFields>): boolean {
   return task.checked === true || (typeof task.checkMet === 'object' && task.checkMet !== null && Object.keys(task.checkMet).length > 0);
 }
 
@@ -133,11 +133,11 @@ export function recordedEntries(task: Pick<Task, 'type' | 'shape' | 'result' | '
  * (`plan.requirements`): those with checks are ticked by them, those declined
  * carry their reason. Empty for a type with no items and no default items.
  */
-export function itemProgress(task: Pick<Task, 'type' | 'shape' | 'plan' | 'result' | 'checks'> & Partial<Gated>): ItemProgress[] {
+export function itemProgress(task: Pick<Task, 'type' | 'shape' | 'plan' | 'result' | 'checks'> & Partial<CheckFields>): ItemProgress[] {
   const type = shapeOf(task);
   const lists = ITEM_LISTS[type];
   const entries = recordedEntries(task);
-  const byChecks = gated(task);
+  const byChecks = hasChecks(task);
   const progress = (item: Loose, text: string): ItemProgress => {
     const id = str(item.id);
     const checks = itemChecks(item);
@@ -181,10 +181,10 @@ export function itemCounts(all: readonly ItemProgress[]): ItemCounts {
  * result carries no entries of its own, so the result lists would read as
  * open. The entry says the checks passed, in the type's own words.
  */
-export function withCheckedEntries<T extends Pick<Task, 'type' | 'shape' | 'result'> & Partial<Gated>>(task: T): T['result'] {
+export function withCheckedEntries<T extends Pick<Task, 'type' | 'shape' | 'result'> & Partial<CheckFields>>(task: T): T['result'] {
   const type = shapeOf(task);
   const lists = ITEM_LISTS[type];
-  if (!task.result || !lists || !gated(task) || VISUAL_TYPES.has(type) || type === 'optimization') return task.result;
+  if (!task.result || !lists || !hasChecks(task) || VISUAL_TYPES.has(type) || type === 'optimization') return task.result;
   const given = list(rec(task.result)[lists.result]);
   const have = new Set(given.map((entry) => str(entry.id)));
   const added: Loose[] = [];

@@ -311,12 +311,12 @@ else
   journalctl --user -u "$UNIT" -n 30 --no-pager 2>&1 | sed 's/^/      /'
 fi
 
-# What the reader actually notices: a chat that answers after a reboot. The
-# kit it talks to Claude with is fetched once, over the network, so a machine
+# What the user notices: a chat that answers after a reboot. The SDK the
+# chat server uses for Claude is fetched once, over the network, so a machine
 # that is offline or slow is not a failure of the registration — but a tool
 # that could not be found at all is exactly the failure this job is about.
 #
-# Two tools are looked up here, and the kit's fetch comes first: `npm` is run
+# Two tools are looked up here, and the SDK fetch comes first: `npm` is run
 # before `node` is ever reached, so a copy handed no list dies on npm and the
 # line about node is never written. Watching for that line alone let this check
 # fall through to the note below on the very failure it exists to catch

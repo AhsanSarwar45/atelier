@@ -29,6 +29,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { usePlanUsage } from '@/workbench/live';
+import { CHIP_GAP } from '@/workbench/model-mode-chips';
 import {
   clearsReads,
   clockReads,
@@ -48,7 +49,6 @@ import {
   windowReads,
 } from '@/workbench/plan-usage';
 import { newId, type Provider } from '@/workbench/protocol';
-import { CHIP_GAP } from '@/workbench/what-it-runs';
 
 
 /* ------------------------------------------------------------------ *
@@ -207,7 +207,7 @@ function Spending({ driving }: { driving: Driving }) {
             <Names title="Agent types" rows={driving.agents} />
             <Names title="Skills" rows={driving.skills} />
             <Names title="Plugins" rows={driving.plugins} />
-            <Names title="Tool servers" rows={driving.servers} />
+            <Names title="MCP servers" rows={driving.servers} />
           </div>
         </div>
       )}

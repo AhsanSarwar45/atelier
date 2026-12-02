@@ -61,7 +61,7 @@ describe('usage explanations', () => {
     expect(screen.getByLabelText(/Parallel agent tasks: 49% of requests/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Requests using subagents: 45% of requests/)).toBeInTheDocument();
     expect(screen.getByText('Agent types')).toBeInTheDocument();
-    expect(screen.getByText('Tool servers')).toBeInTheDocument();
+    expect(screen.getByText('MCP servers')).toBeInTheDocument();
     expect(screen.getByText('Tools used')).toBeInTheDocument();
     expect(screen.getByText('Share of requests')).toBeInTheDocument();
     expect(screen.getByText('General Purpose')).toBeInTheDocument();

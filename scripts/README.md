@@ -53,7 +53,7 @@ XDG_DATA_HOME=<the same copy> python3 scripts/chat-wakes-on-send.py
 
 ## `chat-draws-every-message.mjs`
 
-Holds the rule that nothing the agent kit sends is dropped. It drives **the
+Holds the rule that nothing the agent SDK sends is dropped. It drives **the
 driver** — the class the app runs — and reads back what it drew. Two halves: a
 real chat, one short turn and then `/compact`, so the answer the manager never
 got has to arrive and arrive once; and a message of a kind this app has never
@@ -66,7 +66,7 @@ that draws one: deleting the message loop's catch-all arm left it green
 (bw-1u1.28). Shown red by deleting that arm — "a kind the driver has no branch
 for was dropped".
 
-It also hands the driver a message the kit wrote ITSELF, with no stream behind
+It also hands the driver a message the SDK wrote ITSELF, with no stream behind
 it and its words only in `message.content` — the arm that drew nothing at all
 before this job. The live half cannot guard that one: the same sentence arrives
 as a status first, and the second copy is deliberately not drawn twice
@@ -116,7 +116,7 @@ taken, and that a mode which changes says so in the chat. Bypass came back as a
 500 the first time the manager picked it, because the session had not been
 launched with permission to switch.
 
-It drives **the driver**, not the kit: a copy of the launch options inside the
+It drives **the driver**, not the SDK: a copy of the launch options inside the
 check would pass with its own flag set while the app's own session was refused,
 which is the fault it exists for. Shown red by removing that one line —
 "bypassPermissions: REFUSED".

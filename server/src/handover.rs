@@ -71,8 +71,8 @@ pub fn without_the_deleted_mark(path: &str) -> &str {
 /// question ever put to it, and never offered as a certified digest.
 ///
 /// A build is read once, not once a start: what a look found is remembered
-/// beside the app's data (`remember_looks_in`), and the first look at a new
-/// build is taken by upkeep, at its pace (`learn_the_programs`). Until then
+/// beside the app's data (`remember_fingerprints_in`), and the first look at a new
+/// build is taken by maintenance, at its pace (`learn_the_programs`). Until then
 /// the answer is `pending`.
 pub fn fingerprint() -> &'static str {
     static PRINT: OnceLock<String> = OnceLock::new();
@@ -100,13 +100,13 @@ pub struct Seen {
 
 /// Look at a program file. Nothing if it is not there or cannot be read.
 pub fn look(path: &Path) -> Option<Seen> {
-    look_at(path, &crate::upkeep::Pace::unlimited())
+    look_at(path, &crate::maintenance::Pace::unlimited())
 }
 
 /// `look`, reading no faster than `pace` allows.
-fn look_at(path: &Path, pace: &crate::upkeep::Pace) -> Option<Seen> {
+fn look_at(path: &Path, pace: &crate::maintenance::Pace) -> Option<Seen> {
     use std::io::Read;
-    let mut file = crate::upkeep::Paced::new(std::fs::File::open(path).ok()?, pace);
+    let mut file = crate::maintenance::Paced::new(std::fs::File::open(path).ok()?, pace);
     let mut hasher = DefaultHasher::new();
     let mut len = 0u64;
     let mut block = vec![0u8; 1 << 20];
@@ -136,7 +136,7 @@ static LOOKS: OnceLock<PathBuf> = OnceLock::new();
 
 /// Keep what looks found in this file, so a build is read once and not at
 /// every start.
-pub fn remember_looks_in(store: PathBuf) {
+pub fn remember_fingerprints_in(store: PathBuf) {
     let _ = LOOKS.set(store);
 }
 
@@ -176,7 +176,7 @@ fn remembered_at(path: &Path, glance: Glance) -> Option<Seen> {
 
 /// Look at a program file unless a look at it is remembered, and remember
 /// what was found. A file that changes while it is read is not remembered.
-fn learn(path: &Path, pace: &crate::upkeep::Pace) -> Option<Seen> {
+fn learn(path: &Path, pace: &crate::maintenance::Pace) -> Option<Seen> {
     let before = glance(path)?;
     if let Some(seen) = remembered_at(path, before) {
         return Some(seen);
@@ -202,11 +202,11 @@ fn learn(path: &Path, pace: &crate::upkeep::Pace) -> Option<Seen> {
     Some(seen)
 }
 
-/// The upkeep job that takes the first look at this build and at the program
+/// The maintenance job that takes the first look at this build and at the program
 /// this computer starts at login. Once both are remembered it reads nothing.
-pub fn learn_the_programs(registered: Option<PathBuf>) -> crate::upkeep::Job {
+pub fn learn_the_programs(registered: Option<PathBuf>) -> crate::maintenance::Job {
     let mut said = false;
-    crate::upkeep::Job::new("program looks", Duration::from_secs(3600), move |pace| {
+    crate::maintenance::Job::new("binary fingerprints", Duration::from_secs(3600), move |pace| {
         if let Some(ours) = program() {
             if learn(&ours, pace).is_some() && !said {
                 said = true;
@@ -216,7 +216,7 @@ pub fn learn_the_programs(registered: Option<PathBuf>) -> crate::upkeep::Job {
         if let Some(registered) = &registered {
             learn(registered, pace);
         }
-        crate::upkeep::Turn::Done
+        crate::maintenance::Turn::Done
     })
 }
 
@@ -303,7 +303,7 @@ pub fn a_newer_build_is_there(before: Option<Seen>, now: Option<Seen>) -> bool {
 /// copy started beside.
 ///
 /// The file did move, or nobody would be asking. If its contents at start
-/// was never read — it moved in this copy's first minutes, before upkeep got
+/// was never read — it moved in this copy's first minutes, before maintenance got
 /// to it — there is nothing to compare with, and a file that can be read now
 /// counts as replaced: a restart nobody needed costs a second, a newer build
 /// left unnoticed costs the reader the update.
@@ -395,7 +395,7 @@ pub fn stand_down_for_a_newer_build(registered: PathBuf) {
         return;
     }
     // What the file was when this copy started. What it holds is read by
-    // upkeep, once per build (`learn_the_programs`), and asked for only if the
+    // maintenance, once per build (`learn_the_programs`), and asked for only if the
     // file ever moves.
     let Some(at_start) = glance(&registered) else {
         tracing::warn!(

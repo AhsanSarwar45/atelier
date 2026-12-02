@@ -20,8 +20,8 @@ mod convert;
 #[cfg(test)]
 pub(crate) use convert::write_old_log;
 pub(crate) mod legacy_names;
-mod upkeep;
-pub use upkeep::{archive_file, archived_chats, archived_session, drop_archive, trim_saves, ArchivedChat, TRIM_OVER};
+mod maintenance;
+pub use maintenance::{archive_file, archived_chats, archived_session, drop_archive, trim_saves, ArchivedChat, TRIM_OVER};
 
 /// Provider-history normalization generations. A provider advances only when
 /// replaying its record can add or correct canonical events; changing Claude
@@ -1202,7 +1202,7 @@ fn belongs_to_its_project(
     /// This is the quick answer the list draws before provider discovery
     /// finishes, so it must hold the same chats the full answer does. It used
     /// to also require a title, a recorded message or an app origin — a guard
-    /// against the kit's unnamed review agents, which `begun_by` now keeps out
+    /// against the SDK's unnamed review agents, which `begun_by` now keeps out
     /// by who started them. That guard hid every untitled chat begun in a
     /// terminal, which the full answer shows, so those rows dropped out on
     /// every refresh and came back when discovery finished (bw-og6k).

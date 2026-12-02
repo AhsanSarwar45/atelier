@@ -516,7 +516,7 @@ impl Cleaner {
     }
 
     /// Catch the index up and write down what this copy shows. Blocking:
-    /// the upkeep thread calls it (`job`).
+    /// the maintenance thread calls it (`job`).
     ///
     /// `published` is what the index and the archive looked like when the
     /// list was last written. While neither has moved the list is not read
@@ -544,13 +544,13 @@ impl Cleaner {
     async fn reclaim_step(registry: &WorkbenchRegistry) -> Result<(i64, u64), String> {
         let answer = registry
             .database()
-            .upkeep(|store| {
+            .maintenance(|store| {
                 if !store.reclaims_space().map_err(|e| e.to_string())? {
                     return Ok(json!([0, 0]));
                 }
-                let before = crate::upkeep::thread_bytes();
+                let before = crate::maintenance::thread_bytes();
                 let left = store.reclaim(RECLAIM_STEP).map_err(|e| e.to_string())?;
-                let spent = match (before, crate::upkeep::thread_bytes()) {
+                let spent = match (before, crate::maintenance::thread_bytes()) {
                     (Some(before), Some(now)) => now.saturating_sub(before),
                     _ => 0,
                 };
@@ -627,7 +627,7 @@ impl Cleaner {
             let id = id.clone();
             let trimmed = registry
                 .database()
-                .upkeep(move |store| {
+                .maintenance(move |store| {
                     store
                         .trim_tool_output(&id)
                         .map(|(events, _)| json!(events))
@@ -805,7 +805,7 @@ impl Cleaner {
         let dir = self.archive.clone();
         registry
             .database()
-            .upkeep(move |store| {
+            .maintenance(move |store| {
                 store
                     .restore_session(&id, &dir)
                     .map(|()| Value::Null)
@@ -824,7 +824,7 @@ impl Cleaner {
         let at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         registry
             .database()
-            .upkeep(move |store| {
+            .maintenance(move |store| {
                 store
                     .archive_session(&id, &dir, &at)
                     .map(|_| Value::Null)
@@ -872,7 +872,7 @@ impl Cleaner {
         let gone = id.to_string();
         registry
             .database()
-            .upkeep(move |store| store.unshelve(&gone).map(|()| Value::Null).map_err(|e| e.to_string()))
+            .maintenance(move |store| store.unshelve(&gone).map(|()| Value::Null).map_err(|e| e.to_string()))
             .await?;
         self.free_files(assets).await?;
         Ok(())
@@ -919,7 +919,7 @@ impl Cleaner {
         }
         registry
             .database()
-            .upkeep(|store| store.compact().map(|()| Value::Null).map_err(|e| e.to_string()))
+            .maintenance(|store| store.compact().map(|()| Value::Null).map_err(|e| e.to_string()))
             .await?;
         let after = record_bytes(&self.chats_db);
         Ok(json!({"before": size, "after": after}))
@@ -1091,23 +1091,23 @@ pub(crate) fn read_chats(path: &Path) -> Result<Vec<Chat>, String> {
         .collect())
 }
 
-/// The upkeep job that keeps the storage index caught up, hands freed space
+/// The maintenance job that keeps the storage index caught up, hands freed space
 /// back and follows the owner's rules about once a day. With no rule on it
 /// removes nothing.
 ///
 /// `runtime` is where the parts that go through the registry run; the job
-/// waits for each from the upkeep thread, so they take their turn with every
+/// waits for each from the maintenance thread, so they take their turn with every
 /// other job.
 pub fn job(
     cleaner: Arc<Cleaner>,
     registry: Arc<WorkbenchRegistry>,
     runtime: tokio::runtime::Handle,
-) -> crate::upkeep::Job {
+) -> crate::maintenance::Job {
     let registry = Arc::downgrade(&registry);
     let mut published = None;
-    crate::upkeep::Job::new("storage", LOOK_EVERY, move |pace| {
+    crate::maintenance::Job::new("storage", LOOK_EVERY, move |pace| {
         let Some(registry) = registry.upgrade() else {
-            return crate::upkeep::Turn::Done;
+            return crate::maintenance::Turn::Done;
         };
         // Every copy says what it shows, rules or none, so a copy that does
         // clean up knows what to leave in the store they share.
@@ -1134,10 +1134,10 @@ pub fn job(
         }
         match rules(&cleaner.settings) {
             Ok(rules) if rules.iter().any(|rule| rule.enabled) => {}
-            Ok(_) => return crate::upkeep::Turn::Done,
+            Ok(_) => return crate::maintenance::Turn::Done,
             Err(error) => {
                 tracing::warn!(%error, "cleanup rules unreadable; nothing removed");
-                return crate::upkeep::Turn::Done;
+                return crate::maintenance::Turn::Done;
             }
         }
         let due = last_run(&cleaner.settings)
@@ -1148,7 +1148,7 @@ pub fn job(
                 tracing::warn!(%error, "storage cleanup did not run");
             }
         }
-        crate::upkeep::Turn::Done
+        crate::maintenance::Turn::Done
     })
 }
 

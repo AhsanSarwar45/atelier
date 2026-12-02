@@ -8,10 +8,10 @@ import { PARENT_CARD, discardFixture, makeFixtureProject } from './fixture-proje
 import { writeChatWithSubagent } from './fixture-record';
 
 /**
- * A shell a chat left running, and which the kit has since said is over, is
+ * A shell a chat left running, and which the SDK has since said is over, is
  * over on the panel too (bw-3cmk.1).
  *
- * The kit never tells a client that a backgrounded command ended. It tells
+ * The SDK never tells a client that a backgrounded command ended. It tells
  * ITSELF: a `<task-notification>` goes into its own prompt queue, and the queue
  * is written into the record as a `queue-operation` row with no uuid. Read back
  * off the disk, those rows were nobody's — the conversation is rebuilt from the
@@ -19,7 +19,7 @@ import { writeChatWithSubagent } from './fixture-record';
  * showed the build still running, eleven hours on.
  *
  * Proved off a written record, because that is the reading a reopened chat
- * gets. Two shells: one the kit has written an ending for, one it has not, so
+ * gets. Two shells: one the SDK has written an ending for, one it has not, so
  * the screenshot shows the two apart — done with its exit code, against the
  * lost-sight row an asleep chat draws for work nobody reported on.
  *
@@ -33,7 +33,7 @@ const PROJECT = join(RUN, 'project');
 /** Opening a chat off the disk still waits on the list arriving. */
 const OPEN_MS = 60_000;
 
-/** The shell the kit says is over, and the one it has said nothing about. */
+/** The shell the SDK says is over, and the one it has said nothing about. */
 const OVER = 'bfixture001';
 const STILL = 'bfixture002';
 
@@ -45,8 +45,8 @@ async function projectAt(request: APIRequestContext, name: string, path: string)
 
 /**
  * Two commands left running, written after the chat's own turns the way the
- * kit writes them: the call, its answer naming the background task, and — for
- * the first only — the kit's note to itself that the task completed.
+ * SDK writes them: the call, its answer naming the background task, and — for
+ * the first only — the SDK's note to itself that the task completed.
  */
 function leaveTwoShellsRunning(record: string, sessionId: string, cwd: string, lastUuid: string): void {
   const began = Date.now() - 30 * 60 * 1000;
@@ -97,7 +97,7 @@ function leaveTwoShellsRunning(record: string, sessionId: string, cwd: string, l
   };
   shell(OVER, 'cd server && cargo test > /tmp/cargo-test.log 2>&1; echo "EXIT:$?" >> /tmp/cargo-test.log', 0);
   shell(STILL, 'until grep -q "EXIT:" /tmp/cargo-test.log; do sleep 5; done; echo done', 5);
-  // The kit's own note, and its two echoes: written once on enqueue, again on
+  // The SDK's own note, and its two echoes: written once on enqueue, again on
   // delivery and again on removal. Only the first is an ending.
   const note = [
     '<task-notification>',
@@ -118,7 +118,7 @@ function leaveTwoShellsRunning(record: string, sessionId: string, cwd: string, l
 // Reading a chat back off the disk is a page load, a list and a transcript.
 test.setTimeout(120_000);
 
-test('a shell the kit has written an ending for is over on the panel, beside one it has not', async ({
+test('a shell the SDK has written an ending for is over on the panel, beside one it has not', async ({
   page,
   request,
 }) => {
@@ -142,11 +142,11 @@ test('a shell the kit has written an ending for is over on the panel, beside one
     await expect(panel).toBeVisible({ timeout: OPEN_MS });
     const over = panel.locator(`[data-testid="subagent-row"][data-agent="${OVER}"]`);
     const still = panel.locator(`[data-testid="subagent-row"][data-agent="${STILL}"]`);
-    // The one the kit ended is done, in the kit's own words. The other is not:
+    // The one the SDK ended is done, in the SDK's own words. The other is not:
     // a chat read off the disk is asleep, and the fold says of anything still
     // out in an asleep chat that it lost sight of it (fold.ts, bw-t26l.20) —
     // which is what BOTH rows said before the note was read.
-    await expect(over, 'the shell the kit said was over is not done').toHaveAttribute('data-state', 'done', {
+    await expect(over, 'the shell the SDK said was over is not done').toHaveAttribute('data-state', 'done', {
       timeout: OPEN_MS,
     });
     await expect(still, 'a shell nobody has ended was finished by guesswork').toHaveAttribute('data-state', 'stopped');

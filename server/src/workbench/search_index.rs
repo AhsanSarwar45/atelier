@@ -82,7 +82,7 @@ const RECORDS_EVERY: Duration = Duration::from_secs(600);
 /// How often every chat is compared with what is stored for it whether or
 /// not anything seems to have changed, as a net under the cheap passes.
 const EVERYTHING_EVERY: Duration = Duration::from_secs(24 * 3600);
-/// How often upkeep asks whether there is anything to index.
+/// How often maintenance asks whether there is anything to index.
 const LOOKS_EVERY: Duration = Duration::from_secs(30);
 /// Under this name the index keeps when every chat was last compared, in
 /// seconds since 1970.
@@ -244,12 +244,12 @@ impl SearchIndex {
         })
     }
 
-    /// The upkeep job that keeps the index current for as long as the
+    /// The maintenance job that keeps the index current for as long as the
     /// process runs. A turn that finds nothing committed to the chat database
     /// since the last one, and the records looked at lately, reads nothing.
-    pub fn job(&self) -> crate::upkeep::Job {
+    pub fn job(&self) -> crate::maintenance::Job {
         let inner = self.inner.clone();
-        crate::upkeep::Job::new("search index", LOOKS_EVERY, move |pace| {
+        crate::maintenance::Job::new("search index", LOOKS_EVERY, move |pace| {
             let began = std::time::Instant::now();
             match inner.turn(pace) {
                 Ok(done) if done != Refreshed::default() => tracing::info!(
@@ -262,20 +262,20 @@ impl SearchIndex {
                 Ok(_) => {}
                 Err(error) => tracing::warn!(%error, "search index pass failed"),
             }
-            crate::upkeep::Turn::Done
+            crate::maintenance::Turn::Done
         })
     }
 
     /// One pass now over every chat and every record, on the caller's thread.
     pub fn refresh(&self) -> Result<Refreshed, String> {
-        self.inner.pass(Look { everything: true, records: true }, &crate::upkeep::Pace::unlimited())
+        self.inner.pass(Look { everything: true, records: true }, &crate::maintenance::Pace::unlimited())
     }
 
     /// One turn of the background job, for a test of what it reads.
     #[cfg(test)]
     fn turn(&self) -> Result<Refreshed, String> {
         self.inner.kept.lock().unwrap().asked = 0;
-        self.inner.turn(&crate::upkeep::Pace::unlimited())
+        self.inner.turn(&crate::maintenance::Pace::unlimited())
     }
 
     /// How many chats the last turn asked about.
@@ -924,7 +924,7 @@ impl Inner {
     /// One turn of the background job: nothing at all unless something was
     /// committed to the chat database since the last turn or the records are
     /// due a look.
-    fn turn(&self, pace: &crate::upkeep::Pace) -> Result<Refreshed, String> {
+    fn turn(&self, pace: &crate::maintenance::Pace) -> Result<Refreshed, String> {
         let look = {
             let mut kept = self.kept.lock().unwrap();
             let version = self.chats_version(&mut kept)?;
@@ -971,7 +971,7 @@ impl Inner {
             .map_err(text)
     }
 
-    fn pass(&self, look: Look, pace: &crate::upkeep::Pace) -> Result<Refreshed, String> {
+    fn pass(&self, look: Look, pace: &crate::maintenance::Pace) -> Result<Refreshed, String> {
         let _writing = self.writing.lock().unwrap();
         let mut kept = self.kept.lock().unwrap();
         // Asked before anything is read: what is committed during the pass
@@ -993,7 +993,7 @@ impl Inner {
         index: &mut Connection,
         chats: &Connection,
         look: Look,
-        pace: &crate::upkeep::Pace,
+        pace: &crate::maintenance::Pace,
     ) -> Result<Refreshed, String> {
         let sessions = chats
             .prepare_cached(

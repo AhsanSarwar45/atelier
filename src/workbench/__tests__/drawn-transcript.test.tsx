@@ -10,8 +10,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Mentions } from '@/components/markdown-body';
 import { DrawnTranscript, OVERSCAN, SCREENFUL } from '@/workbench/drawn-transcript';
-import type { DrawnRow } from '@/workbench/machine-lines';
 import type { LookableImage } from '@/workbench/protocol';
+import type { DrawnRow } from '@/workbench/system-messages';
 
 const MENTIONS: Mentions = { split: (text) => [{ kind: 'text', text }] };
 const LOOK = (_image: LookableImage) => {};

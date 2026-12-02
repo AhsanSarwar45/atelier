@@ -652,7 +652,7 @@ async fn after_compaction_the_ledger_is_told_again() {
     topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
     add(&fixture, "plain", "tiles", settled_attempt(&head(&fixture))).await;
     let before = told(&fixture, "plain", 1000).await.len();
-    goes(&fixture, "plain", &["thinking", "summarising", "thinking", "idle"]).await;
+    goes(&fixture, "plain", &["thinking", "compacting", "thinking", "idle"]).await;
     let after = told(&fixture, "plain", 3000).await;
     assert!(
         after.iter().skip(before).any(|text| text.contains("Cache the tile index")),
@@ -684,7 +684,7 @@ async fn busy_worker(fixture: &Fixture) -> String {
 async fn a_compaction_mid_turn_interrupts_the_turn_with_the_ledger_named_by_its_topics() {
     let fixture = fixture().await;
     let worker = busy_worker(&fixture).await;
-    goes(&fixture, &worker, &["summarising", "streaming"]).await;
+    goes(&fixture, &worker, &["compacting", "streaming"]).await;
     let mut interrupted = false;
     for _ in 0..60 {
         interrupted = fixture.seen.lock().unwrap().iter().any(|(k, f)| k == "SessionInterrupt" && f["sessionId"] == worker.as_str());
@@ -702,11 +702,11 @@ async fn a_newer_ledger_summary_replaces_one_still_waiting() {
     let fixture = fixture().await;
     let worker = busy_worker(&fixture).await;
     for _ in 0..3 {
-        goes(&fixture, &worker, &["summarising", "streaming"]).await;
+        goes(&fixture, &worker, &["compacting", "streaming"]).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
     add(&fixture, "orch", "tiles", measurement(&head(&fixture), 5)).await;
-    goes(&fixture, &worker, &["summarising", "streaming"]).await;
+    goes(&fixture, &worker, &["compacting", "streaming"]).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(waiting_ledgers(&fixture, &worker).await, vec!["Ledger summary: tiles, 2 entries".to_string()]);
 }

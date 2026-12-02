@@ -497,11 +497,11 @@ async function dropOnceWithOwnedProvider(sessionId) {
 }
 
 /**
- * The two ways an adapter has of saying the chat is folding itself up.
+ * The two ways an adapter reports that the chat is compacting.
  *
  * ACP's compaction kinds are unstable, so the adapters in the wild disagree.
  * Codex's sends the real thing; the one shipped for Claude has nowhere to put a
- * fold and says it in the agent's own voice, a beat at a time, which the app
+ * compaction and reports it as agent message text, a chunk at a time, which the app
  * used to append to whatever sentence was open. Both are scripted here so one
  * case can prove they draw the same (bw-ryh3).
  */
@@ -543,13 +543,13 @@ async function fold(id, params, inWords) {
 
 /**
  * A turn that speaks, works, and then runs into its limit, the way the shipped
- * Claude adapter tells it: the kit's limit sentence arrives as an answer of its
+ * Claude adapter sends it: the SDK's usage limit message arrives as a response of its
  * own, under a message ID of its own, and the turn ends as any other does. Read
  * whole, the turn passed for an answer and no resume was planned (bw-b8t8n).
  */
 const LIMIT_AFTER_ANSWER = process.env.BEADS_E2E_ACP_LIMIT_AFTER_ANSWER === '1';
 
-/** A wall clock three hours ahead, as the kit writes one: `3:20pm`. */
+/** A wall-clock time three hours ahead, in the SDK's format: `3:20pm`. */
 function resetsLater() {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Karachi', hour: 'numeric', minute: '2-digit', hour12: true,

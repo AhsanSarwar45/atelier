@@ -3,7 +3,7 @@
  *
  * His complaint, 2026-08-24: "whenever claude runs commands, it shows as those
  * raw commands and its difficult for reader to know what it is". The answer is
- * a table of rules in src/workbench/said-what-it-ran.ts, and a table of rules
+ * a table of rules in src/workbench/tool-call-summary.ts, and a table of rules
  * is only ever as good as the record it was measured against. Every rule in it
  * was written for a shape that turned up in his own sessions; no unit test can
  * tell when his work moves on and the table quietly stops keeping up.
@@ -52,7 +52,7 @@ import './at-alias.mjs';
 process.removeAllListeners('warning');
 
 const { trimInput } = await import('../src/workbench/imported-history.ts');
-const { rawTitle, whatItRan } = await import('../src/workbench/said-what-it-ran.ts');
+const { rawTitle, whatItRan } = await import('../src/workbench/tool-call-summary.ts');
 
 /** Read the rows as they were before this job, for the number it claims. */
 const BEFORE = process.argv.includes('--before');

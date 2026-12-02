@@ -4,7 +4,7 @@
  * The manager, reading the list on the running copy 2026-08-23: three lines per
  * chat, the middle one a chip naming the folder — which the chat's own bar names
  * again, with its branch, the moment the row is clicked. And the chip on the
- * bottom line arrived cut short, "Summarising · au…", because 288px minus a
+ * bottom line arrived cut short, "Compacting · au…", because 288px minus a
  * badge saying somebody else is in there does not hold a word, a clause and a
  * clock.
  *
@@ -100,7 +100,7 @@ async function railWithAWorkingChat(on: { detail?: string; since?: number } = {}
   await waitFor(() => expect(rows()).toHaveLength(2));
   act(() =>
     opened[0].saysWhoIsWorking([
-      { id: EXTERNAL_ID, doing: 'summarising', detail: on.detail ?? 'auto', since: on.since },
+      { id: EXTERNAL_ID, doing: 'compacting', detail: on.detail ?? 'auto', since: on.since },
     ]),
   );
   await waitFor(() => expect(screen.queryByTestId('row-pill')).not.toBeNull());
@@ -180,7 +180,7 @@ describe('a row on the restore rail', () => {
     });
 
     const pill = screen.getByTestId('row-pill');
-    expect(pill.getAttribute('data-word')).toBe('Summarising');
+    expect(pill.getAttribute('data-word')).toBe('Compacting');
 
     const clause = pill.querySelector('[data-testid="chat-state-detail"]');
     expect(clause, 'the rail stopped saying what the chat is on at all').not.toBeNull();
@@ -194,7 +194,7 @@ describe('a row on the restore rail', () => {
 
     // And the three that never give way are all still on the line.
     expect(pill.querySelector('[data-testid="chat-state-mark"]'), 'the mark was pushed off the front').not.toBeNull();
-    expect(pill.textContent).toMatch(/Summarising/);
+    expect(pill.textContent).toMatch(/Compacting/);
     expect(
       pill.querySelector('[data-testid="chat-state-count"]'),
       'how long it has been at it was pushed off the end',
@@ -208,13 +208,13 @@ describe('a row on the restore rail', () => {
     render(
       <ChatStateChip
         state={{
-          word: 'Summarising',
+          word: 'Compacting',
           working: true,
           waiting: false,
-          doing: 'summarising',
+          doing: 'compacting',
           detail: 'auto',
           told: true,
-          mark: 'summarising',
+          mark: 'compacting',
           since: null,
           turnSince: null,
           external: null,

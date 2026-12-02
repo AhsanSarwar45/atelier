@@ -1,9 +1,9 @@
 /**
- * The bar a summarising chat draws (bw-jaoz.14.5).
+ * The bar a compacting chat draws (bw-jaoz.14.5).
  *
- * The manager's photograph again: a chat two minutes into summarising itself,
+ * The manager's photograph again: a chat two minutes into compacting itself,
  * drawing a stale command card and a clock counting up, with nothing on the
- * screen saying how much of it was left. Summarising is the only state whose
+ * screen saying how much of it was left. Compacting is the only state whose
  * length we can predict — 453 runs recorded on this machine — so it is the only
  * state that gets a bar, and the bar must be honest about the half of runs that
  * are longer than the middle one.
@@ -24,7 +24,7 @@ import {
   summaryFill,
   summaryOverrun,
   typicalSummaryMs,
-} from '@/workbench/summarising';
+} from '@/workbench/compaction-progress';
 import { WorkingLine } from '@/workbench/transcript-rows';
 import { workingLine } from '@/workbench/working-line';
 
@@ -82,24 +82,24 @@ function foot(doing: Doing, sinceMs: number, typicalMs: number | null = null) {
     typicalMs,
   });
   render(<div>{line && <WorkingLine {...line} />}</div>);
-  return screen.queryByTestId('summarising-bar');
+  return screen.queryByTestId('compaction-progress-bar');
 }
 
 describe('the bar on the screen', () => {
-  it('is there from the start of a summarising run, and reads as barely begun', () => {
-    const bar = foot('summarising', 2_000);
+  it('is there from the start of a compacting run, and reads as barely begun', () => {
+    const bar = foot('compacting', 2_000);
     expect(bar, 'the one state with nothing else to look at').not.toBeNull();
     expect(Number(bar?.getAttribute('data-fill'))).toBeLessThan(5);
     expect(bar?.getAttribute('data-capped')).toBe('false');
   });
 
   it('is most of the way across in the middle of one', () => {
-    const bar = foot('summarising', SUMMARY_TYPICAL_MS / 2);
+    const bar = foot('compacting', SUMMARY_TYPICAL_MS / 2);
     expect(Number(bar?.getAttribute('data-fill'))).toBe(48);
   });
 
   it('caps at ninety-five past the estimate, and marks itself capped', () => {
-    const bar = foot('summarising', SUMMARY_TYPICAL_MS * 3);
+    const bar = foot('compacting', SUMMARY_TYPICAL_MS * 3);
     expect(bar?.getAttribute('data-fill')).toBe('95');
     expect(bar?.getAttribute('data-capped'), 'the last of it belongs to the finish').toBe('true');
   });
@@ -112,8 +112,8 @@ describe('the bar on the screen', () => {
   });
 
   it('leaves the clock beside the word alone: the bar is the second thing said', () => {
-    foot('summarising', 40_000);
-    expect(screen.getByTestId('working-line').textContent).toContain('Summarising');
+    foot('compacting', 40_000);
+    expect(screen.getByTestId('working-line').textContent).toContain('Compacting');
     expect(screen.getByTestId('working-elapsed').textContent).toBe('40s');
   });
 });
@@ -156,7 +156,7 @@ describe("the estimate is this project's own once it has one", () => {
     // A project whose own runs take forty seconds, forty seconds in: over its
     // own estimate and capped, while against the machine-wide 124s the same
     // run would be a third of the way across.
-    const its = foot('summarising', 40_000, 40_000);
+    const its = foot('compacting', 40_000, 40_000);
     expect(its?.getAttribute('data-fill')).toBe('95');
     expect(its?.getAttribute('data-capped'), 'past its own estimate, waiting on the finish').toBe('true');
   });
@@ -164,13 +164,13 @@ describe("the estimate is this project's own once it has one", () => {
   it('draws the same run as barely begun for a project whose runs are long', () => {
     // The other side of the same fact: forty seconds into a project that
     // usually takes twenty minutes is nowhere near done, and the bar says so.
-    const slow = foot('summarising', 40_000, 1_200_000);
+    const slow = foot('compacting', 40_000, 1_200_000);
     expect(Number(slow?.getAttribute('data-fill'))).toBe(3);
   });
 
   it('falls back to the machine-wide bar for a project it has not watched', () => {
     // Exactly what the bar drew before anything was measured per project.
-    const none = foot('summarising', SUMMARY_TYPICAL_MS / 2, null);
+    const none = foot('compacting', SUMMARY_TYPICAL_MS / 2, null);
     expect(none?.getAttribute('data-fill')).toBe('48');
   });
 });

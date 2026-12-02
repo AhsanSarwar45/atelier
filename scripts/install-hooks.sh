@@ -7,7 +7,7 @@
 #   1. ESLint + tsc --noEmit on staged .ts/.tsx/.js/.jsx files
 #   2. cargo clippy on staged server/**/*.rs or server/Cargo.toml
 #
-# Skip all checks with: git commit --no-verify
+# Bypass the hook with: git commit --no-verify
 
 set -euo pipefail
 

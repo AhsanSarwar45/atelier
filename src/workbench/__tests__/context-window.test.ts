@@ -3,7 +3,7 @@
  *
  * The trap is the cache: most of a long conversation arrives as
  * `cache_read_input_tokens`, and a reading that counted only `input_tokens`
- * would show a 180k conversation as 3k right up to the moment the kit compacted
+ * would show a 180k conversation as 3k right up to the moment the SDK compacted
  * it (bw-4wcd.4).
  */
 import { describe, expect, it } from 'vitest';
@@ -35,7 +35,7 @@ describe('the window that turn had', () => {
     expect(windowNamed(null)).toBeNull();
   });
 
-  it('takes the window the kit states beside the message', () => {
+  it('takes the window the SDK states beside the message', () => {
     expect(windowNamed({ context_usage: { raw_max_tokens: 1_000_000 } })).toBe(1_000_000);
     // A compaction window is smaller than the model's own, and is still the
     // one the conversation is measured against.

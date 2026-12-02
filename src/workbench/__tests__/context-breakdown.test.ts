@@ -1,13 +1,13 @@
 /**
- * Reading the kit's own `/context` answer into the shape the panel draws.
+ * Reading the SDK's own `/context` answer into the shape the panel draws.
  *
- * The fixture is a real answer, trimmed: measured from the kit on 2026-08-20
+ * The fixture is a real answer, trimmed: measured from the SDK on 2026-08-20
  * against this project, with the grid of coloured squares dropped because the
  * panel draws its own bar (bw-3ug7).
  */
 import { describe, expect, it } from 'vitest';
 
-import { readWindow, type RawWindowNow } from '@/workbench/window-now';
+import { readWindow, type RawWindowNow } from '@/workbench/context-breakdown';
 
 const real: RawWindowNow = {
   categories: [
@@ -73,7 +73,7 @@ describe('what is in the window', () => {
     expect(now.waiting.map((p) => p.name)).toEqual(['System tools (deferred)', 'MCP tools (deferred)']);
   });
 
-  it('has the filled bands add to what the kit says is filled, the waiting ones excluded', () => {
+  it('has the filled bands add to what the SDK says is filled, the waiting ones excluded', () => {
     // Measured, not assumed: the deferred tools are 15,382 tokens that are NOT
     // in the window until something calls for them, and counting them would put
     // the panel 59 percent above the gauge on the same line.
@@ -90,12 +90,12 @@ describe('what is in the window', () => {
     expect([...now.pieces, ...now.spare].reduce((sum, p) => sum + p.share, 0)).toBeCloseTo(1, 10);
   });
 
-  it("keeps the kit's own percentage rather than working one out", () => {
-    // So this and the kit's `/context` never disagree by a point of rounding.
+  it("keeps the SDK's own percentage rather than working one out", () => {
+    // So this and the SDK's `/context` never disagree by a point of rounding.
     expect(readWindow(real)!.percent).toBe(13);
   });
 
-  it('says where the chat will forget itself, and nothing when it will not', () => {
+  it('says where the chat will auto-compact, and nothing when auto-compact is disabled', () => {
     expect(readWindow(real)!.forgetsAt).toBe(167_000);
     expect(readWindow({ ...real, isAutoCompactEnabled: false })!.forgetsAt).toBeNull();
   });
@@ -128,7 +128,7 @@ describe('what the conversation itself is made of', () => {
   });
 
   it('adds its own parts rather than borrowing the band above', () => {
-    // They disagree, and the kit is the one that measures them two ways: on a
+    // They disagree, and the SDK is the one that measures them two ways: on a
     // fresh chat here the parts came to 6,587 against a Messages band of 4,504.
     // So a share of this list is a share of THIS total (2026-08-20).
     const inside = readWindow(real)!.inside!;

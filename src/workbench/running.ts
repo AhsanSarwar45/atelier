@@ -40,13 +40,13 @@ import { asleepHere, type SessionState } from './protocol.ts';
 export type SessionOwnership =
   | { kind: 'atelier' }
   | { kind: 'elsewhere'; externalId: string }
-  | { kind: 'unheld'; externalId: string | null };
+  | { kind: 'unowned'; externalId: string | null };
 
 /**
  * One provider-neutral ownership state machine.
  *
  * A terminal-created chat is not permanently external. While no driver is
- * attached it is unowned (kind 'unheld') and may be resumed by the first send;
+ * attached it is unowned (kind 'unowned') and may be resumed by the first send;
  * while another live process has it open, it is external and read-only. An Atelier provider
  * driver makes it ours; a read-only Atelier follower does not take ownership.
  */
@@ -61,13 +61,13 @@ export function sessionOwnership(
   // session that happens to be awake while it tails the external transcript.
   if (externalId && inUseElsewhere) return { kind: 'elsewhere', externalId };
   if (!asleepHere(state)) return { kind: 'atelier' };
-  return { kind: 'unheld', externalId: externalId ?? null };
+  return { kind: 'unowned', externalId: externalId ?? null };
 }
 
 /** Whether the shared composer may accept a message. An external chat accepts
  * a draft too; sending it performs the explicit ownership transfer. */
 export function canCompose(ownership: SessionOwnership): boolean {
-  return ownership.kind === 'atelier' || ownership.kind === 'unheld' || ownership.kind === 'elsewhere';
+  return ownership.kind === 'atelier' || ownership.kind === 'unowned' || ownership.kind === 'elsewhere';
 }
 
 /**

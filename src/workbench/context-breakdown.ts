@@ -8,7 +8,7 @@
  * 60k of tools it will never call and three memory files nobody remembers
  * writing (bw-3ug7).
  *
- * Only the kit can answer it. The record on disk holds what each turn COST,
+ * Only the SDK can answer it. The record on disk holds what each turn COST,
  * not what the prompt of the next one will be MADE OF — the system prompt, the
  * tool schemas, the skills, the memory files are never written into it. So a
  * chat this app is driving can be asked, down the channel that is already open
@@ -16,31 +16,31 @@
  * 0 tokens), and a chat found on disk is told plainly that it cannot be asked
  * rather than shown a figure worked out here from a guess (decision 13).
  *
- * Shared: the sidecar normalises the kit's answer with this and the browser
+ * Shared: the sidecar normalises the SDK's answer with this and the browser
  * draws what comes out. It therefore imports types and nothing else — the
  * sidecar runs it through Node's strip-only TypeScript.
  */
 import type { TaskSpend } from './task-spend';
 
 /* ------------------------------------------------------------------ *
- * What the kit hands back.
+ * What the SDK hands back.
  * ------------------------------------------------------------------ */
 
-/** One band of the window, as the kit names it. */
+/** One band of the window, as the SDK names it. */
 interface RawCategory {
   name?: unknown;
   tokens?: unknown;
-  /** There but not loaded: tools the kit will fetch only if it needs them. */
+  /** There but not loaded: tools the SDK will fetch only if it needs them. */
   isDeferred?: unknown;
 }
 
 /**
- * As much of the kit's context answer as this reads.
+ * As much of the SDK's context answer as this reads.
  *
  * Loose on purpose, like `plan-usage.ts`: this is a control-channel answer
  * whose published type already differs between builds — `systemTools` and
  * `systemPromptSections` are absent from the one measured here — and a shape
- * declared tighter than the kit promises is a lie the compiler enforces.
+ * declared tighter than the SDK promises is a lie the compiler enforces.
  */
 export interface RawWindowNow {
   categories?: RawCategory[];
@@ -85,10 +85,10 @@ export interface Weight {
 }
 
 /**
- * What the conversation itself is made of, as the kit measures it.
+ * What the conversation itself is made of, as the SDK measures it.
  *
  * Its own arithmetic, and it does NOT add up to the conversation band above:
- * the kit counts these by walking the messages and the band by measuring the
+ * the SDK counts these by walking the messages and the band by measuring the
  * prompt, and on a fresh chat here the parts came to 6,587 against a band of
  * 4,504 (measured 2026-08-20). So `total` is the parts added — what a share of
  * THIS list means — and never the band's figure.
@@ -106,7 +106,7 @@ export interface Inside {
   attachments: number;
   /** Context carried over from somewhere else. */
   carried: number;
-  /** The rest, which the kit could not attribute. */
+  /** The rest, which the SDK could not attribute. */
   rest: number;
   /** The seven added: what a share of the lists below is measured against. */
   total: number;
@@ -124,9 +124,9 @@ export interface ServerWeight extends Weight {
   loaded: number;
 }
 
-/** The whole window, as the kit has it this instant. */
+/** The whole window, as the SDK has it this instant. */
 export interface WindowNow {
-  /** What is answering, in the kit's own words — it names the long-window builds. */
+  /** What is answering, in the SDK's own words — it names the long-window builds. */
   model: string | null;
   /** How much of the window is filled. */
   used: number;
@@ -134,11 +134,11 @@ export interface WindowNow {
   window: number;
   /** What is left: the window less what is filled, buffer included. */
   free: number;
-  /** The kit's own percentage, which is what its `/context` prints. */
+  /** The SDK's own percentage, which is what its `/context` prints. */
   percent: number;
   /**
-   * Where the chat will forget itself: the fullness the kit compacts at, when
-   * it is set to. Null when compacting is off, and the chat simply stops.
+   * The context usage at which the SDK auto-compacts, when
+   * auto-compact is enabled. Null when auto-compact is disabled and the chat stops at the limit.
    */
   forgetsAt: number | null;
   /** The bands that are filled, biggest first. */
@@ -147,7 +147,7 @@ export interface WindowNow {
   spare: WindowPiece[];
   /** Tools that cost nothing until they are wanted. Not part of `used`. */
   waiting: WindowPiece[];
-  /** What the conversation band is made of, when the kit says. */
+  /** What the conversation band is made of, when the SDK says. */
   inside: Inside | null;
   /** Every memory file in the prompt, biggest first. */
   memory: Weight[];
@@ -188,10 +188,10 @@ const text = (s: unknown): string => (typeof s === 'string' ? s : '');
 /**
  * The two bands that are room rather than content.
  *
- * Named, because the kit marks the deferred ones with a flag and these with
+ * Named, because the SDK marks the deferred ones with a flag and these with
  * nothing: they are ordinary categories whose meaning is in their name. A
  * build that renames them puts them among the filled bands, which reads wrong
- * but states nothing false — the totals below come from the kit's own figures
+ * but states nothing false — the totals below come from the SDK's own figures
  * and not from adding these up.
  */
 const ROOM = /^(free space|autocompact buffer)$/i;
@@ -253,9 +253,9 @@ function serversIn(raw: RawWindowNow['mcpTools']): ServerWeight[] {
 }
 
 /**
- * The kit's answer in the browser's shape.
+ * The SDK's answer in the browser's shape.
  *
- * Every figure that can be taken from the kit is taken from the kit — what is
+ * Every figure that can be taken from the SDK is taken from the SDK — what is
  * filled, how big the window is, the percentage — and nothing is re-derived by
  * adding the bands up, because the bands and the totals are two different
  * measurements and a disagreement between them belongs on the screen rather
@@ -285,7 +285,7 @@ export function readWindow(raw: RawWindowNow | null | undefined): WindowNow | nu
     used,
     window,
     free: Math.max(0, window - used),
-    // The kit's own rounding, so this and its `/context` never disagree by one.
+    // The SDK's own rounding, so this and its `/context` never disagree by one.
     percent: num(raw.percentage),
     forgetsAt: raw.isAutoCompactEnabled === true && num(raw.autoCompactThreshold) > 0 ? num(raw.autoCompactThreshold) : null,
     pieces: biggestFirst(pieces),

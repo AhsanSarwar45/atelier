@@ -121,7 +121,7 @@ fn a_task_takes_notes_from_the_owner_and_any_agent_and_shows_them() {
     let plan = json!({"outcome": "o", "done_when": [{"id": "works", "text": "it works", "checks": [check]}]});
     let created = tasks::apply(&store, &tasks::Request { types: Default::default(),
         action: "create".into(), actor: "agent".into(), session: Some("s1".into()), project: "p".into(),
-        payload: tasks::decided(json!({"type": "general", "title": "T", "why": "W", "plan": plan})), gate: Some(tasks::checks::Gate::default()), now: 1, ..Default::default()
+        payload: tasks::decided(json!({"type": "general", "title": "T", "why": "W", "plan": plan})), check_results: Some(tasks::checks::CheckResults::default()), now: 1, ..Default::default()
     }).unwrap();
     let number = created.task.number;
     let note = |actor: &str, session: Option<&str>, text: &str| tasks::apply(&store, &tasks::Request { types: Default::default(),

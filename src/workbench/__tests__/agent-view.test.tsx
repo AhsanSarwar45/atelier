@@ -125,7 +125,7 @@ describe.each(bothWays)('a chat %s', (_name, fold) => {
   const view = fold(aChatWithTwoSubagents());
 
   it('gives each subagent its own conversation, and neither of them the chat’s', () => {
-    // Asked by the ROW, which is what the pane has: the kit gives a subagent an
+    // Asked by the ROW, which is what the pane has: the SDK gives a subagent an
     // id of its own and stamps its words with the call that sent it instead.
     const first = saidBy(view.items, view.agents.find((a) => a.id === 'task-1')!);
     const second = saidBy(view.items, view.agents.find((a) => a.id === 'task-2')!);
@@ -238,7 +238,7 @@ describe('the pane itself', () => {
   });
 
   it('counts a running agent off the same clock as the row that was clicked', () => {
-    // The kit reports about twice a minute, so between reports its own count is
+    // The SDK reports about twice a minute, so between reports its own count is
     // stale and the row counts on by itself. A pane reading the raw count said
     // `0s` beside a row reading `2s` — one agent, two accounts of it.
     const row = {

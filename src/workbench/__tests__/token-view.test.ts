@@ -9,9 +9,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import type { WindowNow } from '@/workbench/context-breakdown';
 import { SPENT_NOTHING, type TaskSpend } from '@/workbench/task-spend';
 import { big, pct, resetLine, splitRows, stripesOf } from '@/workbench/token-view';
-import type { WindowNow } from '@/workbench/window-now';
 
 const window = (over: Partial<WindowNow> = {}): WindowNow => ({
   model: 'claude-opus-5',

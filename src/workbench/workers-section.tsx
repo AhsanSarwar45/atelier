@@ -24,14 +24,14 @@ import { chatState, workingAsOne } from '@/workbench/chat-state';
 import { CloseChatDialog } from '@/workbench/close-chat-dialog';
 import { forHowLong } from '@/workbench/elapsed';
 import { useLiveSessions } from '@/workbench/live';
+import { modelName } from '@/workbench/model-mode-chips';
 import type { RestoreRow, SessionState } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
 import { useNow } from '@/workbench/subagent-panel';
 import { sendCommand } from '@/workbench/use-session';
-import { modelName } from '@/workbench/what-it-runs';
 
 /** Mid-turn, as the server counts it (status::is_mid_turn). */
-const MID_TURN: readonly SessionState[] = ['starting', 'thinking', 'streaming', 'running_tool', 'waiting_permission', 'summarising'];
+const MID_TURN: readonly SessionState[] = ['starting', 'thinking', 'streaming', 'running_tool', 'waiting_permission', 'compacting'];
 
 /**
  * A worker whose process is closed: drawn behind the "asleep" toggle. A

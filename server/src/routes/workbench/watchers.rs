@@ -707,12 +707,12 @@ impl Engine {
                 let now = text("state");
                 let before = self.states.insert(chat.to_string(), now.clone());
                 let parent = self.parent(chat).await;
-                if before.as_deref() == Some("summarising") && now != "summarising" {
+                if before.as_deref() == Some("compacting") && now != "compacting" {
                     let state = self.state.clone();
                     let id = chat.to_string();
                     tokio::spawn(async move { tell_ledger(&state, &id).await });
                 }
-                if now == "summarising" && before.as_deref() != Some("summarising") {
+                if now == "compacting" && before.as_deref() != Some("compacting") {
                     self.fire(chat, parent.as_deref(), &["compaction"], "compaction");
                 }
                 if matches!(now.as_str(), "stopped" | "errored") {

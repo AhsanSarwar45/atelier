@@ -23,7 +23,7 @@ import { restartInstance } from './restart';
  *
  * This one costs money and minutes: it starts a real chat, tells it to send one
  * subagent away, and watches what comes back. There is no other way to prove it —
- * a subagent's words only exist because the kit was asked to forward them, and a
+ * a subagent's words only exist because the SDK was asked to forward them, and a
  * written record proves the reading path, not the asking (bw-7ks.22.2).
  *
  * The subagent is made to wait on purpose, because the line saying what it is
@@ -31,7 +31,7 @@ import { restartInstance } from './restart';
  * finishes in five seconds never produces one.
  *
  * It runs on an instance built from THIS worktree, because what it proves is
- * the driver's own reading of what the kit sends — the installed instance runs
+ * the driver's own reading of what the SDK sends — the installed instance runs
  * the sidecar from the main checkout and would prove yesterday's code.
  *
  * The subagent is told to say a sentence on the way past, because a subagent that
@@ -369,7 +369,7 @@ test.describe('the subagents a chat starts', () => {
    * one finished and quiet, which is the whole claim.
    *
    * The three kinds are asked for by name because they arrive by three
-   * different roads inside the kit: a subagent from the call that sent it, a
+   * different roads inside the SDK: a subagent from the call that sent it, a
    * background command from the level list only (it was never a call of this
    * chat's own), and a run of agents from its own task messages. A case that
    * sent three subagents would prove one road three times.
@@ -457,7 +457,7 @@ test.describe('the subagents a chat starts', () => {
       expect(row.spend, `a row with no spend: ${said}`).toMatch(/\d/);
     }
     // The model is asked of the subagent, which is the row that runs one and the
-    // row this was asked for. Measured 2026-08-20: the kit names no model for a
+    // row this was asked for. Measured 2026-08-20: the SDK names no model for a
     // command left running (it runs none), and none for a scripted run either
     // (each of ITS agents has one; the run itself does not) — so asking those
     // rows for a model would be asking them to invent one.
@@ -472,7 +472,7 @@ test.describe('the subagents a chat starts', () => {
     expect(over.every((r) => r.doing === ''), `a finished row is still saying what it is doing: ${said}`).toBe(true);
     expect(over.every((r) => r.result !== ''), `a finished row threw its answer away: ${said}`).toBe(true);
     // Nothing went grey the moment it was sent: a row is over because the work
-    // ended, never because the kit acknowledged the launch (bw-7ks.22.3).
+    // ended, never because the SDK acknowledged the launch (bw-7ks.22.3).
     expect(over.every((r) => r.forHowLong !== '0s'), `a row finished having taken no time at all: ${said}`).toBe(true);
 
     // And every control drawn on a row does something to that row. Which is
@@ -531,7 +531,7 @@ test.describe('the subagents a chat starts', () => {
    * its own and that is the subagent's news, not this chat's (bw-7ks.22.18).
    *
    * The subagent is told to wait, because a foreground command that takes a
-   * moment is what the kit opens a task of its own for: the count below is only
+   * moment is what the SDK opens a task of its own for: the count below is only
    * a claim about whose work is announced if the subagent's work is announceable
    * in the first place. What the four other kinds of line say — retrying,
    * failed, given up on — is tested in the sidecar's own suite, where
@@ -724,7 +724,7 @@ test.describe('the subagents a chat starts', () => {
     await expect(page.getByTestId('agent-view-result')).not.toHaveText('');
 
     // One row on the panel, not two. The subagent ran a command of its own, and
-    // the kit reports that on the same channel as the chat's own work — drawn
+    // the SDK reports that on the same channel as the chat's own work — drawn
     // there it was a second row owned by nobody. It belongs inside this pane,
     // which is where it is (bw-7ks.22.18).
     await expect(page.getByTestId('subagent-panel')).toHaveAttribute('data-rows', '1');
@@ -738,7 +738,7 @@ test.describe('the subagents a chat starts', () => {
    * The case above restarts the program and reads a chat back — but a chat the
    * app DROVE is replayed from its own event log, so it proves the log and
    * never the record. This one is the other reading: a conversation that
-   * happened somewhere else, found on disk, whose subagent's turns the kit filed
+   * happened somewhere else, found on disk, whose subagent's turns the SDK filed
    * in a file of its own beside the record and never in it. Read as the chat's
    * own file alone, that chat sent nothing off — an empty panel, nothing to
    * open, and a card only the subagent ever touched on no chat anywhere
@@ -746,7 +746,7 @@ test.describe('the subagents a chat starts', () => {
    *
    * The record is written rather than earned, because a live agent cannot
    * produce this: every chat a live run makes is a chat this app drove. The
-   * shapes are the kit's own, and the reading of them is proved line by line
+   * shapes are the SDK's own, and the reading of them is proved line by line
    * next door in the sidecar's suite; what this case proves is that the app
    * reaches for that file at all, and draws what it finds where a reader
    * expects it.
@@ -834,7 +834,7 @@ test.describe('the subagents a chat starts', () => {
   /**
    * A subagent that came back red, on a chat nobody is driving any more.
    *
-   * Watched live, the row goes red off the same signal the kit sends about the
+   * Watched live, the row goes red off the same signal the SDK sends about the
    * call: the answer to whether it worked is on the CALL that sent it, never in
    * the subagent's own record, which says what it did and stops there. Read back
    * off the disk that answer was thrown away and every row was drawn finished —
@@ -895,10 +895,10 @@ test.describe('the subagents a chat starts', () => {
    * its own plus the whole of all three subagents — and a reading that quietly
    * dropped the subagents would be off by a number this case names (bw-7ks.22.8).
    *
-   * What the kit reports to a LIVE chat already counts what it delegated:
+   * What the SDK reports to a LIVE chat already counts what it delegated:
    * measured 2026-08-20, a turn that sent one agent off reported $0.2399167,
    * which is its own $0.232197 plus that agent's $0.007720 exactly, and the
-   * kit's own per-model totals name the subagent's model separately. The gap this
+   * SDK's own per-model totals name the subagent's model separately. The gap this
    * closes is the other one — a chat nobody is driving, which had no spend at
    * all.
    *
@@ -1003,7 +1003,7 @@ test.describe('the subagents a chat starts', () => {
    * A subagent started while the user is watching a chat somebody else drives.
    *
    * The follower reads the record's tail, and a subagent's turns are not in it:
-   * the kit files them beside it and puts nothing but the call and the answer in
+   * the SDK files them beside it and puts nothing but the call and the answer in
    * the record itself. So a chat opened for reading grew rows for its own
    * commands and stayed silent about every subagent it started from then on — the
    * row appeared only if the reader shut the chat and opened it again
@@ -1012,7 +1012,7 @@ test.describe('the subagents a chat starts', () => {
    * Written rather than run, because what is being proved is a chat ANOTHER
    * program is driving: a live case here would be this app driving it, which is
    * the path that already worked. The record and the agent's own file are moved
-   * in the order the kit moves them — the call first, the agent's own words as
+   * in the order the SDK moves them — the call first, the agent's own words as
    * it says them, the answer last — so the three things asserted below are
    * three separate arrivals and not one reading of a finished chat.
    */
@@ -1109,7 +1109,7 @@ test.describe('the subagents a chat starts', () => {
   /**
    * Steering one subagent the chat started, all three tiers of it (§8.2.7).
    *
-   * Two of them are direct — the kit is asked about that one piece of work, by
+   * Two of them are direct — the SDK is asked about that one piece of work, by
    * its own name — and the third is not: nothing can hand words to an agent
    * that is already running, so what the reader types goes to the chat that
    * sent it, naming which one it is for, and the pane says so. A box that
@@ -1117,7 +1117,7 @@ test.describe('the subagents a chat starts', () => {
    * about when the answer never comes.
    *
    * Run rather than written, for the reason the whole file is: the two direct
-   * tiers are the kit's own answer to being asked, and a written record proves
+   * tiers are the SDK's own answer to being asked, and a written record proves
    * the drawing and not the asking. Parking and stopping are asked with two
    * DIFFERENT ids — the task for one, the call that started it for the other —
    * and handing over the wrong one parks the whole turn instead of one agent,
@@ -1149,7 +1149,7 @@ test.describe('the subagents a chat starts', () => {
     // and the row is the only place the difference is visible.
     //
     // What parking does NOT do here is hand the turn straight back, and that is
-    // the kit's doing rather than ours: backgrounding releases the MODEL, which
+    // the SDK's doing rather than ours: backgrounding releases the MODEL, which
     // says so and is free to work on, but the turn itself stays open until the
     // subagent's own session ends. Measured on the pinned claude adapter,
     // 2026-09-03: parked at 09:46:21, the model said "the subagent is running
@@ -1209,7 +1209,7 @@ test.describe('the subagents a chat starts', () => {
   /**
    * A question an agent raised for itself, answered on the agent's own row.
    *
-   * The kit asks the chat, not the reader, and it names the CALL that asked —
+   * The SDK asks the chat, not the user, and it names the CALL that asked —
    * so a subagent's question arrived looking exactly like the chat's own, in the
    * middle of a conversation the subagent is not part of, with nothing saying who
    * wanted it. The reader was answering for somebody they could not see.

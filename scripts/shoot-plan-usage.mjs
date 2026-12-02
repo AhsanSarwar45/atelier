@@ -3,7 +3,7 @@
  * the five-hour plan window is gone, when it comes back, and how much of the
  * week has gone beside it — and the panel either chip opens.
  *
- * Costs nothing to run: the figure comes from the kit's own usage channel, not
+ * Costs nothing to run: the figure comes from the SDK's own usage channel, not
  * from a turn, so no message is ever sent in the chat this opens.
  *
  *   BEADS_E2E_URL=http://127.0.0.1:3018 node scripts/shoot-plan-usage.mjs

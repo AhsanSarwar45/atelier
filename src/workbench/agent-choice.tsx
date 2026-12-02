@@ -18,11 +18,11 @@ import {
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { modelName } from '@/workbench/model-mode-chips';
 import { SYSTEM_PROFILE, type Provider, type EffortChoice, type ModelChoice, type ProfileChoice } from '@/workbench/protocol';
 import { providerName } from '@/workbench/provider-icon';
 import { providerIsAvailable, type ProviderAvailability } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
-import { modelName } from '@/workbench/what-it-runs';
 
 /** The providers a chat can run on somebody's account. `local` has none. */
 export const ACCOUNTED_PROVIDERS: readonly Provider[] = ['claude', 'codex'];

@@ -3,7 +3,7 @@
  *
  * Both were drawn as one run of grey text in the tool's own spelling — `claude ·
  * claude-opus-5 · permission mode: bypassPermissions` — an inch from a picker
- * that calls the same setting "Skip all checks". The words are settled once, in
+ * that calls the same setting "Bypass permissions". The words are settled once, in
  * {@link PERMISSION_MODE}, and both the picker and this read them from there
  * (bw-ja9l.1).
  *
@@ -26,8 +26,8 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { hueFor } from '@/lib/hue';
 import { cn } from '@/lib/utils';
-import { effortInWords, inWords, PERMISSION_MODE, UNKNOWN_MODE_TONE } from '@/workbench/machine-words';
 import { PROVIDER_DEFAULT_MODEL, type ApiProvider, type CollaborationModeChoice, type EffortChoice, type ModelChoice } from '@/workbench/protocol';
+import { effortInWords, inWords, PERMISSION_MODE, UNKNOWN_MODE_TONE } from '@/workbench/sdk-message-text';
 
 /**
  * The endpoint a chat is talking to, drawn only when it is not the ordinary one.
@@ -162,7 +162,7 @@ export function modelWords(model: string | null, models: ModelChoice[]): string 
  *
  * The same model reaches this line under three different strings. A chat this
  * app drives carries whatever the picker put in the store — `opus`. A chat read
- * off its own record carries the id the kit resolved to — `claude-opus-5`, or
+ * off its own record carries the id the SDK resolved to — `claude-opus-5`, or
  * `claude-opus-5[1m]` for the long-context build. Hashing any of those raw gave
  * one model a different colour in each case, which is the whole of what
  * colouring by data is for (bw-ja9l.6).
@@ -191,7 +191,7 @@ export function modelKey(model: string): string {
  * The mode is the one thing on this line that MUST be read, and it was the only
  * coloured chip with nothing but words in it. A shield that is whole, half or
  * struck through says the same thing the words do, before they are read
- * (bw-ja9l.12). Anything the kit invents after this release gets a plain shield
+ * (bw-ja9l.12). Anything the SDK invents after this release gets a plain shield
  * — the honest answer is that we do not know how far it goes.
  */
 const MODE_ICON: Record<string, typeof Shield> = {
@@ -235,7 +235,7 @@ export function ModeMark({ mode, className }: { mode: string | null; className?:
  * available — the owner's own settings — is about this machine and not about
  * the terminal that chat is running in (bw-ja9l.2).
  */
-export function WhatItRuns({
+export function ModelModeChips({
   model,
   permissionMode,
   models,

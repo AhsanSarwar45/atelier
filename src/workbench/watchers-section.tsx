@@ -42,11 +42,11 @@ import { ChoiceSubmenu, PickedMark, accountOptions, modelAndEffortOptions, useAc
 import { chatState, type ChatState } from '@/workbench/chat-state';
 import { forHowLong } from '@/workbench/elapsed';
 import { ModelIcon } from '@/workbench/model-icon';
+import { modelName } from '@/workbench/model-mode-chips';
 import { SYSTEM_PROFILE, type Provider, type ProfileChoice } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
 import { useProviders, type ProviderAvailability } from '@/workbench/providers';
 import { useNow } from '@/workbench/subagent-panel';
-import { modelName } from '@/workbench/what-it-runs';
 
 export type WatcherRow = {
   id: string;

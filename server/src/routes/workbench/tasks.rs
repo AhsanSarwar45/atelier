@@ -352,18 +352,18 @@ fn type_catalog(state: &WorkbenchState, project: &str) -> Result<tasks::catalog:
 
 /// For a draft with checks, in the folder its checks run in: the locked
 /// files' hashes, the check files missing, and the weak-check lint.
-async fn draft_gate(state: &WorkbenchState, project: &str, folder: Option<&str>, kind: &Value, plan: &Value) -> Option<checks::Gate> {
+async fn draft_check_results(state: &WorkbenchState, project: &str, folder: Option<&str>, kind: &Value, plan: &Value) -> Option<checks::CheckResults> {
     let folder = folder?.to_string();
     let harness = task_settings(state, project, Some(&folder)).harness;
     let (kind, plan) = (kind.as_str().unwrap_or_default().to_string(), plan.clone());
-    tokio::task::spawn_blocking(move || checks::draft_gate(std::path::Path::new(&folder), &kind, &plan, &harness)).await.ok()
+    tokio::task::spawn_blocking(move || checks::draft_check_results(std::path::Path::new(&folder), &kind, &plan, &harness)).await.ok()
 }
 
 /// For start, check, done, an amend and its approval, of a task with checks: run
 /// what the writer judges (checks.rs `measure`), in the task's folder (the
 /// agent's chat, or for the owner the chat the task is assigned to). `None` for a task
 /// made before checks, or another action.
-async fn task_gate(
+async fn measure_task_checks(
     state: &WorkbenchState,
     project: &str,
     number: Option<i64>,
@@ -371,7 +371,7 @@ async fn task_gate(
     actor: &str,
     cwd: Option<&str>,
     payload: &Value,
-) -> Option<checks::Gate> {
+) -> Option<checks::CheckResults> {
     if !matches!((actor, action), ("agent", "start" | "check" | "done" | "amend")) {
         return None;
     }
@@ -387,12 +387,12 @@ async fn task_gate(
         .await
         .ok()
         .flatten()?;
-    if !tasks::gate::gated(&task) {
+    if !tasks::check_state::has_checks(&task) {
         return None;
     }
     let folder = cwd.map(str::to_string).or(claimed_folder).or_else(|| project_folder(state, project));
     let Some(folder) = folder else {
-        return Some(checks::Gate { error: Some("the task's chat has no folder".into()), ..Default::default() });
+        return Some(checks::CheckResults { error: Some("the task's chat has no folder".into()), ..Default::default() });
     };
     let measure = match action {
         "start" => checks::Measure::Start,
@@ -401,7 +401,7 @@ async fn task_gate(
         "amend" => checks::Measure::Amend { plan: payload.get("plan").filter(|plan| !plan.is_null())?.clone() },
         _ => return None,
     };
-    let stored = task.gate.clone().unwrap_or(Value::Null);
+    let stored = task.check_state.clone().unwrap_or(Value::Null);
     let at = chrono::Utc::now().timestamp_millis();
     Some(checks::measure(std::path::Path::new(&folder), &task.kind, &task.plan, &stored, measure, at).await)
 }
@@ -508,12 +508,12 @@ pub(super) async fn act(
         let payload = request.payload;
         let now = chrono::Utc::now().timestamp_millis();
         let asked_project = project.clone();
-        let gate = draft_gate(&state, &project, cwd.as_deref(), &payload["type"], &payload["plan"]).await;
+        let check_results = draft_check_results(&state, &project, cwd.as_deref(), &payload["type"], &payload["plan"]).await;
         let types = type_catalog(&state, &project)?;
         let outcome = state
             .database()
             .write_tasks(move |store| {
-                tasks::propose(store, &asked_project, &session, &payload, gate.as_ref(), now, &types)
+                tasks::propose(store, &asked_project, &session, &payload, check_results.as_ref(), now, &types)
                     .map(|(proposal, summary)| (tasks::proposal_json(&proposal), summary))
             })
             .await
@@ -557,10 +557,10 @@ pub(super) async fn act(
             .await
             .map_err(failed)?;
         // Create task approves the checks: lock their files as they are now.
-        let gate = match found.as_ref().filter(|_| choice == "create") {
+        let check_results = match found.as_ref().filter(|_| choice == "create") {
             Some(proposal) => {
                 let folder = session_folder(&state, &proposal.session_id).await;
-                draft_gate(&state, &project, folder.as_deref(), &json!(proposal.kind), &proposal.plan).await
+                draft_check_results(&state, &project, folder.as_deref(), &json!(proposal.kind), &proposal.plan).await
             }
             None => None,
         };
@@ -568,7 +568,7 @@ pub(super) async fn act(
         let outcome = state
             .database()
             .write_tasks(move |store| {
-                tasks::answer_proposal(store, &answered, id, &choice, gate.as_ref(), now).map(|(proposal, task, grids)| {
+                tasks::answer_proposal(store, &answered, id, &choice, check_results.as_ref(), now).map(|(proposal, task, grids)| {
                     let prompt = tasks::answer_prompt(&proposal);
                     (tasks::proposal_json(&proposal), task.map(|task| tasks::to_json(store, &task)), prompt, proposal.session_id, grids)
                 })
@@ -648,10 +648,10 @@ pub(super) async fn act(
         let outcome = state.database().write_tasks(move |store| tasks::precheck_done(store, &first)).await.map_err(failed)?;
         refused_or(outcome)?;
     }
-    let gate = if request.action == "create" && request.actor == "agent" {
-        draft_gate(&state, &project, cwd.as_deref(), &payload["type"], &payload["plan"]).await
+    let check_results = if request.action == "create" && request.actor == "agent" {
+        draft_check_results(&state, &project, cwd.as_deref(), &payload["type"], &payload["plan"]).await
     } else {
-        task_gate(&state, &project, request.number, &request.action, &request.actor, cwd.as_deref(), &payload).await
+        measure_task_checks(&state, &project, request.number, &request.action, &request.actor, cwd.as_deref(), &payload).await
     };
     let announced = project.clone();
     let types = type_catalog(&state, &project)?;
@@ -665,7 +665,7 @@ pub(super) async fn act(
         missing_commits: missing,
         cwd,
         visual_files: visual,
-        gate,
+        check_results,
         types,
         approval_off,
         now: chrono::Utc::now().timestamp_millis(),
@@ -772,13 +772,13 @@ async fn owner_create(
     };
     let (asked, session_id) = (project.clone(), session.clone());
     let folder = session_folder(state, &session).await.or_else(|| project_folder(state, &project));
-    let gate = draft_gate(state, &project, folder.as_deref(), &picked["type"], &picked["plan"]).await;
+    let check_results = draft_check_results(state, &project, folder.as_deref(), &picked["type"], &picked["plan"]).await;
     let now = chrono::Utc::now().timestamp_millis();
     let types = type_catalog(state, &project)?;
     let outcome = state
         .database()
         .write_tasks(move |store| {
-            tasks::create_from_pick(store, &asked, &session_id, &pick, &prints, gate.as_ref(), now, &types)
+            tasks::create_from_pick(store, &asked, &session_id, &pick, &prints, check_results.as_ref(), now, &types)
                 .map(|(task, grids, prompt)| (tasks::to_json(store, &task), grids, prompt))
         })
         .await
@@ -1105,7 +1105,7 @@ mod tests {
             "red": "value FAILED", "files": ["check.sh"]}]}]});
         let decisions: serde_json::Map<String, Value> =
             tasks::types::TYPES.iter().map(|kind| (kind.name.to_string(), json!(format!("{} or not", kind.name)))).collect();
-        let gate = checks::draft_gate(&dir, "feature", &plan, &[]);
+        let check_results = checks::draft_check_results(&dir, "feature", &plan, &[]);
         let asked = project.to_string();
         let asked_chat = chat.to_string();
         let number = state
@@ -1120,7 +1120,7 @@ mod tests {
                     session: Some(chat.into()),
                     project: asked,
                     payload: json!({"type": "feature", "title": "T", "why": "W", "plan": plan, "decisions": decisions}),
-                    gate: Some(gate),
+                    check_results: Some(check_results),
                     now: 1,
                     ..Default::default()
                 };
@@ -1128,7 +1128,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let start = task_gate(state, project, Some(number), "start", "agent", Some(&dir.display().to_string()), &json!({})).await;
+        let start = measure_task_checks(state, project, Some(number), "start", "agent", Some(&dir.display().to_string()), &json!({})).await;
         let asked = project.to_string();
         let asked_chat = chat.to_string();
         state
@@ -1140,7 +1140,7 @@ mod tests {
                     session: Some(asked_chat),
                     project: asked,
                     number: Some(number),
-                    gate: start,
+                    check_results: start,
                     now: 2,
                     ..Default::default()
                 };

@@ -119,10 +119,10 @@ fn launch_config_at(
     if provider == super::super::local::PROVIDER {
         let (runtime, model) = super::super::local::decode_model(model?)?;
         let root = crate::identity::data_dir()?.join("goose");
-        // Older versions put board gates in a plugin under this home; they
-        // are taken back out before the session reads it.
+        // Older versions installed board hooks in a plugin under this home;
+        // they are removed before the session reads it.
         if let Err(error) = crate::join::tidy_goose_plugin(&root) {
-            eprintln!("atelier: could not tidy the retired Goose gate plugin: {error}");
+            eprintln!("atelier: could not remove the legacy Goose hook plugin: {error}");
         }
         config = config
             .args(["acp", "--with-builtin", "developer,summon"])

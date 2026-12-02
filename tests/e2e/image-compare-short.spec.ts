@@ -81,7 +81,7 @@ function comparisonOf(before: string, after: string, beforeAlt: string, afterAlt
  * One chat containing one widget, opened.
  *
  * A real chat cannot be told to hold an image on cue, so the record is written
- * in the shape the kit reads back and served over a stubbed socket, under a
+ * in the shape the SDK reads back and served over a stubbed socket, under a
  * fixture project of this run's own — the same ground the other chat cases
  * stand on.
  */

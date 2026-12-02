@@ -42,7 +42,7 @@ const FIXTURE = join(__dirname, '..', '.workbench-run-header');
 /**
  * And a second one for the chat this app never ran. It is a folder of its own
  * so the record written into it is the only chat that project offers, and the
- * row this case clicks cannot be some other run's leftover. Its name is short
+ * row this case clicks cannot be a chat left over from some other run. Its name is short
  * on purpose: the folder chip is capped at ten rem and truncates a longer one
  * whatever room the line has, which would say nothing about who gave way.
  */
@@ -51,7 +51,7 @@ const OUTSIDE = join(__dirname, '..', '.workbench-outside');
 /**
  * And a third, for the chat nobody clicks. It has to be a folder of its own for
  * the same reason: the case reloads the page onto one chat's address, and a
- * project offering two would let a leftover answer for it.
+ * project offering two would let a stale chat answer for it.
  */
 const ADDRESSED = join(__dirname, '..', '.workbench-addressed');
 
@@ -59,7 +59,7 @@ const ADDRESSED = join(__dirname, '..', '.workbench-addressed');
 const FIRST_MODE = 'acceptEdits';
 
 /** And the picker's own words for it. */
-const FIRST_SAID = 'Edit freely';
+const FIRST_SAID = 'Accept edits';
 
 /**
  * The mode that record is left in. It is the loud one on purpose: the whole
@@ -69,7 +69,7 @@ const FIRST_SAID = 'Edit freely';
 const RUNNING_MODE = 'bypassPermissions';
 
 /** What a reader must see instead — the picker's own words for that setting. */
-const RUNNING_SAID = 'Skip all checks';
+const RUNNING_SAID = 'Bypass permissions';
 
 /**
  * The model on that record's own replies, and the name a reader is shown for it.
@@ -78,7 +78,7 @@ const RUNNING_SAID = 'Skip all checks';
  * for it — but the name is not the list's to give. It is the one every place
  * that prints a model reads out of `modelName`, spelled the way the terminal
  * spells it, so the tag here and the picker under the writing box cannot say
- * two different things about one setting (what-it-runs.tsx, bw-ja9l.11).
+ * two different things about one setting (model-mode-chips.tsx, bw-ja9l.11).
  */
 const RUNNING_MODEL = 'claude-opus-5';
 const RUNNING_MODEL_SAID = 'Opus 5';
@@ -259,12 +259,12 @@ test.describe('the line above a conversation', () => {
    *
    * Two faults met on it. It printed the tool's own spelling — `permission
    * mode: bypassPermissions` as a run of grey text — an inch from a picker
-   * calling that setting "Skip all checks" (bw-ja9l.1); and above a chat begun
+   * calling that setting "Bypass permissions" (bw-ja9l.1); and above a chat begun
    * in a terminal it printed neither the mode nor the model at all, because
    * both reach the screen only where this app is driving the agent
    * (bw-ja9l.2).
    *
-   * So this writes a record of the kind the kit writes, opens it for reading,
+   * So this writes a record of the kind the SDK writes, opens it for reading,
    * and asks the line what that chat is running. Nothing here starts an agent,
    * which is the point: every word on the line has to have come off the file.
    *
@@ -281,8 +281,8 @@ test.describe('the line above a conversation', () => {
       card: 'bw-ja9l',
     });
 
-    // The line the kit writes every time somebody changes the mode, appended
-    // the way the kit appends it. Two of them, because the answer is the LAST
+    // The line the SDK writes every time somebody changes the mode, appended
+    // the way the SDK appends it. Two of them, because the answer is the LAST
     // one and a reader who is shown the first is being told the wrong thing.
     for (const mode of ['acceptEdits', RUNNING_MODE]) {
       appendFileSync(

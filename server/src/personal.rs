@@ -292,7 +292,7 @@ fn strip_in_place(
 
 /// Whether a personal hook command is Atelier's old session-context hook: it
 /// runs a `session-context.py`, and does so either through the machinery's own
-/// home or under this program's own gate word. Mirrors `context_hook`. The
+/// home or as this program's own hook name. Mirrors `context_hook`. The
 /// commands Atelier ever wrote here are unquoted, so a whitespace split reads
 /// them the way `shlex` does.
 fn context_hook(command: Option<&serde_json::Value>, machinery: &Path, word: &str) -> bool {

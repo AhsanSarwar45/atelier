@@ -36,12 +36,12 @@ import { cn } from '@/lib/utils';
 import { commandRun } from '@/workbench/command-run';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
+import { modelName } from '@/workbench/model-mode-chips';
 import { withPresented } from '@/workbench/presented';
 import type { AgentControl } from '@/workbench/protocol';
 import { AgentSteering, effortNamed, forHowLong, isOver, KINDS, liveSeconds, spend, STATES, steerable, useNow } from '@/workbench/subagent-panel';
 import { InSubagentPane, TranscriptRow } from '@/workbench/transcript-rows';
 import { sendCommand } from '@/workbench/use-session';
-import { modelName } from '@/workbench/what-it-runs';
 // A finished shell's output is drawn with xterm, fetched when one is shown (bw-fbzd.4).
 const RanTerminal = dynamic(() => import('@/workbench/ran-terminal').then((m) => m.RanTerminal), { ssr: false });
 
@@ -57,7 +57,7 @@ const RanTerminal = dynamic(() => import('@/workbench/ran-terminal').then((m) =>
  * an empty conversation every time — measured 2026-08-20, against a real chat.
  *
  * A permission question a subagent raised reaches here on the same terms as its
- * words: the kit names the call being asked about, that call is on record as
+ * words: the SDK names the call being asked about, that call is on record as
  * the subagent's own, and the question is stamped with the call that started the
  * subagent (bw-7ks.22.5). So it is answered in the subagent's own conversation,
  * where the user can see what it was for.
@@ -258,8 +258,8 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
   const state = STATES[row.state];
   const model = modelName(row.model);
   const effort = effortNamed(row.effort);
-  // The row's own clock, not the kit's raw count: the row that was clicked is
-  // counting live between the kit's reports, and a pane that answered `0s`
+  // The row's own clock, not the SDK's raw count: the row that was clicked is
+  // counting live between the SDK's reports, and a pane that answered `0s`
   // beside a row reading `2s` is two accounts of one agent (measured 2026-08-20).
   const now = useNow(!isOver(row.state));
   const shell = isShell ? commandRun(row, items, liveSeconds(row, now)) : null;

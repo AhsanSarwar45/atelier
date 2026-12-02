@@ -1,10 +1,10 @@
 /**
- * The third door: what the kit writes in HIS name.
+ * The third door: what the SDK writes in HIS name.
  *
  * Two doors were shut before this one. A message ABOUT the run arrives with a
  * kind and a state on it, and the table of English sorts it. A run's own answer
- * that is really one of the kit's sentences is caught where the answer is
- * drawn. This is the third: the kit opens a message with the role `user` — his
+ * that is really one of the SDK's sentences is caught where the answer is
+ * drawn. This is the third: the SDK opens a message with the role `user` — his
  * side of the page, his colour — and writes something itself.
  *
  * Sixty-three of the 526 messages standing in the manager's name are these, and
@@ -13,7 +13,7 @@
  * INPUT", was drawn as five paragraphs he had typed — twenty-one times. The
  * SDK's note about an image the user pasted was drawn as an interrupt, seven times.
  *
- * Recognised by SHAPE and never by wording: the wordings are the kit's and
+ * Recognised by SHAPE and never by wording: the wordings are the SDK's and
  * change without us. And three of these are HIS after all, wrapped — a slash
  * command, a line he sent mid-turn, the one line he asked a worker for — so
  * those come back as his own words with the wrapper taken off, which is the
@@ -21,8 +21,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { drawnRows } from '@/workbench/machine-lines';
-import { notHisWords } from '@/workbench/machine-words';
+import { notHisWords } from '@/workbench/sdk-message-text';
+import { drawnRows } from '@/workbench/system-messages';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 /** A message as it arrives from the chat: his own, or one written in his name. */
@@ -36,7 +36,7 @@ const typed = (text: string): TranscriptItem => ({
   done: true,
 });
 
-/** What one message is drawn as: a machine line, or his own words. */
+/** What one message is drawn as: a system message, or his own words. */
 const drawn = (text: string) => {
   const row = drawnRows([typed(text)])[0];
   return row.row === 'machine'
@@ -59,7 +59,7 @@ const AGENT_FAILED = [
 ].join('\n');
 
 describe('a background agent reporting back', () => {
-  it('is a machine line, not five paragraphs he typed', () => {
+  it('is a system message, not five paragraphs he typed', () => {
     expect(drawn(AGENT_CAME_HOME)).toMatchObject({ row: 'machine', kind: 'system/task_notification' });
   });
 
@@ -82,7 +82,7 @@ describe('a background agent reporting back', () => {
   });
 });
 
-describe('the kit’s own notes in his colour', () => {
+describe('the SDK’s own notes in his colour', () => {
   it('says the user pasted an image, rather than reading its size out at him', () => {
     expect(drawn('[Image: 1512x982 image/png]')).toMatchObject({
       row: 'machine',
@@ -97,10 +97,10 @@ describe('the kit’s own notes in his colour', () => {
   });
 
   it('quotes a marker this build has never met, rather than drawing it as his message', () => {
-    expect(drawn('[Something the kit invented tomorrow]')).toMatchObject({
+    expect(drawn('[Something the SDK invented tomorrow]')).toMatchObject({
       row: 'machine',
       kind: 'user/synthetic',
-      text: '[Something the kit invented tomorrow]',
+      text: '[Something the SDK invented tomorrow]',
     });
   });
 
@@ -136,14 +136,14 @@ describe('the ones that are his after all', () => {
       'The user sent a new message while you were working:',
       'stop and look at the screenshot',
       '',
-      'This is how the kit passes on a message mid-turn, and it is not his.',
+      'This is how the SDK passes on a message mid-turn, and it is not his.',
     ].join('\n');
     expect(drawn(wrapped)).toMatchObject({ row: 'other', text: 'stop and look at the screenshot' });
   });
 
   it('gives him back the one line he asked a worker for', () => {
     // Pages of standing orders to the machine, and then his own question at the
-    // end of them. Filing the whole thing as a machine line would have hidden
+    // end of them. Filing the whole thing as a system message would have hidden
     // the question with it.
     const brief = [
       '<fork-boilerplate>',

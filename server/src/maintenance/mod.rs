@@ -4,7 +4,7 @@
 //! records, indexes chats for search, measures what its database holds. Each
 //! of those once had a thread and a timer of its own and no limit, so a start
 //! read gigabytes while the desktop waited for the disk. Now there is one
-//! thread, named `upkeep`, and every such job is a `Job` given to it:
+//! thread, named `maintenance`, and every such job is a `Job` given to it:
 //!
 //! - one job works at a time, a short turn each, so two never add up;
 //! - what the thread reads and writes is counted by the kernel and rate-limited
@@ -58,13 +58,13 @@ impl Job {
     }
 }
 
-/// Run the jobs for as long as the process lives, on the one upkeep thread.
+/// Run the jobs for as long as the process lives, on the one maintenance thread.
 pub fn start(jobs: Vec<Job>) {
     let started = std::thread::Builder::new()
-        .name("upkeep".to_string())
+        .name("maintenance".to_string())
         .spawn(move || run(jobs, WAITS_AFTER_START, &Pace::measured()));
     if let Err(error) = started {
-        tracing::warn!(%error, "upkeep thread did not start; no background work will run");
+        tracing::warn!(%error, "maintenance thread did not start; no background work will run");
     }
 }
 
@@ -106,7 +106,7 @@ fn take_turn(
         Ok(Turn::More) => Instant::now(),
         Ok(Turn::Done) => Instant::now() + job.every,
         Err(_) => {
-            tracing::warn!(job = job.name, "upkeep job failed; trying again after its interval");
+            tracing::warn!(job = job.name, "maintenance job failed; trying again after its interval");
             Instant::now() + job.every
         }
     };
@@ -114,7 +114,7 @@ fn take_turn(
     // A turn is meant to be short. One that is not is named, so a job that
     // reads a great deal in one go is found from the log.
     if bytes >= LONG_TURN {
-        tracing::info!(job = job.name, mb = bytes / (1024 * 1024), elapsed_ms = began.elapsed().as_millis() as u64, "a long upkeep turn");
+        tracing::info!(job = job.name, mb = bytes / (1024 * 1024), elapsed_ms = began.elapsed().as_millis() as u64, "a long maintenance turn");
     }
     None
 }

@@ -64,8 +64,8 @@ function said(call: TranscriptTool | undefined, field: string): string {
  * What has been printed, without printing any of it twice.
  *
  * A background command reaches here from two directions at once: the call that
- * launched it printed the launch, and the row carries the newest line the kit
- * has said about it. Usually they differ; sometimes the kit's line is the whole
+ * launched it printed the launch, and the row carries the newest line the SDK
+ * has said about it. Usually they differ; sometimes the SDK's line is the whole
  * output again, and stacking them would show a reader the same build twice and
  * make them wonder which end is current.
  */

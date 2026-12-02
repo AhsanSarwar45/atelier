@@ -14,6 +14,7 @@
 //! each change keeps the file as it was, so the owner can undo it. A task
 //! keeps the items it was created with: changing a type never touches one.
 
+use crate::workbench::store::legacy_names;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -103,19 +104,27 @@ impl Catalog {
         for entry in &mut entries {
             for layer in &layers {
                 for item in layer["items"][&entry.name].as_array().into_iter().flatten() {
-                    let id = item["id"].as_str().unwrap_or_default();
-                    entry.items.retain(|kept| kept["id"].as_str() != Some(id));
-                    entry.items.push(item.clone());
+                    let mut item = item.clone();
+                    let id = legacy_names::current_task_type_id(item["id"].as_str().unwrap_or_default()).to_string();
+                    if item.get("id").is_some_and(Value::is_string) {
+                        item["id"] = json!(id);
+                    }
+                    entry.items.retain(|kept| kept["id"].as_str() != Some(id.as_str()));
+                    entry.items.push(item);
                 }
             }
             for layer in &layers {
                 if let Some(skills) = layer["skills"][&entry.name].as_array() {
-                    entry.skills = skills.iter().filter_map(|id| id.as_str().map(str::to_string)).collect();
+                    entry.skills = skills
+                        .iter()
+                        .filter_map(|id| id.as_str().map(|id| legacy_names::current_task_type_id(id).to_string()))
+                        .collect();
                 }
             }
             for layer in &layers {
                 for off in layer["disabled_items"][&entry.name].as_array().into_iter().flatten() {
-                    entry.items.retain(|kept| kept["id"] != *off);
+                    let off = off.as_str().map_or_else(|| off.clone(), |id| json!(legacy_names::current_task_type_id(id)));
+                    entry.items.retain(|kept| kept["id"] != off);
                 }
             }
         }
@@ -429,7 +438,7 @@ fn set_skills(row: &mut Map<String, Value>, name: &str, skills: Vec<String>) {
 
 fn toggle(list: &mut Value, name: &str, on: bool) {
     let Some(names) = list.as_array_mut() else { return };
-    names.retain(|value| value.as_str() != Some(name));
+    names.retain(|value| value.as_str().map(legacy_names::current_task_type_id) != Some(name));
     if !on {
         names.push(json!(name));
     }

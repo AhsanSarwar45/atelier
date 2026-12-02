@@ -6,10 +6,9 @@ show it, and never refuses anything.
 
 ## Retired hooks
 
-Earlier versions wired workflow gates into every project —
-`workflow-gate`, `board-actor`, `board-status-gate`, `board-merge-gate`,
-`landing-gate`, `board-gate`, `board-touch`, `board-prime`, `board-push`,
-`wait-gate` and `completion-gate` — plus a git landing guard. They are gone.
+Earlier versions wired board and workflow hooks into every project, plus a git
+landing guard. They have been removed. Their names are listed in `RETIRED_HOOKS`
+in `server/src/workbench/store/legacy_names.rs`.
 
 - `atelier hook <any other name>` still runs: it reads its input and exits 0
   with no output, so a provider that still has an old entry carries on as if

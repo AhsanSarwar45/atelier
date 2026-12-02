@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use atelier::workbench::tasks::{self, catalog::{self, Catalog}, checks::Gate, Outcome, TaskError};
+use atelier::workbench::tasks::{self, catalog::{self, Catalog}, checks::CheckResults, Outcome, TaskError};
 use crate::gaps::*;
 use serde_json::{json, Value};
 
@@ -45,7 +45,7 @@ fn ask_with(store: &Db, types: &Catalog, action: &str, number: Option<i64>, payl
         project: "p".into(),
         number,
         payload,
-        gate: Some(Gate::default()),
+        check_results: Some(CheckResults::default()),
         types: types.clone(),
         now: 1,
         ..Default::default()

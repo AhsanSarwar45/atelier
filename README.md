@@ -155,7 +155,7 @@ Node.js or npm.
 | `atelier service install` | Have this computer start it at login, and keep it up |
 | `atelier service uninstall` | Stop having it started, and leave nothing behind |
 | `atelier service status` | Say whether this computer starts it |
-| `atelier remote install` | Set this computer up to be reached from away |
+| `atelier remote install` | Set up remote access for this computer |
 | `atelier remote` | Say how far along that setup is |
 | `atelier --data-dir` | Print where this computer keeps Atelier's data |
 | `atelier --version` | Print which build this is |

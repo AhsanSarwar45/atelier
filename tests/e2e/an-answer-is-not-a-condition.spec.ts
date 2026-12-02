@@ -17,14 +17,14 @@ import { configDir, projectSlug } from './fixture-record';
  * the third `STOPPED`. "normal agent messages (non-tool calls) should never be
  * categorized".
  *
- * They were, because the reading that turns a kit's prose into a condition ran
+ * They were, because the reading that turns an SDK's prose into a condition ran
  * over the text of every completed assistant message rather than over what the
- * kit says when something has actually gone wrong (bw-7pfr).
+ * SDK says when something has actually gone wrong (bw-7pfr).
  *
  * Written as a record on disk rather than driven live, for the reason the fault
  * needs: the reading happened at the boundary that normalises a turn, so a chat
  * whose events were seeded already normalised would prove nothing about it.
- * This one arrives as a record the kit wrote, is replayed through this build's
+ * This one arrives as a record the SDK wrote, is replayed through this build's
  * own normalizer on the way in, and is read back off the screen — the same
  * journey his own three took, and the reason they came back wrong every time he
  * opened them.
@@ -37,11 +37,11 @@ const SHOTS = join(process.cwd(), 'tests', 'results');
 const CHAT = '7fbca210-8c31-4f0e-9a5b-3a4d2e1c9b70';
 
 /**
- * What the kit says for itself when a limit really has been hit.
+ * What the SDK says for itself when a limit really has been hit.
  *
  * Its whole message is that one sentence, and it opens with one of the openings
- * the kit declares in `sdk.d.ts` — so the narrow, opening-anchored reading in
- * `machine-words.ts` files it as the kit speaking rather than as an answer, and
+ * the SDK declares in `sdk.d.ts` — so the narrow, opening-anchored reading in
+ * `sdk-message-text.ts` files it as the SDK speaking rather than as an answer, and
  * quotes it whole. That reading is not what this fixes and not what broke: it
  * takes a WHOLE short message that IS one of those sentences, never a paragraph
  * that mentions one. It is here so the case can show what still works.
@@ -85,7 +85,7 @@ async function projectAt(request: APIRequestContext, path: string) {
   return (await made.json()) as { id: string; path: string };
 }
 
-/** The chat as the kit files one: his question, three answers, then a real failure. */
+/** The chat as the SDK files one: the user's question, three answers, then a real failure. */
 function writeTheChat(cwd: string): void {
   const dir = join(configDir(), 'projects', projectSlug(cwd));
   mkdirSync(dir, { recursive: true });
@@ -117,7 +117,7 @@ function writeTheChat(cwd: string): void {
   const rows: Record<string, unknown>[] = [
     stamp(0, { type: 'user', message: { role: 'user', content: 'Where did the work get to?' } }),
     ...ANSWERS.map((answer, index) => answered(index + 1, answer.text)),
-    // And the one thing on the page that IS a condition: the kit's own error
+    // And the one thing on the page that IS a condition: the SDK's own error
     // row, which is where the words for one are read.
     answered(ANSWERS.length + 1, LIMIT, true),
   ];
@@ -188,7 +188,7 @@ test('an answer that mentions a condition is drawn as an answer, and only an err
     await expect(page.getByText(answer.banner, { exact: false })).toHaveCount(0);
   }
 
-  // And the one message that IS the kit speaking still stands out as a
+  // And the one message that IS the SDK speaking still stands out as a
   // condition, quoted whole, with the hour it lifts — which is the half of this
   // that had to keep working. It is the only note on the page.
   const notes = page.locator('[data-testid="note-row"]');

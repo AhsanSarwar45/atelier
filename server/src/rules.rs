@@ -1,5 +1,5 @@
 //! The working rules the product carries: the internal workers and skills a
-//! session reads, and the one session gate this binary still answers.
+//! session reads, and the one session hook this binary still answers.
 //!
 //! Three things had to be true at once for a teammate to get a working project
 //! out of one install. The rules had to travel inside the binary, because a
@@ -7,12 +7,12 @@
 //! They land as provider-readable skills and worker instructions. Executable
 //! workflow logic lives in this binary.
 //! Provider-facing policy is injected when Atelier starts a session rather than
-//! placed where a provider scans the user's home. The gates a project ends up
+//! placed where a provider scans the user's home. The hooks a project ends up
 //! wired to could not be paths, because a path is one person's home folder
 //! written into a file everybody else clones (bw-8um.3.3).
 //!
 //! So the tree is laid down verbatim under one folder beside the data, and the
-//! gates are wired as a word this program answers to — `atelier hook <name>` —
+//! hooks are wired as a name this program answers to — `atelier hook <name>` —
 //! which is the same on every machine and stays right when the data folder
 //! moves.
 
@@ -37,8 +37,8 @@ struct Machinery;
 /// Kept as the stable location used by existing skill links.
 pub const MACHINERY: &str = "machinery";
 
-/// The word `join` writes into a project's gates instead of a path, when this
-/// program is the one running it.
+/// Files older versions laid down under the rules folder that are no longer
+/// shipped. `remove_retired_rule_files` deletes them.
 const RETIRED_RULE_FILES: &[&str] = &[
     ".claude/agents/general-purpose.md",
     ".claude/agents/researcher.md",
@@ -216,7 +216,7 @@ fn init_with(
     // What older versions wired into the project for the board goes; the
     // project's own entries stay.
     crate::join::tidy(&root)?;
-    // Older copies wrote the doing gate into the reader's own global Claude
+    // Older versions wrote the `doing` hook into the user's global Claude
     // settings at every startup (bw-t26l.20).
     match crate::doing::unwire_global() {
         Ok((taken, settings)) if taken > 0 => {
@@ -329,14 +329,14 @@ fn show_project(
 /// Answer one provider hook by name, on behalf of a project wired to a word.
 ///
 /// Only `doing` still does anything. Every other name — the board, landing and
-/// review gates older versions wired into `.claude/settings.json`,
+/// review hooks older versions wired into `.claude/settings.json`,
 /// `.codex/hooks.json`, the Goose plugin and the Git `reference-transaction`
 /// guard — stands down in silence: exit 0, nothing on standard output, so a
 /// project nobody has reopened since keeps every tool call and every ref update
 /// working. Opening the project takes those entries out (`join::tidy`).
 pub fn hook(name: &str, _rest: &[String]) -> Result<i32, String> {
     if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
-        return Err(format!("`{name}` is not the name of a gate"));
+        return Err(format!("`{name}` is not the name of a hook"));
     }
     let mut heard = String::new();
     let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut heard);
@@ -538,17 +538,17 @@ mod tests {
     }
 
     #[test]
-    fn executable_gates_are_not_looked_for_on_disk() {
+    fn executable_hooks_are_not_looked_for_on_disk() {
         assert!(crate::doing::is_ours("doing"));
-        assert!(!crate::doing::is_ours("board-gate.py"));
+        assert!(!crate::doing::is_ours("project-hook.py"));
     }
 
     #[test]
-    fn a_gate_name_that_is_really_a_path_is_refused() {
+    fn a_hook_name_that_is_really_a_path_is_refused() {
         // The name is read from a settings file. One containing `../` could
         // run any file.
         assert!(hook("../thing.py", &[]).is_err());
-        assert!(hook("hooks/board-gate.py", &[]).is_err());
+        assert!(hook("hooks/project-hook.py", &[]).is_err());
         assert!(hook("", &[]).is_err());
     }
 }
