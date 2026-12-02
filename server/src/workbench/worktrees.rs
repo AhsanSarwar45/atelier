@@ -151,3 +151,24 @@ pub fn claude_folder(config: &Path, cwd: &Path) -> PathBuf {
     let name: String = cwd.display().to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     config.join("projects").join(name)
 }
+
+/// A branch name made from some words: lower case letters and digits, joined
+/// by hyphens, at most six words and 48 characters.
+pub fn branch_slug(words: &str) -> String {
+    let mut slug = String::new();
+    for word in words
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .take(6)
+    {
+        if !slug.is_empty() && slug.len() + 1 + word.len() > 48 {
+            break;
+        }
+        if !slug.is_empty() {
+            slug.push('-');
+        }
+        slug.push_str(&word);
+    }
+    slug.chars().take(48).collect()
+}

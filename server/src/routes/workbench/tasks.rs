@@ -407,6 +407,118 @@ async fn measure_task_checks(
 }
 
 /// A session's folder.
+/// Where Create task puts its chat, checked and not yet made.
+struct WorkIn {
+    /// The chat's folder now.
+    from: std::path::PathBuf,
+    /// The project folder, where a new worktree is made from.
+    project: std::path::PathBuf,
+    /// An existing worktree, or `None` for a new one.
+    into: Option<std::path::PathBuf>,
+    /// The check files with uncommitted changes, which go with the chat.
+    carry: Vec<String>,
+}
+
+/// Whether `file` in `folder` differs from what `folder` has committed.
+fn uncommitted(folder: &std::path::Path, file: &str) -> bool {
+    crate::routes::git_command_blocking(folder)
+        .and_then(|mut git| git.args(["status", "--porcelain", "--", file]).output())
+        .is_ok_and(|out| !out.stdout.is_empty())
+}
+
+/// Check `work_in` (`{new:true}` or `{path}`) for `proposal`'s chat. A
+/// worktree with its own uncommitted change to a check file is refused, so
+/// nothing is written over.
+async fn work_in_place(state: &WorkbenchState, proposal: &tasks::ProposalRow, work_in: &Value) -> Result<WorkIn, String> {
+    use crate::workbench::worktrees;
+    let session = state
+        .database()
+        .get_session(proposal.session_id.clone())
+        .await?
+        .ok_or_else(|| format!("no chat {}", proposal.session_id))?;
+    let from = worktrees::canonical(std::path::Path::new(&session.cwd));
+    let project = std::path::PathBuf::from(&session.project_path);
+    let into = if work_in["new"] == json!(true) {
+        None
+    } else if let Some(path) = work_in["path"].as_str() {
+        let target = worktrees::canonical(std::path::Path::new(path));
+        let trees = worktrees::list(&project).await?;
+        if !trees.iter().any(|tree| worktrees::canonical(&tree.path) == target) {
+            return Err(format!("{path} is not a worktree of this project"));
+        }
+        Some(target)
+    } else {
+        return Err("workIn is {new:true} or {path}".into());
+    };
+    let files = checks::check_files(&proposal.kind, &proposal.plan);
+    let (source, target) = (from.clone(), into.clone());
+    let (carry, clashes) = tokio::task::spawn_blocking(move || {
+        let carry: Vec<String> = files.into_iter().filter(|file| uncommitted(&source, file)).collect();
+        let clashes: Vec<String> = match &target {
+            Some(target) if *target != source => carry
+                .iter()
+                .filter(|file| uncommitted(target, file) && std::fs::read(target.join(file)).ok() != std::fs::read(source.join(file)).ok())
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        };
+        (carry, clashes)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    if !clashes.is_empty() {
+        let name = into.as_ref().and_then(|tree| tree.file_name()).map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+        return Err(format!(
+            "{name} has its own uncommitted changes to {}. Commit or undo them there, or pick another place.",
+            clashes.join(", ")
+        ));
+    }
+    Ok(WorkIn { from, project, into, carry })
+}
+
+/// Make the worktree `place` names if it is new, on `task/N-title`, copy the
+/// check files into it and move chat `session` there, after its turn if one is
+/// running. Returns the worktree's name.
+async fn move_for_work(state: &WorkbenchState, session: &str, place: WorkIn, number: Option<i64>, title: &str) -> Result<String, String> {
+    use crate::workbench::protocol::{Command, CommandKind};
+    let target = match place.into {
+        Some(target) => target,
+        None => {
+            let slug = crate::workbench::worktrees::branch_slug(title);
+            let branch = match (number, slug.is_empty()) {
+                (Some(number), false) => format!("task/{number}-{slug}"),
+                (Some(number), true) => format!("task/{number}"),
+                (None, false) => format!("task/{slug}"),
+                (None, true) => "task/new".to_string(),
+            };
+            state.registry.make_worktree(&place.project, &branch, None).await?
+        }
+    };
+    if target != place.from {
+        for file in &place.carry {
+            let (from, into) = (place.from.join(file), target.join(file));
+            if !from.is_file() {
+                continue;
+            }
+            if let Some(parent) = into.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| format!("Couldn't copy {file}: {error}"))?;
+            }
+            std::fs::copy(&from, &into).map_err(|error| format!("Couldn't copy {file}: {error}"))?;
+        }
+    }
+    let moving = Command {
+        kind: CommandKind::SessionMove,
+        fields: serde_json::Map::from_iter([
+            ("sessionId".into(), json!(session)),
+            ("cwd".into(), json!(target.display().to_string())),
+            ("whenIdle".into(), json!(true)),
+        ]),
+    };
+    state.registry.execute(&moving).await?;
+    state.publish_external_sessions().await;
+    Ok(target.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| target.display().to_string()))
+}
+
 async fn session_folder(state: &WorkbenchState, session: &str) -> Option<String> {
     state.database().get_session(session.to_string()).await.ok().flatten().map(|session| session.cwd)
 }
@@ -564,6 +676,14 @@ pub(super) async fn act(
             }
             None => None,
         };
+        // Where the work happens, checked before anything is answered: a
+        // refusal leaves the proposal waiting and the chat where it is.
+        let place = match (request.payload.get("workIn").filter(|place| !place.is_null()), found.as_ref()) {
+            (Some(work_in), Some(proposal)) if matches!(choice.as_str(), "create" | "just_do_it") => {
+                Some(work_in_place(&state, proposal, work_in).await?)
+            }
+            _ => None,
+        };
         let answered = project.clone();
         let outcome = state
             .database()
@@ -575,7 +695,15 @@ pub(super) async fn act(
             })
             .await
             .map_err(failed)?;
-        let (proposal, task, prompt, session, grids) = refused_or(outcome)?;
+        let (proposal, task, mut prompt, session, grids) = refused_or(outcome)?;
+        if let Some(place) = place {
+            let number = task.as_ref().and_then(|task| task["number"].as_i64());
+            let title = proposal["title"].as_str().unwrap_or_default().to_string();
+            prompt = match move_for_work(&state, &session, place, number, &title).await {
+                Ok(name) => format!("{prompt}\n\nThis chat now works in the worktree {name}; the check files went with it."),
+                Err(error) => format!("{prompt}\n\nThis chat couldn't move to the worktree: {error}"),
+            };
+        }
         announce(&state, &proposal["projectId"], task.as_ref().map_or(&Value::Null, |task| &task["number"]));
         announce_grids(&state, &project, &grids);
         // The agent stopped to wait for this; it hears the answer as its
@@ -1416,5 +1544,111 @@ mod tests {
         let answer = set_switch(&state, Some(&project), json!({"scope": "project", "setting": "approval", "enabled": null})).await;
         assert_eq!(answer["approval"], json!({"install": false, "project": null, "enabled": false}), "{answer}");
         assert_eq!(answer["project"], false, "forgetting approval forgot Use tasks: {answer}");
+    }
+
+
+    // ── Create task in a worktree (work_in) ─────────────────────────────
+
+    /// The user's Create task on proposal `id`, with where the work happens.
+    async fn create_in(state: &WorkbenchState, project: &str, id: i64, work_in: Option<Value>) -> Result<Json<Value>, ApiError> {
+        let mut payload = json!({"choice": "create"});
+        if let Some(work_in) = work_in {
+            payload["workIn"] = work_in;
+        }
+        let request = ActionRequest {
+            action: "answer_proposal".into(),
+            actor: "owner".into(),
+            session: None,
+            project: Some(project.to_string()),
+            number: Some(id),
+            payload,
+            files: Default::default(),
+            ephemeral: false,
+            grid: None,
+            chat: None,
+            provider: None,
+            by_workflow: false,
+        };
+        act(State(state.clone()), Json(request)).await
+    }
+
+    async fn folder_of(state: &WorkbenchState, chat: &str) -> std::path::PathBuf {
+        let cwd = state.database().get_session(chat.to_string()).await.unwrap().unwrap().cwd;
+        std::fs::canonicalize(&cwd).unwrap_or_else(|_| cwd.into())
+    }
+
+    /// A proposal from chat `chat` whose check file was changed and not committed.
+    async fn proposed_with_a_changed_check(state: &WorkbenchState, project: &str, chat: &str) -> (tempfile::TempDir, std::path::PathBuf, i64) {
+        let repo = a_chat_in_a_repo(state, project, chat).await;
+        let dir = repo.path().canonicalize().unwrap();
+        std::fs::write(dir.join("check.sh"), "echo 'value FAILED' # proposed\nexit 1\n").unwrap();
+        let Json(proposed) = agent_draft(state, chat, "propose").await.map_err(|error| error.message).unwrap();
+        let id = proposed["proposal"]["id"].as_i64().unwrap_or_else(|| panic!("no proposal: {proposed}"));
+        (repo, dir, id)
+    }
+
+    /// Create task in a new worktree: the worktree is made on `task/N-title`,
+    /// the chat moves into it, and the uncommitted check files go with it.
+    #[tokio::test]
+    async fn create_task_in_a_new_worktree_moves_the_chat_and_its_check_files() {
+        let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
+        let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
+        let Json(answer) = create_in(&state, &project, id, Some(json!({"new": true}))).await.map_err(|error| error.message).unwrap();
+        let number = answer["task"]["number"].as_i64().unwrap_or_else(|| panic!("no task: {answer}"));
+        let moved = folder_of(&state, "asker").await;
+        assert_ne!(moved, dir, "WORK_IN_NEW the chat stayed in the project folder");
+        assert!(moved.ends_with(format!("task-{number}-export")), "WORK_IN_NEW the chat is in {}", moved.display());
+        assert_eq!(git(&moved, &["rev-parse", "--abbrev-ref", "HEAD"]), format!("task/{number}-export"));
+        assert_eq!(std::fs::read_to_string(moved.join("check.sh")).unwrap(), "echo 'value FAILED' # proposed\nexit 1\n",
+            "WORK_IN_NEW the check file did not go with the chat");
+    }
+
+    /// Create task in an existing worktree: the chat moves there, with its check files.
+    #[tokio::test]
+    async fn create_task_in_an_existing_worktree_moves_the_chat_there() {
+        let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
+        let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
+        git(&dir, &["worktree", "add", "-q", "-b", "side", "worktrees/side"]);
+        let side = dir.join("worktrees/side");
+        let Json(answer) = create_in(&state, &project, id, Some(json!({"path": side.display().to_string()})))
+            .await.map_err(|error| error.message).unwrap();
+        assert!(answer["task"]["number"].is_i64(), "{answer}");
+        assert_eq!(folder_of(&state, "asker").await, side, "WORK_IN_EXISTING the chat did not move to the worktree");
+        assert_eq!(std::fs::read_to_string(side.join("check.sh")).unwrap(), "echo 'value FAILED' # proposed\nexit 1\n",
+            "WORK_IN_EXISTING the check file did not go with the chat");
+    }
+
+    /// A worktree with its own uncommitted change to a check file is not
+    /// written over: the answer is refused and nothing changes.
+    #[tokio::test]
+    async fn create_task_into_a_worktree_that_changed_a_check_file_is_refused() {
+        let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
+        let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
+        git(&dir, &["worktree", "add", "-q", "-b", "side", "worktrees/side"]);
+        let side = dir.join("worktrees/side");
+        std::fs::write(side.join("check.sh"), "mine\n").unwrap();
+        let refused = match create_in(&state, &project, id, Some(json!({"path": side.display().to_string()}))).await {
+            Ok(Json(answer)) => panic!("WORK_IN_CONFLICT the answer went through: {answer}"),
+            Err(error) => error.message,
+        };
+        assert!(refused.contains("check.sh"), "WORK_IN_CONFLICT {refused}");
+        assert_eq!(std::fs::read_to_string(side.join("check.sh")).unwrap(), "mine\n");
+        assert_eq!(folder_of(&state, "asker").await, dir);
+        let asked = project.clone();
+        let status = state.database()
+            .read_tasks(move |store| store.connection().query_row(
+                "SELECT status FROM task_proposal WHERE project_id = ?1 AND id = ?2", rusqlite::params![asked, id], |row| row.get::<_, String>(0)))
+            .await.unwrap();
+        assert_eq!(status, "pending");
+    }
+
+    /// Create task with no place named keeps the chat where it is.
+    #[tokio::test]
+    async fn create_task_without_work_in_keeps_the_chat_in_its_folder() {
+        let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
+        let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
+        let Json(answer) = create_in(&state, &project, id, None).await.map_err(|error| error.message).unwrap();
+        assert!(answer["task"]["number"].is_i64(), "{answer}");
+        assert_eq!(folder_of(&state, "asker").await, dir);
     }
 }

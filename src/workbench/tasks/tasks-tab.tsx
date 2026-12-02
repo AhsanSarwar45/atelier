@@ -509,7 +509,7 @@ function WaitingRow({ item, chat, onShowGrid }: { item: Waiting; chat?: LiveSess
       <span className="min-w-0 flex-1 basis-48 truncate text-sm">{item.says}</span>
       {chat && <span className="hidden max-w-48 shrink-0 truncate text-xs text-muted-foreground sm:inline">{chat.name || chat.title}</span>}
       {item.kind === 'proposal' && item.proposal !== null ? (
-        <ProposalActions projectId={item.projectId} id={item.proposal} onAnswered={refreshWaiting} />
+        <ProposalActions projectId={item.projectId} id={item.proposal} sessionId={item.sessionId} onAnswered={refreshWaiting} />
       ) : item.grid && onShowGrid ? (
         <Button
           type="button"

@@ -16,19 +16,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Overlay, overlayPanel } from '@/components/ui/overlay';
 import { Tooltip } from '@/components/ui/tooltip';
-import { request } from '@/lib/api';
+import { request, type Worktree } from '@/lib/api';
 import { cn } from '@/lib/utils';
-
-/** One checkout of the project, as `worktrees.list` answers. */
-interface Worktree {
-  path: string;
-  name: string;
-  branch: string | null;
-  isMain: boolean;
-  dirty: boolean;
-  bytes: number;
-  chats: Array<{ sessionId: string; title: string | null; state: string }>;
-}
 
 export function diskWords(bytes: number): string {
   if (bytes < 1024 ** 2) return `${Math.max(0, Math.round(bytes / 1024))} KB`;

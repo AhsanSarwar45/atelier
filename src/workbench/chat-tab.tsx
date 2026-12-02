@@ -115,6 +115,7 @@ import { tallyLine } from '@/workbench/tasks/checks';
 import { ComposerPrefillContext, prefillChat } from '@/workbench/tasks/composer-prefill';
 import { startTaskIn, takeComposerFocus, takeNewChatLine } from '@/workbench/tasks/new-task';
 import { byNumber, LiveTasksContext, useTasks } from '@/workbench/tasks/use-tasks';
+import { ASKS_FOR_TASK, TaskWorkInChip, composerWorkInKey, forgetWorkIn, workInNow } from '@/workbench/tasks/work-in';
 import { ContextChip, TokenView } from '@/workbench/token-view';
 import { whatItRan, whileItRuns } from '@/workbench/tool-call-summary';
 import { WorkingLine, whatItWasAsked } from '@/workbench/transcript-rows';
@@ -2361,6 +2362,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       setAttached([]);
     }
     setSendError(null);
+    // An `@task` message carries where its task is worked on (work-in.tsx).
+    const workIn = ASKS_FOR_TASK.test(text) ? workInNow(composerWorkInKey(sessionId)) : undefined;
     try {
       const sent = sendCommand<{ messageId?: string; queued?: QueuedMessage }>({
         type: 'prompt.send',
@@ -2368,11 +2371,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         messageId,
         text,
         images,
+        ...(workIn ? { workIn } : {}),
         ...(files.length ? { parts: promptParts(draft, files) } : {}),
         takeover: ownership.kind === 'elsewhere',
       });
       sending.current = sent;
       const answer = await sent;
+      if (workIn) forgetWorkIn(composerWorkInKey(sessionId));
       if (answer?.queued) {
         // Sent into a turn, so the server keeps it, pushed, until that turn
         // has ended for it (registry.rs, `send_now`). It stays drawn as sent;
@@ -3108,6 +3113,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             </Tooltip>
             {/* Both act on THIS chat, and are kept in their own settings so the
                 next one opens on them too (§8.2.3). */}
+            {chatId && <TaskWorkInChip sessionId={chatId} />}
             <div className="hidden items-center gap-1 composer-wide:flex" data-testid="desktop-composer-settings">
             <Picker
               icon={<ModeMark mode={view.permissionMode} className="h-3.5 w-3.5" />}

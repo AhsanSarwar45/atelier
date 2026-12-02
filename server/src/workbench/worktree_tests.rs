@@ -391,3 +391,136 @@ async fn the_branch_of_a_deleted_worktree_is_guessed_from_its_folder_name() {
     let none = super::worktrees::branch_for_folder(&project.repo, &project.root.join("no-such-branch")).await;
     assert_eq!(none, None);
 }
+
+// ── Moving into a new worktree, after a turn, and for @task ─────────────
+
+/// The text of every prompt a chat's agent was handed, in order.
+static TOLD: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn told(chat: &str) -> Vec<String> {
+    TOLD.lock().unwrap().iter().filter(|(id, _)| id == chat).map(|(_, text)| text.clone()).collect()
+}
+
+/// An agent that keeps what it is told.
+struct ListeningDriver(String);
+impl ProviderDriver for ListeningDriver {
+    fn provider(&self) -> &'static str {
+        "claude"
+    }
+    fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
+        if matches!(command.kind, super::protocol::CommandKind::PromptSend) {
+            let text = command.at("text").as_str().unwrap_or_default().to_string();
+            TOLD.lock().unwrap().push((self.0.clone(), text));
+        }
+        Box::pin(async { Ok(json!({"ok":true,"messageId":"m1"})) })
+    }
+    fn close<'a>(&'a mut self) -> DriverFuture<'a> {
+        Box::pin(async { Ok(json!({"ok":true})) })
+    }
+}
+
+struct ListeningFactory;
+impl SessionFactory for ListeningFactory {
+    fn launch<'a>(&'a self, _: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
+        let id = command.at("sessionId").as_str().unwrap_or("session-1").to_string();
+        Box::pin(async move {
+            Ok(LaunchedSession {
+                session_id: id.clone(),
+                reply: json!({"id":id,"provider":"claude"}),
+                driver: Some(Box::new(ListeningDriver(id))),
+            })
+        })
+    }
+}
+
+async fn a_listening_registry(project: &Project) -> (ChatDb, WorkbenchRegistry) {
+    let state = project.root.join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    let database = ChatDb::open(&state.join("workbench.db")).unwrap();
+    let registry = WorkbenchRegistry::new(
+        database.clone(),
+        RegistryPaths {
+            home: state.join("home"),
+            claude_config: state.join("claude"),
+            codex_home: state.join("codex"),
+            profiles: state.join("profiles"),
+            media: state.join("media"),
+        },
+        Arc::new(ListeningFactory),
+    );
+    (database, registry)
+}
+
+fn branch_at(folder: &Path) -> String {
+    let out = crate::routes::git_command_blocking(folder).unwrap().args(["rev-parse", "--abbrev-ref", "HEAD"]).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// `atelier chat move --new fix/it`: a worktree is made on a new branch
+/// beside the project's others, and the chat moves into it.
+#[tokio::test]
+async fn a_chat_moves_into_a_new_worktree_it_asks_for() {
+    let project = a_project();
+    let (database, registry) = a_registry(&project).await;
+    database.create_session(a_chat("chat-1", &project, &project.repo, "idle")).await.unwrap();
+    let reply = registry
+        .execute(&command(json!({"type":"session.move","sessionId":"chat-1","newWorktree":{"branch":"fix/it"}})))
+        .await
+        .unwrap_or_else(|error| panic!("NEW_WORKTREE_MOVE refused: {error}"));
+    let cwd = PathBuf::from(cwd_of(&database, "chat-1").await);
+    assert!(cwd.ends_with("fix-it"), "NEW_WORKTREE_MOVE the chat is in {} ({reply})", cwd.display());
+    assert!(cwd.is_dir(), "NEW_WORKTREE_MOVE no folder at {}", cwd.display());
+    assert_eq!(branch_at(&cwd), "fix/it");
+}
+
+/// An agent asks to move in the middle of its turn: the move waits for the
+/// turn to end, then the chat moves and is told where it now works.
+#[tokio::test]
+async fn a_move_asked_mid_turn_waits_for_the_turn_to_end_then_tells_the_chat() {
+    let project = a_project();
+    let (database, registry) = a_listening_registry(&project).await;
+    database.create_session(a_chat("mover", &project, &project.repo, "idle")).await.unwrap();
+    registry.execute(&command(json!({"type":"session.start","sessionId":"mover","provider":"claude"}))).await.unwrap();
+    let state = |state: &str| serde_json::from_value(json!({
+        "type":"session.state", "sessionId":"mover", "seq":0,
+        "at":chrono::Utc::now().to_rfc3339(), "state":state, "label":state,
+    })).unwrap();
+    database.append(state("thinking")).await.unwrap();
+    let reply = registry
+        .execute(&command(json!({"type":"session.move","sessionId":"mover","cwd":project.tree.display().to_string(),"whenIdle":true})))
+        .await
+        .unwrap_or_else(|error| panic!("DEFERRED_MOVE refused mid-turn: {error}"));
+    assert_eq!(reply["pending"], true, "DEFERRED_MOVE {reply}");
+    assert_eq!(cwd_of(&database, "mover").await, project.repo.display().to_string(), "DEFERRED_MOVE moved before the turn ended");
+    database.append(state("idle")).await.unwrap();
+    let tree = project.tree.display().to_string();
+    let mut waited = 0;
+    while cwd_of(&database, "mover").await != tree && waited < 100 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        waited += 1;
+    }
+    assert_eq!(cwd_of(&database, "mover").await, tree, "DEFERRED_MOVE the chat never moved after its turn");
+    let mut waited = 0;
+    while !told("mover").iter().any(|text| text.contains("Moved to tree")) && waited < 100 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        waited += 1;
+    }
+    assert!(told("mover").iter().any(|text| text.contains("Moved to tree")), "DEFERRED_MOVE the chat was not told: {:?}", told("mover"));
+}
+
+/// `@task` sent with New worktree from the project folder: the chat moves
+/// into a new `task/…` worktree first, then the agent gets the message there.
+#[tokio::test]
+async fn an_at_task_message_with_a_new_worktree_moves_the_chat_first() {
+    let project = a_project();
+    let (database, registry) = a_listening_registry(&project).await;
+    database.create_session(a_chat("tasker", &project, &project.repo, "idle")).await.unwrap();
+    registry
+        .execute(&command(json!({"type":"prompt.send","sessionId":"tasker","text":"@task fix the export order","images":[],"workIn":{"new":true}})))
+        .await
+        .unwrap_or_else(|error| panic!("TASK_PROMPT_MOVE refused: {error}"));
+    let cwd = PathBuf::from(cwd_of(&database, "tasker").await);
+    assert!(cwd.ends_with("task-fix-the-export-order"), "TASK_PROMPT_MOVE the chat is in {}", cwd.display());
+    assert_eq!(branch_at(&cwd), "task/fix-the-export-order");
+    assert!(told("tasker").iter().any(|text| text == "@task fix the export order"), "TASK_PROMPT_MOVE the message was not sent: {:?}", told("tasker"));
+}

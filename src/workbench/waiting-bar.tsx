@@ -88,7 +88,7 @@ function WaitingLine({ item, task, onOpenTask }: { item: Waiting; task: Task | u
       break;
     case 'proposal':
       actions = item.proposal !== null && (
-        <ProposalActions projectId={item.projectId} id={item.proposal} onAnswered={refreshWaiting} />
+        <ProposalActions projectId={item.projectId} id={item.proposal} sessionId={item.sessionId} onAnswered={refreshWaiting} />
       );
       break;
   }

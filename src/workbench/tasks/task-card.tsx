@@ -14,6 +14,7 @@ import { AlertTriangle, Ban, Check, ChevronDown, Circle, CircleDot, CircleSlash,
 import { MarkdownBody } from '@/components/markdown-body';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ButtonGroup } from '@/components/ui/button-group';
 import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
 import { Panel } from '@/components/ui/panel';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -55,6 +56,7 @@ import {
   type TaskStatus,
 } from '@/workbench/tasks/types';
 import { tasksChangedFor, useLiveTask } from '@/workbench/tasks/use-tasks';
+import { WorkInArrow, WorkInLine, useWorkIn } from '@/workbench/tasks/work-in';
 import { ZoomableImage } from '@/workbench/zoomable-image';
 
 /* ------------------------------------------------------------------ reading */
@@ -462,7 +464,7 @@ function Why({ text }: { text: string }) {
     <div className="min-w-0">
       <p data-testid="task-why" className={cn('whitespace-pre-wrap break-words text-xs text-muted-foreground', long && !open && 'line-clamp-2')}>{text}</p>
       {long && (
-        <Button type="button" variant="ghost" size="xs" aria-expanded={open} className="-ml-2 h-6 text-muted-foreground" onClick={() => setOpen((shown) => !shown)}>
+        <Button type="button" variant="ghost" size="xs" aria-expanded={open} className="h-6 px-0 text-muted-foreground hover:bg-transparent hover:text-foreground" onClick={() => setOpen((shown) => !shown)}>
           {open ? 'Less' : 'More'}
         </Button>
       )}
@@ -1581,7 +1583,7 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
       </PlanSection>
       <ProposalCells proposal={proposal} />
       {pending ? (
-        <ProposalActions projectId={projectId} id={id} onAnswered={(now) => setProposal(remember(now))} />
+        <ProposalActions projectId={projectId} id={id} sessionId={proposal.sessionId} line onAnswered={(now) => setProposal(remember(now))} />
       ) : (
         <p data-testid="proposal-answer" className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{proposal.status === 'pending' ? '' : ANSWERED[proposal.status](proposal)}</p>
       )}
@@ -1590,12 +1592,17 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
 }
 
 /** The user's answers to a proposal, wherever it is answered from. */
-export function ProposalActions({ projectId, id, onAnswered, className }: {
+export function ProposalActions({ projectId, id, sessionId, line = false, onAnswered, className }: {
   projectId: string;
   id: number;
+  /** The chat that proposed it, whose worktree Create task starts from. */
+  sessionId?: string | null;
+  /** Say under the buttons where the task will start, as the card does. */
+  line?: boolean;
   onAnswered?: (proposal: TaskProposal) => void;
   className?: string;
 }) {
+  const place = useWorkIn(`proposal:${projectId}:${id}`, sessionId);
   const [busy, setBusy] = useState<ProposalChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -1613,8 +1620,9 @@ export function ProposalActions({ projectId, id, onAnswered, className }: {
     setBusy(choice);
     setError(null);
     try {
+      const workIn = choice === 'create' ? place.workIn : undefined;
       const answered = words === undefined
-        ? await tasksApi.answerProposal(projectId, id, choice)
+        ? workIn ? await tasksApi.answerProposal(projectId, id, choice, undefined, workIn) : await tasksApi.answerProposal(projectId, id, choice)
         : await tasksApi.answerProposal(projectId, id, choice, words);
       setAsking(false);
       setNote('');
@@ -1655,12 +1663,21 @@ export function ProposalActions({ projectId, id, onAnswered, className }: {
         </form>
       ) : (
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" data-testid="proposal-actions">
-          <Button type="button" size="sm" disabled={busy !== null} loading={busy === 'create'} onClick={() => void answer('create')}>Create task</Button>
+          {place.trees ? (
+            // Create task and the menu of where its work happens, as one control.
+            <ButtonGroup seam="line" className="min-w-0">
+              <Button type="button" size="sm" className="min-w-0 flex-1" disabled={busy !== null} loading={busy === 'create'} onClick={() => void answer('create')}>Create task</Button>
+              <WorkInArrow place={place} disabled={busy !== null} />
+            </ButtonGroup>
+          ) : (
+            <Button type="button" size="sm" disabled={busy !== null} loading={busy === 'create'} onClick={() => void answer('create')}>Create task</Button>
+          )}
           <Button type="button" size="sm" variant="outline" disabled={busy !== null} loading={busy === 'just_do_it'} onClick={() => void answer('just_do_it')}>Skip task</Button>
           <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => setAsking(true)}>Request changes</Button>
           <Button type="button" size="sm" variant="ghost" disabled={busy !== null} loading={busy === 'cancel'} onClick={() => void answer('cancel')}>Cancel</Button>
         </div>
       )}
+      {line && !asking && <WorkInLine place={place} />}
       {/* The error wraps to the buttons' width rather than widening the box past its card. */}
       {error && <div role="alert" className="w-0 min-w-full break-words text-xs text-destructive">{`Couldn't answer. ${error}`}</div>}
     </div>

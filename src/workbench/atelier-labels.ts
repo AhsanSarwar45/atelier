@@ -28,7 +28,7 @@ const VALUED = new Set([
   '--reason', '--cause', '--needs', '--text', '--note', '--row', '--col', '--batch', '--minutes',
   '--for', '--title', '--brief', '--message', '--file', '--alt', '--before', '--after',
   '--before-alt', '--after-alt', '--url', '--recipe', '--window', '--image', '--cwd', '--project', '--window-id', '--target', '--expect',
-  '--name', '--summary', '--evidence', '--explanation', '--despite', '--interval', '--tool-calls', '--events',
+  '--name', '--new', '--summary', '--evidence', '--explanation', '--despite', '--interval', '--tool-calls', '--events',
 ]);
 const REDIRECTS = new Set(['<', '>', '>>', '2>', '2>&1', '&>']);
 
@@ -198,6 +198,7 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'chat list': fixed('Listed chats'),
   'chat read': { say: (a) => `Read chat ${nth(a, 0)}` },
   'chat rename': { say: (a) => `Renamed chat ${nth(a, 0)}` },
+  'chat move': { say: (a) => `Asked to move this chat to ${a.flag('--new') ? `a new worktree on ${a.flag('--new')}` : nth(a, 0, 'a worktree')}` },
   'project list': fixed('Listed projects'),
   'project show': fixed('Read this project'),
   'worktree list': fixed('Listed worktrees'),

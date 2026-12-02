@@ -332,8 +332,56 @@ pub async fn chat(rest: &[String]) -> Result<i32, String> {
             println!("Renamed chat {id} to {title}.");
             Ok(0)
         }
+        Some("move") => move_chat(&rest[1..]).await,
         _ => Err(crate::commands::area_help("chat")),
     }
+}
+
+const MOVE_USAGE: &str = "usage: atelier chat move NAME|PATH   (an existing worktree of this project)\n       atelier chat move --new BRANCH [--name NAME]   (a new worktree on a new branch)";
+
+/// `atelier chat move`: this chat moves to another worktree of its project
+/// when the current turn ends, and is then told where it works.
+async fn move_chat(rest: &[String]) -> Result<i32, String> {
+    let session = std::env::var("ATELIER_CHAT_SESSION_ID")
+        .ok()
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| "ATELIER_CHAT_SESSION_ID is not set: `atelier chat move` moves the chat it runs in".to_string())?;
+    let mut body = json!({"type": "session.move", "sessionId": session, "whenIdle": true});
+    match rest.first().map(String::as_str) {
+        Some("--new") => {
+            let branch = rest.get(1).filter(|branch| !branch.starts_with("--")).ok_or_else(|| MOVE_USAGE.to_string())?;
+            let mut new = json!({"branch": branch});
+            if let Some(at) = rest.iter().position(|word| word == "--name") {
+                new["name"] = json!(rest.get(at + 1).ok_or_else(|| MOVE_USAGE.to_string())?);
+            }
+            body["newWorktree"] = new;
+        }
+        Some(place) if !place.starts_with("--") => {
+            let found = std::fs::canonicalize(place).ok().filter(|path| path.is_dir());
+            let path = match found {
+                Some(path) => path_text(&path),
+                None => {
+                    let trees = worktrees(&project_root()?).await?;
+                    trees
+                        .iter()
+                        .find(|tree| tree["name"].as_str() == Some(place) || tree["branch"].as_str() == Some(place))
+                        .and_then(|tree| tree["path"].as_str())
+                        .map(str::to_string)
+                        .ok_or_else(|| format!("This project has no worktree called {place}. `atelier worktree list` lists them."))?
+                }
+            };
+            body["cwd"] = json!(path);
+        }
+        _ => return Err(MOVE_USAGE.into()),
+    }
+    let moved = command(body).await?;
+    let cwd = moved["cwd"].as_str().unwrap_or_default();
+    if moved["pending"] == true {
+        println!("This chat moves to {cwd} when this turn ends. End your reply now; you will be told when you are there.");
+    } else {
+        println!("This chat now works in {cwd}.");
+    }
+    Ok(0)
 }
 
 // ── projects and worktrees ──────────────────────────────────────────────

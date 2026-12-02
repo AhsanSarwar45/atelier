@@ -185,6 +185,7 @@ pub const COMMANDS: &[Spec] = &[
     agent(CHATS, "chat list", "[--all]", "List this project's chats", "atelier chat list", "read"),
     agent(CHATS, "chat read", "ID", "Read a whole chat", "atelier chat read chat-1", "read"),
     agent(CHATS, "chat rename", "ID TITLE", "Rename a chat", "atelier chat rename chat-1 Login fix", "write"),
+    agent(CHATS, "chat move", "NAME|PATH | --new BRANCH", "Move this chat to another worktree when its turn ends", "atelier chat move --new fix/login", "write"),
     agent(PROJECTS, "project list", "", "List the projects", "atelier project list", "read"),
     agent(PROJECTS, "project show", "", "Show the current project", "atelier project show", "read"),
     agent(PROJECTS, "worktree list", "", "List this project's worktrees", "atelier worktree list", "read"),

@@ -533,6 +533,10 @@ const STOP_WAIT: Duration = Duration::from_secs(5);
 /// How long Close waits for a live chat's agent to release before ending it.
 const CLOSE_WAIT: Duration = STOP_WAIT;
 
+/// Cloning shares everything: a clone is another handle on the same chats,
+/// which is what lets work that outlives one command, such as a move that
+/// waits for a turn to end, continue with the registry.
+#[derive(Clone)]
 pub struct WorkbenchRegistry {
     database: ChatDb,
     factory: Arc<dyn SessionFactory>,
@@ -558,7 +562,7 @@ pub struct WorkbenchRegistry {
     /// its group leader go first — while its marker still names the chat. Once
     /// ours, a process stays ours until it has been removed, so a chat being stopped is
     /// never drawn as another program's on the way down.
-    owned: std::sync::Mutex<std::collections::HashSet<(u32, Option<String>)>>,
+    owned: Arc<std::sync::Mutex<std::collections::HashSet<(u32, Option<String>)>>>,
 }
 
 type Supervising = Arc<tokio::sync::Mutex<HashMap<String, usize>>>;
@@ -2041,6 +2045,118 @@ impl WorkbenchRegistry {
         Ok(())
     }
 
+    /// `cwd` as one of the checkouts of `session`'s project, or a refusal.
+    async fn worktree_of(&self, session: &crate::workbench::store::Session, cwd: &Path) -> Result<PathBuf, String> {
+        let trees = super::worktrees::list(Path::new(&session.project_path)).await?;
+        let target = super::worktrees::canonical(cwd);
+        if !trees.iter().any(|tree| super::worktrees::canonical(&tree.path) == target) {
+            return Err(format!("{} is not a worktree of this chat's project", cwd.display()));
+        }
+        Ok(target)
+    }
+
+    /// Make a worktree of `project` on `branch`, where the project's other
+    /// worktrees are, named after the branch unless `name` is given. The branch
+    /// is started from the project folder's commit unless it already exists.
+    pub async fn make_worktree(&self, project: &Path, branch: &str, name: Option<&str>) -> Result<PathBuf, String> {
+        let trees = super::worktrees::list(project).await?;
+        let main = trees
+            .iter()
+            .find(|tree| tree.is_main)
+            .map(|tree| super::worktrees::canonical(&tree.path))
+            .unwrap_or_else(|| super::worktrees::canonical(project));
+        let exists = crate::routes::git_command_blocking(&main)
+            .map(|mut git| git.args(["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).output())
+            .ok()
+            .and_then(Result::ok)
+            .is_some_and(|out| out.status.success());
+        let request = crate::routes::git::NewTreeRequest {
+            path: main.display().to_string(),
+            name: name.map(str::trim).filter(|name| !name.is_empty()).unwrap_or(branch).to_string(),
+            branch: branch.to_string(),
+            create: !exists,
+            base: None,
+        };
+        let made = crate::routes::git::add_tree(&main, &request).await.map_err(|refused| refused.said().to_string())?;
+        Ok(super::worktrees::canonical(Path::new(&made.path)))
+    }
+
+    /// Move chat `session_id` to `target` once its turn ends, then tell its
+    /// agent where it now works, which starts it there.
+    fn move_after_turn(&self, session_id: String, target: PathBuf) {
+        let registry = self.clone();
+        tokio::spawn(async move {
+            let mut events = registry.database.subscribe_all();
+            let session = loop {
+                match registry.database.get_session(session_id.clone()).await {
+                    Ok(Some(session)) if Self::working(&session.state) => {}
+                    Ok(Some(session)) => break session,
+                    _ => return,
+                }
+                // Any change to the chat can end its turn; a slow poll
+                // covers a change missed while the events lagged.
+                let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                    loop {
+                        match events.recv().await {
+                            Ok(event) if event.session_id == session_id => break,
+                            Ok(_) => continue,
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                                tokio::time::sleep(Duration::from_secs(2)).await;
+                                break;
+                            }
+                        }
+                    }
+                })
+                .await;
+            };
+            if let Err(error) = registry.move_chat(&session, &target).await {
+                let _ = super::provider::append_notice(&registry.database, &session_id, &format!("Couldn't move: {error}")).await;
+                return;
+            }
+            let name = target.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+            let text = format!(
+                "Moved to {name}. This chat now works in {}. Continue the work there.",
+                target.display()
+            );
+            let tell = Command {
+                kind: CommandKind::PromptSend,
+                fields: serde_json::Map::from_iter([
+                    ("sessionId".into(), json!(session_id)),
+                    ("text".into(), json!(text)),
+                    ("images".into(), json!([])),
+                    ("from".into(), json!({"kind":"app","label":format!("Moved to {name}")})),
+                ]),
+            };
+            if let Err(error) = registry.execute(&tell).await {
+                tracing::warn!(chat = %session_id, %error, "couldn't tell a moved chat where it works");
+            }
+        });
+    }
+
+    /// Where an `@task` message sent with `workIn` puts its chat, moved there
+    /// before the message is sent: `{new:true}` is a new worktree on
+    /// `task/<the words after @task>`, `{path}` one of the project's worktrees.
+    async fn move_for_task(&self, command: &Command) -> Result<(), String> {
+        let Some(work_in) = command.fields.get("workIn").filter(|value| !value.is_null()) else {
+            return Ok(());
+        };
+        let session_id = Self::field(command, "sessionId")?;
+        let session = self.database.get_session(session_id.to_string()).await?.ok_or_else(|| format!("no session {session_id}"))?;
+        let target = if work_in["new"] == json!(true) {
+            let text = Self::maybe(command, "text").unwrap_or_default();
+            let words: Vec<&str> = text.split_whitespace().filter(|word| *word != "@task").collect();
+            let slug = super::worktrees::branch_slug(&words.join(" "));
+            let branch = if slug.is_empty() { "task/new".to_string() } else { format!("task/{slug}") };
+            self.make_worktree(Path::new(&session.project_path), &branch, None).await?
+        } else if let Some(path) = work_in["path"].as_str() {
+            self.worktree_of(&session, Path::new(path)).await?
+        } else {
+            return Err("workIn is {new:true} or {path}".into());
+        };
+        self.move_chat(&session, &target).await
+    }
+
     fn working(state: &str) -> bool {
         matches!(state, "starting" | "thinking" | "streaming" | "running_tool" | "waiting_for_agents" | "waiting_permission")
     }
@@ -2131,6 +2247,9 @@ impl WorkbenchRegistry {
             if let Some(id) = id {
                 self.reconcile_status(id).await?;
             }
+        }
+        if command.kind == CommandKind::PromptSend {
+            self.move_for_task(command).await?;
         }
         let result = self.execute_inner(command).await;
         // A message pushed into a turn the user then stopped was never read,
@@ -2610,12 +2729,20 @@ impl WorkbenchRegistry {
             CommandKind::SessionProfile => self.switch_profile(command).await,
             CommandKind::SessionMove => {
                 let session_id = Self::field(command, "sessionId")?;
-                let cwd = Path::new(Self::field(command, "cwd")?);
                 let session = self.database.get_session(session_id.to_string()).await?.ok_or_else(|| format!("no session {session_id}"))?;
-                let trees = super::worktrees::list(Path::new(&session.project_path)).await?;
-                let target = super::worktrees::canonical(cwd);
-                if !trees.iter().any(|tree| super::worktrees::canonical(&tree.path) == target) {
-                    return Err(format!("{} is not a worktree of this chat's project", cwd.display()));
+                let target = match (command.fields.get("newWorktree"), Self::maybe(command, "cwd")) {
+                    (Some(new), _) => {
+                        let branch = new["branch"].as_str().map(str::trim).filter(|branch| !branch.is_empty())
+                            .ok_or_else(|| "newWorktree needs a branch".to_string())?;
+                        self.make_worktree(Path::new(&session.project_path), branch, new["name"].as_str()).await?
+                    }
+                    (None, Some(cwd)) => self.worktree_of(&session, Path::new(cwd)).await?,
+                    (None, None) => return Err("say where to move: cwd or newWorktree".into()),
+                };
+                let when_idle = command.fields.get("whenIdle").and_then(Value::as_bool).unwrap_or(false);
+                if when_idle && Self::working(&session.state) {
+                    self.move_after_turn(session_id.to_string(), target.clone());
+                    return Ok(json!({"ok":true,"pending":true,"cwd":target.display().to_string()}));
                 }
                 self.move_chat(&session, &target).await?;
                 Ok(json!({"ok":true,"cwd":target.display().to_string()}))
@@ -2630,7 +2757,15 @@ impl WorkbenchRegistry {
                 super::provider::append_notice(&self.database, session_id, &format!("Recreated {name}")).await?;
                 Ok(json!({"ok":true,"cwd":session.cwd}))
             }
-            CommandKind::WorktreesList => self.list_worktrees(Path::new(Self::field(command, "projectPath")?)).await,
+            CommandKind::WorktreesList => match Self::maybe(command, "projectPath") {
+                Some(project) => self.list_worktrees(Path::new(project)).await,
+                // By chat: the worktrees of the chat's project.
+                None => {
+                    let session_id = Self::field(command, "sessionId")?;
+                    let session = self.database.get_session(session_id.to_string()).await?.ok_or_else(|| format!("no session {session_id}"))?;
+                    self.list_worktrees(Path::new(&session.project_path)).await
+                }
+            },
             CommandKind::WorktreeDelete => {
                 let project = Path::new(Self::field(command, "projectPath")?);
                 let path = Path::new(Self::field(command, "path")?);

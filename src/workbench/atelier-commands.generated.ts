@@ -1220,6 +1220,15 @@ export const ATELIER_COMMANDS = [
     "guide": "atelier-chats"
   },
   {
+    "path": "chat move",
+    "args": "NAME|PATH | --new BRANCH",
+    "summary": "Move this chat to another worktree when its turn ends",
+    "example": "atelier chat move --new fix/login",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats"
+  },
+  {
     "path": "project list",
     "args": "",
     "summary": "List the projects",

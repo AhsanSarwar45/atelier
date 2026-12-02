@@ -1714,15 +1714,40 @@ export const tasks = {
     return ProposalResponseSchema.parse(answer).proposal;
   },
   /** The user's answer to a proposal; the chat that made it is told. */
-  answerProposal: async (projectId: string, id: number, choice: ProposalChoice, note?: string) => {
-    const payload = note === undefined ? { choice } : { choice, note };
+  answerProposal: async (projectId: string, id: number, choice: ProposalChoice, note?: string, workIn?: WorkIn) => {
+    const payload: Record<string, unknown> = note === undefined ? { choice } : { choice, note };
+    if (workIn) payload.workIn = workIn;
     const answer = await fetchApi<{ proposal: TaskProposal; task: Task | null; summary?: string }>('/api/workbench/task', {
       method: 'POST',
       body: JSON.stringify({ action: 'answer_proposal', actor: 'owner', project: projectId, number: id, payload }),
     });
     return ProposalAnswerSchema.parse(answer);
   },
+  /** The worktrees of chat `sessionId`'s project, with the chats in each. */
+  worktrees: async (sessionId: string): Promise<Worktree[]> => {
+    const response = await request('/api/workbench/command', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'worktrees.list', sessionId }),
+    });
+    const value = await response.json().catch(() => null) as { trees?: Worktree[]; error?: string } | null;
+    if (!response.ok || value?.error || !Array.isArray(value?.trees)) throw new Error(value?.error || "Couldn't load the worktrees.");
+    return value.trees;
+  },
 };
+
+/** One checkout of a project, as `worktrees.list` answers. */
+export interface Worktree {
+  path: string;
+  name: string;
+  branch: string | null;
+  isMain: boolean;
+  dirty: boolean;
+  bytes: number;
+  chats: Array<{ sessionId: string; title: string | null; state: string }>;
+}
+
+/** Where a task's work happens: a new worktree, or an existing one by path. */
+export type WorkIn = { new: true } | { path: string };
 
 /** The grid cells an owner's Create task claims: rows times columns, each `*` or ids. */
 export interface GridTaskCells {

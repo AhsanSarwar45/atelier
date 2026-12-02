@@ -1269,7 +1269,7 @@ export type WbpCommand =
       effort?: string;
     }
   /** `messageId` identifies the message for its whole life: the queued row and the recorded message both keep it. */
-  | { type: 'prompt.send'; sessionId: string; messageId?: string; text: string; images?: ImagePayload[]; parts?: PromptPart[]; takeover?: boolean }
+  | { type: 'prompt.send'; sessionId: string; messageId?: string; text: string; images?: ImagePayload[]; parts?: PromptPart[]; takeover?: boolean; workIn?: { new: true } | { path: string } }
   | { type: 'prompt.queue'; sessionId: string; messageId?: string; text: string; images?: ImagePayload[]; parts?: PromptPart[] }
   | { type: 'prompt.drop'; sessionId: string; queuedId: string }
   | { type: 'prompt.push'; sessionId: string; queuedId?: string; takeover?: boolean }
