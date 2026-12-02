@@ -81,7 +81,8 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     const presets = page.getByTestId('watcher-presets-settings');
     const scribeRow = presets.getByTestId('watcher-preset-row-scribe');
     await expect(scribeRow).toContainText('Built in');
-    await expect(scribeRow).toContainText('Turn end · compaction · worker report · every 10 min · after 30 tool calls');
+    await expect(scribeRow).toContainText('Turn end · compaction · worker report · every 10 min');
+    await expect(scribeRow).not.toContainText('tool calls');
     await page.screenshot({ path: `${SHOTS}/settings-list.png` });
 
     // 2. A built-in shows its prompt and triggers as settings rows.
@@ -90,18 +91,28 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     await expect(prompt).toHaveValue(/^You are the scribe/);
     await expect(presets.getByLabel('When a turn ends')).toHaveAttribute('data-state', 'checked');
     await expect(presets.getByLabel('Every')).toHaveValue('10');
-    await expect(presets.getByLabel('After')).toHaveValue('30');
+    await expect(presets.getByLabel('After')).toHaveValue('');
+    await expect(presets.getByLabel('Cooldown')).toHaveValue('5');
+    await expect(presets.getByLabel('Ledger entries')).toHaveAttribute('data-state', 'checked');
+    await expect(presets.getByLabel('Questions')).toHaveAttribute('data-state', 'checked');
+    await expect(presets.getByLabel('Concerns')).toHaveAttribute('data-state', 'unchecked');
     await page.screenshot({ path: `${SHOTS}/settings-editor.png` });
 
     // 3. Changed for this project; the command line sees the change.
     await prompt.fill('Record only benchmark results.');
     await presets.getByLabel('When the chat compacts').click();
     await presets.getByLabel('Every').fill('5');
+    await presets.getByLabel('Cooldown').fill('10');
+    await presets.getByLabel('Questions').click();
     await presets.getByRole('button', { name: 'Save' }).click();
     await expect(presets.getByRole('status')).toHaveText('Saved');
     const shown = watcher(chat, ['preset', 'show', 'scribe']);
     expect(JSON.parse(shown).prompt).toBe('Record only benchmark results.');
-    expect(JSON.parse(shown).triggers).toEqual({ events: ['turn-end', 'worker-report'], intervalSeconds: 300, toolCalls: 30 });
+    expect(JSON.parse(shown).triggers).toEqual({ events: ['turn-end', 'worker-report'], intervalSeconds: 300, toolCalls: 0, cooldownSeconds: 600 });
+    expect(JSON.parse(shown).returns).toEqual(['entries']);
+    await page.reload();
+    await expect(presets.getByLabel('Cooldown')).toHaveValue('10');
+    await expect(presets.getByLabel('Questions')).toHaveAttribute('data-state', 'unchecked');
     expect(watcher(chat, ['presets'])).toMatch(/scribe\s+Scribe\s+\(saved for this project, replaces the built-in\)/);
     await presets.getByTestId('back-to-list').click();
     await expect(scribeRow).toContainText('Edited');

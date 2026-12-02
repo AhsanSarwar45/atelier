@@ -15,7 +15,8 @@ const SCRIBE: WatcherPreset = {
   name: 'Scribe',
   prompt: 'You are the scribe.',
   scope: 'tree',
-  triggers: { events: ['turn-end', 'compaction'], intervalSeconds: 600, toolCalls: 30 },
+  triggers: { events: ['turn-end', 'compaction'], intervalSeconds: 600, toolCalls: 30, cooldownSeconds: 300 },
+  returns: ['entries', 'asks'],
   builtIn: true,
   savedIn: null,
   replaces: null,
@@ -85,11 +86,48 @@ it('saves a change for the project, and lists it as Edited', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await screen.findByRole('status');
   expect(saved.scribe.savedIn).toBe('project');
-  expect(saved.scribe.triggers).toEqual({ events: ['turn-end'], intervalSeconds: 300, toolCalls: 30 });
+  expect(saved.scribe.triggers).toEqual({ events: ['turn-end'], intervalSeconds: 300, toolCalls: 30, cooldownSeconds: 300 });
   expect(asks.find((a) => a.action === 'preset.save')?.projectId).toBe('p1');
 
   fireEvent.click(screen.getByTestId('back-to-list'));
   await waitFor(() => expect(screen.getByTestId('watcher-preset-row-scribe').textContent).toContain('Edited'));
+});
+
+it('shows and saves the cooldown and what the watcher sends back', async () => {
+  await shown('p1');
+  await openScribe();
+  expect((screen.getByLabelText('Cooldown') as HTMLInputElement).value).toBe('5');
+  expect(screen.getByLabelText('Ledger entries').getAttribute('data-state')).toBe('checked');
+  expect(screen.getByLabelText('Questions').getAttribute('data-state')).toBe('checked');
+  expect(screen.getByLabelText('Concerns').getAttribute('data-state')).toBe('unchecked');
+  fireEvent.change(screen.getByLabelText('Cooldown'), { target: { value: '10' } });
+  fireEvent.click(screen.getByLabelText('Concerns'));
+  fireEvent.click(screen.getByLabelText('Questions'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('status');
+  expect(saved.scribe.returns).toEqual(['entries', 'concerns']);
+  expect(saved.scribe.triggers.cooldownSeconds).toBe(600);
+});
+
+it('refuses a watcher that sends nothing back', async () => {
+  await shown('p1');
+  await openScribe();
+  fireEvent.click(screen.getByLabelText('Ledger entries'));
+  fireEvent.click(screen.getByLabelText('Questions'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Choose at least one thing the watcher sends back');
+  expect(saved).toEqual({});
+});
+
+it('gives a new preset every kind of reply and the default cooldown', async () => {
+  await shown('p1');
+  fireEvent.click(screen.getByRole('button', { name: 'New preset' }));
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'API guard' } });
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Flag API changes.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('status');
+  expect(saved['api-guard'].returns).toEqual(['entries', 'warnings', 'drift', 'concerns', 'asks']);
+  expect(saved['api-guard'].triggers.cooldownSeconds).toBe(180);
 });
 
 it('saves for every project from the app settings', async () => {

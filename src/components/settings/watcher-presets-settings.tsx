@@ -44,7 +44,9 @@ export interface WatcherPreset {
   name: string;
   prompt: string;
   scope: 'tree' | 'chat';
-  triggers: { events: string[]; intervalSeconds: number; toolCalls: number };
+  triggers: { events: string[]; intervalSeconds: number; toolCalls: number; cooldownSeconds?: number };
+  /** The kinds of reply the watcher sends back; absent means every kind. */
+  returns?: string[];
   builtIn: boolean;
   savedIn: Place | null;
   /** What deleting this saved preset brings back, if anything. */
@@ -58,6 +60,18 @@ export const EVENTS: { id: string; label: string; short: string; description: st
   { id: 'compaction', label: 'When the chat compacts', short: 'compaction', description: 'Before older messages are summarised' },
   { id: 'worker-report', label: 'When a worker reports', short: 'worker report', description: 'When a worker this chat started finishes a turn' },
 ];
+
+/** What a watcher can send back, in the order the server lists them. */
+export const KINDS: { id: string; label: string; description: string }[] = [
+  { id: 'entries', label: 'Ledger entries', description: 'Records what the chat tried, measured and decided' },
+  { id: 'warnings', label: 'Repeat warnings', description: 'Stops the chat when it repeats settled work' },
+  { id: 'drift', label: 'Drift warnings', description: 'Stops the chat when its work goes against what it was asked' },
+  { id: 'concerns', label: 'Concerns', description: 'Review notes, sent when the turn ends unless urgent' },
+  { id: 'asks', label: 'Questions', description: 'Asks the chat for a missing explanation or measurement' },
+];
+
+/** The cooldown, in seconds, of a preset that does not say. */
+const COOLDOWN_SECONDS = 180;
 
 /** "Turn end · every 10 min · after 30 tool calls". */
 export function triggerSummary(triggers: WatcherPreset['triggers']): string {
@@ -191,18 +205,24 @@ interface Draft {
   events: string[];
   minutes: string;
   toolCalls: string;
+  cooldown: string;
+  returns: string[];
   tree: boolean;
 }
 
 function draftOf(preset: WatcherPreset | null): Draft {
-  if (!preset) return { name: '', prompt: '', events: ['turn-end'], minutes: '', toolCalls: '', tree: true };
+  const all = KINDS.map((k) => k.id);
+  if (!preset) return { name: '', prompt: '', events: ['turn-end'], minutes: '', toolCalls: '', cooldown: String(COOLDOWN_SECONDS / 60), returns: all, tree: true };
   const { intervalSeconds, toolCalls, events } = preset.triggers;
+  const cooldownSeconds = preset.triggers.cooldownSeconds ?? COOLDOWN_SECONDS;
   return {
     name: preset.name,
     prompt: preset.prompt,
     events: [...events],
     minutes: intervalSeconds > 0 ? String(Math.round(intervalSeconds / 60)) : '',
     toolCalls: toolCalls > 0 ? String(toolCalls) : '',
+    cooldown: cooldownSeconds > 0 ? String(Math.round(cooldownSeconds / 60)) : '',
+    returns: preset.returns ? all.filter((k) => preset.returns?.includes(k)) : all,
     tree: preset.scope !== 'chat',
   };
 }
@@ -253,10 +273,13 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
   async function save() {
     const minutes = whole(draft.minutes);
     const toolCalls = whole(draft.toolCalls);
+    const cooldown = whole(draft.cooldown);
     if (!draft.name.trim()) return setError('Name is required');
     if (!draft.prompt.trim()) return setError('Prompt is required');
     if (minutes === null) return setError('Enter the minutes as a whole number');
     if (toolCalls === null) return setError('Enter the tool calls as a whole number');
+    if (cooldown === null) return setError('Enter the cooldown as a whole number of minutes');
+    if (draft.returns.length === 0) return setError('Choose at least one thing the watcher sends back');
     const id = preset?.id ?? slugOf(draft.name, presets.map((p) => p.id), 'watcher').slice(0, 40);
     setSaving(true);
     setError('');
@@ -271,7 +294,8 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
           prompt: draft.prompt.trim(),
           scope: draft.tree ? 'tree' : 'chat',
           output: 'notice',
-          triggers: { events: draft.events, intervalSeconds: minutes * 60, toolCalls },
+          returns: draft.returns,
+          triggers: { events: draft.events, intervalSeconds: minutes * 60, toolCalls, cooldownSeconds: cooldown * 60 },
         },
       });
       setNotice('Saved');
@@ -398,6 +422,26 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
             <span className="text-sm text-t-muted">tool calls</span>
           </div>
         </SettingRow>
+        <SettingRow label="Cooldown" description="The shortest time between two runs on one chat. Anything that happens meanwhile is read in the next run." htmlFor="watcher-preset-cooldown">
+          <div className="flex items-center gap-2">
+            <Input id="watcher-preset-cooldown" type="number" min={0} inputMode="numeric" value={draft.cooldown} placeholder="None" onChange={(e) => edit({ cooldown: e.target.value })} className="w-24" />
+            <span className="text-sm text-t-muted">minutes</span>
+          </div>
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="Sends back" description="Anything else in the watcher's reply is ignored.">
+        {KINDS.map((kind) => (
+          <SettingRow key={kind.id} label={kind.label} description={kind.description} htmlFor={`watcher-preset-returns-${kind.id}`}>
+            <Switch
+              id={`watcher-preset-returns-${kind.id}`}
+              checked={draft.returns.includes(kind.id)}
+              onCheckedChange={(on) => edit({
+                returns: KINDS.map((k) => k.id).filter((k) => (k === kind.id ? on : draft.returns.includes(k))),
+              })}
+            />
+          </SettingRow>
+        ))}
       </SettingsGroup>
 
       <p className="text-xs text-t-muted">

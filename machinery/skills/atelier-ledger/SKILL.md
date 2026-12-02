@@ -97,7 +97,8 @@ reopens the owner's decision.
   goes, with a note to find out why.
 - Watchers are side agents the app runs on this chat and its workers: at a
   turn's end, when a compaction starts, every few minutes and after a number
-  of tool calls, only when there is something new to read. `scribe` records
+  of tool calls, only when there is something new to read, and no more often
+  than their cooldown. Answering a watcher's question does not run it again. `scribe` records
   entries, `redundancy` warns of repeats, `drift` warns of work against what the
   chat was asked to do: the owner's messages, the brief and messages from
   the main chat, a workflow stage's prompt and the chat's open tasks.

@@ -5,7 +5,7 @@
 //! with, so changing a preset changes only watchers added afterwards.
 
 use super::ledger::{read, write};
-use super::watchers::built_in;
+use super::watchers::{built_in, COOLDOWN, KINDS};
 use super::{ApiError, WorkbenchState};
 use serde_json::{json, Value};
 
@@ -102,7 +102,7 @@ fn checked(preset: &Value) -> Result<Value, String> {
     }
     let triggers = preset.get("triggers").cloned().unwrap_or_else(|| json!({}));
     if !triggers.is_object() {
-        return Err("triggers is an object: events, intervalSeconds, toolCalls".into());
+        return Err("triggers is an object: events, intervalSeconds, toolCalls, cooldownSeconds".into());
     }
     let mut events = Vec::new();
     for event in triggers.get("events").and_then(Value::as_array).into_iter().flatten() {
@@ -115,20 +115,43 @@ fn checked(preset: &Value) -> Result<Value, String> {
             _ => return Err(format!("{event} is not an event; use {}", EVENTS.join(", "))),
         }
     }
-    let count = |key: &str| -> Result<u64, String> {
+    let count_or = |key: &str, otherwise: u64| -> Result<u64, String> {
         match triggers.get(key) {
-            None | Some(Value::Null) => Ok(0),
+            None | Some(Value::Null) => Ok(otherwise),
             Some(value) => value.as_u64().ok_or_else(|| format!("{key} is a whole number of 0 or more, not {value}")),
         }
     };
+    let count = |key: &str| count_or(key, 0);
     let interval = count("intervalSeconds")?;
     if interval != 0 && interval < 60 {
         return Err("intervalSeconds is 0 (off) or at least 60".into());
     }
     let tool_calls = count("toolCalls")?;
+    let cooldown = count_or("cooldownSeconds", COOLDOWN)?;
+    let returns: Vec<&str> = match preset.get("returns") {
+        None | Some(Value::Null) => KINDS.to_vec(),
+        Some(Value::Array(kinds)) => {
+            let mut picked = Vec::new();
+            for kind in kinds {
+                match kind.as_str() {
+                    Some(name) if KINDS.contains(&name) => {
+                        if !picked.contains(&name) {
+                            picked.push(name);
+                        }
+                    }
+                    _ => return Err(format!("{kind} is not a kind of reply; use {}", KINDS.join(", "))),
+                }
+            }
+            KINDS.iter().copied().filter(|kind| picked.contains(kind)).collect()
+        }
+        Some(other) => return Err(format!("returns is a list of kinds of reply, not {other}")),
+    };
+    if returns.is_empty() {
+        return Err("a watcher returns at least one kind of reply".into());
+    }
     Ok(json!({
-        "id": id, "name": name, "prompt": prompt, "scope": scope, "output": output, "builtIn": false,
-        "triggers": {"events": events, "intervalSeconds": interval, "toolCalls": tool_calls},
+        "id": id, "name": name, "prompt": prompt, "scope": scope, "output": output, "builtIn": false, "returns": returns,
+        "triggers": {"events": events, "intervalSeconds": interval, "toolCalls": tool_calls, "cooldownSeconds": cooldown},
     }))
 }
 
@@ -182,6 +205,18 @@ mod tests {
         assert_eq!(preset["output"], "notice");
         assert_eq!(preset["builtIn"], false);
         assert_eq!(preset["triggers"]["intervalSeconds"], 600);
+        assert_eq!(preset["triggers"]["cooldownSeconds"], COOLDOWN);
+        assert_eq!(preset["returns"], json!(KINDS));
+    }
+
+    #[test]
+    fn the_kinds_a_preset_returns_and_its_cooldown_are_kept() {
+        let mut preset = base();
+        preset["returns"] = json!(["asks", "entries", "asks"]);
+        preset["triggers"]["cooldownSeconds"] = json!(600);
+        let kept = checked(&preset).unwrap();
+        assert_eq!(kept["returns"], json!(["entries", "asks"]));
+        assert_eq!(kept["triggers"]["cooldownSeconds"], 600);
     }
 
     #[test]
@@ -196,5 +231,10 @@ mod tests {
         assert!(with("/triggers/toolCalls", json!(-1)).unwrap_err().contains("whole number"));
         assert!(with("/id", json!("Has Spaces")).unwrap_err().contains("lower-case"));
         assert!(with("/prompt", json!("  ")).unwrap_err().contains("prompt"));
+        let mut preset = base();
+        preset["returns"] = json!([]);
+        assert!(checked(&preset).unwrap_err().contains("at least one"));
+        preset["returns"] = json!(["gossip"]);
+        assert!(checked(&preset).unwrap_err().contains("not a kind"));
     }
 }

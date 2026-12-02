@@ -121,7 +121,7 @@ much it has read.
 
 | Trigger | Runs |
 |---|---|
-| events: `turn-end` | a turn ends (a mid-turn state goes to idle, waiting_for_agents, stopped or errored, and no waiting message continues it) |
+| events: `turn-end` | a turn ends (a mid-turn state goes to idle, waiting_for_agents, stopped or errored, and no queued message continues it) |
 | events: `compaction` | a compaction starts |
 | events: `worker-report` | a worker's turn ends, for its orchestrator's watcher |
 | `intervalSeconds` | the interval passed since the last run |
@@ -132,13 +132,27 @@ Every trigger but Run now runs only when the chat said something since the
 watcher's last run, so an idle chat costs nothing. A paused watcher does not
 run.
 
+- **Cooldown.** A watcher runs on one chat at most once per its
+  `cooldownSeconds`. An event that comes while it runs or cools down is not
+  lost: the watcher runs once when both are over, and that run reads all
+  that happened meanwhile.
+- **No self-trigger.** Every line a watcher sends names it. A turn started by
+  that line, such as the chat answering the scribe's question, does not run
+  that watcher; the next run reads the answer. Lines watchers send are not
+  read as the chat's own activity.
+
+Without these, a watcher's note ended the chat's turn, the turn's end ran the
+watcher, and the watcher sent another note: the scribe ran about every 20
+seconds across an orchestrator and two workers.
+
 ### A run
 
 The model gets the watcher's prompt, the reply shape, what the chat was
 asked to do, its ledger and its new activity, and answers with the kinds its
 preset returns, out of `{"entries", "warnings", "drift", "concerns",
-"asks"}`. A preset's `returns` lists them; a built-in returns only what its
-job covers, and a preset the owner wrote without `returns` gets every kind.
+"asks"}`. A preset's `returns` lists them, and the owner picks them under
+Sends back in the preset's editor. A built-in returns only what its job
+covers; a new preset returns every kind until the owner turns some off.
 A kind the watcher does not return is dropped from its reply, so the scribe
 records and asks but never sends a review note. The new activity is
 the chat's words, the tools it called, and the last 600 characters each tool
@@ -147,7 +161,7 @@ printed, where a benchmark's numbers usually are.
 - Entries go to the chat's first topic, as that chat's. An unexplained
   attempt makes the watcher ask the chat why, and tells its orchestrator.
 - Warnings cite an entry (#N). A chat mid-turn is interrupted: the warning
-  waits first in line and the turn is cancelled, as an orchestrator's
+  is queued first and the turn is cancelled, as an orchestrator's
   message to a busy worker is. The orchestrator is told too.
 - Drift quotes the words of the request it conflicts with.
 - A concern quotes the chat's words or a tool's output it is about, such as
@@ -170,11 +184,11 @@ Built in:
 
 | Preset | Does | Triggers |
 |---|---|---|
-| scribe | records entries; asks for missing explanations | turn-end, compaction, worker-report; intervalSeconds 600; toolCalls 30 |
-| redundancy | warns of repeats of the ledger | as scribe |
-| drift | warns of work against what the chat was asked to do | turn-end; intervalSeconds 900 |
-| performance | raises a cost out of proportion to the work's share (grass taking 50 ms of a 16.6 ms frame), a cost that got worse unremarked, or work whose cost matters left unmeasured | turn-end, worker-report; intervalSeconds 900 |
-| verification | raises a result its evidence does not support: a build without the change, the wrong baseline, old numbers quoted as current, runs picked after seeing them, a report the code or output contradicts | turn-end, worker-report |
+| scribe | records entries; asks for missing explanations | turn-end, compaction, worker-report; intervalSeconds 600; cooldown 300 |
+| redundancy | warns of repeats of the ledger | as scribe, and toolCalls 30 to catch a repeat while it is under way; cooldown 120 |
+| drift | warns of work against what the chat was asked to do | turn-end; intervalSeconds 900; cooldown 300 |
+| performance | raises a cost out of proportion to the work's share (grass taking 50 ms of a 16.6 ms frame), a cost that got worse unremarked, or work whose cost matters left unmeasured | turn-end, worker-report; intervalSeconds 900; cooldown 300 |
+| verification | raises a result its evidence does not support: a build without the change, the wrong baseline, old numbers quoted as current, runs picked after seeing them, a report the code or output contradicts | turn-end, worker-report; cooldown 120 |
 
 Each returns: scribe entries and asks; redundancy warnings; drift drift;
 performance concerns and asks; verification concerns.
@@ -188,7 +202,11 @@ One saved for the project beats one saved for every project, which beats a
 built-in with the same id; deleting a saved copy brings back the one below
 it, so deleting a changed built-in resets it to its default. Triggers are
 checked on save: events from turn-end, compaction and worker-report,
-intervalSeconds 0 or at least 60, toolCalls 0 or more. A watcher keeps the
+intervalSeconds 0 or at least 60, toolCalls 0 or more, cooldownSeconds 0 or
+more (180 when left out), and `returns` at least one kind. Watchers and
+presets saved before `returns` and `cooldownSeconds` existed were given them
+once, when the app started: a copy of a built-in got the built-in's, any
+other every kind and 180 seconds. A watcher keeps the
 copy it was added with, so a change reaches only watchers added afterwards.
 Each watcher runs in a side chat of its own. It starts on the watched
 chat's account, model and effort; the owner can pick others on the card,
@@ -213,8 +231,9 @@ no watcher reads it.
 - Settings → Watchers, in the project and the app settings, lists the
   presets like workflows: name, triggers and where each comes from (Built
   in, All projects, Edited, Custom). One opens in an editor of settings
-  rows: General (name, Watch workers), Prompt, and Runs (one switch per
-  event, Every N minutes, After N tool calls), with Duplicate, Reset to
+  rows: General (name, Watch workers), Prompt, Runs (one switch per
+  event, Every N minutes, After N tool calls, Cooldown in minutes) and Sends
+  back (one switch per kind of reply), with Duplicate, Reset to
   default and Delete under More actions.
 - The Ledger tab shows the entries, filtered by type, each with its status and a
   link to the chat it came from, and topics the chat may want to attach.

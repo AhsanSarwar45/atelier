@@ -1023,6 +1023,61 @@ async fn a_concern_that_is_not_urgent_waits_for_the_turn_to_end() {
 }
 
 #[tokio::test]
+async fn a_watcher_waits_out_its_cooldown_and_then_runs_once_for_what_came_meanwhile() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift", "triggers": {"cooldownSeconds": 2}})).await;
+    turn(&fixture, "plain", "m1", "Working.").await;
+    runs(&fixture, "plain", "drift", 1, 4000).await;
+    turn(&fixture, "plain", "m2", "Working more.").await;
+    turn(&fixture, "plain", "m3", "Still working.").await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let cooling = runs(&fixture, "plain", "drift", 2, 100).await;
+    assert_eq!(cooling.len(), 1, "a watcher ran again inside its cooldown: {cooling:?}");
+    let later = runs(&fixture, "plain", "drift", 2, 5000).await;
+    assert_eq!(later.len(), 2, "the turns that ended in its cooldown never ran it: {later:?}");
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let all = runs(&fixture, "plain", "drift", 3, 100).await;
+    assert_eq!(all.len(), 2, "two turns that ended in one cooldown ran it twice: {all:?}");
+}
+
+#[tokio::test]
+async fn a_turn_that_answers_a_watcher_does_not_run_that_watcher_again() {
+    let fixture = fixture().await;
+    topic(&fixture, "uploads", "Upload time", "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "scribe", "triggers": {"cooldownSeconds": 0}})).await;
+    turn(&fixture, "plain", "m1", "scene:scribe-unexplained Batching did nothing, dropping it.").await;
+    runs(&fixture, "plain", "scribe", 1, 4000).await;
+    let mut sent = None;
+    for _ in 0..50 {
+        sent = fixture.seen.lock().unwrap().iter()
+            .find(|(k, f)| k == "PromptSend" && f["sessionId"] == "plain" && f["text"].as_str().is_some_and(|t| t.contains("why did")))
+            .map(|(_, f)| f.clone());
+        if sent.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let sent = sent.expect("the scribe never asked the chat why");
+
+    // The chat answers the scribe's question, as a turn the scribe's line started.
+    goes(&fixture, "plain", &["thinking"]).await;
+    asked(&fixture, "plain", "u1", sent["text"].as_str().unwrap(), Some(sent["from"].clone())).await;
+    says(&fixture, "plain", "m2", "Batching was limited by the disk queue depth.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let answered = runs(&fixture, "plain", "scribe", 2, 100).await;
+    assert_eq!(answered.len(), 1, "the turn answering the scribe ran the scribe again: {answered:?}");
+
+    // The chat's own next turn runs it, and it reads the answer then, but not its own question.
+    turn(&fixture, "plain", "m3", "Moving on to compression.").await;
+    runs(&fixture, "plain", "scribe", 2, 4000).await;
+    let prompts = watcher_prompts(&fixture, "You are the scribe");
+    let last = prompts.last().expect("the scribe was never prompted");
+    assert!(last.contains("limited by the disk queue depth"), "the next run did not read the chat's answer: {last}");
+    assert!(!last.contains("Find the technical cause"), "the scribe read its own question as the chat's work: {last}");
+}
+
+#[tokio::test]
 async fn a_quiet_watcher_posts_nothing() {
     let fixture = fixture().await;
     topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
@@ -1076,7 +1131,7 @@ async fn the_watcher_list_gives_status_last_run_and_warnings() {
 async fn the_watcher_list_says_its_model_its_counts_and_what_it_is_checking() {
     let fixture = fixture().await;
     topic(&fixture, "tiles", "Tile lookup speed", "orch").await;
-    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe", "triggers": {"cooldownSeconds": 0}})).await;
     goes(&fixture, "orch", &["thinking"]).await;
     says(&fixture, "orch", "m1", "scene:scribe-tried Cached the index in a HashMap; it was slower.").await;
     goes(&fixture, "orch", &["idle"]).await;
@@ -1283,7 +1338,7 @@ async fn a_watcher_runs_in_a_chat_of_its_own_on_the_watched_chats_account_and_mo
 #[tokio::test]
 async fn a_watchers_account_and_model_can_be_changed() {
     let fixture = fixture().await;
-    watchers(&fixture, json!({"action": "add", "session": "picky", "preset": "drift"})).await;
+    watchers(&fixture, json!({"action": "add", "session": "picky", "preset": "drift", "triggers": {"cooldownSeconds": 0}})).await;
     turn(&fixture, "picky", "m1", "Working.").await;
     let first = side_chat(&fixture, "picky", "drift", 4000).await.expect("the watcher never started a chat");
     runs(&fixture, "picky", "drift", 1, 4000).await;
