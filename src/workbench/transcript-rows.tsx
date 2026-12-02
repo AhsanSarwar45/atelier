@@ -64,9 +64,9 @@ import { sendCommand, useLatestItem, type TranscriptItem } from '@/workbench/use
 /**
  * One permission card. Collapses to its answer once the human has clicked.
  *
- * `sentBy` and `askedBy` are set when a SENT-OFF agent raised the question. The
+ * `sentBy` and `askedBy` are set when a SUBAGENT raised the question. The
  * card then says whose question it is, because a card that reads as the chat's
- * own when a helper raised it is asking the reader to allow something nobody in
+ * own when a subagent raised it is asking the user to allow something nobody in
  * front of them chose to do (docs/agent-workbench.md §8.2.7).
  */
 export const PermissionCard = memo(function PermissionCard({
@@ -103,7 +103,7 @@ export const PermissionCard = memo(function PermissionCard({
   // What it says about who is asking. A brief where the row had one, and the
   // plain fact where it did not: either way the reader is told this is not the
   // agent they are talking to.
-  const raisedBy = sentBy ? askedBy || 'an agent this chat sent off' : null;
+  const raisedBy = sentBy ? askedBy || 'a subagent of this chat' : null;
 
   if (chosen) {
     // What was chosen is an option id in the agent's own vocabulary — Claude
@@ -529,37 +529,37 @@ export function useOpen(start = false): [boolean, (open: boolean) => void] {
  * output in chat for that" (bw-1u1, docs/agent-workbench.md §8.2.4).
  */
 /**
- * The mark every row a SENT-OFF agent produced carries: stepped in, with a line
+ * The mark every row a SUBAGENT produced carries: stepped in, with a line
  * down its left. One constant for the three kinds of row it can be — a command,
- * a sentence, a thought — because a helper's work reading as one block is the
+ * a sentence, a thought — because a subagent's work reading as one block is the
  * whole point, and three hand-written indents drift (bw-7ks.22.2).
  */
-export const SENT_OFF = 'ml-6 border-l-2 border-violet-500/50 pl-3';
+export const SUBAGENT_RAIL = 'ml-6 border-l-2 border-violet-500/50 pl-3';
 
 /**
- * Whether a helper produced this row, from the call it says it came from.
+ * Whether a subagent produced this row, from the call it says it came from.
  *
  * Asked loosely on purpose. A row folded from a chat's own record — and a row
  * that reached the browser in a frame an older sidecar wrote — carries no such
  * field at all rather than an empty one, and a strict `!== null` reads that
- * absence as a helper. Every message in the chat then wore the rail, and the
- * indent it adds beats the margin that holds the reader's own words to the
- * right, so his messages moved to the wrong end of the page (bw-jkh2.15).
+ * absence as a subagent. Every message in the chat then wore the rail, and the
+ * indent it adds beats the margin that holds the user's own messages to the
+ * right, so the user's messages moved to the wrong end of the page (bw-jkh2.15).
  */
-export const sentOff = (parentId: string | null | undefined): boolean => parentId != null;
+export const fromSubagentCall = (parentId: string | null | undefined): boolean => parentId != null;
 
 /**
- * Whether these rows are drawn inside the helper's own pane (agent-view.tsx).
+ * Whether these rows are drawn inside the subagent's own pane (agent-view.tsx).
  *
- * There every row is the helper's, so the rail that tells its rows apart from
+ * There every row is the subagent's, so the rail that tells its rows apart from
  * the chat's says nothing, and a stripe and an indent on every row of the pane
  * is all it adds.
  */
-export const InHelperPane = createContext(false);
+export const InSubagentPane = createContext(false);
 
-/** The rail's classes where it means something, and nothing in the helper's own pane. */
+/** The rail's classes where it means something, and nothing in the subagent's own pane. */
 function useRail(): string {
-  return useContext(InHelperPane) ? '' : SENT_OFF;
+  return useContext(InSubagentPane) ? '' : SUBAGENT_RAIL;
 }
 
 /**
@@ -632,7 +632,7 @@ export const ToolRow = memo(function ToolRow({
   // Paged transcripts intentionally defer command bodies. The server already
   // classified the bounded input before removing it, so recomputing from `{}`
   // would degrade a precise persisted title (for example "Waited for child")
-  // to a generic one ("Waited for a helper") after reload.
+  // to a generic one ("Waited for a subagent") after reload.
   const ran = item.detailsDeferred && !detail && item.ranKind
     ? { said: item.title, kind: item.ranKind, grave: item.ranGrave ?? false }
     : whatItRan(shown.name, shown.input);
@@ -653,13 +653,13 @@ export const ToolRow = memo(function ToolRow({
     ? whileItRuns(ran.said)
     // Agent lifecycle/completion events carry the final actor-specific title.
     // Re-deriving it from the original prompt turns "reviewer finished" back
-    // into "Sent off a helper" after reload.
+    // into "Started a subagent" after reload.
     : ranKind === 'agent' && item.title !== item.name ? item.title : ran.said);
 
   return (
     <div
       data-testid={nested ? 'subagent-tool-row' : 'tool-row'}
-      // The call's own id, so a helper's words can be shown to hang off THIS
+      // The call's own id, so a subagent's words can be shown to hang off THIS
       // row rather than merely to be indented near it (bw-7ks.22.2).
       data-tool-id={item.id}
       data-tool-status={item.status}
@@ -720,7 +720,7 @@ export const ToolRow = memo(function ToolRow({
           )}
           <span className="ml-auto shrink-0 uppercase tracking-wide">{item.status}</span>
         </Row>
-        {/* What the agent this call sent away is doing NOW, in its own words.
+        {/* What the subagent this call started is doing NOW, in its own words.
             Only while it is still going: once the call is over, what it did is
             in its answer and this line is a stale guess (bw-7ks.22.2). */}
         {item.summary && item.status === 'running' && (
@@ -773,7 +773,7 @@ export const ToolRow = memo(function ToolRow({
 /**
  * A line about the chat's own machinery: you stopped it, a busy service being
  * ridden out, the conversation folding itself up, a rule of yours refusing the
- * turn, an agent sent off, or a kind of message this app has no name for.
+ * turn, a subagent started, or a kind of message this app has no name for.
  *
  * It is a row of the same width and the same build as the commands around it,
  * in its family's colour (src/workbench/machine-lines.ts) — which is what makes
@@ -897,7 +897,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ item }: { item: Extra
       data-testid="thinking-block"
       data-done={item.done}
       data-sent-by={item.parentId ?? undefined}
-      className={cn('text-sm', sentOff(item.parentId) && rail)}
+      className={cn('text-sm', fromSubagentCall(item.parentId) && rail)}
     >
       <Row
         look="quiet"
@@ -983,7 +983,7 @@ export function WorkingLine({
   label: string;
   /**
    * What this particular one is, beside the label — the time a limit lifts, how
-   * many helpers are out. Null when the state carries nothing beyond itself.
+   * many subagents are running. Null when the state carries nothing beyond itself.
    */
   detail?: string | null;
   /**
@@ -1132,7 +1132,7 @@ const MessageRow = memo(function MessageRow({
     <div
       {...actions.box}
       data-testid={item.role === 'assistant' ? 'assistant-message' : 'user-message'}
-      // Which call this came from, when it came from a helper rather than from
+      // Which call this came from, when it came from a subagent rather than from
       // the agent you are talking to (bw-7ks.22.2).
       data-sent-by={sentBy ?? undefined}
       // The presenter call these widgets came from, when no reply carried
@@ -1150,13 +1150,13 @@ const MessageRow = memo(function MessageRow({
       // mostly commands, and a tint alone did not carry far enough down a page
       // of them to find a sentence by; the edge is what makes a message findable
       // at a scroll's speed (bw-jkh2.16, bw-jkh2.18). The violet rail is not
-      // used here: it means a HELPER wrote the row, and it wins over the
+      // used here: it means a SUBAGENT wrote the row, and it wins over the
       // speaker's own edge when both are true.
       //
       // The agent's side takes the column by being left to fill it, never by
       // being told to be the whole of it: a width of 100% is measured from the
-      // frame, not from where the message actually starts, so a helper's
-      // message — which is indented under the call that sent it — reached past
+      // frame, not from where the message actually starts, so a subagent's
+      // message — which is indented under the call that started it — reached past
       // the right edge by exactly that indent and gave the whole conversation a
       // sideways scrollbar (bw-n6yh.14).
       className={cn(
@@ -1164,7 +1164,7 @@ const MessageRow = memo(function MessageRow({
         bare ? null : item.role === 'user'
           ? 'ml-auto max-w-[75ch] border-l-2 border-primary/70 bg-primary/15 text-foreground'
           : 'border-r-2 border-muted-foreground/40 bg-muted/40 text-foreground',
-        sentOff(sentBy) && rail,
+        fromSubagentCall(sentBy) && rail,
       )}
     >
       {/* His own message shows every file it carries; the agent's shows
@@ -1224,7 +1224,7 @@ interface Automated {
  * still told apart by the fixed words the server wrote it in (owner-answer.ts).
  */
 function automatedOf(item: Extract<TranscriptItem, { kind: 'message' }>): Automated | null {
-  if (item.role !== 'user' || item.images.length || sentOff(item.parentId)) return null;
+  if (item.role !== 'user' || item.images.length || fromSubagentCall(item.parentId)) return null;
   const answers = ownerAnswers(item.text);
   if (item.from) {
     const lines = answers && answers.length > 1 ? answers.map((a) => a.line) : [item.from.label];
@@ -1751,7 +1751,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   const item = useLatestItem(sessionId, drawnAs);
   switch (item.kind) {
     case 'tool':
-      return <ToolRow item={item} nested={sentOff(item.parentId)} sessionId={sessionId} onLook={onLook} />;
+      return <ToolRow item={item} nested={fromSubagentCall(item.parentId)} sessionId={sessionId} onLook={onLook} />;
     case 'thinking':
       return <ThinkingBlock item={item} />;
     case 'ask':

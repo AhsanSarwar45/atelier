@@ -35,9 +35,9 @@ pub const STATE: &str = "/var/lib/atelier-sudo";
 /// How long a setup code may be used for.
 const CODE_LIFETIME_MS: i64 = 10 * 60 * 1000;
 
-/// What this helper can do, so Settings can tell an installed helper that is
+/// What this root helper can do, so Settings can tell an installed root helper that is
 /// too old for the app. 2: approving with the password window.
-pub const HELPER_VERSION: u32 = 2;
+pub const ROOT_HELPER_VERSION: u32 = 2;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -82,7 +82,7 @@ impl Config {
                 }
                 "--enroll-code" => config.enroll_code = Some(value()?),
                 "--owner-uid" => config.owner_uid = Some(value()?.parse().map_err(|_| "--owner-uid is a user id")?),
-                other => return Err(format!("unknown helper option {other}")),
+                other => return Err(format!("unknown root helper option {other}")),
             }
         }
         if config.keys.as_os_str().is_empty() {
@@ -99,7 +99,7 @@ pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-/// A path the helper will touch: absolute, with no `.` or `..` parts.
+/// A path the root helper will touch: absolute, with no `.` or `..` parts.
 pub fn clean_path(path: &str) -> Result<&Path, String> {
     let p = Path::new(path);
     if !p.is_absolute() {
@@ -145,7 +145,7 @@ impl State {
         self.grants.get_mut(id).ok_or_else(|| format!("there is no grant {id}"))
     }
 
-    /// Where `path` is on this machine: under the helper's root, through no
+    /// Where `path` is on this machine: under the root helper's root, through no
     /// symbolic link, so a listed path cannot be made to point elsewhere.
     fn under_root(&self, path: &str) -> Result<PathBuf, String> {
         let relative = clean_path(path)?.strip_prefix("/").map_err(|e| e.to_string())?;
@@ -279,7 +279,7 @@ fn handle(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value, 
         }
         "keys" => {
             let state = shared.lock().unwrap();
-            Ok(json!({ "count": state.trusted().len(), "rpIds": state.config.rp_ids, "helper": HELPER_VERSION }))
+            Ok(json!({ "count": state.trusted().len(), "rpIds": state.config.rp_ids, "helper": ROOT_HELPER_VERSION })) // the root helper's version
         }
         "enroll-code" => {
             let mut state = shared.lock().unwrap();
@@ -295,7 +295,7 @@ fn handle(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value, 
             Ok(json!({ "code": code, "minutes": CODE_LIFETIME_MS / 60_000 }))
         }
         "enroll" => enroll(shared, request),
-        other => Err(format!("{other} is not something the helper does")),
+        other => Err(format!("{other} is not something the root helper does")),
     }
 }
 
@@ -548,7 +548,7 @@ fn package(shared: &Shared, request: &Value) -> Result<Value, String> {
         allowed(&mut state, id, "package", &detail, |g| {
             g.scope == "anything" || names.iter().all(|n| g.items.allows_package(&verb, n))
         })?;
-        let manager = state.machine.packages().ok_or("no package manager this helper knows is installed")?;
+        let manager = state.machine.packages().ok_or("no package manager this root helper knows is installed")?;
         (state.machine.clone(), manager)
     };
     let mut changes = Vec::new();

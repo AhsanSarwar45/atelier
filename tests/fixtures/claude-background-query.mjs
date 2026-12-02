@@ -54,34 +54,34 @@ async function seed(params) {
         yield state('idle');
         continue;
       }
-      const task_id = `helper-${turn}`;
+      const task_id = `subagent-${turn}`;
       yield frame({ type: 'system', subtype: 'task_started', task_id, tool_use_id: `toolu_${task_id}`, description: 'Explore the project', subagent_type: 'Explore' });
-      yield text('The parent answer is complete. A background helper is still working.');
+      yield text('The parent answer is complete. A background subagent is still working.');
       yield result();
       yield state('idle');
       appendFileSync(resolve(params.cwd, 'background-turns'), `${turn}\n`);
       let asked = false;
       let questioned = false;
-      while (!existsSync(resolve(params.cwd, `finish-helper-${turn}`))) {
-        if (!asked && existsSync(resolve(params.cwd, `ask-helper-${turn}`))) {
+      while (!existsSync(resolve(params.cwd, `finish-subagent-${turn}`))) {
+        if (!asked && existsSync(resolve(params.cwd, `ask-subagent-${turn}`))) {
           asked = true;
           await client.requestPermission({
             sessionId,
-            toolCall: { toolCallId: `permission-${turn}`, title: 'Helper needs permission', status: 'pending', kind: 'read' },
-            options: [{ optionId: 'allow-once', name: 'Allow helper', kind: 'allow_once' }, { optionId: 'reject', name: 'Reject helper', kind: 'reject_once' }],
+            toolCall: { toolCallId: `permission-${turn}`, title: 'Subagent needs permission', status: 'pending', kind: 'read' },
+            options: [{ optionId: 'allow-once', name: 'Allow subagent', kind: 'allow_once' }, { optionId: 'reject', name: 'Reject subagent', kind: 'reject_once' }],
           });
         }
-        if (!questioned && existsSync(resolve(params.cwd, `question-helper-${turn}`))) {
+        if (!questioned && existsSync(resolve(params.cwd, `question-subagent-${turn}`))) {
           questioned = true;
           await client.createElicitation({
-            sessionId, mode: 'form', message: 'A helper has a question.',
-            requestedSchema: { type: 'object', properties: { direction: { type: 'string', title: 'Direction', enum: ['Continue helper', 'Pause helper'] } }, required: ['direction'] },
+            sessionId, mode: 'form', message: 'A subagent has a question.',
+            requestedSchema: { type: 'object', properties: { direction: { type: 'string', title: 'Direction', enum: ['Continue subagent', 'Pause subagent'] } }, required: ['direction'] },
           });
         }
         await new Promise(r => setTimeout(r, 50));
       }
       yield frame({ type: 'system', subtype: 'task_notification', task_id, tool_use_id: `toolu_${task_id}`, status: 'completed', output_file: '', summary: 'done' });
-      yield text('The helper finished and its followup is complete.');
+      yield text('The subagent finished and its followup is complete.');
       yield result({ origin: { kind: 'task-notification' } });
       yield state('idle');
     }

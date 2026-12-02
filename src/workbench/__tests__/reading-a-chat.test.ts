@@ -409,7 +409,7 @@ describe('a conversation handed over by an older sidecar', () => {
     vi.unstubAllGlobals();
   });
 
-  /** The conversation as a sidecar that has never heard of sent-off work sends it. */
+  /** The conversation as a sidecar that has never heard of subagents sends it. */
   function anOlderChat(): Record<string, unknown> {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the fields are left out on purpose
     const { agents, todos, menu, ...rest } = foldAll(aWholeChat(2));
@@ -447,7 +447,7 @@ describe('a conversation handed over by an older sidecar', () => {
         at: '2026-08-20T00:00:01.000Z',
         agentId: 'a1',
         toolCallId: null,
-        kind: 'helper',
+        kind: 'subagent',
         what: 'check the login code',
         agentType: null,
         model: null,

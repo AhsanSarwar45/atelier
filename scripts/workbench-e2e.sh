@@ -83,7 +83,7 @@ SERVER_LOG="$RUN/server.log"
 : > "$SERVER_LOG"
 
 # By port, never by name: another Atelier serves the owner's board on this
-# machine. A run that leaves a helper behind, or a hand-started instance, keeps
+# machine. A run that leaves a server behind, or a hand-started instance, keeps
 # its port — and the server we are about to start cannot bind it, so the browser
 # is served by yesterday's code while every log here says the run is fresh.
 # An occupied port belongs to someone else. Fail rather than trying to make it
@@ -196,7 +196,7 @@ cleanup() {
   mapfile -t owned < <(descendants_of "$SERVER_PID")
   owned+=("$SERVER_PID")
   # A restart test replaces the original server. Those replacements cannot be
-  # descendants of a process they deliberately stopped, so the restart helper
+  # descendants of a process they deliberately stopped, so the restart test helper
   # records each exact PID for this disposable run. Take each replacement's
   # own children first, then the recorded server — never a name-matched process
   # and never anything outside this run directory.
@@ -241,7 +241,7 @@ for _ in $(seq 1 60); do
 done
 curl -sf "$BEADS_E2E_URL/api/workbench/health" || { echo "native chat did not come up"; tail -30 "$SERVER_LOG"; exit 1; }
 if ss -lntH "sport = :$BEADS_WORKBENCH_PORT" 2>/dev/null | grep -q .; then
-  echo "native chat unexpectedly opened the retired helper port $BEADS_WORKBENCH_PORT"; exit 1
+  echo "native chat unexpectedly opened the retired workbench server port $BEADS_WORKBENCH_PORT"; exit 1
 fi
 echo
 

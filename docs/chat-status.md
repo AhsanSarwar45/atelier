@@ -34,7 +34,7 @@ outcome. A detached chat keeps only a terminal outcome.
 panel task that is shown to have ended:
 - by the notice the provider wrote in its record;
 - by a command's output file that no process holds any more;
-- by a helper's own record ending its reply, whose last words become the
+- by a subagent's own record ending its reply, whose last words become the
   answer;
 - by the chat's process being gone.
 
@@ -109,11 +109,11 @@ A rendered tool call can name the status only while the chat is running a tool;
 stopped, failed and sleeping states have no activity detail or clock.
 
 Session metadata belongs to the session that sent it. The shared normalizer
-uses the same helper ownership lookup as messages and tools before interpreting
-status, cycle, phase, failure, title or timestamp metadata. A helper's idle
-notification cannot finish its parent's turn, including when the helper has
-already completed and its last metadata arrives late. Helper lifecycle updates
-still populate the helper panel; the parent's own terminal signals still settle
+uses the same subagent ownership lookup as messages and tools before interpreting
+status, cycle, phase, failure, title or timestamp metadata. A subagent's idle
+notification cannot finish its parent's turn, including when the subagent has
+already completed and its last metadata arrives late. Subagent lifecycle updates
+still populate the subagent panel; the parent's own terminal signals still settle
 its turn. `a-child-finishing-does-not-idle-its-parent.spec.ts` reproduces this
 boundary through the ACP fixture for both provider labels, across a status
 sweep and reload, then checks the parent's actual completion.
@@ -139,14 +139,14 @@ against an isolated app with that peer configured for both providers.
 The browser regression also holds an old prompt response until the next turn
 starts, proving that its delayed completion cannot clear the new activity.
 
-## Parent completion while helpers work
+## Parent completion while subagents work
 
 Claude ACP 0.73.0 deliberately holds its prompt response after the parent's SDK
 result while a background subagent is live (upstream issues 864/866). The hold
-keeps helper output and permission requests inside a valid ACP turn. Therefore
+keeps subagent output and permission requests inside a valid ACP turn. Therefore
 an SDK `end_turn` in the native transcript is not necessarily an ACP prompt
 completion. The reported Mobile app critical issues chat reached this hold:
-its root answer ended and usage arrived, while a helper kept running.
+its root answer ended and usage arrived, while a subagent kept running.
 
 The bundled adapter now emits `_meta.atelier.turnPhase=waiting_for_agents`
 when it defers settlement. The normalizer closes only the parent's message
@@ -155,7 +155,7 @@ lanes and publishes the canonical `waiting_for_agents` state. All screens draw
 fresh root output can. The final ACP response uses the usual turn cleanup and
 Idle. Permission and question answers update their pending-request facts; the shared
 reconciler then derives the current activity. They contain no separate status
-restoration rule that could overwrite the helper phase or revive a finished turn.
+restoration rule that could overwrite the subagent phase or revive a finished turn.
 
 ## Turns the agent starts by itself
 
@@ -195,11 +195,11 @@ session test double. It needs no credentials or live model. Compile revision
 fixture executable in an isolated app. Run `claude-background-turn.spec.ts`
 with `BEADS_E2E_URL`, `WORKBENCH_E2E_RUN`, and `CLAUDE_ACP_TEST_SOURCE` set.
 `CLAUDE_PHASE_BASELINE=1` with the unpatched adapter reproduces Answering after
-the parent's final answer. The patched test covers helper work, reload,
+the parent's final answer. The patched test covers subagent work, reload,
 permission/question answers, natural Idle, Stop/process exit, and a new turn.
 
-Before/after browser evidence: `tests/results/bw-b0m4-helper-before.png` and
-`tests/results/bw-b0m4-helper-after.png`. These use the real adapter with a fake
+Before/after browser evidence: `tests/results/bw-b0m4-subagent-before.png` and
+`tests/results/bw-b0m4-subagent-after.png`. These use the real adapter with a fake
 provider stream; they do not claim to be captures of the owner's running chat.
 
 ## Architectural regression
@@ -210,7 +210,7 @@ Answering, including its stored status event. No event is broadcast and the
 provider remains silent. The baseline reopens with Answering and Stop. The
 fixed app repairs it to Idle on open, on sending, and through the periodic
 sweep without any interaction. The reverse corruption (Idle during a live
-helper turn) is repaired back to Background working, and Stop/reload are verified.
+subagent turn) is repaired back to Background working, and Stop/reload are verified.
 This tests recovery rather than assuming every completion event arrives.
 
 Evidence: `tests/results/bw-b0m4-reconcile-before.png` and

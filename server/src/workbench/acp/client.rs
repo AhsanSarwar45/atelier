@@ -89,7 +89,7 @@ pub struct ListedSession {
 /// How this client introduces itself.
 ///
 /// `live` says whether an agent it sends work off to may be handed over as a
-/// session of its own. That is worth having on a chat being driven — a helper
+/// session of its own. That is worth having on a chat being driven — a subagent
 /// gets its own transcript, its own clock and its own bill — but it is a
 /// promise about a running agent, and a replay has none: the bundled claude
 /// adapter, told this client takes native subagent sessions, withholds every
@@ -789,7 +789,7 @@ enum Control {
     Interrupt {
         reply: Reply,
     },
-    /// Stop the tools the main agent is running and nothing it sent away:
+    /// Stop the tools the main agent is running and none of its subagents:
     /// Atelier's own `_atelier/session/stop-main`, which only the Claude kit
     /// answers (bw-pnhyd.1).
     StopMain {
@@ -1031,28 +1031,28 @@ async fn append(database: &ChatDb, events: Vec<Event>) -> Result<(), agent_clien
 }
 
 /**
- * Tell the chat which model and effort its Claude helpers run on, read from
- * each helper's own record (bw-q2ldn).
+ * Tell the chat which model and effort its Claude subagents run on, read from
+ * each subagent's own record (bw-q2ldn).
  *
  * Claude writes a reply to the record a moment after the adapter streams it,
- * so a helper that has just answered may not be written down yet. It is asked
- * again a few times over the next half minute; a helper still running is asked
+ * so a subagent that has just answered may not be written down yet. It is asked
+ * again a few times over the next half minute; a subagent still running is asked
  * again with its next report anyway.
  */
-async fn tell_helper_settings(
-    settings: Arc<std::sync::Mutex<super::super::claude::history::HelperSettings>>,
+async fn tell_subagent_settings(
+    settings: Arc<std::sync::Mutex<super::super::claude::history::SubagentSettings>>,
     database: ChatDb,
     session: String,
     config: std::path::PathBuf,
     remote: String,
-    helpers: Vec<String>,
+    subagents: Vec<String>,
 ) {
     for wait in [0, 1, 3, 10, 20] {
         tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         let (found, waiting) = {
             let mut settings = settings.lock().unwrap();
-            let found = settings.poll(&config, &remote, &helpers);
-            (found, settings.waiting(&helpers))
+            let found = settings.poll(&config, &remote, &subagents);
+            (found, settings.waiting(&subagents))
         };
         let found: Vec<Event> = found
             .into_iter()
@@ -1220,10 +1220,10 @@ async fn permission(
     normalizer: Option<Arc<Mutex<AcpNormalizer>>>,
 ) -> Result<Answering<RequestPermissionResponse>, agent_client_protocol::Error> {
     let raw = serde_json::to_value(&request).map_err(acp_error)?;
-    // A question a sent-away helper raised is stamped with the call that sent
-    // it, in the same place the helper's work is: `_meta.claudeCode`. Without
-    // it every question read as the chat's own, so a helper's question was
-    // drawn with no word about who was waiting on the answer, and the helper's
+    // A question a subagent raised is stamped with the call that sent
+    // it, in the same place the subagent's work is: `_meta.claudeCode`. Without
+    // it every question read as the chat's own, so a subagent's question was
+    // drawn with no word about who was waiting on the answer, and the subagent's
     // own pane — which finds its rows by that call — never showed the question
     // at all (measured against the pinned claude adapter, 2026-09-03).
     let sent_by = match raw.pointer("/toolCall/_meta/claudeCode/parentToolUseId") {
@@ -2697,16 +2697,16 @@ impl AcpDriver {
             let ready_reconcile = task_reconcile.clone();
             let updates_io = task_io.clone();
             let updates_replaying = replaying.clone();
-            // Where this chat's Claude record lives, for the helpers' own
-            // records: they say which model and effort each helper runs on.
-            let helper_config = (provider == "claude")
+            // Where this chat's Claude record lives, for the subagents' own
+            // records: they say which model and effort each subagent runs on.
+            let subagent_config = (provider == "claude")
                 .then(|| {
                     super::super::profiles::ambient()
                         .map(|profiles| profiles.chat_dir("claude", task_session.profile.as_deref()))
                 })
                 .flatten();
-            let helper_settings = Arc::new(std::sync::Mutex::new(
-                super::super::claude::history::HelperSettings::default(),
+            let subagent_settings = Arc::new(std::sync::Mutex::new(
+                super::super::claude::history::SubagentSettings::default(),
             ));
             let permission_db = task_database.clone();
             let permission_session = task_session.id.clone();
@@ -2748,7 +2748,7 @@ impl AcpDriver {
                             updates_provider,
                             &raw,
                         ));
-                        let helpers: Vec<String> = events
+                        let subagents: Vec<String> = events
                             .iter()
                             .filter(|event| matches!(
                                 event.kind,
@@ -2759,15 +2759,15 @@ impl AcpDriver {
                             .collect();
                         append(&updates_db, events).await?;
                         if let (Some(config), Some(remote), false) =
-                            (helper_config.clone(), raw["sessionId"].as_str(), helpers.is_empty())
+                            (subagent_config.clone(), raw["sessionId"].as_str(), subagents.is_empty())
                         {
-                            tokio::spawn(tell_helper_settings(
-                                helper_settings.clone(),
+                            tokio::spawn(tell_subagent_settings(
+                                subagent_settings.clone(),
                                 updates_db.clone(),
                                 updates_session.clone(),
                                 config,
                                 remote.to_string(),
-                                helpers,
+                                subagents,
                             ));
                         }
                         if withheld {
@@ -3878,7 +3878,7 @@ impl AcpDriver {
                 // The kit answers a park with whether it actually moved the
                 // work, and a refusal is an answer: it has no live background
                 // task for this agent. Recorded regardless, the row said
-                // "background" about a helper still running in the foreground
+                // "background" about a subagent still running in the foreground
                 // — the one thing the button exists to tell the reader, said
                 // wrongly (bw-t26l.20).
                 if result["parked"] == Value::Bool(false) {
@@ -3897,7 +3897,7 @@ impl AcpDriver {
                     return Err("agentId and text are required".into());
                 }
                 let instruction = format!(
-                    "A message for the agent you sent off (id {agent_id}), from the person watching this chat. It could not be handed to it directly, so it comes to you:\n\n{text}"
+                    "A message for your subagent (id {agent_id}) from the user. It could not be delivered to the subagent directly, so it was sent to you:\n\n{text}"
                 );
                 let result = self
                     .submit_user_turn(
@@ -5736,7 +5736,7 @@ mod tests {
     /// answers with the `Task` call and its result when this promise is
     /// absent, and drops both when it is there — so a replay must not make it.
     #[test]
-    fn only_a_driven_chat_offers_to_host_an_agent_it_sends_off() {
+    fn only_a_driven_chat_offers_to_host_a_subagent() {
         let live = initialize_request(true).expect("live handshake");
         let replay = initialize_request(false).expect("replay handshake");
         let air = "/clientCapabilities/_meta/jetbrains/air/capabilities";
@@ -5746,8 +5746,8 @@ mod tests {
             Some(&json!(["nativeSubagentSessions"]))
         );
         assert!(replay.params().pointer(air).is_none());
-        // Everything else a replay needs is unchanged, the transcript of an
-        // agent it sent off included.
+        // Everything else a replay needs is unchanged, the
+        // transcript of a subagent included.
         for handshake in [&live, &replay] {
             assert_eq!(
                 handshake.params().pointer("/clientCapabilities/_meta/subagent-transcript"),

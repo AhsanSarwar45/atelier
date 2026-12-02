@@ -40,7 +40,7 @@ it are moved onto it.
 |---|---|---|
 | Spinner, and a loading state on `Button` | about 40 `Loader2 animate-spin` in 25 files | `Spinner` (`spinner.tsx`), `Button loading` |
 | Switch | shared-library | `Switch` (`switch.tsx`) |
-| Collapsible (disclosure) | shared-library, active-guidance, bead-detail, transcript-rows, sent-away, git-diff-view, chat-tab todo panel, mcp-servers-panel | `Collapsible`, `CollapsibleTriggerRow`, `CollapsibleContent` (`collapsible.tsx`) |
+| Collapsible (disclosure) | shared-library, active-guidance, bead-detail, transcript-rows, subagent-panel, git-diff-view, chat-tab todo panel, mcp-servers-panel | `Collapsible`, `CollapsibleTriggerRow`, `CollapsibleContent` (`collapsible.tsx`) |
 | Toggle group (segmented single choice) | file-preview, commit-search, picture-viewer, visual-artifact-view, start-from-card, where-to-work, chat-tab, catalogue category bars, search scope | `ToggleGroup`, `ToggleGroupItem` (`toggle-group.tsx`) |
 | Button group (split button) | chat-sidebar, chat-tab | `ButtonGroup` (`button-group.tsx`) |
 | Tiny button size (20 px) | file-viewer, file-preview, commit-details, filter-tree, chat-tab, terminal-tabs | `Button size="2xs"` (with `mode="icon"` for icon-only) |
@@ -116,7 +116,7 @@ drawing but use library parts for any ordinary control inside them.
 - `git-diff-view.tsx` file line → `Row look="quiet"`
 - `terminal-history.tsx` commands → `Row inset="xs"`, the one the arrows are on `selected`
 - `transcript-rows.tsx` "Show all lines" → `Row inset="xs"`; tool, note and thinking lines → `Row look="quiet"` (the note line keeps its family colour and brightens instead)
-- `sent-away.tsx` "show the finished" toggle → `Row gap="sm" inset="xs"`
+- `subagent-panel.tsx` "show the finished" toggle → `Row gap="sm" inset="xs"`
 - `filter-tree.tsx` kind name → `Row look="quiet"`
 - `card-live.tsx` `<a>` → `Row asChild` around the link
 
@@ -179,7 +179,7 @@ drawing but use library parts for any ordinary control inside them.
 `Panel` gained `shape="strip"` (a notice across the top of a pane, edged only underneath), the tones `accent` (the chosen box), `nested` (a box inside a box) and `media` (controls over a picture), and the insets `bar` (a row of buttons) and `xs` (one line of small print).
 
 - `agent-files-browser.tsx` save error and "First 2 MB" → `Panel shape="strip"`, `danger` and `attention`
-- `chat-sidebar.tsx` restore error and stale-helper notice → `Panel shape="strip"`, `danger` and `attention`
+- `chat-sidebar.tsx` restore error and stale-server notice → `Panel shape="strip"`, `danger` and `attention`
 - `file-viewer.tsx` "Too large to colour", "first 2 MiB" and changed-on-disk notices → `Panel shape="strip" inset="xs"`, the last two `attention`
 - `chat-tab.tsx` steer, send, start and chat errors → `Panel tone="danger"`
 - `mcp-catalogue.tsx`, `plugin-catalogue.tsx`, `accounts-settings.tsx` bordered lists → `Panel asChild tone="frame" inset="none"` around the list

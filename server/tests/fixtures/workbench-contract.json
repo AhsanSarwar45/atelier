@@ -59,7 +59,7 @@
     { "seq": 12, "sessionId": "session-1", "at": "2026-08-30T00:00:11.000Z", "type": "tool.started", "toolCallId": "tool-1", "name": "Bash", "input": { "command": "git status" }, "title": "Checked status", "parentToolCallId": null },
     { "seq": 13, "sessionId": "session-1", "at": "2026-08-30T00:00:12.000Z", "type": "tool.completed", "toolCallId": "tool-1", "ok": true, "output": "clean", "title": "Checked status" },
     { "seq": 14, "sessionId": "session-1", "at": "2026-08-30T00:00:13.000Z", "type": "tool.progress", "toolCallId": "tool-1", "seconds": 2, "summary": "Checking" },
-    { "seq": 15, "sessionId": "session-1", "at": "2026-08-30T00:00:14.000Z", "type": "agent.started", "agentId": "agent-1", "toolCallId": "tool-agent", "kind": "helper", "what": "Review", "agentType": "reviewer", "model": null },
+    { "seq": 15, "sessionId": "session-1", "at": "2026-08-30T00:00:14.000Z", "type": "agent.started", "agentId": "agent-1", "toolCallId": "tool-agent", "kind": "subagent", "what": "Review", "agentType": "reviewer", "model": null },
     { "seq": 16, "sessionId": "session-1", "at": "2026-08-30T00:00:15.000Z", "type": "agent.progress", "agentId": "agent-1", "seconds": 3, "tokens": 100, "calls": 2, "finalUsage": false, "doing": "Reviewing", "model": "sonnet", "state": "running" },
     { "seq": 17, "sessionId": "session-1", "at": "2026-08-30T00:00:16.000Z", "type": "agent.finished", "agentId": "agent-1", "state": "done", "seconds": 4, "tokens": 120, "calls": 2, "model": "sonnet", "result": "Looks good" },
     { "seq": 18, "sessionId": "session-1", "at": "2026-08-30T00:00:17.000Z", "type": "agent.relayed", "agentId": "agent-1", "text": "Please finish" },

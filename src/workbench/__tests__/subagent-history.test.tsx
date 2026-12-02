@@ -2,30 +2,30 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { request } from '@/lib/api';
-import type { SentAway } from '@/workbench/fold';
-import { SentAwayPanel, type SentAwayPanelProps } from '@/workbench/sent-away';
+import type { SubagentRow } from '@/workbench/fold';
+import { SubagentPanel, type SubagentPanelProps } from '@/workbench/subagent-panel';
 
 vi.mock('@/lib/api', () => ({ request: vi.fn() }));
 
-const row = (id: string, extra: Partial<SentAway> = {}): SentAway => ({
-  id, toolCallId: `call-${id}`, kind: 'helper', what: `Task ${id}`, agentType: 'reviewer',
+const row = (id: string, extra: Partial<SubagentRow> = {}): SubagentRow => ({
+  id, toolCallId: `call-${id}`, kind: 'subagent', what: `Task ${id}`, agentType: 'reviewer',
   model: null, state: 'done', startedAt: 1, seconds: 12, tokens: 100, calls: 2,
   doing: null, result: `Result ${id}`, relayed: [], ...extra,
 });
-const page = (agents: SentAway[], cursor: number | null = null, hasMore = false) =>
+const page = (agents: SubagentRow[], cursor: number | null = null, hasMore = false) =>
   new Response(JSON.stringify({ agents, cursor, hasMore }), { status: 200 });
-const props = (extra: Partial<SentAwayPanelProps> = {}): SentAwayPanelProps => ({
+const props = (extra: Partial<SubagentPanelProps> = {}): SubagentPanelProps => ({
   agents: [], finishedAgentCount: 696, items: [], sessionId: 'chat one', controls: [], ...extra,
 });
 const expand = () => fireEvent.click(screen.getByTestId('toggle-stopped-agents'));
-const ids = () => screen.queryAllByTestId('sent-away-row').map(el => el.getAttribute('data-agent'));
+const ids = () => screen.queryAllByTestId('subagent-row').map(el => el.getAttribute('data-agent'));
 
 beforeEach(() => vi.mocked(request).mockReset());
 
 describe('completed agent history', () => {
   it('mounts no completed rows and makes no history request until expanded', async () => {
     vi.mocked(request).mockResolvedValue(page([row('old')]));
-    render(<SentAwayPanel {...props()} />);
+    render(<SubagentPanel {...props()} />);
     expect(screen.getByTestId('toggle-stopped-agents')).toHaveTextContent('Show 696 completed');
     expect(ids()).toEqual([]);
     expect(request).not.toHaveBeenCalled();
@@ -42,7 +42,7 @@ describe('completed agent history', () => {
   it('fetches the next bounded page only when Load more is clicked', async () => {
     const first = Array.from({ length: 3 }, (_, i) => row(`old-${i}`));
     vi.mocked(request).mockResolvedValueOnce(page(first, 40, true)).mockResolvedValueOnce(page([row('last')], 41));
-    render(<SentAwayPanel {...props({ finishedAgentCount: 41 })} />);
+    render(<SubagentPanel {...props({ finishedAgentCount: 41 })} />);
     expand();
     await screen.findByText('Task old-2');
     expect(ids()).toHaveLength(3);
@@ -58,7 +58,7 @@ describe('completed agent history', () => {
     vi.mocked(request).mockResolvedValueOnce(page([row('first')], 40, true))
       .mockResolvedValueOnce(new Response('', { status: 503 }))
       .mockResolvedValueOnce(page([row('second')], 41));
-    render(<SentAwayPanel {...props()} />);
+    render(<SubagentPanel {...props()} />);
     expand();
     await screen.findByText('Task first');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
@@ -77,7 +77,7 @@ describe('completed agent history', () => {
     const latest = row('same', { result: 'Newest completion', seconds: 99, relayed: ['Follow up'] });
     vi.mocked(request).mockResolvedValue(page([row('same', { result: 'Stale completion' }), row('other')]));
     const onOpen = vi.fn();
-    render(<SentAwayPanel {...props({ agents: [latest], onOpen })} />);
+    render(<SubagentPanel {...props({ agents: [latest], onOpen })} />);
     expand();
     await screen.findByText('Task other');
     expect(ids()).toEqual(['same', 'other']);
@@ -89,11 +89,11 @@ describe('completed agent history', () => {
   it('adds new live completions to the omitted historical count', () => {
     const active = row('live', { state: 'running' });
     const initial = props({ agents: [active] });
-    const view = render(<SentAwayPanel {...initial} />);
+    const view = render(<SubagentPanel {...initial} />);
     expect(screen.getByTestId('toggle-stopped-agents')).toHaveTextContent('Show 696 completed');
-    view.rerender(<SentAwayPanel {...initial} agents={[{ ...active, state: 'done' }]} />);
+    view.rerender(<SubagentPanel {...initial} agents={[{ ...active, state: 'done' }]} />);
     expect(screen.getByTestId('toggle-stopped-agents')).toHaveTextContent('Show 697 completed');
-    expect(screen.getByTestId('sent-away-panel')).toHaveAttribute('data-running', '0');
+    expect(screen.getByTestId('subagent-panel')).toHaveAttribute('data-running', '0');
     expect(ids()).toEqual([]);
     expect(request).not.toHaveBeenCalled();
   });
@@ -102,11 +102,11 @@ describe('completed agent history', () => {
     vi.mocked(request).mockResolvedValueOnce(page([row('old')]))
       .mockResolvedValueOnce(page([row('old'), row('new')]));
     const initial = props({ finishedAgentCount: 1, agents: [row('new')] });
-    const view = render(<SentAwayPanel {...initial} />);
+    const view = render(<SubagentPanel {...initial} />);
     expand();
     await screen.findByText('Task old');
     expect(ids()).toEqual(['old', 'new']);
-    view.rerender(<SentAwayPanel {...initial} finishedAgentCount={2} agents={[]} />);
+    view.rerender(<SubagentPanel {...initial} finishedAgentCount={2} agents={[]} />);
     await waitFor(() => expect(ids()).toEqual(['old', 'new']));
     expect(request).toHaveBeenCalledTimes(2);
     expect(request).toHaveBeenLastCalledWith('/api/workbench/agents?session=chat%20one');
@@ -117,10 +117,10 @@ describe('completed agent history', () => {
     let resolveOld!: (response: Response) => void;
     vi.mocked(request).mockReturnValueOnce(new Promise<Response>(resolve => { resolveOld = resolve; }))
       .mockResolvedValueOnce(page([row('new-chat')]));
-    const view = render(<SentAwayPanel {...props()} />);
+    const view = render(<SubagentPanel {...props()} />);
     expand();
     expect(screen.getByRole('status')).toHaveTextContent('Loading');
-    view.rerender(<SentAwayPanel {...props({ sessionId: 'new-chat' })} />);
+    view.rerender(<SubagentPanel {...props({ sessionId: 'new-chat' })} />);
     expect(screen.getByTestId('toggle-stopped-agents')).toHaveAttribute('aria-expanded', 'false');
     await act(async () => { resolveOld(page([row('old-chat')])); });
     expect(ids()).toEqual([]);

@@ -2274,13 +2274,13 @@ pub fn owned_check_files(loaded: &Loaded) -> Vec<String> {
     owned
 }
 
-/// The approved check files of a cell, and the helpers beside them, whose
+/// The approved check files of a cell, and the shared test files beside them, whose
 /// hash in `current` differs from the one stored at approval.
 fn changed_check_files(approved: &[Value], owned: &[String], locked: Option<&Value>, current: Option<&Value>) -> Vec<String> {
     let (Some(locked), Some(current)) = (locked, current) else { return Vec::new() };
     use crate::workbench::tasks::checks::test_folder;
     let named: Vec<&str> = approved.iter().flat_map(|check| check["files"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect();
-    // A check file in a test folder locks that whole folder: helpers,
+    // A check file in a test folder locks that whole folder: test subagents,
     // fixtures and baselines beside it count as its own.
     let roots: Vec<String> = named.iter().filter_map(|path| test_folder(path)).collect();
     let beside = locked["files"].as_object().into_iter().flatten().map(|(path, _)| path.as_str())

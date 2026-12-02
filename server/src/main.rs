@@ -198,7 +198,7 @@ async fn run() {
     };
     let asked = command_line::asked(args);
     // Root access answers before anything else is read or carried across: the
-    // helper runs as root, and must not make or move the owner's files.
+    // root helper runs as root, and must not make or move the owner's files.
     if let command_line::Ask::Sudo(rest) = &asked {
         match atelier::root_grant::cli(rest) {
             Ok(code) => std::process::exit(code),
@@ -288,7 +288,7 @@ async fn run() {
         command_line::Ask::Sudo(_) => unreachable!("answered above"),
         command_line::Ask::Where => print!("{}", whereabouts()),
         // Where this computer keeps this program's data, printed and nothing
-        // else. External helpers can ask the program instead of duplicating
+        // else. Other programs can ask for it instead of duplicating
         // the platform-specific path rules.
         command_line::Ask::DataDir => match identity::data_dir() {
             Some(dir) => println!("{}", dir.display()),

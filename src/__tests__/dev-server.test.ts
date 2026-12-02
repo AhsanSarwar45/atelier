@@ -12,7 +12,7 @@ const project = resolve(import.meta.dirname, '../..');
 const pkg = JSON.parse(readFileSync(resolve(project, 'package.json'), 'utf8')) as PackageScripts;
 
 describe('the native development server', () => {
-  it('starts the Rust server without selecting a helper runtime', () => {
+  it('starts the Rust server without selecting a Node runtime', () => {
     expect(pkg.scripts['server:dev']).toBe('cd server && cargo run');
     expect(pkg.scripts['server:dev']).not.toContain('BEADS_WORKBENCH_ENTRY');
   });

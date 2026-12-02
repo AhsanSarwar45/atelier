@@ -572,7 +572,7 @@ test.describe('a chat another program is in', () => {
    * Everything a chat could be doing arrived on the screen as that word, because
    * the only thing read off a running session was a busy bit — so a two-minute
    * compaction, a think, a permission prompt nobody had answered, a wait on a
-   * usage limit and three helpers grinding away all read the same (bw-jaoz.14).
+   * usage limit and three subagents still running all read the same (bw-jaoz.14).
    *
    * Each of the five is its own word, its own mark, and — for the two a clock
    * cannot see the end of — the thing beside the word that says which retry or
@@ -589,7 +589,7 @@ test.describe('a chat another program is in', () => {
       { doing: 'thinking', word: 'Thinking', mark: 'thinking', detail: null, ago: 14_000, bar: false },
       { doing: 'waiting', word: 'Waiting for you', mark: 'waiting', detail: 'Bash', ago: 240_000, bar: false },
       { doing: 'retrying', word: 'Retrying', mark: 'retrying', detail: 'resets 4:40pm', ago: 30_000, bar: false },
-      { doing: 'helping', word: 'Background working', mark: 'helping', detail: '3 helpers', ago: 95_000, bar: false },
+      { doing: 'helping', word: 'Background working', mark: 'helping', detail: '3 subagents', ago: 95_000, bar: false },
     ] as const;
 
     const made = FIVE.map((it) => {
@@ -620,7 +620,7 @@ test.describe('a chat another program is in', () => {
         // The mark saying whose chat this is stays beside all five, because it
         // was never an answer to what the chat is doing (bw-96is).
         await expect(row.getByTestId('external-origin')).toBeVisible();
-        // Which one it is — "auto", "3 helpers", the reset time — is part of
+        // Which one it is — "auto", "3 subagents", the reset time — is part of
         // the rich status, not expendable decoration. The chip preserves both
         // ends with a middle ellipsis when the fixed rail is narrow.
         if (one.detail) {

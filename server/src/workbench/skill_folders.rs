@@ -1,5 +1,5 @@
 //! Filesystem-backed skills. Source folders are editable; session folders are
-//! content-addressed copies. Discovery never executes a skill's helpers.
+//! content-addressed copies. Discovery never executes a skill's scripts.
 use super::library::{Condition, Item, Kind};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

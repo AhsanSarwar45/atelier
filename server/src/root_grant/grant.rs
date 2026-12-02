@@ -58,7 +58,7 @@ impl Items {
             }
         }
         for file in &self.files {
-            super::helper::clean_path(file)?;
+            super::root_helper::clean_path(file)?;
         }
         Ok(())
     }
@@ -144,7 +144,7 @@ impl Items {
 pub enum Undo {
     Package { verb: String, name: String },
     Service { action: String, name: String },
-    /// Put the file's old content back from the copy kept in the helper's state.
+    /// Put the file's old content back from the copy kept in the root helper's state.
     Restore { path: String, copy: String, mode: u32 },
     Delete { path: String },
 }

@@ -45,7 +45,7 @@ pub fn is_active(state: &str) -> bool {
 /// Every state in which a reply is being written, so a message sent now would
 /// land inside it. The same five the screen calls mid-turn (`isMidTurn` in
 /// use-session.ts): not a chat still starting, which has no turn to end, and
-/// not one waiting only on a task it sent away, whose reply is over.
+/// not one waiting only on a background task, whose reply is over.
 pub const MID_TURN_STATES: [&str; 5] = [
     "thinking",
     "streaming",
@@ -192,7 +192,7 @@ pub fn record_of(session: &Session) -> Option<PathBuf> {
 ///
 /// An ending is taken from, in order: the notice the provider wrote in its
 /// record; a backgrounded command's output file that no process holds open
-/// any more; a helper's own record ending its reply; the chat's process being
+/// any more; a subagent's own record ending its reply; the chat's process being
 /// gone. Work nothing can show has ended stays open — a task is not closed on
 /// a guess. A chat started from a terminal runs outside this app, so its
 /// process not being attached here says nothing about its tasks.
@@ -213,7 +213,7 @@ pub async fn settle_background(
     let notices = record.map(liveness::record_endings).unwrap_or_default();
     let calls: Vec<String> = open
         .iter()
-        .filter(|agent| agent["kind"] != "helper")
+        .filter(|agent| agent["kind"] != "subagent")
         .filter_map(|agent| agent["toolCallId"].as_str().map(str::to_string))
         .collect();
     let outputs: HashMap<String, PathBuf> = if calls.is_empty() {
@@ -235,9 +235,9 @@ pub async fn settle_background(
         let Some(id) = agent["id"].as_str() else { continue };
         let ending = if let Some(notice) = notices.get(id) {
             Some(notice.clone())
-        } else if agent["kind"] == "helper" {
+        } else if agent["kind"] == "subagent" {
             record
-                .and_then(|record| liveness::helper_reply(record, id))
+                .and_then(|record| liveness::subagent_reply(record, id))
                 .filter(|(ended, _)| {
                     now.signed_duration_since(*ended)
                         .to_std()
@@ -255,7 +255,7 @@ pub async fn settle_background(
         match ending {
             Some(mut ending) => {
                 let fields = ending.as_object_mut().expect("an ending is an object");
-                // `model` on a finish overwrites the helper's own; a notice
+                // `model` on a finish overwrites the subagent's own; a notice
                 // does not know it.
                 fields.remove("model");
                 fields.insert("sessionId".into(), json!(session.id));
@@ -599,7 +599,7 @@ mod tests {
         let record = directory.path().join("record.jsonl");
         std::fs::write(&record, format!("{}\n", json!({"type":"queue-operation","operation":"enqueue","timestamp":"2026-09-15T15:03:54Z",
             "content":"<task-notification><task-id>noticed</task-id><status>killed</status><summary>Background command \"x\" was stopped</summary></task-notification>"}))).unwrap();
-        for (task, call, kind) in [("running","t1","command"),("over","t2","command"),("noticed","t3","command"),("unknown","t4","watch"),("helper","h1","helper")] {
+        for (task, call, kind) in [("running","t1","command"),("over","t2","command"),("noticed","t3","command"),("unknown","t4","watch"),("subagent","h1","subagent")] {
             db.append(event(json!({"type":"agent.started","agentId":task,"toolCallId":call,"kind":kind,"what":task,"agentType":null,"model":null}))).await.unwrap();
         }
         for (call, file) in [("t1", &running), ("t2", &over)] {
@@ -621,19 +621,19 @@ mod tests {
         assert_eq!(now["over"], "done");
         assert_eq!(now["noticed"], "stopped");
         assert_eq!(now["unknown"], "running");
-        assert_eq!(now["helper"], "running");
+        assert_eq!(now["subagent"], "running");
 
         // Started from a terminal: not being attached here ends nothing.
         let mut outside = session.clone();
         outside.origin = "terminal".into();
         assert!(settle_background(&db, &outside, false, Some(&record), Utc::now()).await.unwrap());
-        assert_eq!(states(db.projected_agents("chat".into()).await.unwrap())["helper"], "running");
+        assert_eq!(states(db.projected_agents("chat".into()).await.unwrap())["subagent"], "running");
 
         // The chat's process is gone: what cannot be shown alive has stopped,
         // and a command still writing its file is still running.
         assert!(settle_background(&db, &session, false, Some(&record), Utc::now()).await.unwrap());
         let now = states(db.projected_agents("chat".into()).await.unwrap());
-        assert_eq!(now["helper"], "stopped");
+        assert_eq!(now["subagent"], "stopped");
         assert_eq!(now["unknown"], "stopped");
         assert_eq!(now["running"], "running");
         child.kill().unwrap();
@@ -645,7 +645,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         db.create_session(saved("idle")).await.unwrap();
-        db.append(event(json!({"type":"agent.started","agentId":"h","toolCallId":"h","kind":"helper","what":"h","agentType":null,"model":null}))).await.unwrap();
+        db.append(event(json!({"type":"agent.started","agentId":"h","toolCallId":"h","kind":"subagent","what":"h","agentType":null,"model":null}))).await.unwrap();
         let session = db.get_session("chat".into()).await.unwrap().unwrap();
         let status = reconcile_with(&db, &session, Some(&idle()), None, Utc::now()).await.unwrap();
         assert_eq!(status["state"], "waiting_for_agents");
@@ -653,7 +653,7 @@ mod tests {
         let status = reconcile_with(&db, &session, Some(&idle()), None, Utc::now()).await.unwrap();
         assert_eq!(status["state"], "idle");
         // Reopened after a restart with nothing attached: the task is closed too.
-        db.append(event(json!({"type":"agent.started","agentId":"h2","toolCallId":"h2","kind":"helper","what":"h2","agentType":null,"model":null}))).await.unwrap();
+        db.append(event(json!({"type":"agent.started","agentId":"h2","toolCallId":"h2","kind":"subagent","what":"h2","agentType":null,"model":null}))).await.unwrap();
         reconcile(&db, "chat", None).await.unwrap();
         let agents = db.projected_agents("chat".into()).await.unwrap();
         assert!(agents.iter().all(|agent| agent["state"] != "running"), "{agents:?}");

@@ -6,11 +6,11 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import { PARENT_CARD, discardFixture, makeFixtureProject } from './fixture-project';
 import {
-  HELPER_AGENT,
-  HELPER_SAID,
+  SUBAGENT_AGENT,
+  SUBAGENT_SAID,
   longChatSaid,
   raggedChatSaid,
-  writeChatWithHelper,
+  writeChatWithSubagent,
   writeLongChat,
   type LongChat,
 } from './fixture-record';
@@ -659,32 +659,32 @@ test.describe('how a chat scrolls', () => {
   });
 
   /**
-   * A conversation only scrolls one way. A helper's words now live in the
-   * helper's own pane rather than burying the manager's turn. That pane still
+   * A conversation only scrolls one way. A subagent's words now live in the
+   * subagent's own pane rather than burying the manager's turn. That pane still
    * has to contain every full-width message inside its right edge; otherwise
    * the reader gets a page that slides under him while he reads (bw-n6yh.14,
    * bw-pukk.1).
    */
   test('never scrolls sideways, whoever said the message', async ({ page, request }) => {
     const kept = await makeGround(request, 'wide');
-    const written = writeChatWithHelper({ cwd: kept.cwd, sessionId: randomUUID(), card: PARENT_CARD });
+    const written = writeChatWithSubagent({ cwd: kept.cwd, sessionId: randomUUID(), card: PARENT_CARD });
     try {
       await openChatList(page, kept.projectId);
       const listed = page.locator(`[data-testid="restore-row"][data-external-id="${written.sessionId}"]`);
       await listed.waitFor({ timeout: HELLO_MS });
       await listed.getByTestId('row-name').click();
       await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
-      // Finished helpers stay behind one explicit control. Open the helper's
+      // Finished subagents stay behind one explicit control. Open the subagent's
       // row and measure the pane where its complete conversation now belongs.
       await page.getByTestId('toggle-stopped-agents').click();
-      const helper = page.locator(`[data-testid="sent-away-row"][data-agent="${HELPER_AGENT}"]`);
-      await expect(helper).toBeVisible({ timeout: HELLO_MS });
-      await helper.getByTestId('sent-away-open').click();
-      await expect(page.getByTestId('agent-view-said')).toContainText(HELPER_SAID, { timeout: HELLO_MS });
+      const subagent = page.locator(`[data-testid="subagent-row"][data-agent="${SUBAGENT_AGENT}"]`);
+      await expect(subagent).toBeVisible({ timeout: HELLO_MS });
+      await subagent.getByTestId('subagent-open').click();
+      await expect(page.getByTestId('agent-view-said')).toContainText(SUBAGENT_SAID, { timeout: HELLO_MS });
       await settled(page);
 
       const off = await sideways(page, 'agent-view-said');
-      expect(off.by, `the helper conversation scrolls ${off.by}px sideways; widest is ${off.widest}`).toBe(0);
+      expect(off.by, `the subagent conversation scrolls ${off.by}px sideways; widest is ${off.widest}`).toBe(0);
     } finally {
       written.remove();
       await kept.away();

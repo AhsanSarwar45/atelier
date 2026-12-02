@@ -1,16 +1,16 @@
 /**
- * Everything the chat handed to something else, as rows beside the conversation
+ * Every subagent and background task the chat started, as rows beside the conversation
  * (docs/agent-workbench.md §8.2.7).
  *
- * A work panel, not a subagent panel: the kit's own list of background work
- * names four kinds — a helper given a brief, a command left running, a watch, a
+ * It lists more than subagents: the SDK's own list of background work
+ * names four kinds — a subagent given a brief, a command left running, a watch, a
  * scripted run of agents — and all four are work this chat is waiting on, so
  * all four get a row and the kind is a mark on the row rather than a list of
  * its own.
  *
  * The numbers were always arriving and were always thrown away: elapsed, spend
  * and call count come from the kit's own progress messages, and the model from
- * the helper's own words. Nothing here asks for anything new.
+ * the subagent's own messages. Nothing here asks for anything new.
  *
  * A row counts its own seconds between the kit's reports, because those arrive
  * about twice a minute and a clock that moves in half-minute jumps reads as a
@@ -18,12 +18,12 @@
  * knows about pauses, and this does not.
  *
  * A finished row goes quiet — dimmed, its live line dropped — and keeps its
- * result, because a row that throws the answer away is a row the reader has to
+ * result, because a row that throws the answer away is a row the user has to
  * go and find the answer for.
  *
  * The finished ones also go BELOW: what is still running is drawn first and on
  * its own, and the rest sit behind one control that names how many there are.
- * A session that sends off forty helpers used to draw forty rows, and the two
+ * A session that starts forty subagents used to draw forty rows, and the two
  * still working were somewhere in the middle of them (bw-pl2v.2).
  */
 'use client';
@@ -36,9 +36,9 @@ import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList, groupLabel } from '@/workbench/agent-card';
-import { helperState } from '@/workbench/chat-state';
+import { subagentState } from '@/workbench/chat-state';
 import { forHowLong } from '@/workbench/elapsed';
-import type { SentAway, TranscriptItem } from '@/workbench/fold';
+import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import { effortInWords } from '@/workbench/machine-words';
 import type { AgentControl, AgentKind, AgentState } from '@/workbench/protocol';
 import { isOver } from '@/workbench/protocol';
@@ -57,10 +57,10 @@ const TICK_MS = 1000;
  * driver invents and this does not know draws an empty row.
  */
 export const KINDS: Record<AgentKind, { label: string; Icon: typeof Bot }> = {
-  helper: { label: 'helper', Icon: Bot },
-  // A shell, because that is what the reader is looking at. `command` was the
+  subagent: { label: 'subagent', Icon: Bot },
+  // A shell, because that is what the user is looking at. `command` was the
   // word for the EVENT that started it, and on the row it read as one more
-  // helper with a different glyph (bw-sb5g.2).
+  // subagent with a different glyph (bw-sb5g.2).
   command: { label: 'shell', Icon: Terminal },
   watch: { label: 'watch', Icon: Eye },
   run: { label: 'run', Icon: Workflow },
@@ -99,7 +99,7 @@ export function spend(tokens: number): string {
   return `${(tokens / 1_000_000).toFixed(1)}M`;
 }
 
-/** The reasoning effort a helper runs at, in the words the effort picker uses. */
+/** The reasoning effort a subagent runs at, in the words the effort picker uses. */
 export function effortNamed(effort: string | null | undefined): string | null {
   return effort ? effortInWords(effort) : null;
 }
@@ -111,7 +111,7 @@ export function effortNamed(effort: string | null | undefined): string | null {
  * same number: two accounts of one agent, differing by whatever has happened
  * since the kit last reported, is worse than one.
  */
-export function liveSeconds(row: SentAway, now: number): number {
+export function liveSeconds(row: SubagentRow, now: number): number {
   if (isOver(row.state)) return row.seconds;
   const mine = row.startedAt ? (now - row.startedAt) / 1000 : 0;
   // The kit's count knows about pauses and this one does not, so it wins
@@ -161,7 +161,7 @@ export function useNow(live: boolean): number {
 }
 
 /** Whether {@link AgentSteering} draws anything for this agent: it is still going, and one of its controls applies. */
-export function steerable(row: SentAway, controls: AgentControl[]): boolean {
+export function steerable(row: SubagentRow, controls: AgentControl[]): boolean {
   if (isOver(row.state)) return false;
   return controls.includes('stop') || (controls.includes('park') && row.state !== 'parked');
 }
@@ -191,7 +191,7 @@ export function AgentSteering({
   controls,
   placement = 'row',
 }: {
-  row: SentAway;
+  row: SubagentRow;
   sessionId: string;
   controls: AgentControl[];
   /**
@@ -224,22 +224,22 @@ export function AgentSteering({
 
   if (placement === 'row') {
     return (
-      <CardActions testId="sent-away-steer" error={refused} errorTestId="sent-away-steer-error">
+      <CardActions testId="subagent-steer" error={refused} errorTestId="subagent-steer-error">
         {canBackground && (
-          <CardAction label="Run in background" icon={SendToBack} testId="sent-away-park" disabled={busy !== null} onClick={() => act('park')} />
+          <CardAction label="Run in background" icon={SendToBack} testId="subagent-park" disabled={busy !== null} onClick={() => act('park')} />
         )}
         {canStop && (
-          <CardAction label="Stop subagent" icon={Square} testId="sent-away-stop" disabled={busy !== null} onClick={() => act('stop')} />
+          <CardAction label="Stop subagent" icon={Square} testId="subagent-stop" disabled={busy !== null} onClick={() => act('stop')} />
         )}
       </CardActions>
     );
   }
   return (
     <div className="flex flex-col items-end">
-      <div data-testid="sent-away-steer" className="flex items-center gap-1">
+      <div data-testid="subagent-steer" className="flex items-center gap-1">
         {canBackground && (
           <Tooltip label="Run in background">
-            <Button size="sm" variant="outline" data-testid="sent-away-park" disabled={busy !== null} onClick={() => act('park')}>
+            <Button size="sm" variant="outline" data-testid="subagent-park" disabled={busy !== null} onClick={() => act('park')}>
               <SendToBack className="h-3.5 w-3.5" aria-hidden="true" />
               Background
             </Button>
@@ -247,7 +247,7 @@ export function AgentSteering({
         )}
         {canStop && (
           <Tooltip label="Stop subagent">
-            <Button size="sm" variant="outline" data-testid="sent-away-stop" disabled={busy !== null} onClick={() => act('stop')}>
+            <Button size="sm" variant="outline" data-testid="subagent-stop" disabled={busy !== null} onClick={() => act('stop')}>
               <Square className="h-3.5 w-3.5" aria-hidden="true" />
               Stop
             </Button>
@@ -255,7 +255,7 @@ export function AgentSteering({
         )}
       </div>
       {refused && (
-        <p data-testid="sent-away-steer-error" className="mt-1 max-w-64 text-right text-[11px] text-red-500">
+        <p data-testid="subagent-steer-error" className="mt-1 max-w-64 text-right text-[11px] text-red-500">
           {refused}
         </p>
       )}
@@ -271,18 +271,18 @@ function AgentRow({
   controls,
   onOpen,
 }: {
-  row: SentAway;
+  row: SubagentRow;
   items: readonly TranscriptItem[];
   now: number;
   sessionId: string;
   controls: AgentControl[];
-  onOpen?: (id: string, row?: SentAway) => void;
+  onOpen?: (id: string, row?: SubagentRow) => void;
 }) {
   const { label: kind, Icon } = KINDS[row.kind];
   const model = modelName(row.model);
   const effort = effortNamed(row.effort);
   const over = isOver(row.state);
-  // A shell is not a helper, and the row says less about it because there is
+  // A shell is not a subagent, and the row says less about it because there is
   // less to say: no agent spent tokens on it, and its answer is the output it
   // printed rather than a paragraph worth quoting here (bw-sb5g.2).
   const shell = row.kind === 'command';
@@ -290,18 +290,18 @@ function AgentRow({
   return (
     // The row's own facts stay on a box of their own, which tests and the
     // e2e suites find it by; the card inside is the one every agent shares.
-    <div data-testid="sent-away-row" data-agent={row.id} data-kind={row.kind} data-state={row.state} className="min-w-0">
+    <div data-testid="subagent-row" data-agent={row.id} data-kind={row.kind} data-state={row.state} className="min-w-0">
       <AgentCard
         kind={row.kind}
         kindLabel={kind}
-        kindTestId="sent-away-kind"
+        kindTestId="subagent-kind"
         icon={<Icon className="h-3.5 w-3.5" aria-hidden="true" />}
         // Which agent definition the kit was asked for, when it said one. Capped
         // and truncated, its full name on the tooltip: this column is narrow.
         badge={
           row.agentType && (
             <Tooltip label={row.agentType}>
-              <span data-testid="sent-away-agent-type" className="max-w-16 shrink-0 truncate text-[10px] font-medium text-foreground/80">
+              <span data-testid="subagent-agent-type" className="max-w-16 shrink-0 truncate text-[10px] font-medium text-foreground/80">
                 {row.agentType}
               </span>
             </Tooltip>
@@ -309,46 +309,46 @@ function AgentRow({
         }
         name={row.what || kind}
         nameTip={row.what}
-        nameTestId="sent-away-what"
+        nameTestId="subagent-what"
         openLabel={row.what ? `Open ${row.what}` : `Open this ${kind}`}
-        openTestId="sent-away-open"
+        openTestId="subagent-open"
         onOpen={onOpen ? () => onOpen(row.id, row) : undefined}
         // Over is quiet: the eye belongs on whatever is still moving.
         quiet={over}
         stats={
           <>
             {model && (
-              <CardStat icon={Cpu} slot="agent-card-model" testId="sent-away-model" tip={row.model ?? undefined} shrink>
+              <CardStat icon={Cpu} slot="agent-card-model" testId="subagent-model" tip={row.model ?? undefined} shrink>
                 {model}
               </CardStat>
             )}
             {effort && (
-              <CardStat icon={Gauge} testId="sent-away-effort" tip={`Reasoning effort — ${effort}`} shrink>
+              <CardStat icon={Gauge} testId="subagent-effort" tip={`Reasoning effort — ${effort}`} shrink>
                 {effort}
               </CardStat>
             )}
-            <CardStat icon={Clock} slot="agent-card-for" testId="sent-away-for">
+            <CardStat icon={Clock} slot="agent-card-for" testId="subagent-for">
               {forHowLong(liveSeconds(row, now))}
             </CardStat>
             {/* Nothing was billed for a shell: a command is run by this machine, not a model (bw-sb5g.2). */}
             {!shell && (
               <CardStat
                 icon={Coins}
-                testId="sent-away-spend"
+                testId="subagent-spend"
                 tip={`${row.tokens.toLocaleString()} tokens over ${row.calls} call${row.calls === 1 ? '' : 's'}`}
               >
                 {spend(row.tokens)}
               </CardStat>
             )}
             {row.calls > 0 && (
-              <CardStat testId="sent-away-calls">
+              <CardStat testId="subagent-calls">
                 {row.calls} call{row.calls === 1 ? '' : 's'}
               </CardStat>
             )}
           </>
         }
-        state={helperState(row, items)}
-        stateTestId="sent-away-state"
+        state={subagentState(row, items)}
+        stateTestId="subagent-state"
         // Its answer once it is done. A shell has no answer to quote; its output
         // is in the panel it opens (bw-sb5g.2).
         after={
@@ -356,7 +356,7 @@ function AgentRow({
           row.result &&
           !shell && (
             <Tooltip label={row.result}>
-              <p data-testid="sent-away-result" className="line-clamp-2 text-[11px] text-muted-foreground">
+              <p data-testid="subagent-result" className="line-clamp-2 text-[11px] text-muted-foreground">
                 {row.result}
               </p>
             </Tooltip>
@@ -368,13 +368,13 @@ function AgentRow({
   );
 }
 
-export interface SentAwayPanelProps {
-  agents: SentAway[];
+export interface SubagentPanelProps {
+  agents: SubagentRow[];
   finishedAgentCount?: number;
   /**
-   * The conversation's own rows, which is where a helper's live line is read
-   * from: its rows carry the call that sent it, and they arrive as they happen
-   * rather than twice a minute (see {@link helperState}).
+   * The conversation's own rows, which is where a subagent's live line is read
+   * from: its rows carry the call that started it, and they arrive as they happen
+   * rather than twice a minute (see {@link subagentState}).
    */
   items: readonly TranscriptItem[];
   /** Whose chat these belong to; the steering acts on it. */
@@ -382,7 +382,7 @@ export interface SentAwayPanelProps {
   /** Which steering controls this chat's provider has. None is a real answer. */
   controls: AgentControl[];
   /** Opening one: its own conversation, which is the row's whole point. */
-  onOpen?: (id: string, row?: SentAway) => void;
+  onOpen?: (id: string, row?: SubagentRow) => void;
 }
 
 /**
@@ -398,15 +398,15 @@ export function finishedLabel(showing: boolean, count: number): string {
   return groupLabel(showing, count, 'completed');
 }
 
-export function SentAwayPanel(props: SentAwayPanelProps) {
+export function SubagentPanel(props: SubagentPanelProps) {
   // A new chat starts collapsed and cannot receive an older chat's pending page.
-  return <SentAwayContents key={props.sessionId} {...props} />;
+  return <SubagentPanelContents key={props.sessionId} {...props} />;
 }
 
-function SentAwayContents({ agents, finishedAgentCount, items, sessionId, controls, onOpen }: SentAwayPanelProps) {
+function SubagentPanelContents({ agents, finishedAgentCount, items, sessionId, controls, onOpen }: SubagentPanelProps) {
   const now = useNow(agents.some((a) => !isOver(a.state)));
   const [showingFinished, setShowingFinished] = useState(false);
-  const [pages, setPages] = useState<SentAway[]>([]);
+  const [pages, setPages] = useState<SubagentRow[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
   const [hasMore, setHasMore] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -438,7 +438,7 @@ function SentAwayContents({ agents, finishedAgentCount, items, sessionId, contro
       const after = cursor === null ? '' : `&after=${cursor}`;
       const res = await request(`/api/workbench/agents?session=${encodeURIComponent(sessionId)}${after}`);
       if (!res.ok) throw new Error('Couldn’t load completed agents. Try again.');
-      const page = await res.json() as { agents: SentAway[]; cursor: number | null; hasMore: boolean };
+      const page = await res.json() as { agents: SubagentRow[]; cursor: number | null; hasMore: boolean };
       if (generation.current !== current) return;
       setPages(was => [...new Map([...was, ...page.agents].map(row => [row.id, row])).values()]);
       setCursor(page.cursor);
@@ -463,7 +463,7 @@ function SentAwayContents({ agents, finishedAgentCount, items, sessionId, contro
   };
   if (running.length === 0 && finishedCount === 0) return null;
 
-  const draw = (row: SentAway) => (
+  const draw = (row: SubagentRow) => (
     <AgentRow
       key={row.id}
       row={row}
@@ -477,7 +477,7 @@ function SentAwayContents({ agents, finishedAgentCount, items, sessionId, contro
 
   return (
     <div
-      data-testid="sent-away-panel"
+      data-testid="subagent-panel"
       data-rows={running.length + finishedCount}
       data-running={running.length}
       data-finished={finishedCount}
@@ -490,8 +490,8 @@ function SentAwayContents({ agents, finishedAgentCount, items, sessionId, contro
         draw={draw}
         showing={showingFinished}
         onToggle={expand}
-        liveTestId="sent-away-running"
-        finishedTestId="sent-away-stopped"
+        liveTestId="subagent-running"
+        finishedTestId="subagent-stopped"
         finishedFooter={
           <>
             {loading && <p role="status">Loading…</p>}

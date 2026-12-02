@@ -2,8 +2,8 @@
 //! again.
 //!
 //! Two questions are put to a record's bytes whenever its chat is opened:
-//! whether the chat ever sent work to a helper, and how the calls that
-//! started its helpers ended. Each was answered by reading the record from
+//! whether the chat ever sent work to a subagent, and how the calls that
+//! started its subagents ended. Each was answered by reading the record from
 //! its first line to its last, every time; a long chat's record is hundreds
 //! of megabytes, and opening it, switching back to it or a window
 //! reconnecting each read all of it again.
@@ -112,7 +112,7 @@ pub fn job() -> crate::upkeep::Job {
     })
 }
 
-/// Whether the record holds a call that sends work to a helper.
+/// Whether the record holds a call that sends work to a subagent.
 pub fn delegated(record: &Path) -> bool {
     caught_up(record, &HashSet::new()).delegated
 }
@@ -197,7 +197,7 @@ fn caught_up(record: &Path, calls: &HashSet<String>) -> Scan {
 
 /// Read the lines from byte `from` to `until` (the end when `None`), noting
 /// in `found` the results of `calls` and, unless `delegated` is known
-/// already, whether work was sent to a helper. Returns the byte just past the
+/// already, whether work was sent to a subagent. Returns the byte just past the
 /// last whole line: a line still being written is looked at, since what it
 /// holds already counts, and read again by the next pass.
 fn pass(

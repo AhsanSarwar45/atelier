@@ -36,11 +36,11 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { NOT_PHONE_SCREEN, usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
-import type { SentAway, TranscriptItem } from '@/workbench/fold';
+import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import { GitView } from '@/workbench/git-view';
 import { LedgerPanel } from '@/workbench/ledger-view';
 import type { AgentControl, RestoreRow } from '@/workbench/protocol';
-import { SentAwayPanel } from '@/workbench/sent-away';
+import { SubagentPanel } from '@/workbench/subagent-panel';
 import { WatchersSection } from '@/workbench/watchers-section';
 import { OrchestratorLink, useStopWorkers, WorkersList } from '@/workbench/workers-section';
 
@@ -204,16 +204,16 @@ export interface ChatRightRailProps {
    * chat behind it to have sent anything away (bw-rpgh.5).
    */
   /** Everything it handed to something else, oldest first (§8.2.7). */
-  agents?: SentAway[];
+  agents?: SubagentRow[];
   finishedAgentCount?: number;
-  /** The conversation's own rows; a helper's card reads its live line from them. */
+  /** The conversation's own rows; a subagent's card reads its live line from them. */
   items?: readonly TranscriptItem[];
   /** Whose chat these belong to; the steering on a row acts on it. */
   sessionId?: string;
   /** Which steering controls this chat's provider has for them. None is a real answer. */
   agentControls?: AgentControl[];
   /** Opening one of them onto its own conversation. */
-  onOpenAgent?: (id: string, row?: SentAway) => void;
+  onOpenAgent?: (id: string, row?: SubagentRow) => void;
   /** The worker chats this chat started, when it is an orchestrator. */
   workers?: RestoreRow[];
   /** The chat that started this one, when it is a worker. */
@@ -456,7 +456,7 @@ export function ChatRightRail({
           )}
           {(agents.length > 0 || (finishedAgentCount ?? 0) > 0) && (
             <Section title="Subagents">
-              <SentAwayPanel
+              <SubagentPanel
                 agents={agents}
                 finishedAgentCount={finishedAgentCount}
                 items={items}

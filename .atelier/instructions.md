@@ -5,7 +5,7 @@ Every non-trivial change needs to be tested end to end using chrome in a realist
 ## Isolated app instances
 
 Each worktree must use its own disposable app stack. Never touch the owner's
-app, backend, helper, data, or port 3008.
+app, backend, workbench server, data, or port 3008.
 
 ```bash
 export BEADS_WEB_PORT="<unique-free-port>"

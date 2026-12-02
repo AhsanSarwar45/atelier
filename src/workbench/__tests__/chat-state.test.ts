@@ -564,7 +564,7 @@ describe('what the end of a record names outright', () => {
   const LIMIT = String.raw`{"parentUuid":"ef400a78-ddbc-4c3b-88a4-00e0079e8cc3","isSidechain":false,"type":"assistant","uuid":"5b8cf753-2bf1-49d9-ae0a-c0f524914b5d","timestamp":"2026-07-27T09:34:40.248Z","message":{"id":"1a6329e6-3cdf-4d38-a2d9-c55822ffa708","container":null,"model":"<synthetic>","role":"assistant","stop_details":null,"stop_reason":"stop_sequence","stop_sequence":"","type":"message","usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":null,"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":null,"iterations":null,"speed":null},"content":[{"type":"text","text":"You've hit your session limit · resets 4:40pm (Asia/Karachi)"}],"context_management":null},"requestId":"req_011CdSLKM1m8WdMVJ82ChskD","error":"rate_limit","isApiErrorMessage":true,"apiErrorStatus":429,"session_id":"96fb6595-d318-4b42-9637-074a87e40701","userType":"external","entrypoint":"cli","cwd":"/home/ahsan/dev/aspen/services/api/src","sessionId":"96fb6595-d318-4b42-9637-074a87e40701","version":"2.1.220","gitBranch":"staging"}`;
 
   /**
-   * A helper going off, verbatim but for the brief's own thousand words, which
+   * A subagent being started, verbatim but for the brief's own thousand words, which
    * are cut where the quoting shows. Every key, the tool's name and the shape
    * around them are the kit's.
    */
@@ -579,7 +579,7 @@ describe('what the end of a record names outright', () => {
     };
   }
 
-  /** A line asking for one helper, as the kit writes the call. */
+  /** A line starting one subagent, as the kit writes the call. */
   function sends(name: string, input: Record<string, unknown>) {
     return {
       type: 'assistant',
@@ -625,7 +625,7 @@ describe('what the end of a record names outright', () => {
     }
   });
 
-  it('a helper still out is what the chat is doing, in the sender’s own words', () => {
+  it('a running subagent is what the chat is doing, in the sender’s own words', () => {
     expect(tailState(JSON.parse(DISPATCH))).toEqual({
       doing: 'helping',
       detail: 'Locate quiz grade placeholder rendering',
@@ -644,7 +644,7 @@ describe('what the end of a record names outright', () => {
         ],
       },
     };
-    expect(tailState(many)).toEqual({ doing: 'helping', detail: '3 helpers' });
+    expect(tailState(many)).toEqual({ doing: 'helping', detail: '3 subagents' });
   });
 
   it('answers for the call’s older name, whose records are still on the disk', () => {
@@ -666,10 +666,10 @@ describe('what the end of a record names outright', () => {
   });
 
   it('falls back when the call carries no brief at all', () => {
-    // No brief on the call: the kind of helper says the most of what is left,
+    // No brief on the call: the kind of subagent says the most of what is left,
     // and the count is what is left when the call says neither.
     expect(tailState(sends('Agent', { subagent_type: 'screen-check' }))?.detail).toBe('screen-check');
-    expect(tailState(sends('Agent', {}))?.detail).toBe('1 helper');
+    expect(tailState(sends('Agent', {}))?.detail).toBe('1 subagent');
   });
 
   it('names nothing at the end of every other kind of line', () => {
@@ -741,9 +741,9 @@ describe('a state the record named, against the timers', () => {
     ).toEqual({ doing: 'idle', since: null, turnSince: null });
   });
 
-  it('draws the helpers still out over a turn of its own that has ended', () => {
+  it('draws the subagents still running over a turn of its own that has ended', () => {
     // The ordinary way they run: the call comes back in under two seconds and
-    // the helper works on detached, so the chat's own record says nothing more
+    // the subagent keeps working detached, so the chat's own record says nothing more
     // about it. This read drew Idle over three agents mid-flight.
     expect(
       externalDoing({
@@ -751,11 +751,11 @@ describe('a state the record named, against the timers', () => {
         statusAt: null,
         recordMovedAt: now - RECORD_QUIET_MS - 1,
         owed: false,
-        helpersOut: () => ({ out: 3, since: now - 200_000 }),
+        subagentsOut: () => ({ out: 3, since: now - 200_000 }),
         burstAt: null,
         now,
       }),
-    ).toEqual({ doing: 'helping', since: now - 200_000, turnSince: null, detail: '3 helpers' });
+    ).toEqual({ doing: 'helping', since: now - 200_000, turnSince: null, detail: '3 subagents' });
   });
 
   it('is idle when its own turn is over and nobody else is working either', () => {
@@ -765,14 +765,14 @@ describe('a state the record named, against the timers', () => {
         statusAt: null,
         recordMovedAt: now - RECORD_QUIET_MS - 1,
         owed: false,
-        helpersOut: () => ({ out: 0, since: null }),
+        subagentsOut: () => ({ out: 0, since: null }),
         burstAt: null,
         now,
       }),
     ).toEqual({ doing: 'idle', since: null, turnSince: null });
   });
 
-  it('never asks the disk about helpers while the chat is answering', () => {
+  it('never asks the disk about subagents while the chat is answering', () => {
     // The count is a directory listing, and it is wanted in one case only.
     let asked = 0;
     const ask = () => {
@@ -785,7 +785,7 @@ describe('a state the record named, against the timers', () => {
       { status: null, statusAt: null, recordMovedAt: now - 1_000, owed: false },
       { status: null, statusAt: null, recordMovedAt: null, owed: null },
     ]) {
-      externalDoing({ ...args, helpersOut: ask, burstAt: null, now });
+      externalDoing({ ...args, subagentsOut: ask, burstAt: null, now });
     }
     expect(asked, 'the disk was read for a chat that was plainly busy').toBe(0);
   });

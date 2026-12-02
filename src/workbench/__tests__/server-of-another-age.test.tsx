@@ -1,9 +1,9 @@
 /**
- * The list, talking to a helper older than itself.
+ * The list, talking to a server older than itself.
  *
  * The complaint, on the running copy 2026-08-21: a chat a terminal was working
  * in showed nothing at all — no moving mark, no badge — under a heading that
- * said it was open elsewhere. The helper feeding the screen had been up since
+ * said it was open elsewhere. The server feeding the screen had been up since
  * 10:51 and the page had been served at 13:48, and in between, the frame that
  * lists external sessions changed its payload: a list of bare ids became a list
  * of chats and what each is doing. The page parsed the new payload with the old
@@ -12,10 +12,10 @@
  * arriving, so nothing on screen looked wrong.
  *
  * Two rules come out of that and both are measured here. A frame the page
- * cannot read is a fact about the helper, not a crash: it is said on the screen
+ * cannot read is a fact about the server, not a crash: it is said on the screen
  * and the rest of the stream keeps working. And it is not a life sentence: the
  * moment a frame arrives that does read, the line goes and the marks come back,
- * so a restarted helper heals the open tab without a reload.
+ * so a restarted server heals the open tab without a reload.
  */
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,15 +44,15 @@ class FakeStream {
   close(): void {}
 
   /**
-   * The helper as it was BEFORE this job: the same word, carrying a list of
-   * bare conversation ids. This is the exact frame the manager's own helper was
+   * The server as it was BEFORE this job: the same word, carrying a list of
+   * bare conversation ids. This is the exact frame the user's own server was
    * still sending, read off the wire at 14:00 that day.
    */
   saysTheOldWay(ids: string[]): void {
     this.onmessage?.(tagged('workbench', JSON.stringify({ kind: 'running', conversations: ids })));
   }
 
-  /** The helper as it is now: each chat, with what it is doing. */
+  /** The server as it is now: each chat, with what it is doing. */
   saysWhoIsWorking(holds: { id: string; doing: string }[]): void {
     this.onmessage?.(
       tagged(
@@ -85,11 +85,11 @@ class FakeFoot {
   disconnect(): void {}
 }
 
-/** What the helper answers the list with, as the case last set it. */
+/** What the server answers the list with, as the case last set it. */
 let list: RestoreRow[] = [];
 
 const rows = () => screen.queryAllByTestId('restore-row');
-const line = () => screen.queryByTestId('helper-stale');
+const line = () => screen.queryByTestId('server-stale');
 const mark = () => document.querySelector('[data-testid="row-pill"]');
 
 function row(over: Partial<RestoreRow> = {}): RestoreRow {
@@ -111,7 +111,7 @@ function row(over: Partial<RestoreRow> = {}): RestoreRow {
   };
 }
 
-/** A fresh live store per case: what it knows of the helper is module-wide. */
+/** A fresh live store per case: what it knows of the server is module-wide. */
 async function freshSidebar() {
   vi.resetModules();
   return (await import('@/workbench/chat-sidebar')).ChatSidebar;
@@ -135,15 +135,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('when the helper behind the list is older than the page', () => {
-  it('draws every row still, and says on screen that the helper is out of date', async () => {
+describe('when the server behind the list is older than the page', () => {
+  it('draws every row still, and says on screen that the server is out of date', async () => {
     const ChatSidebar = await freshSidebar();
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
 
     await waitFor(() => expect(rows()).toHaveLength(2));
-    expect(line(), 'a fresh page accused its helper of being old before it had spoken').toBeNull();
+    expect(line(), 'a fresh page accused its server of being old before it had spoken').toBeNull();
 
-    // The word arrives carrying what the old helper carries. Before this, the
+    // The word arrives carrying what the old server carries. Before this, the
     // page threw here and stopped reporting external sessions for good.
     act(() => opened[0].saysTheOldWay([EXTERNAL_ID]));
 
@@ -176,7 +176,7 @@ describe('when the helper behind the list is older than the page', () => {
     expect(result.current, 'the page claimed to know that nobody was working').toBeNull();
   });
 
-  it('heals the open tab the moment the helper is restarted', async () => {
+  it('heals the open tab the moment the server is restarted', async () => {
     const ChatSidebar = await freshSidebar();
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
 
@@ -184,11 +184,11 @@ describe('when the helper behind the list is older than the page', () => {
     act(() => opened[0].saysTheOldWay([EXTERNAL_ID]));
     await waitFor(() => expect(line()).not.toBeNull());
 
-    // The helper is restarted and speaks this page's words. Nothing is
+    // The server is restarted and speaks this page's words. Nothing is
     // reloaded: the same tab is still open on the same list.
     act(() => opened[0].saysWhoIsWorking([{ id: EXTERNAL_ID, doing: 'working' }]));
 
-    await waitFor(() => expect(line(), 'the page went on accusing a helper that had been fixed').toBeNull());
+    await waitFor(() => expect(line(), 'the page went on accusing a server that had been fixed').toBeNull());
     await waitFor(() => expect(mark(), 'the marks never came back').not.toBeNull());
     expect(mark()!.getAttribute('data-working'), 'the chat being worked in was not drawn as working').toBe('yes');
   });
@@ -208,7 +208,7 @@ describe('when the helper behind the list is older than the page', () => {
     await waitFor(() => expect(mark()).not.toBeNull());
   });
 
-  it('does not take a word about grids or task types for an old helper', async () => {
+  it('does not take a word about grids or task types for an old server', async () => {
     const ChatSidebar = await freshSidebar();
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
 
@@ -223,7 +223,7 @@ describe('when the helper behind the list is older than the page', () => {
     act(() => opened[0].saysSomethingChanged('taskTypes.changed'));
     act(() => opened[0].saysSomethingChanged('tasks.changed'));
 
-    expect(line(), 'a word about grids or task types was taken for an old helper').toBeNull();
+    expect(line(), 'a word about grids or task types was taken for an old server').toBeNull();
     expect(mark(), 'the marks went with it').not.toBeNull();
   });
 });

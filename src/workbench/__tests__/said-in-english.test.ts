@@ -154,7 +154,7 @@ describe('lines already in the record', () => {
     // The driver used to fall back to printing the kind itself.
     expect(drawn(note('rate_limit_event', 'rate_limit_event'))?.lines[0].text).toBe('Your usage allowance changed.');
     expect(drawn(note('system/task_updated', 'system/task_updated'))?.lines[0].text)
-      .toBe('Something changed about an agent you sent off.');
+      .toBe('Something changed about a subagent.');
   });
 
   it('leaves a sentence it does not recognise exactly as it was written', () => {

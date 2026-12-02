@@ -118,12 +118,12 @@ trap cleanup EXIT
 # Its own data folder and its own home: this must not touch the reader's
 # projects, their settings or their reports.
 start() {
-  local host="$1" port="$2" helper="$3" said="$4"
+  local host="$1" port="$2" workbench_port="$3" said="$4"
   local -a settings=(
     HOME="$WORK/home"
     ATELIER_PORT="$port"
     ATELIER_DATA_DIR="$WORK/data"
-    BEADS_WORKBENCH_PORT="$helper"
+    BEADS_WORKBENCH_PORT="$workbench_port"
   )
   [ -n "$host" ] && settings+=(ATELIER_HOST="$host")
   env -i PATH="$PATH" "${settings[@]}" "$BINARY" run --no-browser >"$said" 2>&1 &
@@ -160,9 +160,9 @@ fi
 
 say "Started with nothing set"
 
-PORT="$(free_port)"; HELPER="$(free_port)"
+PORT="$(free_port)"; WORKBENCH_PORT="$(free_port)"
 SAID="$WORK/said.txt"
-if ! start "" "$PORT" "$HELPER" "$SAID"; then
+if ! start "" "$PORT" "$WORKBENCH_PORT" "$SAID"; then
   fail "the server never came up on $PORT:"
   sed 's/^/      /' "$SAID"
   echo; echo "$failures failure(s)"; exit 1
@@ -314,9 +314,9 @@ fi
 
 say "Told to answer only this computer"
 
-PORT="$(free_port)"; HELPER="$(free_port)"
+PORT="$(free_port)"; WORKBENCH_PORT="$(free_port)"
 SAID="$WORK/said-alone.txt"
-if ! start "127.0.0.1" "$PORT" "$HELPER" "$SAID"; then
+if ! start "127.0.0.1" "$PORT" "$WORKBENCH_PORT" "$SAID"; then
   fail "the server never came up on $PORT bound to this computer only:"
   sed 's/^/      /' "$SAID"
 else

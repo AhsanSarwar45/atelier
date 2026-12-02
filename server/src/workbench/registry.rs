@@ -377,7 +377,7 @@ async fn drain_queue(
     // message into it would defeat the point of queueing. Those messages stay
     // queued until the user sends them manually.
     //
-    // A chat waiting on a task it sent away has finished its turn: that state
+    // A chat waiting on a background task it started has finished its turn: that state
     // is only ever reached once the reply is over (status::resolve). It is
     // waiting on its own background work, which the queued message does not
     // depend on, so the queue drains here too. Keeping the message queued past
@@ -2116,7 +2116,7 @@ impl WorkbenchRegistry {
     }
 
     /// Execute one already-decoded WBP command and return the exact JSON body
-    /// the former helper returned. Unknown discriminators have already been
+    /// the former Node server returned. Unknown discriminators have already been
     /// refused by `protocol::Command` before they can reach this registry.
     /// Every read/interaction uses this same runtime reconciliation entrypoint.
     pub async fn reconcile_status(&self, session_id: &str) -> Result<Value, String> {
@@ -2988,7 +2988,7 @@ impl WorkbenchRegistry {
             .await?
             .ok_or_else(|| "that message is no longer waiting".to_string())?;
         note_queued(&self.database, session_id, &queued, true).await?;
-        if self.send_past_helpers(session_id, queued_id).await {
+        if self.send_past_subagents(session_id, queued_id).await {
             return Ok(queued);
         }
         let interrupt = Command {
@@ -3009,23 +3009,23 @@ impl WorkbenchRegistry {
     /**
      * Send a queued message into a turn without ending the subagents it started.
      *
-     * The cancel `send_now` ends a turn with also ends, in Claude, every helper
-     * the chat sent away, so a reader who only wanted to redirect the main
-     * agent lost all of its helpers' work. With helpers open, the main agent's
+     * The cancel `send_now` ends a turn with also ends, in Claude, every subagent
+     * the chat started, so a user who only wanted to redirect the main
+     * agent lost all of its subagents' work. With subagents open, the main agent's
      * running tools are stopped instead, and the message is steered into the
      * turn it is still in, where it is read next (bw-pnhyd.1).
      *
-     * False, with the message still waiting, when there are no helpers to keep
+     * False, with the message still waiting, when there are no subagents to keep
      * or the provider has no such stop: the caller then ends the turn as
      * before.
      */
-    async fn send_past_helpers(&self, session_id: &str, queued_id: &str) -> bool {
-        let helpers = self
+    async fn send_past_subagents(&self, session_id: &str, queued_id: &str) -> bool {
+        let subagents = self
             .database
             .open_agents(session_id.to_string())
             .await
             .is_ok_and(|open| !open.is_empty());
-        if !helpers {
+        if !subagents {
             return false;
         }
         // A question the agent is waiting on is only cleared by the cancel; a
@@ -3696,14 +3696,14 @@ mod tests {
     }
 
     /// bw-ekpt.2: the queue drains when the reply ends, not when the last
-    /// task the reply sent away ends.
+    /// background task the reply started ends.
     ///
     /// `waiting_for_agents` is only ever reached once the reply is over, so a
     /// message waiting behind that reply has nothing left to wait for. A chat
     /// that lost its turn is the other way round, and still keeps what was
     /// written until the reader sends it by hand.
     #[tokio::test]
-    async fn a_waiting_message_goes_out_while_a_sent_away_task_is_still_running() {
+    async fn a_waiting_message_goes_out_while_a_background_task_is_still_running() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -4008,13 +4008,13 @@ mod tests {
         assert_eq!(waiting_texts(&waiting), vec!["pushed now", "first written"]);
     }
 
-    async fn open_helper(database: &ChatDb) {
+    async fn open_with_a_running_subagent(database: &ChatDb) {
         database
             .append(
                 serde_json::from_value(json!({
                     "type":"agent.started","sessionId":"session-1","seq":0,
-                    "at":"2026-09-19T00:00:01Z","agentId":"helper-1","toolCallId":"call-1",
-                    "kind":"helper","what":"a long search","agentType":null,"model":null
+                    "at":"2026-09-19T00:00:01Z","agentId":"subagent-1","toolCallId":"call-1",
+                    "kind":"subagent","what":"a long search","agentType":null,"model":null
                 }))
                 .unwrap(),
             )
@@ -4022,14 +4022,14 @@ mod tests {
             .unwrap();
     }
 
-    /// bw-pnhyd.1: with a helper running, sending now stops only the main
+    /// bw-pnhyd.1: with a subagent running, sending now stops only the main
     /// agent's tools and steers the message into the turn. No cancel is sent,
-    /// so the helper is not ended with the turn.
+    /// so the subagent is not ended with the turn.
     #[tokio::test]
-    async fn a_message_sent_now_past_a_running_helper_keeps_the_helper() {
+    async fn a_message_sent_now_past_a_running_subagent_keeps_the_subagent() {
         let root = tempfile::tempdir().unwrap();
         let (registry, database, seen) = kinds_registry(root.path(), "running_tool").await;
-        open_helper(&database).await;
+        open_with_a_running_subagent(&database).await;
         say_state(&database, "running_tool").await;
 
         registry
@@ -4050,7 +4050,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (registry, database, seen) =
             refusing_kinds_registry(root.path(), "running_tool", Some("session.stop-main"), 1).await;
-        open_helper(&database).await;
+        open_with_a_running_subagent(&database).await;
         say_state(&database, "running_tool").await;
 
         registry
@@ -4077,7 +4077,7 @@ mod tests {
         ] {
             let root = tempfile::tempdir().unwrap();
             let (registry, database, seen) = refusing_kinds_registry(root.path(), state, None, 0).await;
-            open_helper(&database).await;
+            open_with_a_running_subagent(&database).await;
             say_state(&database, state).await;
 
             registry

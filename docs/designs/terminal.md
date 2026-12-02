@@ -612,7 +612,7 @@ terminal in the app.
 
 **The list is kept in a ref as well as in state.** Opening, closing and
 restoring are all asynchronous, and each has to act on the list as it is when
-its answer arrives rather than as it was when it was called. One helper writes
+its answer arrives rather than as it was when it was called. One function writes
 both, so the two cannot drift.
 
 **The button is a `ToolButton` on the project bar**, drawn by the app shell
@@ -627,7 +627,7 @@ anyway, and it bought nothing over a `tablist` of our own.
 ## 10. The one-wire exception
 
 The standing rule (`bw-zkh4`) is that however much of the app is on screen, the
-window holds one connection. The board, the helper and the open chat read from
+window holds one connection. The board, the server feed and the open chat read from
 it by tag, and no other file may open a second — a browser allows six
 connections to one address across every window it has and an event stream never
 gives its slot back, which is what left screens stuck on loading until they were

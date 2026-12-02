@@ -1,7 +1,7 @@
 /**
- * Work sent off by a chat that has since gone to sleep.
+ * Background tasks of a chat that has since gone to sleep.
  *
- * A row in the sent-away panel goes quiet when the kit says so, and for a
+ * A row in the subagent panel goes quiet when the kit says so, and for a
  * command left running in the background the kit is the only thing that ever
  * says so. So a chat that ends while a command is out leaves that row saying
  * "working" forever: no process, no driver, and nothing left that could
@@ -28,8 +28,8 @@ function said(e: Said<WbpEvent>): WbpEvent {
   return { ...e, seq: stamped, sessionId: 'chat-1', at: '2026-09-04T00:00:00.000Z' } as WbpEvent;
 }
 
-/** A chat that sends off a helper and a background command, and answers neither. */
-function sentOff(): WbpEvent[] {
+/** A chat that starts a subagent and a background command, and answers neither. */
+function subagentAndCommand(): WbpEvent[] {
   return [
     said({
       type: 'agent.started',
@@ -44,7 +44,7 @@ function sentOff(): WbpEvent[] {
       type: 'agent.started',
       agentId: 'help-1',
       toolCallId: 'call-2',
-      kind: 'helper',
+      kind: 'subagent',
       what: 'find the callers',
       agentType: 'general-purpose',
       model: null,
@@ -60,7 +60,7 @@ function live(events: WbpEvent[]): SessionView {
 describe('work nobody is watching', () => {
   it('settles every open row when the chat goes to sleep, and says why', () => {
     const asleep = [
-      ...sentOff(),
+      ...subagentAndCommand(),
       said({ type: 'session.state', state: 'dormant', label: 'Asleep' }),
     ];
     for (const view of [live(asleep), foldAll(asleep)]) {
@@ -73,7 +73,7 @@ describe('work nobody is watching', () => {
   });
 
   it('leaves a background command alone when only the turn ended', () => {
-    const idle = [...sentOff(), said({ type: 'session.state', state: 'idle', label: 'Ready' })];
+    const idle = [...subagentAndCommand(), said({ type: 'session.state', state: 'idle', label: 'Ready' })];
     for (const view of [live(idle), foldAll(idle)]) {
       expect(view.agents.map((a) => a.state)).toEqual(['running', 'running']);
     }
@@ -81,7 +81,7 @@ describe('work nobody is watching', () => {
 
   it('keeps what the kit actually said about a row it did close', () => {
     const answered = [
-      ...sentOff(),
+      ...subagentAndCommand(),
       said({
         type: 'agent.finished',
         agentId: 'task-1',
@@ -95,10 +95,10 @@ describe('work nobody is watching', () => {
       said({ type: 'session.state', state: 'dormant', label: 'Asleep' }),
     ];
     for (const view of [live(answered), foldAll(answered)]) {
-      const [command, helper] = view.agents;
+      const [command, subagent] = view.agents;
       expect(command!.state).toBe('done');
       expect(command!.result).toBe('both ports free');
-      expect(helper!.state).toBe('stopped');
+      expect(subagent!.state).toBe('stopped');
     }
   });
 
@@ -106,14 +106,14 @@ describe('work nobody is watching', () => {
     const restored = asView({
       state: 'dormant',
       agents: [
-        { ...foldAll(sentOff()).agents[0]! },
-        { ...foldAll(sentOff()).agents[1]! },
+        { ...foldAll(subagentAndCommand()).agents[0]! },
+        { ...foldAll(subagentAndCommand()).agents[1]! },
       ],
     });
     expect(restored.agents.map((a) => a.state)).toEqual(['stopped', 'stopped']);
 
     // And a chat that really is working keeps its rows.
-    const working = asView({ state: 'streaming', agents: foldAll(sentOff()).agents });
+    const working = asView({ state: 'streaming', agents: foldAll(subagentAndCommand()).agents });
     expect(working.agents.map((a) => a.state)).toEqual(['running', 'running']);
   });
 });

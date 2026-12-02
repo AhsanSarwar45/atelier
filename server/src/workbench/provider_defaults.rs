@@ -1,4 +1,4 @@
-//! Atomic provider-default reads and writes without a Node settings helper.
+//! Atomic provider-default reads and writes without a Node settings process.
 
 use serde::Serialize;
 use serde_json::{Map, Value};

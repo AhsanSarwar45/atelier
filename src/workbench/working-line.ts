@@ -22,7 +22,7 @@ export interface WorkingLineNow {
   label: string;
   /**
    * What this particular one is, beside the label: the time a limit lifts, how
-   * many helpers are out. Off the one reading, so the foot and the chip an inch
+   * many subagents are running. Off the one reading, so the foot and the chip an inch
    * above it name the same thing (bw-jaoz.14.8).
    */
   detail: string | null;

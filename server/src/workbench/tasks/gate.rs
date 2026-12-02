@@ -36,7 +36,7 @@ fn stored(task: &TaskRow) -> Value {
 }
 
 /// The approved files that changed since the owner approved them: each
-/// item's check files, the helpers beside them and the harness. Nothing is
+/// item's check files, the test helpers beside them and the harness. Nothing is
 /// locked; done flags these for the owner to review.
 fn changed_files(stored: &Value, kind: &str, plan: &Value, found: &Gate) -> Vec<String> {
     let owned = checks::check_files(kind, plan);

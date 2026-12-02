@@ -18,9 +18,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Mentions } from '@/components/markdown-body';
 import { AgentView } from '@/workbench/agent-view';
-import { asView, foldAll, type SentAway } from '@/workbench/fold';
+import { asView, foldAll, type SubagentRow } from '@/workbench/fold';
 import type { WbpEvent } from '@/workbench/protocol';
-import { SentAwayPanel } from '@/workbench/sent-away';
+import { SubagentPanel } from '@/workbench/subagent-panel';
 import { PermissionCard } from '@/workbench/transcript-rows';
 
 /** When all of this happened. */
@@ -36,15 +36,15 @@ function said(e: Said<WbpEvent>): WbpEvent {
 /** Words, drawn as they are: the pane is not what makes a card a link. */
 const PLAINLY: Mentions = { split: (text) => [{ kind: 'text', text }] };
 
-/** One helper still running, and whatever else the chat has heard about it. */
-function aChatWith(more: WbpEvent[] = []): SentAway[] {
+/** One subagent still running, and whatever else the chat has heard about it. */
+function aChatWith(more: WbpEvent[] = []): SubagentRow[] {
   stamped = 0;
   return foldAll([
     said({
       type: 'agent.started',
       agentId: 'task-1',
       toolCallId: 'call-1',
-      kind: 'helper',
+      kind: 'subagent',
       what: 'count the rows',
       agentType: 'general-purpose',
       model: 'claude-fable-5',
@@ -92,11 +92,11 @@ describe('the controls on a row', () => {
   it('draws none at all for a provider that has none', () => {
     // Hidden, not faked: a button that cannot do the thing written on it is
     // worse than no button.
-    render(<SentAwayPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={[]} onOpen={() => {}} />);
+    render(<SubagentPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={[]} onOpen={() => {}} />);
 
-    expect(screen.queryByTestId('sent-away-steer')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('sent-away-stop')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('sent-away-park')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('subagent-steer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('subagent-stop')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('subagent-park')).not.toBeInTheDocument();
   });
 
   it('draws the rows anyway when the controls arrive malformed', () => {
@@ -106,17 +106,17 @@ describe('the controls on a row', () => {
     // trimming, and a chat that cannot say what it can steer can steer nothing
     // (bw-7ks.22.31).
     const view = asView({ menu: { agentControls: null } } as never);
-    render(<SentAwayPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={view.menu.agentControls} onOpen={() => {}} />);
+    render(<SubagentPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={view.menu.agentControls} onOpen={() => {}} />);
 
-    expect(screen.getByTestId('sent-away-open')).toBeInTheDocument();
-    expect(screen.queryByTestId('sent-away-steer')).not.toBeInTheDocument();
+    expect(screen.getByTestId('subagent-open')).toBeInTheDocument();
+    expect(screen.queryByTestId('subagent-steer')).not.toBeInTheDocument();
   });
 
   it('draws only the ones the provider named', () => {
-    render(<SentAwayPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop']} onOpen={() => {}} />);
+    render(<SubagentPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop']} onOpen={() => {}} />);
 
-    expect(screen.getByTestId('sent-away-stop')).toBeInTheDocument();
-    expect(screen.queryByTestId('sent-away-park')).not.toBeInTheDocument();
+    expect(screen.getByTestId('subagent-stop')).toBeInTheDocument();
+    expect(screen.queryByTestId('subagent-park')).not.toBeInTheDocument();
   });
 
   it('draws none on one that has already finished', () => {
@@ -135,28 +135,28 @@ describe('the controls on a row', () => {
       }),
     ]);
 
-    render(<SentAwayPanel items={[]} agents={done} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
+    render(<SubagentPanel items={[]} agents={done} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
 
-    expect(screen.queryByTestId('sent-away-steer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('subagent-steer')).not.toBeInTheDocument();
   });
 
   it('and no park on one already running in the background', () => {
     const parked = aChatWith([said({ type: 'agent.progress', agentId: 'task-1', seconds: 5, tokens: 100, calls: 1, state: 'parked' })]);
 
-    render(<SentAwayPanel items={[]} agents={parked} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
+    render(<SubagentPanel items={[]} agents={parked} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
 
-    expect(screen.getByTestId('sent-away-stop')).toBeInTheDocument();
-    expect(screen.queryByTestId('sent-away-park')).not.toBeInTheDocument();
+    expect(screen.getByTestId('subagent-stop')).toBeInTheDocument();
+    expect(screen.queryByTestId('subagent-park')).not.toBeInTheDocument();
   });
 
   it('asks about that one agent, not about the chat', async () => {
-    render(<SentAwayPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
+    render(<SubagentPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId('sent-away-park'));
+      fireEvent.click(screen.getByTestId('subagent-park'));
     });
     await act(async () => {
-      fireEvent.click(screen.getByTestId('sent-away-stop'));
+      fireEvent.click(screen.getByTestId('subagent-stop'));
     });
 
     expect(posted).toEqual([
@@ -170,27 +170,27 @@ describe('the controls on a row', () => {
     // life either way, so without this line a refused stop reads exactly like a
     // stop that worked and the reader walks off believing it is over.
     refusing('the chat is not answering');
-    render(<SentAwayPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
+    render(<SubagentPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId('sent-away-stop'));
+      fireEvent.click(screen.getByTestId('subagent-stop'));
     });
 
-    const said = screen.getByTestId('sent-away-steer-error').textContent ?? '';
+    const said = screen.getByTestId('subagent-steer-error').textContent ?? '';
     expect(said).toContain('Not stopped');
     expect(said).toContain('the chat is not answering');
     // And the controls are still there to try again.
-    expect(screen.getByTestId('sent-away-stop')).toBeEnabled();
+    expect(screen.getByTestId('subagent-stop')).toBeEnabled();
   });
 
   it('says which one did not land, and forgets it on the next try', async () => {
     refusing('the chat is not answering');
-    render(<SentAwayPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
+    render(<SubagentPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop', 'park']} onOpen={() => {}} />);
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId('sent-away-park'));
+      fireEvent.click(screen.getByTestId('subagent-park'));
     });
-    expect(screen.getByTestId('sent-away-steer-error').textContent).toContain('Not sent to the background');
+    expect(screen.getByTestId('subagent-steer-error').textContent).toContain('Not sent to the background');
 
     // A second attempt that works clears it, rather than leaving a complaint
     // about something that has since happened.
@@ -199,29 +199,29 @@ describe('the controls on a row', () => {
       vi.fn(async () => ({ ok: true, json: async () => ({ ok: true }) }) as Response),
     );
     await act(async () => {
-      fireEvent.click(screen.getByTestId('sent-away-stop'));
+      fireEvent.click(screen.getByTestId('subagent-stop'));
     });
-    expect(screen.queryByTestId('sent-away-steer-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('subagent-steer-error')).not.toBeInTheDocument();
   });
 
   it('and opening it is still one click, with the controls beside it', async () => {
     // The row is one big button and the controls sit next to it, not inside it:
     // nested, every click on Stop would also open the pane.
     const opened: string[] = [];
-    render(<SentAwayPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop']} onOpen={(id) => opened.push(id)} />);
+    render(<SubagentPanel items={[]} agents={aChatWith()} sessionId="chat-1" controls={['stop']} onOpen={(id) => opened.push(id)} />);
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId('sent-away-stop'));
+      fireEvent.click(screen.getByTestId('subagent-stop'));
     });
     expect(opened).toEqual([]);
 
-    fireEvent.click(screen.getByTestId('sent-away-open'));
+    fireEvent.click(screen.getByTestId('subagent-open'));
     expect(opened).toEqual(['task-1']);
   });
 });
 
 describe('typing something for a running agent', () => {
-  const pane = (agents: SentAway[], controls: Parameters<typeof AgentView>[0]['controls']) =>
+  const pane = (agents: SubagentRow[], controls: Parameters<typeof AgentView>[0]['controls']) =>
     render(
       <AgentView row={agents[0]!} items={[]} sessionId="chat-1" controls={controls} mentions={PLAINLY} onClose={() => {}} />,
     );
@@ -319,7 +319,7 @@ describe('a question the agent raised for itself', () => {
 
   it('still says an agent is asking when it has no brief to name', () => {
     card({ sentBy: 'call-1', askedBy: null });
-    expect(screen.getByTestId('permission-asked-by')).toHaveTextContent('an agent this chat sent off');
+    expect(screen.getByTestId('permission-asked-by')).toHaveTextContent('a subagent');
   });
 
   it('and says nothing of the sort about the chat’s own question', () => {

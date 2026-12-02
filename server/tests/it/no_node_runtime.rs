@@ -5,7 +5,7 @@ fn no_node_runtime_is_started_extracted_or_downloaded_by_the_server() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     assert!(
         !root.join("src/helper.rs").exists(),
-        "the former runtime helper source still exists"
+        "the former Node runtime launcher source still exists"
     );
     assert!(
         !root.join("../workbench").exists(),

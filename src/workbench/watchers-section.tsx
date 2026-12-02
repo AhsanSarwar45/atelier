@@ -45,7 +45,7 @@ import { ModelIcon } from '@/workbench/model-icon';
 import { SYSTEM_PROFILE, type Provider, type ProfileChoice } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
 import { useProviders, type ProviderAvailability } from '@/workbench/providers';
-import { useNow } from '@/workbench/sent-away';
+import { useNow } from '@/workbench/subagent-panel';
 import { modelName } from '@/workbench/what-it-runs';
 
 export type WatcherRow = {

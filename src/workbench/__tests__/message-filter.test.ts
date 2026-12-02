@@ -220,7 +220,7 @@ describe('switching kinds off', () => {
   });
 });
 
-describe('a command a helper ran', () => {
+describe('a command a subagent ran', () => {
   it('is not in the conversation at all, whatever the switches say', () => {
     const parent = ran('Task');
     const items = [parent, ran('Read', parent.id), said('assistant', 'done')];

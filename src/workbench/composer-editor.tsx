@@ -579,7 +579,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
 
 /**
  * The frame every writing box sits in: the chat's own, and the one in a
- * helper's pane. One drawing, so the two never read as different controls.
+ * subagent's pane. One drawing, so the two never read as different controls.
  */
 export function ComposerFrame({
   testId,

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { PARENT_CARD, discardFixture, makeFixtureProject } from './fixture-project';
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * A shell a chat left running, and which the kit has since said is over, is
@@ -127,8 +127,8 @@ test('a shell the kit has written an ending for is over on the panel, beside one
   mkdirSync(RUN, { recursive: true });
   makeFixtureProject(PROJECT, join(RUN, 'reports'));
   const project = await projectAt(request, 'workbench-finished-shell', PROJECT);
-  const written = writeChatWithHelper({ cwd: PROJECT, sessionId: randomUUID(), card: PARENT_CARD });
-  // The chat's last row, which the fixture names `fixture-u4` for one helper.
+  const written = writeChatWithSubagent({ cwd: PROJECT, sessionId: randomUUID(), card: PARENT_CARD });
+  // The chat's last row, which the fixture names `fixture-u4` for one subagent.
   leaveTwoShellsRunning(written.path, written.sessionId, PROJECT, 'fixture-u4');
 
   try {
@@ -138,10 +138,10 @@ test('a shell the kit has written an ending for is over on the panel, beside one
     await row.getByTestId('row-name').click();
     await page.getByTestId('chat-tab').waitFor({ timeout: OPEN_MS });
 
-    const panel = page.getByTestId('sent-away-panel');
+    const panel = page.getByTestId('subagent-panel');
     await expect(panel).toBeVisible({ timeout: OPEN_MS });
-    const over = panel.locator(`[data-testid="sent-away-row"][data-agent="${OVER}"]`);
-    const still = panel.locator(`[data-testid="sent-away-row"][data-agent="${STILL}"]`);
+    const over = panel.locator(`[data-testid="subagent-row"][data-agent="${OVER}"]`);
+    const still = panel.locator(`[data-testid="subagent-row"][data-agent="${STILL}"]`);
     // The one the kit ended is done, in the kit's own words. The other is not:
     // a chat read off the disk is asleep, and the fold says of anything still
     // out in an asleep chat that it lost sight of it (fold.ts, bw-t26l.20) —
@@ -154,7 +154,7 @@ test('a shell the kit has written an ending for is over on the panel, beside one
     // Finished rows live behind the panel's fold; open it so the picture shows
     // both, then let the fold land before the shot.
     await page.getByTestId('toggle-stopped-agents').click();
-    // A shell's row carries no result paragraph (sent-away.tsx, bw-sb5g.2), so
+    // A shell's row carries no result paragraph (subagent-panel.tsx, bw-sb5g.2), so
     // the standing on the row is the whole of what the screen says about it.
     await expect(over).toBeVisible();
     await expect(still).toBeVisible();
@@ -166,8 +166,8 @@ test('a shell the kit has written an ending for is over on the panel, beside one
     // The width is asked for too — a line of its own that another element
     // still sits on would pass the first half alone.
     const laidOut = await over.evaluate((row) => {
-      const kind = row.querySelector('[data-testid="sent-away-kind"]')!.getBoundingClientRect();
-      const what = row.querySelector('[data-testid="sent-away-what"]')!.getBoundingClientRect();
+      const kind = row.querySelector('[data-testid="subagent-kind"]')!.getBoundingClientRect();
+      const what = row.querySelector('[data-testid="subagent-what"]')!.getBoundingClientRect();
       return { kindBottom: kind.bottom, whatTop: what.top, whatLeft: what.left, whatWidth: what.width, rowWidth: row.getBoundingClientRect().width };
     });
     expect(

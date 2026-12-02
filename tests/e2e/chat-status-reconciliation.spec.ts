@@ -57,7 +57,7 @@ test('runtime reconciliation repairs missed status updates on open, send and a p
   await send('complete immediately');
   await expect.poll(state).toBe('idle');
   // Reconciliation must also repair false Idle without cancelling genuine work.
-  await send('Start a helper and hold the turn.');
+  await send('Start a subagent and hold the turn.');
   await expect.poll(state).toBe('waiting_for_agents');
   stale('idle');
   await page.reload();

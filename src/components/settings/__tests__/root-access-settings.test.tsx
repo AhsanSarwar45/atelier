@@ -7,7 +7,7 @@
  * The words are the ones other apps use for the same things.
  *
  * The server and the browser's passkey prompt are stood in for; whether the
- * helper really checks the code is answered in server/tests/it/root_grant.rs.
+ * root helper really checks the code is answered in server/tests/it/root_grant.rs.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,14 +27,14 @@ const sent = () => send.mock.calls.map(([command]) => command as Sent);
 /** A server where root access is on with `count` passkeys, or off when null. */
 function server(count: number | null, installed = 2) {
   let passkeys = count;
-  let helper = installed;
+  let rootHelperVersion = installed;
   send.mockImplementation(async (command) => {
     const c = command as Sent;
     if (c.type === 'sudo.keys') {
       if (passkeys === null) throw new Error('root access is not set up');
-      return { count: passkeys, rpIds: ['localhost'], helper } as never;
+      return { count: passkeys, rpIds: ['localhost'], helper: rootHelperVersion } as never; // the root helper's version field
     }
-    if (c.type === 'sudo.setup') { passkeys = passkeys ?? 0; helper = 2; return { code: '135790' } as never; }
+    if (c.type === 'sudo.setup') { passkeys = passkeys ?? 0; rootHelperVersion = 2; return { code: '135790' } as never; }
     if (c.type === 'sudo.enroll') { passkeys = (passkeys ?? 0) + 1; return { count: passkeys } as never; }
     throw new Error(`unexpected ${c.type}`);
   });
@@ -77,7 +77,7 @@ describe('root access settings', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
-  it('offers an update when the installed helper is too old to approve with a password', async () => {
+  it('offers an update when the installed root helper is too old to approve with a password', async () => {
     server(0, 1);
     render(<RootAccessSettings />);
     expect(await screen.findByText('Update required')).toBeTruthy();

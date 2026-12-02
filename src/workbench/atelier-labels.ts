@@ -79,7 +79,7 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'remote install': fixed('Installed remote access', 'system'),
   'sudo setup': fixed('Set up root access', 'system'),
   'sudo enroll-code': fixed('Made a passkey setup code', 'system'),
-  'sudo helper': fixed('Served root access', 'system'),
+  'sudo serve': fixed('Served root access', 'system'),
   'sudo approve': { say: (a) => `Approved root access ${nth(a, 0)}` },
   'sudo deny': { say: (a) => `Denied root access ${nth(a, 0)}` },
   'sudo revoke': { say: (a) => `Revoked root access ${nth(a, 0)}` },

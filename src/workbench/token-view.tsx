@@ -28,17 +28,17 @@ import { Gauge, X } from 'lucide-react';
 
 import { Badge, BadgeDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Overlay, overlayPanel } from '@/components/ui/overlay';
 import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { reads, TIGHT } from '@/workbench/context-window';
 import type { Split, TaskSpend } from '@/workbench/token-picture';
 import type { Inside, TokenPicture, Weight, WindowNow } from '@/workbench/window-now';
 
-import { cn } from '@/lib/utils';
 
-import { Overlay, overlayPanel } from '@/components/ui/overlay';
 
 
 /* ------------------------------------------------------------------ *
@@ -312,7 +312,7 @@ function Spent({ spent }: { spent: TaskSpend }) {
         </span>
         <span className="text-xs text-muted-foreground">
           {spent.turns.toLocaleString()} turns · {spent.toolCalls.toLocaleString()} tool calls ·{' '}
-          {spent.helperCount.toLocaleString()} subagents · {spent.forgettings.toLocaleString()} compactions
+          {spent.subagentCount.toLocaleString()} subagents · {spent.forgettings.toLocaleString()} compactions
         </span>
       </div>
 
@@ -336,7 +336,7 @@ function Spent({ spent }: { spent: TaskSpend }) {
           title="By source"
           rows={[
             { name: 'Current chat', tokens: spent.own.total },
-            { name: 'Subagents', tokens: spent.helpers.total },
+            { name: 'Subagents', tokens: spent.subagents.total },
           ].filter((r) => r.tokens > 0)}
           of={spent.total.total}
         />

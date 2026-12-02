@@ -258,8 +258,8 @@ export function useMessageActions(item: Message): MessageActions {
                 <Quote />
                 Quote in reply
               </DropdownMenuItem>
-              {/* Only what he wrote to this chat: a helper's prompt was the
-                  agent's words, not his. */}
+              {/* Only what the user wrote to this chat: a subagent's prompt was
+                  written by the main agent, not the user. */}
               {item.role === 'user' && !item.parentId && (
                 <>
                   <DropdownMenuItem data-testid="message-menu-edit" onSelect={() => {

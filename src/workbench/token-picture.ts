@@ -6,7 +6,7 @@
  * conversation — the chat forgets itself and carries on, and the reader
  * watching the gauge sees a long day's work reset to 20k with no sign of what
  * it cost to get there. This is the other number: everything the task has spent
- * from its first word, across every forgetting, with the work it sent away
+ * from its first message, across every compaction, with its subagents' spend
  * counted in (bw-3ug7).
  *
  * Read off the record rather than asked of the kit, because the kit's own
@@ -49,31 +49,31 @@ export interface ModelShare {
 export interface TaskSpend {
   /** What the conversation itself spent. */
   own: Split;
-  /** What the agents it sent off spent, all told. */
-  helpers: Split;
+  /** What its subagents spent, all told. */
+  subagents: Split;
   /** The two added: what the task cost. */
   total: Split;
-  /** Turns the models answered — the chat's own, not its helpers'. */
+  /** Turns the models answered — the chat's own, not its subagents'. */
   turns: number;
-  /** Tool calls the chat made, its helpers' excluded. */
+  /** Tool calls the chat made, its subagents' excluded. */
   toolCalls: number;
   /** How many times the kit compacted this conversation and it carried on. */
   forgettings: number;
-  /** How many agents it sent off. */
-  helperCount: number;
-  /** One row per model, biggest first, the chat's own turns and its helpers'. */
+  /** How many subagents it started. */
+  subagentCount: number;
+  /** One row per model, biggest first, the chat's own turns and its subagents'. */
   models: ModelShare[];
 }
 
 /** Nothing to say: a record with no turn in it that states a cost. */
 export const SPENT_NOTHING: TaskSpend = {
   own: NOTHING,
-  helpers: NOTHING,
+  subagents: NOTHING,
   total: NOTHING,
   turns: 0,
   toolCalls: 0,
   forgettings: 0,
-  helperCount: 0,
+  subagentCount: 0,
   models: [],
 };
 
@@ -179,21 +179,21 @@ function callsIn(message: Turn | null): number {
     .length;
 }
 
-/** What a helper's own file says it cost, as this arithmetic reads one. */
-export interface HelperSpend {
+/** What a subagent's own file says it cost, as this arithmetic reads one. */
+export interface SubagentSpend {
   model: string | null;
   spend: Split;
 }
 
 /**
- * The whole picture, from the chat's record and its helpers' files.
+ * The whole picture, from the chat's record and its subagents' files.
  *
  * `forgettings` counts the summaries the kit writes when it compacts: the
  * moments the conversation started again from a paragraph about itself. It is
  * the one thing that makes the gauge and this number disagree, so it is said
  * rather than left for the reader to infer from a small gauge and a large bill.
  */
-export function taskSpend(lines: readonly Recorded[], helpers: readonly HelperSpend[] = []): TaskSpend {
+export function taskSpend(lines: readonly Recorded[], subagents: readonly SubagentSpend[] = []): TaskSpend {
   const byModel = new Map<string, ModelShare>();
   const add = (model: string | null, spend: Split, turn: boolean): void => {
     const name = model ?? 'unnamed';
@@ -213,10 +213,10 @@ export function taskSpend(lines: readonly Recorded[], helpers: readonly HelperSp
   let toolCalls = 0;
   for (const line of lines) toolCalls += callsIn(turnOf(line.message));
 
-  let sentAway = NOTHING;
-  for (const helper of helpers) {
-    sentAway = plus(sentAway, helper.spend);
-    add(helper.model, helper.spend, false);
+  let subagentSpend = NOTHING;
+  for (const subagent of subagents) {
+    subagentSpend = plus(subagentSpend, subagent.spend);
+    add(subagent.model, subagent.spend, false);
   }
 
   let forgettings = 0;
@@ -224,12 +224,12 @@ export function taskSpend(lines: readonly Recorded[], helpers: readonly HelperSp
 
   return {
     own,
-    helpers: sentAway,
-    total: plus(own, sentAway),
+    subagents: subagentSpend,
+    total: plus(own, subagentSpend),
     turns,
     toolCalls,
     forgettings,
-    helperCount: helpers.length,
+    subagentCount: subagents.length,
     // A model that spent nothing is not a row: the kit files its own synthetic
     // turns under a model name and they cost nothing, and a zero in this list
     // reads as a model that was asked for and came back free.

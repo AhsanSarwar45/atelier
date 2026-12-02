@@ -150,7 +150,7 @@ interface RowMark {
  * Every row the rail has drawn, in the order it drew them.
  *
  * The reading is spelled out inside the browser rather than shared with
- * {@link rowNow}: what runs in there is a function of its own, and a helper
+ * {@link rowNow}: what runs in there is a function of its own, and a function
  * from out here is not in scope when it runs.
  */
 async function drawnRows(page: Page): Promise<RowMark[]> {

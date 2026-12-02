@@ -93,7 +93,7 @@ const EVERYTHING_AT: &str = "everything_at";
 const TITLE: &str = "title";
 
 /// A tool call's words are the arguments that name what it did, capped: an
-/// agent's brief to a helper can run to pages, and a row that long buries the
+/// agent's brief to a subagent can run to pages, and a row that long buries the
 /// line that matched.
 const TOOL_WORDS: usize = 4_000;
 
@@ -1420,7 +1420,7 @@ struct Words<'a> {
     /// are written in: lines of one time are read back in this order.
     order: Vec<String>,
     gone: HashSet<String>,
-    helpers: HashSet<String>,
+    subagents: HashSet<String>,
     reset: bool,
 }
 
@@ -1432,7 +1432,7 @@ impl<'a> Words<'a> {
             parts: HashMap::new(),
             order: Vec::new(),
             gone: HashSet::new(),
-            helpers: HashSet::new(),
+            subagents: HashSet::new(),
             reset: false,
         }
     }
@@ -1518,9 +1518,9 @@ impl<'a> Words<'a> {
 
     fn apply(&mut self, event: &Value) -> Result<(), String> {
         let at = event["at"].as_str().unwrap_or_default();
-        // A helper's words belong to the helper's own conversation, which a
+        // A subagent's words belong to the subagent's own conversation, which a
         // search for this chat did not ask for.
-        let from_helper = event["parentToolCallId"]
+        let from_subagent = event["parentToolCallId"]
             .as_str()
             .is_some_and(|parent| !parent.is_empty());
         match event["type"].as_str().unwrap_or_default() {
@@ -1529,8 +1529,8 @@ impl<'a> Words<'a> {
                 let Some(id) = event["messageId"].as_str() else {
                     return Ok(());
                 };
-                if from_helper {
-                    self.helpers.insert(id.to_string());
+                if from_subagent {
+                    self.subagents.insert(id.to_string());
                     return Ok(());
                 }
                 let field = if event["role"] == "user" {
@@ -1549,7 +1549,7 @@ impl<'a> Words<'a> {
                 else {
                     return Ok(());
                 };
-                if from_helper || self.helpers.contains(id) {
+                if from_subagent || self.subagents.contains(id) {
                     return Ok(());
                 }
                 self.part(id, "agent", at)?.text.push_str(words);
@@ -1564,7 +1564,7 @@ impl<'a> Words<'a> {
                 let Some(call) = event["toolCallId"].as_str() else {
                     return Ok(());
                 };
-                if from_helper {
+                if from_subagent {
                     return Ok(());
                 }
                 let words = tool_words(event);
@@ -2163,7 +2163,7 @@ mod tests {
         say(
             &store,
             "text.delta",
-            json!({"messageId":"h1","text":"a helper said apricot"}),
+            json!({"messageId":"h1","text":"a subagent said apricot"}),
         );
 
         let index = index(&place);
@@ -2176,7 +2176,7 @@ mod tests {
         );
         assert!(
             found(&index, "apricot").is_empty(),
-            "a helper's words are its own chat's"
+            "a subagent's words are its own chat's"
         );
 
         say(

@@ -222,10 +222,71 @@ pub fn old_asset_references(
         .unwrap_or_default()
 }
 
+/// The old name of a subagent. Older builds wrote it as the `kind` of an
+/// `agent.started` event and of each stored agent row, and with an `s` as the
+/// `transcript_projection` column that counts a chat's subagents. It is now
+/// `subagent`, and the column is `subagents`.
+const OLD_SUBAGENT: &str = "helper";
+
+/// The old name of the `transcript_projection` column that counts subagents.
+fn old_subagent_column() -> String {
+    format!("{OLD_SUBAGENT}s")
+}
+
+/// Rename the subagent count column of `transcript_projection` and rewrite
+/// the stored agent kinds that use the old name. Called on every open before
+/// any other migration step; it does nothing on a database that has already
+/// been renamed.
+pub fn rename_subagent_names(connection: &Connection) -> rusqlite::Result<()> {
+    let old_column = old_subagent_column();
+    let names = columns(connection, "transcript_projection")?;
+    if !names.contains(&old_column) || names.iter().any(|name| name == "subagents") {
+        return Ok(());
+    }
+    connection.execute_batch(&format!(
+        "ALTER TABLE transcript_projection RENAME COLUMN \"{old_column}\" TO subagents;"
+    ))?;
+    rename_subagent_kinds(connection, None)
+}
+
+/// Replace the old subagent kind with `subagent` in the stored agent rows, the
+/// live agent lists and the logged `agent.started` events of one chat, or of
+/// every chat when `session_id` is `None`. Also called after a chat is
+/// restored from an archive an older build wrote.
+pub fn rename_subagent_kinds(connection: &Connection, session_id: Option<&str>) -> rusqlite::Result<()> {
+    let old_text = format!("\"kind\":\"{OLD_SUBAGENT}\"");
+    if table_exists(connection, "transcript_agent")? {
+        connection.execute(
+            "UPDATE transcript_agent SET json = json_set(json, '$.kind', 'subagent')
+              WHERE (?2 IS NULL OR session_id = ?2) AND json_valid(json)
+                AND json_extract(json, '$.kind') = ?1",
+            rusqlite::params![OLD_SUBAGENT, session_id],
+        )?;
+    }
+    if columns(connection, "transcript_projection")?.iter().any(|name| name == "live_agents") {
+        connection.execute(
+            "UPDATE transcript_projection SET live_agents = replace(live_agents, ?1, '\"kind\":\"subagent\"')
+              WHERE (?2 IS NULL OR session_id = ?2) AND instr(live_agents, ?1) > 0",
+            rusqlite::params![old_text, session_id],
+        )?;
+    }
+    if table_exists(connection, "event")? {
+        connection.execute(
+            "UPDATE event SET json = json_set(json, '$.kind', 'subagent')
+              WHERE (?2 IS NULL OR session_id = ?2) AND type = 'agent.started' AND json_valid(json)
+                AND json_extract(json, '$.kind') = ?1",
+            rusqlite::params![OLD_SUBAGENT, session_id],
+        )?;
+    }
+    Ok(())
+}
+
 /// The current name of a column saved in an archive by an older build.
 pub fn current_column(name: &str) -> &str {
     if name == OLD_PROVIDER {
         "provider"
+    } else if name == old_subagent_column() {
+        "subagents"
     } else {
         name
     }
@@ -376,6 +437,59 @@ mod tests {
     #[test]
     fn old_archive_columns_take_their_current_names() {
         assert_eq!(current_column(OLD_PROVIDER), "provider");
+        assert_eq!(current_column(&old_subagent_column()), "subagents");
         assert_eq!(current_column("external_id"), "external_id");
+    }
+
+    #[test]
+    fn a_database_with_the_old_subagent_names_is_renamed_on_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        let old_agent = json!({"agentId": "a", "kind": OLD_SUBAGENT, "what": "Inspect"});
+        let shell = json!({"agentId": "b", "kind": "command", "what": "Build"});
+        {
+            let store = Store::open(&path).unwrap();
+            let connection = store.connection();
+            connection
+                .execute_batch(&format!(
+                    "ALTER TABLE transcript_projection RENAME COLUMN subagents TO \"{}\";",
+                    old_subagent_column()
+                ))
+                .unwrap();
+            connection
+                .execute(
+                    &format!(
+                        "INSERT INTO transcript_projection (session_id, projected_seq, reset_seq, \"{}\", live_agents)
+                         VALUES ('chat', 0, 0, 3, ?1)",
+                        old_subagent_column()
+                    ),
+                    [json!([old_agent, shell]).to_string()],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO transcript_agent (session_id, agent_id, tool_call_id, json) VALUES ('chat', 'a', 't', ?1)",
+                    [old_agent.to_string()],
+                )
+                .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let connection = store.connection();
+        let names = columns(connection, "transcript_projection").unwrap();
+        assert!(names.iter().any(|name| name == "subagents"), "{names:?}");
+        assert!(!names.contains(&old_subagent_column()), "{names:?}");
+        let text = |sql: &str| connection.query_row(sql, [], |row| row.get::<_, String>(0)).unwrap();
+        let count: i64 = connection
+            .query_row("SELECT subagents FROM transcript_projection WHERE session_id = 'chat'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 3);
+        let live: serde_json::Value =
+            serde_json::from_str(&text("SELECT live_agents FROM transcript_projection WHERE session_id = 'chat'")).unwrap();
+        assert_eq!(live[0]["kind"], "subagent");
+        assert_eq!(live[1]["kind"], "command");
+        let agent: serde_json::Value =
+            serde_json::from_str(&text("SELECT json FROM transcript_agent WHERE agent_id = 'a'")).unwrap();
+        assert_eq!(agent["kind"], "subagent");
     }
 }

@@ -111,7 +111,7 @@ const BAND_OF: Record<RanKind, RanBand> = {
   run: 'running',
   script: 'running',
   wait: 'running',
-  // A helper sent off is work running somewhere else, and it is the only kind
+  // A subagent is work running somewhere else, and it is the only kind
   // whose row keeps moving after it is drawn.
   agent: 'running',
   system: 'plumbing',

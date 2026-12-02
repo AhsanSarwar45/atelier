@@ -37,7 +37,7 @@ test('folder collision recovery keeps unrelated saves and JSON removal usable', 
 });
 
 for (const provider of ['claude', 'codex']) {
-  test(`${provider} uses global and project folder helpers with binary assets`, async ({ page, request }) => {
+  test(`${provider} uses global and project folder scripts with binary assets`, async ({ page, request }) => {
     test.skip(process.env.BEADS_E2E_LIVE_PROVIDERS !== '1', 'Needs isolated provider credentials');
     test.setTimeout(300_000);
     const run = process.env.WORKBENCH_E2E_RUN!;
@@ -96,7 +96,7 @@ for (const provider of ['claude', 'codex']) {
       expect(started.ok(), await started.text()).toBeTruthy();
       sessionId = (await started.json()).id;
       await page.goto(`/project?id=${project.id}&tab=chat&chat=${sessionId}`);
-      await page.getByTestId('composer').fill('Perform the folder asset proof using both folder-global and folder-local skills. Read both skills, actually execute their Python helpers with your shell, and return the two stdout lines.');
+      await page.getByTestId('composer').fill('Perform the folder asset proof using both folder-global and folder-local skills. Read both skills, actually execute their Python scripts with your shell, and return the two stdout lines.');
       await page.getByTestId('send-button').click();
       await expect(page.getByTestId('stop-button')).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId('assistant-message').last()).toContainText('GLOBAL:00ff1180', { timeout: 180_000 });

@@ -149,10 +149,10 @@ export const ATELIER_COMMANDS = [
     "guide": null
   },
   {
-    "path": "sudo helper",
+    "path": "sudo serve",
     "args": "[--socket PATH] [--state DIR] [--rp-id NAME]...",
-    "summary": "Serve root access (run by the system as root)",
-    "example": "atelier sudo helper",
+    "summary": "Run the root helper service (runs as root)",
+    "example": "atelier sudo serve",
     "effect": "run",
     "audience": "owner",
     "guide": null

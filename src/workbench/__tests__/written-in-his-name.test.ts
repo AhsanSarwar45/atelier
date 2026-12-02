@@ -55,7 +55,7 @@ const AGENT_FAILED = [
   '[SYSTEM NOTIFICATION - NOT USER INPUT]',
   '',
   '<status>failed</status>',
-  '<summary>The helper could not open the file</summary>',
+  '<summary>The subagent could not open the file</summary>',
 ].join('\n');
 
 describe('a background agent reporting back', () => {
@@ -78,7 +78,7 @@ describe('a background agent reporting back', () => {
 
   it('still says something when the report carries no summary', () => {
     const bare = '[SYSTEM NOTIFICATION - NOT USER INPUT]\n\n<status>failed</status>';
-    expect(drawn(bare).text).toBe('A sent-off agent failed.');
+    expect(drawn(bare).text).toBe('A subagent failed.');
   });
 });
 

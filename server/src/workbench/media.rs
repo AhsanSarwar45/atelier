@@ -1197,7 +1197,7 @@ fn image_asset(
 }
 
 /// Render a presentation request using only files explicitly uploaded with the
-/// request. This is the native counterpart of the former Node helper boundary.
+/// request. This is the native counterpart of the former Node server boundary.
 pub fn present_uploaded(
     args: &[String],
     stdin: &str,

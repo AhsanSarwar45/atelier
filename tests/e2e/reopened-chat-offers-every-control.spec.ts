@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { CHAT_SAID, writeChatWithHelper } from './fixture-record';
+import { CHAT_SAID, writeChatWithSubagent } from './fixture-record';
 import { restartInstance } from './restart';
 
 /**
@@ -18,7 +18,7 @@ import { restartInstance } from './restart';
  * there lost both lists. The composer then drew only "Default" and the chat's
  * own model, and no effort picker at all (bw-2m8so.1).
  *
- * The record is one the kit writes for a chat that sent a helper away, which
+ * The record is one the kit writes for a chat that started a subagent, which
  * is the record this app always reads itself rather than asking the agent to
  * replay — the path every such chat takes when it is reopened.
  *
@@ -126,7 +126,7 @@ test.describe('a previous chat opened again', () => {
       expect(response.ok(), await response.text()).toBe(true);
       return response.json() as Promise<Record<string, unknown>>;
     };
-    const written = writeChatWithHelper({ cwd: FIXTURE, sessionId: randomUUID(), card: 'reopened-1' });
+    const written = writeChatWithSubagent({ cwd: FIXTURE, sessionId: randomUUID(), card: 'reopened-1' });
 
     try {
       // A chat on the same account and project speaks, so what its provider

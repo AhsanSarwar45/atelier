@@ -1792,7 +1792,7 @@ function agentEnvelopeDid(text: string, shellDepth: number): Ran | null {
     return { said: /(?:\bsearch_query|["']search_query["'])\s*:/.test(text) ? 'Searched the web' : 'Used the browser', kind: 'web', grave: false };
   }
   if (code && /^(?:const|let|var)\s/.test(text)) {
-    return { said: 'Ran an agent helper script', kind: 'script', grave: false };
+    return { said: 'Ran an agent script', kind: 'script', grave: false };
   }
   return null;
 }
@@ -2088,20 +2088,20 @@ const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
     const what = arg(i, 'description', 'prompt', 'message');
     const who = arg(i, 'subagent_type', 'task_name');
     const article = who && /^[aeiou]/i.test(who) ? 'an' : 'a';
-    return { said: `Sent off ${who ? `${article} ${who}` : 'a helper'}${what ? ` to ${brief(what, 48)}` : ''}`, kind: 'agent', grave: false };
+    return { said: `Started ${who ? `${article} ${who} subagent` : 'a subagent'}${what ? ` to ${brief(what, 48)}` : ''}`, kind: 'agent', grave: false };
   },
   Task: (i) => CALLS.Agent!(i),
-  SendMessage: (i) => ({ said: `Messaged ${brief(arg(i, 'to')) || 'a helper'}`, kind: 'agent', grave: false }),
-  ListAgents: () => ({ said: 'Listed the helpers', kind: 'agent', grave: false }),
+  SendMessage: (i) => ({ said: `Messaged ${brief(arg(i, 'to')) || 'a subagent'}`, kind: 'agent', grave: false }),
+  ListAgents: () => ({ said: 'Listed the subagents', kind: 'agent', grave: false }),
   spawn_agent: (i) => CALLS.Agent!(i),
-  followup_task: (i) => ({ said: `Gave ${brief(arg(i, 'target')) || 'a helper'} more work`, kind: 'agent', grave: false }),
-  send_message: (i) => ({ said: `Messaged ${brief(arg(i, 'target')) || 'a helper'}`, kind: 'agent', grave: false }),
-  interrupt_agent: (i) => ({ said: `Stopped ${brief(arg(i, 'target')) || 'a helper'}`, kind: 'grave', grave: true }),
-  close_agent: (i) => ({ said: `Closed ${brief(arg(i, 'target')) || 'a helper'}`, kind: 'grave', grave: true }),
-  resume_agent: (i) => ({ said: `Started ${brief(arg(i, 'id')) || 'a helper'} again`, kind: 'agent', grave: false }),
-  list_agents: () => ({ said: 'Listed the helpers', kind: 'agent', grave: false }),
+  followup_task: (i) => ({ said: `Gave ${brief(arg(i, 'target')) || 'a subagent'} more work`, kind: 'agent', grave: false }),
+  send_message: (i) => ({ said: `Messaged ${brief(arg(i, 'target')) || 'a subagent'}`, kind: 'agent', grave: false }),
+  interrupt_agent: (i) => ({ said: `Stopped ${brief(arg(i, 'target')) || 'a subagent'}`, kind: 'grave', grave: true }),
+  close_agent: (i) => ({ said: `Closed ${brief(arg(i, 'target')) || 'a subagent'}`, kind: 'grave', grave: true }),
+  resume_agent: (i) => ({ said: `Started ${brief(arg(i, 'id')) || 'a subagent'} again`, kind: 'agent', grave: false }),
+  list_agents: () => ({ said: 'Listed the subagents', kind: 'agent', grave: false }),
   wait_agent: (i) => ({
-    said: `Waited for ${brief(arg(i, 'target', 'id')) || 'a helper'}`,
+    said: `Waited for ${brief(arg(i, 'target', 'id')) || 'a subagent'}`,
     kind: 'agent',
     grave: false,
   }),
@@ -2111,11 +2111,11 @@ const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
   },
   TaskUpdate: () => ({ said: 'Moved a piece of work on', kind: 'agent', grave: false }),
   TaskGet: () => ({ said: 'Read a piece of work', kind: 'agent', grave: false }),
-  TaskOutput: () => ({ said: 'Read what a helper came back with', kind: 'agent', grave: false }),
-  TaskStop: () => ({ said: 'Stopped a helper', kind: 'grave', grave: true }),
+  TaskOutput: () => ({ said: "Read a subagent's output", kind: 'agent', grave: false }),
+  TaskStop: () => ({ said: 'Stopped a subagent', kind: 'grave', grave: true }),
   TaskList: () => ({ said: 'Listed the work in flight', kind: 'agent', grave: false }),
-  TeamCreate: () => ({ said: 'Started a helper team', kind: 'agent', grave: false }),
-  TeamDelete: () => ({ said: 'Removed a helper team', kind: 'grave', grave: true }),
+  TeamCreate: () => ({ said: 'Created an agent team', kind: 'agent', grave: false }),
+  TeamDelete: () => ({ said: 'Deleted an agent team', kind: 'grave', grave: true }),
   Skill: (i) => {
     const named2 = arg(i, 'skill');
     return { said: named2 ? `Ran the ${brief(named2)} skill` : 'Ran a skill', kind: 'agent', grave: false };

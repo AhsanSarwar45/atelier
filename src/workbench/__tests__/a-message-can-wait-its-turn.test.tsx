@@ -289,7 +289,7 @@ describe('a message sent now while the chat works', () => {
 });
 
 /**
- * The reply is over and only a task the agent sent away is still going
+ * The reply is over and only a background task the agent started is still going
  * (bw-ekpt.1).
  *
  * The chat is not mid-turn here, so there is nothing for a message to be

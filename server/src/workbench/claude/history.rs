@@ -268,7 +268,7 @@ pub(crate) fn record_paths(config: &Path) -> Vec<PathBuf> {
 }
 
 /// The words of a record as the events a stored chat holds, without the
-/// helper records, costs and notices `read_history` also gathers: the search
+/// subagent records, costs and notices `read_history` also gathers: the search
 /// index reads every record on the computer and wants only what was said.
 pub(crate) fn searchable_events(record: &Path) -> Vec<Value> {
     transcript_events(&ordered_conversation(&jsonl(record), false), None)
@@ -409,9 +409,9 @@ fn latest_conversation(rows: &[Value], include_sidechains: bool) -> Vec<Value> {
         position.insert(id, index);
     }
     // Normal Claude records carry UUIDs and take the graph path below. Keep
-    // synthetic/legacy helper transcripts useful when every row predates that
+    // synthetic/legacy subagent transcripts useful when every row predates that
     // identity contract; file order is the only ordering information they
-    // contain, and dropping them would erase the helper altogether.
+    // contain, and dropping them would erase the subagent altogether.
     if by_id.is_empty() {
         return rows
             .iter()
@@ -895,7 +895,7 @@ fn summary(path: PathBuf, known: Option<(u64, Option<String>)>) -> Option<Claude
         // Who sent the chat's first prompt is who started the chat, and Claude
         // marks it: an ordinary conversation opens `origin.kind: human`, and
         // one an agent drove opens `promptSource: sdk`. Read once, off the
-        // first prompt that is not a helper's and not the tool talking to
+        // first prompt that is not a subagent's and not the tool talking to
         // itself; a record too old to carry either field says nothing here and
         // falls back to the sidechain reading below (bw-p61.16).
         if started_by_a_person.is_none()
@@ -1237,12 +1237,12 @@ fn plus_usage(to: &mut Usage, from: &Usage) {
     to.total += from.total;
 }
 
-/// What each agent this chat sent off spent, and the model it spent it on.
+/// What each subagent of this chat spent, and the model it spent it on.
 ///
 /// Their turns are written to a file apiece beside the record and appear in
 /// none of its own rows, so a reading that stops at the record undercounts a
 /// chat that delegated by everything it delegated (bw-t26l.20).
-fn helper_spend(record: &Path) -> Vec<(Usage, String)> {
+fn subagent_spend(record: &Path) -> Vec<(Usage, String)> {
     let Some(stem) = record.file_stem().and_then(|stem| stem.to_str()) else {
         return Vec::new();
     };
@@ -1274,7 +1274,7 @@ fn helper_spend(record: &Path) -> Vec<(Usage, String)> {
 }
 
 /// Exact all-time token arithmetic used by the former sidecar: each assistant
-/// turn is counted once by message id, helpers come from their own records,
+/// turn is counted once by message id, subagents come from their own records,
 /// and cache/thinking categories remain separate for the token inspector.
 pub fn token_spend(record: &Path) -> Option<Value> {
     let rows = jsonl(record);
@@ -1285,8 +1285,8 @@ pub fn token_spend(record: &Path) -> Option<Value> {
     if own.total == 0 {
         return None;
     }
-    let mut helpers = Usage::default();
-    let mut helper_count = 0i64;
+    let mut subagents = Usage::default();
+    let mut subagent_count = 0i64;
     let mut models: HashMap<String, (Usage, i64)> = HashMap::new();
     let mut seen = HashSet::new();
     let mut turns = 0i64;
@@ -1309,14 +1309,14 @@ pub fn token_spend(record: &Path) -> Option<Value> {
         plus_usage(&mut entry.0, &one);
         entry.1 += 1;
     }
-    for (spent, model) in helper_spend(record) {
-        helper_count += 1;
-        plus_usage(&mut helpers, &spent);
+    for (spent, model) in subagent_spend(record) {
+        subagent_count += 1;
+        plus_usage(&mut subagents, &spent);
         plus_usage(&mut models.entry(model).or_default().0, &spent);
     }
     let mut total = Usage::default();
     plus_usage(&mut total, &own);
-    plus_usage(&mut total, &helpers);
+    plus_usage(&mut total, &subagents);
     let tool_calls = rows
         .iter()
         .flat_map(|row| row["message"]["content"].as_array().into_iter().flatten())
@@ -1330,7 +1330,7 @@ pub fn token_spend(record: &Path) -> Option<Value> {
     model_rows
         .sort_by_key(|row| std::cmp::Reverse(row["spend"]["total"].as_i64().unwrap_or_default()));
     Some(
-        json!({"own":split_json(&own),"helpers":split_json(&helpers),"total":split_json(&total),"turns":turns,"toolCalls":tool_calls,"forgettings":forgettings,"helperCount":helper_count,"models":model_rows}),
+        json!({"own":split_json(&own),"subagents":split_json(&subagents),"total":split_json(&total),"turns":turns,"toolCalls":tool_calls,"forgettings":forgettings,"subagentCount":subagent_count,"models":model_rows}),
     )
 }
 
@@ -1360,7 +1360,7 @@ fn settings(rows: &[Value]) -> ClaudeSettings {
  * the record it wrote, on a turn that left one command running and launched one
  * workflow (bw-t26l.20).
  *
- * A helper is launched by this same road and already has a row from the call
+ * A subagent is launched by this same road and already has a row from the call
  * that sent it, so it is not one of these: two rows for one piece of work is
  * the panel counting it twice.
  */
@@ -1429,17 +1429,17 @@ pub fn record_notices(rows: &[Value]) -> Vec<Value> {
 }
 
 /**
- * Whether a notice is about a helper rather than a shell or a watch.
+ * Whether a notice is about a subagent rather than a shell or a watch.
  *
- * A helper's ending reaches the panel with its own last words — over ACP as
- * `subagent_state_update`, on import from the helper's own record — and the
+ * A subagent's ending reaches the panel with its own last words — over ACP as
+ * `subagent_state_update`, on import from the subagent's own record — and the
  * kit's one-line notice for it (`Agent "…" finished`) landing afterwards would
  * overwrite that answer with a receipt. Told apart by the summary the kit
  * writes, the only place the notice says what kind of work it was: shells say
  * `Background command "…"`, watches `Monitor …` (measured 2026-09-06 across
  * 55 notices, bw-3cmk.1).
  */
-pub fn about_a_helper(notice: &Value) -> bool {
+pub fn about_a_subagent(notice: &Value) -> bool {
     notice["result"]
         .as_str()
         .is_some_and(|summary| summary.starts_with("Agent \""))
@@ -1613,8 +1613,8 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
                 events.extend(result_image_events(call_id, pictures, parent));
             }
             // Work the call handed off rather than did. Only the chat's own
-            // calls: the panel this feeds is the chat's, and a helper's
-            // background work belongs inside the helper's own conversation.
+            // calls: the panel this feeds is the chat's, and a subagent's
+            // background work belongs inside the subagent's own conversation.
             if parent.is_none() {
                 let said = as_nonempty(&block["input"]["command"])
                     .or_else(|| as_nonempty(&block["input"]["description"]))
@@ -1653,26 +1653,26 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
 }
 
 #[derive(Clone)]
-struct HelperFacts {
+struct SubagentFacts {
     tool_call_id: Option<String>,
     first_at: String,
     events: Vec<Value>,
     finish: Value,
-    /// What this helper spent, counted while its file was already open.
+    /// What this subagent spent, counted while its file was already open.
     spent: Usage,
     /// How long the file was when it was read, for the follower's cursor.
     size: u64,
 }
 
-fn helper_id(path: &Path) -> Option<String> {
+fn subagent_id(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     Some(name.strip_prefix("agent-")?.strip_suffix(".jsonl")?.to_string())
 }
 
-/// Every row of one helper record, and the byte just past the last of them —
+/// Every row of one subagent record, and the byte just past the last of them —
 /// where a tail picks up. A final line without its newline counts when it is
 /// a whole row; one still being written is left for the tail.
-fn helper_rows(path: &Path) -> Option<(Vec<Value>, u64)> {
+fn subagent_rows(path: &Path) -> Option<(Vec<Value>, u64)> {
     Some(whole_rows(&fs::read_to_string(path).ok()?))
 }
 
@@ -1685,15 +1685,15 @@ fn whole_rows(text: &str) -> (Vec<Value>, u64) {
     (jsonl_rows(&text[..through]), through as u64)
 }
 
-fn helper_facts(path: &Path) -> Option<HelperFacts> {
-    let agent_id = helper_id(path)?;
-    let (rows, size) = helper_rows(path)?;
-    Some(helper_facts_from(path, agent_id, &rows, size))
+fn subagent_facts(path: &Path) -> Option<SubagentFacts> {
+    let agent_id = subagent_id(path)?;
+    let (rows, size) = subagent_rows(path)?;
+    Some(subagent_facts_from(path, agent_id, &rows, size))
 }
 
-/// The whole rows in only the first `size` bytes of a helper's file, and the
+/// The whole rows in only the first `size` bytes of a subagent's file, and the
 /// byte just past them.
-fn helper_rows_up_to(path: &Path, size: u64) -> Option<(Vec<Value>, u64)> {
+fn subagent_rows_up_to(path: &Path, size: u64) -> Option<(Vec<Value>, u64)> {
     let mut bytes = Vec::new();
     fs::File::open(path).ok()?.take(size).read_to_end(&mut bytes).ok()?;
     Some(whole_rows(&String::from_utf8_lossy(&bytes)))
@@ -1721,7 +1721,7 @@ pub(super) fn names_a_result_for(line: &[u8], calls: &HashSet<String>) -> bool {
     false
 }
 
-fn helper_facts_from(path: &Path, agent_id: String, rows: &[Value], size: u64) -> HelperFacts {
+fn subagent_facts_from(path: &Path, agent_id: String, rows: &[Value], size: u64) -> SubagentFacts {
     let conversation = ordered_conversation(rows, true);
     let meta_path = path.with_file_name(format!("agent-{agent_id}.meta.json"));
     let meta: Value = fs::read_to_string(meta_path)
@@ -1729,7 +1729,7 @@ fn helper_facts_from(path: &Path, agent_id: String, rows: &[Value], size: u64) -
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or(Value::Null);
     let tool = as_nonempty(&meta["toolUseId"]);
-    let (model, effort) = helper_settings(&conversation);
+    let (model, effort) = subagent_settings(&conversation);
     let first = rows.iter().find_map(|row| as_nonempty(&row["timestamp"]));
     let last = rows
         .iter()
@@ -1760,7 +1760,7 @@ fn helper_facts_from(path: &Path, agent_id: String, rows: &[Value], size: u64) -
     let under = tool.as_deref().unwrap_or(&agent_id);
     let mut events = vec![json!({
         "type":"agent.started", "agentId":agent_id, "toolCallId":tool,
-        "kind":"helper", "what":as_nonempty(&meta["description"]).and_then(|text| text.lines().next().map(str::to_string)).unwrap_or_default(),
+        "kind":"subagent", "what":as_nonempty(&meta["description"]).and_then(|text| text.lines().next().map(str::to_string)).unwrap_or_default(),
         "agentType":as_nonempty(&meta["agentType"]), "model":model, "effort":effort
     })];
     events.extend(transcript_events(&conversation, Some(under)));
@@ -1774,7 +1774,7 @@ fn helper_facts_from(path: &Path, agent_id: String, rows: &[Value], size: u64) -
         "seconds":seconds, "tokens":spent.total, "calls":calls,
         "model":model, "effort":effort, "result":result
     });
-    HelperFacts {
+    SubagentFacts {
         tool_call_id: tool,
         first_at: first.unwrap_or_default(),
         events,
@@ -1784,10 +1784,10 @@ fn helper_facts_from(path: &Path, agent_id: String, rows: &[Value], size: u64) -
     }
 }
 
-/// The model and effort a helper runs on, from its own replies. Claude writes
-/// both on every assistant row of the helper's record; a stand-in reply the
+/// The model and effort a subagent runs on, from its own replies. Claude writes
+/// both on every assistant row of the subagent's record; a stand-in reply the
 /// kit writes itself names `<synthetic>` and no effort.
-fn helper_settings(rows: &[Value]) -> (Option<String>, Option<String>) {
+fn subagent_settings(rows: &[Value]) -> (Option<String>, Option<String>) {
     let mut model = None;
     let mut effort = None;
     for row in rows.iter().filter(|row| row["type"] == "assistant") {
@@ -1805,23 +1805,23 @@ fn helper_settings(rows: &[Value]) -> (Option<String>, Option<String>) {
 }
 
 /**
- * Model and effort for each helper a driven Claude chat has sent off.
+ * Model and effort for each subagent a driven Claude chat has started.
  *
- * The adapter never says which model or effort a helper runs on. The helper's
+ * The adapter never says which model or effort a subagent runs on. The subagent's
  * own record does, on its first reply, so the driver asks here each time it
- * hears of a helper, until that reply is written (bw-q2ldn).
+ * hears of a subagent, until that reply is written (bw-q2ldn).
  *
  * Said as `agent.identified`, not `agent.progress`: the panel keeps only each
- * helper's newest progress, so a later count would drop it.
+ * subagent's newest progress, so a later count would drop it.
  */
 #[derive(Default)]
-pub struct HelperSettings {
+pub struct SubagentSettings {
     record: Option<PathBuf>,
     known: HashSet<String>,
 }
 
-impl HelperSettings {
-    /// One event for each named helper whose settings are newly found.
+impl SubagentSettings {
+    /// One event for each named subagent whose settings are newly found.
     /// `config` and `session` say where the chat's record is; it is looked
     /// up once.
     pub fn poll(&mut self, config: &Path, session: &str, agents: &[String]) -> Vec<Value> {
@@ -1838,10 +1838,10 @@ impl HelperSettings {
         let Some(stem) = record.file_stem() else {
             return Vec::new();
         };
-        let helpers = record.with_file_name(stem).join("subagents");
+        let subagents = record.with_file_name(stem).join("subagents");
         let mut found = Vec::new();
         for agent in wanted {
-            let Some((model, effort)) = first_settings(&helpers.join(format!("agent-{agent}.jsonl"))) else {
+            let Some((model, effort)) = first_settings(&subagents.join(format!("agent-{agent}.jsonl"))) else {
                 continue;
             };
             self.known.insert(agent.clone());
@@ -1852,13 +1852,13 @@ impl HelperSettings {
         found
     }
 
-    /// Whether any of these helpers' settings are still unknown.
+    /// Whether any of these subagents' settings are still unknown.
     pub fn waiting(&self, agents: &[String]) -> bool {
         agents.iter().any(|agent| !self.known.contains(agent))
     }
 }
 
-/// A helper file read only up to its first reply that names a model.
+/// A subagent file read only up to its first reply that names a model.
 fn first_settings(path: &Path) -> Option<(String, Option<String>)> {
     use std::io::BufRead;
     let file = fs::File::open(path).ok()?;
@@ -1892,14 +1892,14 @@ pub(super) fn tool_outcomes(rows: &[Value]) -> HashMap<String, bool> {
     outcomes
 }
 
-/// Whether a saved chat ever sent work off to a helper.
+/// Whether a saved chat ever sent work off to a subagent.
 ///
 /// The bundled claude ACP adapter cannot replay that. On `session/load` it
 /// suppresses every `Task`/`Agent` call, meaning to send `subagent_spawned` in
-/// its place, but it only knows a helper from transcript entries that carry a
-/// `parent_tool_use_id` — and this Claude writes helper transcripts to a
+/// its place, but it only knows a subagent from transcript entries that carry a
+/// `parent_tool_use_id` — and this Claude writes subagent transcripts to a
 /// `subagents/` directory instead, never inline. So the calls vanish and no
-/// helper takes their place. A chat that delegated is read here rather than
+/// subagent takes their place. A chat that delegated is read here rather than
 /// through ACP; one that did not replays faithfully (bw-t26l.20).
 pub fn delegates_work(record: &Path) -> bool {
     if let Some(stem) = record.file_stem().and_then(|stem| stem.to_str()) {
@@ -1913,13 +1913,13 @@ pub fn delegates_work(record: &Path) -> bool {
     super::record_scan::delegated(record)
 }
 
-/// Read every helper record beside one chat, several at a time.
+/// Read every subagent record beside one chat, several at a time.
 ///
-/// A chat that delegated has a file per helper, and this app's own reproduction
+/// A chat that delegated has a file per subagent, and this app's own reproduction
 /// has twenty-six of them totalling twelve megabytes. Read one after another
 /// they were most of the time a saved chat took to open, on a machine with
 /// nothing else to do with its other cores (bw-t26l.20).
-fn helper_records(record: &Path) -> Vec<HelperFacts> {
+fn subagent_records(record: &Path) -> Vec<SubagentFacts> {
     let Some(stem) = record.file_stem().and_then(|stem| stem.to_str()) else {
         return Vec::new();
     };
@@ -1933,13 +1933,13 @@ fn helper_records(record: &Path) -> Vec<HelperFacts> {
         .clamp(1, 8)
         .min(paths.len().max(1));
     if hands <= 1 {
-        return paths.iter().filter_map(|path| helper_facts(path)).collect();
+        return paths.iter().filter_map(|path| subagent_facts(path)).collect();
     }
     let chunk = paths.len().div_ceil(hands);
     std::thread::scope(|scope| {
         let readers: Vec<_> = paths
             .chunks(chunk)
-            .map(|slice| scope.spawn(move || slice.iter().filter_map(|path| helper_facts(path)).collect::<Vec<_>>()))
+            .map(|slice| scope.spawn(move || slice.iter().filter_map(|path| subagent_facts(path)).collect::<Vec<_>>()))
             .collect();
         readers
             .into_iter()
@@ -1949,90 +1949,90 @@ fn helper_records(record: &Path) -> Vec<HelperFacts> {
     })
 }
 
-/// Every helper turn beside one chat, and what those helpers spent.
+/// Every subagent turn beside one chat, and what those subagents spent.
 ///
 /// Both, from one reading. The spend used to come from a second walk of the
-/// same directory (`helper_spend`), so importing a chat that had delegated
-/// parsed its helpers' records twice — twelve megabytes twice, on a chat this
+/// same directory (`subagent_spend`), so importing a chat that had delegated
+/// parsed its subagents' records twice — twelve megabytes twice, on a chat this
 /// app's own tests open (bw-t26l.20).
-fn helper_events(facts: Vec<HelperFacts>, outcomes: &HashMap<String, bool>) -> (Vec<Value>, i64) {
-    let mut helpers = Vec::with_capacity(facts.len());
+fn subagent_events(facts: Vec<SubagentFacts>, outcomes: &HashMap<String, bool>) -> (Vec<Value>, i64) {
+    let mut subagents = Vec::with_capacity(facts.len());
     let mut delegated = 0i64;
-    for mut helper in facts {
-        delegated += helper.spent.total;
-        if let Some(ok) = helper
+    for mut subagent in facts {
+        delegated += subagent.spent.total;
+        if let Some(ok) = subagent
             .tool_call_id
             .as_ref()
             .and_then(|call| outcomes.get(call))
         {
-            helper.finish["state"] = json!(if *ok { "done" } else { "failed" });
-            helper.events.push(helper.finish);
+            subagent.finish["state"] = json!(if *ok { "done" } else { "failed" });
+            subagent.events.push(subagent.finish);
         }
-        helpers.push((helper.first_at, helper.events));
+        subagents.push((subagent.first_at, subagent.events));
     }
-    helpers.sort_by(|a, b| a.0.cmp(&b.0));
+    subagents.sort_by(|a, b| a.0.cmp(&b.0));
     (
-        helpers.into_iter().flat_map(|(_, events)| events).collect(),
+        subagents.into_iter().flat_map(|(_, events)| events).collect(),
         delegated,
     )
 }
 
-/// Incremental view of the helper records beside one externally-owned chat.
+/// Incremental view of the subagent records beside one externally-owned chat.
 ///
-/// Claude writes a detached helper's turns into its own JSONL. The parent file
+/// Claude writes a detached subagent's turns into its own JSONL. The parent file
 /// contains only the dispatch and its eventual result, so following only that
-/// file loses every child turn. A tick lists and stats the helper directory and
+/// file loses every child turn. A tick lists and stats the subagent directory and
 /// opens only files whose size changed, reading each from where the last tick
 /// stopped; normalized events are content-addressed so a growing file does not
 /// replay its already-seen prefix.
 ///
 /// This runs four times a second for every chat another process holds. It
-/// used to read and parse every helper file in full on each tick before
-/// looking at its size — one chat with 127 MB of helpers kept the server
+/// used to read and parse every subagent file in full on each tick before
+/// looking at its size — one chat with 127 MB of subagents kept the server
 /// reading 550 MB a second, and the churn got it killed for memory pressure
 /// (bw-ifjt.1).
-pub struct HelperFollower {
+pub struct SubagentFollower {
     record: PathBuf,
     sizes: HashMap<String, u64>,
     calls: HashMap<String, String>,
     outcomes: HashMap<String, bool>,
     ended: HashSet<String>,
     seen: HashSet<String>,
-    /// The rows so far of each helper being written, and where its file was
-    /// read up to. A helper sent to work in the background has its result
+    /// The rows so far of each subagent being written, and where its file was
+    /// read up to. A subagent sent to work in the background has its result
     /// the moment it starts and goes on writing, so being settled is no sign
     /// a file is done; one quiet for a minute gives its rows back instead.
-    tails: HashMap<String, HelperTail>,
-    /// Helpers whose dispatch call is not known yet. Claude may write the
+    tails: HashMap<String, SubagentTail>,
+    /// Subagents whose dispatch call is not known yet. Claude may write the
     /// `meta.json` naming it after the transcript stops growing, so these are
     /// asked again each tick until it appears.
     unnamed: HashSet<String>,
-    /// Each helper's latest summary, so settling one never reopens its file.
+    /// Each subagent's latest summary, so settling one never reopens its file.
     finishes: HashMap<String, Value>,
     /// Subagents known only by their file size when following began. The rows
     /// their files contained then were imported already; they are read, to be told apart from
-    /// new ones, only if the file ever grows. An old chat's helpers never do.
+    /// new ones, only if the file ever grows. An old chat's subagents never do.
     unread: HashMap<String, u64>,
     #[cfg_attr(not(test), allow(dead_code))]
     bytes_read: u64,
 }
 
-struct HelperTail {
+struct SubagentTail {
     tail: crate::workbench::external::LineTail,
     rows: Vec<Value>,
     grew_at: std::time::Instant,
 }
 
-/// How long a helper's file may sit unchanged before its rows are let go.
+/// How long a subagent's file may sit unchanged before its rows are let go.
 const TAIL_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// The dispatch call a helper's `meta.json` names, if it has been written.
-fn helper_call(path: &Path, agent: &str) -> Option<String> {
+/// The dispatch call a subagent's `meta.json` names, if it has been written.
+fn subagent_call(path: &Path, agent: &str) -> Option<String> {
     let meta = fs::read_to_string(path.with_file_name(format!("agent-{agent}.meta.json"))).ok()?;
     as_nonempty(&serde_json::from_str::<Value>(&meta).ok()?["toolUseId"])
 }
 
-impl HelperFollower {
+impl SubagentFollower {
     fn new(record: &Path, outcomes: HashMap<String, bool>) -> Self {
         Self {
             record: record.to_path_buf(),
@@ -2049,19 +2049,19 @@ impl HelperFollower {
         }
     }
 
-    /// Follow a chat whose record and helpers were imported already.
+    /// Follow a chat whose record and subagents were imported already.
     ///
-    /// Every open of a chat starts one of these, so it reads no helper file
+    /// Every open of a chat starts one of these, so it reads no subagent file
     /// and does not parse the chat's own record: one chat here has a 758 MB
-    /// record and 218 helpers, and parsing them all took ten seconds and
-    /// three gigabytes on each open. A helper is known by its size and the
+    /// record and 218 subagents, and parsing them all took ten seconds and
+    /// three gigabytes on each open. A subagent is known by its size and the
     /// call its `meta.json` names; the outcomes of those calls are found by
     /// scanning the record for their ids, from where the last scan of it
     /// stopped (`record_scan`).
     pub fn after_import(record: &Path) -> Self {
         let mut follower = Self::new(record, HashMap::new());
         for path in follower.paths() {
-            let Some(agent) = helper_id(&path) else {
+            let Some(agent) = subagent_id(&path) else {
                 continue;
             };
             let Ok(size) = fs::metadata(&path).map(|meta| meta.len()) else {
@@ -2069,7 +2069,7 @@ impl HelperFollower {
             };
             follower.sizes.insert(agent.clone(), size);
             follower.unread.insert(agent.clone(), size);
-            match helper_call(&path, &agent) {
+            match subagent_call(&path, &agent) {
                 Some(call) => {
                     follower.calls.insert(call, agent);
                 }
@@ -2095,50 +2095,50 @@ impl HelperFollower {
     /// Those rows are then stored as the subagent's tail, so its growth is read
     /// from where they end rather than the file being read again.
     fn seen_up_to(&mut self, path: &Path, agent: &str, size: u64) {
-        let Some((rows, through)) = helper_rows_up_to(path, size) else {
+        let Some((rows, through)) = subagent_rows_up_to(path, size) else {
             return;
         };
         self.bytes_read += through;
-        let mut helper = helper_facts_from(path, agent.to_string(), &rows, through);
+        let mut subagent = subagent_facts_from(path, agent.to_string(), &rows, through);
         let mut tail = crate::workbench::external::LineTail::new(path);
         tail.seek(through);
         self.tails.insert(
             agent.to_string(),
-            HelperTail { tail, rows, grew_at: std::time::Instant::now() },
+            SubagentTail { tail, rows, grew_at: std::time::Instant::now() },
         );
-        for event in &helper.events {
+        for event in &subagent.events {
             self.seen.insert(crate::workbench::protocol::record_event_id_at(
                 event,
                 crate::workbench::store::CLAUDE_IMPORT_RECIPE,
             ));
         }
-        if let Some(ok) = helper
+        if let Some(ok) = subagent
             .tool_call_id
             .as_ref()
             .and_then(|call| self.outcomes.get(call))
         {
-            helper.finish["state"] = json!(if *ok { "done" } else { "failed" });
+            subagent.finish["state"] = json!(if *ok { "done" } else { "failed" });
             self.seen.insert(crate::workbench::protocol::record_event_id_at(
-                &helper.finish,
+                &subagent.finish,
                 crate::workbench::store::CLAUDE_IMPORT_RECIPE,
             ));
         }
     }
 
-    /// A provider rewrite follows a transcript reset, so all current helper
+    /// A provider rewrite follows a transcript reset, so all current subagent
     /// rows must be emitted into the new generation rather than treated as an
     /// already-imported prefix.
     pub fn after_reset(record: &Path) -> Self {
         Self::new(record, tool_outcomes(&jsonl(record)))
     }
 
-    fn helper_dir(&self) -> Option<PathBuf> {
+    fn subagent_dir(&self) -> Option<PathBuf> {
         let stem = self.record.file_stem()?;
         Some(self.record.with_file_name(stem).join("subagents"))
     }
 
     fn paths(&self) -> Vec<PathBuf> {
-        let Some(Ok(entries)) = self.helper_dir().map(fs::read_dir) else {
+        let Some(Ok(entries)) = self.subagent_dir().map(fs::read_dir) else {
             return Vec::new();
         };
         entries
@@ -2152,15 +2152,15 @@ impl HelperFollower {
             .collect()
     }
 
-    /// One helper's facts after its file grew: its new lines on top of the
+    /// One subagent's facts after its file grew: its new lines on top of the
     /// rows already stored, or the whole file the first time or after a rewrite.
-    fn grown(&mut self, path: &Path, agent: &str) -> Option<HelperFacts> {
+    fn grown(&mut self, path: &Path, agent: &str) -> Option<SubagentFacts> {
         let mut stored = self.tails.remove(agent);
-        if let Some(helper) = stored.as_mut() {
-            match helper.tail.grown() {
+        if let Some(subagent) = stored.as_mut() {
+            match subagent.tail.grown() {
                 Ok(growth) if !growth.rewritten => {
                     self.bytes_read += growth.bytes_read;
-                    helper.rows.extend(
+                    subagent.rows.extend(
                         growth
                             .lines
                             .iter()
@@ -2170,34 +2170,34 @@ impl HelperFollower {
                 _ => stored = None,
             }
         }
-        let mut helper = match stored {
-            Some(helper) => helper,
+        let mut subagent = match stored {
+            Some(subagent) => subagent,
             None => {
-                let (rows, through) = helper_rows(path)?;
+                let (rows, through) = subagent_rows(path)?;
                 self.bytes_read += fs::metadata(path).map(|meta| meta.len()).unwrap_or(through);
                 let mut tail = crate::workbench::external::LineTail::new(path);
                 tail.seek(through);
-                HelperTail { tail, rows, grew_at: std::time::Instant::now() }
+                SubagentTail { tail, rows, grew_at: std::time::Instant::now() }
             }
         };
-        helper.grew_at = std::time::Instant::now();
-        let size = helper.tail.through_line();
-        let facts = helper_facts_from(path, agent.to_string(), &helper.rows, size);
-        self.tails.insert(agent.to_string(), helper);
+        subagent.grew_at = std::time::Instant::now();
+        let size = subagent.tail.through_line();
+        let facts = subagent_facts_from(path, agent.to_string(), &subagent.rows, size);
+        self.tails.insert(agent.to_string(), subagent);
         Some(facts)
     }
 
-    /// The summary a helper settles with, reading its file only if no tick
+    /// The summary a subagent settles with, reading its file only if no tick
     /// has seen it yet.
     fn finish_of(&mut self, agent: &str) -> Option<Value> {
         if let Some(finish) = self.finishes.get(agent) {
             return Some(finish.clone());
         }
-        let path = self.helper_dir()?.join(format!("agent-{agent}.jsonl"));
-        let helper = helper_facts(&path)?;
-        self.bytes_read += helper.size;
-        self.finishes.insert(agent.to_string(), helper.finish.clone());
-        Some(helper.finish)
+        let path = self.subagent_dir()?.join(format!("agent-{agent}.jsonl"));
+        let subagent = subagent_facts(&path)?;
+        self.bytes_read += subagent.size;
+        self.finishes.insert(agent.to_string(), subagent.finish.clone());
+        Some(subagent.finish)
     }
 
     /// New child transcript/progress events, then completions that must follow
@@ -2219,7 +2219,7 @@ impl HelperFollower {
 
         let mut updates = Vec::new();
         for path in self.paths() {
-            let Some(agent) = helper_id(&path) else {
+            let Some(agent) = subagent_id(&path) else {
                 continue;
             };
             let Ok(size) = fs::metadata(&path).map(|meta| meta.len()) else {
@@ -2227,7 +2227,7 @@ impl HelperFollower {
             };
             if self.sizes.get(&agent) == Some(&size) {
                 if self.unnamed.contains(&agent) {
-                    if let Some(call) = helper_call(&path, &agent) {
+                    if let Some(call) = subagent_call(&path, &agent) {
                         self.unnamed.remove(&agent);
                         self.calls.insert(call, agent);
                     }
@@ -2237,18 +2237,18 @@ impl HelperFollower {
             if let Some(seeded) = self.unread.remove(&agent) {
                 self.seen_up_to(&path, &agent, seeded);
             }
-            let Some(helper) = self.grown(&path, &agent) else {
+            let Some(subagent) = self.grown(&path, &agent) else {
                 continue;
             };
             self.sizes.insert(agent.clone(), size);
-            self.finishes.insert(agent.clone(), helper.finish.clone());
-            if let Some(call) = &helper.tool_call_id {
+            self.finishes.insert(agent.clone(), subagent.finish.clone());
+            if let Some(call) = &subagent.tool_call_id {
                 self.unnamed.remove(&agent);
                 self.calls.insert(call.clone(), agent.clone());
             } else {
                 self.unnamed.insert(agent.clone());
             }
-            for event in &helper.events {
+            for event in &subagent.events {
                 if self.ended.contains(&agent) && event["type"] == "agent.progress" {
                     continue;
                 }
@@ -2283,7 +2283,7 @@ impl HelperFollower {
                 finished.push(finish);
             }
         }
-        self.tails.retain(|_, helper| helper.grew_at.elapsed() < TAIL_KEPT);
+        self.tails.retain(|_, subagent| subagent.grew_at.elapsed() < TAIL_KEPT);
         (updates, finished)
     }
 }
@@ -2293,31 +2293,31 @@ pub fn read_history(record: &Path) -> ClaudeHistory {
     // follower tick. Read the provider record once, off the request path. The
     // durable event store pages the normalized transcript; truncating here
     // would give external chats a different, permanently incomplete history.
-    // The chat's own record and its helpers' are separate files with nothing
+    // The chat's own record and its subagents' are separate files with nothing
     // to say to each other until both are read, so read them at the same time.
     let (rows, facts) = std::thread::scope(|scope| {
-        let reading = scope.spawn(|| helper_records(record));
+        let reading = scope.spawn(|| subagent_records(record));
         let rows = jsonl(record);
         (rows, reading.join().unwrap_or_default())
     });
     let spent = usage(&rows);
     let conversation = ordered_conversation(&rows, false);
     let mut events = transcript_events(&conversation, None);
-    let (helpers, delegated) = helper_events(facts, &tool_outcomes(&rows));
-    events.extend(helpers);
+    let (subagents, delegated) = subagent_events(facts, &tool_outcomes(&rows));
+    events.extend(subagents);
     // The endings of shells and watches, which live in queue rows that are not
     // part of the conversation and were read by nobody here: a chat reopened
     // after its build finished showed the build still running (bw-3cmk.1).
-    // Helpers already ended above, with their own last words.
+    // Subagents already ended above, with their own last words.
     events.extend(
         record_notices(&rows)
             .into_iter()
-            .filter(|notice| !about_a_helper(notice)),
+            .filter(|notice| !about_a_subagent(notice)),
     );
     if let Some(used) = spent.context {
         events.push(json!({"type":"context", "used":used, "window":spent.window}));
     }
-    // What the chat spent is what it spent, the agents it sent off included:
+    // What the chat spent includes what its subagents spent:
     // the chip this feeds says "including subagents", and a live chat's own
     // figure already counts them. Their turns are in none of these rows
     // (bw-t26l.20).
@@ -2383,9 +2383,9 @@ pub fn replay_lines(lines: &[String]) -> Vec<Value> {
             "effort":observed.effort
         }));
     }
-    // External Claude sessions report helper lifecycle in system rows beside
+    // External Claude sessions report subagent lifecycle in system rows beside
     // the conversation.  A follower must translate these just as the native
-    // driver does or a running helper becomes an anonymous command until the
+    // driver does or a running subagent becomes an anonymous command until the
     // chat is reopened and its subagent record imported.
     // And the other end of backgrounded work: nothing on the wire ever says a
     // command left running has ended, because the kit tells ITSELF — it drops a
@@ -2403,7 +2403,7 @@ pub fn replay_lines(lines: &[String]) -> Vec<Value> {
             Some("task_started") => events.push(json!({
                 "type":"agent.started","agentId":row["task_id"],
                 "toolCallId":row.get("tool_use_id").cloned().unwrap_or(Value::Null),
-                "kind":"helper","what":row.get("description").cloned().unwrap_or(json!("")),
+                "kind":"subagent","what":row.get("description").cloned().unwrap_or(json!("")),
                 "agentType":row.get("agent_type").cloned().unwrap_or(Value::Null),"model":Value::Null
             })),
             Some("task_progress") if row["tool_use_id"].is_string() => events.push(json!({
@@ -2594,7 +2594,7 @@ mod tests {
             json!({"type":"user","uuid":"abandoned","parentUuid":"u1","message":{"content":"discarded retry"}}),
             json!({"type":"assistant","uuid":"a2","parentUuid":"a1","timestamp":"3","message":{"id":"m2","content":"answer two"}}),
             json!({"type":"attachment","uuid":"tail","parentUuid":"a2","attachment":{"type":"total_tokens_reminder"}}),
-            json!({"type":"assistant","uuid":"helper","isSidechain":true,"timestamp":"4","message":{"content":"sidechain leaf"}}),
+            json!({"type":"assistant","uuid":"subagent","isSidechain":true,"timestamp":"4","message":{"content":"sidechain leaf"}}),
         ];
         let ordered = ordered_conversation(&rows, false);
         assert_eq!(
@@ -3087,14 +3087,14 @@ mod tests {
         };
         let shell = note("enqueue", "b3ovdktbe", "completed", "Background command \"Full cargo test\" completed (exit code 0)");
         let delivered = note("remove", "b3ovdktbe", "completed", "Background command \"Full cargo test\" completed (exit code 0)");
-        let helper = note("enqueue", "a94ba500064fc0b02", "completed", "Agent \"SSH prompt\" finished");
+        let subagent = note("enqueue", "a94ba500064fc0b02", "completed", "Agent \"SSH prompt\" finished");
         let watch = json!({
             "type":"queue-operation","operation":"enqueue","timestamp":"2026-09-06T04:47:00Z",
             "content":"<task-notification>\n<task-id>b8amj484z</task-id>\n<summary>Monitor event: \"landing\"</summary>\n<event>LANDED</event>\n</task-notification>"
         });
         write(
             &record,
-            format!("{call}\n{answer}\n{shell}\n{helper}\n{watch}\n{delivered}\n"),
+            format!("{call}\n{answer}\n{shell}\n{subagent}\n{watch}\n{delivered}\n"),
         )
         .unwrap();
 
@@ -3110,7 +3110,7 @@ mod tests {
         assert_eq!(
             finished.len(),
             1,
-            "one shell ended once; the helper's notice and the watch's event are not endings: {finished:?}"
+            "one shell ended once; the subagent's notice and the watch's event are not endings: {finished:?}"
         );
         assert_eq!(finished[0]["agentId"], "b3ovdktbe");
         assert_eq!(finished[0]["state"], "done");
@@ -3128,9 +3128,9 @@ mod tests {
             "<task-notification>\n<task-id>b8amj484z</task-id>\n<summary>Monitor event: \"landing\"</summary>\n<event>LANDED</event>\n</task-notification>"
         )
         .is_none());
-        assert!(about_a_helper(&json!({"result":"Agent \"SSH prompt\" finished"})));
-        assert!(!about_a_helper(&json!({"result":"Background command \"x\" completed (exit code 0)"})));
-        assert!(!about_a_helper(&json!({"result":"Monitor \"landing\" stream ended"})));
+        assert!(about_a_subagent(&json!({"result":"Agent \"SSH prompt\" finished"})));
+        assert!(!about_a_subagent(&json!({"result":"Background command \"x\" completed (exit code 0)"})));
+        assert!(!about_a_subagent(&json!({"result":"Monitor \"landing\" stream ended"})));
     }
 
     /// A workflow says what it is for in its own answer. The script that
@@ -3272,7 +3272,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_settings_never_take_a_helpers_or_synthetic_model() {
+    fn claude_settings_never_take_a_subagents_or_synthetic_model() {
         let rows = vec![
             json!({"type":"assistant","effort":"xhigh","message":{"model":"opus"}}),
             json!({"type":"assistant","isSidechain":true,"effort":"low","message":{"model":"haiku"}}),
@@ -3284,17 +3284,17 @@ mod tests {
     }
 
     #[test]
-    fn native_claude_history_restores_helpers_under_their_dispatch_call() {
+    fn native_claude_history_restores_subagents_under_their_dispatch_call() {
         let (_home, record) = fixture();
-        let helper_dir = record.with_file_name(CHAT).join("subagents");
-        create_dir_all(&helper_dir).unwrap();
+        let subagent_dir = record.with_file_name(CHAT).join("subagents");
+        create_dir_all(&subagent_dir).unwrap();
         write(
-            helper_dir.join("agent-h1.meta.json"),
+            subagent_dir.join("agent-h1.meta.json"),
             json!({"toolUseId":"call-1","agentType":"Explore","description":"Find it\nmore"})
                 .to_string(),
         )
         .unwrap();
-        write(helper_dir.join("agent-h1.jsonl"), [
+        write(subagent_dir.join("agent-h1.jsonl"), [
             json!({"type":"user","isSidechain":true,"timestamp":"2026-08-30T00:00:00Z","message":{"content":"search"}}),
             json!({"type":"assistant","isSidechain":true,"timestamp":"2026-08-30T00:00:02Z","message":{"id":"hturn","model":"haiku","usage":{"input_tokens":2,"output_tokens":1},"content":[{"type":"text","text":"found"}]}})
         ].iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
@@ -3316,16 +3316,16 @@ mod tests {
             .any(|event| event["type"] == "agent.finished" && event["seconds"] == 2));
     }
 
-    /// A helper's own record names its model and effort on each reply; the
+    /// A subagent's own record names its model and effort on each reply; the
     /// replayed row carries both, and a driven chat is told them once its
     /// row is drawn (bw-q2ldn).
     #[test]
-    fn a_helpers_model_and_effort_come_from_its_own_record() {
+    fn a_subagents_model_and_effort_come_from_its_own_record() {
         let (_home, record) = fixture();
-        let helper_dir = record.with_file_name(CHAT).join("subagents");
-        create_dir_all(&helper_dir).unwrap();
-        write(helper_dir.join("agent-h1.meta.json"), json!({"toolUseId":"call-1"}).to_string()).unwrap();
-        write(helper_dir.join("agent-h1.jsonl"), [
+        let subagent_dir = record.with_file_name(CHAT).join("subagents");
+        create_dir_all(&subagent_dir).unwrap();
+        write(subagent_dir.join("agent-h1.meta.json"), json!({"toolUseId":"call-1"}).to_string()).unwrap();
+        write(subagent_dir.join("agent-h1.jsonl"), [
             json!({"type":"user","isSidechain":true,"message":{"content":"search"}}),
             json!({"type":"assistant","isSidechain":true,"message":{"model":"<synthetic>","content":[]}}),
             json!({"type":"assistant","isSidechain":true,"effort":"low","message":{"id":"h","model":"claude-haiku-5-5","content":[{"type":"text","text":"found"}]}})
@@ -3339,14 +3339,14 @@ mod tests {
         }
 
         let config = record.parent().unwrap().parent().unwrap().parent().unwrap();
-        let mut settings = HelperSettings::default();
-        let helper = vec!["h1".to_string()];
+        let mut settings = SubagentSettings::default();
+        let subagent = vec!["h1".to_string()];
         assert!(settings.poll(config, CHAT, &["h2".to_string()]).is_empty(), "no record, nothing said");
-        let said = settings.poll(config, CHAT, &helper);
+        let said = settings.poll(config, CHAT, &subagent);
         assert_eq!(said, vec![json!({
             "type":"agent.identified","agentId":"h1","model":"claude-haiku-5-5","effort":"low"
         })]);
-        assert!(settings.poll(config, CHAT, &helper).is_empty(), "said once");
+        assert!(settings.poll(config, CHAT, &subagent).is_empty(), "said once");
     }
 
     #[test]
@@ -3367,9 +3367,9 @@ mod tests {
             "a chat that only read a file replays faithfully through ACP"
         );
 
-        let sent_off = home.path().join("11111111-1111-4111-8111-111111111111.jsonl");
+        let started = home.path().join("11111111-1111-4111-8111-111111111111.jsonl");
         write(
-            &sent_off,
+            &started,
             json!({"type":"assistant","message":{"content":[{
                 "type":"tool_use","id":"call-task","name":"Task","input":{}
             }]}})
@@ -3378,40 +3378,40 @@ mod tests {
         )
         .unwrap();
         assert!(
-            delegates_work(&sent_off),
+            delegates_work(&started),
             "the adapter drops the dispatch call, so this one is read from the record"
         );
 
         let transcripts = home.path().join("22222222-2222-4222-8222-222222222222.jsonl");
         write(&transcripts, "").unwrap();
-        let helper_dir = transcripts
+        let subagent_dir = transcripts
             .with_file_name("22222222-2222-4222-8222-222222222222")
             .join("subagents");
-        create_dir_all(&helper_dir).unwrap();
-        write(helper_dir.join("helper.jsonl"), "").unwrap();
+        create_dir_all(&subagent_dir).unwrap();
+        write(subagent_dir.join("subagent.jsonl"), "").unwrap();
         assert!(
             delegates_work(&transcripts),
-            "a helper transcript on disk is a helper the replay cannot rebuild"
+            "a subagent transcript on disk is a subagent the replay cannot rebuild"
         );
     }
 
     /// The chip over a chat says "including subagents" and the record says
-    /// nothing about them: a helper's turns are in a file of their own. Read
+    /// nothing about them: a subagent's turns are in a file of their own. Read
     /// from the chat's rows alone, a chat that did most of its work by sending
     /// it away reports a fraction of its bill (bw-t26l.20).
     #[test]
-    fn what_a_chat_spent_counts_the_agents_it_sent_off() {
+    fn what_a_chat_spent_counts_its_subagents() {
         let home = tempdir().unwrap();
         let record = home.path().join(format!("{CHAT}.jsonl"));
         write(&record, json!({
             "type":"assistant","message":{"id":"own","model":"claude-opus-5","usage":{"input_tokens":100,"output_tokens":20},
             "content":[{"type":"tool_use","id":"call-sent","name":"Task","input":{"description":"Count"}}]}
         }).to_string()+"\n").unwrap();
-        let helper_dir = record.with_file_name(CHAT).join("subagents");
-        create_dir_all(&helper_dir).unwrap();
-        write(helper_dir.join("agent-counted.jsonl"), json!({
+        let subagent_dir = record.with_file_name(CHAT).join("subagents");
+        create_dir_all(&subagent_dir).unwrap();
+        write(subagent_dir.join("agent-counted.jsonl"), json!({
             "type":"assistant","isSidechain":true,"timestamp":"2026-08-30T00:00:00Z",
-            "message":{"id":"helper","model":"haiku","usage":{"input_tokens":700,"output_tokens":80},
+            "message":{"id":"subagent","model":"haiku","usage":{"input_tokens":700,"output_tokens":80},
             "content":[{"type":"text","text":"Counted."}]}
         }).to_string()+"\n").unwrap();
 
@@ -3420,7 +3420,7 @@ mod tests {
             .into_iter()
             .find(|event| event["type"] == "cost")
             .expect("a chat that spent anything reports what it spent");
-        assert_eq!(cost["cost"]["total"], json!(900), "120 of its own and 780 sent away");
+        assert_eq!(cost["cost"]["total"], json!(900), "120 of its own and 780 by its subagent");
         assert_eq!(cost["cost"]["delegated"], json!(780));
         // Its own halves stay its own, so the two readings can be told apart.
         assert_eq!(cost["cost"]["input"], json!(100));
@@ -3428,7 +3428,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_delegated_only_if_its_record_calls_a_helper() {
+    fn a_chat_delegated_only_if_its_record_calls_a_subagent() {
         let home = tempdir().unwrap();
         let record = home.path().join(format!("{CHAT}.jsonl"));
         let call = |name: &str| {
@@ -3450,7 +3450,7 @@ mod tests {
     }
 
     #[test]
-    fn following_an_imported_chat_reads_no_helper_until_one_grows() {
+    fn following_an_imported_chat_reads_no_subagent_until_one_grows() {
         let home = tempdir().unwrap();
         let record = home.path().join(format!("{CHAT}.jsonl"));
         write(&record, [
@@ -3463,8 +3463,8 @@ mod tests {
                 {"type":"tool_result","tool_use_id":"call-other","is_error":true,"content":"x"}
             ]}})
         ].iter().map(Value::to_string).collect::<Vec<_>>().join("\n")+"\n").unwrap();
-        let helper_dir = record.with_file_name(CHAT).join("subagents");
-        create_dir_all(&helper_dir).unwrap();
+        let subagent_dir = record.with_file_name(CHAT).join("subagents");
+        create_dir_all(&subagent_dir).unwrap();
         let row = |uuid: &str, text: &str| {
             json!({
                 "type":"assistant","uuid":uuid,"timestamp":"2026-08-30T00:00:01Z",
@@ -3475,23 +3475,23 @@ mod tests {
         };
         for (agent, call) in [("done", "call-done"), ("open", "call-open")] {
             write(
-                helper_dir.join(format!("agent-{agent}.meta.json")),
+                subagent_dir.join(format!("agent-{agent}.meta.json")),
                 json!({"toolUseId":call}).to_string(),
             )
             .unwrap();
-            write(helper_dir.join(format!("agent-{agent}.jsonl")), row(&format!("{agent}-1"), "Before")).unwrap();
+            write(subagent_dir.join(format!("agent-{agent}.jsonl")), row(&format!("{agent}-1"), "Before")).unwrap();
         }
 
-        let mut follower = HelperFollower::after_import(&record);
+        let mut follower = SubagentFollower::after_import(&record);
         assert_eq!(
             follower.outcomes,
             HashMap::from([("call-done".to_string(), true)]),
-            "only the outcomes of helper calls are kept"
+            "only the outcomes of subagent calls are kept"
         );
-        assert_eq!(follower.poll(&[]), (vec![], vec![]), "the finished helper is not finished again");
-        assert_eq!(follower.bytes_read, 0, "no helper file was read to begin following");
+        assert_eq!(follower.poll(&[]), (vec![], vec![]), "the finished subagent is not finished again");
+        assert_eq!(follower.bytes_read, 0, "no subagent file was read to begin following");
 
-        let open = helper_dir.join("agent-open.jsonl");
+        let open = subagent_dir.join("agent-open.jsonl");
         let mut file = OpenOptions::new().append(true).open(&open).unwrap();
         file.write_all(row("open-2", "After").as_bytes()).unwrap();
         let (growth, _) = follower.poll(&[]);
@@ -3506,7 +3506,7 @@ mod tests {
     }
 
     #[test]
-    fn native_claude_history_does_not_finish_a_helper_before_its_parent_result() {
+    fn native_claude_history_does_not_finish_a_subagent_before_its_parent_result() {
         let home = tempdir().unwrap();
         let record = home.path().join(format!("{CHAT}.jsonl"));
         write(&record, json!({
@@ -3514,17 +3514,17 @@ mod tests {
                 "type":"tool_use","id":"call-live","name":"Agent","input":{"description":"Inspect"}
             }]}
         }).to_string()+"\n").unwrap();
-        let helper_dir = record.with_file_name(CHAT).join("subagents");
-        create_dir_all(&helper_dir).unwrap();
+        let subagent_dir = record.with_file_name(CHAT).join("subagents");
+        create_dir_all(&subagent_dir).unwrap();
         write(
-            helper_dir.join("agent-live.meta.json"),
+            subagent_dir.join("agent-live.meta.json"),
             json!({
                 "toolUseId":"call-live","description":"Inspect"
             })
             .to_string(),
         )
         .unwrap();
-        write(helper_dir.join("agent-live.jsonl"), json!({
+        write(subagent_dir.join("agent-live.jsonl"), json!({
             "type":"assistant","timestamp":"2026-08-30T00:00:00Z",
             "message":{"model":"haiku","content":[{"type":"tool_use","id":"inside","name":"Read","input":{}}]}
         }).to_string()+"\n").unwrap();
@@ -3539,7 +3539,7 @@ mod tests {
     }
 
     #[test]
-    fn native_claude_history_uses_the_parent_result_for_helper_failure() {
+    fn native_claude_history_uses_the_parent_result_for_subagent_failure() {
         let home = tempdir().unwrap();
         let record = home.path().join(format!("{CHAT}.jsonl"));
         write(&record, [
@@ -3550,15 +3550,15 @@ mod tests {
                 "type":"tool_result","tool_use_id":"call-failed","is_error":true,"content":"failed"
             }]}})
         ].iter().map(Value::to_string).collect::<Vec<_>>().join("\n")+"\n").unwrap();
-        let helper_dir = record.with_file_name(CHAT).join("subagents");
-        create_dir_all(&helper_dir).unwrap();
+        let subagent_dir = record.with_file_name(CHAT).join("subagents");
+        create_dir_all(&subagent_dir).unwrap();
         write(
-            helper_dir.join("agent-bad.meta.json"),
+            subagent_dir.join("agent-bad.meta.json"),
             json!({"toolUseId":"call-failed"}).to_string(),
         )
         .unwrap();
         write(
-            helper_dir.join("agent-bad.jsonl"),
+            subagent_dir.join("agent-bad.jsonl"),
             json!({
                 "type":"assistant","message":{"content":[{"type":"text","text":"Could not do it"}]}
             })
@@ -3575,42 +3575,42 @@ mod tests {
     }
 
     #[test]
-    fn native_claude_helper_follower_reads_only_growth_and_settles_by_parent_call() {
+    fn native_claude_subagent_follower_reads_only_growth_and_settles_by_parent_call() {
         let home = tempdir().unwrap();
         let record = home.path().join(format!("{CHAT}.jsonl"));
         write(&record, "").unwrap();
-        let helper_dir = record.with_file_name(CHAT).join("subagents");
-        create_dir_all(&helper_dir).unwrap();
+        let subagent_dir = record.with_file_name(CHAT).join("subagents");
+        create_dir_all(&subagent_dir).unwrap();
         write(
-            helper_dir.join("agent-h1.meta.json"),
+            subagent_dir.join("agent-h1.meta.json"),
             json!({
                 "toolUseId":"call-1","description":"Watch it"
             })
             .to_string(),
         )
         .unwrap();
-        let helper = helper_dir.join("agent-h1.jsonl");
+        let subagent = subagent_dir.join("agent-h1.jsonl");
         write(
-            &helper,
+            &subagent,
             json!({
-                "type":"user","uuid":"helper-user","timestamp":"2026-08-30T00:00:00Z",
+                "type":"user","uuid":"subagent-user","timestamp":"2026-08-30T00:00:00Z",
                 "message":{"content":"Start"}
             })
             .to_string()
                 + "\n",
         )
         .unwrap();
-        let mut follower = HelperFollower::after_import(&record);
+        let mut follower = SubagentFollower::after_import(&record);
 
         let (first, done) = follower.poll(&[]);
         assert!(first.is_empty());
         assert!(done.is_empty());
 
         let next = json!({
-            "type":"assistant","uuid":"helper-answer","timestamp":"2026-08-30T00:00:03Z",
+            "type":"assistant","uuid":"subagent-answer","timestamp":"2026-08-30T00:00:03Z",
             "message":{"model":"haiku","content":[{"type":"text","text":"Done"}]}
         });
-        let mut file = OpenOptions::new().append(true).open(&helper).unwrap();
+        let mut file = OpenOptions::new().append(true).open(&subagent).unwrap();
         writeln!(file, "{next}").unwrap();
         let (growth, done) = follower.poll(&[]);
         assert!(done.is_empty());
@@ -3636,16 +3636,16 @@ mod tests {
         assert!(follower.poll(&parent).1.is_empty());
     }
 
-    /// A tick opens only helper files that grew, and reads only what they
-    /// added. Four ticks a second over every helper of every followed chat
+    /// A tick opens only subagent files that grew, and reads only what they
+    /// added. Four ticks a second over every subagent of every followed chat
     /// otherwise re-reads and re-parses all of them without end (bw-ifjt.1).
     #[test]
-    fn helper_follower_leaves_unchanged_files_closed_and_reads_only_growth() {
+    fn subagent_follower_leaves_unchanged_files_closed_and_reads_only_growth() {
         let home = tempdir().unwrap();
         let record = home.path().join(format!("{CHAT}.jsonl"));
         write(&record, "").unwrap();
-        let helper_dir = record.with_file_name(CHAT).join("subagents");
-        create_dir_all(&helper_dir).unwrap();
+        let subagent_dir = record.with_file_name(CHAT).join("subagents");
+        create_dir_all(&subagent_dir).unwrap();
         let row = |uuid: &str, text: &str| {
             json!({
                 "type":"assistant","uuid":uuid,"timestamp":"2026-08-30T00:00:01Z",
@@ -3654,11 +3654,11 @@ mod tests {
             .to_string()
                 + "\n"
         };
-        let still = helper_dir.join("agent-still.jsonl");
+        let still = subagent_dir.join("agent-still.jsonl");
         write(&still, row("still-1", "Resting")).unwrap();
-        let busy = helper_dir.join("agent-busy.jsonl");
+        let busy = subagent_dir.join("agent-busy.jsonl");
         write(&busy, row("busy-1", "Begun")).unwrap();
-        let mut follower = HelperFollower::after_import(&record);
+        let mut follower = SubagentFollower::after_import(&record);
 
         for _ in 0..3 {
             assert_eq!(follower.poll(&[]), (vec![], vec![]));
@@ -3692,26 +3692,26 @@ mod tests {
         assert!(follower.poll(&[]).0.iter().any(|event| event["text"] == "Fresh"));
     }
 
-    /// A helper sent to work in the background has its result as soon as it
+    /// A subagent sent to work in the background has its result as soon as it
     /// starts and keeps writing. Being settled must not cost it a full read
     /// on every tick after (bw-ifjt.1).
     #[test]
-    fn a_settled_helper_that_keeps_writing_is_still_read_only_for_growth() {
+    fn a_settled_subagent_that_keeps_writing_is_still_read_only_for_growth() {
         let home = tempdir().unwrap();
         let record = home.path().join(format!("{CHAT}.jsonl"));
         write(&record, "").unwrap();
-        let helper_dir = record.with_file_name(CHAT).join("subagents");
-        create_dir_all(&helper_dir).unwrap();
-        write(helper_dir.join("agent-bg.meta.json"), json!({"toolUseId":"call-bg"}).to_string()).unwrap();
+        let subagent_dir = record.with_file_name(CHAT).join("subagents");
+        create_dir_all(&subagent_dir).unwrap();
+        write(subagent_dir.join("agent-bg.meta.json"), json!({"toolUseId":"call-bg"}).to_string()).unwrap();
         let row = |uuid: &str, text: &str| {
             json!({"type":"assistant","uuid":uuid,"timestamp":"2026-08-30T00:00:01Z",
                 "message":{"content":[{"type":"text","text":text}]}})
             .to_string()
                 + "\n"
         };
-        let path = helper_dir.join("agent-bg.jsonl");
+        let path = subagent_dir.join("agent-bg.jsonl");
         write(&path, row("bg-1", "Launched")).unwrap();
-        let mut follower = HelperFollower::after_import(&record);
+        let mut follower = SubagentFollower::after_import(&record);
         let handed_off = vec![json!({"type":"tool.completed","toolCallId":"call-bg","ok":true})];
         assert!(!follower.poll(&handed_off).1.is_empty(), "settled at once");
 
@@ -3725,26 +3725,26 @@ mod tests {
         assert_eq!(follower.bytes_read - before, more.len() as u64);
     }
 
-    /// The `meta.json` naming a helper's call can land after its transcript
-    /// has stopped growing; the helper must still settle when its call does.
+    /// The `meta.json` naming a subagent's call can land after its transcript
+    /// has stopped growing; the subagent must still settle when its call does.
     #[test]
-    fn a_helper_named_after_its_transcript_stopped_still_settles() {
+    fn a_subagent_named_after_its_transcript_stopped_still_settles() {
         let home = tempdir().unwrap();
         let record = home.path().join(format!("{CHAT}.jsonl"));
         write(&record, "").unwrap();
-        let helper_dir = record.with_file_name(CHAT).join("subagents");
-        create_dir_all(&helper_dir).unwrap();
+        let subagent_dir = record.with_file_name(CHAT).join("subagents");
+        create_dir_all(&subagent_dir).unwrap();
         write(
-            helper_dir.join("agent-late.jsonl"),
+            subagent_dir.join("agent-late.jsonl"),
             json!({"type":"assistant","uuid":"late-1","timestamp":"2026-08-30T00:00:01Z",
                 "message":{"content":[{"type":"text","text":"Done"}]}})
             .to_string()
                 + "\n",
         )
         .unwrap();
-        let mut follower = HelperFollower::after_import(&record);
+        let mut follower = SubagentFollower::after_import(&record);
         assert_eq!(follower.poll(&[]), (vec![], vec![]));
-        write(helper_dir.join("agent-late.meta.json"), json!({"toolUseId":"call-late"}).to_string()).unwrap();
+        write(subagent_dir.join("agent-late.meta.json"), json!({"toolUseId":"call-late"}).to_string()).unwrap();
         follower.poll(&[]);
         let parent = vec![json!({"type":"tool.completed","toolCallId":"call-late","ok":true})];
         let (_, done) = follower.poll(&parent);

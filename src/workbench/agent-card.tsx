@@ -2,7 +2,7 @@
 
 /**
  * The one card and the one list for everything a chat has working beside it:
- * the helpers it sent off, the worker chats it started and the watchers it
+ * the subagents it started, the worker chats it started and the watchers it
  * runs (docs/designs/ledgers-and-watchers.md, How it looks).
  *
  * The card is the subagent card made general: a kind mark and word, the name,
@@ -37,7 +37,7 @@ export interface AgentCardProps {
   kindTestId?: string;
   /** Something said about the kind beside its word, such as an agent type. */
   badge?: ReactNode;
-  /** What it is: a chat's name, a helper's task, a watcher's name. */
+  /** What it is: a chat's name, a subagent's task, a watcher's name. */
   name: string;
   /** The whole name, in a tooltip, when the card cuts it short. */
   nameTip?: string;
@@ -50,7 +50,7 @@ export interface AgentCardProps {
   stats?: ReactNode;
   state: ChatState;
   stateTestId?: string;
-  /** Under the chip, inside the pressable part: a finished helper's answer. */
+  /** Under the chip, inside the pressable part: a finished subagent's answer. */
   after?: ReactNode;
   /** The strip under the card: {@link CardActions}. */
   actions?: ReactNode;

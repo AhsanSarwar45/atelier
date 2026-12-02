@@ -21,7 +21,7 @@ function sql(value: string): string {
 function execution(provider: Provider, operationId: string | null, parentOperationId: string | null = null) {
   return {
     conversationId: `${provider}-thread`,
-    actorId: operationId === null ? `${provider}-root` : `${provider}-helper`,
+    actorId: operationId === null ? `${provider}-root` : `${provider}-subagent`,
     actorName: operationId === null ? provider : `${provider} reviewer`,
     parentActorId: operationId === null ? null : `${provider}-root`,
     operationId,
@@ -44,7 +44,7 @@ function event(provider: Provider, sessionId: string, seq: number, body: object)
 }
 
 function providerTimeline(provider: Provider, sessionId: string): WbpEvent[] {
-  const helper = `${provider}-helper`;
+  const subagent = `${provider}-subagent`;
   const spawn = `${provider}-spawn`;
   const root = execution(provider, null);
   const child = execution(provider, spawn, spawn);
@@ -60,11 +60,11 @@ function providerTimeline(provider: Provider, sessionId: string): WbpEvent[] {
     event(provider, sessionId, 5, { type: 'message.completed', messageId: `${provider}-user`, execution: root }),
     event(provider, sessionId, 6, {
       type: 'tool.started', toolCallId: spawn, name: command,
-      input: { prompt: `Inspect the ${provider} session` }, title: `Sent off ${provider} reviewer`,
+      input: { prompt: `Inspect the ${provider} session` }, title: `Started ${provider} reviewer`,
       parentToolCallId: null, execution: { ...root, operationId: spawn },
     }),
     event(provider, sessionId, 7, {
-      type: 'agent.started', agentId: helper, toolCallId: spawn, kind: 'helper',
+      type: 'agent.started', agentId: subagent, toolCallId: spawn, kind: 'subagent',
       what: `Inspect the ${provider} session`, agentType: 'reviewer', model: `${provider}-model`, execution: child,
     }),
     event(provider, sessionId, 8, {
@@ -76,7 +76,7 @@ function providerTimeline(provider: Provider, sessionId: string): WbpEvent[] {
     }),
     event(provider, sessionId, 10, { type: 'message.completed', messageId: `${provider}-child-answer`, execution: child }),
     event(provider, sessionId, 11, {
-      type: 'agent.finished', agentId: helper, state: 'done', seconds: 4, tokens: 21, calls: 0,
+      type: 'agent.finished', agentId: subagent, state: 'done', seconds: 4, tokens: 21, calls: 0,
       model: `${provider}-model`, result: `${provider.toUpperCase()} CHILD DONE`, execution: child,
     }),
     event(provider, sessionId, 12, {
@@ -87,12 +87,12 @@ function providerTimeline(provider: Provider, sessionId: string): WbpEvent[] {
   if (provider === 'codex') {
     events.push(
       event(provider, sessionId, 13, {
-        type: 'tool.started', toolCallId: 'codex-wait', name: 'wait_agent', input: { ids: [helper] },
+        type: 'tool.started', toolCallId: 'codex-wait', name: 'wait_agent', input: { ids: [subagent] },
         title: 'Waited for codex reviewer', parentToolCallId: null,
         execution: { ...root, operationId: 'codex-wait' },
       }),
       event(provider, sessionId, 14, {
-        type: 'tool.completed', toolCallId: 'codex-wait', ok: true, output: `${helper}: done`,
+        type: 'tool.completed', toolCallId: 'codex-wait', ok: true, output: `${subagent}: done`,
         title: 'Waited for codex reviewer to finish', execution: { ...root, operationId: 'codex-wait' },
       }),
     );
@@ -162,7 +162,7 @@ async function assertCanonical(page: Page, project: Project, provider: Provider,
   await expect(parent).toHaveAttribute('data-actor-id', `${provider}-root`);
   await expect(parent).toHaveAttribute('data-conversation-id', `${provider}-thread`);
 
-  // The helper's native answer belongs to its child conversation, never to the
+  // The subagent's native answer belongs to its child conversation, never to the
   // parent transcript as an ordinary root-agent message.
   await expect(page.getByTestId('assistant-message').filter({ hasText: `${provider.toUpperCase()} CHILD DONE` }))
     .toHaveCount(0);
@@ -174,16 +174,16 @@ async function assertCanonical(page: Page, project: Project, provider: Provider,
   await expect(spawn.getByTestId('tool-mark')).toBeVisible();
   await expect(spawn).toContainText(`${provider} reviewer finished`);
 
-  const helper = page.locator(`[data-testid="sent-away-row"][data-agent="${provider}-helper"]`);
-  await expect(helper).toHaveCount(1);
-  await expect(helper).toHaveAttribute('data-state', 'done');
-  await expect(helper.getByTestId('sent-away-what')).toHaveText(`Inspect the ${provider} session`);
-  if (!(await helper.isVisible())) await page.getByTestId('toggle-stopped-agents').click();
-  await helper.click();
+  const subagent = page.locator(`[data-testid="subagent-row"][data-agent="${provider}-subagent"]`);
+  await expect(subagent).toHaveCount(1);
+  await expect(subagent).toHaveAttribute('data-state', 'done');
+  await expect(subagent.getByTestId('subagent-what')).toHaveText(`Inspect the ${provider} session`);
+  if (!(await subagent.isVisible())) await page.getByTestId('toggle-stopped-agents').click();
+  await subagent.click();
   const child = page.getByTestId('agent-view').getByTestId('assistant-message')
     .filter({ hasText: `${provider.toUpperCase()} CHILD DONE` });
   await expect(child).toHaveCount(1);
-  await expect(child).toHaveAttribute('data-actor-id', `${provider}-helper`);
+  await expect(child).toHaveAttribute('data-actor-id', `${provider}-subagent`);
   await expect(child).toHaveAttribute('data-parent-agent-id', `${provider}-root`);
   await page.getByTestId('agent-view-close').click();
 

@@ -50,7 +50,7 @@ pub enum Purpose {
     Probe,
     /// Installing or restarting the app itself.
     Update,
-    /// A helper program run to produce an answer: a search, a commit message.
+    /// A program run to produce an answer: a search, a commit message.
     Tool,
 }
 

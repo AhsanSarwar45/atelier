@@ -247,7 +247,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   useLayoutEffect(() => {
     const box = pane.current;
     const stood = standing.current;
-    // Adding older parents can collapse formerly orphaned helper rows, so the
+    // Adding older parents can collapse formerly orphaned subagent rows, so the
     // drawn projection may grow or shrink even though storage was prepended.
     const changed = loadedItems !== previous.current.many;
     previous.current = { sessionId, many: loadedItems };

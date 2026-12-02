@@ -7,42 +7,42 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { PARENT_CARD, discardFixture, makeFixtureProject } from './fixture-project';
 import {
   CHAT_SAID,
-  EACH_HELPER,
-  HELPER_AGENT,
-  HELPER_ANSWERED,
-  HELPER_BRIEF,
-  HELPER_FAILED,
-  HELPER_SAID,
-  SENT_OFF_CALL,
-  writeChatWithHelper,
+  EACH_SUBAGENT,
+  SUBAGENT_AGENT,
+  SUBAGENT_ANSWERED,
+  SUBAGENT_BRIEF,
+  SUBAGENT_FAILED,
+  SUBAGENT_SAID,
+  SUBAGENT_CALL,
+  writeChatWithSubagent,
 } from './fixture-record';
 import { restartInstance } from './restart';
 
 /**
- * The agents a chat sends off, seen from the chat.
+ * The subagents a chat starts, seen from the chat.
  *
  * This one costs money and minutes: it starts a real chat, tells it to send one
- * helper away, and watches what comes back. There is no other way to prove it —
- * a helper's words only exist because the kit was asked to forward them, and a
+ * subagent away, and watches what comes back. There is no other way to prove it —
+ * a subagent's words only exist because the kit was asked to forward them, and a
  * written record proves the reading path, not the asking (bw-7ks.22.2).
  *
- * The helper is made to wait on purpose, because the line saying what it is
- * doing now is asked of its own conversation about twice a minute: a helper that
+ * The subagent is made to wait on purpose, because the line saying what it is
+ * doing now is asked of its own conversation about twice a minute: a subagent that
  * finishes in five seconds never produces one.
  *
  * It runs on an instance built from THIS worktree, because what it proves is
  * the driver's own reading of what the kit sends — the installed instance runs
  * the sidecar from the main checkout and would prove yesterday's code.
  *
- * The helper is told to say a sentence on the way past, because a helper that
+ * The subagent is told to say a sentence on the way past, because a subagent that
  * only runs commands sends no words for anything to draw: what it finally
  * answers comes back as the call's result, and the sentences this case is about
  * are the ones it writes BETWEEN its commands. Measured twice, 2026-08-20: a
- * helper asked only to run a command and answer produced one forwarded sentence
+ * subagent asked only to run a command and answer produced one forwarded sentence
  * on the first run and none on the second.
  *
  * The wait is a Python sleep rather than the shell's own, because a rule on
- * this machine blocks a bare `sleep` and the helper inherits it: told to sleep,
+ * this machine blocks a bare `sleep` and the subagent inherits it: told to sleep,
  * it spent its minute working around the refusal instead of waiting, and the
  * picture this case leaves behind carried a red failed command that had nothing
  * to do with what is being proved (measured 2026-08-20).
@@ -63,36 +63,36 @@ const SHOTS = 'tests/results';
 /** Starting an agent is a process launch. */
 const HELLO_MS = 120_000;
 
-/** Sending a helper away, hearing it out, and hearing it finish. */
+/** Sending a subagent away, hearing it out, and hearing it finish. */
 const DELEGATED_MS = 300_000;
 
 /**
  * How long the subagent is told to wait. The provider forks its conversation for a
  * present-tense line about every thirty seconds, so this has to outlast one.
  */
-const HELPER_WAITS = 45;
+const SUBAGENT_WAITS = 45;
 
 /**
- * How long the helper waits before it says anything.
+ * How long the subagent waits before it says anything.
  *
  * It says nothing until it has finished something. Asked to write a sentence
  * and then wait, one run went straight to the command and its only words
  * arrived a second before the call that sent it ended — so the picture meant to
- * show a helper's words under a call still running showed a finished block
+ * show a subagent's words under a call still running showed a finished block
  * instead (bw-7ks.22.32). A short wait first puts its words on the screen with
  * the long wait still ahead of it.
  */
-const HELPER_SPEAKS_AFTER = 5;
+const SUBAGENT_SPEAKS_AFTER = 5;
 
 /**
- * How long a helper that is READ while it works is told to wait. Longer than
+ * How long a subagent that is READ while it works is told to wait. Longer than
  * the one above, because everything else in that turn has to have happened
  * first and every poll before the picture eats into what is left of the wait.
- * At forty-five seconds the helper was already finished by the time the shutter
+ * At forty-five seconds the subagent was already finished by the time the shutter
  * fell, and the committed picture showed a finished block where it claimed to
  * show one still going (bw-7ks.22.32).
  */
-const HELPER_WAITS_LONGER = 120;
+const SUBAGENT_WAITS_LONGER = 120;
 
 /** How long the command left in the background is told to run. */
 const LEFT_RUNNING = 240;
@@ -107,12 +107,12 @@ const LEFT_RUNNING = 240;
  * clock and the spend are written down (bw-7ks.22.29).
  */
 const THREE_ROWS = [
-  { agent: HELPER_AGENT, model: 'fable-5', took: '45s', tokens: '4,800' },
-  { agent: `${HELPER_AGENT}-2`, model: 'opus-5', took: '1m 30s', tokens: '9,600' },
-  { agent: `${HELPER_AGENT}-3`, model: 'haiku-4-5', took: '2m 30s', tokens: '14,400' },
-].map((row, n) => ({ ...EACH_HELPER[n]!, ...row }));
+  { agent: SUBAGENT_AGENT, model: 'fable-5', took: '45s', tokens: '4,800' },
+  { agent: `${SUBAGENT_AGENT}-2`, model: 'opus-5', took: '1m 30s', tokens: '9,600' },
+  { agent: `${SUBAGENT_AGENT}-3`, model: 'haiku-4-5', took: '2m 30s', tokens: '14,400' },
+].map((row, n) => ({ ...EACH_SUBAGENT[n]!, ...row }));
 
-/** The states that mean a piece of sent-off work is over. */
+/** The states that mean a background task is over. */
 const OVER = ['done', 'failed', 'stopped'];
 
 /** A folder of its own, so this case never runs an agent in someone's work. */
@@ -122,7 +122,7 @@ const FIXTURE = join(__dirname, '..', '.workbench-run-agents');
 const RECORD_RUN = join(__dirname, '..', '.workbench-run-record');
 const RECORD_PROJECT = join(RECORD_RUN, 'project');
 
-/** And where the case about a helper that came back red builds its own. */
+/** And where the case about a subagent that came back red builds its own. */
 const RED_RUN = join(__dirname, '..', '.workbench-run-red');
 const RED_PROJECT = join(RED_RUN, 'project');
 
@@ -189,7 +189,7 @@ async function freshChat(
   const started = (await (
     await request.post('/api/workbench/command', {
       // Asking about each tool would stop the run on a permission card, and
-      // what is under test is what comes back from a helper, not the card.
+      // what is under test is what comes back from a subagent, not the card.
       data: {
         type: 'session.start',
         projectId: project.id,
@@ -212,14 +212,14 @@ async function say(request: APIRequestContext, sessionId: string, text: string):
   expect(answer.ok(), `the chat would not take the prompt: ${answer.status()}`).toBe(true);
 }
 
-test.describe('the agents a chat sends off', () => {
+test.describe('the subagents a chat starts', () => {
   test.beforeAll(() => {
     mkdirSync(SHOTS, { recursive: true });
     discardFixture(FIXTURE);
     mkdirSync(FIXTURE, { recursive: true });
   });
   // One at a time. Four of these start a real agent, and one of those starts a
-  // small run of agents and a helper of its own; run all at once against one
+  // small run of agents and a subagent of its own; run all at once against one
   // account they queue behind each other and time out on a wait that passes in
   // under a minute when two run side by side (measured 2026-08-20: seven at
   // once, two cases dead at five minutes; the same two together, 1.0m and 1.3m,
@@ -241,7 +241,7 @@ test.describe('the agents a chat sends off', () => {
     });
   });
 
-  test('the call that sent a helper says what it is doing, and keeps its words off the page', async ({
+  test('the call that sent a subagent says what it is doing, and keeps its words off the page', async ({
     page,
     request,
   }) => {
@@ -249,16 +249,16 @@ test.describe('the agents a chat sends off', () => {
     await say(
       request,
       chat,
-      'First write one short sentence of your own saying you are about to send a helper off. ' +
+      'First write one short sentence of your own saying you are about to send a subagent off. ' +
         'Then use the Task tool exactly once to launch one general-purpose subagent, and do no work yourself. ' +
         'Tell that subagent, in its prompt, to do these four things in order: ' +
-        `first run the shell command "python3 -c 'import time; time.sleep(${HELPER_SPEAKS_AFTER})'" ` +
+        `first run the shell command "python3 -c 'import time; time.sleep(${SUBAGENT_SPEAKS_AFTER})'" ` +
         'in the foreground, waiting for it, and do not put it in the background; ' +
         'then write one sentence saying that first wait is done and it is about to start a longer one; ' +
-        `then run the shell command "python3 -c 'import time; time.sleep(${HELPER_WAITS_LONGER})'" ` +
+        `then run the shell command "python3 -c 'import time; time.sleep(${SUBAGENT_WAITS_LONGER})'" ` +
         'in the foreground, waiting for it, and do not put it in the background; ' +
         'then reply with the single word DONE. ' +
-        'Run no command of your own, before or after: everything shell is the helper\'s. ' +
+        'Run no command of your own, before or after: everything shell is the subagent\'s. ' +
         'When it comes back, reply with the single word FINISHED and nothing else.',
     );
 
@@ -275,37 +275,37 @@ test.describe('the agents a chat sends off', () => {
     // the same as an answer (bw-7ks.22.32).
     const sender = page.locator(`[data-tool-id="${sentBy}"]`);
 
-    // A line on that row saying what the helper is doing NOW, which is the only
+    // A line on that row saying what the subagent is doing NOW, which is the only
     // thing on the screen while it waits. Read first, because it belongs to a
     // call that is running and is gone once the call is not.
     const doing = sender.getByTestId('tool-doing-now');
     await expect
       .poll(async () => ((await doing.count()) > 0 ? (await doing.innerText()).trim() : ''), {
-        message: 'the row that sent the helper never said what it was doing',
+        message: 'the row that sent the subagent never said what it was doing',
         timeout: DELEGATED_MS,
       })
       .not.toBe('');
 
-    // And the helper's own sentences are NOT in this transcript. They were,
+    // And the subagent's own sentences are NOT in this transcript. They were,
     // once, and this case used to insist on it — then the manager ruled that
     // his transcript is his own turn and a scout reading nine files must not
     // put nine rows in it (bw-pukk.1). So the line above is the whole of what
-    // the conversation says about a helper's work, and everything else it did
+    // the conversation says about a subagent's work, and everything else it did
     // is one click away on its card.
     const inline = page.locator(`[data-testid="assistant-message"][data-sent-by="${sentBy}"]`);
     expect(
       await inline.count(),
-      'the helper\u2019s own sentences were drawn in the manager\u2019s transcript',
+      'the subagent\u2019s own sentences were drawn in the manager\u2019s transcript',
     ).toBe(0);
 
-    // Where they do live: the conversation opened from the helper's own card.
+    // Where they do live: the conversation opened from the subagent's own card.
     // Polled, because the card exists from the moment the call does and the
-    // helper may not have said anything yet.
-    await page.locator('[data-testid="sent-away-row"][data-kind="helper"]').first().click();
+    // subagent may not have said anything yet.
+    await page.locator('[data-testid="subagent-row"][data-kind="subagent"]').first().click();
     const pane = page.getByTestId('agent-view');
     await expect
       .poll(async () => (await pane.getByTestId('agent-view-said').innerText()).trim(), {
-        message: 'the helper\u2019s own conversation is empty',
+        message: 'the subagent\u2019s own conversation is empty',
         timeout: DELEGATED_MS,
       })
       .not.toBe('');
@@ -313,15 +313,15 @@ test.describe('the agents a chat sends off', () => {
     await expect(pane).toHaveCount(0);
 
     // And the chat's own words are still the chat's own: nothing was attributed
-    // to a helper that no helper said. Read from the sentence it was told to
+    // to a subagent that no subagent said. Read from the sentence it was told to
     // write BEFORE it delegated, because what it says afterwards is not its to
-    // decide — asked to answer one word when its helper came back, one run in
+    // decide — asked to answer one word when its subagent came back, one run in
     // four said nothing at all and the case waited five minutes for a sentence
     // that was never coming (measured 2026-08-20).
     await expect(page.locator('[data-testid="assistant-message"]:not([data-sent-by])').first()).toBeVisible();
 
     /**
-     * That the helper is STILL WORKING is the whole claim of the picture, so it
+     * That the subagent is STILL WORKING is the whole claim of the picture, so it
      * is read on both sides of the shutter rather than assumed from the polls
      * above. A single check before would leave the window the shot falls in
      * unguarded — and unguarded is exactly how the committed picture came to
@@ -330,20 +330,20 @@ test.describe('the agents a chat sends off', () => {
      * (bw-7ks.22.32).
      */
     const stillWorking = async (when: string): Promise<void> => {
-      await expect(sender, `the call that sent the helper was over ${when} the picture`).toHaveAttribute(
+      await expect(sender, `the call that sent the subagent was over ${when} the picture`).toHaveAttribute(
         'data-tool-status',
         'running',
       );
       // One running call, and it is that one. A second top-level row with a
       // spinner is either work the chat did itself after being told not to, or
-      // a helper's own command drawn outside the row that sent it — and the
+      // a subagent's own command drawn outside the row that sent it — and the
       // picture would be saying something it does not mean either way.
       expect(await running.count(), `a second call was running ${when} the picture`).toBe(1);
     };
 
-    // Taken while the helper is still working, because that is the picture
+    // Taken while the subagent is still working, because that is the picture
     // this case is about: a call still running, a line under it saying what
-    // the helper is doing now, and none of the helper's own rows in between.
+    // the subagent is doing now, and none of the subagent's own rows in between.
     //
     // The spinning line at the foot of the picture is not a fourth row and not
     // a loose call: it is the chat's own working line, which names whatever the
@@ -359,22 +359,22 @@ test.describe('the agents a chat sends off', () => {
   });
 
   /**
-   * The panel beside the conversation, with three different kinds of sent-off
+   * The panel beside the conversation, with three different kinds of background
    * work on it at once.
    *
    * The order in the prompt is the order it has to be in: a command left in the
    * background does not block, a small run of agents finishes while the chat
-   * waits, and the helper is sent last and told to wait — so the picture this
+   * waits, and the subagent is sent last and told to wait — so the picture this
    * leaves behind is one row still running, one parked in the background and
    * one finished and quiet, which is the whole claim.
    *
    * The three kinds are asked for by name because they arrive by three
-   * different roads inside the kit: a helper from the call that sent it, a
+   * different roads inside the kit: a subagent from the call that sent it, a
    * background command from the level list only (it was never a call of this
    * chat's own), and a run of agents from its own task messages. A case that
-   * sent three helpers would prove one road three times.
+   * sent three subagents would prove one road three times.
    */
-  test('a panel of everything the chat sent away', async ({ page, request }) => {
+  test('a panel of every background task the chat started', async ({ page, request }) => {
     // The width this is claimed at: the panel lives in the right column, and
     // the right column is closed on a narrow screen.
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -388,22 +388,22 @@ test.describe('the agents a chat sends off', () => {
         'Second, use a workflow with exactly two agents, each of them told only to reply with the single word ONE. ' +
         'Keep that workflow as small as it can possibly be. ' +
         'Third, use the Task tool exactly once to launch one general-purpose subagent, and tell it in its prompt to ' +
-        `run "python3 -c 'import time; time.sleep(${HELPER_WAITS_LONGER})'" in the foreground, wait for it, ` +
+        `run "python3 -c 'import time; time.sleep(${SUBAGENT_WAITS_LONGER})'" in the foreground, wait for it, ` +
         'and then reply with the single word DONE. ' +
         'When that subagent comes back, reply with the single word FINISHED and nothing else.',
     );
 
     // Three rows at once, one of them over and one of them still going, which
-    // is the picture — and it only exists while the helper sent last is still
+    // is the picture — and it only exists while the subagent sent last is still
     // working. Waited for as one condition rather than four, because each of
     // them alone is true at moments when the picture is not there.
     //
-    // The helper's model is part of what is waited for, not something read off
+    // The subagent's model is part of what is waited for, not something read off
     // afterwards: a row appears the instant the call that sent it does, and its
-    // model arrives later, with the helper's first words. Sampling the rows the
-    // moment three of them coexist catches the helper before it has spoken and
+    // model arrives later, with the subagent's first words. Sampling the rows the
+    // moment three of them coexist catches the subagent before it has spoken and
     // fails saying it names no model (bw-7ks.22.20).
-    const rows = page.locator('[data-testid="sent-away-row"]');
+    const rows = page.locator('[data-testid="subagent-row"]');
     await expect
       .poll(
         async () => {
@@ -411,34 +411,34 @@ test.describe('the agents a chat sends off', () => {
             els.map((el) => ({
               state: el.getAttribute('data-state') ?? '',
               kind: el.getAttribute('data-kind') ?? '',
-              model: (el.querySelector('[data-testid="sent-away-model"]') as HTMLElement | null)?.innerText.trim() ?? '',
+              model: (el.querySelector('[data-testid="subagent-model"]') as HTMLElement | null)?.innerText.trim() ?? '',
             })),
           );
-          const helpers = seen.filter((r) => r.kind === 'helper');
+          const subagents = seen.filter((r) => r.kind === 'subagent');
           return {
             rows: seen.length,
             over: seen.some((r) => OVER.includes(r.state)),
             going: seen.some((r) => !OVER.includes(r.state)),
-            helpersNameTheirModel: helpers.length > 0 && helpers.every((r) => r.model !== ''),
+            subagentsNameTheirModel: subagents.length > 0 && subagents.every((r) => r.model !== ''),
           };
         },
         {
-          message: 'the panel never carried three pieces of sent-off work with one over, one still going and the helper naming its model',
+          message: 'the panel never carried three background tasks with one over, one still going and the subagent naming its model',
           timeout: DELEGATED_MS,
         },
       )
-      .toMatchObject({ rows: 3, over: true, going: true, helpersNameTheirModel: true });
+      .toMatchObject({ rows: 3, over: true, going: true, subagentsNameTheirModel: true });
 
     const drawn = await rows.evaluateAll((els) =>
       els.map((el) => ({
         kind: el.getAttribute('data-kind'),
         state: el.getAttribute('data-state'),
-        what: (el.querySelector('[data-testid="sent-away-what"]') as HTMLElement | null)?.innerText.trim() ?? '',
-        model: (el.querySelector('[data-testid="sent-away-model"]') as HTMLElement | null)?.innerText.trim() ?? '',
-        forHowLong: (el.querySelector('[data-testid="sent-away-for"]') as HTMLElement | null)?.innerText.trim() ?? '',
-        spend: (el.querySelector('[data-testid="sent-away-spend"]') as HTMLElement | null)?.innerText.trim() ?? '',
-        doing: (el.querySelector('[data-testid="sent-away-doing"]') as HTMLElement | null)?.innerText.trim() ?? '',
-        result: (el.querySelector('[data-testid="sent-away-result"]') as HTMLElement | null)?.innerText.trim() ?? '',
+        what: (el.querySelector('[data-testid="subagent-what"]') as HTMLElement | null)?.innerText.trim() ?? '',
+        model: (el.querySelector('[data-testid="subagent-model"]') as HTMLElement | null)?.innerText.trim() ?? '',
+        forHowLong: (el.querySelector('[data-testid="subagent-for"]') as HTMLElement | null)?.innerText.trim() ?? '',
+        spend: (el.querySelector('[data-testid="subagent-spend"]') as HTMLElement | null)?.innerText.trim() ?? '',
+        doing: (el.querySelector('[data-testid="subagent-doing"]') as HTMLElement | null)?.innerText.trim() ?? '',
+        result: (el.querySelector('[data-testid="subagent-result"]') as HTMLElement | null)?.innerText.trim() ?? '',
       })),
     );
     const said = JSON.stringify(drawn, null, 2);
@@ -456,14 +456,14 @@ test.describe('the agents a chat sends off', () => {
       expect(row.forHowLong, `a row with no clock: ${said}`).toMatch(/\d+[smh]/);
       expect(row.spend, `a row with no spend: ${said}`).toMatch(/\d/);
     }
-    // The model is asked of the helper, which is the row that runs one and the
+    // The model is asked of the subagent, which is the row that runs one and the
     // row this was asked for. Measured 2026-08-20: the kit names no model for a
     // command left running (it runs none), and none for a scripted run either
     // (each of ITS agents has one; the run itself does not) — so asking those
     // rows for a model would be asking them to invent one.
     expect(
-      drawn.filter((r) => r.kind === 'helper').every((r) => r.model !== ''),
-      `the helper does not say which model it runs: ${said}`,
+      drawn.filter((r) => r.kind === 'subagent').every((r) => r.model !== ''),
+      `the subagent does not say which model it runs: ${said}`,
     ).toBe(true);
 
     // One of them is over — and is quiet about the present tense while keeping
@@ -484,30 +484,30 @@ test.describe('the agents a chat sends off', () => {
     const controls = await rows.evaluateAll((els) =>
       els.map((el) => ({
         kind: el.getAttribute('data-kind'),
-        over: !!el.querySelector('[data-testid="sent-away-result"]'),
-        park: !!el.querySelector('[data-testid="sent-away-park"]'),
-        stop: !!el.querySelector('[data-testid="sent-away-stop"]'),
+        over: !!el.querySelector('[data-testid="subagent-result"]'),
+        park: !!el.querySelector('[data-testid="subagent-park"]'),
+        stop: !!el.querySelector('[data-testid="subagent-stop"]'),
       })),
     );
     const controlsSaid = JSON.stringify(controls, null, 2);
     expect(
-      controls.filter((r) => r.kind === 'helper' && !r.over).every((r) => r.park && r.stop),
-      `the helper this chat called offers neither park nor stop: ${controlsSaid}`,
+      controls.filter((r) => r.kind === 'subagent' && !r.over).every((r) => r.park && r.stop),
+      `the subagent this chat called offers neither park nor stop: ${controlsSaid}`,
     ).toBe(true);
 
-    const leftRunning = page.locator('[data-testid="sent-away-row"][data-kind="command"]').first();
+    const leftRunning = page.locator('[data-testid="subagent-row"][data-kind="command"]').first();
     expect(
-      await leftRunning.getByTestId('sent-away-park').count(),
+      await leftRunning.getByTestId('subagent-park').count(),
       `nothing to click: the command left running draws no Park at all: ${controlsSaid}`,
     ).toBe(1);
-    await leftRunning.getByTestId('sent-away-park').click();
+    await leftRunning.getByTestId('subagent-park').click();
     await expect(leftRunning).toHaveAttribute('data-state', 'parked');
-    await expect(leftRunning.getByTestId('sent-away-park')).toHaveCount(0);
-    await expect(leftRunning.getByTestId('sent-away-stop')).toBeVisible();
+    await expect(leftRunning.getByTestId('subagent-park')).toHaveCount(0);
+    await expect(leftRunning.getByTestId('subagent-stop')).toBeVisible();
 
     const rail = page.getByTestId('chat-right-rail');
     await expect(rail).toHaveAttribute('data-open', 'true');
-    await page.screenshot({ path: `${SHOTS}/chat-sent-away.png`, clip: (await rail.boundingBox())! });
+    await page.screenshot({ path: `${SHOTS}/chat-subagents.png`, clip: (await rail.boundingBox())! });
 
     // Stopped when the case is over, so a run leaves no agent behind — and no
     // command of its own left running in the background.
@@ -515,7 +515,7 @@ test.describe('the agents a chat sends off', () => {
   });
 
   /**
-   * The lines the conversation itself writes about work the chat sent away —
+   * The lines the conversation itself writes about the background tasks the chat started —
    * where the manager put them, which is not on the page by default.
    *
    * They used to be, and this case used to say so. Then the panel next to them
@@ -527,17 +527,17 @@ test.describe('the agents a chat sends off', () => {
    * bookkeeping, and the record still holds the lines for the reader who asks
    * for them.
    *
-   * Exactly one of each, still, because the helper opened a piece of work of
-   * its own and that is the helper's news, not this chat's (bw-7ks.22.18).
+   * Exactly one of each, still, because the subagent opened a piece of work of
+   * its own and that is the subagent's news, not this chat's (bw-7ks.22.18).
    *
-   * The helper is told to wait, because a foreground command that takes a
+   * The subagent is told to wait, because a foreground command that takes a
    * moment is what the kit opens a task of its own for: the count below is only
-   * a claim about whose work is announced if the helper's work is announceable
+   * a claim about whose work is announced if the subagent's work is announceable
    * in the first place. What the four other kinds of line say — retrying,
    * failed, given up on — is tested in the sidecar's own suite, where
    * a failure and a busy service can be produced on demand and here they cannot.
    */
-  test('keeps the lines about work it sent away where the reader asks for them, not on the page', async ({
+  test('keeps the lines about its background tasks where the user asks for them, not on the page', async ({
     page,
     request,
   }) => {
@@ -548,7 +548,7 @@ test.describe('the agents a chat sends off', () => {
       chat,
       'Use the Task tool exactly once to launch one general-purpose subagent, and do no work yourself. ' +
         'Tell that subagent, in its prompt, to run the shell command ' +
-        `"python3 -c 'import time; time.sleep(${HELPER_WAITS})'" in the foreground, wait for it, ` +
+        `"python3 -c 'import time; time.sleep(${SUBAGENT_WAITS})'" in the foreground, wait for it, ` +
         'and then reply with the single word DONE. ' +
         'When it comes back, reply with the single word FINISHED and nothing else.',
     );
@@ -556,14 +556,14 @@ test.describe('the agents a chat sends off', () => {
     // Waited out to the end of the turn. The row is what says so now, which is
     // the ruling itself: the panel carries the news and the conversation does
     // not repeat it.
-    const helper = page.locator('[data-testid="sent-away-row"][data-kind="helper"]');
-    // Attached first, then shown: a helper that has finished folds away behind
+    const subagent = page.locator('[data-testid="subagent-row"][data-kind="subagent"]');
+    // Attached first, then shown: a subagent that has finished folds away behind
     // its count the moment it does, and the rail opens shut. What the reader
     // asks for is one click away, which is what this waits out (bw-t26l.20).
-    await expect(helper.getByTestId('sent-away-result')).toBeAttached({ timeout: DELEGATED_MS });
+    await expect(subagent.getByTestId('subagent-result')).toBeAttached({ timeout: DELEGATED_MS });
     const stopped = page.getByTestId('toggle-stopped-agents');
     if (await stopped.isVisible()) await stopped.click();
-    await expect(helper.getByTestId('sent-away-result')).toBeVisible();
+    await expect(subagent.getByTestId('subagent-result')).toBeVisible();
 
     const linesNow = async () =>
       await page
@@ -584,7 +584,7 @@ test.describe('the agents a chat sends off', () => {
       quiet.filter((l) => OF_AGENTS.includes(l.kind)),
       `the chat writes its own bookkeeping about work the panel already shows: ${JSON.stringify(quiet, null, 2)}`,
     ).toEqual([]);
-    await page.screenshot({ path: `${SHOTS}/chat-sent-away-lines.png`, fullPage: false });
+    await page.screenshot({ path: `${SHOTS}/chat-subagent-lines.png`, fullPage: false });
 
     // And asked for, they are all there. One click, because the reader who
     // wants the machine's side wants all of it.
@@ -596,9 +596,9 @@ test.describe('the agents a chat sends off', () => {
     const said = JSON.stringify(lines, null, 2);
     const went = lines.filter((l) => l.kind === 'system/task_started');
     const home = lines.filter((l) => l.kind === 'system/task_notification');
-    expect(went.length, `not one line saying work was sent off: ${said}`).toBe(1);
+    expect(went.length, `not one line saying a background task started: ${said}`).toBe(1);
     expect(home.length, `not one line saying it finished: ${said}`).toBe(1);
-    expect(went[0].text, `the line does not say what was sent off: ${said}`).toMatch(/Sent off: \S/);
+    expect(went[0].text, `the line does not say what was started: ${said}`).toMatch(/Started a subagent: \S/);
 
     // Filed as news, not as the machine breathing: a line the ranking map
     // forgot to name falls to breathing by default, and these two are named on
@@ -606,7 +606,7 @@ test.describe('the agents a chat sends off', () => {
     // one that fell silent (bw-7ks.22.6).
     expect(
       [...went, ...home].every((l) => l.family !== 'breathing'),
-      `a line about sent-off work is filed as the machine's own breathing: ${said}`,
+      `a line about a background task is filed as the machine's own breathing: ${said}`,
     ).toBe(true);
 
     await request.post('/api/workbench/command', { data: { type: 'session.stop', sessionId: chat } });
@@ -632,17 +632,17 @@ test.describe('the agents a chat sends off', () => {
       'Use the Task tool exactly once to launch one general-purpose subagent, and do no work yourself. ' +
         'Tell that subagent, in its prompt, to do these four things in order: ' +
         'first write one sentence saying what it is about to do; ' +
-        `then run the shell command "python3 -c 'import time; time.sleep(${HELPER_WAITS})'" ` +
+        `then run the shell command "python3 -c 'import time; time.sleep(${SUBAGENT_WAITS})'" ` +
         'in the foreground, waiting for it, and do not put it in the background; ' +
         'then write one sentence saying whether the wait worked; then reply with the single word DONE. ' +
         'When it comes back, reply with the single word FINISHED and nothing else.',
     );
 
     // ---- opened while it is still working -------------------------------
-    const row = page.locator('[data-testid="sent-away-row"][data-kind="helper"]').first();
+    const row = page.locator('[data-testid="subagent-row"][data-kind="subagent"]').first();
     await row.waitFor({ timeout: DELEGATED_MS });
     const agent = await row.getAttribute('data-agent');
-    expect(agent, 'the helper’s row has no id').toBeTruthy();
+    expect(agent, 'the subagent’s row has no id').toBeTruthy();
 
     await row.click();
     const pane = page.getByTestId('agent-view');
@@ -650,18 +650,18 @@ test.describe('the agents a chat sends off', () => {
 
     // Its own words, in the pane, while it is still going. Polled rather than
     // asserted once: the pane opens the moment the row exists, which can be
-    // before the helper has said anything.
+    // before the subagent has said anything.
     // Polled on the COMMAND it was told to run, not on a sentence: whether a
-    // helper writes one before it starts work is the model's business, and a
+    // subagent writes one before it starts work is the model's business, and a
     // check that waits for one fails for reasons that are not the app's.
     await expect
       .poll(async () => pane.getByTestId('subagent-tool-row').count(), {
-        message: 'the pane never showed anything the helper did',
+        message: 'the pane never showed anything the subagent did',
         timeout: DELEGATED_MS,
       })
       .toBeGreaterThan(0);
     // `subagent-tool-row`, because every row in this pane belongs to the agent
-    // the pane is about: what a helper did is drawn as a helper's everywhere.
+    // the pane is about: what a subagent did is drawn as a subagent's everywhere.
     await expect(pane.getByTestId('subagent-tool-row').first()).toContainText('time.sleep(');
     expect(Number(await pane.getAttribute('data-said'))).toBeGreaterThan(0);
     // What it SAID, kept for after the restart — and only that, never the whole
@@ -679,7 +679,7 @@ test.describe('the agents a chat sends off', () => {
     // is a whole conversation and not one cut off mid-sentence.
     await expect
       .poll(async () => (await row.getAttribute('data-state')) ?? '', {
-        message: 'the helper never finished',
+        message: 'the subagent never finished',
         timeout: DELEGATED_MS,
       })
       .toMatch(new RegExp(OVER.join('|')));
@@ -699,13 +699,13 @@ test.describe('the agents a chat sends off', () => {
     await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
 
     // The same agent, by the same id — not merely "a row".
-    const again = page.locator(`[data-testid="sent-away-row"][data-agent="${agent}"]`);
-    // This helper finished before the restart, so it is read back folded away
+    const again = page.locator(`[data-testid="subagent-row"][data-agent="${agent}"]`);
+    // This subagent finished before the restart, so it is read back folded away
     // (bw-t26l.20).
     await again.waitFor({ state: 'attached', timeout: HELLO_MS });
     const shut = page.getByTestId('toggle-stopped-agents');
     if (await shut.isVisible()) await shut.click();
-    await expect(again).toHaveAttribute('data-kind', 'helper');
+    await expect(again).toHaveAttribute('data-kind', 'subagent');
     await again.click();
 
     const reopened = page.getByTestId('agent-view');
@@ -714,20 +714,20 @@ test.describe('the agents a chat sends off', () => {
     // them. Not "at least something" — the conversation read live, verbatim.
     const kept = (await page.getByTestId('agent-view-said').innerText()).trim();
     for (const words of live) {
-      expect(kept, `what the helper said was lost over the restart.\nlive:\n${words}\n\nafter:\n${kept}`).toContain(
+      expect(kept, `what the subagent said was lost over the restart.\nlive:\n${words}\n\nafter:\n${kept}`).toContain(
         words,
       );
     }
     // And what it DID, not only what it said: the command it ran is on the
     // record too, or the pane read back is half a conversation.
-    expect(kept, 'the command the helper ran is missing after the restart').toContain('time.sleep(');
+    expect(kept, 'the command the subagent ran is missing after the restart').toContain('time.sleep(');
     await expect(page.getByTestId('agent-view-result')).not.toHaveText('');
 
-    // One row on the panel, not two. The helper ran a command of its own, and
+    // One row on the panel, not two. The subagent ran a command of its own, and
     // the kit reports that on the same channel as the chat's own work — drawn
     // there it was a second row owned by nobody. It belongs inside this pane,
     // which is where it is (bw-7ks.22.18).
-    await expect(page.getByTestId('sent-away-panel')).toHaveAttribute('data-rows', '1');
+    await expect(page.getByTestId('subagent-panel')).toHaveAttribute('data-rows', '1');
 
     await page.screenshot({ path: `${SHOTS}/chat-agent-opened-again.png`, fullPage: false });
   });
@@ -738,10 +738,10 @@ test.describe('the agents a chat sends off', () => {
    * The case above restarts the program and reads a chat back — but a chat the
    * app DROVE is replayed from its own event log, so it proves the log and
    * never the record. This one is the other reading: a conversation that
-   * happened somewhere else, found on disk, whose helper's turns the kit filed
+   * happened somewhere else, found on disk, whose subagent's turns the kit filed
    * in a file of its own beside the record and never in it. Read as the chat's
    * own file alone, that chat sent nothing off — an empty panel, nothing to
-   * open, and a card only the helper ever touched on no chat anywhere
+   * open, and a card only the subagent ever touched on no chat anywhere
    * (bw-7ks.22.7).
    *
    * The record is written rather than earned, because a live agent cannot
@@ -751,9 +751,9 @@ test.describe('the agents a chat sends off', () => {
    * reaches for that file at all, and draws what it finds where a reader
    * expects it.
    *
-   * The helper reads a note of the fixture's own, and the chat's own turns
+   * The subagent reads a note of the fixture's own, and the chat's own turns
    * never name it, so anything naming it on the chat can have come from
-   * nowhere but the helper.
+   * nowhere but the subagent.
    */
   test('a chat read back from the record keeps its agents apart', async ({ page, request }) => {
     // The panel lives in the right column, which is shut on a narrow screen.
@@ -762,7 +762,7 @@ test.describe('the agents a chat sends off', () => {
     mkdirSync(RECORD_RUN, { recursive: true });
     makeFixtureProject(RECORD_PROJECT, join(RECORD_RUN, 'reporting'));
     const project = await projectAt(request, 'workbench-record', RECORD_PROJECT);
-    const written = writeChatWithHelper({
+    const written = writeChatWithSubagent({
       cwd: RECORD_PROJECT,
       sessionId: randomUUID(),
       card: PARENT_CARD,
@@ -783,47 +783,47 @@ test.describe('the agents a chat sends off', () => {
       // The chat's own answer is the chat's own.
       const itsOwn = page.locator('[data-testid="assistant-message"]:not([data-sent-by])');
       await expect(itsOwn.filter({ hasText: CHAT_SAID })).toHaveCount(1, { timeout: HELLO_MS });
-      // And the helper's sentence is nowhere in his transcript — neither
+      // And the subagent's sentence is nowhere in his transcript — neither
       // filed under the call that sent it nor, worse, drawn as the chat's own.
       // The reading has to keep the two apart to hide the right one: a chat
-      // read back off the disk that mixed them would put a helper's words in
+      // read back off the disk that mixed them would put a subagent's words in
       // the manager's mouth (bw-7ks.22.7), and his transcript is his own turn
       // (bw-pukk.1). The call that sent it stays, and so does the card.
-      await expect(page.locator(`[data-testid="assistant-message"][data-sent-by="${SENT_OFF_CALL}"]`)).toHaveCount(0);
+      await expect(page.locator(`[data-testid="assistant-message"][data-sent-by="${SUBAGENT_CALL}"]`)).toHaveCount(0);
       expect(
-        await itsOwn.filter({ hasText: HELPER_SAID }).count(),
-        'the helper’s sentence was drawn as the chat’s own',
+        await itsOwn.filter({ hasText: SUBAGENT_SAID }).count(),
+        'the subagent’s sentence was drawn as the chat’s own',
       ).toBe(0);
-      await expect(page.locator(`[data-tool-id="${SENT_OFF_CALL}"]`)).toHaveCount(1);
+      await expect(page.locator(`[data-tool-id="${SUBAGENT_CALL}"]`)).toHaveCount(1);
 
       // ---- the panel -------------------------------------------------------
-      await expect(page.getByTestId('sent-away-panel')).toHaveAttribute('data-rows', '1');
-      const row = page.locator(`[data-testid="sent-away-row"][data-agent="${HELPER_AGENT}"]`);
-      await expect(row).toHaveAttribute('data-kind', 'helper');
+      await expect(page.getByTestId('subagent-panel')).toHaveAttribute('data-rows', '1');
+      const row = page.locator(`[data-testid="subagent-row"][data-agent="${SUBAGENT_AGENT}"]`);
+      await expect(row).toHaveAttribute('data-kind', 'subagent');
       await expect(row).toHaveAttribute('data-state', 'done');
-      await expect(row.getByTestId('sent-away-what')).toHaveText(HELPER_BRIEF);
+      await expect(row.getByTestId('subagent-what')).toHaveText(SUBAGENT_BRIEF);
       // What the record states nowhere and the row says anyway: which model it
       // ran, how long it took, and what it spent, all worked out from its own
-      // turns (helper-records.ts).
-      await expect(row.getByTestId('sent-away-model')).not.toHaveText('');
-      await expect(row.getByTestId('sent-away-for')).toHaveText(/\d+[smh]/);
-      await expect(row.getByTestId('sent-away-spend')).toHaveText(/\d/);
-      await expect(row.getByTestId('sent-away-result')).toContainText(HELPER_ANSWERED);
+      // turns (subagent-records.ts).
+      await expect(row.getByTestId('subagent-model')).not.toHaveText('');
+      await expect(row.getByTestId('subagent-for')).toHaveText(/\d+[smh]/);
+      await expect(row.getByTestId('subagent-spend')).toHaveText(/\d/);
+      await expect(row.getByTestId('subagent-result')).toContainText(SUBAGENT_ANSWERED);
 
       await page.screenshot({ path: `${SHOTS}/chat-agents-read-back.png`, fullPage: false });
 
       // ---- and its own conversation, one click away ------------------------
-      // The helper has finished, so the rail keeps it folded behind its count:
+      // The subagent has finished, so the rail keeps it folded behind its count:
       // what it holds in front of the reader is what is still moving.
       const folded = page.getByTestId('toggle-stopped-agents');
       if (await folded.isVisible()) await folded.click();
       await row.click();
       const pane = page.getByTestId('agent-view');
-      await expect(pane).toHaveAttribute('data-agent', HELPER_AGENT);
+      await expect(pane).toHaveAttribute('data-agent', SUBAGENT_AGENT);
       const said = (await page.getByTestId('agent-view-said').innerText()).trim();
-      expect(said, 'the helper’s own sentence is not in its pane').toContain(HELPER_SAID);
-      expect(said, 'what the helper DID is not in its pane').toContain(`cat notes/${PARENT_CARD}.md`);
-      await expect(page.getByTestId('agent-view-result')).toContainText(HELPER_ANSWERED);
+      expect(said, 'the subagent’s own sentence is not in its pane').toContain(SUBAGENT_SAID);
+      expect(said, 'what the subagent DID is not in its pane').toContain(`cat notes/${PARENT_CARD}.md`);
+      await expect(page.getByTestId('agent-view-result')).toContainText(SUBAGENT_ANSWERED);
       await page.screenshot({ path: `${SHOTS}/chat-agents-read-back-opened.png`, fullPage: false });
     } finally {
       written.remove();
@@ -832,17 +832,17 @@ test.describe('the agents a chat sends off', () => {
   });
 
   /**
-   * A helper that came back red, on a chat nobody is driving any more.
+   * A subagent that came back red, on a chat nobody is driving any more.
    *
    * Watched live, the row goes red off the same signal the kit sends about the
    * call: the answer to whether it worked is on the CALL that sent it, never in
-   * the helper's own record, which says what it did and stops there. Read back
+   * the subagent's own record, which says what it did and stops there. Read back
    * off the disk that answer was thrown away and every row was drawn finished —
-   * so a chat closed and reopened turned a helper that failed into one that
+   * so a chat closed and reopened turned a subagent that failed into one that
    * succeeded, silently, with its own words still saying otherwise
    * (bw-7ks.22.28).
    */
-  test('a helper that came back red still reads failed once the chat is read back', async ({ page, request }) => {
+  test('a subagent that came back red still reads failed once the chat is read back', async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     discardFixture(RED_RUN);
     mkdirSync(RED_RUN, { recursive: true });
@@ -850,11 +850,11 @@ test.describe('the agents a chat sends off', () => {
     const project = await projectAt(request, 'workbench-red', RED_PROJECT);
     // Two agents, one of them red: what is under test is the two being told
     // apart, which one row alone cannot show.
-    const written = writeChatWithHelper({
+    const written = writeChatWithSubagent({
       cwd: RED_PROJECT,
       sessionId: randomUUID(),
       card: PARENT_CARD,
-      sentOff: 2,
+      subagents: 2,
       souredAt: 1,
     });
 
@@ -866,15 +866,15 @@ test.describe('the agents a chat sends off', () => {
       await listed.getByTestId('row-name').click();
       await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
 
-      await expect(page.getByTestId('sent-away-panel')).toHaveAttribute('data-rows', '2');
-      const wentWell = page.locator(`[data-testid="sent-away-row"][data-agent="${HELPER_AGENT}"]`);
-      const wentRed = page.locator(`[data-testid="sent-away-row"][data-agent="${HELPER_AGENT}-2"]`);
+      await expect(page.getByTestId('subagent-panel')).toHaveAttribute('data-rows', '2');
+      const wentWell = page.locator(`[data-testid="subagent-row"][data-agent="${SUBAGENT_AGENT}"]`);
+      const wentRed = page.locator(`[data-testid="subagent-row"][data-agent="${SUBAGENT_AGENT}-2"]`);
       await expect(wentWell).toHaveAttribute('data-state', 'done');
       await expect(wentRed).toHaveAttribute('data-state', 'failed');
       // And it still says what it said: a row that failed keeps its last word,
       // which is the only place the reason for it is written down.
-      await expect(wentRed.getByTestId('sent-away-result')).toContainText(HELPER_FAILED);
-      await expect(wentWell.getByTestId('sent-away-result')).toContainText(HELPER_ANSWERED);
+      await expect(wentRed.getByTestId('subagent-result')).toContainText(SUBAGENT_FAILED);
+      await expect(wentWell.getByTestId('subagent-result')).toContainText(SUBAGENT_ANSWERED);
 
       await page.screenshot({ path: `${SHOTS}/chat-agents-read-back-red.png`, fullPage: false });
     } finally {
@@ -898,7 +898,7 @@ test.describe('the agents a chat sends off', () => {
    * What the kit reports to a LIVE chat already counts what it delegated:
    * measured 2026-08-20, a turn that sent one agent off reported $0.2399167,
    * which is its own $0.232197 plus that agent's $0.007720 exactly, and the
-   * kit's own per-model totals name the helper's model separately. The gap this
+   * kit's own per-model totals name the subagent's model separately. The gap this
    * closes is the other one — a chat nobody is driving, which had no spend at
    * all.
    *
@@ -911,17 +911,17 @@ test.describe('the agents a chat sends off', () => {
    * with one of them opened into its own conversation to prove the row leads
    * where it says it does (bw-7ks.22.29).
    */
-  test('three agents it sent away, each its own row, and the turn counting all three', async ({ page, request }) => {
+  test('three subagents it started, each its own row, and the turn counting all three', async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     discardFixture(SPEND_RUN);
     mkdirSync(SPEND_RUN, { recursive: true });
     makeFixtureProject(SPEND_PROJECT, join(SPEND_RUN, 'reporting'));
     const project = await projectAt(request, 'workbench-spend', SPEND_PROJECT);
-    const written = writeChatWithHelper({
+    const written = writeChatWithSubagent({
       cwd: SPEND_PROJECT,
       sessionId: randomUUID(),
       card: PARENT_CARD,
-      sentOff: 3,
+      subagents: 3,
     });
 
     try {
@@ -934,7 +934,7 @@ test.describe('the agents a chat sends off', () => {
 
       // Three agents on the panel, so the sum below is a sum over three rows
       // and not over an empty list that happened to add up.
-      await expect(page.getByTestId('sent-away-panel')).toHaveAttribute('data-rows', '3', { timeout: HELLO_MS });
+      await expect(page.getByTestId('subagent-panel')).toHaveAttribute('data-rows', '3', { timeout: HELLO_MS });
 
       // All three have finished, so the rail opens with them folded away
       // behind their count — what it keeps in front of the reader is what is
@@ -953,29 +953,29 @@ test.describe('the agents a chat sends off', () => {
       await page.screenshot({ path: `${SHOTS}/token-picture-with-total.png`, fullPage: false });
       // Said as a sum rather than as one number, so a failure says which half
       // went missing: the delegated work is most of this chat's bill.
-      expect(written.spend.total, 'the fixture spent nothing on its helpers').toBe(
-        written.spend.own + written.spend.helpers,
+      expect(written.spend.total, 'the fixture spent nothing on its subagents').toBe(
+        written.spend.own + written.spend.subagents,
       );
-      expect(written.spend.helpers, 'nothing was delegated, so nothing is being proved').toBeGreaterThan(0);
+      expect(written.spend.subagents, 'nothing was delegated, so nothing is being proved').toBeGreaterThan(0);
       // And the chat's own turns alone are not what the picture reports.
       expect(Number(await total.getAttribute('data-total'))).toBeGreaterThan(written.spend.own);
       await page.getByTestId('token-close').click();
 
       // ---- and each of the three is its own row ----------------------------
       for (const mine of THREE_ROWS) {
-        const row = page.locator(`[data-testid="sent-away-row"][data-agent="${mine.agent}"]`);
+        const row = page.locator(`[data-testid="subagent-row"][data-agent="${mine.agent}"]`);
         await expect(row, `no row for ${mine.agent}`).toHaveCount(1);
-        await expect(row.getByTestId('sent-away-what')).toHaveText(mine.brief);
-        await expect(row.getByTestId('sent-away-model')).toHaveText(mine.model);
-        await expect(row.getByTestId('sent-away-for')).toHaveText(mine.took);
+        await expect(row.getByTestId('subagent-what')).toHaveText(mine.brief);
+        await expect(row.getByTestId('subagent-model')).toHaveText(mine.model);
+        await expect(row.getByTestId('subagent-for')).toHaveText(mine.took);
         // The exact figure, which the row carries for the reader who hovers it:
         // the short one beside the clock is rounded, and two rows apart by a
         // third can round to the same word.
-        await expect(row.getByTestId('sent-away-spend')).toHaveAttribute(
+        await expect(row.getByTestId('subagent-spend')).toHaveAttribute(
           'title',
           `${mine.tokens} tokens over 1 call`,
         );
-        await expect(row.getByTestId('sent-away-result')).toContainText(mine.answer);
+        await expect(row.getByTestId('subagent-result')).toContainText(mine.answer);
       }
 
       await page.screenshot({ path: `${SHOTS}/chat-agents-spend.png`, fullPage: false });
@@ -984,7 +984,7 @@ test.describe('the agents a chat sends off', () => {
       // Not the first: a pane that always drew the first agent would pass every
       // case in this file that opens one, because every other case sends one.
       const middle = THREE_ROWS[1]!;
-      await page.locator(`[data-testid="sent-away-row"][data-agent="${middle.agent}"]`).click();
+      await page.locator(`[data-testid="subagent-row"][data-agent="${middle.agent}"]`).click();
       const pane = page.getByTestId('agent-view');
       await expect(pane).toHaveAttribute('data-agent', middle.agent);
       await expect(pane.getByTestId('agent-view-what')).toContainText(middle.brief);
@@ -1000,12 +1000,12 @@ test.describe('the agents a chat sends off', () => {
   });
 
   /**
-   * An agent sent off while the reader is watching a chat somebody else drives.
+   * A subagent started while the user is watching a chat somebody else drives.
    *
-   * The follower reads the record's tail, and a helper's turns are not in it:
+   * The follower reads the record's tail, and a subagent's turns are not in it:
    * the kit files them beside it and puts nothing but the call and the answer in
    * the record itself. So a chat opened for reading grew rows for its own
-   * commands and stayed silent about every agent it sent off from then on — the
+   * commands and stayed silent about every subagent it started from then on — the
    * row appeared only if the reader shut the chat and opened it again
    * (bw-7ks.22.19).
    *
@@ -1016,7 +1016,7 @@ test.describe('the agents a chat sends off', () => {
    * it says them, the answer last — so the three things asserted below are
    * three separate arrivals and not one reading of a finished chat.
    */
-  test('follows an agent a chat sends off while it is being read', async ({ page, request }) => {
+  test('follows a subagent a chat starts while it is being read', async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     discardFixture(GROWS_RUN);
     mkdirSync(GROWS_RUN, { recursive: true });
@@ -1024,11 +1024,11 @@ test.describe('the agents a chat sends off', () => {
     const project = await projectAt(request, 'workbench-grows', GROWS_PROJECT);
     // A chat that has sent nothing off, so every row on its panel arrived after
     // it was opened.
-    const written = writeChatWithHelper({
+    const written = writeChatWithSubagent({
       cwd: GROWS_PROJECT,
       sessionId: randomUUID(),
       card: PARENT_CARD,
-      sentOff: 0,
+      subagents: 0,
     });
 
     try {
@@ -1038,17 +1038,17 @@ test.describe('the agents a chat sends off', () => {
       await listed.waitFor({ timeout: HELLO_MS });
       await listed.getByTestId('row-name').click();
       await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
-      // What it said before anyone opened it is here, and nothing was sent away.
+      // What it said before anyone opened it is here, and no subagent was started.
       await expect(page.getByTestId('transcript').getByText(CHAT_SAID)).toBeVisible({ timeout: HELLO_MS });
-      await expect(page.getByTestId('sent-away-row')).toHaveCount(0);
+      await expect(page.getByTestId('subagent-row')).toHaveCount(0);
 
       // The other program sends one off. Its answer is not in the record yet,
       // which is the shape a record ends in while an agent is working.
-      const sent = written.sendsOff('Read the board and report');
-      const row = page.locator(`[data-testid="sent-away-row"][data-agent="${sent.agentId}"]`);
-      await expect(row, 'the chat grew no row for the agent it sent off').toHaveCount(1, { timeout: HELLO_MS });
-      await expect(row).toHaveAttribute('data-kind', 'helper');
-      await expect(row.getByTestId('sent-away-what')).toContainText('Read the board and report');
+      const sent = written.startsSubagent('Read the board and report');
+      const row = page.locator(`[data-testid="subagent-row"][data-agent="${sent.agentId}"]`);
+      await expect(row, 'the chat grew no row for the subagent it started').toHaveCount(1, { timeout: HELLO_MS });
+      await expect(row).toHaveAttribute('data-kind', 'subagent');
+      await expect(row.getByTestId('subagent-what')).toContainText('Read the board and report');
       // Still going: nothing has come back to the chat about it.
       expect(OVER, 'the row was over before its answer reached the chat').not.toContain(
         await row.getAttribute('data-state'),
@@ -1056,25 +1056,25 @@ test.describe('the agents a chat sends off', () => {
 
       // Its own words, into its own file and nowhere near the record — and they
       // arrive under its row without the reader touching anything.
-      sent.says(HELPER_SAID);
-      await expect(row.getByTestId('sent-away-model'), 'the row never learned which model it runs').toContainText(
+      sent.says(SUBAGENT_SAID);
+      await expect(row.getByTestId('subagent-model'), 'the row never learned which model it runs').toContainText(
         'fable',
         { timeout: HELLO_MS },
       );
-      await row.getByTestId('sent-away-open').click();
+      await row.getByTestId('subagent-open').click();
       const pane = page.getByTestId('agent-view');
       await pane.waitFor({ timeout: HELLO_MS });
       await expect(pane).toHaveAttribute('data-agent', sent.agentId);
       await expect(pane.getByTestId('agent-view-said'), 'the agent’s own turns are not under its row').toContainText(
-        HELPER_SAID,
+        SUBAGENT_SAID,
         { timeout: HELLO_MS },
       );
       await page.screenshot({ path: `${SHOTS}/chat-agents-follows.png`, fullPage: false });
 
       // And the answer coming back to the chat is the row ending, with what it
       // said kept on it.
-      sent.answers(HELPER_ANSWERED);
-      await expect(pane.getByTestId('agent-view-result')).toContainText(HELPER_ANSWERED, { timeout: HELLO_MS });
+      sent.answers(SUBAGENT_ANSWERED);
+      await expect(pane.getByTestId('agent-view-result')).toContainText(SUBAGENT_ANSWERED, { timeout: HELLO_MS });
       await page.getByTestId('agent-view-close').click();
       await expect
         .poll(async () => row.getAttribute('data-state'), {
@@ -1082,24 +1082,24 @@ test.describe('the agents a chat sends off', () => {
           timeout: HELLO_MS,
         })
         .toBe('done');
-      await expect(row.getByTestId('sent-away-result')).toContainText(HELPER_ANSWERED);
+      await expect(row.getByTestId('subagent-result')).toContainText(SUBAGENT_ANSWERED);
 
-      // And one that comes back red ends red. How a helper went is on the
+      // And one that comes back red ends red. How a subagent went is on the
       // answer to the call that sent it and nowhere in its own file, and the
       // reading has to hold here as much as it does on a chat read back off the
       // disk — otherwise a reader watching sees it fail and the same chat
       // opened tomorrow says it succeeded (bw-7ks.22.28).
-      const soured = written.sendsOff('Read a board that is not there');
-      const red = page.locator(`[data-testid="sent-away-row"][data-agent="${soured.agentId}"]`);
+      const soured = written.startsSubagent('Read a board that is not there');
+      const red = page.locator(`[data-testid="subagent-row"][data-agent="${soured.agentId}"]`);
       await expect(red, 'the chat grew no row for the second agent').toHaveCount(1, { timeout: HELLO_MS });
-      soured.answers(HELPER_FAILED, false);
+      soured.answers(SUBAGENT_FAILED, false);
       await expect
         .poll(async () => red.getAttribute('data-state'), {
-          message: 'a helper whose call came back in error was drawn as finished',
+          message: 'a subagent whose call came back in error was drawn as finished',
           timeout: HELLO_MS,
         })
         .toBe('failed');
-      await expect(red.getByTestId('sent-away-result')).toContainText(HELPER_FAILED);
+      await expect(red.getByTestId('subagent-result')).toContainText(SUBAGENT_FAILED);
     } finally {
       written.remove();
       await request.delete(`/api/projects/${project.id}`);
@@ -1107,7 +1107,7 @@ test.describe('the agents a chat sends off', () => {
   });
 
   /**
-   * Steering one agent the chat sent away, all three tiers of it (§8.2.7).
+   * Steering one subagent the chat started, all three tiers of it (§8.2.7).
    *
    * Two of them are direct — the kit is asked about that one piece of work, by
    * its own name — and the third is not: nothing can hand words to an agent
@@ -1123,11 +1123,11 @@ test.describe('the agents a chat sends off', () => {
    * and handing over the wrong one parks the whole turn instead of one agent,
    * which is exactly the mistake a live run catches and a fixture cannot.
    *
-   * The helper is told to wait a long time on purpose: everything below happens
-   * while it is still working, and a helper that finishes first leaves nothing
+   * The subagent is told to wait a long time on purpose: everything below happens
+   * while it is still working, and a subagent that finishes first leaves nothing
    * to steer.
    */
-  test('steers one agent it sent away: parks it, relays a word to it, and ends it', async ({ page, request }) => {
+  test('steers one subagent it started: parks it, relays a word to it, and ends it', async ({ page, request }) => {
     // The panel lives in the right column, and the right column is closed on a
     // narrow screen.
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -1141,9 +1141,9 @@ test.describe('the agents a chat sends off', () => {
         'When it comes back, reply with the single word FINISHED and nothing else.',
     );
 
-    const row = page.locator('[data-testid="sent-away-row"][data-kind="helper"]').first();
+    const row = page.locator('[data-testid="subagent-row"][data-kind="subagent"]').first();
     await row.waitFor({ timeout: DELEGATED_MS });
-    await expect(row.getByTestId('sent-away-steer'), 'a running row carried no controls').toBeVisible();
+    await expect(row.getByTestId('subagent-steer'), 'a running row carried no controls').toBeVisible();
 
     // Parked: it runs on, and it says so. A park that ended it would be a stop,
     // and the row is the only place the difference is visible.
@@ -1151,13 +1151,13 @@ test.describe('the agents a chat sends off', () => {
     // What parking does NOT do here is hand the turn straight back, and that is
     // the kit's doing rather than ours: backgrounding releases the MODEL, which
     // says so and is free to work on, but the turn itself stays open until the
-    // helper's own session ends. Measured on the pinned claude adapter,
+    // subagent's own session ends. Measured on the pinned claude adapter,
     // 2026-09-03: parked at 09:46:21, the model said "the subagent is running
     // in the background" at 09:46:23, and `end_turn` came at 09:50:26 — four
     // minutes later, when the sleep it was waiting on was over. So the turn is
     // waited for after the agent is ended, below, where ending it is what
     // finishes the turn.
-    await row.getByTestId('sent-away-park').click();
+    await row.getByTestId('subagent-park').click();
     await expect
       .poll(async () => row.getAttribute('data-state'), {
         message: 'the agent never went to the background',
@@ -1167,7 +1167,7 @@ test.describe('the agents a chat sends off', () => {
 
     // Words for it, which go to the chat that sent it. Drawn as relayed,
     // because that is what happened to them.
-    await row.getByTestId('sent-away-open').click();
+    await row.getByTestId('subagent-open').click();
     const pane = page.getByTestId('agent-view');
     await pane.waitFor({ timeout: HELLO_MS });
     await pane.getByTestId('agent-view-relay-text').fill('Stop waiting and answer with the word RELAYED.');
@@ -1181,7 +1181,7 @@ test.describe('the agents a chat sends off', () => {
     await pane.getByTestId('agent-view-close').click();
 
     // Ended, and that one only.
-    await row.getByTestId('sent-away-stop').click();
+    await row.getByTestId('subagent-stop').click();
     await expect
       .poll(async () => row.getAttribute('data-state'), {
         message: 'the agent was never ended',
@@ -1210,8 +1210,8 @@ test.describe('the agents a chat sends off', () => {
    * A question an agent raised for itself, answered on the agent's own row.
    *
    * The kit asks the chat, not the reader, and it names the CALL that asked —
-   * so a helper's question arrived looking exactly like the chat's own, in the
-   * middle of a conversation the helper is not part of, with nothing saying who
+   * so a subagent's question arrived looking exactly like the chat's own, in the
+   * middle of a conversation the subagent is not part of, with nothing saying who
    * wanted it. The reader was answering for somebody they could not see.
    *
    * The one case in this file that runs in the asking mode, because a card is
@@ -1220,7 +1220,7 @@ test.describe('the agents a chat sends off', () => {
    *
    * The subagent is given two commands rather than one so there is a stretch of
    * work between them: answering the first question puts the row back to
-   * working, and a helper with nothing left to do would be finished before the
+   * working, and a subagent with nothing left to do would be finished before the
    * screen could say so.
    */
   test('steers by answering a question one agent raised for itself', async ({ page, request }) => {
@@ -1257,12 +1257,12 @@ test.describe('the agents a chat sends off', () => {
       .toBe(true);
 
     const card = fromAnAgent.first();
-    const row = page.locator('[data-testid="sent-away-row"][data-kind="helper"]').first();
+    const row = page.locator('[data-testid="subagent-row"][data-kind="subagent"]').first();
     await row.waitFor({ timeout: DELEGATED_MS });
 
     // The card names the agent by its brief — the same words its row carries —
     // so the reader knows who they are answering for.
-    const brief = ((await row.getByTestId('sent-away-what').textContent()) ?? '').trim();
+    const brief = ((await row.getByTestId('subagent-what').textContent()) ?? '').trim();
     expect(brief, 'the row for the agent that asked has no brief').not.toBe('');
     await expect(card.getByTestId('permission-asked-by')).toContainText(brief);
 

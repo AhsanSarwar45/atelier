@@ -1,5 +1,5 @@
 //! Approval records what a check depends on, not only the files it names:
-//! the whole test folder its files live in (shared helpers, fixtures,
+//! the whole test folder its files live in (shared test helpers, fixtures,
 //! tolerances). Nothing is locked, but done flags each of those that
 //! changed for the owner. And a check that runs fewer tests than it did at
 //! start fails.
@@ -49,7 +49,7 @@ fn approval_records_the_whole_test_folder_a_check_file_lives_in() {
 }
 
 #[tokio::test]
-async fn a_loosened_shared_helper_is_flagged_for_the_owner_at_done() {
+async fn a_loosened_shared_test_helper_is_flagged_for_the_owner_at_done() {
     let root = repository();
     let dir = root.path();
     commit(dir, "src/value.txt", "1\n");
@@ -57,7 +57,7 @@ async fn a_loosened_shared_helper_is_flagged_for_the_owner_at_done() {
     commit(dir, "tests/suite/camera.sh", CAMERA);
     let (_d, store) = task_store();
     let number = started(&store, dir, shell_check("camera", "sh tests/suite/camera.sh", "value FAILED", &["tests/suite/camera.sh"])).await;
-    // The helper is loosened so anything passes; camera.sh itself is untouched.
+    // The test helper is loosened so anything passes; camera.sh itself is untouched.
     commit(dir, "tests/common/tolerance.sh", "within() { true; }\n");
     let outcome = check_item(&store, dir, number).await;
     assert_eq!(outcome.detail["met"], true, "the check runs as it is: {}", outcome.summary);
@@ -67,7 +67,7 @@ async fn a_loosened_shared_helper_is_flagged_for_the_owner_at_done() {
     ask(&store, "done", Some(number), json!({"summary": "s", "commits": ["abcdef1"], "result": {}}), Some(gate)).unwrap();
     let flags = get(store.connection(), "p", number).unwrap().unwrap().gate.unwrap()["flags"].clone();
     let flagged = flags.as_array().unwrap().iter().any(|flag| flag["kind"] == "check-file-changed" && flag["path"] == "tests/common/tolerance.sh");
-    assert!(flagged, "the loosened helper is flagged: {flags}");
+    assert!(flagged, "the loosened test helper is flagged: {flags}");
 }
 
 #[tokio::test]

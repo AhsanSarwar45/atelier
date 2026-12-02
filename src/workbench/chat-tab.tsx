@@ -76,14 +76,14 @@ import { DrawnTranscript } from '@/workbench/drawn-transcript';
 import { whyEffortCannotBeDefault } from '@/workbench/effort-default';
 import { FileDropTarget } from '@/workbench/file-drop';
 import { KindFilter, NothingShowing } from '@/workbench/filter-tree';
-import type { SentAway } from '@/workbench/fold';
+import type { SubagentRow } from '@/workbench/fold';
 import { GitDiffView, type DiffFocus } from '@/workbench/git-diff-view';
 import { useExternalSessionsStale, useHolds, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt } from '@/workbench/live';
 import { drawnRows } from '@/workbench/machine-lines';
 import { inWords, PERMISSION_MODE } from '@/workbench/machine-words';
 import { MemoryBadge } from '@/workbench/memory-badge';
 import { openableAsks, openableIn } from '@/workbench/mentions';
-import { EVERYTHING, hisDoing, remember, remembered, sentAway, showing as stillShowing, type KindId } from '@/workbench/message-filter';
+import { EVERYTHING, hisDoing, remember, remembered, fromSubagent, showing as stillShowing, type KindId } from '@/workbench/message-filter';
 import { MessageRepliesContext, quoted, type MessageReplies } from '@/workbench/message-menu';
 import { ModelIcon } from '@/workbench/model-icon';
 import { loadNewChatDefaults, NO_DEFAULTS, saveNewChatAutoApprove, saveNewChatProfile, saveNewChatProvider, type NewChatDefaults } from '@/workbench/new-chat-defaults';
@@ -1591,9 +1591,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   /** The picture being looked at, from the tray or from a message. */
   const [looking, setLookingAt] = useState<{ image: LookableImage; set?: readonly ImagePayload[] } | null>(null);
   const setLooking = useCallback<OnLook>((image, set) => setLookingAt({ image, set }), []);
-  /** Which sent-off agent's own conversation is open, by the call that sent it. */
-  const [openAgent, setOpenAgent] = useState<{ sessionId: string | null; id: string; row?: SentAway } | null>(null);
-  const selectAgent = useCallback((id: string, row?: SentAway) => setOpenAgent({ sessionId, id, row }), [sessionId]);
+  /** Which subagent's own conversation is open, by the call that started it. */
+  const [openAgent, setOpenAgent] = useState<{ sessionId: string | null; id: string; row?: SubagentRow } | null>(null);
+  const selectAgent = useCallback((id: string, row?: SubagentRow) => setOpenAgent({ sessionId, id, row }), [sessionId]);
   /**
    * That agent as it stands now, or nothing.
    *
@@ -2034,7 +2034,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const busy = isBusy(view.state);
   /**
    * Whether the reply itself is still being written. The writing box reads
-   * this and not `busy`: a task the agent sent away keeps `busy` true after
+   * this and not `busy`: a background task the agent started keeps `busy` true after
    * the reply is over, and queueing the user's next message behind work nobody
    * is waiting on made a finished chat look busy (bw-ekpt.1).
    */
@@ -2317,7 +2317,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       // One key, one meaning: give it to the chat if the chat is free, and
       // hold it if a reply is still being written. Nothing the reader types is
       // ever thrown at a turn in progress unless they asked for that — but a
-      // task the agent sent away is not a turn in progress, and does not hold
+      // background task the agent started is not a turn in progress, and does not hold
       // anything back (bw-ekpt.1).
       void (midTurn ? hold() : submit());
       return true;
@@ -3738,7 +3738,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             key={sessionId ?? 'none'}
             rows={drawn}
             loadedItems={view.items.length}
-            primaryItems={view.items.filter((item) => !sentAway(item)).length}
+            primaryItems={view.items.filter((item) => !fromSubagent(item)).length}
             sessionId={sessionId}
             mentions={mentions}
             onLook={setLooking}

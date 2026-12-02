@@ -5,7 +5,7 @@
  * messages that are relevant to the user... this rate limit event seems to be
  * for the agent. why am i being shown it." Sorting by how BAD a line is had put
  * the machine's own bookkeeping in front of him — an allowance window opening,
- * the mode a chat started in, an agent sent off and home again — and no unit
+ * the mode a chat started in, a subagent started and finished — and no unit
  * test could see it, because every one of those lines is correct on its own.
  * What was wrong was the set of them, over his own three days of chats.
  *
@@ -191,8 +191,8 @@ console.log(
  */
 const HIS_COMPLAINT = [
   ['rate_limit_event', 'detail', 'an allowance window that is merely open'],
-  ['system/task_started', 'detail', 'an agent being sent off'],
-  ['system/task_notification', 'detail', 'an agent coming home unharmed'],
+  ['system/task_started', 'detail', 'a subagent being started'],
+  ['system/task_notification', 'detail', 'a subagent finishing without error'],
   ['system/hook_started', 'detail', 'a rule of his own starting'],
   ['system/hook_progress', 'detail', 'a rule of his own working'],
   ['system/hook_response', 'note', 'a rule of his own complaining'],
@@ -221,7 +221,7 @@ function bodyOf(source, declaration, ends) {
  * print `system/task_updated` where their sentence should be (bw-6jq5.3).
  *
  * Three places know of one, and all three are asked. The sorting function names
- * the kinds somebody has written a sentence for. The one that follows sent-off
+ * the kinds somebody has written a sentence for. The one that follows subagent
  * work names more, and the ones it does not finish with fall through to a line.
  * And his own record names whatever the kit has actually sent this machine,
  * including kinds nobody here has ever heard of — which is the only place the
@@ -470,7 +470,7 @@ function kindsTheKitHandsOn() {
  * saying what it holds, and this reads them there rather than taking anyone's
  * word for it (bw-cx70.8).
  *
- * Read by shape, never by the minifier's names. A build renames every helper it
+ * Read by shape, never by the minifier's names. A build renames every function it
  * has, so the anchor is the kind's own word plus the two fields every message
  * of every kind carries. What comes back is the declaration's own text.
  *
@@ -557,7 +557,7 @@ const DRAWN_ELSEWHERE = {
   stream_event: 'the reply arriving a word at a time',
   tool_progress: 'how long a call has been running, drawn on the call',
   'system/init': 'the chat opening, which is the chat existing',
-  'system/task_progress': "what a sent-off agent is doing, drawn on that agent's own row",
+  'system/task_progress': "what a subagent is doing, drawn on that subagent's own row",
 };
 
 const kitDeclared = kindsTheKitDeclares();
@@ -680,7 +680,7 @@ for (const [kind, words] of Object.entries(WORDS)) {
  * A word that could only have come off the wire.
  *
  * Not a list of the kit's own strings, because half of them are ordinary
- * English a sentence is entitled to — a helper really did fail, a rule really
+ * English a sentence is entitled to — a subagent really did fail, a rule really
  * did run. What no sentence ever wants is a word SHAPED like an identifier:
  * one with an underscore inside it, or a capital letter inside it. That is
  * exactly the class that reached his screen — `allowed_warning`, `PreToolUse`,

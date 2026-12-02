@@ -8,10 +8,10 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import type { SentAway } from '@/workbench/fold';
+import type { SubagentRow } from '@/workbench/fold';
 import { LedgerView, type LedgerEntry } from '@/workbench/ledger-view';
 import type { RestoreRow } from '@/workbench/protocol';
-import { SentAwayPanel } from '@/workbench/sent-away';
+import { SubagentPanel } from '@/workbench/subagent-panel';
 import { WatchersList, WatchersSection } from '@/workbench/watchers-section';
 import { WorkersList } from '@/workbench/workers-section';
 
@@ -21,10 +21,10 @@ afterEach(cleanup);
 
 const WORKER = { sessionId: 'w1', name: 'Bench tiles', provider: 'claude', state: 'idle', parentSessionId: 'o1' } as unknown as RestoreRow;
 
-const SUBAGENT: SentAway = {
+const SUBAGENT: SubagentRow = {
   id: 'a1',
   toolCallId: null,
-  kind: 'helper',
+  kind: 'subagent',
   what: 'Profile the tile lookup',
   agentType: null,
   model: null,
@@ -45,7 +45,7 @@ function drawAll() {
   render(
     <>
       <WorkersList workers={[WORKER]} onOpen={vi.fn()} />
-      <SentAwayPanel items={[]} agents={[SUBAGENT]} sessionId="o1" controls={[]} />
+      <SubagentPanel items={[]} agents={[SUBAGENT]} sessionId="o1" controls={[]} />
       <WatchersList watchers={[WATCHER]} onPause={vi.fn()} onResume={vi.fn()} onRun={vi.fn()} onOpen={vi.fn()} {...MORE} />
     </>,
   );
@@ -54,7 +54,7 @@ function drawAll() {
 
 it('workers, subagents and watchers are drawn as the same card', () => {
   const cards = drawAll();
-  expect(cards.map((card) => card.getAttribute('data-card-kind'))).toEqual(['worker', 'helper', 'watcher']);
+  expect(cards.map((card) => card.getAttribute('data-card-kind'))).toEqual(['worker', 'subagent', 'watcher']);
   const boxes = new Set(cards.map((card) => card.className));
   expect(boxes.size).toBe(1);
   for (const card of cards) {
@@ -66,7 +66,7 @@ it('workers, subagents and watchers are drawn as the same card', () => {
 it('a card names its kind beside the icon', () => {
   const [worker, agent, watcher] = drawAll();
   expect(within(worker).getByText(/^worker$/i)).toBeTruthy();
-  expect(within(agent).getByText(/^helper$/i)).toBeTruthy();
+  expect(within(agent).getByText(/^subagent$/i)).toBeTruthy();
   expect(within(watcher).getByText(/^watcher$/i)).toBeTruthy();
 });
 

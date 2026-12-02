@@ -73,7 +73,7 @@ export interface TranscriptMessage {
   comparisons?: ImageComparison[];
   widgets?: ChatWidget[];
   done: boolean;
-  /** Set when a sent-off agent said this — the row nests under the call that sent it. */
+  /** Set when a subagent said this — the row nests under the call that started it. */
   parentId: string | null;
   /**
    * Set when this app's own composer wrote the message. The transcript reads a
@@ -101,7 +101,7 @@ export interface TranscriptThinking {
   id: string;
   text: string;
   done: boolean;
-  /** Set when a sent-off agent was working this out, not the agent you are talking to. */
+  /** Set when a subagent was working this out, not the agent you are talking to. */
   parentId: string | null;
   execution?: ExecutionContext;
 }
@@ -124,8 +124,8 @@ export interface TranscriptTool {
   startedAt?: number;
   endedAt?: number;
   /**
-   * What the agent this call sent away is doing NOW, in its own words. Null on
-   * every other kind of call, and on a sent-off one until the first summary
+   * What the subagent this call started is doing NOW, in its own words. Null on
+   * every other kind of call, and on a subagent call until the first summary
    * arrives (bw-7ks.22.2).
    */
   summary: string | null;
@@ -219,7 +219,7 @@ export interface TranscriptAsk {
    */
   parentId: string | null;
   /**
-   * What that agent was sent off to do, as its row says it — joined here once,
+   * What that subagent was started to do, as its row says it — joined here once,
    * when the question arrives, so a card in the middle of the conversation
    * names the agent that raised it instead of reading as the chat's own.
    */
@@ -284,11 +284,11 @@ export type TranscriptItem =
   | TranscriptProviderMessage;
 
 /**
- * One piece of work the chat sent away, as the panel draws it
+ * One subagent or background task the chat started, as the panel draws it
  * (docs/agent-workbench.md §8.2.7).
  *
  * It is kept apart from the conversation rather than as another item in it,
- * because it is not something that was said: a helper started ten minutes ago
+ * because it is not something that was said: a subagent started ten minutes ago
  * is a row whose numbers are still moving, and a row that moves cannot be a
  * line in a transcript that only ever grows at the bottom.
  *
@@ -296,9 +296,9 @@ export type TranscriptItem =
  * between the kit's reports; `seconds` is the kit's own count, which is the one
  * that is right when the two disagree.
  */
-export interface SentAway {
+export interface SubagentRow {
   id: string;
-  /** The call that sent it, where there was one. A helper's row opens onto it. */
+  /** The call that started it, where there was one. A subagent's row opens onto it. */
   toolCallId: string | null;
   /** Stable recursive ownership, when the provider exposes it. */
   execution?: ExecutionContext;
@@ -332,32 +332,32 @@ export interface SentAway {
  * The brief of the agent a question came from, as its row knows it.
  *
  * By the call that SENT it, falling back to the row's own id, which is the one
- * key every part of this app looks a sent-off agent up by.
+ * key every part of this app looks a subagent up by.
  */
-function briefOf(agents: SentAway[], sentBy: string | null): string | null {
+function briefOf(agents: SubagentRow[], sentBy: string | null): string | null {
   if (sentBy === null) return null;
   return agents.find((a) => (a.toolCallId ?? a.id) === sentBy)?.what || null;
 }
 
 /**
- * A helper stops working the moment it asks, and starts again when it is told.
+ * A subagent stops working the moment it asks, and starts again when it is answered.
  *
- * The panel's row is the only place a reader sees the helper at all, and while
+ * The panel's row is the only place the user sees the subagent at all, and while
  * a question of its own was standing the row went on saying "working" — a
  * spinner beside work that had already stopped, waiting for the very person
  * reading the spinner. `waiting` has been in the state list since the panel was
  * written; nothing ever set it (bw-t26l.20).
  *
- * All three roads a helper can stop on are the same stop, and are drawn the
+ * All three ways a subagent can stop are the same stop, and are drawn the
  * same way: a permission, a form it was told to fill in, a plan it put up for
- * approval. Each names the call that sent the helper, and each holds the
- * helper until somebody answers. Marking only the permission would have left
+ * approval. Each names the call that started the subagent, and each holds the
+ * subagent until somebody answers. Marking only the permission would have left
  * the other two spinning.
  *
  * Only a running row is turned, and only a waiting row is turned back: a parked
  * or finished row is not made to work again by an answer.
  */
-function nowWaiting(agents: SentAway[], sentBy: string | null, waiting: boolean): SentAway[] {
+function nowWaiting(agents: SubagentRow[], sentBy: string | null, waiting: boolean): SubagentRow[] {
   if (sentBy === null) return agents;
   const from: AgentState = waiting ? 'running' : 'waiting';
   const to: AgentState = waiting ? 'waiting' : 'running';
@@ -365,7 +365,7 @@ function nowWaiting(agents: SentAway[], sentBy: string | null, waiting: boolean)
 }
 
 /** The same turn, on the rows a replay builds in place. */
-function waited(agents: SentAway[], sentBy: string | null, waiting: boolean): void {
+function waited(agents: SubagentRow[], sentBy: string | null, waiting: boolean): void {
   if (sentBy === null) return;
   const from: AgentState = waiting ? 'running' : 'waiting';
   for (const row of agents) {
@@ -376,7 +376,7 @@ function waited(agents: SentAway[], sentBy: string | null, waiting: boolean): vo
 /**
  * A chat with nothing driving it has nothing in flight.
  *
- * A row goes quiet when the kit says so, and for work sent off in the
+ * A row goes quiet when the SDK says so, and for work started in the
  * background the kit is the only thing that ever says so — so a chat that
  * ends while a command is out leaves that row saying "working" with no
  * process, no driver and nothing left that could ever contradict it. Measured
@@ -395,7 +395,7 @@ function waited(agents: SentAway[], sentBy: string | null, waiting: boolean): vo
  */
 const LOST_SIGHT = 'The chat it was running in went to sleep, so nothing reported how it ended.';
 
-function nothingIsDriving(agents: SentAway[], state: SessionState): SentAway[] {
+function nothingIsDriving(agents: SubagentRow[], state: SessionState): SubagentRow[] {
   if (state !== 'dormant' || !agents.some((a) => !isOver(a.state))) return agents;
   return agents.map((a) =>
     isOver(a.state) ? a : { ...a, state: 'stopped' as AgentState, result: a.result ?? LOST_SIGHT },
@@ -424,8 +424,8 @@ export interface SessionView {
    */
   context: { used: number; window: number } | null;
   todos: TodoItem[];
-  /** Everything this chat sent away, oldest first (docs/agent-workbench.md §8.2.7). */
-  agents: SentAway[];
+  /** Every subagent and background task this chat started, oldest first (docs/agent-workbench.md §8.2.7). */
+  agents: SubagentRow[];
   /** Finished rows omitted from the opening snapshot; fetched only on expansion. */
   finishedAgentCount?: number;
   /**
@@ -808,7 +808,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
 
     case 'tool.progress':
       // A summary that did not come with this one leaves the last one standing:
-      // the line says what the helper is doing, and it is still doing it.
+      // the line says what the subagent is doing, and it is still doing it.
       next.items = items.map((it) =>
         it.kind === 'tool' && it.id === e.toolCallId
           ? {
@@ -824,7 +824,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
     case 'agent.started': {
       // Named work: a kit that says the same thing twice — the level list and
       // the edge, which the SDK's own note says may arrive in either order —
-      // must not draw two rows for one helper (bw-7ks.22.3).
+      // must not draw two rows for one subagent (bw-7ks.22.3).
       const known = view.agents.some((a) => a.id === e.agentId);
       next.agents = known
         ? view.agents.map((a) =>
@@ -904,7 +904,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       {
       const finished = view.agents.find((a) => a.id === e.agentId);
       const operationId = finished?.toolCallId;
-      const actor = finished?.agentType || finished?.execution?.actorName || `helper ${e.agentId.slice(0, 8)}`;
+      const actor = finished?.agentType || finished?.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
       if (operationId) {
         next.items = next.items.map((item) => item.kind === 'tool' && item.id === operationId
           ? {
@@ -1156,7 +1156,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
   const thinkingAt = new Map<string, number>();
   const toolAt = new Map<string, number>();
   const askAt = new Map<string, number>();
-  const agents: SentAway[] = [];
+  const agents: SubagentRow[] = [];
   const agentAt = new Map<string, number>();
 
   const view: SessionView = { ...EMPTY, items, agents, todos: [] };
@@ -1350,7 +1350,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
         const at = toolAt.get(e.toolCallId);
         if (at !== undefined) {
           const it = items[at] as TranscriptTool;
-          // Forward only: the line about what a helper is doing carries no
+          // Forward only: the line about what a subagent is doing carries no
           // clock, and its zero must not erase the one already on the row.
           it.seconds = Math.max(it.seconds, e.seconds);
           if (e.summary) it.summary = e.summary;
@@ -1454,7 +1454,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
             const tool = toolAt.get(row.toolCallId);
             if (tool !== undefined) {
               const operation = items[tool] as TranscriptTool;
-              const actor = row.agentType || row.execution?.actorName || `helper ${e.agentId.slice(0, 8)}`;
+              const actor = row.agentType || row.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
               operation.title = e.state === 'done' ? `${actor} finished`
                 : e.state === 'failed' ? `${actor} failed` : `${actor} stopped`;
               operation.status = e.state === 'done' ? 'ok' : 'failed';

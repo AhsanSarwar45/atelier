@@ -325,7 +325,7 @@ proposed or created; an agent writes them first.
 
 A check file inside a test folder (the topmost ancestor named `tests`,
 `test`, `__tests__`, `spec` or `e2e`) also records the other tracked files
-in that folder: shared helpers, fixtures, tolerances and baselines. The
+in that folder: shared test helpers, fixtures, tolerances and baselines. The
 other test files there (`*.test.*`, `*.spec.*`, `test_*.py`, `*_test.*`,
 `*_spec.*`) are left out: they are other tests, which a task's change may
 make out of date.
@@ -337,7 +337,7 @@ as in SWE-bench and Anthropic's agent guidance, not a lock:
 
 - At done, every recorded file that changed since approval gets a
   `check-file-changed` flag on the review card, naming the file, so the
-  owner sees each edit to a check, a helper or the harness.
+  owner sees each edit to a check, a test helper or the harness.
 - When an item's check files changed, `task check` and `done` end with a
   warning to the agent: "Warning: you edited tests/x.rs, which the checks
   use. Make sure each check still tests the real behaviour and was not

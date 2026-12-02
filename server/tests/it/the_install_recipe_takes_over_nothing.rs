@@ -4,7 +4,7 @@
 //! Homebrew links what a formula depends on into its own `bin`, which on most
 //! machines sits ahead of a version manager's shims. Asking it for `node` there
 //! swapped this machine's node 22 for node 26 the moment the app was installed,
-//! and turned a suite that had been green red — for a chat helper the program
+//! and turned a suite that had been green red — for a Node chat server the program
 //! already reports on in words when it cannot run.
 
 use std::fs;

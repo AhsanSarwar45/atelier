@@ -3,7 +3,7 @@
 # The released program, alone on a computer that has never had a copy of this project.
 #
 # What this catches is a path baked in at build time. The binary used to start
-# its chat helper from `/home/<whoever built it>/dev/…`, and the reports from a
+# its chat server from `/home/<whoever built it>/dev/…`, and the reports from a
 # folder beside it, so every copy but the maintainer's came up with a dead Chat
 # tab and no way to make a report (bw-8um.3, bw-8um.3.9). Nothing in a normal
 # run notices, because on the machine it was built on those paths are all there.
@@ -116,7 +116,7 @@ pass "one file copied to $WORK, with a home directory made a second ago"
 # A free port for the app. It is picked rather
 # than fixed for the same reason — the reader's own copy of the app sits on
 # 3008, and a fixed port would let this whole check be answered by that copy
-# without the binary under test ever starting. The chat helper's own port is not
+# without the binary under test ever starting. The chat server's own port is not
 # among them: it asks the machine for one and tells the app which it got, which
 # is what the last case here is about.
 read -r PORT <<<"$(python3 - <<'PY'

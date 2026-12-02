@@ -347,24 +347,24 @@ test.describe('workbench', () => {
         })
         .toEqual(COLOURS);
       // 4. the subagent: a row on the rail, and — opened — the reading it
-      //    actually did. Not a row in this transcript: work the chat sent away
-      //    is deliberately kept out of it (`sentAway` in
-      //    src/workbench/message-filter.ts, bw-qdim.12), and the reader who
-      //    wants the helper's side clicks through to it.
-      const helper = page.locator('[data-testid="sent-away-row"][data-kind="helper"]').first();
-      await expect(page.getByTestId('sent-away-panel')).toHaveAttribute('data-rows', /[1-9]/, {
+      //    actually did. Not a row in this transcript: work the chat gave a subagent
+      //    is deliberately kept out of it (the subagent filter in
+      //    src/workbench/message-filter.ts, bw-qdim.12), and a user who
+      //    wants the subagent's side clicks through to it.
+      const subagent = page.locator('[data-testid="subagent-row"][data-kind="subagent"]').first();
+      await expect(page.getByTestId('subagent-panel')).toHaveAttribute('data-rows', /[1-9]/, {
         timeout: 60_000,
       });
       // Folded away, because by now it has finished: the panel keeps what is
       // over behind its own control so the running work stays at the top of the
-      // rail (src/workbench/sent-away.tsx).
+      // rail (src/workbench/subagent-panel.tsx).
       const folded = page.getByTestId('toggle-stopped-agents');
       if (await folded.isVisible()) await folded.click();
-      await expect(helper).toBeVisible({ timeout: 60_000 });
+      await expect(subagent).toBeVisible({ timeout: 60_000 });
       // The card says what it reported, not just that it is over.
-      await expect(helper.getByTestId('sent-away-result')).toContainText(/wheels|brakes|round|hot/i);
+      await expect(subagent.getByTestId('subagent-result')).toContainText(/wheels|brakes|round|hot/i);
 
-      // The helper's pane first, on the window this run was given, and the tall
+      // The subagent's pane first, on the window this run was given, and the tall
       // picture of the whole conversation after it. The other way round the
       // panel's picture is a lie: a capture taller than the browser's own
       // window paints `position: fixed` layers over only the first window's
@@ -377,21 +377,21 @@ test.describe('workbench', () => {
       // stops partway down, whether the viewport was resized to 2400 or born
       // there.
 
-      // Opened, the helper's own conversation has the two files it was sent to
-      // read. This is the join the app has to get right: the helper's rows
+      // Opened, the subagent's own conversation has the two files it was sent to
+      // read. This is the join the app has to get right: the subagent's rows
       // arrive on the parent session stamped with the CALL that spawned it,
       // while its card carries an agent id, and a pane matched on the wrong one
       // opens empty (bw-t26l.20).
-      await helper.getByTestId('sent-away-open').click();
+      await subagent.getByTestId('subagent-open').click();
       const said = page.getByTestId('agent-view-said');
       await expect(said).toBeVisible();
       await expect
         .poll(async () => (await said.innerText()).toLowerCase(), {
           timeout: 60_000,
-          message: "the helper's own pane should show the reading it did",
+          message: "the subagent's own pane should show the reading it did",
         })
         .toMatch(/wheels\.md[\s\S]*brakes\.md|brakes\.md[\s\S]*wheels\.md/);
-      // `subagent-tool-row`, which is what a row whose parent was sent away is
+      // `subagent-tool-row`, which is what a row whose parent is a subagent is
       // marked as wherever it is drawn (transcript-rows.tsx). Two of them: one
       // read per file it was sent to read.
       const read = said.getByTestId('subagent-tool-row');
@@ -409,7 +409,7 @@ test.describe('workbench', () => {
       await expect(dim).toBeVisible();
       await expect(dim).toHaveCSS('opacity', '1');
       await expect(page.getByTestId('agent-view')).toHaveCSS('opacity', '1');
-      await page.screenshot({ path: join(SHOTS, 'transcript-helper.png'), fullPage: false });
+      await page.screenshot({ path: join(SHOTS, 'transcript-subagent.png'), fullPage: false });
 
       // Shut, and then a tall window so one picture carries all six of the
       // things above rather than a scrolled slice of them.

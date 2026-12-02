@@ -110,13 +110,13 @@ for (const chat of CHATS) {
     expect(copyChat(chat, project)).toBeGreaterThan(100);
 
     let olderRequests = 0;
-    let helperRequests = 0;
-    let helperOlderRequests = 0;
+    let subagentRequests = 0;
+    let subagentOlderRequests = 0;
     await page.route('**/api/workbench/history?*', async (route) => {
       const params = new URL(route.request().url()).searchParams;
       if (params.has('parent')) {
-        helperRequests += 1;
-        if (params.has('before')) helperOlderRequests += 1;
+        subagentRequests += 1;
+        if (params.has('before')) subagentOlderRequests += 1;
       } else if (params.has('before')) olderRequests += 1;
       await route.continue();
     });
@@ -148,11 +148,11 @@ for (const chat of CHATS) {
       // It must still remain a small initial render, not the whole transcript.
       expect(firstRows).toBeLessThan(100);
       if (!chat.hasOlder) {
-        // This saved chat has exactly 23 main-thread canonical items. Helper
+        // This saved chat has exactly 23 main-thread canonical items. Subagent
         // turns and six superseded assistant stream/retry rows are not main
         // transcript items. The visible text assertions above prove that the
         // canonical beginning and ending survived normalization.
-        // Helper messages have their own independently paged transcript and must not
+        // Subagent messages have their own independently paged transcript and must not
         // be mixed into this count.
         // page must exhaust its cursor without issuing a pointless older-page
         // request.
@@ -160,24 +160,24 @@ for (const chat of CHATS) {
         expect(olderRequests).toBe(0);
         const finished = page.getByTestId('toggle-stopped-agents');
         if (await finished.isVisible()) await finished.click();
-        const helperRow = page.locator('[data-testid="sent-away-row"][data-agent="a1a9005b01e0f6a31"]');
-        await expect(helperRow).toBeVisible();
-        await helperRow.getByTestId('sent-away-open').click();
-        const helperPane = page.getByTestId('agent-view-said');
-        await expect.poll(() => helperRequests).toBe(1);
-        // The complete helper now has later tool calls beyond the old partial
+        const subagentRow = page.locator('[data-testid="subagent-row"][data-agent="a1a9005b01e0f6a31"]');
+        await expect(subagentRow).toBeVisible();
+        await subagentRow.getByTestId('subagent-open').click();
+        const subagentPane = page.getByTestId('agent-view-said');
+        await expect.poll(() => subagentRequests).toBe(1);
+        // The complete subagent now has later tool calls beyond the old partial
         // import. Its two images are older than the bounded newest page, so
         // reach them through the same independent upward cursor a person uses.
-        for (let pageNumber = 0; pageNumber < 10 && await helperPane.locator('img').count() < 2; pageNumber += 1) {
-          await expect(helperPane).toHaveAttribute('data-can-load-older', 'true');
-          const requestsBefore = helperOlderRequests;
-          await helperPane.evaluate((element) => {
+        for (let pageNumber = 0; pageNumber < 10 && await subagentPane.locator('img').count() < 2; pageNumber += 1) {
+          await expect(subagentPane).toHaveAttribute('data-can-load-older', 'true');
+          const requestsBefore = subagentOlderRequests;
+          await subagentPane.evaluate((element) => {
             element.scrollTop = 0;
             element.dispatchEvent(new Event('scroll', { bubbles: true }));
           });
-          await expect.poll(() => helperOlderRequests - requestsBefore).toBe(1);
+          await expect.poll(() => subagentOlderRequests - requestsBefore).toBe(1);
         }
-        await expect(helperPane.locator('img')).toHaveCount(2);
+        await expect(subagentPane.locator('img')).toHaveCount(2);
         mkdirSync(SHOTS, { recursive: true });
         await page.screenshot({ path: join(SHOTS, `${chat.shot}-after.png`) });
         return;
@@ -227,32 +227,32 @@ for (const chat of CHATS) {
       }
 
       if (chat.id === '79225ed8-932b-4ef2-8cda-ff1b883d6381') {
-        // This saved helper owns 934 canonical events. Its transcript has an
+        // This saved subagent owns 934 canonical events. Its transcript has an
         // independent cursor: main-chat exhaustion must not make those words
         // unreachable, and the provider that produced them is irrelevant.
         const finished = page.getByTestId('toggle-stopped-agents');
         if (await finished.isVisible()) await finished.click();
-        const helperRow = page.locator('[data-testid="sent-away-row"][data-agent="a0e4a338553d6007d"]');
-        await expect(helperRow).toBeVisible();
-        const helperOpenedAt = performance.now();
-        await helperRow.getByTestId('sent-away-open').click();
-        const helperPane = page.getByTestId('agent-view-said');
-        await expect.poll(() => helperRequests).toBe(1);
-        await expect(helperPane).toHaveAttribute('data-can-load-older', 'true');
-        expect(performance.now() - helperOpenedAt, 'helper newest page was not subsecond').toBeLessThan(500);
-        const firstHelperItems = Number(await page.getByTestId('agent-view').getAttribute('data-said'));
-        expect(firstHelperItems).toBe(40);
-        const newestHelperText = (await helperPane.innerText()).trim();
-        expect(newestHelperText.length).toBeGreaterThan(0);
-        const helperOlderAt = performance.now();
-        await helperPane.evaluate((element) => {
+        const subagentRow = page.locator('[data-testid="subagent-row"][data-agent="a0e4a338553d6007d"]');
+        await expect(subagentRow).toBeVisible();
+        const subagentOpenedAt = performance.now();
+        await subagentRow.getByTestId('subagent-open').click();
+        const subagentPane = page.getByTestId('agent-view-said');
+        await expect.poll(() => subagentRequests).toBe(1);
+        await expect(subagentPane).toHaveAttribute('data-can-load-older', 'true');
+        expect(performance.now() - subagentOpenedAt, 'subagent newest page was not subsecond').toBeLessThan(500);
+        const firstSubagentItems = Number(await page.getByTestId('agent-view').getAttribute('data-said'));
+        expect(firstSubagentItems).toBe(40);
+        const newestSubagentText = (await subagentPane.innerText()).trim();
+        expect(newestSubagentText.length).toBeGreaterThan(0);
+        const subagentOlderAt = performance.now();
+        await subagentPane.evaluate((element) => {
           element.scrollTop = 0;
           element.dispatchEvent(new Event('scroll', { bubbles: true }));
         });
-        await expect.poll(() => helperOlderRequests).toBe(1);
-        await expect.poll(async () => Number(await page.getByTestId('agent-view').getAttribute('data-said'))).toBeGreaterThan(firstHelperItems);
-        expect(performance.now() - helperOlderAt, 'helper older page was not subsecond').toBeLessThan(500);
-        expect((await helperPane.innerText()).trim()).toContain(newestHelperText);
+        await expect.poll(() => subagentOlderRequests).toBe(1);
+        await expect.poll(async () => Number(await page.getByTestId('agent-view').getAttribute('data-said'))).toBeGreaterThan(firstSubagentItems);
+        expect(performance.now() - subagentOlderAt, 'subagent older page was not subsecond').toBeLessThan(500);
+        expect((await subagentPane.innerText()).trim()).toContain(newestSubagentText);
       }
       await page.screenshot({ path: join(SHOTS, `${chat.shot}-after.png`) });
     } finally {

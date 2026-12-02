@@ -84,7 +84,7 @@ fn claude_folder_cwd(folder: &Path) -> Option<String> {
 
 /// The provider's id for the chat a written record path belongs to, lowercased.
 ///
-/// A Claude chat writes `<project>/<id>.jsonl` and its helpers write under
+/// A Claude chat writes `<project>/<id>.jsonl` and its subagents write under
 /// `<project>/<id>/`; a Codex rollout ends its name with the thread's id.
 pub(crate) fn record_chat_id(
     path: &Path,
@@ -233,7 +233,7 @@ const TAIL_MOST: u64 = 1_048_576;
 /// A record's tail, read again only when the file changed.
 ///
 /// The hold beat asks this of every live chat's record and every recent
-/// helper's, every two seconds. Each ask used to read the last megabyte and
+/// subagent's, every two seconds. Each ask used to read the last megabyte and
 /// parse it, twice per record, whether or not a byte had been written since:
 /// several megabytes a beat for a few quiet chats (bw-xeeqg.8). An unchanged
 /// file now answers from memory, and a changed one is read from a small
@@ -331,7 +331,7 @@ fn words(message: &Value) -> String {
 }
 
 const RECORD_QUIET_MS: i64 = 10_000;
-const HELPER_QUIET_MS: i64 = 120_000;
+const SUBAGENT_QUIET_MS: i64 = 120_000;
 
 fn answer_owed(row: &Value) -> bool {
     if row["type"] == "assistant" {
@@ -391,11 +391,11 @@ fn answer_owed(row: &Value) -> bool {
     })
 }
 
-fn helper_brief(block: &Value) -> String {
+fn subagent_brief(block: &Value) -> String {
     let text = block["input"]["description"]
         .as_str()
         .or_else(|| block["input"]["subagent_type"].as_str())
-        .unwrap_or("1 helper")
+        .unwrap_or("1 subagent")
         .trim();
     if text.chars().count() <= 48 {
         return text.to_string();
@@ -410,22 +410,22 @@ fn helper_brief(block: &Value) -> String {
     format!("{}…", text[..cut].trim_end())
 }
 
-fn helper_tail(row: &Value) -> Option<String> {
-    let helpers = row["message"]["content"]
+fn subagent_tail(row: &Value) -> Option<String> {
+    let subagents = row["message"]["content"]
         .as_array()?
         .iter()
         .filter(|block| {
             block["type"] == "tool_use" && matches!(block["name"].as_str(), Some("Agent" | "Task"))
         })
         .collect::<Vec<_>>();
-    match helpers.as_slice() {
+    match subagents.as_slice() {
         [] => None,
-        [helper] => Some(helper_brief(helper)),
-        many => Some(format!("{} helpers", many.len())),
+        [subagent] => Some(subagent_brief(subagent)),
+        many => Some(format!("{} subagents", many.len())),
     }
 }
 
-fn helpers_working(path: &Path, now_ms: i64) -> (usize, Option<i64>) {
+fn subagents_working(path: &Path, now_ms: i64) -> (usize, Option<i64>) {
     let Some(stem) = path.file_stem() else {
         return (0, None);
     };
@@ -435,8 +435,8 @@ fn helpers_working(path: &Path, now_ms: i64) -> (usize, Option<i64>) {
     let mut count = 0;
     let mut since = None;
     for entry in entries.flatten() {
-        let helper = entry.path();
-        let Some(name) = helper.file_name().and_then(|name| name.to_str()) else {
+        let subagent = entry.path();
+        let Some(name) = subagent.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
         if !name.starts_with("agent-") || !name.ends_with(".jsonl") {
@@ -453,8 +453,8 @@ fn helpers_working(path: &Path, now_ms: i64) -> (usize, Option<i64>) {
         else {
             continue;
         };
-        if now_ms - moved > HELPER_QUIET_MS
-            || !last_record_row(&helper).is_some_and(|row| answer_owed(&row))
+        if now_ms - moved > SUBAGENT_QUIET_MS
+            || !last_record_row(&subagent).is_some_and(|row| answer_owed(&row))
         {
             continue;
         }
@@ -499,7 +499,7 @@ fn record_doing(path: &Path, now_ms: i64) -> Option<(ExternalDoing, Option<i64>,
                 return Some((ExternalDoing::Retrying, Some(moved), detail));
             }
         }
-        if let Some(detail) = helper_tail(&row) {
+        if let Some(detail) = subagent_tail(&row) {
             return Some((ExternalDoing::Helping, Some(moved), Some(detail)));
         }
         let owes = content.is_some_and(|blocks| {
@@ -536,15 +536,15 @@ fn record_doing(path: &Path, now_ms: i64) -> Option<(ExternalDoing, Option<i64>,
     if now_ms - moved < RECORD_QUIET_MS {
         return Some((ExternalDoing::Working, Some(moved), None));
     }
-    let (helpers, since) = helpers_working(path, now_ms);
-    if helpers > 0 {
+    let (subagents, since) = subagents_working(path, now_ms);
+    if subagents > 0 {
         return Some((
             ExternalDoing::Helping,
             since,
-            Some(if helpers == 1 {
-                "1 helper".into()
+            Some(if subagents == 1 {
+                "1 subagent".into()
             } else {
-                format!("{helpers} helpers")
+                format!("{subagents} subagents")
             }),
         ));
     }
@@ -2248,7 +2248,7 @@ mod tests {
         )
         .unwrap();
         let (_, _, detail) = record_doing(&record, i64::MAX).unwrap();
-        assert_eq!(detail.as_deref(), Some("2 helpers"));
+        assert_eq!(detail.as_deref(), Some("2 subagents"));
 
         fs::write(
             &record,
@@ -2354,19 +2354,19 @@ mod tests {
     }
 
     #[test]
-    fn native_workbench_services_external_claude_counts_only_live_detached_helpers() {
+    fn native_workbench_services_external_claude_counts_only_live_detached_subagents() {
         let root = tempfile::tempdir().unwrap();
         let record = root.path().join("chat.jsonl");
         fs::write(&record, serde_json::json!({
             "type":"assistant","message":{"content":[{"type":"text","text":"I sent those off."}]}
         }).to_string()+"\n").unwrap();
-        let helpers = root.path().join("chat/subagents");
-        fs::create_dir_all(&helpers).unwrap();
-        fs::write(helpers.join("agent-working.jsonl"), serde_json::json!({
+        let subagents = root.path().join("chat/subagents");
+        fs::create_dir_all(&subagents).unwrap();
+        fs::write(subagents.join("agent-working.jsonl"), serde_json::json!({
             "type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}
         }).to_string()+"\n").unwrap();
         fs::write(
-            helpers.join("agent-finished.jsonl"),
+            subagents.join("agent-finished.jsonl"),
             serde_json::json!({
                 "type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}
             })
@@ -2374,7 +2374,7 @@ mod tests {
                 + "\n",
         )
         .unwrap();
-        fs::write(helpers.join("agent-working.meta.json"), "{}").unwrap();
+        fs::write(subagents.join("agent-working.meta.json"), "{}").unwrap();
 
         let moved = fs::metadata(&record)
             .unwrap()
@@ -2386,30 +2386,30 @@ mod tests {
         let (doing, since, detail) = record_doing(&record, moved + RECORD_QUIET_MS + 1).unwrap();
         assert_eq!(doing, ExternalDoing::Helping);
         assert!(since.is_some());
-        assert_eq!(detail.as_deref(), Some("1 helper"));
+        assert_eq!(detail.as_deref(), Some("1 subagent"));
     }
 
     #[test]
-    fn native_workbench_services_external_claude_drops_killed_helper_ghosts() {
+    fn native_workbench_services_external_claude_drops_killed_subagent_ghosts() {
         let root = tempfile::tempdir().unwrap();
         let record = root.path().join("chat.jsonl");
         fs::write(&record, serde_json::json!({
             "type":"assistant","message":{"content":[{"type":"text","text":"Waiting elsewhere."}]}
         }).to_string()+"\n").unwrap();
-        let helpers = root.path().join("chat/subagents");
-        fs::create_dir_all(&helpers).unwrap();
-        let helper = helpers.join("agent-killed.jsonl");
-        fs::write(&helper, serde_json::json!({
+        let subagents = root.path().join("chat/subagents");
+        fs::create_dir_all(&subagents).unwrap();
+        let subagent = subagents.join("agent-killed.jsonl");
+        fs::write(&subagent, serde_json::json!({
             "type":"assistant","message":{"content":[{"type":"thinking","thinking":"unfinished"}]}
         }).to_string()+"\n").unwrap();
-        let moved = fs::metadata(&helper)
+        let moved = fs::metadata(&subagent)
             .unwrap()
             .modified()
             .unwrap()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis() as i64;
-        let (doing, since, detail) = record_doing(&record, moved + HELPER_QUIET_MS + 1).unwrap();
+        let (doing, since, detail) = record_doing(&record, moved + SUBAGENT_QUIET_MS + 1).unwrap();
         assert_eq!((doing, since, detail), (ExternalDoing::Idle, None, None));
     }
 

@@ -54,7 +54,7 @@ impl NativeProviderFactory {
                             .unwrap_or(false)
                     };
                     if delegated {
-                        // The adapter's replay drops helpers entirely; see
+                        // The adapter's replay drops subagents entirely; see
                         // `claude::history::delegates_work`.
                         let _ = import_claude_history(&database, &claude_config, &session).await;
                     } else {
@@ -164,7 +164,7 @@ fn open_elsewhere(config: &Path, session: &Session) -> bool {
         .any(|hold| hold.id.eq_ignore_ascii_case(external_id))
 }
 
-/// A saved Claude chat that sent work off to a helper, which ACP `session/load`
+/// A saved Claude chat that sent work off to a subagent, which ACP `session/load`
 /// cannot replay. Anything else — every Codex chat, and every Claude chat that
 /// worked alone — goes through ACP.
 fn delegated_claude_chat(config: &Path, session: &Session) -> bool {

@@ -26,7 +26,7 @@
  * Pure, and here rather than in a component, because four screens draw it and
  * the whole point is that they cannot disagree.
  */
-import type { SentAway, TranscriptItem } from '@/workbench/fold';
+import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import type { AgentState, RanCall, SessionState } from '@/workbench/protocol';
 import { whatItRan, whileItRuns } from '@/workbench/said-what-it-ran';
 
@@ -71,7 +71,7 @@ export interface ExternalSession {
   turnSince?: number | null;
   /**
    * What it is doing, in its own words — the command in flight, the reason a
-   * retry is waiting, how many helpers are out. Absent when the state carries
+   * retry is waiting, how many subagents are running. Absent when the state carries
    * nothing beyond itself.
    */
   detail?: string | null;
@@ -132,7 +132,7 @@ export type StateMark =
  *
  * There used to be one word for all of it. A chat summarising itself, one
  * thinking, one stopped dead on a permission prompt, one retrying after the
- * model refused and one whose helper is doing the work all drew "Working",
+ * model refused and one whose subagent is doing the work all drew "Working",
  * because the only signal read off a running session was a single yes-or-no.
  * The manager's screenshot, 2026-08-22: a two-minute summarising run drawn as
  * `Working 1h 38m` beside a command card that had already finished.
@@ -239,7 +239,7 @@ export interface ChatState {
   word: string;
   /**
    * What this particular one is doing, in its own words — the command being
-   * run, the reason a retry is waiting, how many helpers are out. Null when
+   * run, the reason a retry is waiting, how many subagents are running. Null when
    * the state carries nothing beyond itself.
    */
   detail: string | null;
@@ -549,18 +549,18 @@ export function chatState(input: ChatStateInput): ChatState {
 }
 
 /**
- * Where a helper stands, said in the chat's own words.
+ * Where a subagent stands, in the chat's own state words.
  *
- * A helper has a vocabulary of its own — running, waiting, parked, done,
- * failed, stopped — and the reader is not owed a second one. Each is spoken
- * here as one of ours, so the mark on a helper's card is the mark he already
+ * A subagent has states of its own — running, waiting, parked, done,
+ * failed, stopped — and the user should not have to learn a second set. Each is mapped
+ * here to a chat state, so the mark on a subagent's card is the mark the user already
  * knows from the chat's own line and from the row in the list.
  *
  * `parked` is the only one that needs a word of its own: it is still running,
  * so it wears the running mark, and "Working" would not say the thing that is
  * true about it.
  */
-const HELPER_STANDS: Record<AgentState, { state: SessionState; label: string | null }> = {
+const SUBAGENT_STATES: Record<AgentState, { state: SessionState; label: string | null }> = {
   running: { state: 'running_tool', label: null },
   waiting: { state: 'waiting_permission', label: null },
   parked: { state: 'running_tool', label: 'In background' },
@@ -569,9 +569,9 @@ const HELPER_STANDS: Record<AgentState, { state: SessionState; label: string | n
   stopped: { state: 'stopped', label: null },
 };
 
-/** The last thing this helper produced, or null before it has produced one. */
-function itsLastRow(row: SentAway, items: readonly TranscriptItem[]): TranscriptItem | null {
-  // The call that sent it off is the join key everywhere, not the id the kit
+/** The last thing this subagent produced, or null before it has produced one. */
+function itsLastRow(row: SubagentRow, items: readonly TranscriptItem[]): TranscriptItem | null {
+  // The call that started it is the join key everywhere, not the id the kit
   // gave the agent: that is what its rows carry (fold.ts, `parentId`).
   const key = row.toolCallId ?? row.id;
   for (let i = items.length - 1; i >= 0; i--) {
@@ -582,11 +582,11 @@ function itsLastRow(row: SentAway, items: readonly TranscriptItem[]): Transcript
 }
 
 /**
- * What one helper is doing this second, for the card that stands in for it.
+ * What one subagent is doing this second, for the card that stands in for it.
  *
- * Read from the helper's own rows rather than from the progress the kit sends
+ * Read from the subagent's own rows rather than from the progress the kit sends
  * about it. The kit reports about twice a minute, so a card drawn from
- * {@link SentAway.doing} alone goes on saying "Reading the router" for half a
+ * {@link SubagentRow.doing} alone goes on saying "Reading the router" for half a
  * minute after the router was read. Its rows arrive as they happen, and now
  * that they are no longer drawn in the manager's transcript they are exactly
  * what the card is for.
@@ -595,12 +595,12 @@ function itsLastRow(row: SentAway, items: readonly TranscriptItem[]): Transcript
  * clock beside this, and two counts of one thing that disagree by a second is
  * a fault this app has already fixed once (bw-jaoz.6).
  *
- * A helper that has finished settles rather than going blank — Done, Failed,
+ * A subagent that has finished settles rather than going blank — Done, Failed,
  * Stopped — because a card whose line empties reads as a card that has lost
  * track of its own work.
  */
-export function helperState(row: SentAway, items: readonly TranscriptItem[]): ChatState {
-  const { state, label } = HELPER_STANDS[row.state];
+export function subagentState(row: SubagentRow, items: readonly TranscriptItem[]): ChatState {
+  const { state, label } = SUBAGENT_STATES[row.state];
   // Over is over, and waiting is his turn: neither reading is improved by
   // whatever row happened to arrive last.
   if (isOver(row.state)) return chatState({ state, label, since: null });
@@ -681,7 +681,7 @@ export const RECORD_QUIET_MS = 10_000;
  * all, and neither the status bit nor a modified time will ever reach them: a
  * chat blocked by a usage limit, and one whose work is being done by subagents.
  * Both are read off the record instead — the words on its last line, and the
- * files of the agents it sent off ({@link tailState}) — and both are preferred
+ * files of the subagents it started ({@link tailState}) — and both are preferred
  * to the timers, which cannot contradict them because they are answering a
  * narrower question.
  *
@@ -705,13 +705,13 @@ export function externalDoing(args: {
    */
   tail?: TailState | null;
   /**
-   * How many helpers this chat has out and still working, and when the oldest
-   * went off — asked as a question rather than passed as a number, because the
+   * How many subagents this chat has started that are still working, and when the oldest
+   * started — asked as a question rather than passed as a number, because the
    * answer is a directory listing and it is wanted in one case only: a turn of
    * its own that is over while theirs are not. Every other reading below is
    * settled without touching the disk again, and this is not asked at all.
    */
-  helpersOut?: () => { out: number; since: number | null };
+  subagentsOut?: () => { out: number; since: number | null };
   burstAt: number | null;
   now: number;
 }): { doing: ExternalDoing; since: number | null; turnSince: number | null; detail?: string | null } {
@@ -743,21 +743,21 @@ export function externalDoing(args: {
   if (args.recordMovedAt === null) return { doing: 'unknown', since: null, turnSince: null };
   const moving = args.now - args.recordMovedAt < RECORD_QUIET_MS;
   if (!moving) {
-    // Its own turn is over and somebody else's is not. A helper's turns are in
+    // Its own turn is over and a subagent's is not. A subagent's turns are in
     // a file of its own and the chat's record says nothing more about it once
-    // it has been sent off, so a chat with three agents mid-flight drew Idle —
+    // it has been started, so a chat with three subagents mid-flight drew Idle —
     // and it is the ordinary way they run: of the 1,445 dispatches on this
-    // machine, 1,344 were answered within two seconds and left the helper
+    // machine, 1,344 were answered within two seconds and left the subagent
     // working detached behind them (2026-08-22).
-    const helpers = args.helpersOut?.() ?? { out: 0, since: null };
-    if (helpers.out > 0) {
+    const subagents = args.subagentsOut?.() ?? { out: 0, since: null };
+    if (subagents.out > 0) {
       return {
         doing: 'helping',
-        since: helpers.since,
+        since: subagents.since,
         // The chat's own turn ended, so there is no turn of its own left to
-        // count: the helpers' own start is the only clock this state has.
+        // count: the subagents' own start is the only clock this state has.
         turnSince: null,
-        detail: helperCount(helpers.out),
+        detail: subagentCount(subagents.out),
       };
     }
     return { doing: 'idle', since: null, turnSince: null };
@@ -852,7 +852,7 @@ const STOPPED_BY_HAND = /^\[Request interrupted by user[^\]]*\]/;
  * The kit writes both into the person's half of the record. Its own reader
  * skips any line opening with a tag of this shape; this list is the narrower
  * one — the tags that are the kit talking to itself — because two others of
- * that shape, a helper's finish notice and a reminder pushed into a turn, ARE
+ * that shape, a subagent's finish notice and a reminder pushed into a turn, ARE
  * things an agent is expected to answer, and calling those settled would put a
  * chat back to sleep in the middle of the turn they started.
  */
@@ -906,14 +906,14 @@ export interface TailState {
  *
  * A chat blocked by a usage limit is doing nothing at all and is not idle: it
  * is waiting on a clock it will not miss, and the reader wants the time it comes
- * round. A chat blocked on a helper is working, but not at anything of its own,
+ * round. A chat blocked on a subagent is working, but not at anything of its own,
  * and six minutes of "Working" with no hint that the six minutes belong to
  * somebody else is the reading the manager complained about in its other form.
  *
  * Both are written down, and both were being thrown away. Measured over every
  * record on this machine (1,116 of them, 2026-08-22): 234 lines saying a limit
  * was hit, and 77 records whose last line is one — every one of those chats
- * drawing Idle while it sat waiting for the reset. And 1,445 helper dispatches,
+ * drawing Idle while it sat waiting for the reset. And 1,445 subagent dispatches,
  * of which 101 were still unanswered two seconds later, the longest for 616
  * seconds: ten minutes of a chat claiming to be working at something of its own.
  *
@@ -923,10 +923,10 @@ export interface TailState {
 export function tailState(said: StoredLine | null): TailState | null {
   if (!said || said.type !== 'assistant') return null;
   // The kit's own flag for a line it wrote in place of an answer. Asked first
-  // because such a line carries text and nothing else, so the helper read below
+  // because such a line carries text and nothing else, so the subagent check below
   // could never match it anyway — but the order says which is meant.
   if (said.isApiErrorMessage === true) return heldByALimit(said.message);
-  return helpersAskedFor(said.message);
+  return subagentsStarted(said.message);
 }
 
 /**
@@ -974,46 +974,46 @@ function heldByALimit(message: unknown): TailState | null {
   return { doing: 'retrying', detail: lifting[1]!.trim() };
 }
 
-/** The kit's name for sending a helper off, and the name it used before. */
-const A_HELPER_CALL: ReadonlySet<string> = new Set(['Agent', 'Task']);
+/** The SDK's name for the call that starts a subagent, and the name it used before. */
+const SUBAGENT_CALLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
 
 /** How much of a brief fits beside a word, before it is cut short. */
 const BRIEF_ROOM = 48;
 
 /**
- * The helpers a line sent off and is still waiting on.
+ * The subagents a line started and is still waiting on.
  *
  * A record is written by appending, so a dispatch standing at the END of one is
  * a dispatch nothing has answered yet: the chat is blocked on somebody else's
  * work. Both names are accepted — `Agent` is the call now, `Task` was the call
  * before, and records written by the older kit are still on the disk.
  *
- * One helper names itself: the brief its sender wrote is on the call, and it
+ * One subagent names itself: the brief its sender wrote is on the call, and it
  * says vastly more than the number 1. Several are a count, because eight briefs
  * do not fit beside a word.
  */
-function helpersAskedFor(message: unknown): TailState | null {
+function subagentsStarted(message: unknown): TailState | null {
   const content = (message as { content?: unknown } | null | undefined)?.content;
   if (!Array.isArray(content)) return null;
   const sent: { description?: unknown; subagent_type?: unknown }[] = [];
   for (const block of content) {
     const part = block as { type?: string; name?: unknown; input?: unknown } | null;
     if (part?.type !== 'tool_use') continue;
-    if (typeof part.name !== 'string' || !A_HELPER_CALL.has(part.name)) continue;
+    if (typeof part.name !== 'string' || !SUBAGENT_CALLS.has(part.name)) continue;
     sent.push((part.input ?? {}) as { description?: unknown; subagent_type?: unknown });
   }
   if (sent.length === 0) return null;
-  return { doing: 'helping', detail: sent.length === 1 ? oneBrief(sent[0]!) : helperCount(sent.length) };
+  return { doing: 'helping', detail: sent.length === 1 ? oneBrief(sent[0]!) : subagentCount(sent.length) };
 }
 
-/** What one helper was sent to do, in as much of the sender's own words as fits. */
+/** What one subagent was started to do, in as much of the sender's own words as fits. */
 function oneBrief(input: { description?: unknown; subagent_type?: unknown }): string {
   const said = typeof input.description === 'string' ? input.description.trim().split('\n')[0]!.trim() : '';
   if (said) return said.length > BRIEF_ROOM ? cutShort(said) : said;
-  // No brief on the call: the kind of helper is the next most useful thing, and
+  // No brief on the call: the subagent type is the next most useful thing, and
   // the count is what is left when the call says neither.
   const kind = typeof input.subagent_type === 'string' ? input.subagent_type.trim() : '';
-  return kind || helperCount(1);
+  return kind || subagentCount(1);
 }
 
 /**
@@ -1030,8 +1030,8 @@ function cutShort(said: string): string {
 }
 
 /** The count, said the way a reader says it. */
-export function helperCount(out: number): string {
-  return out === 1 ? '1 helper' : `${out} helpers`;
+export function subagentCount(out: number): string {
+  return out === 1 ? '1 subagent' : `${out} subagents`;
 }
 
 /**

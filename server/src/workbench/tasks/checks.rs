@@ -405,7 +405,7 @@ pub fn check_files(kind: &str, plan: &Value) -> Vec<String> {
 
 /* ------------------------------------------------------------------ lint */
 
-/// A flag for the owner: an approved check file, a helper beside it or the
+/// A flag for the owner: an approved check file, a test helper beside it or the
 /// harness changed during the task. Not a refusal; the owner reviews it.
 pub fn changed_file_flag(path: &str) -> Value {
     let mut value = flag(None, None, "check-file-changed", format!("{path} changed since the owner approved the checks"));
@@ -779,7 +779,7 @@ pub fn locked_paths(kind: &str, plan: &Value, harness: &[String]) -> Vec<String>
 }
 
 /// Folders that hold tests. A check file inside one locks the folder: the
-/// helpers, fixtures, tolerances and baselines beside it are part of the
+/// test helpers, fixtures, tolerances and baselines beside it are part of the
 /// check too. The other test files there are not (`is_test_file`).
 pub const TEST_FOLDERS: &[&str] = &["tests", "test", "__tests__", "spec", "e2e"];
 /// At most this many files are locked for one plan.
@@ -795,7 +795,7 @@ pub fn test_folder(path: &str) -> Option<String> {
 }
 
 /// Whether `path` is a test file by its name (`a.test.tsx`, `a.spec.ts`,
-/// `test_a.py`, `a_test.go`, `a_spec.rb`): another test, not a helper, so
+/// `test_a.py`, `a_test.go`, `a_spec.rb`): another test, not a test helper, so
 /// a check beside it does not lock it.
 pub fn is_test_file(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);

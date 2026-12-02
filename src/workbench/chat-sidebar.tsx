@@ -51,7 +51,7 @@ import { CloseChatDialog } from '@/workbench/close-chat-dialog';
 import {
   useHeardFromOutside,
   useExternalSessionsStale,
-  useHelperMismatch,
+  useServerMismatch,
   useHolds,
   useLiveSessions,
   useRunningElsewhere,
@@ -694,7 +694,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
               //
               // The word without its clause is not a rich status:
               // "Helping", "Retrying" or "Summarising" only becomes
-              // actionable when the helper, reset time, or current
+              // actionable when the subagent, reset time, or current
               // work remains visible. ChatStateChip middle-ellipsizes
               // that clause rather than dropping it.
               says && <ChatStateChip state={rowState} testId="row-pill" className="h-5 min-w-0 max-w-full shrink" />
@@ -787,7 +787,7 @@ export const ChatSidebar = memo(function ChatSidebar({
   const running = useRunningElsewhere();
   const holds = useHolds();
   const externalSessionsStale = useExternalSessionsStale();
-  const outOfStep = useHelperMismatch();
+  const outOfStep = useServerMismatch();
   const waiting = useWaiting();
   // The order as it was last drawn. Read while rendering and written after, so
   // what he is pointing at is what decides where the rows go (holdStill).
@@ -1261,7 +1261,7 @@ export const ChatSidebar = memo(function ChatSidebar({
       )}
 
       {/*
-        The helper feeding this list is older than the page reading it, so what
+        The server feeding this list is older than the page reading it, so what
         each chat is doing cannot be known — and the loss is otherwise silent:
         every row still draws, with its title and its time and its cards, and
         only the marks are missing. Said here because here is where they are
@@ -1270,7 +1270,7 @@ export const ChatSidebar = memo(function ChatSidebar({
       */}
       {outOfStep && (
         <Panel asChild shape="strip" tone="attention" className="text-xs text-warning">
-          <p data-testid="helper-stale">Chat status is unavailable. Restart Atelier.</p>
+          <p data-testid="server-stale">Chat status is unavailable. Restart Atelier.</p>
         </Panel>
       )}
 

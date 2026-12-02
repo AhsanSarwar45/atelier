@@ -17,7 +17,7 @@
 #          it finds; a second start on the same data reads next to nothing,
 #          on any thread.
 #
-# The records are seeded where the server looks for them by itself: helpers'
+# The records are seeded where the server looks for them by itself: subagents'
 # records under its own profiles folder.
 #
 # Usage: scripts/checks/an-idle-server-spares-the-disk.sh door|pace|again
@@ -64,15 +64,15 @@ os.makedirs(project)
 for name in ("claude", "codex", "xdg"):
     os.makedirs(os.path.join(run, name))
 
-# Records helpers finished hours ago, two to a chat.
+# Records of subagents that finished hours ago, two to a chat.
 files, file_mb = (AGAIN_FILES, AGAIN_FILE_MB) if what == "again" else (SEEDED_FILES, SEEDED_FILE_MB)
 old = time.time() - 3 * 3600
 line = json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "x" * 4000}]}}) + "\n"
 body = (line * (file_mb * MB // len(line))).encode()
 for n in range(files):
-    helpers = os.path.join(project, str(uuid.UUID(int=n // 2 + 1)), "subagents")
-    os.makedirs(helpers, exist_ok=True)
-    path = os.path.join(helpers, f"agent-{n:017x}.jsonl")
+    subagents = os.path.join(project, str(uuid.UUID(int=n // 2 + 1)), "subagents")
+    os.makedirs(subagents, exist_ok=True)
+    path = os.path.join(subagents, f"agent-{n:017x}.jsonl")
     with open(path, "wb") as f:
         f.write(body)
     os.utime(path, (old, old))

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } from '@playwright/test';
 
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * The plan chip letting go of a figure nobody is saying any more.
@@ -97,7 +97,7 @@ async function fixtureProject(
  * Whether one frame off the wire is the sidecar saying the figure.
  *
  * Everything the window watches comes down one connection with each frame
- * tagged by the feed it came from, and the helper's own frame is carried whole
+ * tagged by the feed it came from, and the sidecar's own frame is carried whole
  * inside it as text (live-wire.ts, server/src/routes/live.rs) — so the figure
  * is two layers down, and both are read rather than the text being searched.
  */
@@ -217,7 +217,7 @@ test.describe('the plan figure goes quiet', () => {
     await page.clock.install();
 
     const project = await fixtureProject(request, 'figure-goes-quiet', QUIET);
-    const written = writeChatWithHelper({ cwd: QUIET, sessionId: randomUUID(), card: 'bw-643q' });
+    const written = writeChatWithSubagent({ cwd: QUIET, sessionId: randomUUID(), card: 'bw-643q' });
 
     try {
       await openTheChat(page, project, written.sessionId);
@@ -275,7 +275,7 @@ test.describe('the plan figure goes quiet', () => {
   test('lets the figure go when the connection goes', async ({ page, request }) => {
     const tap = await tapTheStream(page);
     const project = await fixtureProject(request, 'figure-cut-off', CUT);
-    const written = writeChatWithHelper({ cwd: CUT, sessionId: randomUUID(), card: 'bw-643q' });
+    const written = writeChatWithSubagent({ cwd: CUT, sessionId: randomUUID(), card: 'bw-643q' });
 
     try {
       await openTheChat(page, project, written.sessionId);

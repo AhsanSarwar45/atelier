@@ -12,9 +12,9 @@ test('edit a complete skill without losing scripts, assets or native metadata', 
   mkdirSync(join(folder, 'assets'), { recursive: true });
   mkdirSync(join(folder, 'scripts'), { recursive: true });
   const binary = Buffer.from([0, 255, 17, 128]);
-  const helper = 'print("preserved")\n';
+  const script = 'print("preserved")\n';
   writeFileSync(join(folder, 'assets/data.bin'), binary);
-  writeFileSync(join(folder, 'scripts/proof.py'), helper);
+  writeFileSync(join(folder, 'scripts/proof.py'), script);
   writeFileSync(join(folder, 'SKILL.md'), '---\nname: Editing proof\ndescription: A complete reusable skill.\nlicense: MIT\nmetadata:\n  author: Original author\n---\nOriginal instructions with {{subject}}.\n');
   writeFileSync(join(folder, 'atelier.json'), JSON.stringify({ parameters: { subject: 'the project' } }));
   try {
@@ -35,7 +35,7 @@ test('edit a complete skill without losing scripts, assets or native metadata', 
     await page.getByRole('radio', { name: 'Skills', exact: true }).click();
     await expect(row).toContainText('Edited proof');
     expect(readFileSync(join(folder, 'assets/data.bin'))).toEqual(binary);
-    expect(readFileSync(join(folder, 'scripts/proof.py'), 'utf8')).toBe(helper);
+    expect(readFileSync(join(folder, 'scripts/proof.py'), 'utf8')).toBe(script);
     expect(readFileSync(join(folder, 'SKILL.md'), 'utf8')).toContain('Original author');
     const api = '/api/settings/library/skill?id=editing-proof';
     const original = await (await request.get(api)).json();

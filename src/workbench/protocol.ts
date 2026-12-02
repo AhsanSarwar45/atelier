@@ -504,9 +504,9 @@ export type WbpEvent = EventBase &
     | { type: 'session.pinned'; permissionMode: string | null; autoApprove?: boolean; workers?: WorkersChoice | null; model: string | null; effort?: string | null; collaborationMode?: string | null; title?: string | null; titleSource?: 'user'; configOptions?: Array<{ id: string; currentValue: boolean | string }> }
     | { type: 'session.ended'; reason: string }
     /**
-     * `parentToolCallId` is set when a SENT-OFF agent said this, and names the
-     * call that sent it — the same attribution `tool.started` carries, so a
-     * helper's words draw under the call they belong to instead of in the middle
+     * `parentToolCallId` is set when a SUBAGENT said this, and names the
+     * call that started it — the same attribution `tool.started` carries, so a
+     * subagent's words draw under the call they belong to instead of in the middle
      * of its owner's answer (bw-7ks.22.2).
      *
      * Written only when there is a parent to name, which is why it is optional
@@ -574,10 +574,10 @@ export type WbpEvent = EventBase &
         presented?: ChatWidget[];
       }
     /**
-     * How long this call has been running, as the provider counts it, and — when the call sent an agent
-     * away — what that agent is doing now, in its own words. The provider asks the
-     * helper's own conversation for a short present-tense line every half
-     * minute; it belongs on the row that sent it, not as another line in the
+     * How long this call has been running, as the provider counts it, and — when the call started a subagent
+     * — what that subagent is doing now, in its own words. The provider asks the
+     * subagent's own conversation for a short present-tense line every half
+     * minute; it belongs on the row that started it, not as another line in the
      * transcript (bw-7ks.22.2).
      */
     | {
@@ -589,22 +589,22 @@ export type WbpEvent = EventBase &
         terminal?: TerminalRun | null;
       }
     /**
-     * A piece of work the chat handed to something else, from the moment it is
-     * sent (docs/agent-workbench.md §8.2.7). One row in the panel, whatever the
-     * kind: a helper agent, a command left running, a watch, a scripted run are
+     * A subagent or background task the chat started, from the moment it is
+     * started (docs/agent-workbench.md §8.2.7). One row in the panel, whatever the
+     * kind: a subagent, a command left running, a watch, a scripted run are
      * all work the chat is waiting on, and the kind is a mark on the row rather
      * than a different list.
      *
-     * `toolCallId` names the call that sent it where there was one — a helper
-     * agent is a Task call and its row opens onto the same conversation the
+     * `toolCallId` names the call that started it where there was one — a subagent
+     * is a Task call and its row opens onto the same conversation the
      * transcript nests under that call. A command left running in the
      * background was never a call of its own, so it carries none.
      *
-     * `model` is what the sender knew at the time, which for a helper is
+     * `model` is what the caller knew at the time, which for a subagent is
      * usually nothing: the model it actually ran arrives with its first words
      * (their `message.model`) or with its result, and `agent.progress` carries
      * it up when it does. `effort` arrives the same way: Claude writes the
-     * level beside the model on every one of a helper's replies.
+     * level beside the model on every one of a subagent's replies.
      */
     | {
         type: 'agent.started';
@@ -613,7 +613,7 @@ export type WbpEvent = EventBase &
         kind: AgentKind;
         /** The brief, in the sender's own words. One line. */
         what: string;
-        /** Which kind of helper the kit was asked for, when it says. */
+        /** Which subagent type the SDK was asked for, when it says. */
         agentType: string | null;
         model: string | null;
         /** The reasoning effort it runs at, when anything has said. */
@@ -624,7 +624,7 @@ export type WbpEvent = EventBase &
      * kit last said, not a delta: a reader that missed one is not wrong after
      * the next.
      *
-     * `doing` is the helper's own present-tense line, asked of its own
+     * `doing` is the subagent's own present-tense line, asked of its own
      * conversation about twice a minute (bw-7ks.22.2). Left out rather than
      * sent empty, on the same terms as `tool.progress`: an absent line means
      * "still whatever it last said".
@@ -665,15 +665,15 @@ export type WbpEvent = EventBase &
      *
      * Neither provider offers a private channel into a subagent that is already
      * running, so this event says what happened rather than what one would
-     * wish had: the message went to the chat that sent the helper, naming which
-     * helper it was for (docs/agent-workbench.md §8.2.7). Kept on the row,
-     * because a reader who typed it needs to see both that it was said and how
+     * wish had: the message went to the chat that started the subagent, naming which
+     * subagent it was for (docs/agent-workbench.md §8.2.7). Kept on the row,
+     * because a user who typed it needs to see both that it was said and how
      * it was said — a word drawn as delivered would be a lie about the road it
      * took.
      */
     | { type: 'agent.relayed'; agentId: string; text: string }
     /**
-     * What a helper is, said after it started: its kind, and the model and
+     * What a subagent is, said after it started: its kind, and the model and
      * effort it runs on. Each field is sent only when it is known.
      */
     | { type: 'agent.identified'; agentId: string; agentType?: string; model?: string; effort?: string | null }
@@ -695,10 +695,10 @@ export type WbpEvent = EventBase &
     | { type: 'image.compare'; messageId: string; comparison: ImageComparison }
     | { type: 'widget'; messageId: string; widget: ChatWidget }
     /**
-     * A tool is asking to run. `parentToolCallId` is set when a SENT-OFF agent
-     * raised the question, and names the call that sent that agent — the same
+     * A tool is asking to run. `parentToolCallId` is set when a SUBAGENT
+     * raised the question, and names the call that started that subagent — the same
      * attribution every other line carries, so the question draws on the
-     * helper's own row and inside its own conversation instead of in the middle
+     * subagent's own row and inside its own conversation instead of in the middle
      * of its owner's (docs/agent-workbench.md §8.2.7).
      *
      * Optional on the same terms as `message.started`: almost every question in
@@ -812,13 +812,13 @@ export type WbpEvent = EventBase &
   );
 
 /**
- * What kind of thing the chat sent away (docs/agent-workbench.md §8.2.7).
+ * What kind of background work the chat started (docs/agent-workbench.md §8.2.7).
  *
  * The kit's own list of background work names four, and all four are work the
- * chat is waiting on: `helper` is an agent given a brief, `command` is a shell
+ * chat is waiting on: `subagent` is an agent given a brief, `command` is a shell
  * command left running, `watch` is something reporting back on a change, `run`
  * is a script that drives agents of its own. Anything the kit invents later is
- * drawn as `helper`, which is what most of them are.
+ * drawn as `subagent`, which is what most of them are.
  */
 /**
  * One endpoint an agent can be pointed at.
@@ -835,12 +835,12 @@ export interface ApiProvider {
   current: { apiType: string; baseUrl: string } | null;
 }
 
-export type AgentKind = 'helper' | 'command' | 'watch' | 'run';
+export type AgentKind = 'subagent' | 'command' | 'watch' | 'run';
 
 /**
- * Where a piece of sent-off work has got to.
+ * Where a subagent or background task has got to.
  *
- * `waiting` is waiting on the reader — a helper that raised a permission ask —
+ * `waiting` is waiting on the user — a subagent that raised a permission ask —
  * and is the reason this is not a boolean: a row nobody is going to answer is
  * not a row that is working.
  */
@@ -862,7 +862,7 @@ export function isOver(state: AgentState): boolean {
 }
 
 /**
- * A way of steering one running piece of sent-off work
+ * A way of steering one running subagent or background task
  * (docs/agent-workbench.md §8.2.7).
  *
  * `stop` and `park` are the provider's own controls and are exact: one ends that
@@ -1290,7 +1290,7 @@ export type WbpCommand =
   | { type: 'session.delete'; sessionId: string }
   | { type: 'session.fork'; sessionId: string }
   /**
-   * Steering ONE piece of sent-off work, never the chat it belongs to
+   * Steering ONE subagent or background task, never the chat it belongs to
    * (docs/agent-workbench.md §8.2.7). `agentId` is the row's own id.
    *
    * `agent.say` is a relay: the sidecar sends the chat a turn naming which

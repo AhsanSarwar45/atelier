@@ -1,9 +1,9 @@
 //! Checking that the owner, and not an agent, approved a grant.
 //!
 //! An approval is a WebAuthn assertion: the owner's passkey signs the grant's
-//! challenge, and the helper checks the signature against a public key it was
+//! challenge, and the root helper checks the signature against a public key it was
 //! given when the passkey was added. An agent runs as the same user as the
-//! app, so it can reach the helper and read the app's data, but it cannot make
+//! app, so it can reach the root helper and read the app's data, but it cannot make
 //! this signature.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-/// A passkey the helper trusts: its credential id and public key, both
+/// A passkey the root helper trusts: its credential id and public key, both
 /// base64url. The key is an uncompressed P-256 point.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -40,7 +40,7 @@ fn decode(field: &str, value: &str) -> Result<Vec<u8>, String> {
 }
 
 /// The key a browser gave when the passkey was made, as the uncompressed
-/// point the helper keeps. A browser's `getPublicKey()` gives SPKI; a point
+/// point the root helper keeps. A browser's `getPublicKey()` gives SPKI; a point
 /// already in that form is kept as it is.
 pub fn normalise_key(public_key: &str) -> Result<String, String> {
     let bytes = decode("publicKey", public_key)?;

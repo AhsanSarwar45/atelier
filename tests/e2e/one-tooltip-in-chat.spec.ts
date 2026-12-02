@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { PARENT_CARD, discardFixture, makeFixtureProject } from './fixture-project';
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * The hover labels on a chat are the app's own, not the browser's (bw-6wq6.2).
@@ -42,7 +42,7 @@ test('a chat draws its hover labels with the app’s one tooltip', async ({ page
   mkdirSync(RUN, { recursive: true });
   makeFixtureProject(PROJECT, join(RUN, 'reports'));
   const project = await projectAt(request, 'workbench-one-tooltip', PROJECT);
-  const written = writeChatWithHelper({ cwd: PROJECT, sessionId: randomUUID(), card: PARENT_CARD });
+  const written = writeChatWithSubagent({ cwd: PROJECT, sessionId: randomUUID(), card: PARENT_CARD });
 
   try {
     await page.goto(`/project?id=${project.id}&tab=chat`);

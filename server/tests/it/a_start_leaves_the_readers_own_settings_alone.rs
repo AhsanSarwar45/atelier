@@ -9,8 +9,8 @@
 //! `atelier init` beside every other gate, and `atelier init` also takes the
 //! old global ones back out (bw-t26l.20).
 //!
-//! The rule behind that removal is proved at a helper, against a folder handed
-//! to it (`doing::unwire`). What no helper can see is a start of the program
+//! The rule behind that removal is proved at a function, against a folder handed
+//! to it (`doing::unwire`). What no such test can see is a start of the program
 //! itself reaching for the reader's file again — put a write back into
 //! `serve()` and every one of those tests stays green. So: a real start
 //! against a home folder that has never seen this program, and a second

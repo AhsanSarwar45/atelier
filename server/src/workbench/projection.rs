@@ -24,7 +24,7 @@ impl Projection {
         self.view["agents"].as_array().expect("projection agents")
     }
 
-    /// The folded helpers, moved out rather than copied.
+    /// The folded subagents, moved out rather than copied.
     pub fn take_agents(&mut self) -> Vec<Value> {
         match self.view.get_mut("agents").map(Value::take) {
             Some(Value::Array(agents)) => agents,
@@ -239,12 +239,12 @@ pub fn fold_all(events: &[Event]) -> Projection {
 }
 
 /// Continue a fold from an already materialised view. This is the native
-/// equivalent of the former helper's incremental canonical projection: a new
+/// equivalent of the former Node server's incremental canonical projection: a new
 /// event must never force every event since the conversation began through
 /// the reducer again.
 pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection {
-    // The view's items and helpers are moved out, not copied: a chat that
-    // ran hundreds of helpers is folded an event at a time as it is written.
+    // The view's items and subagents are moved out, not copied: a chat that
+    // ran hundreds of subagents is folded an event at a time as it is written.
     let mut items = match view.remove("items") {
         Some(Value::Array(items)) => items,
         _ => Vec::new(),
@@ -255,7 +255,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
     };
     // A view folded before the board was retired may still carry its cards.
     view.remove("beads");
-    // Only helper events look a helper up by id.
+    // Only subagent events look a subagent up by id.
     let mut agent_at = if events.iter().any(|event| changes_agents(&event.kind)) {
         agents
             .iter()
@@ -463,7 +463,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
             EventKind::ToolProgress => {
                 if let Some(at) = find(&items, "tool", &string(event, "toolCallId")) {
                     // A clock only ever goes forward. A ping that carries none
-                    // — the line about what a helper is doing carries no count
+                    // — the line about what a subagent is doing carries no count
                     // of its own — must not wind the row's back to nothing.
                     let counted = integer(event, "seconds");
                     if counted > items[at]["seconds"].as_i64().unwrap_or_default() {
@@ -605,7 +605,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                                 .map(str::to_string)
                                 .unwrap_or_else(|| {
                                     format!(
-                                        "helper {}",
+                                        "subagent {}",
                                         string(event, "agentId")
                                             .chars()
                                             .take(8)
@@ -1077,7 +1077,7 @@ mod tests {
     #[test]
     fn agent_accounting_is_monotone_and_late_final_usage_only_enriches() {
         let values = vec![
-            json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-02T00:00:00Z","agentId":"child","toolCallId":"spawn","kind":"helper","what":"Audit","agentType":"reviewer","model":null}),
+            json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-02T00:00:00Z","agentId":"child","toolCallId":"spawn","kind":"subagent","what":"Audit","agentType":"reviewer","model":null}),
             json!({"type":"agent.progress","sessionId":"chat","seq":2,"at":"2026-09-02T00:00:12Z","agentId":"child","seconds":12,"tokens":900,"calls":4}),
             json!({"type":"agent.progress","sessionId":"chat","seq":3,"at":"2026-09-02T00:00:13Z","agentId":"child","seconds":2,"tokens":100,"calls":1}),
             json!({"type":"agent.finished","sessionId":"chat","seq":4,"at":"2026-09-02T00:00:14Z","agentId":"child","state":"done","seconds":0,"tokens":0,"calls":0,"model":null,"result":"Done"}),
@@ -1095,12 +1095,12 @@ mod tests {
         assert_eq!(view.agents()[0]["result"], "Done");
     }
 
-    /// Model and effort said after a helper started are kept, and a finish
+    /// Model and effort said after a subagent started are kept, and a finish
     /// that knows neither does not wipe them (bw-q2ldn).
     #[test]
-    fn a_helpers_model_and_effort_survive_its_finish() {
+    fn a_subagents_model_and_effort_survive_its_finish() {
         let values = vec![
-            json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-02T00:00:00Z","agentId":"child","toolCallId":"spawn","kind":"helper","what":"Audit","agentType":"reviewer","model":null}),
+            json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-02T00:00:00Z","agentId":"child","toolCallId":"spawn","kind":"subagent","what":"Audit","agentType":"reviewer","model":null}),
             json!({"type":"agent.identified","sessionId":"chat","seq":2,"at":"2026-09-02T00:00:01Z","agentId":"child","model":"claude-haiku-5-5","effort":"low"}),
             json!({"type":"agent.finished","sessionId":"chat","seq":3,"at":"2026-09-02T00:00:14Z","agentId":"child","state":"done","seconds":0,"tokens":0,"calls":0,"model":null,"result":"Done"}),
         ];

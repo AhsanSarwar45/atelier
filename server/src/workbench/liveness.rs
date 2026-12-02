@@ -65,13 +65,13 @@ pub fn tail_rows(record: &Path) -> Vec<Value> {
 /// person, or a task notification delivered to it — is a `user` row after the
 /// ending. Checked on six real records on 2026-09-15: an `end_turn` row was
 /// never followed by a new assistant message without a user row between, and
-/// every record's last row matched whether its chat was working. A helper's
+/// every record's last row matched whether its chat was working. A subagent's
 /// rows are all marked as a sidechain; in the parent's record they are not the
 /// parent's.
-fn ending_row(rows: &[Value], helper: bool) -> Option<&Value> {
+fn ending_row(rows: &[Value], subagent: bool) -> Option<&Value> {
     let last = rows.iter().rev().find(|row| {
         matches!(row["type"].as_str(), Some("assistant" | "user"))
-            && (helper || row["isSidechain"] != true)
+            && (subagent || row["isSidechain"] != true)
     })?;
     if last["type"] != "assistant" {
         return None;
@@ -110,7 +110,7 @@ pub fn reply_ended_at(rows: &[Value]) -> Option<DateTime<Utc>> {
 type Ending = Option<(DateTime<Utc>, Option<String>)>;
 
 /// A reply's ending and its last words, read again only when the file changed.
-fn cached_ending(record: &Path, helper: bool) -> Ending {
+fn cached_ending(record: &Path, subagent: bool) -> Ending {
     static READ: LazyLock<Mutex<HashMap<PathBuf, (u64, Ending)>>> =
         LazyLock::new(Default::default);
     let size = fs::metadata(record).map(|m| m.len()).ok()?;
@@ -121,7 +121,7 @@ fn cached_ending(record: &Path, helper: bool) -> Ending {
         }
     }
     let rows = tail_rows(record);
-    let ended = ending_row(&rows, helper).and_then(|row| Some((row_time(row)?, row_words(row))));
+    let ended = ending_row(&rows, subagent).and_then(|row| Some((row_time(row)?, row_words(row))));
     read.insert(record.to_path_buf(), (size, ended.clone()));
     ended
 }
@@ -131,14 +131,14 @@ pub fn record_reply_ended_at(record: &Path) -> Option<DateTime<Utc>> {
     cached_ending(record, false).map(|(at, _)| at)
 }
 
-/// When a helper's own record ended its reply, and what it last said.
-pub fn helper_reply(record: &Path, agent_id: &str) -> Ending {
+/// When a subagent's own record ended its reply, and what it last said.
+pub fn subagent_reply(record: &Path, agent_id: &str) -> Ending {
     let stem = record.file_stem()?.to_str()?;
-    let helper = record
+    let subagent = record
         .with_file_name(stem)
         .join("subagents")
         .join(format!("agent-{agent_id}.jsonl"));
-    cached_ending(&helper, true)
+    cached_ending(&subagent, true)
 }
 
 /// A chat's record, found once. Looking means reading every project folder
@@ -369,26 +369,26 @@ mod tests {
         let mut woken = ended.to_vec();
         woken.push(row("user", None, "2026-09-15T15:04:00Z"));
         assert_eq!(reply_ended_at(&woken), None);
-        // A helper's row in the parent's record says nothing about the parent.
-        let mut helper = ended.to_vec();
-        helper.push(json!({"type":"user","isSidechain":true,"timestamp":"2026-09-15T15:05:00Z"}));
-        assert!(reply_ended_at(&helper).is_some());
+        // A subagent's row in the parent's record says nothing about the parent.
+        let mut subagent = ended.to_vec();
+        subagent.push(json!({"type":"user","isSidechain":true,"timestamp":"2026-09-15T15:05:00Z"}));
+        assert!(reply_ended_at(&subagent).is_some());
     }
 
     #[test]
-    fn a_helper_reply_is_read_from_its_own_record_with_its_last_words() {
+    fn a_subagent_reply_is_read_from_its_own_record_with_its_last_words() {
         let directory = tempfile::tempdir().unwrap();
         let record = directory.path().join("chat.jsonl");
         fs::write(&record, "").unwrap();
-        let helpers = directory.path().join("chat").join("subagents");
-        fs::create_dir_all(&helpers).unwrap();
+        let subagents = directory.path().join("chat").join("subagents");
+        fs::create_dir_all(&subagents).unwrap();
         let mut last = row("assistant", Some("end_turn"), "2026-09-15T14:51:54Z");
         last["isSidechain"] = json!(true);
         last["message"]["content"] = json!([{"type":"text","text":"Found it."}]);
-        fs::write(helpers.join("agent-a1.jsonl"), format!("{last}\n")).unwrap();
-        let (_, words) = helper_reply(&record, "a1").unwrap();
+        fs::write(subagents.join("agent-a1.jsonl"), format!("{last}\n")).unwrap();
+        let (_, words) = subagent_reply(&record, "a1").unwrap();
         assert_eq!(words.as_deref(), Some("Found it."));
-        assert!(helper_reply(&record, "a2").is_none());
+        assert!(subagent_reply(&record, "a2").is_none());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Files carried inside the product and written out beside its data.
 //!
 //! Two things travel in the binary and have to land on disk before they are
-//! any use: the tools that make a report, and the chat helper. Both want the
+//! any use: the tools that make a report, and the chat server. Both want the
 //! same behaviour — write the set out, and write it again whenever the copy on
 //! disk is not the copy this build carries — so the behaviour is written once,
 //! here, and neither of them keeps its own hash.
@@ -25,7 +25,7 @@ pub const MARKER: &str = ".version";
 /// another. Gathering is separate from writing because the fingerprint has to
 /// see every set before any of them is written: three sets sharing one marker
 /// means a change to any one of them rewrites all three, which is what stops a
-/// half-updated helper being left behind.
+/// half-updated set of files being left behind.
 pub fn gather<E: rust_embed::RustEmbed>(under: &str) -> Result<Carried, String> {
     let mut out = Carried::new();
     for name in E::iter() {
@@ -64,7 +64,7 @@ pub fn install(dir: &Path, files: &Carried) -> Result<(), String> {
 /// True when a marker beside `dir` already holds `want`.
 ///
 /// Named rather than fixed because more than one thing is guarded this way:
-/// the carried files by the build that wrote them, and the kit the helper
+/// the carried files by the build that wrote them, and the packages the chat server
 /// fetches by the lock it was fetched against.
 pub fn marker_says(dir: &Path, name: &str, want: &str) -> bool {
     std::fs::read_to_string(dir.join(name)).map(|v| v.trim() == want).unwrap_or(false)
@@ -178,16 +178,16 @@ mod tests {
     #[test]
     fn a_set_is_written_where_its_own_paths_say_it_goes() {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        let files = carried(&[("src/server.ts", b"the helper"), ("package.json", b"{}")]);
+        let files = carried(&[("src/server.ts", b"the server"), ("package.json", b"{}")]);
         install(dir.path(), &files).expect("a set lands");
-        assert_eq!(std::fs::read(dir.path().join("src/server.ts")).unwrap(), b"the helper");
+        assert_eq!(std::fs::read(dir.path().join("src/server.ts")).unwrap(), b"the server");
         assert_eq!(std::fs::read(dir.path().join("package.json")).unwrap(), b"{}");
     }
 
     #[test]
     fn a_set_already_on_disk_under_this_builds_fingerprint_is_left_alone() {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        let files = carried(&[("src/server.ts", b"the helper")]);
+        let files = carried(&[("src/server.ts", b"the server")]);
         install(dir.path(), &files).expect("a set lands");
 
         // Somebody edits the laid-down copy. Nothing about the build changed,
@@ -200,8 +200,8 @@ mod tests {
     #[test]
     fn a_set_that_changed_since_the_last_run_is_written_out_again() {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        install(dir.path(), &carried(&[("src/server.ts", b"the old helper")])).unwrap();
-        install(dir.path(), &carried(&[("src/server.ts", b"the new helper")])).unwrap();
-        assert_eq!(std::fs::read(dir.path().join("src/server.ts")).unwrap(), b"the new helper");
+        install(dir.path(), &carried(&[("src/server.ts", b"the old server")])).unwrap();
+        install(dir.path(), &carried(&[("src/server.ts", b"the new server")])).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("src/server.ts")).unwrap(), b"the new server");
     }
 }

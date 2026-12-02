@@ -149,15 +149,15 @@ async fn check_dirty(repo: &Path) -> bool {
 //
 // Everything below shells out to the real `git` binary. There is deliberately
 // no git library here: the send path has to honour the keys and the
-// `credential.helper` the user's own setup already carries, and libgit2 — so
-// git2, nodegit and simple-git with it — never consults `credential.helper`
-// at all (bw-8dp8).
+// credential helper (`credential.helper`) the user's own setup already carries,
+// and libgit2 — so git2, nodegit and simple-git with it — never consults the
+// credential helper at all (bw-8dp8).
 // ============================================================================
 
 /// A route's refusal: the code to answer with, and what to say.
 ///
 /// Kept as a code and a string rather than a built response so that `?` can
-/// carry it out of a helper without hauling a whole `Response` through every
+/// carry it out of a called function without hauling a whole `Response` through every
 /// `Result` on the way.
 #[derive(Debug)]
 pub struct Refused {
@@ -432,13 +432,13 @@ fn with_batch_mode(from_env: Option<String>, from_config: Option<String>) -> Str
     format!("{} -o BatchMode=yes", carried.as_deref().unwrap_or("ssh").trim())
 }
 
-/// The name the passphrase travels under, from this server to the helper ssh
+/// The name the passphrase travels under, from this server to the askpass program ssh
 /// runs. An environment variable and never an argument: on Linux a process's
 /// command line is readable by anyone on the machine through `/proc`, while
 /// its environment is readable only by its own user.
 const PASSPHRASE_VARIABLE: &str = "ATELIER_SSH_PASSPHRASE";
 
-/// The helper ssh runs to be told the passphrase.
+/// The askpass program ssh runs to be told the passphrase.
 ///
 /// It holds no secret itself — it reads the one in its environment and writes
 /// it out — so the passphrase is never on disk. ssh calls it with the prompt
@@ -462,7 +462,7 @@ struct AskpassForOneCall {
     program: std::path::PathBuf,
 }
 
-/// Write the helper into a directory of its own, readable by nobody else.
+/// Write the askpass program into a directory of its own, readable by nobody else.
 #[cfg(unix)]
 fn askpass_for_one_call() -> std::io::Result<AskpassForOneCall> {
     use std::os::unix::fs::PermissionsExt;
@@ -487,18 +487,18 @@ fn askpass_for_one_call() -> std::io::Result<AskpassForOneCall> {
 ///
 /// * With no passphrase, ssh is run so it cannot ask at all
 ///   (`BatchMode=yes`), and a locked key comes back as a refusal.
-/// * With one, ssh is given a helper to ask instead of a terminal, forced with
+/// * With one, ssh is given an askpass program to ask instead of a terminal, forced with
 ///   `SSH_ASKPASS_REQUIRE=force` so that a terminal is never preferred to it.
 ///   `BatchMode` must *not* be set here: it turns off the asking altogether,
-///   helper included, and the passphrase would never be reached for.
+///   askpass program included, and the passphrase would never be reached for.
 ///
-/// Neither can hang. The helper answers the moment it is asked, and a wrong
+/// Neither can hang. The askpass program answers the moment it is asked, and a wrong
 /// passphrase ends in ssh giving up rather than asking a human again.
 ///
-/// Everything else — the SSH keys, ssh-agent, `credential.helper`, the whole
+/// Everything else — the SSH keys, ssh-agent, the credential helper, the whole
 /// gitconfig — is inherited untouched, which is the entire reason this shells
 /// out to git. Nothing about the passphrase outlives the call: it is never
-/// written down, never logged, and the helper it was read by is gone as soon
+/// written down, never logged, and the askpass program it was read by is gone as soon
 /// as git returns.
 ///
 /// The call runs on a task of its own rather than inside the request that
@@ -519,29 +519,29 @@ async fn run_git_remote(
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0");
 
-    // Kept alive until git has finished; dropping it takes the helper off disk. It
+    // Kept alive until git has finished; dropping it takes the askpass program off disk. It
     // travels into the task below for exactly that reason: its life is git's,
     // not the request's.
-    let helper = match passphrase {
+    let askpass = match passphrase {
         None => {
             running.env("GIT_SSH_COMMAND", ssh_that_cannot_ask(repo).await);
             None
         }
         Some(secret) => {
-            let helper = askpass_when_one_is_supplied()?;
+            let askpass = askpass_when_one_is_supplied()?;
             // The ssh command itself is left alone in this branch, so a
             // `GIT_SSH_COMMAND` or `core.sshCommand` the setup carries is the
             // one git runs, exactly as it would be outside the app.
             running
-                .env("SSH_ASKPASS", &helper.program)
+                .env("SSH_ASKPASS", &askpass.program)
                 .env("SSH_ASKPASS_REQUIRE", "force")
                 .env(PASSPHRASE_VARIABLE, secret);
-            Some(helper)
+            Some(askpass)
         }
     };
 
     let ran = tokio::spawn(async move {
-        let _helper = helper;
+        let _askpass = askpass;
         running.output().await
     });
 
@@ -553,7 +553,7 @@ async fn run_git_remote(
     }
 }
 
-/// The helper, or a refusal saying plainly that this platform has no way to
+/// The askpass program, or a refusal saying plainly that this platform has no way to
 /// hand ssh a passphrase — better than accepting one and quietly ignoring it.
 #[cfg(unix)]
 fn askpass_when_one_is_supplied() -> Result<AskpassForOneCall, Refused> {
@@ -1584,7 +1584,7 @@ pub struct PathRequest {
     pub path: String,
     /// The passphrase for the SSH key, when the reader has just been asked for
     /// one. Used for this call and this call only — never stored, never
-    /// logged, and gone with the helper that read it.
+    /// logged, and gone with the askpass program that read it.
     #[serde(default)]
     pub passphrase: Option<String>,
 }
@@ -1708,7 +1708,7 @@ pub struct PushRequest {
     pub set_upstream: bool,
     /// The passphrase for the SSH key, when the reader has just been asked for
     /// one. Used for this call and this call only — never stored, never
-    /// logged, and gone with the helper that read it.
+    /// logged, and gone with the askpass program that read it.
     #[serde(default)]
     pub passphrase: Option<String>,
 }
@@ -3609,24 +3609,24 @@ mod tests {
             .status
     }
 
-    /// The helper carries no secret of its own: it reads the one name the
+    /// The askpass program carries no secret of its own: it reads the one name the
     /// server puts the passphrase under. Were the two to drift apart, ssh
     /// would be handed an empty line and the unlock would fail for no visible
     /// reason.
     #[test]
-    fn the_helper_reads_the_name_the_passphrase_is_sent_under() {
+    fn the_askpass_program_reads_the_name_the_passphrase_is_sent_under() {
         assert!(ASKPASS_HELPER.contains(PASSPHRASE_VARIABLE));
     }
 
-    /// What ssh gets when it runs the helper: the passphrase, and only the
+    /// What ssh gets when it runs the askpass program: the passphrase, and only the
     /// passphrase. Run as a program, the way ssh runs it, with the prompt it
     /// would have shown passed along as ssh passes it.
     #[cfg(unix)]
     #[test]
-    fn the_helper_hands_ssh_the_passphrase_it_was_given() {
-        let helper = askpass_for_one_call().unwrap();
+    fn the_askpass_program_hands_ssh_the_passphrase_it_was_given() {
+        let askpass = askpass_for_one_call().unwrap();
 
-        let said = std::process::Command::new(&helper.program)
+        let said = std::process::Command::new(&askpass.program)
             .arg("Enter passphrase for key '/home/someone/.ssh/id_ed25519': ")
             .env(PASSPHRASE_VARIABLE, "open sesame")
             .output()
@@ -3645,36 +3645,36 @@ mod tests {
     fn nothing_of_the_passphrase_is_left_on_disk_and_nobody_else_may_look() {
         use std::os::unix::fs::PermissionsExt;
 
-        let helper = askpass_for_one_call().unwrap();
-        let written = std::fs::read_to_string(&helper.program).unwrap();
+        let askpass = askpass_for_one_call().unwrap();
+        let written = std::fs::read_to_string(&askpass.program).unwrap();
         assert_eq!(written, ASKPASS_HELPER);
         assert!(!written.contains("open sesame"));
 
         let mode = |at: &Path| std::fs::metadata(at).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&helper.program), 0o700);
-        assert_eq!(mode(helper.program.parent().unwrap()), 0o700);
+        assert_eq!(mode(&askpass.program), 0o700);
+        assert_eq!(mode(askpass.program.parent().unwrap()), 0o700);
     }
 
-    /// Letting go of the helper takes it off disk, which is what makes it last
+    /// Letting go of the askpass program takes it off disk, which is what makes it last
     /// exactly one call.
     #[cfg(unix)]
     #[test]
-    fn the_helper_goes_away_when_it_is_let_go() {
-        let helper = askpass_for_one_call().unwrap();
-        let was_at = helper.program.clone();
+    fn the_askpass_program_goes_away_when_it_is_let_go() {
+        let askpass = askpass_for_one_call().unwrap();
+        let was_at = askpass.program.clone();
         assert!(was_at.exists());
 
-        drop(helper);
+        drop(askpass);
         assert!(!was_at.exists());
     }
 
     /// The whole chain, through git and the ssh git runs: a passphrase handed
-    /// to the route reaches ssh, and the helper it came through is gone by the
+    /// to the route reaches ssh, and the askpass program it came through is gone by the
     /// time the call answers — even though this call fails, which is the way
     /// round that would leave it behind if it were only removed on success.
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_passphrase_reaches_ssh_and_the_helper_is_gone_afterwards() {
+    async fn a_passphrase_reaches_ssh_and_the_askpass_program_is_gone_afterwards() {
         use std::os::unix::fs::PermissionsExt;
 
         if std::env::var("GIT_SSH_COMMAND").is_ok_and(|carried| !carried.trim().is_empty()) {
@@ -3717,20 +3717,20 @@ mod tests {
         assert!(!answered.status.success());
 
         let told = std::fs::read_to_string(&told).expect("ssh was asked to authenticate");
-        let (helper_was_at, given) = told.split_once('\n').unwrap();
+        let (askpass_was_at, given) = told.split_once('\n').unwrap();
         assert_eq!(
             given.trim(),
             "open sesame",
             "ssh should be handed the passphrase the request carried"
         );
         assert!(
-            !Path::new(helper_was_at).exists(),
-            "the helper should be gone once the call is over, and this one failed"
+            !Path::new(askpass_was_at).exists(),
+            "the askpass program should be gone once the call is over, and this one failed"
         );
     }
 
     /// The two ways of running ssh are exclusive, and this is why: `BatchMode`
-    /// turns off the asking altogether, the helper included, so a call that
+    /// turns off the asking altogether, the askpass program included, so a call that
     /// means to answer a passphrase must not carry it. The no-passphrase call
     /// sets it; the passphrase call leaves the ssh command alone.
     #[cfg(unix)]

@@ -49,7 +49,7 @@ for line in sys.stdin:
         if "child-idle" in words:
             child = session + "-child"
             update({"sessionUpdate": "subagent_spawned", "subagentSessionId": child, "name": "Researcher", "task": "Check the protocol", "capabilities": {}})
-            update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The helper is checking the protocol."}}, child)
+            update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The subagent is checking the protocol."}}, child)
             threading.Thread(target=finish_child_while_parent_works, args=(request_id, cwd, session, child), daemon=True).start()
             continue
         if "native-idle" in words:

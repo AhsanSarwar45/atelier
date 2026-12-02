@@ -236,7 +236,7 @@ describe('clicking it', () => {
   });
 
   it('and a refusal is drawn rather than swallowed', async () => {
-    refuse = 'the helper is not running';
+    refuse = 'the server is not running';
     await draw();
 
     await closeAndConfirm('A chat of ours');

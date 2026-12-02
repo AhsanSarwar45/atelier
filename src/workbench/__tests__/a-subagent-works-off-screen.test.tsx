@@ -1,17 +1,17 @@
 /**
- * A helper works off the manager's screen, and says what it is doing on its own
- * card (bw-pukk).
+ * A subagent works outside the main transcript, and says what it is doing on
+ * its own card (bw-pukk).
  *
- * The transcript is HIS turn. Every command, sentence and thought a sent-off
- * helper produced used to be drawn inline in it behind a violet rail, so one
- * scout reading a directory put thirty rows between the question he asked and
- * the answer he was waiting for (his screenshot, 2026-08-25). None of it is
- * lost: the card in the rail says what the helper is doing this second, and the
- * conversation opened from that card is the whole of it.
+ * The transcript is the user's turn. Every command, sentence and thought a
+ * subagent produced used to be drawn inline in it behind a violet rail, so one
+ * scout reading a directory put thirty rows between the user's question and
+ * the answer they were waiting for (screenshot, 2026-08-25). None of it is
+ * lost: the card in the rail says what the subagent is doing now, and the
+ * conversation opened from that card has all of it.
  *
- * Two things a helper produces are still his news and are still drawn where he
- * is looking — a question it is stopped on, and a failure — because both are
- * things he has to act on and a card he has not opened cannot tell him.
+ * Two things a subagent produces still concern the user and are still drawn
+ * in the transcript — a question it is stopped on, and a failure — because the
+ * user has to act on both and an unopened card cannot show them.
  *
  * The rows are folded both ways, live and read back off the record, because a
  * rule that holds only until the page is reloaded is not a rule (fold.ts).
@@ -24,7 +24,7 @@ import { AgentView, saidBy } from '@/workbench/agent-view';
 import { EMPTY, foldAll, reduce, type SessionView, type TranscriptItem } from '@/workbench/fold';
 import { EVERYTHING, showing } from '@/workbench/message-filter';
 import type { WbpEvent } from '@/workbench/protocol';
-import { SentAwayPanel } from '@/workbench/sent-away';
+import { SubagentPanel } from '@/workbench/subagent-panel';
 
 const OFF = '2026-08-25T09:00:00.000Z';
 
@@ -39,11 +39,11 @@ function said(e: Said<WbpEvent>): WbpEvent {
 const PLAINLY: Mentions = { split: (text) => [{ kind: 'text', text }] };
 
 /**
- * A chat that says something of its own, runs a command of its own, and sends
- * one helper off — which then thinks, speaks, runs two commands of its own
+ * A chat that says something of its own, runs a command of its own, and starts
+ * one subagent — which then thinks, speaks, runs two commands of its own
  * (one of them failing) and stops on a question.
  */
-function aChatWithAHelper(): WbpEvent[] {
+function aChatWithASubagent(): WbpEvent[] {
   stamped = 0;
   return [
     said({ type: 'message.started', messageId: 'm1', role: 'assistant' }),
@@ -73,7 +73,7 @@ function aChatWithAHelper(): WbpEvent[] {
       type: 'agent.started',
       agentId: 'task-1',
       toolCallId: 'call-1',
-      kind: 'helper',
+      kind: 'subagent',
       what: 'find the side chat list row',
       agentType: 'scout',
       model: 'claude-sonnet-4-5-20250929',
@@ -133,7 +133,7 @@ const inHisTranscript = (view: SessionView): TranscriptItem[] => showing(view.it
 const idsOf = (items: TranscriptItem[]): string[] => items.map((i) => i.id);
 
 describe.each(bothWays)('a chat %s', (_name, fold) => {
-  const view = fold(aChatWithAHelper());
+  const view = fold(aChatWithASubagent());
   const drawn = inHisTranscript(view);
 
   it('draws the chat’s own words and the chat’s own commands', () => {
@@ -141,53 +141,53 @@ describe.each(bothWays)('a chat %s', (_name, fold) => {
     expect(idsOf(drawn)).toContain('mine-1');
   });
 
-  it('draws the call that sent the helper off, which is the chat’s own row', () => {
-    // The work has to be accounted for somewhere in his turn, and this is it.
+  it('draws the call that started the subagent, which is the chat’s own row', () => {
+    // The work has to be accounted for somewhere in the user's turn, and this is it.
     expect(idsOf(drawn)).toContain('call-1');
   });
 
-  it('draws none of what the helper ran, said or thought', () => {
+  it('draws none of what the subagent ran, said or thought', () => {
     expect(idsOf(drawn)).not.toContain('cmd-ok');
     expect(idsOf(drawn)).not.toContain('h1');
     expect(idsOf(drawn)).not.toContain('t1');
   });
 
-  it('draws the command the helper failed at, because a helper going wrong is his news', () => {
+  it('draws the command the subagent failed at, because the user needs to know a subagent failed', () => {
     expect(idsOf(drawn)).toContain('cmd-bad');
     const failed = drawn.find((i) => i.id === 'cmd-bad');
     expect(failed?.kind === 'tool' && failed.status).toBe('failed');
   });
 
-  it('draws the question the helper is stopped on, because it is waiting on him', () => {
+  it('draws the question the subagent is stopped on, because it is waiting on the user', () => {
     expect(idsOf(drawn)).toContain('ask-1');
     const ask = drawn.find((i) => i.id === 'ask-1');
     expect(ask?.kind === 'ask' && ask.parentId).toBe('call-1');
   });
 
-  it('says on the row that the helper has stopped working and is waiting to be answered', () => {
+  it('says on the row that the subagent has stopped working and is waiting to be answered', () => {
     expect(view.agents.find((a) => a.id === 'task-1')?.state).toBe('waiting');
   });
 
   it('puts the row back to work when the question is answered', () => {
     const answered = fold([
-      ...aChatWithAHelper(),
+      ...aChatWithASubagent(),
       said({ type: 'ask.resolved', askId: 'ask-1', chosen: 'yes' }),
     ]);
     expect(answered.agents.find((a) => a.id === 'task-1')?.state).toBe('running');
   });
 
   /**
-   * The other two roads a helper can stop on. A form it was told to fill in
+   * The other two ways a subagent can stop. A form it was told to fill in
    * and a plan it put up for approval hold it exactly the way a permission
    * does, and a row that went on spinning through either of them would be the
    * same spinner beside stopped work.
    */
   const answeredTheFirst = (): WbpEvent[] => [
-    ...aChatWithAHelper(),
+    ...aChatWithASubagent(),
     said({ type: 'ask.resolved', askId: 'ask-1', chosen: 'yes' }),
   ];
 
-  it('says the same about a helper stopped on a form it was told to fill in', () => {
+  it('says the same about a subagent stopped on a form it was told to fill in', () => {
     const asking = said({
       type: 'question.requested',
       requestId: 'q-1',
@@ -211,7 +211,7 @@ describe.each(bothWays)('a chat %s', (_name, fold) => {
     expect(filled.agents.find((a) => a.id === 'task-1')?.state).toBe('running');
   });
 
-  it('says the same about a helper stopped on a plan it put up for approval', () => {
+  it('says the same about a subagent stopped on a plan it put up for approval', () => {
     const putUp = said({
       type: 'plan.proposed',
       proposalId: 'plan-1',
@@ -230,7 +230,7 @@ describe.each(bothWays)('a chat %s', (_name, fold) => {
     expect(approved.agents.find((a) => a.id === 'task-1')?.state).toBe('running');
   });
 
-  it('still gives the helper’s own conversation every one of those rows', () => {
+  it('still gives the subagent’s own conversation every one of those rows', () => {
     const row = view.agents.find((a) => a.id === 'task-1')!;
     expect(saidBy(view.items, row).map((i) => i.id)).toEqual(['t1', 'h1', 'cmd-ok', 'cmd-bad', 'ask-1']);
 
@@ -244,13 +244,13 @@ describe.each(bothWays)('a chat %s', (_name, fold) => {
 /**
  * The card in the rail, which is where the work went.
  *
- * Its line is read from the helper's own rows rather than from the progress the
+ * Its line is read from the subagent's own rows rather than from the progress the
  * kit sends about it: the kit reports about twice a minute, and a card a
  * half-minute behind is a card that says a file is being read that was read
  * already.
  */
-describe('what the helper’s card says it is doing', () => {
-  const EVENTS = aChatWithAHelper();
+describe('what the subagent’s card says it is doing', () => {
+  const EVENTS = aChatWithASubagent();
 
   /** The chat as it stood the moment that event landed. */
   const asOf = (found: (e: WbpEvent) => boolean): SessionView =>
@@ -260,10 +260,10 @@ describe('what the helper’s card says it is doing', () => {
 
   const cardFor = (view: SessionView, doing: string | null = null): HTMLElement => {
     const row = { ...view.agents.find((a) => a.id === 'task-1')!, doing };
-    render(<SentAwayPanel agents={[row]} items={view.items} sessionId="chat-1" controls={[]} />);
+    render(<SubagentPanel agents={[row]} items={view.items} sessionId="chat-1" controls={[]} />);
     const completed = screen.queryByTestId('toggle-stopped-agents');
     if (completed) fireEvent.click(completed);
-    return screen.getByTestId('sent-away-state');
+    return screen.getByTestId('subagent-state');
   };
 
   it('wears the same mark the chat’s own line and the row in the list wear', () => {
@@ -273,14 +273,14 @@ describe('what the helper’s card says it is doing', () => {
     expect(chip.querySelector('[data-testid="chat-state-mark"]')).not.toBeNull();
   });
 
-  it('names the command the helper is running right now', () => {
+  it('names the command the subagent is running right now', () => {
     // The Grep has started and has not come back.
     const chip = cardFor(asOf(startedRunning('cmd-ok')));
     expect(chip.getAttribute('data-word')).toBe('Running');
     expect(chip.textContent).toContain('Searched for RailRow');
   });
 
-  it('follows the helper on to the next command as the rows arrive', () => {
+  it('follows the subagent on to the next command as the rows arrive', () => {
     const chip = cardFor(asOf(startedRunning('cmd-bad')));
     expect(chip.textContent).toContain('Looked for workbench');
     expect(chip.textContent).not.toContain('Searched for RailRow');
@@ -291,14 +291,14 @@ describe('what the helper’s card says it is doing', () => {
     expect(chip.getAttribute('data-word')).toBe('Thinking');
   });
 
-  it('falls back to the kit’s own last word before the helper has said anything', () => {
+  it('falls back to the kit’s own last word before the subagent has said anything', () => {
     const chip = cardFor(asOf((e) => e.type === 'agent.started'), 'Getting started');
     expect(chip.textContent).toContain('Getting started');
   });
 
-  it('settles when the helper finishes, rather than going blank', () => {
+  it('settles when the subagent finishes, rather than going blank', () => {
     const finished = live([
-      ...aChatWithAHelper(),
+      ...aChatWithASubagent(),
       said({
         type: 'agent.finished',
         agentId: 'task-1',

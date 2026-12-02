@@ -105,22 +105,22 @@ test.describe('native provider child-agent lifecycle', () => {
         expect(promptAckMs, `${testCase.provider} prompt acknowledgement took ${promptAckMs.toFixed(1)}ms`).toBeLessThan(500);
 
         await expect(page.getByTestId('assistant-message').last()).toContainText(testCase.parentAnswer, { timeout: SETTLE_MS });
-        const rows = page.getByTestId('sent-away-row');
+        const rows = page.getByTestId('subagent-row');
         await expect(rows).toHaveCount(1);
-        await expect(rows.first()).toHaveAttribute('data-kind', 'helper');
+        await expect(rows.first()).toHaveAttribute('data-kind', 'subagent');
         await expect(rows.first()).toHaveAttribute('data-state', 'done', { timeout: SETTLE_MS });
 
         if (testCase.provider === 'claude') {
-          // A finished helper is folded away; open the list to read its row.
+          // A finished subagent is folded away; open the list to read its row.
           const toggle = page.getByTestId('toggle-stopped-agents');
           if (await toggle.isVisible() && (await toggle.getAttribute('data-showing')) !== 'true') await toggle.click();
-          // The helper's own record says which model and effort it ran on,
+          // The subagent's own record says which model and effort it ran on,
           // and the row says so too.
-          const model = rows.first().getByTestId('sent-away-model');
+          const model = rows.first().getByTestId('subagent-model');
           await model.waitFor({ timeout: SETTLE_MS }).catch(() => undefined);
-          await page.getByTestId('sent-away-panel').screenshot({ path: `${SHOTS}/provider-agent-model-effort-${testCase.provider}.png` });
+          await page.getByTestId('subagent-panel').screenshot({ path: `${SHOTS}/provider-agent-model-effort-${testCase.provider}.png` });
           await expect(model).toHaveText(/\S/);
-          await expect(rows.first().getByTestId('sent-away-effort')).toHaveText(/\S/);
+          await expect(rows.first().getByTestId('subagent-effort')).toHaveText(/\S/);
         }
 
         const parentMessages = await page.getByTestId('assistant-message').allInnerTexts();
@@ -136,7 +136,7 @@ test.describe('native provider child-agent lifecycle', () => {
           await expect(spawned).toHaveCount(1);
           await expect(spawned).toContainText('Child finished');
           await expect(waited).toHaveCount(1);
-          await expect(waited).toContainText(/Waited for (child|helper|CODEX|Inspect)/i);
+          await expect(waited).toContainText(/Waited for (child|subagent|CODEX|Inspect)/i);
           await expect(waited.getByTestId('tool-mark')).toBeVisible();
         }
 
@@ -153,18 +153,18 @@ test.describe('native provider child-agent lifecycle', () => {
         // Reload proves the terminal row is persisted, not retained in React.
         await page.reload();
         await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
-        await expect(page.getByTestId('sent-away-row')).toHaveCount(1);
-        await expect(page.getByTestId('sent-away-row')).toHaveAttribute('data-state', 'done');
-        await expect(page.getByTestId('sent-away-row')).toContainText('Done');
+        await expect(page.getByTestId('subagent-row')).toHaveCount(1);
+        await expect(page.getByTestId('subagent-row')).toHaveAttribute('data-state', 'done');
+        await expect(page.getByTestId('subagent-row')).toContainText('Done');
         if (testCase.provider === 'claude') {
           // The stored panel keeps them too.
           const toggle = page.getByTestId('toggle-stopped-agents');
           if (await toggle.isVisible() && (await toggle.getAttribute('data-showing')) !== 'true') await toggle.click();
           // Named as the model picker names it, never as a raw id.
-          await expect(page.getByTestId('sent-away-model')).toHaveText(/^(Opus|Sonnet|Haiku|Fable) \d/);
-          await expect(page.getByTestId('sent-away-effort')).toHaveText(/\S/);
-          // The helper's own view says the same.
-          await page.getByTestId('sent-away-open').first().click();
+          await expect(page.getByTestId('subagent-model')).toHaveText(/^(Opus|Sonnet|Haiku|Fable) \d/);
+          await expect(page.getByTestId('subagent-effort')).toHaveText(/\S/);
+          // The subagent's own view says the same.
+          await page.getByTestId('subagent-open').first().click();
           const sheet = page.getByTestId('agent-view');
           await expect(sheet.getByTestId('agent-view-model')).toHaveText(/^(Opus|Sonnet|Haiku|Fable) \d/);
           await expect(sheet.getByTestId('agent-view-effort')).toHaveText(/\S/);
@@ -206,12 +206,12 @@ test.describe('native provider child-agent lifecycle', () => {
       });
       expect(sent.ok(), await sent.text()).toBe(true);
       await expect(page.getByTestId('assistant-message').last()).toContainText('CODEX CHILD RUNNING', { timeout: SETTLE_MS });
-      const row = page.getByTestId('sent-away-row');
+      const row = page.getByTestId('subagent-row');
       await expect(row).toHaveCount(1);
       await expect(row).toHaveAttribute('data-state', 'running');
-      await expect(row.getByTestId('sent-away-stop')).toBeVisible();
+      await expect(row.getByTestId('subagent-stop')).toBeVisible();
 
-      await row.getByTestId('sent-away-stop').click();
+      await row.getByTestId('subagent-stop').click();
       await expect(row).toHaveAttribute('data-state', 'stopped', { timeout: SETTLE_MS });
       await expect(row).toContainText('Stopped');
       await expect(page.getByTestId('assistant-message').last()).toContainText('CODEX CHILD RUNNING');
@@ -221,8 +221,8 @@ test.describe('native provider child-agent lifecycle', () => {
 
       await page.reload();
       await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
-      await expect(page.getByTestId('sent-away-row')).toHaveCount(1);
-      await expect(page.getByTestId('sent-away-row')).toHaveAttribute('data-state', 'stopped');
+      await expect(page.getByTestId('subagent-row')).toHaveCount(1);
+      await expect(page.getByTestId('subagent-row')).toHaveAttribute('data-state', 'stopped');
       await expect(page.getByTestId('assistant-message').last()).toContainText('CODEX CHILD RUNNING');
     } finally {
       if (sessionId) {

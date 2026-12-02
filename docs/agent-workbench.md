@@ -3,7 +3,7 @@
 > Runtime note (August 2026): the Node sidecar described in the historical
 > design below has been replaced by `server/src/workbench/`. Atelier drives
 > Claude Code and Codex directly from its Rust binary; no Node/npm runtime or
-> helper process is shipped or started. The wire contract and UI behavior below
+> sidecar server process is shipped or started. The wire contract and UI behavior below
 > remain authoritative, while sidecar-specific sections are implementation
 > history. The current runtime, packaging, transcript paging and performance
 > contract is [ACP transport](architecture/acp-transport.md).
@@ -653,10 +653,10 @@ costs one re-read and gains the finished work (bw-dmxj.14).
 asked for with ACP `session/load` and fed through the same normalizer the live
 `session/update` stream goes through, so a replayed chat and a live one are the
 same chat drawn by the same code (§3). One case is read the kit's own way
-instead: a Claude chat that sent work off to a helper. On load, the bundled
+instead: a Claude chat that started a subagent. On load, the bundled
 claude adapter suppresses every `Task` call, meaning to send `subagent_spawned`
-in its place — but it only recognises a helper from transcript entries carrying
-`parent_tool_use_id`, and this Claude writes helper transcripts to a
+in its place — but it only recognises a subagent from transcript entries carrying
+`parent_tool_use_id`, and this Claude writes subagent transcripts to a
 `subagents/` directory instead, never inline. So the calls vanish and nothing
 takes their place: a chat that sent three agents off replays as if it had worked
 alone (measured 2026-09-03; the chat that proved it is
@@ -843,7 +843,7 @@ read against — a reading built from what a line *ought* to look like would be
 built on nothing. The shapes below were therefore counted rather than
 remembered: every record on this machine, 2,777 of them, 754,615 lines,
 2026-08-21. The counts are of lines this reading can reach, so the 203,428 that
-belong to agents a chat sent off are excluded from every row but their own.
+belong to a chat's subagents are excluded from every row but their own.
 
 **Where the kit does rule, its rule is lifted rather than guessed.** Its own
 reader decides whether a `user` line is the person talking before it will use it
@@ -851,7 +851,7 @@ as a chat's last prompt, and it does so with two patterns —
 `/^\[Request interrupted by user[^\]]*\]/` and a test for a line opening with an
 XML-ish tag — plus a rule that a line carrying a `tool_result` is never his.
 Those are taken as written. The tag test is applied narrower here, to the tags
-that are the kit talking to itself: a helper's finish notice has the same shape
+that are the kit talking to itself: a subagent's finish notice has the same shape
 and *is* something an agent is expected to answer, and calling it settled would
 put a chat to sleep in the middle of the turn it started.
 
@@ -861,8 +861,8 @@ and where it does not, the end of the record is the only evidence on the
 machine. `answerOwed` (`src/workbench/chat-state.ts`) reads it; `lastSaidSync`
 (`workbench/src/record-tail.ts`) finds the line, scanning backwards in doubling
 windows because the physical last line of a record is usually not conversation
-at all: of 2,777 records, 1,455 end on a line belonging to an agent the chat
-sent off and 872 on the kit's own note of the last prompt.
+at all: of 2,777 records, 1,455 end on a line belonging to one of the chat's
+subagents and 872 on the kit's own note of the last prompt.
 
 | Line, as the kit writes it | Seen | How the end of a record reads it | Verdict |
 | --- | --- | --- | --- |
@@ -873,10 +873,10 @@ sent off and 872 on the kit's own note of the last prompt.
 | `user`, `tool_result` with `is_error` — a command refused or failed | within the above | An answer is owed: the agent still has to say what it does about it | Drawn: mid-turn |
 | `user`, `[Request interrupted by user]` / `…for tool use` — the person stopped the turn | 594, and the last word in 93 records | **Nothing is owed.** Matched with the kit's own pattern | Fault filed and fixed (bw-96is.30): it read as working for ever |
 | `user`, `<command-name>…` and `<local-command-stdout>…` — a slash command's echo and what it printed | 655, and the last word in 59 records | Nothing is owed; the kit's own reader skips these too | Fault filed and fixed (bw-96is.30) |
-| `user`, `<task-notification>…` — a helper the agent sent off has finished | 1,303 | An answer **is** owed: this is what wakes a turn | Drawn; deliberately kept out of the rule above |
+| `user`, `<task-notification>…` — a subagent the agent started has finished | 1,303 | An answer **is** owed: this is what wakes a turn | Drawn; deliberately kept out of the rule above |
 | `user` with `isCompactSummary` — what a compaction left in place of the history | 409 | Nothing is owed by itself, and the kit does not count it as something he said either | Drawn: the prompt after it reads as any other |
 | `user` or `assistant` with `isMeta` — the kit's own aside | 1,085 | Not conversation; skipped before the end is read | Deliberately not drawn |
-| anything with `isSidechain` — a turn belonging to an agent this chat sent off | 203,428 | Not this conversation; skipped | Deliberately not drawn (§6.3.2) |
+| anything with `isSidechain` — a turn belonging to one of this chat's subagents | 203,428 | Not this conversation; skipped | Deliberately not drawn (§6.3.2) |
 | `assistant`, `tool_use` — it asked for a tool | 89,631 | An answer is owed | Drawn, and the command is drawn while it runs |
 | `assistant`, `text`+`tool_use` — it said a word and then asked | 1 | An answer is owed: every block is read, not the first that says something | Drawn |
 | `assistant`, `thinking` alone — the middle of a think | 43,901, and the last word in 0 records | **An answer is owed:** a turn never ends on a thought | Fault filed and fixed (bw-96is.30): a long think fell to Idle after ten seconds |
@@ -894,7 +894,7 @@ over; if the reading still calls it a turn in flight, that chat draws Working
 for ever wherever its client writes no status of its own. Run over every record
 on this machine with the app's own functions rather than a copy of them:
 **182 such records before, 30 after.** The 30 that remain are all genuine — 8
-processes killed mid-tool-call, 11 helper notices a dead agent never answered,
+processes killed mid-tool-call, 11 subagent notices a dead agent never answered,
 11 prompts nobody came back to — and none of them draws anything, because a dead
 client is not in the running set and a chat with no external session is read
 from our own side instead.
@@ -970,7 +970,7 @@ Results, questions, images and comparisons stay in the chat.
 - **Composer** — multiline, paste/drop an image, `@` opens file completion,
   `/` opens the typed-command menu, Stop replaces Send while a turn runs.
 - **Right rail** — the chat's own second column, collapsible and remembered:
-  every agent it sent off, and what the work cost
+  every subagent it started, and what the work cost
   (§8.2.6).
 
 #### 8.2.1 The open chat's own line
@@ -997,7 +997,7 @@ how full the conversation is and how much of the account's own allowance is
 left — three numbers that do not grow, each wearing its own mark so a row of
 them does not read as one figure (bw-7ks.22.13). The spend is the provider's own
 dollars while a chat is being driven and the record's own tokens on a chat that
-is not, and both count every agent the chat sent off (§8.2.7, bw-7ks.22.8). The
+is not, and both count every subagent the chat started (§8.2.7, bw-7ks.22.8). The
 two are never converted into one another and never added together.
 
 #### 8.2.2 What a working chat shows (bw-f1q)
@@ -1155,8 +1155,8 @@ Every kind therefore carries an audience beside its family, in `FOR`
   something failed, a busy service being ridden out, the chat compacting itself,
   a mode or model that actually changed, an agent that came home having failed.
 - **The machine's own** is its housekeeping: an allowance window merely opening,
-  status pings, his own rules starting and finishing, memory being recalled, an
-  agent sent off or home unharmed. The panel is the list of agents (§8.2.7), so
+  status pings, his own rules starting and finishing, memory being recalled, a
+  subagent starting or finishing without error. The panel is the list of agents (§8.2.7), so
   the chat drawing a line per dispatch says the same thing twice — the manager's
   ruling of 2026-08-20.
 - **A kind that means different things by how it went is settled by the driver,
@@ -1227,7 +1227,7 @@ the family carries the colour and the mark:
 | `failed` | an error result, a permission denied, a model refusal, a mirror error, a hook that failed, a sign-in that went wrong, a plugin that would not install | `--danger`, a warning triangle |
 | `waiting` | a busy service being ridden out (`system/api_retry`) | `--status-review`, a turning arrow, with how many times |
 | `memory` | the chat compacting itself, the answer to `/compact`, what it recalled, earlier messages not drawn | `--epic`, a folding mark |
-| `background` | an agent sent off, an agent reporting back, a mode or model change, anything the machine wanted him to know rather than to act on | `--info`, a small robot |
+| `background` | a subagent starting, a subagent reporting back, a mode or model change, anything the machine wanted the user to know rather than to act on | `--info`, a small robot |
 | `breathing` | hooks starting and finishing cleanly, status pings, tool-use summaries, anything with nothing to say | `--text-faint`, a dot |
 
 Three rules hold this together, and each of them is a fault it already had:
@@ -1450,19 +1450,19 @@ value shown is the sample's.
 | `system/status` | `compacting` | Folding this chat up to make room | machine |
 | `system/status` | `idle` | Sitting idle | machine |
 | `system/status` | `requesting` | Asking the model | machine |
-| `system/task_notification` | `completed` | A sent-off agent finished: what it did | machine |
-| `system/task_notification` | `failed` | A sent-off agent failed: what it did | you |
-| `system/task_notification` | `stopped` | A sent-off agent was stopped: what it did | machine |
-| `system/task_progress` | — | A sent-off agent is still going | machine |
-| `system/task_started` | — | Sent off a piece of work. | machine |
+| `system/task_notification` | `completed` | A subagent finished: what it did | machine |
+| `system/task_notification` | `failed` | A subagent failed: what it did | you |
+| `system/task_notification` | `stopped` | A subagent was stopped: what it did | machine |
+| `system/task_progress` | — | A subagent is still running | machine |
+| `system/task_started` | — | Started a subagent. | machine |
 | `system/task_summary` | `cleared` | This chat has nothing on the go. | machine |
 | `system/task_summary` | `doing` | Working on: reading the settings. | machine |
-| `system/task_updated` | `completed` | A sent-off agent has finished. | machine |
-| `system/task_updated` | `failed` | A sent-off agent failed. | machine |
-| `system/task_updated` | `killed` | A sent-off agent was stopped. | machine |
-| `system/task_updated` | `paused` | A sent-off agent is in background. | machine |
-| `system/task_updated` | `pending` | A sent-off agent is waiting to start. | machine |
-| `system/task_updated` | `running` | A sent-off agent is running. | machine |
+| `system/task_updated` | `completed` | A subagent has finished. | machine |
+| `system/task_updated` | `failed` | A subagent failed. | machine |
+| `system/task_updated` | `killed` | A subagent was stopped. | machine |
+| `system/task_updated` | `paused` | A subagent is in the background. | machine |
+| `system/task_updated` | `pending` | A subagent is waiting to start. | machine |
+| `system/task_updated` | `running` | A subagent is running. | machine |
 | `system/thinking_tokens` | — | *nothing, on purpose: an estimate twice a second, drawn as the thinking counter* | — |
 | `system/worker_shutting_down` | — | This chat stopped running. | you |
 | `tool_use_summary` | — | A tool call, summarised. | machine |
@@ -1520,7 +1520,7 @@ then drives the real driver once per kind and state. It fails on a kind or state
 the table has never heard of, on a sentence with an identifier-shaped word in it,
 on a state that draws nothing, on one that lands in front of the wrong reader, on
 a sentence that prints a field its message never carried — `Retrying (undefined
-of undefined)`, and `A sent-off agent finished: ""`, which was the two quote
+of undefined)`, and `A subagent finished: ""`, which was the two quote
 marks JSON writes for a missing value (bw-iiv6.15) — and on any of the 626 rows
 of the manager's own record drawing a wire word once restated.
 
@@ -1603,7 +1603,7 @@ swallow either:
 
 | what it is | filed as | the line he gets |
 |---|---|---|
-| a sent-off agent reporting back | `system/task_notification` | what the agent said, and to him only when it FAILED |
+| a subagent reporting back | `system/task_notification` | what the agent said, and to the user only when it FAILED |
 | the kit's note about a picture he pasted | `user/pasted_image` | "You pasted a picture." |
 | a marker where something of his interrupted the run | `user/synthetic` | "You stopped this run." |
 | a slash command he ran | — *his* | the command, with the kit's tags off |
@@ -1765,7 +1765,7 @@ phone's width, and the conversation is what the reader came for.
 
 What it holds, in this order:
 
-- **The agents it sent off** — §8.2.7. The tallest thing in the rail and the
+- **Its subagents** — §8.2.7. The tallest thing in the rail and the
   reason the rail exists, so it takes the rest of the column.
   What still runs is what the reader opened the rail for, so those rows come
   first inside the section and the ones that are over stay behind a control
@@ -1781,25 +1781,25 @@ shut, and a number behind a shut rail is a number nobody reads.
 A rail and not a tab: its whole job is to answer *what is happening away from
 here* without leaving the words that sent it.
 
-#### 8.2.7 Every agent the chat sent off (bw-7ks.22)
+#### 8.2.7 Every subagent the chat started (bw-7ks.22)
 
 Constraint: work a chat hands to another agent is a **row you can see, open and
 steer**, from the moment it is sent to the moment it answers. Today it is a grey
 line ranked `detail` — grey and easy to scroll past — and then silence
 until a result appears in the parent's speech as if the parent had done it.
 
-**One row per piece of sent-off work**, and the panel is a work panel rather
-than a subagent panel: the kit's own list of background work names four kinds —
-a helper agent, a command left running, a watch, a scripted run — and all four
+**One row per background task**, and the panel lists all background work, not
+only subagents: the kit's own list of background work names four kinds —
+a subagent, a command left running, a watch, a scripted run — and all four
 are work the chat is waiting on, so all four get a row and the kind is a mark on
 the row.
 
 | column | what it says | where it comes from |
 |---|---|---|
 | what | the brief in its own words, one line | `task_started.description` |
-| kind | helper, command, watch, run | the background-work list |
-| agent | the helper definition, such as `screen-check` | `agentType` on the sent-off row |
-| model | which model this one runs | the kit's list of agents, and the model on the helper's own messages |
+| kind | subagent, command, watch, run | the background-work list |
+| agent | the subagent definition, such as `screen-check` | `agentType` on the subagent's row |
+| model | which model this one runs | the kit's list of agents, and the model on the subagent's own messages |
 | for | how long it has been going, live | `task_progress.usage.duration_ms`, counted from the start where absent |
 | spent | tokens, and how many calls it has made | `task_progress.usage` |
 | doing | its own last line, refreshed about every 30s | progress summaries |
@@ -1807,29 +1807,29 @@ the row.
 
 **Every one of those numbers already arrives and is thrown away.** Nothing here
 needs a new source; it needs the driver to stop discarding what it is handed.
-The one genuinely new cost is the progress sentence, which re-uses the helper's
+The one genuinely new cost is the progress sentence, which re-uses the subagent's
 own cache rather than paying for a fresh read.
 
-**Its own conversation opens from its row** (bw-7ks.22.4). A helper's turns are
+**Its own conversation opens from its row** (bw-7ks.22.4). A subagent's turns are
 a conversation like any other and are drawn by the same renderer as the parent's
-— the transcript and the live stream are one code path (§4), and a helper is
+— the transcript and the live stream are one code path (§4), and a subagent is
 just a stream with a parent. Clicking the row opens it in place of the parent's
-transcript, with the way back where the reader expects it.
+transcript, with the way back where the user expects it.
 
 **Steering is three tiers, and the honest reason there are three**
 (bw-7ks.22.5). Neither provider gives anyone a private input channel into a running
-helper, so we do not pretend to have one:
+subagent, so we do not pretend to have one:
 
 1. **Direct** — stop it, or put it in the background and let it run on. Both are
    the kit's own controls (`stopTask`, `backgroundTasks`) and both are exact;
    the row says **Background** and then **in background**, not the wire's
    `parked` token.
-2. **Its own asks** — a permission ask a helper raised is answered on the
-   helper's row, attributed to the helper that raised it, not to the parent it
+2. **Its own asks** — a permission request a subagent raised is answered on the
+   subagent's row, attributed to the subagent that raised it, not to the parent it
    arrived through.
-3. **Relayed** — a typed message goes to the parent, naming which helper it is
+3. **Relayed** — a typed message goes to the parent, naming which subagent it is
    for, because that is the only road either provider offers. Codex's own
-   documentation says to ask the parent to steer a running helper; Claude has
+   documentation says to ask the parent to steer a running subagent; Claude has
    no other door either. The row says the message was relayed, so nobody reads
    a delivered word as a private one.
 
@@ -1858,9 +1858,9 @@ which is a way of getting it wrong (kit 2.1.237, measured 2026-08-20):
   carries an `agentID`, but the task messages carry no `agent_id` at all, so
   that id cannot be matched to the `task_id` a row is keyed by — it is a
   different id-space. Attribution is worked out instead from the parentage every
-  one of a helper's words already carries: the driver notes, as it reads them,
-  which calls a helper made, and `toolUseID` then leads back to the call that
-  sent the helper and from there to its row. Nothing new is asked of the kit.
+  one of a subagent's messages already carries: the driver notes, as it reads them,
+  which calls a subagent made, and `toolUseID` then leads back to the call that
+  started the subagent and from there to its row. Nothing new is asked of the kit.
 - **A row waiting to be answered says so itself.** It reads `waiting on you`
   from the moment the ask goes out until it is answered, said by the driver
   rather than waited for from the kit's next report about that task — which is
@@ -1887,48 +1887,48 @@ which is a way of getting it wrong (kit 2.1.237, measured 2026-08-20):
 **Four faults this closes on the way past**, each of which is why the picture is
 missing today rather than merely thin:
 
-- a helper's words are never forwarded, because the driver does not ask for them
+- a subagent's messages are never forwarded, because the driver does not ask for them
   (bw-7ks.22.2);
-- "sent off" is filed as `detail`, so the one line that exists is hidden by
+- the subagent start is filed as `detail`, so the one line that exists is hidden by
   default, and the line saying it came back is not drawn at all: the driver
   skips a quiet line a line just before it already said — meant for the kit
-  reporting one thing in two shapes — and a helper's own words were kept in that
-  same breath, so a helper answering "DONE" ate "DONE (completed)", which quotes
+  reporting one thing in two shapes — and a subagent's own messages were kept in that
+  same breath, so a subagent answering "DONE" ate "DONE (completed)", which quotes
   it by design. The panel then said finished while the conversation never said
   it came home (bw-7ks.22.6);
 - a chat read back from the record has **no agents at all**: not a flattened
-  helper, not a dropped one — none. The kit files a helper's whole conversation
+  subagent, not a dropped one — none. The kit files a subagent's whole conversation
   in a file of its own beside the record, `<chat>/subagents/agent-<id>.jsonl`,
-  with an `agent-<id>.meta.json` naming the call that sent it off, and the
+  with an `agent-<id>.meta.json` naming the call that started it, and the
   chat's own record keeps one call and one answer. Nothing here ever opened
   that directory, so a chat found on disk had an empty panel, nothing to open,
-  and a card only a helper ever touched on no chat anywhere. The fix reads
+  and a card only a subagent ever touched on no chat anywhere. The fix reads
   those files at import and says them as the events the live wire would have
   carried, so one drawing serves both paths (bw-7ks.22.7, kit 2.1.237,
   measured 2026-08-20; the tail reader's line discarding sidechain messages is
   vestigial — no such line reaches a parent's record on this version, and it
-  still guards against pointing the tail at a helper's own file);
-- **how a helper went is on the call that sent it, and nowhere in its own
-  record.** A helper's file says what it did and stops there: nothing in it
-  marks a last line as last, let alone as a failure, and a helper that gave up
+  still guards against pointing the tail at a subagent's own file);
+- **how a subagent ended is on the call that started it, and nowhere in its own
+  record.** A subagent's file says what it did and stops there: nothing in it
+  marks a last line as last, let alone as a failure, and a subagent that gave up
   said so only in words. The answer is the `is_error` on the `tool_result`
   answering the Task call — the same signal the live driver reads to choose
   `done` from `failed`. Both the reading paths ignored it and drew every row
-  finished, so a helper watched failing was green when the chat was reopened,
-  and one that failed while a reader followed it went green the moment its
+  finished, so a subagent seen failing was green when the chat was reopened,
+  and one that failed while the user followed it went green the moment its
   answer landed (bw-7ks.22.28);
 - a chat nobody is driving says nothing about what it cost, and what it cost is
-  mostly the work it sent away. The claim this job opened with — that a turn's
+  mostly the work its subagents did. The claim this job opened with — that a turn's
   cost counts the main loop only — is **false for a live Claude chat** and was
-  measured false on the way past (2026-08-20, kit 2.1.237): a turn that sent one
-  agent off reported `$0.2399167`, which is its own `$0.232197` plus that
-  helper's `$0.007720` exactly, and the kit's own contract says the dollars
+  measured false on the way past (2026-08-20, kit 2.1.237): a turn that started one
+  subagent reported `$0.2399167`, which is its own `$0.232197` plus that
+  subagent's `$0.007720` exactly, and the kit's own contract says the dollars
   cover the same calls as its per-model totals — main loop, Task subagents,
   sidechains and workflow agents alike. Only its `usage` field is main-loop-only,
   and that is the field the fullness gauge wants. What was genuinely missing is
   the other chat: one found on disk has no result message to read a figure off,
   so it showed no spend at all. It now says one, worked out from the record —
-  every turn the chat itself was answered on, plus the whole of every helper's
+  every turn the chat itself was answered on, plus the whole of every subagent's
   own file — and in tokens, because tokens are what a record states and a price
   worked out here from a table of our own would be a guess wearing a dollar sign
   (bw-7ks.22.8, and see bw-wg89 for what the same misreading does to the spend
@@ -1940,44 +1940,44 @@ command family, and a provider is still one driver file:
 - `agent.started` / `agent.progress` / `agent.finished` — the row and its
   numbers;
 - `message.started` gains `parentToolCallId`, exactly as `tool.started` already
-  carries it, so a helper's speech is filed under its own row by the same
+  carries it, so a subagent's messages are filed under its own row by the same
   attribution that already files its calls there;
 - `agent.stop`, `agent.park`, `agent.say` — the three tiers, going the other
   way.
 
-**A helper's ending and its last words race, and the ending usually wins.** A
-native Claude helper is ended in one of three ways, and only one of them is the
-helper saying so: an ending of its own (`subagent_state_update`), the
+**A subagent's ending and its last messages race, and the ending usually wins.** A
+native Claude subagent is ended in one of three ways, and only one of them is the
+subagent reporting it: an ending of its own (`subagent_state_update`), the
 dispatching `Task` call completing, or the turn finishing. Launched async, the
-helper goes on talking after the first two, so whichever fired announced a
-result the reader could see was wrong: the card for a helper sent to read two
+subagent goes on writing after the first two, so whichever fired announced a
+result the user could see was wrong: the card for a subagent started to read two
 files said "I'll read both files." (measured on a live chat, 2026-09-03).
 
-So every place that ends a helper records the result it announced, and the end
-of the turn compares what the helper actually said against that — not against
+So every place that ends a subagent records the result it announced, and the end
+of the turn compares what the subagent actually said against that — not against
 any one path's idea of it, since which path fires is a race — and says the whole
 of it again if there is more. The record is kept across turns rather than
-drained with each one: an async helper outlives the turn that launched it, and a
+drained with each one: an async subagent outlives the turn that launched it, and a
 turn starting from an empty record would report its tail as though it were the
 whole report.
 
-There used to be a fourth ending: the chat speaking again, read as the helper
-being over because for some helpers the kit sends no ending at all. It is a
-guess about a helper that is still out, and on ten live runs it was wrong twice
-— the chat answered while the helper was still reading, and the card kept that
+There used to be a fourth ending: the chat speaking again, read as the subagent
+being over because for some subagents the kit sends no ending at all. It is a
+guess about a subagent that is still running, and on ten live runs it was wrong twice
+— the chat answered while the subagent was still reading, and the card kept that
 first sentence until the correction landed, which on a failing run was after the
-reader had already looked. A helper still out is running; nothing but its own
+user had already looked. A subagent that has not ended is running; nothing but its own
 ending or the end of the turn says otherwise. What it says meanwhile is kept, so
 the turn's ending reports the whole of it.
 
-**The two ids a native helper arrives under.** `subagent_spawned` names a
-session id; the helper's actual work arrives on the parent session stamped
+**The two ids a native subagent arrives under.** `subagent_spawned` names a
+session id; the subagent's actual work arrives on the parent session stamped
 `_meta.claudeCode.parentToolUseId` — the `Task` call — and the kit sends no
 `tool_call` start for it. The only authoritative join is
 `_meta.claudeCode.toolResponse.agentId` on that call's update, which arrives
 after the rows are already drawn and, in async mode, carries no content at all.
-Where exactly one helper is out and its call was never announced, the call is
-taken to be that helper's; where two are out, no guess is made and the rows keep
+Where exactly one subagent is running and its call was never announced, the call is
+taken to be that subagent's; where two are out, no guess is made and the rows keep
 the call they came with. Being wrong here opens an empty pane.
 
 **A message the provider replaces is finished, not left open.** Claude starts a
@@ -1987,7 +1987,7 @@ replacement is the ending: measured on a live chat, two of a turn's four
 messages were started and never finished, so the reader's transcript kept them
 open for the rest of the session.
 
-Codex helpers shipped 2026-03-16 and are the same shape: their own definition
+Codex subagents shipped 2026-03-16 and are the same shape: their own definition
 file, their own model and effort, threads the parent surfaces, steering asked of
 the parent. So the capability matrix row that said Codex has none is stale, and
 is corrected in §3.3. Where a provider cannot do one of the three tiers, that
@@ -2025,7 +2025,7 @@ Polling from the browser is what this replaced. The chips then moved only when
 the chat they sat on moved, so a conversation left sitting while another spent
 showed a figure minutes old (bw-dmoe).
 
-**The kit is asked through one helper of ours, and nothing is derived.** The
+**The kit is asked through one function of ours, and nothing is derived.** The
 five-hour and weekly figures are the server's, reached through the Claude SDK's
 own `/usage` channel. The sidecar keeps a session of its own with nothing to say
 for the purpose, and shuts it down after four idle minutes — measured
@@ -2103,13 +2103,13 @@ on an element deliberately deleted (bw-t26l.20).
 **Ten words, one list, and never one word for five things.** `DOING_WORD` in
 `chat-state.ts` is the whole vocabulary a chat may be in — summarising itself,
 thinking, answering, running a command, waiting on the reader, retrying, a
-helper working, working, idle, and unknown — each with its own mark
+subagent working, working, idle, and unknown — each with its own mark
 (`DOING_MARK`) and its own answer to whether a clock counts against it
 (`DOING_COUNTS`). Every screen reads that one table. Before it, a running chat
 was a single yes-or-no: busy, or not. The manager's screenshot, 2026-08-22, is
 a two-minute compaction drawn as `Working 1h 38m` beside a command card that
 had already finished — one word for a compaction, a think, a permission prompt
-nobody had answered, a wait on a usage limit, and three helpers grinding away.
+nobody had answered, a wait on a usage limit, and three subagents still running.
 
 **Told beats read, and the order is a rule.** `whatItIsDoing` combines exactly
 two tiers. **Told** is a signal the session emitted about itself: our own
@@ -2392,13 +2392,13 @@ carrying `conversations` at 14:00.
 
 So `absorb` checks the shape of the one frame that carries structure, the
 message handler catches anything else, and both answer the same way:
-`useHelperMismatch()` goes true, the list draws one line saying the helper is out
+`useServerMismatch()` goes true, the list draws one line saying the server is out
 of date, and the rest of the stream keeps working. What is known about which
 chats are open elsewhere goes to `null` — never to an empty set, which would show
 every external session as free and open the composer on a conversation somebody is typing
 in, the exact door `bw-dmxj.12` closed. It clears itself on the first frame that
 does read, so a restarted sidecar heals the open tab without a reload
-(bw-96is.24; `helper-of-another-age.test.tsx`).
+(bw-96is.24; `server-of-another-age.test.tsx`).
 
 **The rule.** A wire word this app owns both ends of is still a wire word across
 time, because the two ends are restarted independently. Changing what one
@@ -2466,7 +2466,7 @@ chat's own record file, whole. Two traps, both measured on record `bde56edd`:
    `workbench/src/record-tail.ts` reads the file whole instead (124ms on 30MB),
    which is the only source that spans every forgetting.
 
-Helpers are added in from their own files (`helpersOf`), so work sent away is
+Subagents are added in from their own files (`subagentsOf`), so subagent work is
 counted rather than lost with the agent that did it.
 
 **One route, both halves.** `GET /api/workbench/tokens?session=<id>` returns
@@ -2680,7 +2680,7 @@ previous screen unless the frontend is built first by hand (`bw-a4o`); and
 every browser check and screenshot run leaves its chats on whichever list it
 was pointed at (`bw-guo`).
 
-Two more were found while the sent-off-agent panel was built and are filed
+Two more were found while the subagent panel was built and are filed
 open: a browser that loses its stream and reconnects is subscribed again but
 never re-follows the chat it was reading, so a chat another program is driving
 goes quiet after the first drop (`bw-tous`); and the chat's own working line

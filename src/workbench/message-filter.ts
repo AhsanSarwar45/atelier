@@ -157,8 +157,8 @@ const KIND_LABELS: Record<string, string> = {
   'system/compact_boundary': 'Compactions',
   'system/memory_recall': 'Memory recalled',
   'system/status': 'Status pings',
-  'system/task_started': 'Agents sent off',
-  'system/task_notification': 'Agents reporting back',
+  'system/task_started': 'Subagents started',
+  'system/task_notification': 'Subagents reporting back',
   'system/informational': 'Notices',
   'system/notification': 'Notices',
   mode: 'Mode changes',
@@ -255,9 +255,9 @@ export function treeOf(items: TranscriptItem[]): KindNode[] {
   // retries is one row with an 8 on it, and a count of 8 beside a switch that
   // removes one row would be a lie about what turning it off costs.
   const tally = new Map<KindId, number>();
-  // Work the chat sent away is not in the conversation at all (see `showing`),
-  // so it is not in what turning a switch off would cost him either.
-  for (const row of drawnRows(items.filter((item) => !sentAway(item)))) {
+  // Subagent work is not in the conversation at all (see `showing`),
+  // so it is not in what turning a switch off would cost the user either.
+  for (const row of drawnRows(items.filter((item) => !fromSubagent(item)))) {
     const id = row.row === 'machine' ? statusOf(row.audience, row.family, row.kind) : kindOf(row.item);
     tally.set(id, (tally.get(id) ?? 0) + 1);
   }
@@ -399,8 +399,8 @@ export const EVERYTHING: ReadonlySet<KindId> = new Set<KindId>();
  * machine's own side is the one exception, and it is not a close call. Over
  * three days of this manager's real chats, most of what was drawn by default
  * was the machine talking to itself: which mode it is in, an allowance window
- * that is open, an agent sent off and an agent home again. He cannot act on any
- * of it, and it buried the few lines he could (bw-6jq5). The count itself lives
+ * that is open, a subagent started and a subagent finished. The user cannot act on any
+ * of it, and it buried the few lines they could (bw-6jq5). The count itself lives
  * once, in docs/agent-workbench.md §8.2.4, beside the check that produces it.
  *
  * Off by audience rather than by family, because loudness was never the
@@ -413,16 +413,16 @@ export const EVERYTHING: ReadonlySet<KindId> = new Set<KindId>();
 export const QUIET: ReadonlySet<KindId> = new Set<KindId>(OFF_BY_DEFAULT.map(audienceKind));
 
 /**
- * Whether a row a helper produced is worth the manager's own transcript.
+ * Whether a row a subagent produced belongs in the main transcript.
  *
- * One thing is: a failure. A helper going wrong is what he must not have to
+ * One thing is: a failure. A subagent going wrong is what the user must not have to
  * click to find out about — the same judgement the machine side of the filter
- * already makes, where an agent that FAILED is his news and the same agent
+ * already makes, where an agent that FAILED is shown and the same agent
  * finishing quietly is not (see QUIET).
  *
  * A question is the other, and it never reaches this test: a question was never
- * one of the kinds that nest under the call that sent them, precisely so that a
- * helper stopped on a permission prompt cannot be filtered into silence.
+ * one of the kinds that nest under the call that started them, precisely so that a
+ * subagent stopped on a permission prompt cannot be filtered into silence.
  *
  * Everything else it did — its commands, its sentences, its thinking — is on
  * its own card in the rail and in the conversation opened from it.
@@ -432,17 +432,17 @@ function worthHisTranscript(item: TranscriptItem): boolean {
 }
 
 /**
- * Whether this row is work the chat sent away rather than the chat's own.
+ * Whether this row came from a subagent rather than from the chat itself.
  *
- * The one test behind both halves of the reader's transcript: what is drawn in
+ * The one test behind both halves of the user's transcript: what is drawn in
  * it, and what the counts beside the switches say drawing costs. They read the
  * same rows or the count is a lie about a price (bw-qdim.12).
  */
-export function sentAway(item: TranscriptItem): boolean {
+export function fromSubagent(item: TranscriptItem): boolean {
   // Coalesced rather than tested against null alone: the kit leaves the field
-  // off a call the chat made itself, so a row of his own arrives carrying
+  // off a call the chat made itself, so a row of the chat's own arrives carrying
   // `undefined` where the type promises `null`, and a strict test reads every
-  // one of them as a helper's.
+  // one of them as a subagent's.
   const parent =
     item.kind === 'tool' || item.kind === 'message' || item.kind === 'thinking' ? (item.parentId ?? null) : null;
   return parent !== null && !worthHisTranscript(item);
@@ -451,17 +451,17 @@ export function sentAway(item: TranscriptItem): boolean {
 /**
  * The rows this conversation draws.
  *
- * Work the chat sent away is NOT in it. The transcript is the manager's own
- * turn, and a helper's every command, sentence and thought drawn inline buried
+ * Subagent work is NOT in it. The transcript is the main agent's own
+ * turn, and a subagent's every command, sentence and thought drawn inline buried
  * that turn: one scout reading a directory put thirty rows between the question
  * he asked and the answer he was waiting for (the manager's screenshot,
- * 2026-08-25). None of it is lost — the card in the rail says what the helper is
+ * 2026-08-25). None of it is lost — the card in the rail says what the subagent is
  * doing this second, and the conversation opened from that card is the whole of
  * it (§8.2.7). What stays inline is what he has to act on: {@link
  * worthHisTranscript}.
  *
- * The call that sent the helper off stays too, of course: it is the chat's own
- * row, not the helper's, and hiding it would leave the work unaccounted for.
+ * The call that started the subagent stays too, of course: it is the chat's own
+ * row, not the subagent's, and hiding it would leave the work unaccounted for.
  *
  * Where a kind he switched off IS the call that sent one, everything under it
  * goes with it — hiding the call and leaving the work it spawned standing loose
@@ -476,7 +476,7 @@ export function showing(items: TranscriptItem[], off: ReadonlySet<KindId>): Tran
     const hidden =
       upward(kindOf(item)).some((id) => off.has(id)) ||
       (sentBy !== null && gone.has(sentBy)) ||
-      sentAway(item);
+      fromSubagent(item);
     if (hidden) gone.add(item.id);
     else kept.push(item);
   }

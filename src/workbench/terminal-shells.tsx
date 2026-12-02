@@ -66,7 +66,7 @@
  * Opening, closing and restoring are all asynchronous, and each of them has to
  * act on the list as it is when its answer arrives rather than as it was when
  * it was called. `shellsRef` and `picked` store that list; the state beside them is
- * what the window draws from. One helper writes both, so the two cannot drift.
+ * what the window draws from. One function writes both, so the two cannot drift.
  */
 'use client';
 

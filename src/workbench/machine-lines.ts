@@ -131,17 +131,17 @@ const BY_KIND: Record<string, MachineFamily | Record<NoteRank, MachineFamily>> =
   // the driver ranks the answer `note` and the ping `detail`.
   'system/status': { note: 'memory', detail: 'breathing' },
 
-  // News: an agent sent off, an agent home, the run changing under the reader,
-  // and anything the machine wanted him to know rather than to act on.
+  // News: a subagent started, a subagent finished, the run changing under the user,
+  // and anything the machine wanted them to know rather than to act on.
   //
-  // Sending one off is ranked `detail` on purpose — the driver skips a repeated
-  // `note` and three helpers sent off on one brief would lose two of their
+  // Starting a subagent is ranked `detail` on purpose — the driver skips a repeated
+  // `note` and three subagents started with one brief would lose two of their
   // lines — so both ranks are spelled out here. Left to the default, a `detail`
   // this map did not name would fall to breathing and start switched off, which
   // is a chat that delegated its whole turn reading as a chat that fell silent
   // (bw-7ks.22.6).
   'system/task_started': { note: 'background', detail: 'background' },
-  // A helper that came home having failed is a failure, and the driver ranks it
+  // A subagent that finished having failed is a failure, and the driver ranks it
   // `note` for exactly that reason; one that came home fine is news of the
   // quietest sort (bw-6jq5).
   'system/task_notification': { note: 'failed', detail: 'background' },
@@ -219,7 +219,7 @@ export function familyOf(kind: string, rank: NoteRank): MachineFamily {
  * and it keeps them whether he is watching or not.
  *
  * Where the answer turns on WHAT happened rather than on which kind it is, it
- * is written as a pair and the driver carries the split in the rank — a helper
+ * is written as a pair and the driver carries the split in the rank — a subagent
  * that failed, an allowance that ran out, a compaction that was asked for
  * rather than a status ping. That is the same idiom the families use above, and
  * it is why the driver ranks by outcome rather than by kind.
@@ -271,7 +271,7 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
   mode: 'you',
   model: 'you',
 
-  // Sent-off work is a panel of its own, and a line per dispatch on top of it
+  // Subagents have a panel of their own, and a line per dispatch on top of it
   // says the same thing twice — the manager's ruling of 2026-08-20. One that
   // came home having FAILED still speaks, which is the rank split.
   'system/task_started': 'machine',
@@ -375,7 +375,7 @@ function heldOver(kind: string, text: string): Audience | null {
 const SAID_INSTEAD: Record<string, string> = {
   rate_limit_event: 'Your usage allowance changed.',
   'system/background_tasks_changed': 'The list of background jobs changed.',
-  'system/task_updated': 'Something changed about an agent you sent off.',
+  'system/task_updated': 'Something changed about a subagent.',
 };
 
 /** What the old allowance sentence called each window, in today's words. */

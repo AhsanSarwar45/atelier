@@ -95,13 +95,13 @@ describe('the whole task', () => {
     expect(taskSpend(record).total.total).toBeGreaterThan(splitOf(spent).total);
   });
 
-  it('names what the work it sent away cost, apart and folded in', () => {
+  it('names what its subagents cost, apart and folded in', () => {
     const picture = taskSpend(record, [
       { model: 'claude-opus-5', spend: splitOf({ input_tokens: 1, output_tokens: 9 }) },
       { model: 'claude-haiku-4-5', spend: splitOf({ cache_read_input_tokens: 500 }) },
     ]);
-    expect(picture.helperCount).toBe(2);
-    expect(picture.helpers.total).toBe(510);
+    expect(picture.subagentCount).toBe(2);
+    expect(picture.subagents.total).toBe(510);
     expect(picture.own.total).toBe(3_390);
     expect(picture.total.total).toBe(3_900);
   });

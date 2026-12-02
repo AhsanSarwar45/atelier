@@ -196,7 +196,7 @@ fn here_endings() -> Vec<String> {
 /// The places the reader's own list names, as the PATH text spells them.
 ///
 /// This used to be a `which`/`where` we started, which is the one thing a
-/// search on a computer with no list of places cannot do: the helper is itself
+/// search on a computer with no list of places cannot do: `which` is itself
 /// only findable through that list, so with PATH emptied it could not be
 /// started and this step silently found nothing — for every tool, on every
 /// call (bw-oxrg.6). The text is handed in so the walk can be put to an
@@ -747,7 +747,7 @@ mod tests {
     ///
     /// This is the case the whole search exists for: a copy the machine starts
     /// at login inherits no list. Until bw-oxrg.6 that step asked `which` —
-    /// a helper itself only findable through the list it was standing in for —
+    /// a program itself only findable through the list it was standing in for —
     /// so with the list emptied nothing was found, for any tool, and the app
     /// called every dependency missing while all of them were installed.
     #[test]

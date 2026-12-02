@@ -280,7 +280,7 @@ the check, whatever the exit code.
   change), the hashes of their files and the harness files are taken in
   the chat's folder and stored with the grid. Nothing is locked: `prove`
   runs the checks as they are, and a proof made while a recorded check file
-  or a helper beside it differs lists them in `changedCheckFiles`.
+  or a test helper beside it differs lists them in `changedCheckFiles`.
 - Changed checks reopen nothing, but every proved cell whose resolved
   checks changed (a column's templates, or the cell's own) is marked
   `checks_changed` (`checks_changed` event). It reads stale until a passing

@@ -262,7 +262,7 @@ export async function reachable(path: string, deadlineMs: number): Promise<boole
 }
 
 /**
- * Helper for fetch with error handling
+ * Fetch an API path and turn a failed response into an error.
  */
 function fetchApi<T>(path: string, options?: ReadOptions): Promise<T> {
   const method = options?.method ?? 'GET';

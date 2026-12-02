@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs tests/e2e/root-grant.spec.ts on its own app stack: two free ports, a
-# run folder in this worktree, and the helper's socket inside it.
+# run folder in this worktree, and the root helper's socket inside it.
 #
 #   tests/e2e/run-root-grant.sh [playwright arguments]
 set -euo pipefail
@@ -19,7 +19,7 @@ export WORKBENCH_E2E_RUN="$ROOT/tests/.e2e-run-root-grant-$$"
 mkdir -p "$WORKBENCH_E2E_RUN"
 export ATELIER_SUDO_SOCKET="$WORKBENCH_E2E_RUN/sudo.sock"
 # The computer's password prompt, stood in for: it lets the command through as
-# this user, and the helper under test runs as this user too.
+# this user, and the root helper under test runs as this user too.
 printf '#!/bin/sh\nexec "$@"\n' > "$WORKBENCH_E2E_RUN/elevate"
 chmod +x "$WORKBENCH_E2E_RUN/elevate"
 export ATELIER_SUDO_ELEVATE="$WORKBENCH_E2E_RUN/elevate"

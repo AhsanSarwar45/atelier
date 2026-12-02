@@ -100,7 +100,7 @@ test.describe('a shell is a terminal', () => {
         timeout: SETTLE_MS,
       });
 
-      const row = page.locator('[data-testid="sent-away-row"][data-kind="command"]').first();
+      const row = page.locator('[data-testid="subagent-row"][data-kind="command"]').first();
       await expect(row).toBeVisible({ timeout: SETTLE_MS });
       await row.click();
 
@@ -135,7 +135,7 @@ test.describe('a shell is a terminal', () => {
       // Nothing is left in the working list. This is the manager's own screen
       // in one attribute: eight rows reading "Working" for fifteen hours were
       // eight rows this count never came down for.
-      const panel = page.getByTestId('sent-away-panel');
+      const panel = page.getByTestId('subagent-panel');
       await expect(panel).toHaveAttribute('data-running', '0');
       await panel.getByTestId('toggle-stopped-agents').click();
       await expect(row).toBeVisible();
@@ -145,7 +145,7 @@ test.describe('a shell is a terminal', () => {
       // is where the fifteen-hour rows on the manager's own board came from.
       await page.reload();
       await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
-      await expect(page.locator('[data-testid="sent-away-row"][data-kind="command"]').first()).toHaveAttribute(
+      await expect(page.locator('[data-testid="subagent-row"][data-kind="command"]').first()).toHaveAttribute(
         'data-state',
         'stopped',
         { timeout: SETTLE_MS },

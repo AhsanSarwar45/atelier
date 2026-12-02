@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * A chat in a git worktree outside the project's folder is listed in that
@@ -59,8 +59,8 @@ test('a chat in a worktree outside the project folder is listed, a stranger is n
   const stranger = join(FIXTURE, 'keystone-old');
   mkdirSync(stranger, { recursive: true });
 
-  const beside = writeChatWithHelper({ cwd: deep, sessionId: randomUUID(), branch: 'key-1239', card: 'bw-ggbj' });
-  const elsewhere = writeChatWithHelper({ cwd: stranger, sessionId: randomUUID(), branch: 'main', card: 'bw-ggbj' });
+  const beside = writeChatWithSubagent({ cwd: deep, sessionId: randomUUID(), branch: 'key-1239', card: 'bw-ggbj' });
+  const elsewhere = writeChatWithSubagent({ cwd: stranger, sessionId: randomUUID(), branch: 'main', card: 'bw-ggbj' });
 
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();

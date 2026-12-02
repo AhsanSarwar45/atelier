@@ -43,7 +43,7 @@ const ORDER = 'workbench.unsent-order';
  * only list this app is ever handed is one project's, and it leaves out the
  * chats an agent started unless he has asked for them — so a sweep by that list
  * would read every one of those as a chat that is gone and throw away what he
- * wrote in it. And a fuller list means asking the helper a second time on every
+ * wrote in it. And a fuller list means asking the server a second time on every
  * visit to the chat tab, which is the cost `chats-from-outside` pins at one.
  *
  * Fifty is far past the number of conversations anybody has half-written lines

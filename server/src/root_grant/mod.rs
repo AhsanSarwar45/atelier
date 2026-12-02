@@ -4,7 +4,7 @@
 //! for the owner to come and type a password. Now it asks once for a grant
 //! that lists the packages, services and files it needs, and for how long.
 //! The owner approves that grant in the chat with a passkey, from the computer
-//! or a phone. A root helper (`helper.rs`) then does what the grant lists, and
+//! or a phone. A root helper (`root_helper.rs`) then does what the grant lists, and
 //! only that, until the grant ends; logs every action, allowed or refused;
 //! and can undo the grant's changes.
 //!
@@ -13,7 +13,7 @@
 
 pub mod elevate;
 pub mod grant;
-pub mod helper;
+pub mod root_helper;
 pub mod passkey;
 pub mod setup;
 pub mod system;
@@ -27,12 +27,12 @@ use std::{
 
 use serde_json::{json, Value};
 
-/// Where the helper listens: `ATELIER_SUDO_SOCKET`, else where setup put it.
+/// Where the root helper listens: `ATELIER_SUDO_SOCKET`, else where setup put it.
 pub fn socket() -> PathBuf {
-    std::env::var_os("ATELIER_SUDO_SOCKET").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(helper::SOCKET))
+    std::env::var_os("ATELIER_SUDO_SOCKET").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(root_helper::SOCKET))
 }
 
-/// Ask the helper one thing and read its answer.
+/// Ask the root helper one thing and read its answer.
 pub fn call(request: Value) -> Result<Value, String> {
     let at = socket();
     let mut stream = UnixStream::connect(&at).map_err(|e| {
@@ -83,9 +83,11 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
     let json_out = args.iter().any(|a| a == "--json");
     let verb = args.first().map(String::as_str).unwrap_or("");
     match verb {
-        "helper" => {
-            let config = helper::Config::from_args(&args[1..])?;
-            helper::serve(config)?;
+        // Runs the root helper (the systemd service, `setup::SERVE`). The
+        // second name is the subcommand older versions wrote into the unit.
+        "serve" | "helper" => { // the root helper
+            let config = root_helper::Config::from_args(&args[1..])?;
+            root_helper::serve(config)?;
             Ok(0)
         }
         "setup" => setup::run(args.iter().any(|a| a == "--yes"), args.iter().any(|a| a == "--json")),

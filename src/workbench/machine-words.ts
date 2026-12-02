@@ -174,8 +174,8 @@ export const HOOK_MOMENT: Record<string, string> = {
   SessionEnd: 'when the chat closes',
   Stop: 'when the turn ends',
   StopFailure: 'when a turn ends badly',
-  SubagentStart: 'when a sent-off agent starts',
-  SubagentStop: 'when a sent-off agent ends',
+  SubagentStart: 'when a subagent starts',
+  SubagentStop: 'when a subagent ends',
   PreCompact: 'before the chat folds itself up',
   PostCompact: 'after the chat folded itself up',
   PermissionRequest: 'when something asks permission',
@@ -440,7 +440,7 @@ export const WORDS: Record<string, KindWords> = {
   },
 
   /**
-   * A sent-off agent coming home.
+   * A subagent finishing.
    *
    * The panel is the list of agents, so the chat says nothing about one unless
    * it FAILED — the manager's ruling of 2026-08-20. One he stopped himself is
@@ -465,7 +465,7 @@ export const WORDS: Record<string, KindWords> = {
     },
   },
 
-  /** A sent-off agent's row changing. All of it is drawn on the row itself. */
+  /** A subagent's row changing. All of it is drawn on the row itself. */
   'system/task_updated': {
     from: 'patch.status',
     kit: { type: 'SDKTaskUpdatedMessage', field: 'status' },
@@ -728,7 +728,7 @@ export const WORDS: Record<string, KindWords> = {
    *
    * The panel and the chip carry what is running; a grey line repeating it in
    * the conversation is the same thing said twice, which is the manager's own
-   * ruling about sent-off work.
+   * ruling about subagents.
    */
   'system/task_summary': {
     from: 'whether detail carries anything',
@@ -1052,7 +1052,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
   {
     kinds: ['system/task_notification'],
     means:
-      'a sent-off agent reporting back, arriving as a message in his name rather than as a message about the run. The same event and the same ruling: the panel is the list of agents, so the chat says nothing about one unless it FAILED',
+      'a subagent reporting back, arriving as a message in the name of the user rather than as a message about the run. The same event and the same ruling: the panel is the list of agents, so the chat says nothing about one unless it FAILED',
     knownBy: /^\[SYSTEM NOTIFICATION - NOT USER INPUT\]/,
     read: (text) => {
       const state = inside(text, 'status') || 'completed';
@@ -1063,7 +1063,7 @@ export const IN_HIS_NAME: NotHisWords[] = [
         kind: 'system/task_notification',
         rank: who === 'you' ? 'note' : 'detail',
         audience: who,
-        text: summary ? ended(summary) : `A sent-off agent ${said}.`,
+        text: summary ? ended(summary) : `A subagent ${said}.`,
         body: text,
       };
     },

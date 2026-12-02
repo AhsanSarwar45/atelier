@@ -11,7 +11,7 @@ import { expect, test } from '@playwright/test';
  *
  * `scripts/release-runs-anywhere.sh` asks the same question of the API. This
  * one asks it of the screen, because the screen is where the fault showed:
- * the helper used to be started from the checkout it was BUILT in, so on
+ * the chat server used to be started from the checkout it was BUILT in, so on
  * anybody else's machine the tab drew an empty list with an error over it and
  * nothing behind it (bw-8um.3.9).
  *
@@ -22,14 +22,14 @@ import { expect, test } from '@playwright/test';
  * What the fresh home DOES get is the reader's own Claude Code sign-in, linked
  * in. That is not a hole in the check — it is the case being checked. A friend
  * who installs this binary is signed into Claude Code and has no copy of our
- * source; the helper is the thing that has to arrive inside the binary, and the
+ * source; the chat server is the thing that has to arrive inside the binary, and the
  * agent it drives is deliberately theirs (workbench/src/claude-program.ts).
  *
  * Run: npx playwright test tests/e2e/chat-on-a-clean-machine.spec.ts
  * ATELIER_BINARY names a release binary to use instead of the built one.
  */
 
-/** The first run fetches the one kit the helper does not carry. That costs the network, once. */
+/** The first run fetches the one kit the chat server does not carry. That costs the network, once. */
 const FIRST_RUN_MS = 240_000;
 
 /** A real turn: a model answering over the network. */
@@ -107,7 +107,7 @@ test.describe('the chat on a computer that has never had a copy of this source',
 
     // Only what a program on a stranger's computer would have. Every switch
     // this project's own sessions export — and CARGO_MANIFEST_DIR, which is
-    // what used to point the helper back at the build machine — is absent
+    // what used to point the chat server back at the build machine — is absent
     // because it is not named here.
     const log = openSync(join(work, 'said.txt'), 'a');
     installed = spawn(BINARY, [], {
@@ -125,7 +125,7 @@ test.describe('the chat on a computer that has never had a copy of this source',
     expect(await answers(`${base}/api/health`, 60_000), 'the fresh copy never served').toBe(true);
     expect(
       await answers(`${base}/api/workbench/health`, FIRST_RUN_MS),
-      'the chat helper never came up behind the fresh copy',
+      'the chat server never came up behind the fresh copy',
     ).toBe(true);
 
     aProjectOfTheirOwn(join(work, 'their-project'));
@@ -168,12 +168,12 @@ test.describe('the chat on a computer that has never had a copy of this source',
     // empty list, because the thing the list reads from was never started.
     await expect(
       page.getByTestId('restore-error'),
-      'the chat pane is showing an error, so the helper did not answer',
+      'the chat pane is showing an error, so the chat server did not answer',
     ).toHaveCount(0);
 
-    // And the helper answers for itself, not merely fails quietly.
+    // And the chat server answers for itself, not merely fails quietly.
     const listed = await fetch(`${base}/api/workbench/sessions`);
-    expect(listed.ok, 'the helper did not answer for its own list of chats').toBe(true);
+    expect(listed.ok, 'the chat server did not answer for its own list of chats').toBe(true);
 
     // ---- a message, and an answer to it ---------------------------------
     await page.getByTestId('new-chat').click();
@@ -193,7 +193,7 @@ test.describe('the chat on a computer that has never had a copy of this source',
   });
 });
 
-/** The helper the fresh copy started, found by the port it was told to listen on. */
+/** The chat server the fresh copy started, found by the port it was told to listen on. */
 function sidecarPid(port: number): number | null {
   try {
     const out = execFileSync('ss', ['-lntpH', `sport = :${port}`], { encoding: 'utf8' });

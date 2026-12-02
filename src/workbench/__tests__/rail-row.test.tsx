@@ -44,7 +44,7 @@ class FakeStream {
   close(): void {}
 
 
-  /** The helper naming who is in a chat, and what that chat is doing. */
+  /** The server naming who is in a chat, and what that chat is doing. */
   saysWhoIsWorking(holds: { id: string; doing: string; detail?: string; since?: number }[]): void {
     this.onmessage?.(tagged('workbench', JSON.stringify({
         kind: 'running',

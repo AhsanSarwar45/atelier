@@ -15,12 +15,12 @@ export function patchClaudeLiveWindow(source) {
   const size = 'size: session.contextWindowSize,';
   const result = 'session.contextWindowSize = matchingModelUsage.usage.contextWindow;';
   const switched = 'session.contextWindowAuthoritative = seeded.authoritative;';
-  const helperAnchor = 'function inferContextWindowFromModel(';
+  const functionsAnchor = 'function inferContextWindowFromModel(';
   if (source.split(size).length !== 5 || source.split(result).length !== 2
-    || source.split(switched).length !== 2 || source.split(helperAnchor).length !== 2) {
+    || source.split(switched).length !== 2 || source.split(functionsAnchor).length !== 2) {
     throw new Error('Claude context-window anchors changed; audit the live-window patch');
   }
-  const helper = `/** The window the CLI measures against, asked once per turn (bw-si0em). */
+  const functions = `/** The window the CLI measures against, asked once per turn (bw-si0em). */
 const atelierLiveWindows = new WeakMap<object, number>();
 
 async function atelierLiveWindow(session: { query: Query; contextWindowSize: number }): Promise<number> {
@@ -38,7 +38,7 @@ async function atelierLiveWindow(session: { query: Query; contextWindowSize: num
   return asked;
 }
 
-${helperAnchor}`;
+${functionsAnchor}`;
   return source
     .replaceAll(size, 'size: await atelierLiveWindow(session),')
     .replace(result, `${result}
@@ -46,5 +46,5 @@ ${helperAnchor}`;
                 atelierLiveWindows.delete(session);`)
     .replace(switched, `${switched}
         atelierLiveWindows.delete(session);`)
-    .replace(helperAnchor, helper);
+    .replace(functionsAnchor, functions);
 }

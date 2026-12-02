@@ -94,7 +94,7 @@ test.describe('referencing Atelier things from the composer', () => {
   test.afterEach(async ({ request }) => {
     for (const { run, id } of made.splice(0)) {
       if (id) await request.delete(`${backend()}/api/projects/${id}`);
-      // A loaded machine can keep writing past the helper's own retries; give
+      // A loaded machine can keep writing past the server's own retries; give
       // it one more moment rather than fail a case that passed.
       try {
         discardFixture(run);

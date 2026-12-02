@@ -9,10 +9,10 @@
 //!
 //! The interface these tests hold:
 //!
-//! - `atelier sudo helper --socket S --state D --root R --bin B --keys K --rp-id ID [--minute-seconds N]`
+//! - `atelier sudo serve --socket S --state D --root R --bin B --keys K --rp-id ID [--minute-seconds N]` (the root helper)
 //!   serves the socket. In production it is a root service with fixed paths;
 //!   the flags exist so a test can point it at scratch ones.
-//! - Every other `atelier sudo` command reaches the helper at `ATELIER_SUDO_SOCKET`.
+//! - Every other `atelier sudo` command reaches the root helper at `ATELIER_SUDO_SOCKET`.
 //! - `atelier sudo request --json` reads a scope on stdin and prints
 //!   `{"id", "challenge", "rollback"}`.
 //! - `atelier sudo approve ID` reads a WebAuthn assertion on stdin
@@ -25,7 +25,7 @@
 //! - `atelier sudo extend ID --json` reads added items and prints a new `{"challenge"}`.
 //! - `atelier sudo revoke ID`, `atelier sudo undo ID`, `atelier sudo log ID`.
 //!
-//! On a dnf system the helper reads what is installed with `rpm -q`.
+//! On a dnf system the root helper reads what is installed with `rpm -q`.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use p256::ecdsa::{signature::Signer as _, Signature, SigningKey};
 use serde_json::{json, Value};
@@ -93,7 +93,7 @@ fn script(path: &Path, body: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A helper on a scratch machine: a root folder, stub `dnf`, `rpm` and
+/// A root helper on a scratch machine: a root folder, stub `dnf`, `rpm` and
 /// `systemctl` that log what they were asked, and one trusted passkey.
 struct Rig {
     _scratch: tempfile::TempDir,
@@ -105,13 +105,13 @@ struct Rig {
     installed: PathBuf,
     enabled: PathBuf,
     owner: Passkey,
-    helper: Child,
+    root_helper: Child,
 }
 
 impl Drop for Rig {
     fn drop(&mut self) {
-        let _ = self.helper.kill();
-        let _ = self.helper.wait();
+        let _ = self.root_helper.kill();
+        let _ = self.root_helper.wait();
     }
 }
 
@@ -120,7 +120,7 @@ impl Rig {
         Rig::with(&[])
     }
 
-    /// `extra` names more stub tools to put on the helper's path, such as a
+    /// `extra` names more stub tools to put on the root helper's path, such as a
     /// snapshot tool.
     fn with(extra: &[&str]) -> Rig {
         let scratch = tempfile::tempdir().unwrap();
@@ -166,22 +166,22 @@ esac
         let keys = state.join("keys.json");
         fs::write(&keys, json!([owner.public()]).to_string()).unwrap();
         let socket = at.join("sudo.sock");
-        let helper = Command::new(env!("CARGO_BIN_EXE_atelier"))
-            .args(["sudo", "helper", "--socket"]).arg(&socket)
+        let root_helper = Command::new(env!("CARGO_BIN_EXE_atelier"))
+            .args(["sudo", "serve", "--socket"]).arg(&socket)
             .arg("--state").arg(&state).arg("--root").arg(&root).arg("--bin").arg(&bin)
             .arg("--keys").arg(&keys).args(["--rp-id", RP_ID, "--minute-seconds", "1"])
             .env("ATELIER_DATA_DIR", &data)
             .stdout(Stdio::null()).stderr(Stdio::piped())
             .spawn().unwrap();
-        let mut rig = Rig { _scratch: scratch, socket, root, state, data, log, installed, enabled, owner, helper };
+        let mut rig = Rig { _scratch: scratch, socket, root, state, data, log, installed, enabled, owner, root_helper };
         let started = Instant::now();
         while !rig.socket.exists() {
-            if let Some(status) = rig.helper.try_wait().unwrap() {
+            if let Some(status) = rig.root_helper.try_wait().unwrap() {
                 let mut stderr = String::new();
-                std::io::Read::read_to_string(rig.helper.stderr.as_mut().unwrap(), &mut stderr).unwrap();
-                panic!("the helper never opened its socket: it exited {status}: {stderr}");
+                std::io::Read::read_to_string(rig.root_helper.stderr.as_mut().unwrap(), &mut stderr).unwrap();
+                panic!("the root helper never opened its socket: it exited {status}: {stderr}");
             }
-            assert!(started.elapsed() < Duration::from_secs(30), "the helper never opened its socket");
+            assert!(started.elapsed() < Duration::from_secs(30), "the root helper never opened its socket");
             std::thread::sleep(Duration::from_millis(50));
         }
         rig
@@ -322,7 +322,7 @@ fn an_approved_grant_runs_only_the_service_actions_it_lists() {
 fn a_grant_ends_when_its_time_is_up() {
     let rig = Rig::new();
     let mut short = audio_fix();
-    short["minutes"] = json!(2); // two seconds: the helper runs with --minute-seconds 1
+    short["minutes"] = json!(2); // two seconds: the root helper runs with --minute-seconds 1
     let (id, challenge, _) = rig.request(short);
     rig.approve(&id, &challenge);
     rig.ok(&["sudo", "package", "install", &id, "pipewire"], "");
@@ -390,7 +390,7 @@ fn every_action_is_in_the_log_allowed_or_refused() {
     assert_eq!(find("openssh-server")["allowed"], false);
     let kept = fs::read_dir(&rig.state).unwrap().filter_map(Result::ok)
         .any(|entry| fs::read_to_string(entry.path()).map(|text| text.contains("openssh-server")).unwrap_or(false));
-    assert!(kept, "the helper's own state does not keep the refused action");
+    assert!(kept, "the root helper's own state does not keep the refused action");
 }
 
 #[test]
@@ -433,13 +433,13 @@ fn every_sudo_command_is_listed_with_its_guide() {
         let command = path(agent).unwrap_or_else(|| panic!("`atelier {agent}` is not listed"));
         assert_eq!(command["guide"], "atelier-sudo", "`atelier {agent}` is taught by the atelier-sudo skill");
     }
-    for owner in ["sudo setup", "sudo enroll-code", "sudo approve", "sudo revoke", "sudo undo", "sudo helper"] {
+    for owner in ["sudo setup", "sudo enroll-code", "sudo approve", "sudo revoke", "sudo undo", "sudo serve"] {
         assert!(path(owner).is_some(), "`atelier {owner}` is not listed");
     }
 }
 
 /// Approved with the password window: root names the grant exactly as the
-/// owner saw it, by its challenge. The rig's helper runs as this user, so this
+/// owner saw it, by its challenge. The rig's root helper runs as this user, so this
 /// user counts as root here.
 #[test]
 fn a_password_approval_holds_only_for_the_grant_as_it_was_shown() {

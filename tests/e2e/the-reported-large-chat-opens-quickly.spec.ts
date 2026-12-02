@@ -77,7 +77,7 @@ test('the reported chat opens with bounded agent data and no hidden completed ro
                 const layout=[...(transcript?.querySelectorAll('[data-transcript-key]')??[])].map(n=>`${n.getAttribute('data-transcript-key')}:${n.getBoundingClientRect().y}:${n.getBoundingClientRect().height}`).join('|');
                 same=layout===last?same+1:0;last=layout;
                 if(same>=2&&scroll&&Math.abs(scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop)<3){
-                  (window as any).__chatTiming={shell,content,settled:performance.now()-start,hiddenRows:document.querySelectorAll('[data-testid="sent-away-stopped"] [data-testid="sent-away-row"]').length};return;
+                  (window as any).__chatTiming={shell,content,settled:performance.now()-start,hiddenRows:document.querySelectorAll('[data-testid="subagent-stopped"] [data-testid="subagent-row"]').length};return;
                 }
               }
             }
@@ -109,16 +109,16 @@ test('the reported chat opens with bounded agent data and no hidden completed ro
     if(!baseline){
       await page.getByTestId('toggle-stopped-agents').click();
       await expect(page.getByTestId('virtual-agent-list')).toHaveAttribute('data-count','40');
-      await expect.poll(() => page.getByTestId('sent-away-stopped').getByTestId('sent-away-row').count()).toBeGreaterThan(0);
-      expect(await page.getByTestId('sent-away-stopped').getByTestId('sent-away-row').count()).toBeLessThan(20);
+      await expect.poll(() => page.getByTestId('subagent-stopped').getByTestId('subagent-row').count()).toBeGreaterThan(0);
+      expect(await page.getByTestId('subagent-stopped').getByTestId('subagent-row').count()).toBeLessThan(20);
       await page.getByTestId('load-more-agents').click();
       await expect(page.getByTestId('virtual-agent-list')).toHaveAttribute('data-count','80');
       await page.getByTestId('chat-right-rail-body').evaluate(el => { el.scrollTop = el.scrollHeight; });
       await expect(page.locator('[data-testid=virtual-agent-list] [data-index="79"]')).toBeVisible();
-      console.log('VIRTUAL',JSON.stringify({loaded:80,mounted:await page.getByTestId('sent-away-stopped').getByTestId('sent-away-row').count()}));
-      expect(await page.getByTestId('sent-away-stopped').getByTestId('sent-away-row').count()).toBeLessThan(20);
+      console.log('VIRTUAL',JSON.stringify({loaded:80,mounted:await page.getByTestId('subagent-stopped').getByTestId('subagent-row').count()}));
+      expect(await page.getByTestId('subagent-stopped').getByTestId('subagent-row').count()).toBeLessThan(20);
       await page.screenshot({path:info.outputPath('reported-chat-expanded.png')});
-      await page.getByTestId('sent-away-stopped').getByTestId('sent-away-open').first().click();
+      await page.getByTestId('subagent-stopped').getByTestId('subagent-open').first().click();
       await expect(page.getByTestId('agent-view')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('agent-view')).not.toBeVisible();

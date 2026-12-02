@@ -1,7 +1,7 @@
 //! The one-time move off the event log.
 //!
 //! Every chat used to keep every event it was sent in one table, and its
-//! items, helpers, notices and counts were read back from it. Those now live
+//! items, subagents, notices and counts were read back from it. Those now live
 //! in their own rows, written as each event arrives. This fills them from the
 //! log for each chat an older build wrote, then drops the log.
 //!
@@ -151,7 +151,7 @@ impl Store {
         self.connection.execute("ATTACH DATABASE ?1 AS moved", [path.to_string_lossy()])?;
         let taken = (|| {
             let transaction = self.connection.unchecked_transaction()?;
-            // Items and helpers come back only for chats whose items were
+            // Items and subagents come back only for chats whose items were
             // built; the rest kept theirs.
             for (table, chats) in [
                 ("transcript_projection", "log_converted"),
@@ -343,7 +343,7 @@ impl Store {
             transaction.execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [session_id])?;
         }
         transaction.execute(
-            "UPDATE transcript_projection SET replied_seq=0, turns=0, tool_calls=0, helpers=0,
+            "UPDATE transcript_projection SET replied_seq=0, turns=0, tool_calls=0, subagents=0,
                forgettings=0, entries=0, timeline=0
               WHERE session_id=?1",
             [session_id],

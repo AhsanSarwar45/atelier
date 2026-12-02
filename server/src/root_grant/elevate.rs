@@ -54,7 +54,7 @@ pub fn setup() -> Result<String, String> {
     code_from(&[current()?, "sudo".into(), "setup".into(), "--yes".into(), "--json".into()])
 }
 
-/// The program that talks to the helper as root: the helper's own
+/// The program that talks to the root helper as root: the root helper's own
 /// root-owned copy, so the password window names a program the owner cannot
 /// have changed.
 fn helper_program() -> Result<String, String> {

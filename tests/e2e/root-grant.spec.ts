@@ -15,11 +15,11 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * Root access for a chat, end to end, on the computer Atelier runs on. Settings
  * offers no passkey prompt there; an agent asks for a grant; the owner
  * approves it in the chat with their password in the system's password window
- * (here a stand-in that lets it through); the helper then runs what the grant
+ * (here a stand-in that lets it through); the root helper then runs what the grant
  * lists and nothing else. No virtual passkey is set up, so a passkey prompt
  * would fail these tests.
  *
- * The helper is the real program in test mode, run as this user on a scratch
+ * The root helper is the real program in test mode, run as this user on a scratch
  * root with stub tools. The passkey is Chrome's virtual authenticator.
  *
  * Run: ATELIER_SUDO_SOCKET="$WORKBENCH_E2E_RUN/sudo.sock" scripts/workbench-e2e.sh tests/e2e/root-grant.spec.ts
@@ -36,7 +36,7 @@ const origin = process.env.BEADS_E2E_URL!.replace('127.0.0.1', 'localhost');
 test.describe.configure({ mode: 'serial' });
 
 let scratch = '';
-let helper: ChildProcess | null = null;
+let rootHelper: ChildProcess | null = null;
 let project: { id: string } | null = null;
 let folder: string | null = null;
 
@@ -60,14 +60,14 @@ test.beforeAll(async () => {
   stub('rpm', `echo "package $2 is not installed"; exit 1\n`);
   stub('systemctl', `echo "systemctl $*" >> "${scratch}/calls.log"\n`);
   writeFileSync(join(scratch, 'state/keys.json'), '[]');
-  helper = spawn(binary, ['sudo', 'helper', '--socket', socket, '--state', join(scratch, 'state'), '--root', join(scratch, 'root'),
+  rootHelper = spawn(binary, ['sudo', 'serve', '--socket', socket, '--state', join(scratch, 'state'), '--root', join(scratch, 'root'),
     '--bin', join(scratch, 'bin'), '--keys', join(scratch, 'state/keys.json'), '--rp-id', 'localhost', '--enroll-code', CODE], { stdio: 'inherit' });
   await expect.poll(() => existsSync(socket), { timeout: 30_000 }).toBe(true);
 });
 
 test.afterAll(() => {
-  helper?.kill();
-  helper = null;
+  rootHelper?.kill();
+  rootHelper = null;
   if (scratch) rmSync(scratch, { recursive: true, force: true });
   if (existsSync(socket)) rmSync(socket);
 });

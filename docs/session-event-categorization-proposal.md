@@ -94,7 +94,7 @@ and native identifiers remain provenance, not categories.
 | `action` | Work was attempted through a tool | command, file read, MCP call, web search |
 | `action_result` | An action progressed or ended | output, error, duration, diff, generated image |
 | `permission` | Work waits on a person or policy | command approval, MCP elicitation, denied tool |
-| `delegation` | Work was sent elsewhere | helper, background command, monitor, workflow |
+| `delegation` | Work was sent elsewhere | subagent, background command, monitor, workflow |
 | `hook` | A configured rule ran | started, succeeded, blocked, failed, cancelled |
 | `status` | Provider/service state changed | retry, rate limit, authentication, interruption |
 | `context` | Conversation storage/state changed | compaction, context use, model or mode change |

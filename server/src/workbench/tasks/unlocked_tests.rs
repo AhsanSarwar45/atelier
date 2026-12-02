@@ -1,5 +1,5 @@
 //! Nothing is locked while a task is worked (docs/tasks.md, "Approval and
-//! review"). Editing a check file, a helper beside it or the harness never
+//! review"). Editing a check file, a test helper beside it or the harness never
 //! refuses start, check or done; done flags each changed file for the
 //! owner, and warns the agent that edited it.
 //!
@@ -42,7 +42,7 @@ fn allowed(action: &str, result: Result<Outcome, TaskError>) -> Outcome {
 }
 
 /// A feature with criteria export (check a in tests/a.rs) and images (check
-/// i in tests/i.rs). tests/common.rs is a helper beside them and Cargo.toml
+/// i in tests/i.rs). tests/common.rs is a test helper beside them and Cargo.toml
 /// the harness.
 fn plan() -> Value {
     json!({"outcome": "o", "criteria": [
@@ -65,12 +65,12 @@ fn measured(exit: i32, output: &str, changed: &[&str]) -> Gate {
 }
 
 #[test]
-fn a_changed_check_file_helper_or_harness_refuses_nothing_and_is_flagged_at_done() {
+fn a_changed_check_file_test_helper_or_harness_refuses_nothing_and_is_flagged_at_done() {
     let (_d, store) = store();
     let payload = json!({"type": "feature", "title": "T", "why": "W", "plan": plan()});
     let number = ask(&store, "create", None, payload, Some(measured(0, "", &[]))).unwrap().task.number;
 
-    // The agent edits a helper and the check file before starting.
+    // The agent edits a test helper and the check file before starting.
     let red = measured(101, "test a ... FAILED", &["tests/common.rs", "tests/a.rs"]);
     allowed("start", ask(&store, "start", Some(number), json!({}), Some(red)));
 

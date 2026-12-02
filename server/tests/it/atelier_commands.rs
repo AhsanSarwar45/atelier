@@ -40,7 +40,7 @@ const EXPECTED: &[&str] = &[
     "run", "init", "where", "tools", "--data-dir", "help", "version", "commands", "hook",
     "service status", "service install", "service uninstall",
     "remote status", "remote install",
-    "sudo setup", "sudo enroll-code", "sudo helper", "sudo approve", "sudo deny", "sudo revoke", "sudo undo",
+    "sudo setup", "sudo enroll-code", "sudo serve", "sudo approve", "sudo deny", "sudo revoke", "sudo undo",
     "sudo request", "sudo wait", "sudo status", "sudo list", "sudo extend", "sudo package", "sudo service", "sudo write", "sudo run", "sudo log",
     "tool present widget", "tool present image", "tool present compare", "tool present artifact",
     "tool screen-check capture", "tool screen-check check", "tool screen-check windows", "tool screen-check compare",

@@ -769,7 +769,7 @@ impl ChatDb {
         self.read(move |store, _| store.projected_agents(&session_id)).await
     }
 
-    /// The helpers not yet finished, folded in full; finished ones' reports
+    /// The subagents not yet finished, folded in full; finished ones' reports
     /// are never read.
     pub async fn open_agents(&self, session_id: String) -> Result<Vec<serde_json::Value>, String> {
         self.read(move |store, _| store.snapshot_agents(&session_id).map(|(open, _)| open))
@@ -977,11 +977,11 @@ fn canonical_event(
     if event.kind == EventKind::TranscriptReset {
         // A provider recipe replay is a new canonical transcript generation.
         // Keeping terminal rows from the previous generation makes the shared
-        // lifecycle reject every replayed helper start as a duplicate, while
+        // lifecycle reject every replayed subagent start as a duplicate, while
         // paging correctly ignores the old child events after this reset.
         // Keep an explicit empty generation. AppendMany canonicalizes the
         // complete batch before persisting its reset, so removing the entry
-        // would make the next helper start reload pre-reset tombstones from
+        // would make the next subagent start reload pre-reset tombstones from
         // SQLite and reject itself again.
         agent_lifecycles.insert(
             session_id.clone(),
@@ -1751,7 +1751,7 @@ fn run(
 }
 
 /// One self-consistent cold-chat read on a reader. The history, page and
-/// helpers are read in one read transaction, so an append lands wholly before
+/// subagents are read in one read transaction, so an append lands wholly before
 /// or wholly after the page's `newest_seq`, which the stream uses as its
 /// watermark. A chat whose id rows are not filled yet is read without filling
 /// them; the writer's background fill does that.
@@ -2466,7 +2466,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn transcript_reset_rebuilds_helper_lifecycle_and_private_history() {
+    async fn transcript_reset_rebuilds_subagent_lifecycle_and_private_history() {
         let directory = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         let at = "2026-09-02T00:00:00.000Z";
@@ -2476,12 +2476,12 @@ mod tests {
             .append_many(vec![
                 decode(json!({
                     "type":"agent.started","sessionId":"chat-1","seq":0,"at":at,
-                    "agentId":"helper","toolCallId":"old-call","kind":"helper",
+                    "agentId":"subagent","toolCallId":"old-call","kind":"subagent",
                     "what":"Inspect","agentType":null,"model":null
                 })),
                 decode(json!({
                     "type":"agent.finished","sessionId":"chat-1","seq":0,"at":at,
-                    "agentId":"helper","state":"done","seconds":1,"tokens":1,
+                    "agentId":"subagent","state":"done","seconds":1,"tokens":1,
                     "calls":0,"model":null,"result":"old"
                 })),
             ])
@@ -2495,7 +2495,7 @@ mod tests {
                 })),
                 decode(json!({
                     "type":"agent.started","sessionId":"chat-1","seq":0,"at":at,
-                    "agentId":"helper","toolCallId":"new-call","kind":"helper",
+                    "agentId":"subagent","toolCallId":"new-call","kind":"subagent",
                     "what":"Inspect again","agentType":null,"model":null
                 })),
                 decode(json!({
@@ -2704,7 +2704,7 @@ mod tests {
         {
             let database = ChatDb::open(&path).unwrap();
             for value in [
-                json!({"type":"agent.started","sessionId":"chat","seq":0,"at":"now","agentId":"a","toolCallId":"t","kind":"helper","what":"Inspect","agentType":null,"model":null}),
+                json!({"type":"agent.started","sessionId":"chat","seq":0,"at":"now","agentId":"a","toolCallId":"t","kind":"subagent","what":"Inspect","agentType":null,"model":null}),
                 json!({"type":"agent.finished","sessionId":"chat","seq":0,"at":"now","agentId":"a","state":"done","seconds":1,"tokens":2,"calls":3,"model":null,"result":"done"}),
             ] {
                 database
@@ -2714,7 +2714,7 @@ mod tests {
             }
         }
         let database = ChatDb::open(&path).unwrap();
-        let late:Event=serde_json::from_value(json!({"type":"agent.started","sessionId":"chat","seq":0,"at":"later","agentId":"a","toolCallId":"t","kind":"helper","what":"Late","agentType":null,"model":null})).unwrap();
+        let late:Event=serde_json::from_value(json!({"type":"agent.started","sessionId":"chat","seq":0,"at":"later","agentId":"a","toolCallId":"t","kind":"subagent","what":"Late","agentType":null,"model":null})).unwrap();
         assert!(database.append(late).await.unwrap().is_none());
     }
 

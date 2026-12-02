@@ -152,8 +152,8 @@ BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
 Answers one question the restore list rests on and that we do not own: does the
 Claude tool really bring back a conversation the owner began in a terminal? It
 starts one outside the app, resumes it by id through the software library
-alone, and asks it to repeat a word only the first half could know — no helper
-process, no server, no browser. Run it whenever the restore end-to-end test
+alone, and asks it to repeat a word only the first half could know — no app
+server, no browser. Run it whenever the restore end-to-end test
 fails, before reading any of our own code:
 
 ```
@@ -162,8 +162,8 @@ node --experimental-strip-types --disable-warning=ExperimentalWarning \
      workbench/scripts/probe-claude-resume.ts
 ```
 
-It lives beside the helper rather than here because the library it drives is
-the helper's dependency, not the app's.
+It lives in `workbench/` rather than here because the library it drives is a
+dependency of the Node chat server there, not of the app.
 
 ## `fresh-machine.sh`
 

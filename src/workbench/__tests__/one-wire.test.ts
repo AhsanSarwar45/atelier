@@ -81,7 +81,7 @@ const SRC = join(__dirname, '..', '..');
  * The files allowed to open a connection.
  *
  * The rule this list is the exception to is about the app's own news — the
- * board, the helper, the open chat — and about event streams, which are what
+ * board, the server, the open chat — and about event streams, which are what
  * spent the budget of six. Everything that reads news reads it off the one
  * wire, and nothing else may open a second.
  *
@@ -159,12 +159,12 @@ describe('one wire', () => {
   });
 
   it('hands each feed to whoever asked for it, by tag', async () => {
-    const helperSaw: string[] = [];
+    const serverFeedSaw: string[] = [];
     const chatSaw: string[] = [];
     const drawnFromScratch: string[] = [];
     const chatErrors: string[] = [];
 
-    onWorkbench({ frame: (d) => helperSaw.push(d), dropped: () => {} });
+    onWorkbench({ frame: (d) => serverFeedSaw.push(d), dropped: () => {} });
     onChat('abc', {
       snapshot: (d) => drawnFromScratch.push(d),
       event: (d) => chatSaw.push(d),
@@ -179,7 +179,7 @@ describe('one wire', () => {
     wire.says('chat.snapshot', '{"lastSeq":3}', 'abc');
     wire.says('chat.error', '{"error":"database busy"}', 'abc');
 
-    expect(helperSaw).toEqual(['{"kind":"snapshot"}']);
+    expect(serverFeedSaw).toEqual(['{"kind":"snapshot"}']);
     expect(chatSaw).toEqual(['{"type":"text"}']);
     expect(drawnFromScratch).toEqual(['{"lastSeq":3}']);
     expect(chatErrors).toEqual(['{"error":"database busy"}']);
@@ -319,7 +319,7 @@ describe('one wire', () => {
     expect(streamsOpen(), 'the connection never came back').toBe(1);
     const back = decodeURIComponent(Stream.open[0].url);
     expect(back, 'the folder watch was left off the new connection').toContain('fs=/work/atelier');
-    expect(back, 'the helper feed was left off the new connection').toContain('workbench=1');
+    expect(back, 'the server feed was left off the new connection').toContain('workbench=1');
   });
 
   it('carries a watch opened while it is coming back, rather than making it wait out the backing-off', async () => {

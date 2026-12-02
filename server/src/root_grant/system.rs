@@ -1,7 +1,7 @@
-//! What the helper runs on the machine: the package manager, the service
-//! manager and a snapshot tool, each found on the helper's own fixed path.
+//! What the root helper runs on the machine: the package manager, the service
+//! manager and a snapshot tool, each found on the root helper's own fixed path.
 //!
-//! Each action knows how to read the state it changes, so the helper can
+//! Each action knows how to read the state it changes, so the root helper can
 //! record how to put it back before it changes it.
 
 use std::{
@@ -17,7 +17,7 @@ pub const SYSTEM_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 /// that has not finished in an hour is stuck.
 const LONGEST: Duration = Duration::from_secs(60 * 60);
 
-/// Where the helper looks for the programs it runs, and nothing else.
+/// Where the root helper looks for the programs it runs, and nothing else.
 ///
 /// What it runs gets the system path as well, after it: a package manager's
 /// own scripts need the ordinary tools.
@@ -177,7 +177,7 @@ pub const PACKAGE_MANAGERS: &[Packages] = &[
     Packages { program: "zypper", install: &["--non-interactive", "install"], reinstall: &["--non-interactive", "install", "--force"], remove: &["--non-interactive", "remove"] },
 ];
 
-/// A package or service name the helper will pass on: no leading dash, so
+/// A package or service name the root helper will pass on: no leading dash, so
 /// it can never be read as an option, and no spaces or slashes.
 pub fn plain_name(name: &str) -> bool {
     let mut chars = name.chars();

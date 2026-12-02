@@ -24,15 +24,17 @@ import { Spinner } from '@/components/ui/spinner';
 import { createPasskey, onTheComputer } from '@/workbench/root-access/passkey';
 import { sendCommand } from '@/workbench/use-session';
 
-/** Makes a setup code on the computer; sudo only finds the helper by its full path. */
-const CODE_COMMAND = 'sudo /usr/local/libexec/atelier/atelier-root-helper sudo enroll-code';
+/** Makes a setup code on the computer; sudo only finds the root helper by its full path. */
+const CODE_COMMAND = 'sudo /usr/local/libexec/atelier/atelier-root-helper sudo enroll-code'; // the root helper's installed path
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const passkeys = (count: number) => `${count} passkey${count === 1 ? '' : 's'}`;
 
-type Keys = { count: number; rpIds: string[]; helper?: number };
+/** `helper` is the version the root helper reports; version 1 does not send it. */
+type Keys = { count: number; rpIds: string[]; helper?: number }; // root helper version
+const rootHelperVersion = (keys: Keys): number => keys.helper ?? 1; // the root helper's version
 
 /** The root helper this app needs: 2 approves with the password window. */
-const HELPER = 2;
+const ROOT_HELPER_VERSION = 2;
 type Problem = { title: string; detail: string };
 
 export function RootAccessSettings() {
@@ -100,7 +102,7 @@ export function RootAccessSettings() {
 
   return (
     <SettingsGroup description="Let chats run commands as root after you approve them.">
-      {(keys.helper ?? 1) < HELPER ? (
+      {rootHelperVersion(keys) < ROOT_HELPER_VERSION ? (
         <SettingRow label="Root access" description="Update required">
           <Button size="sm" disabled={busy} onClick={() => void run("Couldn't update root access", () => sendCommand({ type: 'sudo.setup' }))}>
             {busy && <Spinner />} Update

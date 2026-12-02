@@ -1,4 +1,4 @@
-//! Read-only Codex discovery and persisted-setting helpers.
+//! Read-only Codex discovery and persisted-setting functions.
 
 use super::transport::{CodexTransport, CodexTransportError};
 use serde_json::{json, Value};

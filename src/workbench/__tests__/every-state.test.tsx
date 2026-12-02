@@ -433,7 +433,7 @@ describe('the last thing written in a record', () => {
     expect(answerOwed(person('carry on'))).toBe(true);
   });
 
-  it('a helper finished and said so: the agent is expected to answer it', () => {
+  it('a subagent finished and said so: the agent is expected to answer it', () => {
     expect(answerOwed(person('<task-notification> <task-id>b01og</task-id> done'))).toBe(true);
   });
 
@@ -693,19 +693,19 @@ describe('the four screens that say what a chat is doing', () => {
     expect(body(inThePane(waiting))).toMatchObject({ label: 'Retrying', detail: 'resets 4:40pm' });
   });
 
-  it('a chat blocked on its helpers says how many, on every one of them', () => {
-    const helping = openElsewhere({ doing: 'helping', detail: '3 helpers' });
+  it('a chat blocked on its subagents says how many, on every one of them', () => {
+    const helping = openElsewhere({ doing: 'helping', detail: '3 subagents' });
     expect(drawn(onTheList(helping), 'four-row-helping')).toEqual({
       word: 'Background working',
-      detail: '· 3 helpers',
+      detail: '· 3 subagents',
       moving: true,
     });
-    expect(drawn(inThePane(helping), 'four-card-helping', 'inline').detail).toBe('· 3 helpers');
-    expect(body(inThePane(helping))).toMatchObject({ label: 'Background working', detail: '3 helpers' });
+    expect(drawn(inThePane(helping), 'four-card-helping', 'inline').detail).toBe('· 3 subagents');
+    expect(body(inThePane(helping))).toMatchObject({ label: 'Background working', detail: '3 subagents' });
   });
 
   it('the command in flight beats the count at the foot, and is not said twice', () => {
-    // A helper sent off IS a call in flight, so the foot has both to draw. The
+    // A running subagent IS a call in flight, so the foot has both to draw. The
     // call is the more specific of the two and takes the line; the detail only
     // stands where it adds something the label does not already say.
     const line = body(inThePane(openElsewhere({ doing: 'helping', detail: 'Locate the placeholder' })), {

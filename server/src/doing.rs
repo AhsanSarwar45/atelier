@@ -1,7 +1,7 @@
 //! What a chat says it is doing, written by the program itself.
 //!
 //! The screens draw five states — summarising, thinking, waiting on a
-//! permission prompt, retrying, a helper working — and two of them cannot be
+//! permission prompt, retrying, a subagent working — and two of them cannot be
 //! read off a chat's own record at all. A compaction and a permission prompt
 //! are only visible from inside the session, as events, so the session has to
 //! say so itself: a line beside the marker Claude Code already writes, naming
@@ -60,7 +60,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const GATE: &str = "doing";
 
 /// The states this gate is allowed to claim. The app's vocabulary is wider —
-/// thinking, retrying, a helper working — but those are read off the record,
+/// thinking, retrying, a subagent working — but those are read off the record,
 /// and a gate writing a word the reader would have worked out anyway only adds
 /// a way for the two to disagree.
 const SUMMARISING: &str = "summarising";

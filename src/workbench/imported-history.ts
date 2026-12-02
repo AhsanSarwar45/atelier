@@ -34,11 +34,11 @@ export const IMPORTED_MESSAGES = 200;
  * rather than off a marker in the model's name that the kit never writes
  * (bw-4wcd.15). 6 carries the images a message contained, which every reading
  * before it dropped on the floor — leaving the bare marker the harness writes
- * in their place and nothing to click (bw-uu9x.1). 7 reads the agents the chat
- * sent off, whose turns the kit files beside the record rather than in it, so a
+ * in their place and nothing to click (bw-uu9x.1). 7 reads the subagents the chat
+ * started, whose turns Claude Code files beside the record rather than in it, so a
  * chat read back has the rows and the conversations a chat watched live has
  * (bw-7ks.22.7). 8 says what the chat spent, counting its own turns and the
- * whole of every agent it sent off — a chat nothing here is driving reported no
+ * whole of every subagent it started — a chat nothing here is driving reported no
  * spend at all before it (bw-7ks.22.8). 9 reads Codex replies recorded in the
  * rollout's message rows, which reading 8 left out while still drawing the
  * commands around them (bw-mohs.5). Raise it whenever the reading would produce
@@ -386,10 +386,10 @@ export const COMMAND_KEPT = 20_000;
 /**
  * Cut to `KEPT`, saying how much was left out rather than trailing off.
  *
- * Nothing is kept as nothing. A helper stopped before it answered leaves a
+ * Nothing is kept as nothing. A subagent stopped before it answered leaves a
  * finished line with no result at all, and asking that for its length threw
  * inside the loop reading the kit's messages — which killed the whole chat over
- * one cancelled helper (bw-sxzv.1). What comes back is what went in: a body
+ * one cancelled subagent (bw-sxzv.1). What comes back is what went in: a body
  * still absent, never an empty string a row would draw as an answer.
  */
 export function cut(text: string, kept?: number): string;

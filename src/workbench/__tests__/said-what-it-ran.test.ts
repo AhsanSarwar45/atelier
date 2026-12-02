@@ -691,7 +691,7 @@ describe('the tools that are not commands', () => {
     ['NotebookRead', { notebook_path: 'a/b.ipynb' }, 'Read a/b.ipynb'],
     ['Grep', { pattern: 'toolTitle', path: 'workbench/src' }, 'Searched for toolTitle in workbench/src'],
     ['Glob', { pattern: '**/*.test.ts' }, 'Listed the files matching **/*.test.ts'],
-    ['Agent', { subagent_type: 'scout', description: 'find the call sites' }, 'Sent off a scout to find the call sites'],
+    ['Agent', { subagent_type: 'scout', description: 'find the call sites' }, 'Started a scout subagent to find the call sites'],
     ['SendMessage', { to: 'builder-1' }, 'Messaged builder-1'],
     ['resume_agent', { id: 'scout' }, 'Started scout again'],
     ['Skill', { skill: 'report' }, 'Ran the report skill'],

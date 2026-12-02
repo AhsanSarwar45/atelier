@@ -1,4 +1,4 @@
-/** A replacement helper waits out the old helper's last SQLite write. */
+/** A replacement server waits out the old server's last SQLite write. */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

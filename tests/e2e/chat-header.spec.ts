@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * The line above a conversation, on a screen with both columns open.
@@ -275,7 +275,7 @@ test.describe('the line above a conversation', () => {
    */
   test('says what a chat begun in a terminal is running, in the same words', async ({ page, request }) => {
     const project = await fixtureProject(request, 'workbench-header-outside', OUTSIDE);
-    const written = writeChatWithHelper({
+    const written = writeChatWithSubagent({
       cwd: OUTSIDE,
       sessionId: randomUUID(),
       card: 'bw-ja9l',
@@ -405,7 +405,7 @@ test.describe('the line above a conversation', () => {
    */
   test('reads the record for a chat opened by its address alone', async ({ page, request }) => {
     const project = await fixtureProject(request, 'workbench-header-addressed', ADDRESSED);
-    const written = writeChatWithHelper({
+    const written = writeChatWithSubagent({
       cwd: ADDRESSED,
       sessionId: randomUUID(),
       card: 'bw-ja9l',

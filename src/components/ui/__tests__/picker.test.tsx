@@ -15,7 +15,7 @@ const BRANCHES: PickerChoice[] = [
   { value: 'main', label: 'main' },
   { value: 'ours', label: 'ours' },
   { value: 'bw-ov7a.7', label: 'bw-ov7a.7', hint: 'a searchable picker' },
-  { value: 'bw-kl4k.1', label: 'bw-kl4k.1', hint: 'a sent-away card' },
+  { value: 'bw-kl4k.1', label: 'bw-kl4k.1', hint: 'a subagent card' },
 ];
 
 describe('what typing leaves', () => {
@@ -33,7 +33,7 @@ describe('what typing leaves', () => {
   });
 
   it('matches the hint and the hidden keywords too', () => {
-    expect(matchingChoices(BRANCHES, 'sent-away').map((choice) => choice.value)).toEqual([
+    expect(matchingChoices(BRANCHES, 'subagent').map((choice) => choice.value)).toEqual([
       'bw-kl4k.1',
     ]);
     const trees = [{ value: '/home/dev/app/worktrees/bw-1', label: 'bw-1', keywords: '/home/dev/app/worktrees/bw-1' }];
@@ -42,7 +42,7 @@ describe('what typing leaves', () => {
 
   it('needs every word, in whatever order they were typed', () => {
     expect(matchingChoices(BRANCHES, 'picker searchable').map((c) => c.value)).toEqual(['bw-ov7a.7']);
-    expect(matchingChoices(BRANCHES, 'picker sent-away')).toEqual([]);
+    expect(matchingChoices(BRANCHES, 'picker subagent')).toEqual([]);
   });
 
   it('keeps the order it was given', () => {

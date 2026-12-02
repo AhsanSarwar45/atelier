@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * What a chat says about where it is working (bw-ov7a.4).
@@ -60,7 +60,7 @@ test('a chat working inside a worktree names that worktree and its branch', asyn
   const deep = join(tree, 'server');
   mkdirSync(deep, { recursive: true });
 
-  const written = writeChatWithHelper({
+  const written = writeChatWithSubagent({
     cwd: deep,
     sessionId: randomUUID(),
     // What the record claims, which git disagrees with. The chip must say what

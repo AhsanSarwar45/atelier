@@ -1,6 +1,6 @@
 //! The gate is followed from the outside in, the way the tool calls it.
 //!
-//! Every other test of this walks in at a private helper with a folder handed
+//! Every other test of this walks in at a private function with a folder handed
 //! to it, which leaves the two steps the tool itself takes unproven: the word
 //! `doing` being answered by the program rather than looked for as a script
 //! beside the data, and the folder being found from the environment the tool

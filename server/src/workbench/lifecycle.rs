@@ -133,7 +133,7 @@ mod tests {
     fn agent_lifecycle_orders_once_keeps_tombstones_and_never_runs_backwards() {
         let mut lifecycle = AgentLifecycle::default();
         assert!(lifecycle.accept(vec![json!({"type":"agent.finished","agentId":"a","state":"done","seconds":12,"tokens":100,"calls":3,"model":null,"result":"ok"})]).is_empty());
-        let ordered=lifecycle.accept(vec![json!({"type":"agent.started","agentId":"a","toolCallId":"t","kind":"helper","what":"Inspect","agentType":null,"model":null})]);
+        let ordered=lifecycle.accept(vec![json!({"type":"agent.started","agentId":"a","toolCallId":"t","kind":"subagent","what":"Inspect","agentType":null,"model":null})]);
         assert_eq!(
             ordered
                 .iter()

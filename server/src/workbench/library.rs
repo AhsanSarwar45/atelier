@@ -990,7 +990,7 @@ impl Snapshot {
         };
         let mut text = text.clone();
         if let Some(folder) = &row.folder {
-            text.push_str(&format!("\n\nSkill directory: {}\nResolve relative paths from this directory. Read references and run helpers with your existing filesystem/shell tools and permissions. This is a pinned copy: write generated output elsewhere, not into this directory.", folder.directory.display()));
+            text.push_str(&format!("\n\nSkill directory: {}\nResolve relative paths from this directory. Read references and run scripts with your existing filesystem/shell tools and permissions. This is a pinned copy: write generated output elsewhere, not into this directory.", folder.directory.display()));
         }
         // Replace placeholders once, never recursively interpret substituted values.
         let pattern = regex::Regex::new(r"\{\{([a-z0-9-]+)\}\}").expect("constant regex");

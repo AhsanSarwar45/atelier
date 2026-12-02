@@ -66,7 +66,7 @@ pub const COMMANDS: &[Spec] = &[
     owner("remote install", "[--yes]", "Install private remote access", "atelier remote install", "write"),
     owner("sudo setup", "[--yes]", "Set up root access for chats (asks for your password once)", "atelier sudo setup", "write"),
     owner("sudo enroll-code", "[--json]", "Print a setup code for adding a passkey (run as root)", "atelier sudo enroll-code", "write"),
-    owner("sudo helper", "[--socket PATH] [--state DIR] [--rp-id NAME]...", "Serve root access (run by the system as root)", "atelier sudo helper", "run"),
+    owner("sudo serve", "[--socket PATH] [--state DIR] [--rp-id NAME]...", "Run the root helper service (runs as root)", "atelier sudo serve", "run"),
     owner("sudo approve", "ID", "Approve a grant with a passkey assertion on stdin", "atelier sudo approve g1a2b3c4d < assertion.json", "write"),
     owner("sudo deny", "ID", "Deny a grant that is waiting", "atelier sudo deny g1a2b3c4d", "write"),
     owner("sudo revoke", "ID", "End an approved grant now", "atelier sudo revoke g1a2b3c4d", "write"),

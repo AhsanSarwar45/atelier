@@ -553,7 +553,7 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
  * This is the narrower of the two: it is the states in which a message typed
  * now would land in the middle of a turn, which is the only reason to hold one
  * back. `waiting_for_agents` is deliberately not among them. That state means
- * the reply is over and only a task it sent away is still going (status.rs,
+ * the reply is over and only a background task it started is still going (status.rs,
  * `resolve`), so there is no turn to cut into and nothing to wait for — the
  * chat takes the message straight away (bw-ekpt.1).
  *
@@ -568,7 +568,7 @@ export function isMidTurn(state: SessionState): boolean {
  * True while the agent owes an answer — the Stop button's condition.
  *
  * Wider than `isMidTurn` by the one state where work is still going but the
- * reply is not: a task sent away outlives the turn that started it, and Stop
+ * reply is not: a background task outlives the turn that started it, and Stop
  * has to stay on offer for it. The clock and the status line count from here
  * too, so leaving the fold out drew the word with no bar under it (bw-ryh3.1).
  */

@@ -55,7 +55,7 @@ describe('copying without the clipboard API', () => {
   });
 });
 
-describe('every copy goes through the one helper', () => {
+describe('every copy goes through the one clipboard function', () => {
   it('writes to navigator.clipboard nowhere else', () => {
     const root = join(__dirname, '..', '..');
     const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {

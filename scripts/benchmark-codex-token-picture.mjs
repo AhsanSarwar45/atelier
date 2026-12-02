@@ -26,7 +26,7 @@ function before() {
     )).length,
     toolCalls: events.filter((event) => event.type === 'tool.started').length,
     forgettings: events.filter((event) => event.type === 'note' && (event.kind === 'thread/compacted' || event.kind === 'compact')).length,
-    helperCount: events.filter((event) => event.type === 'agent.started').length,
+    subagentCount: events.filter((event) => event.type === 'agent.started').length,
   };
 }
 

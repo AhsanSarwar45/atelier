@@ -10,44 +10,44 @@ import { quadrantPng } from './fixture-png';
  *
  * The one thing a live case cannot produce. Driving a real agent proves the
  * wire; what is proved here is the OTHER reading — a conversation that happened
- * somewhere else, found on disk afterwards, with an agent it sent off whose
+ * somewhere else, found on disk afterwards, with a subagent it started whose
  * turns the kit filed in a second file beside it (bw-7ks.22.7). A chat the app
  * drove has an event log of its own and is replayed from that, so it can never
  * exercise this path however many times it is restarted.
  *
  * The shapes are the kit's own, taken from a record on this machine
- * (2026-08-20, kit 2.1.237): the chat's file names the helper by one call and
- * one answer, and everything the helper itself said is in
+ * (2026-08-20, kit 2.1.237): the chat's file names the subagent by one call and
+ * one answer, and everything the subagent itself said is in
  * `<chat>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` naming the
  * call that sent it off.
  */
 
-/** The call in the chat that sends the helper away. Named by both files. */
-export const SENT_OFF_CALL = 'toolu_01FixtureSentItOff';
+/** The call in the chat that sends the subagent away. Named by both files. */
+export const SUBAGENT_CALL = 'toolu_01FixtureSentItOff';
 
 /** The kit's name for the piece of work, which is also its file's name. */
-export const HELPER_AGENT = 'fixture-helper-1';
+export const SUBAGENT_AGENT = 'fixture-subagent-1';
 
-/** What the helper was asked to do, in the sender's own words. */
-export const HELPER_BRIEF = 'Count the notes in the project';
+/** What the subagent was asked to do, in the sender's own words. */
+export const SUBAGENT_BRIEF = 'Count the notes in the project';
 
-/** The sentence the helper writes before it starts. Its own, never the chat's. */
-export const HELPER_SAID = 'Reading the notes now.';
+/** The sentence the subagent writes before it starts. Its own, never the chat's. */
+export const SUBAGENT_SAID = 'Reading the notes now.';
 
-/** The helper's last word, which is what its row shows once it is over. */
-export const HELPER_ANSWERED = 'Three notes, one of them done.';
+/** The subagent's last word, which is what its row shows once it is over. */
+export const SUBAGENT_ANSWERED = 'Three notes, one of them done.';
 
-/** The chat's own answer, which no helper said. */
+/** The chat's own answer, which no subagent said. */
 export const CHAT_SAID = 'Three notes in the project.';
 
 /**
- * What a helper that came back red said last, and what its call came back with.
+ * What a subagent that came back red said last, and what its call came back with.
  *
- * A helper's own record says what it did and never whether it worked; the
+ * A subagent's own record says what it did and never whether it worked; the
  * answer is on the call that sent it, which comes back marked in error
  * (bw-7ks.22.28).
  */
-export const HELPER_FAILED = 'I could not read the notes: the folder is not there.';
+export const SUBAGENT_FAILED = 'I could not read the notes: the folder is not there.';
 
 /** What one turn cost, so a row has a spend to draw. */
 const SPENT = {
@@ -60,23 +60,23 @@ const SPENT = {
 /** The whole of one call, on the reading the rows and the chip both use. */
 export const A_CALL = SPENT.input_tokens + SPENT.cache_creation_input_tokens + SPENT.cache_read_input_tokens + SPENT.output_tokens;
 
-/** How many turns of its own each helper below is written with. */
-export const HELPER_TURNS = 3;
+/** How many turns of its own each subagent below is written with. */
+export const SUBAGENT_TURNS = 3;
 
 /**
- * Each agent a chat sends off, when it sends off more than one — and every one
+ * Each subagent a chat starts, when it starts more than one — and every one
  * of them different from its neighbours.
  *
  * A panel of three rows written from one template proves nothing: three
  * identical rows are what a screen drawing the FIRST row three times would look
- * like, and so are three rows drawn from a static picture. So each helper here
+ * like, and so are three rows drawn from a static picture. So each subagent here
  * is asked something else, runs on another model, takes its own time and costs
  * its own money, and a case can hold every row to its own line (bw-7ks.22.29).
  *
- * The first is the one every single-helper case already knows.
+ * The first is the one every single-subagent case already knows.
  */
-export const EACH_HELPER = [
-  { brief: HELPER_BRIEF, said: HELPER_SAID, answer: HELPER_ANSWERED, model: 'claude-fable-5', seconds: 45, costs: 1 },
+export const EACH_SUBAGENT = [
+  { brief: SUBAGENT_BRIEF, said: SUBAGENT_SAID, answer: SUBAGENT_ANSWERED, model: 'claude-fable-5', seconds: 45, costs: 1 },
   {
     brief: 'Read the last report and say when it was written',
     said: 'Opening the report now.',
@@ -95,12 +95,12 @@ export const EACH_HELPER = [
   },
 ] as const;
 
-/** Which of the above the nth agent a chat sent off is. */
-export const helperNumber = (n: number): (typeof EACH_HELPER)[number] => EACH_HELPER[n % EACH_HELPER.length]!;
+/** Which of the above the nth subagent a chat started is. */
+export const subagentNumber = (n: number): (typeof EACH_SUBAGENT)[number] => EACH_SUBAGENT[n % EACH_SUBAGENT.length]!;
 
 /** What that one's turn cost, which is its own and not its neighbour's. */
 const spentBy = (n: number): Record<string, number> => {
-  const times = helperNumber(n).costs;
+  const times = subagentNumber(n).costs;
   return {
     input_tokens: SPENT.input_tokens * times,
     cache_creation_input_tokens: SPENT.cache_creation_input_tokens * times,
@@ -121,16 +121,16 @@ export function projectSlug(cwd: string): string {
 
 /** What the chat below was written having spent, so a case can check the sum. */
 export interface WrittenSpend {
-  /** The chat's own turns, and nothing it sent away. */
+  /** The chat's own turns, without its subagents'. */
   own: number;
-  /** Every agent it sent off, added up. */
-  helpers: number;
+  /** Every subagent it started, added up. */
+  subagents: number;
   /** The two together, which is what the chat's own line has to say. */
   total: number;
 }
 
 /**
- * An agent the chat sends off AFTER somebody has opened it for reading
+ * A subagent the chat starts AFTER somebody has opened it for reading
  * (bw-7ks.22.19).
  *
  * The two files move the way the kit moves them: the call goes into the chat's
@@ -138,7 +138,7 @@ export interface WrittenSpend {
  * file beside it as it says it, and the answer comes back into the chat's
  * record last of all.
  */
-export interface SentOffLater {
+export interface LaterSubagent {
   /** The call in the chat that sent it off. */
   call: string;
   /** The kit's name for it, which is also its file's name. */
@@ -158,45 +158,45 @@ export interface WrittenRecord {
   sessionId: string;
   /** The chat's own file. */
   path: string;
-  /** The calls that sent each helper off, in the order they went. */
+  /** The calls that sent each subagent off, in the order they went. */
   calls: string[];
   /** What was written, added up both ways. */
   spend: WrittenSpend;
   /** The chat sends another agent off, as it would while a reader watched. */
-  sendsOff(brief?: string): SentOffLater;
+  startsSubagent(brief?: string): LaterSubagent;
   /** Everything written, so a run can take it away again. */
   remove: () => void;
 }
 
 /**
- * Writes one chat that sent one helper away, and returns what it wrote.
+ * Writes one chat that sent one subagent away, and returns what it wrote.
  *
- * `card` names a note that ONLY the helper reads — the chat's own turns never
+ * `card` names a note that ONLY the subagent reads — the chat's own turns never
  * name it — so anything on the chat that names it can have come from nowhere
  * else.
  */
-export function writeChatWithHelper(opts: {
+export function writeChatWithSubagent(opts: {
   cwd: string;
   sessionId: string;
   branch?: string;
   card: string;
   at?: Date;
-  /** How many agents this chat sent off. One unless a case needs a panel. */
-  sentOff?: number;
+  /** How many subagents this chat started. One unless a case needs a panel. */
+  subagents?: number;
   /** Which of them came back red, if one did: the call that sent it is in error. */
   souredAt?: number;
 }): WrittenRecord {
   const { cwd, sessionId, card } = opts;
   const branch = opts.branch ?? 'main';
-  const many = opts.sentOff ?? 1;
+  const many = opts.subagents ?? 1;
   const soured = opts.souredAt ?? -1;
   const began = opts.at ?? new Date(Date.now() - 60 * 60 * 1000);
   const when = (seconds: number): string => new Date(began.getTime() + seconds * 1000).toISOString();
 
   const dir = join(configDir(), 'projects', projectSlug(cwd));
   const path = join(dir, `${sessionId}.jsonl`);
-  const helpers = join(dir, sessionId, 'subagents');
-  mkdirSync(helpers, { recursive: true });
+  const subagents = join(dir, sessionId, 'subagents');
+  mkdirSync(subagents, { recursive: true });
 
   const stamp = (extra: Record<string, unknown>, seconds: number): Record<string, unknown> => ({
     sessionId,
@@ -208,20 +208,20 @@ export function writeChatWithHelper(opts: {
     ...extra,
   });
 
-  /** The call that sends off the nth helper, and the file that helper writes. */
-  const callOf = (n: number): string => (n === 0 ? SENT_OFF_CALL : `${SENT_OFF_CALL}${n + 1}`);
-  const agentOf = (n: number): string => (n === 0 ? HELPER_AGENT : `${HELPER_AGENT}-${n + 1}`);
+  /** The call that starts the nth subagent, and the file that subagent writes. */
+  const callOf = (n: number): string => (n === 0 ? SUBAGENT_CALL : `${SUBAGENT_CALL}${n + 1}`);
+  const agentOf = (n: number): string => (n === 0 ? SUBAGENT_AGENT : `${SUBAGENT_AGENT}-${n + 1}`);
   const calls = Array.from({ length: many }, (_, n) => callOf(n));
 
   // The chat's own record: it asks, it delegates, it hears each answer back, it
-  // replies. No helper's own words are in any of it — that is the point.
+  // replies. No subagent's own words are in any of it — that is the point.
   const chat: Record<string, unknown>[] = [
     stamp(
       {
         parentUuid: null,
         uuid: 'fixture-u1',
         type: 'user',
-        message: { role: 'user', content: `${HELPER_BRIEF}, by sending ${many} agent(s) off to do it.` },
+        message: { role: 'user', content: `${SUBAGENT_BRIEF}, by sending ${many} agent(s) off to do it.` },
       },
       0,
     ),
@@ -245,8 +245,8 @@ export function writeChatWithHelper(opts: {
                 name: 'Task',
                 input: {
                   subagent_type: 'general-purpose',
-                  description: helperNumber(n).brief,
-                  prompt: helperNumber(n).brief,
+                  description: subagentNumber(n).brief,
+                  prompt: subagentNumber(n).brief,
                 },
               },
             ],
@@ -263,8 +263,8 @@ export function writeChatWithHelper(opts: {
             role: 'user',
             content: [
               n === soured
-                ? { type: 'tool_result', tool_use_id: callOf(n), is_error: true, content: HELPER_FAILED }
-                : { type: 'tool_result', tool_use_id: callOf(n), content: helperNumber(n).answer },
+                ? { type: 'tool_result', tool_use_id: callOf(n), is_error: true, content: SUBAGENT_FAILED }
+                : { type: 'tool_result', tool_use_id: callOf(n), content: subagentNumber(n).answer },
             ],
           },
         },
@@ -290,22 +290,22 @@ export function writeChatWithHelper(opts: {
     ),
   );
 
-  // Each helper's own conversation, in its own file: what it was told, a
+  // Each subagent's own conversation, in its own file: what it was told, a
   // sentence of its own, the command it ran — which names the note nothing
   // else in this chat names — and what it answered.
   const asLines = (rows: Record<string, unknown>[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
   for (let n = 0; n < many; n++) {
     const agentId = agentOf(n);
-    const mine = helperNumber(n);
+    const mine = subagentNumber(n);
     const sidechain = (extra: Record<string, unknown>, seconds: number): Record<string, unknown> =>
       stamp({ isSidechain: true, agentId, ...extra }, seconds);
-    // Each helper's rows carry ids of their own. A record's uuid is unique
+    // Each subagent's rows carry ids of their own. A record's uuid is unique
     // across the whole chat — the reader keys a message by it — so three
-    // helpers written from one template with one set of ids are not three
+    // subagents written from one template with one set of ids are not three
     // conversations: the second and third are read as the first one repeated,
     // and a pane opened on either drew no words at all (bw-t26l.20).
     const own = (step: number): string => `fixture-h${step}-${agentId}`;
-    const helper = [
+    const subagent = [
       sidechain(
         { parentUuid: null, uuid: own(1), type: 'user', message: { role: 'user', content: mine.brief } },
         3 + n,
@@ -336,7 +336,7 @@ export function writeChatWithHelper(opts: {
             role: 'assistant',
             usage: spentBy(n),
             content: [
-              { type: 'tool_use', id: `toolu_fixtureHelperRan${n}`, name: 'Bash', input: { command: `cat notes/${card}.md` } },
+              { type: 'tool_use', id: `toolu_fixtureSubagentRan${n}`, name: 'Bash', input: { command: `cat notes/${card}.md` } },
             ],
           },
         },
@@ -349,7 +349,7 @@ export function writeChatWithHelper(opts: {
           type: 'user',
           message: {
             role: 'user',
-            content: [{ type: 'tool_result', tool_use_id: `toolu_fixtureHelperRan${n}`, content: `${card} is open.` }],
+            content: [{ type: 'tool_result', tool_use_id: `toolu_fixtureSubagentRan${n}`, content: `${card} is open.` }],
           },
         },
         30 + n,
@@ -364,7 +364,7 @@ export function writeChatWithHelper(opts: {
             model: mine.model,
             role: 'assistant',
             usage: spentBy(n),
-            content: [{ type: 'text', text: n === soured ? HELPER_FAILED : mine.answer }],
+            content: [{ type: 'text', text: n === soured ? SUBAGENT_FAILED : mine.answer }],
           },
         },
         // Its own clock: the row says how long THIS one took, and three rows
@@ -372,9 +372,9 @@ export function writeChatWithHelper(opts: {
         3 + n + mine.seconds,
       ),
     ];
-    writeFileSync(join(helpers, `agent-${agentId}.jsonl`), asLines(helper));
+    writeFileSync(join(subagents, `agent-${agentId}.jsonl`), asLines(subagent));
     writeFileSync(
-      join(helpers, `agent-${agentId}.meta.json`),
+      join(subagents, `agent-${agentId}.meta.json`),
       JSON.stringify({
         agentType: 'general-purpose',
         description: mine.brief,
@@ -395,11 +395,11 @@ export function writeChatWithHelper(opts: {
   const append = (file: string, row: Record<string, unknown>): void =>
     appendFileSync(file, JSON.stringify(row) + '\n');
 
-  const sendsOff = (brief = HELPER_BRIEF): SentOffLater => {
+  const startsSubagent = (brief = SUBAGENT_BRIEF): LaterSubagent => {
     const n = later++;
-    const call = `${SENT_OFF_CALL}Later${n}`;
-    const agentId = `${HELPER_AGENT}-later-${n}`;
-    const file = join(helpers, `agent-${agentId}.jsonl`);
+    const call = `${SUBAGENT_CALL}Later${n}`;
+    const agentId = `${SUBAGENT_AGENT}-later-${n}`;
+    const file = join(subagents, `agent-${agentId}.jsonl`);
     let mine = `${agentId}-h0`;
 
     // The call, in the chat's own record. Its answer is not here yet, which is
@@ -462,7 +462,7 @@ export function writeChatWithHelper(opts: {
       message: { role: 'user', content: brief },
     });
     writeFileSync(
-      join(helpers, `agent-${agentId}.meta.json`),
+      join(subagents, `agent-${agentId}.meta.json`),
       JSON.stringify({ agentType: 'general-purpose', description: brief, toolUseId: call, spawnDepth: 1 }) + '\n',
     );
 
@@ -500,10 +500,10 @@ export function writeChatWithHelper(opts: {
     };
   };
 
-  // The chat answered once per helper it sent off and once at the end; each
-  // helper answered three times of its own.
+  // The chat answered once per subagent it started and once at the end; each
+  // subagent answered three times of its own.
   const own = (many + 1) * A_CALL;
-  const sentAway = Array.from({ length: many }, (_, n) => helperNumber(n).costs * HELPER_TURNS * A_CALL).reduce(
+  const subagentSpend = Array.from({ length: many }, (_, n) => subagentNumber(n).costs * SUBAGENT_TURNS * A_CALL).reduce(
     (sum, one) => sum + one,
     0,
   );
@@ -511,8 +511,8 @@ export function writeChatWithHelper(opts: {
     sessionId,
     path,
     calls,
-    spend: { own, helpers: sentAway, total: own + sentAway },
-    sendsOff,
+    spend: { own, subagents: subagentSpend, total: own + subagentSpend },
+    startsSubagent,
     remove: () => {
       rmSync(path, { force: true });
       rmSync(join(dir, sessionId), { recursive: true, force: true });

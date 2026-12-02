@@ -420,6 +420,8 @@ impl Store {
              ON CONFLICT(session_id) DO UPDATE SET changed=excluded.changed",
             [id],
         )?;
+        // An archive written by an older build stores the old subagent kind.
+        super::legacy_names::rename_subagent_kinds(&transaction, Some(id))?;
         shelf(&transaction)?;
         transaction.execute("DELETE FROM archived_external WHERE session_id = ?1", [id])?;
         transaction.commit()

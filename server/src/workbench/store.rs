@@ -1,7 +1,7 @@
 //! Backward-compatible storage for chat sessions and their event log.
 //!
 //! This deliberately opens the same `workbench.db` schema as the existing
-//! helper. Moving the writer into Axum must not make an existing conversation
+//! Node server. Moving the writer into Axum must not make an existing conversation
 //! disappear or require an export/import step.
 
 use crate::workbench::projection::fold_from;
@@ -304,13 +304,13 @@ const LEGACY_MIGRATIONS: &[&str] = &[
 /// The native owner of the existing workbench database.
 pub struct Store {
     connection: Connection,
-    /// Each chat's helpers as last folded, with the newest lifecycle row and
+    /// Each chat's subagents as last folded, with the newest lifecycle row and
     /// the count of them they were folded from (`projected_agents`).
     agents_folded: std::cell::RefCell<HashMap<String, ((i64, i64), Vec<Value>)>>,
-    /// The writer's stored helpers of each chat it has written to, with the
+    /// The writer's stored subagents of each chat it has written to, with the
     /// seq the chat's items had them at (`project_appended`).
     projected_agents: std::cell::RefCell<HashMap<String, (i64, Vec<Value>)>>,
-    /// Each chat's helpers and their states as last read (`agent_states`).
+    /// Each chat's subagents and their states as last read (`agent_states`).
     agent_states_seen: std::cell::RefCell<HashMap<String, ((i64, i64), Vec<(i64, Value)>)>>,
     /// A reader beside the writer (`open_reader`), which writes nothing.
     reader: bool,
@@ -520,7 +520,7 @@ pub struct TokenStats {
     pub turns: i64,
     pub tool_calls: i64,
     pub forgettings: i64,
-    pub helper_count: i64,
+    pub subagent_count: i64,
     pub cost: Option<Value>,
 }
 
@@ -1566,7 +1566,7 @@ fn belongs_to_its_project(
         }
         match event.kind {
             EventKind::ToolStarted => count("tool_calls")?,
-            EventKind::AgentStarted => count("helpers")?,
+            EventKind::AgentStarted => count("subagents")?,
             EventKind::Note if matches!(text("kind"), Some("compact" | "thread/compacted")) => {
                 count("forgettings")?
             }
@@ -1704,9 +1704,9 @@ fn belongs_to_its_project(
         self.projected_agents.borrow_mut().clear();
     }
 
-    /// What the chat's helpers have done so far, as the lifecycle edges that
+    /// What the chat's subagents have done so far, as the lifecycle edges that
     /// say it: each one's start, then its finish or its latest totals. Used
-    /// once to restore finished helpers before accepting a new live helper
+    /// once to restore finished subagents before accepting a new live subagent
     /// signal after a process restart.
     pub fn agent_lifecycle_events(&self, session_id: &str) -> rusqlite::Result<Vec<Event>> {
         let mut events = Vec::new();
@@ -1828,18 +1828,18 @@ fn belongs_to_its_project(
         let counts: Option<(i64, i64, i64, i64)> = self
             .connection
             .prepare_cached(
-                "SELECT turns, tool_calls, helpers, forgettings FROM transcript_projection WHERE session_id=?1",
+                "SELECT turns, tool_calls, subagents, forgettings FROM transcript_projection WHERE session_id=?1",
             )?
             .query_row([session_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
             .optional()?;
-        let (turns, tool_calls, helper_count, forgettings) = counts.unwrap_or_default();
+        let (turns, tool_calls, subagent_count, forgettings) = counts.unwrap_or_default();
         let cost = self
             .connection
             .prepare_cached("SELECT json_extract(json,'$.cost') FROM view_event WHERE session_id=?1 AND slot='cost:tokens'")?
             .query_row([session_id], |row| row.get::<_, String>(0))
             .optional()?
             .and_then(|text| serde_json::from_str(&text).ok());
-        Ok(TokenStats { turns, tool_calls, forgettings, helper_count, cost })
+        Ok(TokenStats { turns, tool_calls, forgettings, subagent_count, cost })
     }
     pub fn timeline_count(&self, session_id: &str) -> rusqlite::Result<i64> {
         self.projection_number(session_id, "timeline")
@@ -2796,9 +2796,9 @@ fn belongs_to_its_project(
         })))
     }
 
-    /// Fold `events` into the chat's stored items and helpers, rewriting
+    /// Fold `events` into the chat's stored items and subagents, rewriting
     /// only the rows each one can affect, inside the caller's transaction.
-    /// `agents` are the chat's stored helpers; the helpers after `events`
+    /// `agents` are the chat's stored subagents; the subagents after `events`
     /// are returned.
     fn project_events(
         &self,
@@ -2808,7 +2808,7 @@ fn belongs_to_its_project(
         mut agents: Vec<Value>,
     ) -> rusqlite::Result<Vec<Value>> {
         let events = joined_pieces(events);
-        let mut helpers_changed = false;
+        let mut subagents_changed = false;
         let mut next_position: i64 = transaction.query_row(
             "SELECT COALESCE(MAX(position), 0) + 1 FROM transcript_item WHERE session_id = ?1",
             [session_id],
@@ -2827,7 +2827,7 @@ fn belongs_to_its_project(
                 "items".into(),
                 Value::Array(selected.into_iter().map(|(_, item)| item).collect()),
             );
-            // Helpers are copied only for an event that can change them, to
+            // Subagents are copied only for an event that can change them, to
             // tell afterwards what changed; every other event moves them in
             // and back out.
             let was = crate::workbench::projection::changes_agents(&event.kind).then(|| agents.clone());
@@ -2884,21 +2884,21 @@ fn belongs_to_its_project(
             }
             agents = projection.take_agents();
             let Some(was) = was else { continue };
-            let same_helpers = |left: &[Value], right: &[Value]| {
+            let same_subagents = |left: &[Value], right: &[Value]| {
                 left.len() == right.len()
                     && left.iter().zip(right).all(|(left, right)| left["id"] == right["id"])
             };
             if agents == was {
-                // Nothing a helper shows changed.
+                // Nothing a subagent shows changed.
                 continue;
             }
-            helpers_changed = true;
-            let kept = agents.len() >= was.len() && same_helpers(&agents[..was.len()], &was);
+            subagents_changed = true;
+            let kept = agents.len() >= was.len() && same_subagents(&agents[..was.len()], &was);
             if kept {
-                // The same helpers in the same order, perhaps with new ones
+                // The same subagents in the same order, perhaps with new ones
                 // after them: only the ones that changed and the new ones are
-                // written, not every helper the chat ever ran. Rewriting them
-                // all for each new helper made a chat of 800 helpers write
+                // written, not every subagent the chat ever ran. Rewriting them
+                // all for each new subagent made a chat of 800 subagents write
                 // 320,000 rows.
                 for agent in &agents[was.len()..] {
                     transaction
@@ -2947,7 +2947,7 @@ fn belongs_to_its_project(
                 }
             }
         }
-        if helpers_changed {
+        if subagents_changed {
             let (finished, live): (Vec<&Value>, Vec<&Value>) =
                 agents.iter().partition(|agent| agent_is_finished(agent));
             transaction
@@ -2963,7 +2963,7 @@ fn belongs_to_its_project(
         Ok(agents)
     }
 
-    /// Fold one written event into the chat's items and helpers.
+    /// Fold one written event into the chat's items and subagents.
     fn project_appended(&self, session_id: &str, seq: i64, mut event: Event) -> rusqlite::Result<()> {
         event.fields.insert("seq".into(), json!(seq));
         super::wire::bound_event(&mut event);
@@ -3128,8 +3128,8 @@ fn belongs_to_its_project(
             )?.query_row(params![session_id, cursor], |row| row.get::<_, bool>(0))?,
             None => false,
         };
-        // The helpers' newest rows below the page, counted apart from the
-        // chat's own items: a helper's thought begun before the page's
+        // The subagents' newest rows below the page, counted apart from the
+        // chat's own items: a subagent's thought begun before the page's
         // oldest item is still on it while it runs.
         let nested = self
             .connection
@@ -3161,7 +3161,7 @@ fn belongs_to_its_project(
             .unwrap_or_default())
     }
 
-    /// Every helper the chat ran since its last reset, each with its place
+    /// Every subagent the chat ran since its last reset, each with its place
     /// in start order, which is the cursor a page of finished ones moves by.
     fn agent_states(&self, session_id: &str) -> rusqlite::Result<Vec<(i64, Value)>> {
         Ok(self
@@ -3173,7 +3173,7 @@ fn belongs_to_its_project(
     }
 
     pub fn snapshot_agents(&self, session_id: &str) -> rusqlite::Result<(Vec<Value>, usize)> {
-        // The live helpers and a count of the rest, however many the chat
+        // The live subagents and a count of the rest, however many the chat
         // has run.
         let stored: Option<(String, i64)> = self
             .connection
@@ -3186,7 +3186,7 @@ fn belongs_to_its_project(
         }
     }
 
-    /// The cursor is the helper's place in start order, stable across new events.
+    /// The cursor is the subagent's place in start order, stable across new events.
     pub fn finished_agents(&self, session_id: &str, after: Option<i64>, limit: usize) -> rusqlite::Result<Value> {
         let rows = self.agent_states(session_id)?;
         let selected = rows
@@ -3205,10 +3205,10 @@ fn belongs_to_its_project(
         self.projected_agents_without_ensuring(session_id)
     }
 
-    /// Page one helper's private transcript by the call that owns its rows.
+    /// Page one subagent's private transcript by the call that owns its rows.
     /// This is deliberately independent from the parent chat cursor: a large
-    /// helper cannot starve the main transcript, and exhausting the main
-    /// transcript cannot make older helper words unreachable.
+    /// subagent cannot starve the main transcript, and exhausting the main
+    /// transcript cannot make older subagent words unreachable.
     pub fn agent_transcript_items(
         &self,
         session_id: &str,
@@ -3536,6 +3536,7 @@ fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
     // Before the numbered steps, which use the current column names.
     legacy_names::rename_provider_columns(&transaction)?;
     legacy_names::rename_queue_tables(&transaction)?;
+    legacy_names::rename_subagent_names(&transaction)?;
     transaction
         .execute_batch("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")?;
     let stored = transaction
@@ -3898,9 +3899,9 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
             "ALTER TABLE transcript_projection ADD COLUMN event_seq INTEGER NOT NULL DEFAULT 0;",
         )?;
     }
-    // Whether an item is a helper's row: a tool call, message or thought
-    // inside a helper, other than a failed call. A page takes the chat's own
-    // items and the helpers' rows by separate counts, each off this index,
+    // Whether an item is a subagent's row: a tool call, message or thought
+    // inside a subagent, other than a failed call. A page takes the chat's own
+    // items and the subagents' rows by separate counts, each off this index,
     // so neither walks past the other kind of row when one is rare.
     if !columns(transaction, "transcript_item")?
         .iter()
@@ -3938,9 +3939,9 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
              ALTER TABLE transcript_projection_by_chat RENAME TO transcript_projection;",
         )?;
     }
-    // The chat's live helpers and how many have finished, kept on its
-    // projection row as its helpers change, so an open reads them with the
-    // row rather than every helper the chat ever ran. Rows from before are
+    // The chat's live subagents and how many have finished, kept on its
+    // projection row as its subagents change, so an open reads them with the
+    // row rather than every subagent the chat ever ran. Rows from before are
     // marked as an older fold, so they are built again from the chat's last
     // reset before an open reads them.
     if !columns(transaction, "transcript_projection")?
@@ -3965,7 +3966,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
         transaction.execute_batch("ALTER TABLE session ADD COLUMN driven_from INTEGER;")?;
     }
 
-    // A chat is kept as its items, helpers and settings alone; there is no log
+    // A chat is kept as its items, subagents and settings alone; there is no log
     // of the events that built them. What the items cannot answer is kept in
     // these, each written as the event arrives:
     //
@@ -4018,7 +4019,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
         "replied_seq",
         "turns",
         "tool_calls",
-        "helpers",
+        "subagents",
         "forgettings",
         "entries",
         "timeline",
@@ -4029,7 +4030,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
             ))?;
         }
     }
-    // A helper's rows, found by the call that started it.
+    // A subagent's rows, found by the call that started it.
     if !columns(transaction, "transcript_item")?
         .iter()
         .any(|name| name == "parent_id")
@@ -4220,7 +4221,7 @@ mod tests {
     use super::*;
 
     /// Whether an item takes a place on a chat's page: the chat's own, or a
-    /// helper's call that failed.
+    /// subagent's call that failed.
     fn item_counts_toward_page(item: &Value) -> bool {
         if !item_visible(item) {
             return false;
@@ -5499,7 +5500,7 @@ mod tests {
         assert_eq!(newest.newest_seq, 39);
         assert!(
             newest.items.len() <= 6,
-            "one primary page plus one helper tail"
+            "one primary page plus one subagent tail"
         );
         assert!(newest.has_older);
         assert_eq!(
@@ -5602,13 +5603,13 @@ mod tests {
     /// it fails. A chat stored before the id rows existed gets them filled
     /// the first time, and the page and the pruning of progress come out the
     /// same (bw-0xeav.1).
-    /// A helper's call files its events under the call as their parent, so a
-    /// page tells the chat's own rows from the helper's without reading any
+    /// A subagent's call files its events under the call as their parent, so a
+    /// page tells the chat's own rows from the subagent's without reading any
     /// event's JSON. A chat an older build filed has no such ids: its old mark
     /// is dropped when the store opens, and the chat is filled once more
     /// (bw-xeeqg.2).
     #[test]
-    fn a_helpers_rows_are_told_apart_by_their_parent_id() {
+    fn a_subagents_rows_are_told_apart_by_their_parent_id() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("workbench.db");
         let store = Store::open(&path).unwrap();
@@ -5731,7 +5732,7 @@ mod tests {
                 }
                 let call = format!("call-{turn}");
                 append(json!({"type":"tool.started","toolCallId":call,"name":"Agent","input":{}}));
-                append(json!({"type":"agent.started","agentId":format!("helper-{turn}"),"toolCallId":call}));
+                append(json!({"type":"agent.started","agentId":format!("subagent-{turn}"),"toolCallId":call}));
                 let child = format!("child-{turn}");
                 append(json!({"type":"message.started","messageId":child,"role":"assistant","parentToolCallId":call}));
                 append(json!({"type":"text.delta","messageId":child,"text":"helping"}));
@@ -5770,7 +5771,7 @@ mod tests {
     }
 
     #[test]
-    fn helper_history_cannot_consume_the_parent_transcript_page() {
+    fn subagent_history_cannot_consume_the_parent_transcript_page() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let mut seq = 0;
@@ -5817,7 +5818,7 @@ mod tests {
         assert_eq!(primary.len(), 40);
         assert_eq!(primary.first().unwrap()["text"], "root 5");
         assert_eq!(primary.last().unwrap()["text"], "root 44");
-        assert_eq!(child.len(), 40, "the helper panel tail stays bounded too");
+        assert_eq!(child.len(), 40, "the subagent panel tail stays bounded too");
         assert_eq!(child.last().unwrap()["text"], "child 79");
         assert_eq!(newest.items.len(), 80);
         assert!(newest.has_older);
@@ -5879,14 +5880,14 @@ mod tests {
     }
 
     #[test]
-    fn helper_history_pages_on_its_own_cursor() {
+    fn subagent_history_pages_on_its_own_cursor() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let mut seq = 0;
         let mut append = |body: Value| {
             seq += 1;
             let mut object = body.as_object().unwrap().clone();
-            object.insert("sessionId".into(), json!("helper-pages"));
+            object.insert("sessionId".into(), json!("subagent-pages"));
             object.insert("seq".into(), json!(seq));
             object.insert("at".into(), json!("now"));
             assert!(store
@@ -5913,7 +5914,7 @@ mod tests {
         }
 
         let newest = store
-            .agent_transcript_items("helper-pages", "spawn", None, 40)
+            .agent_transcript_items("subagent-pages", "spawn", None, 40)
             .unwrap();
         assert_eq!(newest.items.len(), 40);
         assert_eq!(newest.items.first().unwrap()["text"], "child 45");
@@ -5921,7 +5922,7 @@ mod tests {
         assert!(newest.has_older);
 
         let middle = store
-            .agent_transcript_items("helper-pages", "spawn", newest.cursor, 40)
+            .agent_transcript_items("subagent-pages", "spawn", newest.cursor, 40)
             .unwrap();
         assert_eq!(middle.items.len(), 40);
         assert_eq!(middle.items.first().unwrap()["text"], "child 5");
@@ -5929,7 +5930,7 @@ mod tests {
         assert!(middle.has_older);
 
         let oldest = store
-            .agent_transcript_items("helper-pages", "spawn", middle.cursor, 40)
+            .agent_transcript_items("subagent-pages", "spawn", middle.cursor, 40)
             .unwrap();
         assert_eq!(oldest.items.len(), 5);
         assert_eq!(oldest.items.first().unwrap()["text"], "child 0");
@@ -5938,14 +5939,14 @@ mod tests {
     }
 
     #[test]
-    fn cold_helper_tail_keeps_an_items_complete_early_events() {
+    fn cold_subagent_tail_keeps_an_items_complete_early_events() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let mut seq = 0;
         let mut append = |body: Value| {
             seq += 1;
             let mut object = body.as_object().unwrap().clone();
-            object.insert("sessionId".into(), json!("complete-helper"));
+            object.insert("sessionId".into(), json!("complete-subagent"));
             object.insert("seq".into(), json!(seq));
             object.insert("at".into(), json!("now"));
             assert!(store
@@ -5971,7 +5972,7 @@ mod tests {
         }));
         append(json!({"type":"message.completed","messageId":"long-thought"}));
 
-        let newest = store.transcript_items("complete-helper", None, 40).unwrap();
+        let newest = store.transcript_items("complete-subagent", None, 40).unwrap();
         let thought = newest
             .items
             .iter()
@@ -6011,9 +6012,9 @@ mod tests {
         // The agent answering is the turn going through.
         append(json!({"type":"message.started","messageId":"reply","role":"assistant"}));
         assert!(store.current_notices("chat").unwrap().is_empty());
-        // A helper's words are not the chat's turn.
+        // A subagent's words are not the chat's turn.
         append(sign_in("active"));
-        append(json!({"type":"message.started","messageId":"helper","role":"assistant","parentToolCallId":"t"}));
+        append(json!({"type":"message.started","messageId":"subagent","role":"assistant","parentToolCallId":"t"}));
         assert_eq!(store.current_notices("chat").unwrap().len(), 1);
     }
 
@@ -6097,7 +6098,7 @@ mod tests {
             store.append_event(&serde_json::from_value(value).unwrap()).unwrap();
         };
         for id in 0..43 {
-            append(json!({"type":"agent.started","agentId":format!("a{id}"),"kind":"helper","what":"Inspect"}));
+            append(json!({"type":"agent.started","agentId":format!("a{id}"),"kind":"subagent","what":"Inspect"}));
             append(json!({"type":"agent.relayed","agentId":format!("a{id}"),"text":"Keep this relay"}));
             if id < 42 {
                 append(json!({"type":"agent.finished","agentId":format!("a{id}"),"state":"done","result":"Full old report"}));
@@ -6117,7 +6118,7 @@ mod tests {
         assert_eq!(first["agents"][0]["relayed"][0], "Keep this relay");
         assert_eq!(first["hasMore"], true);
         let cursor = first["cursor"].as_i64().unwrap();
-        append(json!({"type":"agent.started","agentId":"new","kind":"helper","what":"New"}));
+        append(json!({"type":"agent.started","agentId":"new","kind":"subagent","what":"New"}));
         append(json!({"type":"agent.finished","agentId":"new","state":"failed","result":"Failure report"}));
         let next = store.finished_agents("chat", Some(cursor), 40).unwrap();
         assert_eq!(next["agents"].as_array().unwrap().len(), 3);
@@ -6126,7 +6127,7 @@ mod tests {
         assert_eq!(next["hasMore"], false);
         assert!(next["cursor"].is_null());
         append(json!({"type":"transcript.reset"}));
-        append(json!({"type":"agent.started","agentId":"a0","kind":"helper","what":"New generation"}));
+        append(json!({"type":"agent.started","agentId":"a0","kind":"subagent","what":"New generation"}));
         let (active, finished) = store.snapshot_agents("chat").unwrap();
         assert_eq!(finished, 0);
         assert_eq!(active.len(), 1);
@@ -6136,7 +6137,7 @@ mod tests {
     }
 
     #[test]
-    fn helpers_are_folded_again_only_when_their_rows_change() {
+    fn subagents_are_folded_again_only_when_their_rows_change() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let append = |store: &Store, value: Value| {
@@ -6144,10 +6145,10 @@ mod tests {
                 .append_event(&serde_json::from_value(value).unwrap())
                 .unwrap());
         };
-        append(&store, json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-23T00:00:00Z","agentId":"a","toolCallId":"t","kind":"helper","what":"Inspect","agentType":null,"model":null}));
+        append(&store, json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-23T00:00:00Z","agentId":"a","toolCallId":"t","kind":"subagent","what":"Inspect","agentType":null,"model":null}));
         assert_eq!(store.projected_agents("chat").unwrap()[0]["state"], "running");
 
-        // Rows that are not the helpers' own leave the fold standing.
+        // Rows that are not the subagents' own leave the fold standing.
         append(&store, json!({"type":"notice","sessionId":"chat","seq":2,"at":"now","text":"unrelated"}));
         assert_eq!(store.projected_agents("chat").unwrap()[0]["what"], "Inspect");
 

@@ -5,7 +5,7 @@
 # What this catches is the shape the product used to have: a server started as
 # one thing and a frontend started as another, with the reader expected to run
 # both and then work out which port to open. Everything needed to end that was
-# already true — the screens are embedded in the binary and the chat helper is
+# already true — the screens are embedded in the binary and the chat server is
 # a child of the same process — but there was no command that said so, no way
 # to ask the program what it could do, and no browser pointed anywhere
 # (bw-8um.3.12).
@@ -127,8 +127,8 @@ cp "$BINARY" "$WORK/atelier"
 chmod +x "$WORK/atelier"
 pass "one file copied to $WORK, with a home directory made a second ago"
 
-read -r PORT HELPER_PORT SECOND_PORT SECOND_HELPER_PORT <<<"$(free_ports 4)"
-if [ -z "${SECOND_HELPER_PORT:-}" ]; then
+read -r PORT WORKBENCH_PORT SECOND_PORT SECOND_WORKBENCH_PORT <<<"$(free_ports 4)"
+if [ -z "${SECOND_WORKBENCH_PORT:-}" ]; then
   fail "could not find free ports to serve on"
   echo; echo "$failures failure(s)"; exit 1
 fi
@@ -158,7 +158,7 @@ env -i \
   HOME="$HOME_DIR" \
   ATELIER_HOST=127.0.0.1 \
   ATELIER_PORT="$PORT" \
-  BEADS_WORKBENCH_PORT="$HELPER_PORT" \
+  BEADS_WORKBENCH_PORT="$WORKBENCH_PORT" \
   "$WORK/atelier" run --no-browser >"$LOG" 2>&1 &
 SERVER=$!
 
@@ -200,9 +200,9 @@ else
   fail "the front page names no code of its own, or the binary does not serve it"
 fi
 
-# ------------------------------------------------------------ and its helper
+# ------------------------------------------------------ and its chat server
 
-# The first run fetches the one kit the helper needs, which costs the network
+# The first run fetches the packages the chat server needs, which costs the network
 # once. Three minutes is for that; every run after it is immediate.
 answered=0
 for _ in $(seq 1 180); do
@@ -236,10 +236,10 @@ else
   printf '%s\n' "$LISTED" | sed 's/^/      /'
 fi
 
-if printf '%s' "$LISTED" | grep -q 'helper/workbench/src/server.ts'; then
-  pass "and that one is the chat helper, started for the reader"
+if printf '%s' "$LISTED" | grep -q 'workbench/src/server.ts'; then
+  pass "and that one is the chat server, started for the user"
 else
-  fail "the one process under it is not the chat helper:"
+  fail "the one process under it is not the chat server:"
   printf '%s\n' "$LISTED" | sed 's/^/      /'
 fi
 
@@ -280,7 +280,7 @@ env -i \
   HOME="$HOME_DIR" \
   ATELIER_HOST=127.0.0.1 \
   ATELIER_PORT="$SECOND_PORT" \
-  BEADS_WORKBENCH_PORT="$SECOND_HELPER_PORT" \
+  BEADS_WORKBENCH_PORT="$SECOND_WORKBENCH_PORT" \
   "$WORK/atelier" run >"$WORK/said-again.txt" 2>&1 &
 SERVER=$!
 

@@ -10,7 +10,7 @@ import type { SessionState, WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * What the writing box offers when the only thing still going is a task the
- * agent sent away (bw-ekpt).
+ * agent started in the background (bw-ekpt).
  *
  * One word, `busy`, used to answer two questions: whether Stop should be on
  * offer, and whether a message typed now would land in the middle of a turn.
@@ -126,7 +126,7 @@ function aChatIn(state: SessionState, label: string | null, cwd: string): WbpEve
   ] as WbpEvent[];
 }
 
-test('a message typed while only a sent-away task is running is sent, not queued', async ({ page, request }) => {
+test('a message typed while only a background task is running is sent, not queued', async ({ page, request }) => {
   test.setTimeout(600_000);
   const fixture = join(__dirname, '..', '.workbench-run-past-a-background-task');
   seed(fixture);

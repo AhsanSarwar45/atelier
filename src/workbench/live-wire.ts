@@ -5,7 +5,7 @@
  *
  * A browser allows six connections to one address ACROSS EVERY WINDOW it has,
  * and an event stream never gives its slot back. The app used to open one per
- * feed — the helper's own stream from the top bar, the open chat — so two or
+ * feed — the server's all-chats stream for the top bar, the open chat — so two or
  * three windows spent the whole budget, and every ordinary read then queued behind streams
  * that would never end. That is what a screen stuck on loading was, and why
  * reloading it worked: a reload frees that window's streams, and the reads go
@@ -48,7 +48,7 @@ type RepositoryListener = () => void;
  */
 type FolderListener = (paths: string[]) => void;
 
-/** Told what the helper says about every chat at once. */
+/** Told what the server says about every chat at once. */
 interface WorkbenchListener {
   /** One frame, still as text: the reader of it decides what it can read. */
   frame: (data: string) => void;
@@ -89,7 +89,7 @@ let reshaping = false;
  * How long after a dropped connection before it is opened again, and the
  * ceiling that wait climbs to.
  *
- * The same numbers the helper's own stream used before this file existed: the
+ * The same numbers the server's own stream used before this file existed: the
  * app may be stopped, or restarting after an update, so this backs off rather
  * than hammering a door nobody is behind — and never stops trying, because a
  * server that comes back is the ordinary case.
@@ -504,7 +504,7 @@ export function onFolder(root: string, tell: FolderListener): () => void {
   };
 }
 
-/** Watch what the helper says about every chat at once. */
+/** Watch what the server says about every chat at once. */
 export function onWorkbench(listener: WorkbenchListener): () => void {
   workbenchers.add(listener);
   reshape();

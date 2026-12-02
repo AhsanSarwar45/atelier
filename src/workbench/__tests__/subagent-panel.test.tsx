@@ -2,7 +2,7 @@
  * Everything the chat handed to something else, as rows beside it.
  *
  * The kit was always saying this and the screen was always throwing it away: a
- * chat that sent four helpers off drew four grey commands and no answer to
+ * chat that started four subagents drew four grey commands and no answer to
  * "what is running, on which model, for how long, at what price"
  * (bw-7ks.22.3).
  *
@@ -17,11 +17,11 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { EMPTY, foldAll, reduce, type SentAway, type SessionView } from '@/workbench/fold';
+import { EMPTY, foldAll, reduce, type SubagentRow, type SessionView } from '@/workbench/fold';
 import type { WbpEvent } from '@/workbench/protocol';
-import { SentAwayPanel, forHowLong, spend } from '@/workbench/sent-away';
+import { SubagentPanel, forHowLong, spend } from '@/workbench/subagent-panel';
 
-/** When everything below was sent away. */
+/** When everything below was started. */
 const OFF = '2026-08-20T09:00:00.000Z';
 
 /** A minute and two seconds later, which is when the panel is drawn. */
@@ -35,18 +35,18 @@ function said(e: Said<WbpEvent>): WbpEvent {
 }
 
 /**
- * A turn that sends all four kinds of work away: a helper given a brief, a
+ * A turn that starts all four kinds of background work: a subagent given a brief, a
  * command left running, a watch, and a scripted run of agents.
  */
-function sentAway(): WbpEvent[] {
+function backgroundWork(): WbpEvent[] {
   return [
-    // The helper, named twice on purpose — the kit's level list and its edge
+    // The subagent, named twice on purpose — the kit's level list and its edge
     // both name a task and the SDK says either may arrive first.
     said({
       type: 'agent.started',
       agentId: 'task-1',
       toolCallId: 'call-1',
-      kind: 'helper',
+      kind: 'subagent',
       what: 'find the callers',
       agentType: 'general-purpose',
       model: null,
@@ -55,7 +55,7 @@ function sentAway(): WbpEvent[] {
       type: 'agent.started',
       agentId: 'task-1',
       toolCallId: null,
-      kind: 'helper',
+      kind: 'subagent',
       what: '',
       agentType: null,
       model: 'claude-opus-4-5-20251101',
@@ -121,15 +121,15 @@ const bothWays: [string, (events: WbpEvent[]) => SessionView][] = [
   ['a replay', (events) => foldAll(events)],
 ];
 
-describe.each(bothWays)('what the chat sent away, down %s', (_name, build) => {
-  const view = build(sentAway());
+describe.each(bothWays)('what the chat started in the background, down %s', (_name, build) => {
+  const view = build(backgroundWork());
   const row = (id: string) => view.agents.find((a) => a.id === id)!;
 
   it('keeps one row per piece of work, in the order it was sent', () => {
     expect(view.agents.map((a) => a.id)).toEqual(['task-1', 'bash-1', 'watch-1', 'run-1']);
   });
 
-  it('draws one row for a helper the kit names twice', () => {
+  it('draws one row for a subagent the kit names twice', () => {
     expect(view.agents.filter((a) => a.id === 'task-1')).toHaveLength(1);
     expect(row('task-1')).toMatchObject({
       toolCallId: 'call-1',
@@ -140,7 +140,7 @@ describe.each(bothWays)('what the chat sent away, down %s', (_name, build) => {
   });
 
   it('carries the kind, the clock and the spend the kit reported', () => {
-    expect(row('task-1')).toMatchObject({ kind: 'helper', state: 'running', seconds: 90, tokens: 20_100, calls: 9 });
+    expect(row('task-1')).toMatchObject({ kind: 'subagent', state: 'running', seconds: 90, tokens: 20_100, calls: 9 });
     expect(row('task-1').startedAt).toBe(Date.parse(OFF));
   });
 
@@ -168,13 +168,13 @@ describe.each(bothWays)('what the chat sent away, down %s', (_name, build) => {
   });
 
   it('forgets them all when the conversation is replaced', () => {
-    expect(build([...sentAway(), said({ type: 'transcript.reset' })]).agents).toEqual([]);
+    expect(build([...backgroundWork(), said({ type: 'transcript.reset' })]).agents).toEqual([]);
   });
 });
 
 describe('the live tail and a replay', () => {
   it('agree on every row', () => {
-    expect(live(sentAway()).agents).toEqual(foldAll(sentAway()).agents);
+    expect(live(backgroundWork()).agents).toEqual(foldAll(backgroundWork()).agents);
   });
 });
 
@@ -206,26 +206,26 @@ describe('the panel', () => {
   });
 
   function drawn() {
-    const agents = foldAll(sentAway()).agents;
-    render(<SentAwayPanel items={[]} agents={agents} sessionId="chat-1" controls={[]} />);
+    const agents = foldAll(backgroundWork()).agents;
+    render(<SubagentPanel items={[]} agents={agents} sessionId="chat-1" controls={[]} />);
     act(() => screen.getByTestId('toggle-stopped-agents').click());
     return Object.fromEntries(
-      screen.getAllByTestId('sent-away-row').map((el) => [el.getAttribute('data-agent')!, el]),
+      screen.getAllByTestId('subagent-row').map((el) => [el.getAttribute('data-agent')!, el]),
     );
   }
 
   it('draws nothing at all when the chat has sent nothing away', () => {
-    const { container } = render(<SentAwayPanel items={[]} agents={[]} sessionId="chat-1" controls={[]} />);
+    const { container } = render(<SubagentPanel items={[]} agents={[]} sessionId="chat-1" controls={[]} />);
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('gives every piece of sent-off work a row of its own', () => {
+  it('gives every background task a row of its own', () => {
     drawn();
-    const panel = screen.getByTestId('sent-away-panel');
+    const panel = screen.getByTestId('subagent-panel');
     expect(panel).toHaveAttribute('data-rows', '4');
     expect(panel, 'the finished run is still counted as running').toHaveAttribute('data-running', '3');
-    expect(screen.getAllByTestId('sent-away-row').map((el) => el.getAttribute('data-kind'))).toEqual([
-      'helper',
+    expect(screen.getAllByTestId('subagent-row').map((el) => el.getAttribute('data-kind'))).toEqual([
+      'subagent',
       'command',
       'watch',
       'run',
@@ -234,36 +234,36 @@ describe('the panel', () => {
 
   it('carries what it is, which model, how long and what it spent', () => {
     const rows = drawn();
-    const helper = rows['task-1']!;
-    expect(helper).toHaveAttribute('data-state', 'running');
-    expect(helper.querySelector('[data-testid="sent-away-kind"]')).toHaveTextContent('helper');
-    expect(helper.querySelector('[data-testid="sent-away-agent-type"]')).toHaveTextContent('general-purpose');
-    expect(helper.querySelector('[data-testid="sent-away-what"]')).toHaveTextContent('find the callers');
-    expect(helper.querySelector('[data-testid="sent-away-model"]')).toHaveTextContent(/^Opus 4\.5$/);
-    expect(helper.querySelector('[data-testid="sent-away-effort"]')).toHaveTextContent('Extra high');
+    const subagent = rows['task-1']!;
+    expect(subagent).toHaveAttribute('data-state', 'running');
+    expect(subagent.querySelector('[data-testid="subagent-kind"]')).toHaveTextContent('subagent');
+    expect(subagent.querySelector('[data-testid="subagent-agent-type"]')).toHaveTextContent('general-purpose');
+    expect(subagent.querySelector('[data-testid="subagent-what"]')).toHaveTextContent('find the callers');
+    expect(subagent.querySelector('[data-testid="subagent-model"]')).toHaveTextContent(/^Opus 4\.5$/);
+    expect(subagent.querySelector('[data-testid="subagent-effort"]')).toHaveTextContent('Extra high');
     // Saying the effort keeps the kind it was already given.
-    expect(helper.querySelector('[data-testid="sent-away-agent-type"]')).toHaveTextContent('general-purpose');
+    expect(subagent.querySelector('[data-testid="subagent-agent-type"]')).toHaveTextContent('general-purpose');
     // The kit's own count, which is ahead of the row's: it knows about pauses.
-    expect(helper.querySelector('[data-testid="sent-away-for"]')).toHaveTextContent('1m 30s');
-    expect(helper.querySelector('[data-testid="sent-away-spend"]')).toHaveTextContent('20k');
-    expect(helper.querySelector('[data-testid="sent-away-calls"]')).toHaveTextContent('9 calls');
+    expect(subagent.querySelector('[data-testid="subagent-for"]')).toHaveTextContent('1m 30s');
+    expect(subagent.querySelector('[data-testid="subagent-spend"]')).toHaveTextContent('20k');
+    expect(subagent.querySelector('[data-testid="subagent-calls"]')).toHaveTextContent('9 calls');
     // What it is doing is the chat's own mark now — the same chip the chat's
     // own line and the row in the list wear — rather than a line of italics
     // this panel drew for itself (bw-pukk.2).
-    const mark = helper.querySelector('[data-testid="sent-away-state"]')!;
+    const mark = subagent.querySelector('[data-testid="subagent-state"]')!;
     expect(mark).toHaveAttribute('data-word', 'Running');
     expect(mark).toHaveTextContent('Reading the router');
   });
 
   it('draws no agent definition, not even a placeholder, when the kit never named one', () => {
     const rows = drawn();
-    expect(rows['bash-1']!.querySelector('[data-testid="sent-away-agent-type"]')).toBeNull();
+    expect(rows['bash-1']!.querySelector('[data-testid="subagent-agent-type"]')).toBeNull();
   });
 
   it('counts its own seconds between the kit’s reports', () => {
     const rows = drawn();
     const command = rows['bash-1']!;
-    const clock = () => command.querySelector('[data-testid="sent-away-for"]')!.textContent;
+    const clock = () => command.querySelector('[data-testid="subagent-for"]')!.textContent;
 
     // The kit last said 20s a minute ago, and a clock that jumps in
     // half-minutes reads as a clock that has stopped.
@@ -278,26 +278,26 @@ describe('the panel', () => {
     const rows = drawn();
     const run = rows['run-1']!;
     expect(run).toHaveAttribute('data-state', 'done');
-    expect(run.querySelector('[data-testid="sent-away-state"]')).toHaveAttribute('data-word', 'Done');
-    expect(run.querySelector('[data-testid="sent-away-result"]')).toHaveTextContent('Three findings, one real.');
+    expect(run.querySelector('[data-testid="subagent-state"]')).toHaveAttribute('data-word', 'Done');
+    expect(run.querySelector('[data-testid="subagent-result"]')).toHaveTextContent('Three findings, one real.');
     expect(
-      run.querySelector('[data-testid="sent-away-state"]'),
+      run.querySelector('[data-testid="subagent-state"]'),
       'a finished row is still saying what it is doing',
     ).not.toHaveTextContent('Judging findings');
 
     // And its clock has stopped: what it took is what it took.
-    expect(run.querySelector('[data-testid="sent-away-for"]')).toHaveTextContent('45s');
+    expect(run.querySelector('[data-testid="subagent-for"]')).toHaveTextContent('45s');
     act(() => {
       vi.advanceTimersByTime(5000);
     });
-    expect(run.querySelector('[data-testid="sent-away-for"]')).toHaveTextContent('45s');
+    expect(run.querySelector('[data-testid="subagent-for"]')).toHaveTextContent('45s');
   });
 
-  it.each(['Claude', 'Codex'])('draws a terminal %s helper as Done, never Working', (provider) => {
-    const id = `${provider.toLowerCase()}-helper`;
+  it.each(['Claude', 'Codex'])('draws a terminal %s subagent as Done, never Working', (provider) => {
+    const id = `${provider.toLowerCase()}-subagent`;
     const agents = foldAll([
       said({
-        type: 'agent.started', agentId: id, toolCallId: `${id}-call`, kind: 'helper',
+        type: 'agent.started', agentId: id, toolCallId: `${id}-call`, kind: 'subagent',
         what: `Inspect with ${provider}`, agentType: 'reviewer', model: null,
       }),
       said({
@@ -306,18 +306,18 @@ describe('the panel', () => {
       }),
     ]).agents;
 
-    render(<SentAwayPanel items={[]} agents={agents} sessionId="chat-1" controls={[]} />);
+    render(<SubagentPanel items={[]} agents={agents} sessionId="chat-1" controls={[]} />);
 
     act(() => screen.getByTestId('toggle-stopped-agents').click());
-    const mark = screen.getByTestId('sent-away-state');
+    const mark = screen.getByTestId('subagent-state');
     expect(mark).toHaveAttribute('data-word', 'Done');
     expect(mark).not.toHaveTextContent('Working');
   });
 
   it('says which of them are waiting on you', () => {
     const rows = drawn();
-    expect(rows['bash-1']!.querySelector('[data-testid="sent-away-state"]')).toHaveAttribute('data-word', 'In background');
-    expect(rows['task-1']!.querySelector('[data-testid="sent-away-state"]')).toHaveAttribute('data-word', 'Running');
+    expect(rows['bash-1']!.querySelector('[data-testid="subagent-state"]')).toHaveAttribute('data-word', 'In background');
+    expect(rows['task-1']!.querySelector('[data-testid="subagent-state"]')).toHaveAttribute('data-word', 'Running');
   });
 
   /**
@@ -327,15 +327,15 @@ describe('the panel', () => {
    */
   it('hands back which one was clicked, wherever on the row the click landed', () => {
     const opened: string[] = [];
-    const view = foldAll(sentAway());
-    render(<SentAwayPanel items={[]} agents={view.agents} sessionId="chat-1" controls={[]} onOpen={(id) => opened.push(id)} />);
+    const view = foldAll(backgroundWork());
+    render(<SubagentPanel items={[]} agents={view.agents} sessionId="chat-1" controls={[]} onOpen={(id) => opened.push(id)} />);
 
-    const row = screen.getByTestId('sent-away-panel').querySelector('[data-agent="task-1"]')!;
-    (row.querySelector('[data-testid="sent-away-open"]') as HTMLElement).click();
+    const row = screen.getByTestId('subagent-panel').querySelector('[data-agent="task-1"]')!;
+    (row.querySelector('[data-testid="subagent-open"]') as HTMLElement).click();
     // On the words themselves, which is where a reader aims.
-    (row.querySelector('[data-testid="sent-away-what"]') as HTMLElement).click();
+    (row.querySelector('[data-testid="subagent-what"]') as HTMLElement).click();
     // And on its clock, at the other end of the row.
-    (row.querySelector('[data-testid="sent-away-for"]') as HTMLElement).click();
+    (row.querySelector('[data-testid="subagent-for"]') as HTMLElement).click();
 
     expect(opened).toEqual(['task-1', 'task-1', 'task-1']);
   });
@@ -345,29 +345,29 @@ describe('the panel', () => {
  * What is still going, and only that, until the reader asks for the rest
  * (bw-pl2v.2).
  *
- * A session that sends off forty helpers drew forty rows, and the two still
+ * A session that starts forty subagents drew forty rows, and the two still
  * working were somewhere in the middle of them. The split is `isOver` and
  * nothing else — done, failed and stopped are all behind the one control,
  * because a reader who wants the one that failed wants the one that finished.
  */
 describe('the running ones on top, the finished ones behind a control', () => {
   /** One still running, and however many endings are asked for. */
-  function ended(...states: ('done' | 'failed' | 'stopped')[]): SentAway[] {
+  function ended(...states: ('done' | 'failed' | 'stopped')[]): SubagentRow[] {
     return foldAll([
-      said({ type: 'agent.started', agentId: 'live-1', toolCallId: 'c-live', kind: 'helper', what: 'still going', agentType: null, model: null }),
+      said({ type: 'agent.started', agentId: 'live-1', toolCallId: 'c-live', kind: 'subagent', what: 'still going', agentType: null, model: null }),
       ...states.flatMap((state, i) => [
-        said({ type: 'agent.started', agentId: `over-${i}`, toolCallId: `c-${i}`, kind: 'helper', what: `over ${i}`, agentType: null, model: null }),
+        said({ type: 'agent.started', agentId: `over-${i}`, toolCallId: `c-${i}`, kind: 'subagent', what: `over ${i}`, agentType: null, model: null }),
         said({ type: 'agent.finished', agentId: `over-${i}`, state, seconds: 3, tokens: 10, calls: 1, model: null, result: null }),
       ]),
     ]).agents;
   }
 
-  const draw = (agents: SentAway[]) =>
-    render(<SentAwayPanel items={[]} agents={agents} sessionId="chat-1" controls={[]} />);
+  const draw = (agents: SubagentRow[]) =>
+    render(<SubagentPanel items={[]} agents={agents} sessionId="chat-1" controls={[]} />);
 
   /** Which agents a group holds, top to bottom. */
   const inside = (testId: string) =>
-    Array.from(screen.getByTestId(testId).querySelectorAll('[data-testid="sent-away-row"]')).map((el) =>
+    Array.from(screen.getByTestId(testId).querySelectorAll('[data-testid="subagent-row"]')).map((el) =>
       el.getAttribute('data-agent'),
     );
 
@@ -376,19 +376,19 @@ describe('the running ones on top, the finished ones behind a control', () => {
   it('lists only what is still going, above the control', () => {
     draw(ended('done', 'failed', 'stopped'));
 
-    expect(inside('sent-away-running')).toEqual(['live-1']);
-    expect(inside('sent-away-stopped')).toEqual([]);
-    expect(screen.getAllByTestId('sent-away-row')).toHaveLength(1);
+    expect(inside('subagent-running')).toEqual(['live-1']);
+    expect(inside('subagent-stopped')).toEqual([]);
+    expect(screen.getAllByTestId('subagent-row')).toHaveLength(1);
     // Closed history mounts no rows or result text.
-    expect(screen.getByTestId('sent-away-stopped')).toHaveClass('hidden');
+    expect(screen.getByTestId('subagent-stopped')).toHaveClass('hidden');
     expect(control()).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('puts the running group above the finished one', () => {
     draw(ended('done'));
-    const panel = screen.getByTestId('sent-away-panel');
-    const running = screen.getByTestId('sent-away-running');
-    const over = screen.getByTestId('sent-away-stopped');
+    const panel = screen.getByTestId('subagent-panel');
+    const running = screen.getByTestId('subagent-running');
+    const over = screen.getByTestId('subagent-stopped');
 
     expect(panel.contains(running) && panel.contains(over)).toBe(true);
     expect(running.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -408,40 +408,40 @@ describe('the running ones on top, the finished ones behind a control', () => {
     draw(ended('done', 'stopped'));
 
     act(() => control().click());
-    expect(screen.getByTestId('sent-away-stopped')).toHaveClass('flex');
-    expect(screen.getByTestId('sent-away-stopped')).not.toHaveClass('hidden');
+    expect(screen.getByTestId('subagent-stopped')).toHaveClass('flex');
+    expect(screen.getByTestId('subagent-stopped')).not.toHaveClass('hidden');
     expect(control()).toHaveAttribute('aria-expanded', 'true');
     expect(control()).toHaveTextContent('Hide 2 completed');
-    expect(inside('sent-away-stopped')).toEqual(['over-0', 'over-1']);
+    expect(inside('subagent-stopped')).toEqual(['over-0', 'over-1']);
 
     act(() => control().click());
-    expect(screen.getByTestId('sent-away-stopped')).toHaveClass('hidden');
-    expect(inside('sent-away-stopped')).toEqual([]);
+    expect(screen.getByTestId('subagent-stopped')).toHaveClass('hidden');
+    expect(inside('subagent-stopped')).toEqual([]);
     expect(control()).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('names the group it controls, so a reader not looking at it is told what opened', () => {
     draw(ended('done'));
-    expect(control().getAttribute('aria-controls')).toBe(screen.getByTestId('sent-away-stopped').id);
+    expect(control().getAttribute('aria-controls')).toBe(screen.getByTestId('subagent-stopped').id);
   });
 
   it('draws no control at all while nothing has finished', () => {
     draw(ended());
-    expect(inside('sent-away-running')).toEqual(['live-1']);
+    expect(inside('subagent-running')).toEqual(['live-1']);
     expect(screen.queryByTestId('toggle-stopped-agents')).toBeNull();
-    expect(screen.queryByTestId('sent-away-stopped')).toBeNull();
+    expect(screen.queryByTestId('subagent-stopped')).toBeNull();
   });
 
   it('keeps the control when everything has finished, over an empty space', () => {
     // No placeholder under an empty running list: the control below it already
     // says where the rows went.
     draw(foldAll([
-      said({ type: 'agent.started', agentId: 'over-a', toolCallId: 'c-a', kind: 'helper', what: 'over', agentType: null, model: null }),
+      said({ type: 'agent.started', agentId: 'over-a', toolCallId: 'c-a', kind: 'subagent', what: 'over', agentType: null, model: null }),
       said({ type: 'agent.finished', agentId: 'over-a', state: 'stopped', seconds: 3, tokens: 10, calls: 1, model: null, result: null }),
     ]).agents);
 
-    expect(inside('sent-away-running')).toEqual([]);
-    expect(screen.getByTestId('sent-away-running')).toBeEmptyDOMElement();
+    expect(inside('subagent-running')).toEqual([]);
+    expect(screen.getByTestId('subagent-running')).toBeEmptyDOMElement();
     expect(control()).toHaveTextContent('Show 1 completed');
   });
 });
@@ -457,14 +457,14 @@ describe('the running ones on top, the finished ones behind a control', () => {
  * with nothing on the screen to say it ever happened.
  */
 describe.each(bothWays)('a row that is over, down %s', (_name, build) => {
-  /** Sent off, then over, then a routine status ping about it afterwards. */
+  /** Started, then over, then a routine status ping about it afterwards. */
   const after = (ending: WbpEvent[], ping: Said<WbpEvent>): SessionView =>
     build([
       said({
         type: 'agent.started',
         agentId: 'late-1',
         toolCallId: 'call-late',
-        kind: 'helper',
+        kind: 'subagent',
         what: 'count the rows',
         agentType: 'general-purpose',
         model: null,

@@ -45,7 +45,7 @@ function yesterdayAt(hour: number): Date {
   return when;
 }
 
-/** What the helper says one chat's clock is, by the reading the list runs on. */
+/** What the server says one chat's clock is, by the reading the list runs on. */
 async function spokenAt(request: APIRequestContext, project: string, chat: string): Promise<string | null> {
   const res = await request.get(`/api/workbench/restore?project=${project}&path=${encodeURIComponent(PROJECT)}`);
   const rows = (await res.json()) as { externalId: string | null; lastActiveAt: string; lastSpokeAt?: string | null }[];
@@ -122,16 +122,16 @@ test.describe('the days over the chat list', () => {
       // ---- and then he speaks in the middle one, from outside the app ------
       // Nothing is reloaded and nothing is clicked: the record grows on disk,
       // which is what a chat resumed in a terminal does, and the list hears it.
-      // What that chat's clock read before he did, so the wait below is on the
-      // helper having taken his message in rather than on a stretch of time.
+      // What that chat's clock read before the user spoke, so the wait below is on the
+      // server having taken the user's message in rather than on a stretch of time.
       const before = await spokenAt(request, project.id, afternoon.sessionId);
-      expect(before, 'the helper does not know the chat this case is about').toBeTruthy();
+      expect(before, 'the server does not know the chat this case is about').toBeTruthy();
       afternoon.saysAgain();
 
-      // Waited on at the helper first, because one discovery answer serves
+      // Waited on at the server first, because one discovery answer serves
       // every reader for five seconds (workbench.rs, DISCOVERY_FRESH): the
       // list's own re-read lands inside that window and is answered from
-      // before the message. So the case waits for the helper itself to have
+      // before the message. So the case waits for the server itself to have
       // caught up, and the agent's reply — the next thing a live chat writes —
       // is what sends the list back to ask again.
       await expect

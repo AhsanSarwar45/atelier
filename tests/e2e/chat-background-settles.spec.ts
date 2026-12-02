@@ -29,7 +29,7 @@ test('a finished reply reads Background working while its command runs, then Rea
   await command({ type: 'prompt.send', sessionId: session.id, text: 'Run the check in the background and finish your reply.' });
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${session.id}`);
   const row = page.locator(`[data-testid="restore-row"][data-row-key="${session.id}"]`);
-  const shell = page.getByTestId('sent-away-row').first();
+  const shell = page.getByTestId('subagent-row').first();
   await expect(page.getByTestId('chat-tab')).toContainText('The reply is complete', { timeout: 30_000 });
   await expect(shell).toHaveAttribute('data-state', 'running');
 
@@ -59,13 +59,13 @@ test('a finished reply reads Background working while its command runs, then Rea
   // A reload reads the same.
   await page.reload();
   await expect(row).toHaveAttribute('data-state', 'idle');
-  await expect(page.getByTestId('sent-away-row').first()).toHaveAttribute('data-state', 'done');
+  await expect(page.getByTestId('subagent-row').first()).toHaveAttribute('data-state', 'done');
 
   // A message sent while the adapter still holds the prompt goes into that
   // turn, and its reply settles the same way.
   await command({ type: 'prompt.send', sessionId: session.id, text: 'Run it again.' });
   await expect(row).toHaveAttribute('data-state', 'waiting_for_agents', { timeout: 15_000 });
-  await expect(page.getByTestId('sent-away-row').first()).toHaveAttribute('data-state', 'running');
+  await expect(page.getByTestId('subagent-row').first()).toHaveAttribute('data-state', 'running');
   writeFileSync(resolve(projectPath, 'finish-bg-2'), 'done');
   await expect(row).toHaveAttribute('data-state', 'idle', { timeout: 20_000 });
   await expect(page.getByTestId('stop-button')).toHaveCount(0);

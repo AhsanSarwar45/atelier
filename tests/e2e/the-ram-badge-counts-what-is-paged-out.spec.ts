@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { PARENT_CARD, discardFixture, makeFixtureProject } from './fixture-project';
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * The RAM badge counts what the app has paged out (bw-c4i2.2).
@@ -77,7 +77,7 @@ async function aChatOnScreen(page: Page, request: APIRequestContext): Promise<st
   await page.setViewportSize({ width: 1440, height: 900 });
   makeFixtureProject(path, join(run, 'reports'));
   const project = await projectAt(request, `workbench-ram-badge-${randomUUID().slice(0, 8)}`, path);
-  const written = writeChatWithHelper({ cwd: path, sessionId: randomUUID(), card: PARENT_CARD });
+  const written = writeChatWithSubagent({ cwd: path, sessionId: randomUUID(), card: PARENT_CARD });
 
   await page.goto(`/project?id=${project.id}&tab=chat`);
   const row = page.locator(`[data-testid="restore-row"][data-external-id="${written.sessionId}"]`);

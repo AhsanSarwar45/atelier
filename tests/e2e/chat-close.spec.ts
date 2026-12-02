@@ -44,7 +44,7 @@ const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
  * land on the same list, so a case that borrowed the project next door would be
  * asserting about rows another case is at that moment ending.
  *
- * Made here rather than by the fixture's own helper, which marks its project
+ * Made here rather than by the fixture's own test helper, which marks its project
  * `isTest`: such a project is invisible to `GET /api/projects`, which is the
  * only list the project screen reads, so the screen draws "This project could
  * not be read" and no case that navigates to one can do anything at all

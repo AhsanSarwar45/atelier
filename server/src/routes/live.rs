@@ -1,6 +1,6 @@
 //! One stream for a whole browser window.
 //!
-//! A window used to open a permanent connection per feed: the helper's own
+//! A window used to open a permanent connection per feed: the server's own
 //! stream from the top bar and the open chat. A browser allows six connections to one
 //! address across every window it has, and a stream never ends — so two or
 //! three windows of the app spent the whole budget, and every ordinary read
@@ -10,7 +10,7 @@
 //! (bw-zkh4).
 //!
 //! So the fanning-in happens here instead. This route takes what the window is
-//! watching and reads the helper's two streams
+//! watching and reads the server's two streams
 //! over its own connections — server to server, where no six-connection budget
 //! applies — handing the browser one stream with every event tagged by the
 //! feed it came from.
@@ -19,7 +19,7 @@
 //!
 //! | tag              | what it carries                                    |
 //! |------------------|----------------------------------------------------|
-//! | `workbench`      | one frame of the helper's all-sessions stream      |
+//! | `workbench`      | one frame of the server's all-sessions stream      |
 //! | `chat`           | one event in the open chat                         |
 //! | `chat.snapshot`  | the open chat's conversation as it stands          |
 //! | `chat.error`     | a readable snapshot failure while retrying          |
@@ -29,7 +29,7 @@
 //! | `fs`             | files moved in the folder a file tree draws        |
 //!
 //! A named upstream event keeps its name after the tag, which is where
-//! `chat.snapshot` comes from: the helper names that frame `snapshot`.
+//! `chat.snapshot` comes from: the server names that frame `snapshot`.
 
 use axum::{
     extract::{
@@ -115,7 +115,7 @@ pub struct LiveParams {
     /// The last chat event this window has already drawn, so a re-ask never
     /// folds a conversation onto itself.
     pub since: Option<u64>,
-    /// Whether anything on screen reads the helper's all-sessions feed.
+    /// Whether anything on screen reads the server's all-sessions feed.
     pub workbench: Option<String>,
     /// Whether this screen is showing dependency installation progress.
     pub bootstrap: Option<String>,
@@ -347,10 +347,10 @@ pub(crate) async fn follow_native_record(
     let mut claude_lines: VecDeque<String> = VecDeque::new();
     // Starting one reads through the whole record once, which is hundreds of
     // megabytes on a long chat; that is file work, kept off the async workers.
-    let mut claude_helpers = if session.provider == "claude" {
+    let mut claude_subagents = if session.provider == "claude" {
         let record = record.clone();
         tokio::task::spawn_blocking(move || {
-            crate::workbench::claude::history::HelperFollower::after_import(&record)
+            crate::workbench::claude::history::SubagentFollower::after_import(&record)
         })
         .await
         .ok()
@@ -426,7 +426,7 @@ pub(crate) async fn follow_native_record(
                         if let Ok(reset)=reset{let _=state.database().append(reset).await;}
                         if let Some(tail)=claude_tail.as_mut(){tail.seek(0)}
                         claude_lines.clear();
-                        claude_helpers=Some(crate::workbench::claude::history::HelperFollower::after_reset(&record));
+                        claude_subagents=Some(crate::workbench::claude::history::SubagentFollower::after_reset(&record));
                     } else if let Some(tail)=claude_tail.as_mut(){tail.to_end()}
                     Vec::new()
                 } else {
@@ -456,8 +456,8 @@ pub(crate) async fn follow_native_record(
                     fresh
                 }
             };
-            if let Some(helpers) = claude_helpers.as_mut() {
-                let (updates, finished) = helpers.poll(&fresh);
+            if let Some(subagents) = claude_subagents.as_mut() {
+                let (updates, finished) = subagents.poll(&fresh);
                 if !updates.is_empty() || !finished.is_empty() {
                     let mut together = Vec::with_capacity(updates.len() + fresh.len() + finished.len());
                     together.extend(updates);
@@ -1197,7 +1197,7 @@ mod tests {
         let events = state.database().events_since("chat-1".into(), 0).await.unwrap();
         assert!(
             !events.iter().any(|event| event.fields.get("agentId").and_then(serde_json::Value::as_str) == Some("a94ba500064fc0b02")),
-            "a helper's ending is the driver's to report, with its own last words"
+            "a subagent's ending is the driver's to report, with its own last words"
         );
         assert!(
             !events.iter().any(|event| event.fields.get("text").and_then(serde_json::Value::as_str) == Some("words the driver already carried")),

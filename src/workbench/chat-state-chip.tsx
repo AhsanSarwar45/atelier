@@ -225,7 +225,7 @@ export function ChatStateChip({
         data-mark={state.mark}
       />
       {/* The word is never the thing that gives way. On a narrow rail the chip
-          shrinks, and cutting the word first drew "Helper wo…", which is the
+          shrinks, and cutting the word first drew "Subagent wo…", which is the
           one part of the chip that has to be read whole — what it is on can be
           cut short and still leave a true line (bw-jaoz.14.14). */}
       {/* Unless the word is not a word. Since the line says the call in the
@@ -235,7 +235,7 @@ export function ChatStateChip({
           long head gives way like the clause beside it; a one-word standing
           never does (bw-gci9). */}
       <span className={cn(state.word.length > 24 ? 'min-w-0 shrink truncate' : 'shrink-0')}>{state.word}</span>
-      {/* What this particular one is — the time a limit lifts, how many helpers
+      {/* What this particular one is — the time a limit lifts, how many subagents
           are out, the path being searched. Quieter than the word, and cut short
           rather than wrapping: "Retrying" alone leaves the reader watching a
           chat that says nothing about when it comes back (bw-jaoz.14.8).

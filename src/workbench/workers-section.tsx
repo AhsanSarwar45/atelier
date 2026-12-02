@@ -26,7 +26,7 @@ import { forHowLong } from '@/workbench/elapsed';
 import { useLiveSessions } from '@/workbench/live';
 import type { RestoreRow, SessionState } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
-import { useNow } from '@/workbench/sent-away';
+import { useNow } from '@/workbench/subagent-panel';
 import { sendCommand } from '@/workbench/use-session';
 import { modelName } from '@/workbench/what-it-runs';
 
