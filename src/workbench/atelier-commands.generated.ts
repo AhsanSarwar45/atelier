@@ -635,15 +635,6 @@ export const ATELIER_COMMANDS = [
     "guide": "atelier-ledger"
   },
   {
-    "path": "tool ledger charter",
-    "args": "show | set [--file FILE]",
-    "summary": "Show this chat's charter, or propose one",
-    "example": "atelier tool ledger charter show",
-    "effect": "write",
-    "audience": "agent",
-    "guide": "atelier-ledger"
-  },
-  {
     "path": "tool ledger context",
     "args": "",
     "summary": "Print what this chat's ledger holds",

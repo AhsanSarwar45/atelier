@@ -28,7 +28,7 @@ sign-in or setting with `atelier app show CONTROL K=V`, not a terminal.
 
 ## Ledger
 
-Attach to the work's topic (`atelier tool ledger suggest TEXT` finds it),
+Attach to your area's topic, such as "Path tracer", never one per task,
 check its ledger before trying something, and record each result, with why
 a dropped attempt failed. Read `atelier-ledger` first.
 

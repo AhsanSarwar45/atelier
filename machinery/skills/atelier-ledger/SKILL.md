@@ -1,6 +1,6 @@
 ---
 name: atelier-ledger
-description: Atelier ledgers and watchers. Read before recording what you tried, measured, decided or found, setting a chat's charter, or adding a watcher.
+description: Atelier ledgers and watchers. Read before recording what you tried, measured, decided or found, or adding a watcher.
 ---
 
 # Atelier ledgers and watchers
@@ -22,9 +22,26 @@ something, and record the result when you have one.
 | Dispute an entry | `atelier tool ledger contest SLUG N --reason TEXT --evidence TEXT` |
 | Explain an attempt | `atelier tool ledger explain SLUG N --explanation TEXT --evidence TEXT` |
 | Finish work in progress | `atelier tool ledger finish SLUG N [--file FILE]` |
-| Show or propose the charter | `atelier tool ledger charter show`, `atelier tool ledger charter set [--file FILE]` |
 | Add, list and steer watchers | `atelier tool watcher presets`, `atelier tool watcher add PRESET`, `atelier tool watcher list`, `atelier tool watcher pause ID`, `atelier tool watcher resume ID`, `atelier tool watcher run ID`, `atelier tool watcher stop ID`, `atelier tool watcher runs ID`, `atelier tool watcher remove ID` |
 | Read or change a watcher preset | `atelier tool watcher preset show ID`, `atelier tool watcher preset save --scope project\|install [--file FILE]` (JSON on stdin), `atelier tool watcher preset delete ID --scope project\|install` |
+
+## Topics
+
+A topic is a lasting area of the project, named as people name that part
+of it: "Path tracer", "Physics engine", "Sync server". It outlives every
+task in it. Never make a topic for one task, bug, experiment or measure
+("path-tracer-scale", "fix-bvh-leak"); record those as entries in their
+area's topic.
+
+1. Run `atelier tool ledger topic list` and attach to the topic whose area
+   your work is in, even when its name is broader than your task.
+2. Only when no topic covers the area, make one: a short slug of the area
+   (`path-tracer`), its plain name, and a summary of what belongs in it,
+   which later chats read to choose.
+3. Work that spans two areas attaches to both.
+
+The owner renames, merges and deletes topics in the project's settings,
+under Topics.
 
 ## Entries
 
@@ -71,13 +88,6 @@ not a guess. A contest needs evidence too; a contested attempt goes back to
 unexplained and keeps the old explanation in its history. Only the owner
 reopens the owner's decision.
 
-## Charter
-
-Each chat has a charter: `goal`, `done_when` [], `constraints` [{`text`,
-`source`}] and `non_goals` []. You may add constraints. A change to the goal,
-done-when or non-goals waits for the owner to approve it in the chat's
-Ledger view.
-
 ## Guards and watchers
 
 - `atelier tool worker start` and `send` check a brief against the ledger. A
@@ -88,9 +98,12 @@ Ledger view.
 - Watchers are side agents the app runs on this chat and its workers: at a
   turn's end, when a compaction starts, every few minutes and after a number
   of tool calls, only when there is something new to read. `scribe` records
-  entries, `redundancy` warns of repeats, `drift` warns of work against the
-  charter. A warning cites the entry or the charter line; answer it with
-  evidence, or change course.
+  entries, `redundancy` warns of repeats, `drift` warns of work against what the
+  chat was asked to do: the owner's messages, the brief and messages from
+  the main chat, a workflow stage's prompt and the chat's open tasks.
+  `performance` raises a cost out of proportion to the work's share, such as
+  one effect taking most of a frame. A warning cites the entry, the words of
+  the request or the number; answer it with evidence, or change course.
 - Each watcher runs in a side chat of its own, on this chat's account and
   model unless the owner picked others. That chat is not one of your
   workers.

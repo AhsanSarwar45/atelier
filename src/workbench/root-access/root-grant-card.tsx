@@ -10,7 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Panel } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
 import type { RootGrantPackages, RootGrantService } from '@/workbench/protocol';
-import { signChallenge } from '@/workbench/root-access/passkey';
+import { onTheComputer, signChallenge } from '@/workbench/root-access/passkey';
 import { sendCommand } from '@/workbench/use-session';
 
 /** A grant as the root helper shows it (`atelier sudo status`). */
@@ -117,7 +117,8 @@ function ItemList({ items, editing, dropped, onToggle }: {
 
 /**
  * Root access an agent asked for, drawn where it asked. The owner approves it
- * once with a passkey, narrows it first, or denies it; later revokes it, or
+ * once, with their password on the computer Atelier runs on or with a passkey
+ * on another device, narrows it first, or denies it; later revokes it, or
  * undoes what it changed. The root helper holds the grant; this card only
  * reads it and passes the owner's answers on.
  */
@@ -175,8 +176,11 @@ export function RootGrantCard({ id }: { id: string }) {
       const narrowed = await sendCommand<{ challenge: string }>({ type: 'sudo.narrow', id, ...keeping(grant, dropped) });
       challenge = narrowed.challenge;
     }
-    const assertion = await signChallenge(challenge);
-    await sendCommand({ type: 'sudo.approve', id, assertion });
+    if (onTheComputer()) {
+      await sendCommand({ type: 'sudo.approve', id, challenge });
+    } else {
+      await sendCommand({ type: 'sudo.approve', id, assertion: await signChallenge(challenge) });
+    }
   });
 
   const changes = grant.changes ?? [];

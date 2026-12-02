@@ -130,7 +130,7 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
     if let Err(error) = state.registry.execute(&Command { kind: CommandKind::SessionRename, fields }).await {
         tracing::warn!(chat = id, %error, "a worker could not be named");
     }
-    tell_chat(state, &id, brief, super::tell::from("worker", "Brief from the main chat"), When::TurnEnd).await;
+    tell_chat(state, &id, brief, super::tell::asking("worker", "Brief from the main chat"), When::TurnEnd).await;
     Ok(Json(match checked.note {
         Some(note) => json!({"workerId": id, "note": note}),
         None => json!({"workerId": id}),
@@ -139,7 +139,7 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
 
 /// Where a message the orchestrator sends its worker came from.
 fn from_the_orchestrator() -> Value {
-    super::tell::from("worker", "Message from the main chat")
+    super::tell::asking("worker", "Message from the main chat")
 }
 
 async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {

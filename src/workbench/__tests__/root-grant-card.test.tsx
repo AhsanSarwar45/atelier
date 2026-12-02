@@ -3,12 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
 import type { ChatWidget } from '@/workbench/chat-widgets';
+import { onTheComputer } from '@/workbench/root-access/passkey';
+
+// Whether the page is open on the computer Atelier runs on: there the owner
+// approves with their password, elsewhere with a passkey.
+vi.mock('@/workbench/root-access/passkey', async (original) => ({
+  ...(await original<typeof import('@/workbench/root-access/passkey')>()),
+  onTheComputer: vi.fn(),
+}));
 
 /**
  * Root access asked for by an agent is drawn as a card in the chat. It lists
- * exactly what the agent may do as root, and the owner approves it once with a
- * passkey, narrows it, or denies it. The app's API and the browser's passkey
- * prompt are the only boundaries stubbed.
+ * exactly what the agent may do as root, and the owner approves it once, with
+ * a passkey from another device or with their password on the computer
+ * Atelier runs on, narrows it, or denies it. The app's API and the browser's
+ * passkey prompt are the only boundaries stubbed.
  */
 
 type Grant = Record<string, unknown>;
@@ -30,6 +39,7 @@ const waiting = (): Grant => ({
 });
 
 beforeEach(() => {
+  vi.mocked(onTheComputer).mockReturnValue(false);
   grant = waiting();
   narrowed = 'bmFycm93ZWQ';
   sent = [];
@@ -82,6 +92,24 @@ describe('root access card', () => {
     expect(challenges).toEqual([decode('Y2hhbGxlbmdlLTE')]);
     const approval = sent.find((body) => body.type === 'sudo.approve') as { assertion: Record<string, string> };
     expect(Object.keys(approval.assertion).sort()).toEqual(['authenticatorData', 'clientDataJSON', 'credentialId', 'signature']);
+  });
+
+  it('on the computer, approves with the password window for the grant as shown, with no passkey prompt', async () => {
+    vi.mocked(onTheComputer).mockReturnValue(true);
+    render(<ChatWidgetView widget={widget} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(sent).toContainEqual({ type: 'sudo.approve', id: 'g1', challenge: 'Y2hhbGxlbmdlLTE' }));
+    expect(challenges).toEqual([]);
+  });
+
+  it('on the computer, approves less after an item is unticked, naming the narrowed grant', async () => {
+    vi.mocked(onTheComputer).mockReturnValue(true);
+    render(<ChatWidgetView widget={widget} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '/etc/modprobe.d/alsa-base.conf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(sent).toContainEqual({ type: 'sudo.approve', id: 'g1', challenge: narrowed }));
+    expect(challenges).toEqual([]);
   });
 
   it('approves less after an item is unticked', async () => {

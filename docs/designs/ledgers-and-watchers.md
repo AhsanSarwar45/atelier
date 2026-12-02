@@ -13,6 +13,23 @@ project holds topics; only chats attached to a topic see it. A worker sees
 its orchestrator's topics as well as its own. A new chat is offered topics
 whose words match its own (`suggest`), and never attached without asking.
 
+A topic is a lasting area of the project, named as people name it ("Path
+tracer", "Physics engine"), never one task or experiment: those are entries
+in their area's topic. An agent attaches to the topic of its area and makes
+one only when none covers it. Naming a topic that does not exist points the
+agent at the topic list, not at making it.
+
+The owner manages topics in the project's settings, under Topics: each
+topic with its entry and chat counts, and one open to change its name, ID
+and summary, merge it into another, delete it, or read its ledger. Only the
+owner renames, merges or deletes (`topic.update`, `topic.merge`,
+`topic.delete`, with `actor: owner`). A rename carries the topic's entries
+and attached chats to the new ID. A merge appends the topic's entries to the
+other's, numbered after its own, with each entry's `relies_on` links
+renumbered and its old `slug #N` kept in its history; its chats are attached
+to the other topic, and it is removed. A delete removes the topic, its
+entries and every chat's attachment to it.
+
 ## Entries
 
 Each entry is typed and must give its type's fields; the ledger refuses one
@@ -46,12 +63,21 @@ that does not. Numbers count within a topic (#1, #2 …).
   argued with, the reason and the evidence. Only the owner reopens a
   decision whose decided_by is owner.
 
-## Charter
+## What a chat was asked to do
 
-One per chat: goal, done_when, constraints [{text, source}], non_goals. A
-worker without its own uses its orchestrator's. An agent's change to the
-goal, done_when or non_goals waits as a proposal for the owner, who approves
-or declines it in the Ledger view; a constraint-only change applies.
+Drift is judged against what the chat was asked to do, read from what
+already exists rather than a form someone fills in:
+
+- the owner's own messages to the chat;
+- an orchestrator's brief to a worker and its later messages;
+- a workflow stage's prompt;
+- the chat's open tasks (todo, in progress, blocked, in review).
+
+Atelier tags the lines it sends into a chat with who sent them, and marks the
+ones that carry a request (`asks`). Other automated lines, such as a ledger
+summary or a watcher's warning, are not requests. The first request and the
+latest ones are kept, up to about 8,000 characters, and a later request
+replaces an earlier one it contradicts.
 
 ## What a chat is told
 
@@ -104,16 +130,20 @@ run.
 
 ### A run
 
-The model gets the watcher's prompt, the reply shape, the chat's charter,
-its ledger and its new activity, and answers
-`{"entries", "warnings", "drift", "asks"}`.
+The model gets the watcher's prompt, the reply shape, what the chat was
+asked to do, its ledger and its new activity, and answers
+`{"entries", "warnings", "drift", "concerns", "asks"}`. The new activity is
+the chat's words, the tools it called, and the last 600 characters each tool
+printed, where a benchmark's numbers usually are.
 
 - Entries go to the chat's first topic, as that chat's. An unexplained
   attempt makes the watcher ask the chat why, and tells its orchestrator.
 - Warnings cite an entry (#N). A chat mid-turn is interrupted: the warning
   waits first in line and the turn is cancelled, as an orchestrator's
   message to a busy worker is. The orchestrator is told too.
-- Drift quotes the charter line it conflicts with.
+- Drift quotes the words of the request it conflicts with.
+- A concern quotes the chat's words or a tool's output it is about, such as
+  a number. It interrupts the chat as a warning does.
 - A run with nothing to say posts nothing.
 
 Each run is recorded (at, trigger, chat, status, warnings, drift, entries,
@@ -128,7 +158,8 @@ Built in:
 |---|---|---|
 | scribe | records entries; asks for missing explanations | turn-end, compaction, worker-report; intervalSeconds 600; toolCalls 30 |
 | redundancy | warns of repeats of the ledger | as scribe |
-| drift | warns of work against the charter | turn-end; intervalSeconds 900 |
+| drift | warns of work against what the chat was asked to do | turn-end; intervalSeconds 900 |
+| performance | raises a cost out of proportion to the work's share (grass taking 50 ms of a 16.6 ms frame), a cost that got worse unremarked, or work whose cost matters left unmeasured | turn-end, worker-report; intervalSeconds 900 |
 
 Every preset is editable in Settings → Watchers or with `atelier tool
 watcher preset show|save|delete`. A preset is saved for a project or for
@@ -164,8 +195,7 @@ no watcher reads it.
   rows: General (name, Watch workers), Prompt, and Runs (one switch per
   event, Every N minutes, After N tool calls), with Duplicate, Reset to
   default and Delete under More actions.
-- The Ledger tab shows the charter, with Approve and Decline on a waiting
-  change, then the entries, filtered by type, each with its status and a
+- The Ledger tab shows the entries, filtered by type, each with its status and a
   link to the chat it came from, and topics the chat may want to attach.
 
 ## HTTP

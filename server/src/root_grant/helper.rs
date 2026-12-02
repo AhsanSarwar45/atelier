@@ -35,6 +35,10 @@ pub const STATE: &str = "/var/lib/atelier-sudo";
 /// How long a setup code may be used for.
 const CODE_LIFETIME_MS: i64 = 10 * 60 * 1000;
 
+/// What this helper can do, so Settings can tell an installed helper that is
+/// too old for the app. 2: approving with the password window.
+pub const HELPER_VERSION: u32 = 2;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub socket: PathBuf,
@@ -252,7 +256,7 @@ fn handle(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value, 
             let at = now();
             Ok(json!({ "grants": state.grants.values().map(|g| g.view(at)).collect::<Vec<_>>() }))
         }
-        "approve" => approve(shared, request),
+        "approve" => approve(shared, request, peer),
         "deny" => finish(shared, field(request, "id")?, "deny", |g| g.state == "waiting", "denied"),
         "revoke" => finish(shared, field(request, "id")?, "revoke", |g| g.state == "approved", "revoked"),
         "narrow" => narrow(shared, request),
@@ -275,7 +279,7 @@ fn handle(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value, 
         }
         "keys" => {
             let state = shared.lock().unwrap();
-            Ok(json!({ "count": state.trusted().len(), "rpIds": state.config.rp_ids }))
+            Ok(json!({ "count": state.trusted().len(), "rpIds": state.config.rp_ids, "helper": HELPER_VERSION }))
         }
         "enroll-code" => {
             let mut state = shared.lock().unwrap();
@@ -283,7 +287,7 @@ fn handle(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value, 
             let me = unsafe { libc::geteuid() };
             if peer != Some(me) {
                 state.audit("", "enroll-code", json!({ "peer": peer }), false, Some("not root"));
-                return Err("only root can make a setup code: run it with sudo".into());
+                return Err(format!("only root can make a setup code: run `{}`", super::setup::enroll_command()));
             }
             let code = format!("{:06}", u32::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..4].try_into().unwrap()) % 1_000_000);
             state.code = Some((code.clone(), now() + CODE_LIFETIME_MS));
@@ -336,9 +340,36 @@ fn request_grant(shared: &Shared, request: &Value) -> Result<Value, String> {
     Ok(reply)
 }
 
-fn approve(shared: &Shared, request: &Value) -> Result<Value, String> {
+/// How the owner said yes: a passkey signature, or their password, typed into
+/// the system's password window, which is what made the caller root.
+enum Proof {
+    Passkey(Assertion),
+    Root(String),
+}
+
+impl Proof {
+    /// Checks the proof is for exactly this challenge.
+    fn verify(&self, challenge: &str, trusted: &[passkey::Trusted], rp_ids: &[String]) -> Result<(), String> {
+        match self {
+            Proof::Passkey(assertion) => passkey::verify(assertion, challenge, trusted, rp_ids),
+            Proof::Root(seen) if seen == challenge => Ok(()),
+            Proof::Root(_) => Err("the grant changed after it was shown: look at it again".into()),
+        }
+    }
+}
+
+fn approve(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value, String> {
     let id = field(request, "id")?;
-    let assertion: Assertion = serde_json::from_value(request["assertion"].clone()).map_err(|_| "assertion is not a passkey assertion")?;
+    let proof = if request.get("assertion").is_some_and(|a| !a.is_null()) {
+        Proof::Passkey(serde_json::from_value(request["assertion"].clone()).map_err(|_| "assertion is not a passkey assertion")?)
+    } else {
+        // Without a passkey, only root may approve: an agent running as the
+        // owner has no password to type into the password window.
+        if peer != Some(unsafe { libc::geteuid() }) {
+            return Err(format!("approve grant {id} in its chat: an agent cannot approve its own grant"));
+        }
+        Proof::Root(field(request, "challenge")?.to_string())
+    };
     let mut state = shared.lock().unwrap();
     let trusted = state.trusted();
     let rp_ids = state.config.rp_ids.clone();
@@ -347,12 +378,12 @@ fn approve(shared: &Shared, request: &Value) -> Result<Value, String> {
     let grant = state.grant(id)?.clone();
     let result = (|| {
         if grant.state == "waiting" {
-            passkey::verify(&assertion, &grant.challenge, &trusted, &rp_ids)?;
+            proof.verify(&grant.challenge, &trusted, &rp_ids)?;
             return Ok("grant");
         }
         if grant.running(at) {
             if let Some(added) = &grant.added {
-                passkey::verify(&assertion, &added.challenge, &trusted, &rp_ids)?;
+                proof.verify(&added.challenge, &trusted, &rp_ids)?;
                 return Ok("added");
             }
         }

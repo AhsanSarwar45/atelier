@@ -98,7 +98,7 @@ const ENTRIES: LedgerEntry[] = [
 ];
 
 it('the ledger is padded like the agents view and each entry wears its type icon', () => {
-  render(<LedgerView charter={null} entries={ENTRIES} onOpenChat={vi.fn()} />);
+  render(<LedgerView entries={ENTRIES} onOpenChat={vi.fn()} />);
   expect(screen.getByTestId('ledger-view').className).toMatch(/\bpx-3\b/);
   const rows = screen.getAllByTestId('ledger-entry');
   expect(rows).toHaveLength(2);

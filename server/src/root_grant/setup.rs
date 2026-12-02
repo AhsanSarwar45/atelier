@@ -2,8 +2,9 @@
 //!
 //! The helper runs from its own root-owned copy of this program, so an agent
 //! that can write to the owner's files cannot swap the program root runs.
-//! Setup ends by printing a setup code, which the owner types into Settings to
-//! trust their first passkey.
+//! Setup ends with a setup code for the owner's first passkey. Settings runs
+//! setup through the system's password window (`pkexec`), already as root,
+//! and takes the code from its JSON; from a terminal it is printed.
 
 use std::{io::Write as _, process::Command};
 
@@ -22,18 +23,41 @@ pub fn unit(uid: u32, rp_ids: &[String]) -> String {
     )
 }
 
+/// The command that makes a setup code, as the owner types it. sudo only
+/// finds programs on its own path, so the helper is named in full.
+pub fn enroll_command() -> String {
+    format!("sudo {PROGRAM} sudo enroll-code")
+}
+
 /// Every command setup runs, in order. The unit is written to `unit_file`
-/// first, by this user, and installed from there.
-pub fn plan(program: &str, unit_file: &str) -> Vec<Vec<String>> {
-    let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    vec![
-        words(&["sudo", "install", "-D", "-o", "root", "-g", "root", "-m", "0755", program, PROGRAM]),
-        words(&["sudo", "install", "-o", "root", "-g", "root", "-m", "0644", unit_file, UNIT]),
-        words(&["sudo", "systemctl", "daemon-reload"]),
-        words(&["sudo", "systemctl", "enable", "--now", "atelier-sudo.service"]),
-        words(&["sudo", "systemctl", "restart", "atelier-sudo.service"]),
-        words(&["sudo", PROGRAM, "sudo", "enroll-code"]),
-    ]
+/// first and installed from there. Run as root (from the password window),
+/// no step goes through sudo, which would wait at a prompt nobody sees, and
+/// the code comes back as JSON.
+pub fn plan(program: &str, unit_file: &str, as_root: bool) -> Vec<Vec<String>> {
+    let steps: [&[&str]; 6] = [
+        &["install", "-D", "-o", "root", "-g", "root", "-m", "0755", program, PROGRAM],
+        &["install", "-o", "root", "-g", "root", "-m", "0644", unit_file, UNIT],
+        &["systemctl", "daemon-reload"],
+        &["systemctl", "enable", "--now", "atelier-sudo.service"],
+        &["systemctl", "restart", "atelier-sudo.service"],
+        if as_root { &[PROGRAM, "sudo", "enroll-code", "--json"] } else { &[PROGRAM, "sudo", "enroll-code"] },
+    ];
+    steps
+        .iter()
+        .map(|step| {
+            let sudo = (!as_root).then_some("sudo");
+            sudo.into_iter().chain(step.iter().copied()).map(str::to_string).collect()
+        })
+        .collect()
+}
+
+/// The user root access is for. From the password window or sudo, that is
+/// whoever asked, not root.
+fn owner_uid() -> u32 {
+    ["PKEXEC_UID", "SUDO_UID"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok()?.parse().ok())
+        .unwrap_or_else(|| unsafe { libc::getuid() })
 }
 
 /// The names a browser may open Atelier at here: this computer, and its
@@ -46,21 +70,24 @@ fn rp_ids() -> Vec<String> {
     ids
 }
 
-pub fn run(yes: bool) -> Result<i32, String> {
+/// Sets root access up. With `json` (how Settings runs it, as root) the steps
+/// go to stderr and stdout carries only `{"code": …}` for the first passkey.
+pub fn run(yes: bool, json: bool) -> Result<i32, String> {
     if !cfg!(target_os = "linux") || crate::routes::find_tool("systemctl", &[]).is_none() {
         return Err("root access needs Linux with systemd for now".into());
     }
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
-    let uid = unsafe { libc::getuid() };
+    let as_root = unsafe { libc::geteuid() } == 0;
+    let uid = owner_uid();
     let ids = rp_ids();
     let unit_file = std::env::temp_dir().join(format!("atelier-sudo-{uid}.service"));
     std::fs::write(&unit_file, unit(uid, &ids)).map_err(|e| e.to_string())?;
-    let steps = plan(&program.display().to_string(), &unit_file.display().to_string());
-    println!("Setting up root access for Atelier. This runs, with your password:");
+    let steps = plan(&program.display().to_string(), &unit_file.display().to_string(), as_root);
+    eprintln!("Setting up root access for Atelier. This runs{}:", if as_root { "" } else { ", with your password" });
     for step in &steps {
-        println!("  {}", step.join(" "));
+        eprintln!("  {}", step.join(" "));
     }
-    println!("Passkeys will work at: {}", ids.join(", "));
+    eprintln!("Passkeys will work at: {}", ids.join(", "));
     if !yes {
         print!("Go ahead? [y/N] ");
         std::io::stdout().flush().ok();
@@ -71,14 +98,32 @@ pub fn run(yes: bool) -> Result<i32, String> {
             return Ok(1);
         }
     }
-    for step in &steps {
-        let status = Command::new(&step[0]).args(&step[1..]).status().map_err(|e| format!("could not run {}: {e}", step[0]))?;
+    let (code_step, install) = steps.split_last().expect("setup has steps");
+    for step in install {
+        let status = Command::new(&step[0]).args(&step[1..]).stdout(std::process::Stdio::null()).status()
+            .map_err(|e| format!("could not run {}: {e}", step[0]))?;
         if !status.success() {
             return Err(format!("`{}` failed", step.join(" ")));
         }
     }
     let _ = std::fs::remove_file(unit_file);
-    println!("Root access is set up. Run `atelier sudo setup` again after updating Atelier.");
+    // The helper was just restarted; give it a moment to open its socket.
+    let mut tries = 0;
+    let code = loop {
+        let out = Command::new(&code_step[0]).args(&code_step[1..]).output().map_err(|e| format!("could not run {}: {e}", code_step[0]))?;
+        if out.status.success() {
+            break String::from_utf8_lossy(&out.stdout).into_owned();
+        }
+        tries += 1;
+        if tries == 20 {
+            return Err(format!("`{}` failed: {}", code_step.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    };
+    print!("{code}");
+    if !json {
+        println!("Root access is set up. Run `atelier sudo setup` again after updating Atelier.");
+    }
     Ok(0)
 }
 
@@ -88,7 +133,7 @@ mod tests {
 
     #[test]
     fn the_helper_runs_from_a_root_owned_copy_and_answers_one_user() {
-        let steps = plan("/home/me/.local/bin/atelier", "/tmp/unit");
+        let steps = plan("/home/me/.local/bin/atelier", "/tmp/unit", false);
         assert_eq!(steps[0][..2], ["sudo", "install"]);
         assert!(steps[0].contains(&"root".to_string()) && steps[0].last().unwrap() == PROGRAM);
         assert!(steps.iter().all(|s| s[0] == "sudo"));

@@ -3,10 +3,6 @@
 //! orchestrator's. Each entry is typed, carries the fields its type requires,
 //! and gets a status from the evidence it gives, so the guards can tell a
 //! settled result from one nobody understood.
-//!
-//! Each chat also has a charter: its goal, what done means, its constraints
-//! and its non-goals. Only the owner changes the goal, done-when and
-//! non-goals; an agent's change to them waits for the owner.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -41,19 +37,8 @@ CREATE TABLE IF NOT EXISTS ledger_entry (
   created_at TEXT NOT NULL,
   PRIMARY KEY (project, slug, number)
 );
-CREATE TABLE IF NOT EXISTS ledger_charter (
-  session TEXT PRIMARY KEY,
-  charter TEXT NOT NULL,
-  at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS ledger_charter_proposal (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  session TEXT NOT NULL,
-  charter TEXT NOT NULL,
-  status TEXT NOT NULL,
-  by_chat TEXT,
-  at TEXT NOT NULL
-);
+DROP TABLE IF EXISTS ledger_charter;
+DROP TABLE IF EXISTS ledger_charter_proposal;
 CREATE TABLE IF NOT EXISTS watcher (
   session TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -237,10 +222,7 @@ fn topic_from(row: &rusqlite::Row) -> rusqlite::Result<Topic> {
 }
 
 pub fn create_topic(db: &Connection, project: &str, slug: &str, name: &str, summary: &str, path: &str) -> Result<(), String> {
-    let valid = !slug.is_empty() && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    if !valid {
-        return Err("a topic's slug is lower-case letters, digits and dashes".into());
-    }
+    valid_slug(slug)?;
     if name.trim().is_empty() {
         return Err("give the topic a name".into());
     }
@@ -257,7 +239,7 @@ pub fn create_topic(db: &Connection, project: &str, slug: &str, name: &str, summ
 pub fn topic(db: &Connection, project: &str, slug: &str) -> Result<Topic, String> {
     db.query_row("SELECT project, slug, name, summary, path FROM ledger_topic WHERE project = ?1 AND slug = ?2", params![project, slug], topic_from)
         .optional().map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("{slug} is not a topic in this project; make it with: atelier tool ledger topic create {slug} --name NAME"))
+        .ok_or_else(|| format!("{slug} is not a topic in this project; attach to the topic of your area from: atelier tool ledger topic list"))
 }
 
 pub fn topics(db: &Connection, project: &str) -> Result<Vec<Topic>, String> {
@@ -265,6 +247,97 @@ pub fn topics(db: &Connection, project: &str) -> Result<Vec<Topic>, String> {
         .map_err(|e| e.to_string())?;
     let rows = statement.query_map(params![project], topic_from).map_err(|e| e.to_string())?;
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+fn valid_slug(slug: &str) -> Result<(), String> {
+    if slug.is_empty() || !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+        return Err("a topic's slug is lower-case letters, digits and dashes".into());
+    }
+    Ok(())
+}
+
+/// Rename topic `slug`: its name, its summary, and its slug when `new_slug`
+/// differs. Its entries and the chats attached to it go with it.
+pub fn update_topic(db: &Connection, project: &str, slug: &str, new_slug: &str, name: &str, summary: &str) -> Result<(), String> {
+    topic(db, project, slug)?;
+    valid_slug(new_slug)?;
+    if name.trim().is_empty() {
+        return Err("give the topic a name".into());
+    }
+    if new_slug != slug && topic(db, project, new_slug).is_ok() {
+        return Err(format!("topic {new_slug} already exists; merge into it instead"));
+    }
+    let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        "UPDATE ledger_topic SET slug = ?3, name = ?4, summary = ?5 WHERE project = ?1 AND slug = ?2",
+        params![project, slug, new_slug, name.trim(), summary.trim()],
+    ).map_err(|e| e.to_string())?;
+    for table in ["ledger_entry", "ledger_attach"] {
+        tx.execute(&format!("UPDATE {table} SET slug = ?3 WHERE project = ?1 AND slug = ?2"), params![project, slug, new_slug])
+            .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// Move every entry of topic `from` to the end of topic `into`, numbered
+/// after its own, each keeping in its history the number it had; the chats
+/// attached to `from` are attached to `into`; `from` is removed.
+pub fn merge_topic(db: &Connection, project: &str, from: &str, into: &str) -> Result<usize, String> {
+    if from == into {
+        return Err("a topic cannot be merged into itself".into());
+    }
+    let source = topic(db, project, from)?;
+    let target = topic(db, project, into)?;
+    let last: i64 = db.query_row(
+        "SELECT COALESCE(MAX(number), 0) FROM ledger_entry WHERE project = ?1 AND slug = ?2",
+        params![project, into],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    let moved = rows(db, &source)?;
+    let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
+    // An entry names the entries it relies on by number, so those links move
+    // with the numbers.
+    let renumbered: std::collections::HashMap<i64, i64> =
+        moved.iter().enumerate().map(|(at, row)| (row.number, last + 1 + at as i64)).collect();
+    for mut row in moved.iter().cloned() {
+        if row.data["relies_on"].is_array() {
+            row.data["relies_on"] = relies_on(&row.data).iter().filter_map(|link| renumbered.get(link)).copied().collect();
+        }
+        let was = format!("{from} #{}", row.number);
+        push_history(&mut row, json!({"kind": "merge", "at": now(), "by": "owner", "was": was}));
+        tx.execute(
+            "UPDATE ledger_entry SET slug = ?4, number = ?5, data = ?6, history = ?7 WHERE project = ?1 AND slug = ?2 AND number = ?3",
+            params![project, from, row.number, into, renumbered[&row.number], row.data.to_string(), row.history.to_string()],
+        ).map_err(|e| e.to_string())?;
+    }
+    tx.execute(
+        "INSERT OR IGNORE INTO ledger_attach (session, project, slug, at) SELECT session, project, ?3, at FROM ledger_attach WHERE project = ?1 AND slug = ?2",
+        params![project, from, target.slug],
+    ).map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM ledger_attach WHERE project = ?1 AND slug = ?2", params![project, from]).map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM ledger_topic WHERE project = ?1 AND slug = ?2", params![project, from]).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(moved.len())
+}
+
+/// Remove topic `slug`, its entries, and every chat's attachment to it.
+pub fn delete_topic(db: &Connection, project: &str, slug: &str) -> Result<(), String> {
+    topic(db, project, slug)?;
+    let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
+    for table in ["ledger_entry", "ledger_attach", "ledger_topic"] {
+        tx.execute(&format!("DELETE FROM {table} WHERE project = ?1 AND slug = ?2"), params![project, slug]).map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// How many entries topic `slug` holds and how many chats are attached to it.
+pub fn topic_counts(db: &Connection, project: &str, slug: &str) -> Result<(i64, i64), String> {
+    let count = |table: &str| db.query_row(
+        &format!("SELECT COUNT(*) FROM {table} WHERE project = ?1 AND slug = ?2"),
+        params![project, slug],
+        |row| row.get::<_, i64>(0),
+    ).map_err(|e| e.to_string());
+    Ok((count("ledger_entry")?, count("ledger_attach")?))
 }
 
 /// The one project that has topic `slug`, for an owner's request that names no chat.
@@ -640,102 +713,6 @@ pub fn context(sections: &[(Topic, Vec<Value>)]) -> String {
         "What this work's ledger already holds. Do not repeat a settled entry without a reason; retry an unexplained one only to find out why. Record what you try, measure, decide and find with `atelier tool ledger add`.\n\n{}",
         parts.join("\n\n")
     )
-}
-
-// --- Charter -------------------------------------------------------------------------
-
-/// The fields only the owner changes.
-const OWNERS: &[&str] = &["goal", "done_when", "non_goals"];
-
-pub fn validate_charter(charter: &Value) -> Result<Value, String> {
-    if text(charter, "goal").is_empty() {
-        return Err("a charter needs a goal".into());
-    }
-    let list = |field: &str| charter.get(field).cloned().filter(Value::is_array).unwrap_or(json!([]));
-    let constraints: Vec<Value> = list("constraints").as_array().unwrap().iter().map(|c| match c {
-        Value::String(text) => json!({"text": text, "source": "agent"}),
-        other => other.clone(),
-    }).collect();
-    Ok(json!({
-        "goal": text(charter, "goal"),
-        "done_when": list("done_when"),
-        "constraints": constraints,
-        "non_goals": list("non_goals"),
-    }))
-}
-
-pub fn charter(db: &Connection, session: &str) -> Result<Option<Value>, String> {
-    let kept: Option<String> = db.query_row("SELECT charter FROM ledger_charter WHERE session = ?1", params![session], |row| row.get(0))
-        .optional().map_err(|e| e.to_string())?;
-    Ok(kept.and_then(|text| serde_json::from_str(&text).ok()))
-}
-
-/// A chat's charter, or its orchestrator's.
-pub fn charter_for(db: &Connection, session: &str, parent: Option<&str>) -> Result<Option<Value>, String> {
-    match charter(db, session)? {
-        Some(found) => Ok(Some(found)),
-        None => match parent {
-            Some(parent) => charter(db, parent),
-            None => Ok(None),
-        },
-    }
-}
-
-fn keep_charter(db: &Connection, session: &str, charter: &Value) -> Result<(), String> {
-    db.execute(
-        "INSERT INTO ledger_charter (session, charter, at) VALUES (?1, ?2, ?3) ON CONFLICT(session) DO UPDATE SET charter = excluded.charter, at = excluded.at",
-        params![session, charter.to_string(), now()],
-    ).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Set a chat's charter. The owner's applies; an agent's applies only when it
-/// leaves the owner's fields alone, and otherwise waits as a proposal.
-pub fn set_charter(db: &Connection, session: &str, owner: bool, by: &str, charter: &Value) -> Result<Value, String> {
-    let charter = validate_charter(charter)?;
-    let current = self::charter(db, session)?;
-    let touches_owners = match &current {
-        None => true,
-        Some(current) => OWNERS.iter().any(|field| current[*field] != charter[*field]),
-    };
-    if owner || !touches_owners {
-        keep_charter(db, session, &charter)?;
-        return Ok(json!({"applied": true, "charter": charter}));
-    }
-    db.execute("UPDATE ledger_charter_proposal SET status = 'replaced' WHERE session = ?1 AND status = 'waiting'", params![session])
-        .map_err(|e| e.to_string())?;
-    db.execute(
-        "INSERT INTO ledger_charter_proposal (session, charter, status, by_chat, at) VALUES (?1, ?2, 'waiting', ?3, ?4)",
-        params![session, charter.to_string(), by, now()],
-    ).map_err(|e| e.to_string())?;
-    let id = db.last_insert_rowid();
-    Ok(json!({"applied": false, "proposal": {"id": id, "status": "waiting", "charter": charter},
-              "note": "The goal, done-when and non-goals are the owner's. Your change waits for the owner's approval in the chat's Ledger view."}))
-}
-
-pub fn proposals(db: &Connection, session: &str) -> Result<Vec<Value>, String> {
-    let mut statement = db.prepare("SELECT id, charter, status, by_chat, at FROM ledger_charter_proposal WHERE session = ?1 AND status = 'waiting' ORDER BY id")
-        .map_err(|e| e.to_string())?;
-    let found = statement.query_map(params![session], |row| {
-        let charter: String = row.get(1)?;
-        Ok(json!({"id": row.get::<_, i64>(0)?, "charter": serde_json::from_str::<Value>(&charter).unwrap_or(Value::Null),
-                  "status": row.get::<_, String>(2)?, "by": row.get::<_, Option<String>>(3)?, "at": row.get::<_, String>(4)?}))
-    }).map_err(|e| e.to_string())?;
-    found.collect::<Result<_, _>>().map_err(|e| e.to_string())
-}
-
-/// The owner answers a waiting charter change.
-pub fn answer_proposal(db: &Connection, session: &str, id: i64, approve: bool) -> Result<Value, String> {
-    let kept: Option<String> = db.query_row(
-        "SELECT charter FROM ledger_charter_proposal WHERE id = ?1 AND session = ?2 AND status = 'waiting'", params![id, session], |row| row.get(0),
-    ).optional().map_err(|e| e.to_string())?;
-    let charter: Value = serde_json::from_str(&kept.ok_or_else(|| format!("{id} is not a waiting charter change"))?).map_err(|e| e.to_string())?;
-    db.execute("UPDATE ledger_charter_proposal SET status = ?2 WHERE id = ?1", params![id, if approve { "approved" } else { "declined" }])
-        .map_err(|e| e.to_string())?;
-    if approve {
-        keep_charter(db, session, &charter)?;
-    }
-    Ok(json!({"charter": self::charter(db, session)?}))
 }
 
 #[cfg(test)]

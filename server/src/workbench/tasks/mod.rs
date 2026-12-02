@@ -1262,6 +1262,16 @@ pub fn owner_prompt(action: &str, task: &TaskRow, note: &str) -> Option<String> 
 
 /// What a chat is told of its open tasks when its agent is connected: one line
 /// each, or nothing when there are none.
+/// The open tasks chat `session` holds, each as its title and why.
+pub fn open_asks(connection: &Connection, session: &str) -> rusqlite::Result<Vec<String>> {
+    Ok(list(connection, None, Some(session))?
+        .iter()
+        .rev()
+        .filter(|task| ["todo", "in_progress", "blocked", "review"].contains(&task.status.as_str()))
+        .map(|task| format!("Task #{} ({}): {}. Why: {}", task.number, task.kind, task.title, task.why))
+        .collect())
+}
+
 pub fn open_section(connection: &Connection, session: &str) -> rusqlite::Result<String> {
     let mut lines = Vec::new();
     for task in list(connection, None, Some(session))?.iter().rev() {

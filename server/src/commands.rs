@@ -120,7 +120,6 @@ pub const COMMANDS: &[Spec] = &[
     agent(LEDGER, "tool ledger contest", "SLUG N --reason TEXT --evidence TEXT", "Dispute a ledger entry with evidence", "atelier tool ledger contest tiles 3 --reason \"not hashing\" --evidence \"perf: page faults\"", "write"),
     agent(LEDGER, "tool ledger explain", "SLUG N --explanation TEXT --evidence TEXT", "Explain why an attempt turned out as it did", "atelier tool ledger explain tiles 3 --explanation \"hashing 64-byte keys\" --evidence \"perf record\"", "write"),
     agent(LEDGER, "tool ledger finish", "SLUG N [--file FILE]", "Turn work in progress into the attempt it became", "atelier tool ledger finish tiles 4 --file outcome.json", "write"),
-    agent(LEDGER, "tool ledger charter", "show | set [--file FILE]", "Show this chat's charter, or propose one", "atelier tool ledger charter show", "write"),
     agent(LEDGER, "tool ledger context", "", "Print what this chat's ledger holds", "atelier tool ledger context", "read"),
     agent(LEDGER, "tool ledger suggest", "TEXT", "List topics related to some text", "atelier tool ledger suggest tile lookup", "read"),
     agent(LEDGER, "tool watcher presets", "", "List the watcher presets this chat can add", "atelier tool watcher presets", "read"),

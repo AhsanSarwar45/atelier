@@ -14,6 +14,14 @@ pub(crate) fn from(kind: &str, label: impl Into<String>) -> serde_json::Value {
     json!({"kind": kind, "label": label.into()})
 }
 
+/// `from` for a line that carries someone's request of the chat, as the
+/// owner's own words do: the main chat's brief and messages to a worker, a
+/// workflow stage's prompt. The drift watcher reads these as what the chat
+/// was asked to do (`Store::asks`).
+pub(crate) fn asking(kind: &str, label: impl Into<String>) -> serde_json::Value {
+    json!({"kind": kind, "label": label.into(), "asks": true})
+}
+
 /// When a line goes into a chat that is in a turn.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum When {

@@ -11,6 +11,7 @@
     { "type": "sudo.undo", "id": "g1a2b3c4d" },
     { "type": "sudo.keys" },
     { "type": "sudo.enroll", "code": "424242", "credentialId": "cred", "publicKey": "MFkw" },
+    { "type": "sudo.setup" },
     { "type": "mcp.add", "brand": "codex", "scope": "account", "source": "user", "id": "docs", "config": { "command": "npx", "args": ["-y", "docs"] } },
     { "type": "mcp.remove", "brand": "claude", "scope": "account", "source": "user", "id": "docs" },
     { "type": "mcp.set-enabled", "brand": "claude", "scope": "project", "projectPath": "/project", "source": "project", "id": "shared", "enabled": false },

@@ -1,4 +1,4 @@
-//! Topic ledgers and charters over HTTP (docs/designs/ledgers-and-watchers.md).
+//! Topic ledgers over HTTP (docs/designs/ledgers-and-watchers.md).
 //!
 //! `atelier tool ledger` (an agent, naming its chat) and the chat's Ledger
 //! view (actor `owner`) both post to `/ledger`. Git work — resolving a
@@ -213,9 +213,39 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "topic.list" => {
             let project = place.project.clone();
-            let topics = read(&state, move |db| ledger::topics(db, &project)).await?;
-            let topics: Vec<Value> = topics.into_iter().map(|t| json!({"slug": t.slug, "name": t.name, "summary": t.summary})).collect();
+            let topics = read(&state, move |db| {
+                ledger::topics(db, &project)?.into_iter().map(|t| {
+                    let (entries, chats) = ledger::topic_counts(db, &t.project, &t.slug)?;
+                    Ok(json!({"slug": t.slug, "name": t.name, "summary": t.summary, "entries": entries, "chats": chats}))
+                }).collect::<Result<Vec<Value>, String>>()
+            }).await?;
             Ok(Json(json!({"topics": topics})))
+        }
+        "topic.update" | "topic.merge" | "topic.delete" if !owner => {
+            Err("only the owner renames, merges or deletes a topic, in the project's settings".to_string().into())
+        }
+        "topic.update" => {
+            let project = place.project.clone();
+            let slug = needed(&ask, "topic")?.to_string();
+            let new_slug = field(&ask, "slug").unwrap_or(&slug).to_string();
+            let name = needed(&ask, "name")?.to_string();
+            let summary = field(&ask, "summary").unwrap_or("").to_string();
+            let made = new_slug.clone();
+            write(&state, move |db| ledger::update_topic(db, &project, &slug, &made, &name, &summary)).await?;
+            let topic = topic_of(&state, &place, &new_slug).await?;
+            Ok(Json(json!({"topic": {"slug": topic.slug, "name": topic.name, "summary": topic.summary}})))
+        }
+        "topic.merge" => {
+            let project = place.project.clone();
+            let (from, into) = (needed(&ask, "topic")?.to_string(), needed(&ask, "into")?.to_string());
+            let moved = write(&state, move |db| ledger::merge_topic(db, &project, &from, &into)).await?;
+            Ok(Json(json!({"ok": true, "moved": moved})))
+        }
+        "topic.delete" => {
+            let project = place.project.clone();
+            let slug = needed(&ask, "topic")?.to_string();
+            write(&state, move |db| ledger::delete_topic(db, &project, &slug)).await?;
+            Ok(Json(json!({"ok": true})))
         }
         "attach" => {
             let id = session_id()?;
@@ -285,30 +315,6 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let row = write(&state, move |db| ledger::finish(db, &kept, entry, &by, outcome)).await?;
             Ok(Json(json!({"entry": presented(topic, vec![row]).await.pop()})))
         }
-        "charter.set" => {
-            let id = session_id()?;
-            let charter = ask.get("charter").cloned().filter(Value::is_object)
-                .ok_or_else(|| ApiError::from("charter is required: goal, done_when, constraints and non_goals".to_string()))?;
-            let answer = write(&state, move |db| ledger::set_charter(db, &id, owner, &by, &charter)).await?;
-            Ok(Json(answer))
-        }
-        "charter.show" => {
-            let session = place.session.clone().ok_or_else(|| ApiError::from("session is required".to_string()))?;
-            let (id, parent) = (session.id.clone(), session.parent_session_id.clone());
-            let (charter, proposals) = read(&state, move |db| {
-                Ok((ledger::charter_for(db, &id, parent.as_deref())?, ledger::proposals(db, &id)?))
-            }).await?;
-            Ok(Json(json!({"charter": charter, "proposals": proposals})))
-        }
-        "charter.approve" | "charter.decline" => {
-            if !owner {
-                return Err("only the owner answers a charter change".to_string().into());
-            }
-            let id = session_id()?;
-            let proposal = ask["proposal"].as_i64().ok_or_else(|| ApiError::from("proposal is required".to_string()))?;
-            let approve = action == "charter.approve";
-            Ok(Json(write(&state, move |db| ledger::answer_proposal(db, &id, proposal, approve)).await?))
-        }
         "context" => {
             let session = place.session.clone().ok_or_else(|| ApiError::from("session is required".to_string()))?;
             Ok(Json(json!({"text": context_for(&state, &session).await})))
@@ -321,7 +327,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "view" => view(&state, &place).await,
         other => Err(format!(
-            "{other} is not a ledger action; use topic.create, topic.list, attach, detach, add, list, search, contest, reopen, explain, finish, charter.set, charter.show, charter.approve, context, suggest or view"
+            "{other} is not a ledger action; use topic.create, topic.list, topic.update, topic.merge, topic.delete, attach, detach, add, list, search, contest, reopen, explain, finish, context, suggest or view"
         ).into()),
     }
 }
@@ -336,8 +342,7 @@ async fn suggestions(state: &WorkbenchState, session: &Session, text: String) ->
     Ok(found.into_iter().map(|t| json!({"slug": t.slug, "name": t.name, "summary": t.summary})).collect())
 }
 
-/// The chat's Ledger view: its topics, charter, waiting charter changes,
-/// every entry, and topics it may want.
+/// The chat's Ledger view: its topics, every entry, and topics it may want.
 async fn view(state: &WorkbenchState, place: &Place) -> Result<Json<Value>, ApiError> {
     let session = place.session.clone().ok_or_else(|| ApiError::from("session is required".to_string()))?;
     let found = sections(state, &session).await?;
@@ -345,14 +350,10 @@ async fn view(state: &WorkbenchState, place: &Place) -> Result<Json<Value>, ApiE
     let mut entries: Vec<Value> = found.into_iter().flat_map(|(_, entries)| entries).collect();
     entries.sort_by(|a, b| b["createdAt"].as_str().cmp(&a["createdAt"].as_str()));
     let entries = with_chat_titles(state, &place.project, entries).await;
-    let (id, parent) = (session.id.clone(), session.parent_session_id.clone());
-    let (charter, proposals) = read(state, move |db| {
-        Ok((ledger::charter_for(db, &id, parent.as_deref())?, ledger::proposals(db, &id)?))
-    }).await?;
     let opening: String = state.database().chat_text(session.id.clone()).await.unwrap_or_default().chars().take(2000).collect();
     let about = format!("{} {opening}", crate::workbench::chat_name::name_session(&session));
     let suggestions = suggestions(state, &session, about).await?;
-    Ok(Json(json!({"topics": topics, "charter": charter, "proposals": proposals, "entries": entries, "suggestions": suggestions})))
+    Ok(Json(json!({"topics": topics, "entries": entries, "suggestions": suggestions})))
 }
 
 // --- The dispatch guard ----------------------------------------------------------

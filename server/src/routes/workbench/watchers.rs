@@ -1,6 +1,6 @@
 //! Watchers (docs/designs/ledgers-and-watchers.md): side agents that read a
 //! chat's new activity and keep its ledger, or warn it and its orchestrator
-//! when it repeats settled work or drifts from its charter.
+//! when it repeats settled work or drifts from what it was asked to do.
 //!
 //! One engine per app follows every chat's events. It keeps a short record
 //! of each chat's recent words and tool calls and, for each watcher, how
@@ -35,10 +35,12 @@ use tokio::sync::mpsc;
 
 const SCRIBE: &str = "You are the scribe of this chat's topic ledger. Read the chat's new activity and record each thing it tried, measured, decided, researched or ruled out that the ledger does not already hold, as entries with every field their type requires. Copy facts the chat stated; never invent a number, a source or an explanation. A tried entry the chat threw away keeps the technical explanation the chat gave for why the outcome differed from what it expected; when it gave none, leave explanation empty. Work the chat is still doing is an in-progress entry. Do not warn.";
 const REDUNDANCY: &str = "You are the redundancy guard. Warn when the chat's new activity repeats an approach the ledger already holds as tried, ruled out or decided, or redoes a measurement or research the ledger already has. Cite the entry by its number and say in one or two sentences what it found. Retrying an unexplained attempt to find out why it failed is not a repeat. Do not record entries.";
-const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity works against its charter: work outside its goal, against a constraint, or on a non-goal. Quote the charter line it conflicts with exactly in `charter`. Do not record entries, and say nothing when the work fits the charter.";
+const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity works against what it was asked to do: work outside the request, against a limit it was given, or on something it was told to leave alone. Quote the words of the request it conflicts with exactly in `asked`. A later request replaces an earlier one it contradicts. Do not record entries, and say nothing when the work fits what was asked.";
+
+const PERFORMANCE: &str = "You are the performance guard. Read the chat's new activity for what its work costs: a frame time, a pass or system's milliseconds, memory, load time, a request's latency, a build's length. Judge each number against what the work is part of, as an experienced engineer would at a glance: the frame or request budget it shares, and how much of that a part of this size should take. Grass, one effect among many in a scene, taking 50 ms of a 16.6 ms frame is far over; it should cost a few milliseconds at most. Raise a concern when a number is out of proportion to its share, when it got worse and the chat did not remark on it, or when the chat calls a cost fine that is not. Quote the number or words in `quote` exactly as they appear, and say what a reasonable cost would be and why. When the chat has not measured work whose cost matters, ask it to. Say nothing when the costs are reasonable or the chat already knows and is dealing with them. Do not record entries.";
 
 const REPLY_SHAPE: &str = r#"Reply with JSON only, in this shape:
-{"entries": [ENTRY], "warnings": [{"entry": N, "topic": "slug", "text": "..."}], "drift": [{"charter": "the charter line", "text": "..."}], "asks": ["a question for the chat"]}
+{"entries": [ENTRY], "warnings": [{"entry": N, "topic": "slug", "text": "..."}], "drift": [{"asked": "the words of the request", "text": "..."}], "concerns": [{"quote": "the chat's words or output it is about", "text": "..."}], "asks": ["a question for the chat"]}
 Leave a list empty when you have nothing for it. ENTRY is one of:
 - {"type": "tried", "approach", "expected", "actual", "verdict": "kept|discarded|unexplained", "evidence", "explanation", "commit", "files": []}
 - {"type": "measured", "metric", "unit", "method": "the command run", "commit", "input", "hardware", "build", "files": [], "result": {"runs", "warmup", "min", "median", "max"}}
@@ -58,6 +60,7 @@ pub fn built_in() -> Vec<Value> {
         preset("scribe", "Scribe", SCRIBE, busy.clone()),
         preset("redundancy", "Redundancy guard", REDUNDANCY, busy),
         preset("drift", "Drift guard", DRIFT, json!({"events": ["turn-end"], "intervalSeconds": 900, "toolCalls": 0})),
+        preset("performance", "Performance guard", PERFORMANCE, json!({"events": ["turn-end", "worker-report"], "intervalSeconds": 900, "toolCalls": 0})),
     ]
 }
 
@@ -125,7 +128,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let wanted = field(&ask, "preset").ok_or_else(|| ApiError::from("preset is required".to_string()))?;
             let all = presets(&state, &session.project_id).await?;
             let mut config = all.into_iter().find(|p| p["id"] == wanted).ok_or_else(|| {
-                ApiError::from(format!("{wanted} is not a preset; use scribe, redundancy, drift or one saved for this project"))
+                ApiError::from(format!("{wanted} is not a preset; use scribe, redundancy, drift, performance or one saved for this project"))
             })?;
             if let Some(fields) = config.as_object_mut() {
                 fields.remove("savedIn");
@@ -297,7 +300,8 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
                 rusqlite::params![owner, id], |row| Ok((row.get(0)?, row.get(1)?)),
             ).ok();
             let warnings: i64 = db.query_row(
-                "SELECT COALESCE(SUM(json_array_length(json_extract(result, '$.warnings')) + json_array_length(json_extract(result, '$.drift'))), 0)
+                "SELECT COALESCE(SUM(COALESCE(json_array_length(json_extract(result, '$.warnings')), 0) + COALESCE(json_array_length(json_extract(result, '$.drift')), 0)
+                   + COALESCE(json_array_length(json_extract(result, '$.concerns')), 0)), 0)
                  FROM watcher_run WHERE session = ?1 AND watcher = ?2",
                 rusqlite::params![owner, id], |row| row.get(0),
             ).unwrap_or(0);
@@ -381,6 +385,8 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
 
 /// How much of a chat's recent activity the engine keeps.
 const KEEP_ITEMS: usize = 200;
+/// How much of one tool's output is kept: its end, where results print.
+const OUTPUT_MOST: usize = 600;
 /// How much activity one run reads.
 const READ_MOST: usize = 12_000;
 
@@ -416,6 +422,13 @@ impl Activity {
     fn tool(&mut self, line: String) {
         self.version += 1;
         self.tools += 1;
+        self.items.push(Item { message: None, text: line, changed: self.version });
+        self.trim();
+    }
+
+    /// A tool's output: read, but not counted as a tool call.
+    fn printed(&mut self, line: String) {
+        self.version += 1;
         self.items.push(Item { message: None, text: line, changed: self.version });
         self.trim();
     }
@@ -525,7 +538,7 @@ impl Engine {
     async fn follow(&mut self, chat: &str, event: &crate::workbench::protocol::Event) {
         let fields = &event.fields;
         let text = |key: &str| fields.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-        if !matches!(event.kind, EventKind::TextDelta | EventKind::ToolStarted | EventKind::SessionState) {
+        if !matches!(event.kind, EventKind::TextDelta | EventKind::ToolStarted | EventKind::ToolCompleted | EventKind::SessionState) {
             return;
         }
         // Known before the tick asks which watchers cover the chat.
@@ -543,6 +556,21 @@ impl Engine {
                 let input: String = input.chars().take(300).collect();
                 let title = if text("title").is_empty() { text("name") } else { text("title") };
                 self.activity.entry(chat.to_string()).or_default().tool(format!("[tool] {title}: {input}"));
+            }
+            EventKind::ToolCompleted => {
+                // What a command printed: a bench's numbers are often only there.
+                let output = match fields.get("output") {
+                    Some(Value::String(output)) => output.clone(),
+                    Some(Value::Null) | None => return,
+                    Some(output) => output.to_string(),
+                };
+                let output = output.trim();
+                if output.is_empty() {
+                    return;
+                }
+                let count = output.chars().count();
+                let tail: String = output.chars().skip(count.saturating_sub(OUTPUT_MOST)).collect();
+                self.activity.entry(chat.to_string()).or_default().printed(format!("[output] {tail}"));
             }
             EventKind::SessionState => {
                 let now = text("state");
@@ -661,10 +689,10 @@ impl Engine {
 // --- One run ---------------------------------------------------------------------------------
 
 async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &str, said: &str) {
-    let mut result = json!({"warnings": [], "drift": [], "entries": [], "asks": []});
+    let mut result = json!({"warnings": [], "drift": [], "concerns": [], "entries": [], "asks": []});
     let status = match check(state, watcher, chat, said, &mut result).await {
         Ok(false) => "stopped",
-        Ok(true) if result["warnings"].as_array().is_some_and(|w| !w.is_empty()) || result["drift"].as_array().is_some_and(|d| !d.is_empty()) => "warned",
+        Ok(true) if ["warnings", "drift", "concerns"].iter().any(|kind| result[*kind].as_array().is_some_and(|list| !list.is_empty())) => "warned",
         Ok(true) => "quiet",
         Err(error) => {
             tracing::warn!(chat, watcher = watcher.id, error, "a watcher run failed");
@@ -684,16 +712,34 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
     }
 }
 
-fn charter_lines(charter: &Value) -> String {
-    let list = |key: &str| charter[key].as_array().into_iter().flatten()
-        .map(|item| item.as_str().map(str::to_string).unwrap_or_else(|| item["text"].as_str().unwrap_or("").to_string()))
-        .map(|line| format!("- {line}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    format!(
-        "Goal: {}\nDone when:\n{}\nConstraints:\n{}\nNon-goals:\n{}",
-        charter["goal"].as_str().unwrap_or(""), list("done_when"), list("constraints"), list("non_goals")
-    )
+/// How much of what a chat was asked a run reads.
+const ASKED_MOST: usize = 8000;
+
+/// What a chat was asked to do, as a watcher reads it: its open tasks, its
+/// first request, and as many of the latest as fit in `ASKED_MOST`.
+fn asked_lines(tasks: &[String], asks: &[String]) -> String {
+    let clip = |text: &str, most: usize| -> String {
+        if text.chars().count() <= most { text.to_string() } else { format!("{}…", text.chars().take(most).collect::<String>()) }
+    };
+    let mut lines: Vec<String> = tasks.to_vec();
+    if let Some((first, rest)) = asks.split_first() {
+        lines.push(format!("First request:\n{}", clip(first, ASKED_MOST / 4)));
+        let mut room = ASKED_MOST.saturating_sub(lines.iter().map(String::len).sum());
+        let mut latest = Vec::new();
+        for ask in rest.iter().rev() {
+            let ask = clip(ask, ASKED_MOST / 4);
+            if ask.len() > room {
+                break;
+            }
+            room -= ask.len();
+            latest.push(ask);
+        }
+        if latest.len() < rest.len() {
+            lines.push(format!("({} earlier requests left out)", rest.len() - latest.len()));
+        }
+        lines.extend(latest.into_iter().rev().map(|ask| format!("Then:\n{ask}")));
+    }
+    if lines.is_empty() { "(nothing yet)".into() } else { lines.join("\n\n") }
 }
 
 /// How long one run's turn may take before it counts as failed.
@@ -799,16 +845,17 @@ async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String
 async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str, result: &mut Value) -> Result<bool, String> {
     let session = state.database().get_session(chat.to_string()).await?.ok_or_else(|| format!("{chat} is gone"))?;
     let found = sections(state, &session).await.map_err(|e| e.message)?;
-    let (id, parent) = (session.id.clone(), session.parent_session_id.clone());
-    let charter = read(state, move |db| ledger::charter_for(db, &id, parent.as_deref())).await.map_err(|e| e.message)?;
+    let asks = state.database().asks(session.id.clone()).await?;
+    let id = session.id.clone();
+    let tasks = state.database().read_tasks(move |store| crate::workbench::tasks::open_asks(store.connection(), &id)).await?;
     let lines: Vec<String> = found.iter()
         .flat_map(|(topic, entries)| entries.iter().map(move |entry| format!("[{}] {}", topic.slug, ledger::summary_line(entry))))
         .collect();
     let name = crate::workbench::chat_name::name_session(&session);
     let prompt = format!(
-        "{}\n\n{REPLY_SHAPE}\n\nCharter:\n{}\n\nLedger (topics: {}):\n{}\n\nThe chat \"{name}\"'s new activity:\n{}\n",
+        "{}\n\n{REPLY_SHAPE}\n\nWhat the chat was asked to do:\n{}\n\nLedger (topics: {}):\n{}\n\nThe chat \"{name}\"'s new activity:\n{}\n",
         watcher.prompt,
-        charter.as_ref().map(charter_lines).unwrap_or_else(|| "(none)".into()),
+        asked_lines(&tasks, &asks),
         found.iter().map(|(t, _)| t.slug.as_str()).collect::<Vec<_>>().join(", "),
         if lines.is_empty() { "(empty)".to_string() } else { lines.join("\n") },
         if said.trim().is_empty() { "(nothing new)" } else { said },
@@ -867,27 +914,48 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
     }
     let mut drifted = Vec::new();
     for drift in reply["drift"].as_array().into_iter().flatten() {
-        let line = drift["charter"].as_str().unwrap_or("").trim().to_string();
+        let line = drift["asked"].as_str().unwrap_or("").trim().to_string();
         let text = drift["text"].as_str().unwrap_or("").trim().to_string();
-        drifted.push(format!("Charter: \"{line}\". {text}"));
-        result["drift"].as_array_mut().unwrap().push(json!({"charter": line, "text": text}));
+        drifted.push(format!("You were asked: \"{line}\". {text}"));
+        result["drift"].as_array_mut().unwrap().push(json!({"asked": line, "text": text}));
     }
-    if !warned.is_empty() || !drifted.is_empty() {
+    let mut concerned = Vec::new();
+    for concern in reply["concerns"].as_array().into_iter().flatten() {
+        let quote = concern["quote"].as_str().unwrap_or("").trim().to_string();
+        let text = concern["text"].as_str().unwrap_or("").trim().to_string();
+        if text.is_empty() {
+            continue;
+        }
+        concerned.push(if quote.is_empty() { text.clone() } else { format!("\"{quote}\": {text}") });
+        result["concerns"].as_array_mut().unwrap().push(json!({"quote": quote, "text": text}));
+    }
+    if !warned.is_empty() || !drifted.is_empty() || !concerned.is_empty() {
         let mut body = Vec::new();
         if !warned.is_empty() {
             body.push(format!("This repeats work the ledger already holds:\n{}", warned.join("\n")));
         }
         if !drifted.is_empty() {
-            body.push(format!("This works against the charter:\n{}", drifted.join("\n")));
+            body.push(format!("This works against what you were asked to do:\n{}", drifted.join("\n")));
         }
-        body.push("Stop and reconsider. If you are sure, say why in the ledger (`atelier tool ledger contest` with evidence) before going on.".into());
+        if !concerned.is_empty() {
+            body.push(concerned.join("\n"));
+        }
+        body.push("Stop and reconsider. If you are sure, say why in the ledger (`atelier tool ledger contest` with evidence, or a `decided` entry) before going on.".into());
         let cited: Vec<String> = result["warnings"].as_array().unwrap().iter().map(|w| format!("#{}", w["entry"])).collect();
-        let line = if cited.is_empty() { format!("{label}: off course") } else { format!("{label}: repeats {}", cited.join(", ")) };
+        let what = if !cited.is_empty() {
+            format!("repeats {}", cited.join(", "))
+        } else if !drifted.is_empty() {
+            "off course".to_string()
+        } else {
+            "check this".to_string()
+        };
+        let line = format!("{label}: {what}");
         let message = format!("{line}\n\n{}", block(&body.join("\n\n")));
         tell_chat(state, chat, message, from("watcher", line.clone()), When::Now).await;
         if let Some(orchestrator) = &orchestrator {
-            let details = format!("Worker \"{name}\" ({chat}) was warned:\n{}\n{}", warned.join("\n"), drifted.join("\n"));
-            let line = format!("Worker \"{name}\" warned: {}", if cited.is_empty() { "off course".to_string() } else { cited.join(", ") });
+            let all: Vec<&str> = warned.iter().chain(&drifted).chain(&concerned).map(String::as_str).collect();
+            let details = format!("Worker \"{name}\" ({chat}) was told by {label}:\n{}", all.join("\n"));
+            let line = format!("Worker \"{name}\": {label}: {what}");
             tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), from("watcher", line), When::TurnEnd).await;
         }
     }
