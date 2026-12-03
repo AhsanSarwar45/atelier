@@ -22,6 +22,12 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  */
 
 const out = 'tests/results/task-work-in';
+/**
+ * How long the first thing after a page load may take to appear. Five workers
+ * load the app at once, and on a busy machine the project read alone can pass
+ * the default five seconds; later assertions keep the default.
+ */
+const LOADED = { timeout: 30_000 };
 const CHAT = 'task-work-in';
 let project: { id: string } | null = null;
 let folder: string | null = null;
@@ -141,7 +147,7 @@ for (const size of [{ name: 'desktop', width: 1280, height: 900 }, { name: 'phon
     await open(page);
     await page.goto(`/project?id=${project!.id}&tab=chat&chat=${CHAT}`);
     const card = page.getByTestId('task-proposal');
-    await expect(card).toBeVisible();
+    await expect(card).toBeVisible(LOADED);
     await expect(page.getByTestId('waiting-bar')).toBeVisible();
     await card.scrollIntoViewIfNeeded();
     const arrow = card.getByRole('button', { name: 'Where to work' });
@@ -182,7 +188,7 @@ test('tasks tab', async ({ page }) => {
   await open(page);
   await page.goto(`/project?id=${project!.id}&tab=tasks`);
   const row = page.getByTestId('task-waiting-row');
-  await expect(row).toBeVisible();
+  await expect(row).toBeVisible(LOADED);
   await expect(row.getByRole('button', { name: 'Where to work' }), 'SCREEN_WORK_IN no Where to work menu in the Tasks tab').toBeVisible();
   expect(await faults(page, '[data-testid="task-waiting-row"]')).toEqual([]);
   await page.screenshot({ path: `${out}/tasks-tab.png` });
@@ -235,7 +241,7 @@ for (const moved of [false, true]) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await openMoved(page, moved);
     await page.goto(`/project?id=${project!.id}&tab=chat&chat=${CHAT}`);
-    await expect(page.getByText('Moving this chat to the fix-badge worktree')).toBeVisible();
+    await expect(page.getByText('Moving this chat to the fix-badge worktree')).toBeVisible(LOADED);
     if (moved) await expect(page.getByText('Moved to fix-badge').first()).toBeVisible();
     await settled(page);
     await page.screenshot({ path: `${out}/agent-move-${moved ? 'after' : 'before'}.png` });
