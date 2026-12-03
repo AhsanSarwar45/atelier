@@ -79,12 +79,16 @@ test.describe('the diff on a checkout with thousands of untracked files', () => 
     rmSync(FIXTURE, { recursive: true, force: true });
   });
 
-  for (const [name, width, height] of [
-    ['desktop', 1440, 900],
-    ['phone', 390, 844],
-  ] as const) {
-    test(`opens, and loads a file it left out (${name})`, async ({ page, request }) => {
-      await page.setViewportSize({ width, height });
+  {
+    test('opens, and loads a file it left out, at desktop and phone widths', async ({ page, request }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // At phone width the rail lies over the diff, so it is shut first.
+      const phone = async () => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        const rail = page.getByTestId('chat-right-rail');
+        if ((await rail.getAttribute('data-open')) === 'true') await page.getByTestId('chat-right-rail-toggle').click();
+        await page.waitForTimeout(800);
+      };
       await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
         if (route.request().method() !== 'GET') return route.continue();
         const url = new URL(route.request().url());
@@ -117,7 +121,9 @@ test.describe('the diff on a checkout with thousands of untracked files', () => 
         if (BEFORE) {
           await expect(page.getByTestId('git-diff-error').or(section('app.ts'))).toBeVisible({ timeout: 60_000 });
           await page.waitForTimeout(1_000);
-          await page.screenshot({ path: `${SHOTS}/diff-at-scale-${tag}-${name}.png` });
+          await page.screenshot({ path: `${SHOTS}/diff-at-scale-${tag}-desktop.png` });
+          await phone();
+          await page.screenshot({ path: `${SHOTS}/diff-at-scale-${tag}-phone.png` });
           return;
         }
 
@@ -125,18 +131,22 @@ test.describe('the diff on a checkout with thousands of untracked files', () => 
         await expect(page.getByTestId('git-diff-error')).toHaveCount(0);
         const big = section('aa-generated.log');
         await expect(big.getByTestId('git-diff-omitted')).toHaveText('Not shown: 3.0 MB');
-        await page.screenshot({ path: `${SHOTS}/diff-at-scale-${tag}-${name}.png` });
+        await page.screenshot({ path: `${SHOTS}/diff-at-scale-${tag}-desktop.png` });
 
         await big.getByTestId('git-diff-load').click();
         await expect(big.getByTestId('git-diff-omitted')).toHaveCount(0, { timeout: 30_000 });
         await expect(big).toContainText('a line of generated output');
         await expect(page.getByTestId('git-diff-error')).toHaveCount(0);
-        await page.screenshot({ path: `${SHOTS}/diff-at-scale-loaded-${name}.png` });
+        await page.screenshot({ path: `${SHOTS}/diff-at-scale-loaded-desktop.png` });
 
         // Still the diff, and still loaded, after the view reads itself again.
         await page.waitForTimeout(6_000);
         await expect(big.getByTestId('git-diff-omitted')).toHaveCount(0);
         await expect(page.getByTestId('git-diff-error')).toHaveCount(0);
+
+        await phone();
+        await expect(big).toBeVisible();
+        await page.screenshot({ path: `${SHOTS}/diff-at-scale-${tag}-phone.png` });
       } finally {
         chat.forget();
         await request.delete(`/api/projects/${project.id}`);
