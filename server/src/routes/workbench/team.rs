@@ -6,7 +6,7 @@
 //!   the files each edited recently.
 //! - Edit notes: when a chat edits a file another active chat of its project
 //!   edited recently, both are told. A note never interrupts a turn and never
-//!   wakes a chat: it is steered into a running turn, or held for the chat's
+//!   wakes a chat: it is steered into a running turn, or queued for the chat's
 //!   next message (`WorkbenchRegistry::note`).
 //!
 //! The edit index lives in memory only, bounded by time and size, and is fed
@@ -216,7 +216,7 @@ async fn send(state: &WorkbenchState, sender: &Session, ask: &Ask) -> Result<Jso
 // ---- Who ----
 
 /// Whether a chat has stopped being part of the team for now: stopped by
-/// the person, or failed.
+/// the user, or failed.
 fn gone(session: &Session) -> bool {
     matches!(session.state.as_str(), "stopped" | "errored")
 }

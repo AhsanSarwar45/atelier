@@ -225,7 +225,7 @@ async fn busy(fixture: &Fixture, id: &str, state: &str) {
     set_state(fixture, id, state).await;
 }
 
-/// The person sends chat `id` a message, as the chat's Send button does.
+/// The user sends chat `id` a message, as the chat's Send button does.
 /// The fields its agent got.
 async fn person_sends(fixture: &Fixture, id: &str, text: &str) -> Value {
     let (status, answer) = post(fixture, "/command", json!({"type": "prompt.send", "sessionId": id, "text": text, "images": []})).await;
@@ -481,7 +481,7 @@ async fn a_note_for_a_chat_between_turns_waits_for_its_next_message() {
     edits(&fixture, "beta", "t2", &file).await;
     let early = told(&fixture, "alpha", 500).await;
     assert!(early.is_empty(), "a chat between turns was woken for an edit note: {}", texts(&early));
-    let fields = person_sends(&fixture, "alpha", "carry on").await;
+    let fields = person_sends(&fixture, "alpha", "continue").await;
     let notes = fields["teamNotes"].as_array().map(|notes| notes.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")).unwrap_or_default();
     assert!(notes.contains("src/auth.ts") && notes.contains("beta work"), "the next message did not carry the edit note: {fields}");
     let again = person_sends(&fixture, "alpha", "and this").await;
@@ -494,12 +494,12 @@ async fn a_chat_is_told_when_another_starts_editing_in_its_folder() {
     wake(&fixture, "alpha").await;
     edits(&fixture, "beta", "t1", &format!("{}/src/settings.ts", fixture.folder)).await;
     edits(&fixture, "beta", "t2", &format!("{}/src/other.ts", fixture.folder)).await;
-    let fields = person_sends(&fixture, "alpha", "carry on").await;
+    let fields = person_sends(&fixture, "alpha", "continue").await;
     let notes: Vec<&str> = fields["teamNotes"].as_array().map(|notes| notes.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let started: Vec<&&str> = notes.iter().filter(|note| note.contains("beta work")).collect();
     assert_eq!(started.len(), 1, "alpha was not told once that beta works in its folder: {fields}");
     assert!(started[0].contains("atelier tool chat who"), "the note does not say how to see the team: {}", started[0]);
-    let gamma = person_sends(&fixture, "gamma", "carry on").await;
+    let gamma = person_sends(&fixture, "gamma", "continue").await;
     assert!(gamma.get("teamNotes").is_none(), "a chat in another worktree was told: {gamma}");
 }
 

@@ -5,7 +5,7 @@ Task #89.
 ## The problem
 
 Chats acted as separate workers. Only an orchestrator could message its own
-workers, so the owner relayed between chats by hand. Nothing told a chat that
+workers, so the user relayed messages between chats manually. Nothing told a chat that
 another chat had just edited a file it was working on.
 
 ## What a chat can do
@@ -64,9 +64,9 @@ A note must never interrupt a turn, and must never start one.
 - A chat in a turn: the note is steered into the running turn
   (`WorkbenchRegistry::note`), and the agent reads it at its next step. It is
   drawn as an automated row with the `team` mark.
-- A chat between turns: the note is held in memory and sent with the chat's
+- A chat between turns: the note is queued in memory and sent with the chat's
   next message, in an `<atelier_team_notes>` block. Waking a chat for a note
-  would start a turn nobody asked for. At most 8 notes are held per chat.
+  would start a turn nobody asked for. At most 8 notes are queued per chat.
 
 ## Guidance
 
