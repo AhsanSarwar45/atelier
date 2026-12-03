@@ -1839,3 +1839,505 @@ async fn the_scribe_asks_only_the_chat_that_dropped_the_attempt() {
     );
     assert_eq!(entries(&fixture, "uploads").await[0]["status"], "unexplained");
 }
+
+// --- The rest of the redesign (docs/designs/watchers-and-topics.md, steps 5-8) ----
+
+/// Runs SQL on the app's database, as time passing would leave it.
+async fn sql(fixture: &Fixture, statement: &'static str) {
+    let connection = rusqlite::Connection::open(fixture._directory.path().join("workbench.db")).unwrap();
+    connection.busy_timeout(Duration::from_secs(5)).unwrap();
+    connection.execute_batch(statement).unwrap();
+}
+
+/// The verification guard on chat `id`, checking every stop.
+async fn verification_on(fixture: &Fixture, id: &str) {
+    watchers(fixture, json!({"action": "add", "session": id, "preset": "verification", "triggers": {"cooldownSeconds": 0}})).await;
+}
+
+/// The watcher `watcher` of chat `session` as the list shows it.
+async fn listed_watcher(fixture: &Fixture, session: &str, watcher: &str) -> Value {
+    let answer = watchers(fixture, json!({"action": "list", "session": session})).await;
+    answer["watchers"].as_array().into_iter().flatten()
+        .find(|w| w["id"] == watcher).cloned()
+        .unwrap_or_else(|| panic!("{watcher} is not listed on {session}: {answer}"))
+}
+
+/// The topics chat `id` is attached to.
+async fn topics_of(fixture: &Fixture, id: &str) -> Vec<String> {
+    let answer = ledger(fixture, json!({"action": "context", "session": id})).await;
+    answer["topics"].as_array().into_iter().flatten()
+        .filter_map(|t| t["slug"].as_str().map(str::to_string)).collect()
+}
+
+/// Every note raised for chat `id`, waiting or not, with its outcome.
+async fn all_notes(fixture: &Fixture, id: &str) -> Vec<Value> {
+    let answer = watchers(fixture, json!({"action": "notes", "session": id, "all": true})).await;
+    answer["notes"].as_array().cloned().unwrap_or_default()
+}
+
+async fn worker_titled(fixture: &Fixture, title: &str, brief: &str) -> String {
+    let (status, answer) = post(fixture, "/workers", json!({"action": "start", "session": "orch", "title": title, "text": brief})).await;
+    assert_eq!(status, 200, "the worker was not started: {answer}");
+    let worker = answer["workerId"].as_str().unwrap().to_string();
+    told(fixture, &worker, 1000).await;
+    worker
+}
+
+const BUILD: &str = "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.";
+
+// Stateless runs (§6)
+
+#[tokio::test]
+async fn a_watcher_run_is_one_model_call_and_starts_no_side_chat() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", BUILD).await;
+    let found = runs(&fixture, "plain", "verification", 1, 5000).await;
+    assert_eq!(found.len(), 1, "the guard did not check the stop");
+    let started: Vec<Value> = fixture.seen.lock().unwrap().iter()
+        .filter(|(k, f)| k == "SessionStart" && f["origin"] == "watcher").map(|(_, f)| f.clone()).collect();
+    assert!(started.is_empty(), "a side chat was started for the run: {started:?}");
+    assert_eq!(notes(&fixture, "plain").await.len(), 1, "the one model call's note is not waiting");
+}
+
+#[tokio::test]
+async fn the_checks_of_two_chats_run_at_the_same_time() {
+    let fixture = fixture().await;
+    let first = worker_titled(&fixture, "tiles", "Time the walk pass.").await;
+    let second = worker_titled(&fixture, "uploads", "Time the upload pass.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "verification", "triggers": {"cooldownSeconds": 0}})).await;
+    let started = std::time::Instant::now();
+    let slow = "scene:slow-verify-same-build Patch applied; walk-pass lines: 0.";
+    tokio::join!(turn(&fixture, &first, "a1", slow), turn(&fixture, &second, "b1", slow));
+    let found = runs(&fixture, "orch", "verification", 2, 9000).await;
+    assert_eq!(found.len(), 2, "the guard did not check both chats: {found:?}");
+    let took = started.elapsed();
+    assert!(took < Duration::from_millis(5500), "the checks of two chats ran one after another: {took:?}");
+}
+
+#[tokio::test]
+async fn the_guards_checking_one_stop_read_the_same_activity_first() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "performance", "triggers": {"cooldownSeconds": 0}})).await;
+    turn(&fixture, "plain", "m1", BUILD).await;
+    let checked = runs(&fixture, "plain", "verification", 1, 5000).await;
+    let timed = runs(&fixture, "plain", "performance", 1, 5000).await;
+    let (a, b) = (checked[0]["prompt"].as_str().unwrap_or(""), timed[0]["prompt"].as_str().unwrap_or(""));
+    let shared = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    let prefix: String = a.chars().take(shared).collect();
+    assert!(
+        !a.is_empty() && prefix.contains("walk-pass lines: 0"),
+        "the guards' prompts do not start with the same activity: {shared} shared characters\n{a}\n----\n{b}"
+    );
+}
+
+#[tokio::test]
+async fn a_watcher_that_fails_three_times_in_a_row_is_paused_and_says_why() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    for (n, message) in ["m1", "m2", "m3"].into_iter().enumerate() {
+        turn(&fixture, "plain", message, &format!("scene:broken attempt {n}")).await;
+        runs(&fixture, "plain", "verification", n + 1, 5000).await;
+    }
+    let watcher = listed_watcher(&fixture, "plain", "verification").await;
+    assert_eq!(watcher["paused"], true, "the watcher was not paused after three failed runs: {watcher}");
+    let why = watcher["pausedReason"].as_str().unwrap_or("").to_lowercase();
+    assert!(why.contains("failed"), "the paused watcher does not say why: {watcher}");
+}
+
+#[tokio::test]
+async fn a_failed_check_lets_the_report_go_and_says_so() {
+    let fixture = fixture().await;
+    let worker = worker_of_orch(&fixture, "Time the walk pass.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "verification"})).await;
+    let before = told(&fixture, "orch", 50).await.len();
+    turn(&fixture, &worker, "m1", "scene:broken Timed it.").await;
+    let report = first_told(&fixture, "orch", before, "finished", 5000).await
+        .unwrap_or_else(|| panic!("no report reached the orchestrator"));
+    assert!(report.contains("Checks failed: verification"), "the report does not say its check failed: {report}");
+}
+
+#[tokio::test]
+async fn watchers_pause_for_the_day_once_the_budget_is_spent() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "budget", "session": "plain", "dollars": 1})).await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", "scene:costly-verify-same-build Patch applied; walk-pass lines: 0.").await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    turn(&fixture, "plain", "m2", BUILD).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let found = runs(&fixture, "plain", "verification", 1, 100).await;
+    assert_eq!(found.len(), 1, "a run started after the budget was spent: {found:?}");
+    let answer = watchers(&fixture, json!({"action": "list", "session": "plain"})).await;
+    assert_eq!(answer["budget"]["spent"], true, "the list does not say the budget is spent: {answer}");
+    assert!(answer["budget"]["cost"].as_f64().unwrap_or(0.0) >= 5.0, "the run's cost was not counted: {answer}");
+}
+
+#[tokio::test]
+async fn a_run_is_told_the_notes_it_raised_before_and_why_they_were_dismissed() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", BUILD).await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    let note = notes(&fixture, "plain").await[0]["id"].clone();
+    let reason = "The patch did apply; that log line is from the build before it.";
+    watchers(&fixture, json!({"action": "dismiss", "session": "plain", "note": note, "reason": reason})).await;
+    turn(&fixture, "plain", "m2", "Timing again on the new build.").await;
+    let found = runs(&fixture, "plain", "verification", 2, 5000).await;
+    let prompt = found.iter().map(|r| r["prompt"].as_str().unwrap_or("")).find(|p| p.contains("Timing again")).unwrap_or("");
+    assert!(prompt.contains(reason), "the run was not told why its note was dismissed: {prompt}");
+}
+
+// The Scribe (§4, §5)
+
+#[tokio::test]
+async fn the_scribe_does_not_run_when_a_chat_stops() {
+    let fixture = fixture().await;
+    topic(&fixture, "uploads", "Upload time", "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "scribe"})).await;
+    turn(&fixture, "plain", "m1", "scene:scribe-unexplained Batching did nothing, dropping it.").await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let found = runs(&fixture, "plain", "scribe", 1, 100).await;
+    assert!(found.is_empty(), "the scribe ran at a stop: {found:?}");
+}
+
+#[tokio::test]
+async fn one_scribe_run_reads_every_chat_in_the_tree_that_did_something_new() {
+    let fixture = fixture().await;
+    topic(&fixture, "uploads", "Upload time", "orch").await;
+    let first = worker_titled(&fixture, "batching", "Try batching the uploads.").await;
+    let second = worker_titled(&fixture, "compression", "Try compressing the uploads.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
+    turn(&fixture, &first, "a1", "Batches of 64 gave 41 s, the same as before.").await;
+    turn(&fixture, &second, "b1", "zstd level 3 gave 40 s, about the same.").await;
+    watchers(&fixture, json!({"action": "run", "session": "orch", "watcher": "scribe"})).await;
+    let found = runs(&fixture, "orch", "scribe", 1, 5000).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let found = runs(&fixture, "orch", "scribe", found.len().max(1), 100).await;
+    assert_eq!(found.len(), 1, "the scribe did not make one run: {found:?}");
+    let prompt = found[0]["prompt"].as_str().unwrap_or("");
+    assert!(prompt.contains("Batches of 64") && prompt.contains("zstd level 3"), "the scribe's run did not read both workers: {prompt}");
+}
+
+#[tokio::test]
+async fn the_scribe_runs_when_a_chat_stops_for_good() {
+    let fixture = fixture().await;
+    topic(&fixture, "uploads", "Upload time", "orch").await;
+    let worker = worker_of_orch(&fixture, "Try batching the uploads.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
+    turn(&fixture, &worker, "a1", "Batches of 64 gave 41 s, the same as before.").await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let found = runs(&fixture, "orch", "scribe", 1, 100).await;
+    assert!(found.is_empty(), "the scribe ran when the worker only finished a turn: {found:?}");
+    goes(&fixture, &worker, &["stopped"]).await;
+    let found = runs(&fixture, "orch", "scribe", 1, 5000).await;
+    assert!(!found.is_empty(), "the scribe did not run when the worker stopped for good");
+}
+
+#[tokio::test]
+async fn the_scribe_asks_one_question_for_two_attempts_of_one_chat_and_never_asks_twice() {
+    let fixture = fixture().await;
+    topic(&fixture, "uploads", "Upload time", "orch").await;
+    let worker = worker_of_orch(&fixture, "Make the uploads faster.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
+    let before = told(&fixture, &worker, 50).await.len();
+    turn(&fixture, &worker, "m1", "scene:scribe-two-unexplained Batching and zstd did nothing, dropping both.").await;
+    watchers(&fixture, json!({"action": "run", "session": "orch", "watcher": "scribe"})).await;
+    runs(&fixture, "orch", "scribe", 1, 5000).await;
+    let asked: Vec<String> = told_after(&fixture, &worker, before, 1000).await.into_iter().filter(|t| t.contains("#1") || t.contains("#2")).collect();
+    assert_eq!(asked.len(), 1, "the scribe asked {} times: {asked:?}", asked.len());
+    assert!(asked[0].contains("#1") && asked[0].contains("#2"), "one question does not name both attempts: {asked:?}");
+    watchers(&fixture, json!({"action": "run", "session": "orch", "watcher": "scribe"})).await;
+    runs(&fixture, "orch", "scribe", 2, 5000).await;
+    let again: Vec<String> = told_after(&fixture, &worker, before, 1000).await.into_iter().filter(|t| t.contains("#1") || t.contains("#2")).collect();
+    assert_eq!(again.len(), 1, "the scribe asked about the same attempts again: {again:?}");
+}
+
+#[tokio::test]
+async fn the_scribe_does_not_ask_about_an_attempt_still_under_way() {
+    let fixture = fixture().await;
+    topic(&fixture, "uploads", "Upload time", "orch").await;
+    let worker = worker_of_orch(&fixture, "Make the uploads faster.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
+    let before = told(&fixture, &worker, 50).await.len();
+    goes(&fixture, &worker, &["thinking"]).await;
+    says(&fixture, &worker, "m1", "scene:scribe-unexplained Batching did nothing so far; still looking.").await;
+    watchers(&fixture, json!({"action": "run", "session": "orch", "watcher": "scribe"})).await;
+    runs(&fixture, "orch", "scribe", 1, 5000).await;
+    let asked = told_after(&fixture, &worker, before, 1000).await;
+    assert!(!asked.iter().any(|t| t.contains("#1")), "the scribe asked about an attempt still under way: {asked:?}");
+    assert_eq!(entries(&fixture, "uploads").await.len(), 1, "the scribe did not record the attempt");
+}
+
+#[tokio::test]
+async fn an_entry_the_scribe_doubts_is_marked_for_review_and_goes_with_the_next_report() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "orch").await;
+    let worker = worker_of_orch(&fixture, "Benchmark the tile lookup.").await;
+    add(&fixture, &worker, "tiles", settled_attempt(&head(&fixture))).await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
+    turn(&fixture, &worker, "m1", "scene:scribe-doubt The HashMap was slower, as recorded.").await;
+    let (before_orch, before_worker) = (told(&fixture, "orch", 50).await.len(), told(&fixture, &worker, 50).await.len());
+    watchers(&fixture, json!({"action": "run", "session": "orch", "watcher": "scribe"})).await;
+    runs(&fixture, "orch", "scribe", 1, 5000).await;
+    let entry = entries(&fixture, "tiles").await[0].clone();
+    assert!(entry["needsReview"].as_str().is_some_and(|r| r.contains("before the change")), "the doubted entry was not marked for review: {entry}");
+    let to_worker = told_after(&fixture, &worker, before_worker, 800).await;
+    assert!(to_worker.is_empty(), "the scribe messaged the worker about its doubt: {to_worker:?}");
+    turn(&fixture, &worker, "m2", "Tidied the bench script.").await;
+    let report = first_told(&fixture, "orch", before_orch, "finished", 5000).await
+        .unwrap_or_else(|| panic!("no report reached the orchestrator"));
+    assert!(report.to_lowercase().contains("needs review"), "the next report does not carry the review flag: {report}");
+}
+
+// Notes: the tray, dismissals and outcomes (§5, §7)
+
+#[tokio::test]
+async fn a_dismissed_note_is_not_raised_again_unless_the_evidence_is_new() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", BUILD).await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    let note = notes(&fixture, "plain").await[0]["id"].clone();
+    watchers(&fixture, json!({"action": "dismiss", "session": "plain", "note": note, "reason": "The patch applied."})).await;
+    assert!(notes(&fixture, "plain").await.is_empty(), "a dismissed note still waits");
+    turn(&fixture, "plain", "m2", BUILD).await;
+    runs(&fixture, "plain", "verification", 2, 5000).await;
+    assert!(notes(&fixture, "plain").await.is_empty(), "a dismissed note was raised again");
+    turn(&fixture, "plain", "m3", "scene:verify-same-build-new Patch applied; walk-pass lines: 3.").await;
+    runs(&fixture, "plain", "verification", 3, 5000).await;
+    assert_eq!(notes(&fixture, "plain").await.len(), 1, "a note with new evidence was not raised");
+}
+
+#[tokio::test]
+async fn the_tray_goes_into_a_chat_at_most_once_every_two_minutes() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", BUILD).await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    let sent = user_sends(&fixture, "plain", "Go on with the timing.").await;
+    assert!(sent.contains(NOTE), "the waiting note did not go with the message: {sent}");
+    turn(&fixture, "plain", "m2", "scene:verify-same-build-new Patch applied; walk-pass lines: 3.").await;
+    runs(&fixture, "plain", "verification", 2, 5000).await;
+    let sent = user_sends(&fixture, "plain", "And the upload pass too.").await;
+    assert!(!sent.contains("cached build"), "the tray went into the chat twice within two minutes: {sent}");
+    assert_eq!(notes(&fixture, "plain").await.len(), 1, "the second note does not wait for the next delivery");
+}
+
+#[tokio::test]
+async fn a_note_the_orchestrator_acts_on_is_marked_acted() {
+    let fixture = fixture().await;
+    let worker = worker_of_orch(&fixture, "Time the walk pass.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "verification"})).await;
+    let before = told(&fixture, "orch", 50).await.len();
+    turn(&fixture, &worker, "m1", BUILD).await;
+    first_told(&fixture, "orch", before, NOTE, 5000).await.unwrap_or_else(|| panic!("the note never reached the orchestrator"));
+    turn(&fixture, "orch", "o1", "scene:outcome-acted The patch did not apply; re-run the timing on a build that has it.").await;
+    let mut outcome = Value::Null;
+    for _ in 0..50 {
+        outcome = all_notes(&fixture, "orch").await.into_iter().find(|n| n.to_string().contains(NOTE)).map(|n| n["outcome"].clone()).unwrap_or_default();
+        if outcome == "acted" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(outcome, "acted", "the note was not marked acted");
+}
+
+#[tokio::test]
+async fn a_note_nobody_answers_for_a_day_expires() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", BUILD).await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    user_sends(&fixture, "plain", "Go on with the timing.").await;
+    sql(&fixture, "UPDATE watcher_note SET at = '2026-01-01T00:00:00.000Z', sent_at = '2026-01-01T00:00:00.000Z'").await;
+    let found = all_notes(&fixture, "plain").await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["outcome"], "expired", "a note nobody answered for a day did not expire: {found:?}");
+}
+
+#[tokio::test]
+async fn the_watcher_list_shows_a_weeks_stats_and_marks_a_rarely_useful_watcher() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    for (n, scene) in ["scene:verify-same-build a", "scene:verify-same-build-new b"].into_iter().enumerate() {
+        turn(&fixture, "plain", &format!("m{n}"), scene).await;
+        runs(&fixture, "plain", "verification", n + 1, 5000).await;
+    }
+    for note in notes(&fixture, "plain").await {
+        watchers(&fixture, json!({"action": "dismiss", "session": "plain", "note": note["id"], "reason": "Wrong."})).await;
+    }
+    let watcher = listed_watcher(&fixture, "plain", "verification").await;
+    let stats = &watcher["stats"];
+    assert_eq!(stats["runs"], 2, "the watcher list has no week's stats: {watcher}");
+    assert_eq!(stats["notes"], 2, "{watcher}");
+    assert_eq!(stats["acted"], 0, "{watcher}");
+    assert!(stats["cost"].as_f64().unwrap_or(0.0) > 0.0, "the week's cost is missing: {watcher}");
+    assert_eq!(watcher["rarelyUseful"], true, "a watcher whose notes are never acted on is not marked: {watcher}");
+}
+
+// Presets: a kind, not events (§3, §8)
+
+#[tokio::test]
+async fn each_built_in_preset_has_a_kind_and_no_events() {
+    let fixture = fixture().await;
+    let answer = watchers(&fixture, json!({"action": "presets", "session": "plain"})).await;
+    for preset in answer["presets"].as_array().unwrap() {
+        let id = preset["id"].as_str().unwrap();
+        let kind = if id == "scribe" { "scribe" } else { "guard" };
+        assert_eq!(preset["kind"], kind, "preset {id} has no kind: {preset}");
+        let triggers = &preset["triggers"];
+        for gone in ["events", "intervalSeconds", "toolCalls"] {
+            assert!(triggers.get(gone).is_none(), "preset {id} still has {gone}: {preset}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_saved_preset_is_marked_edited_and_an_untouched_built_in_is_not() {
+    let fixture = fixture().await;
+    let answer = watchers(&fixture, json!({"action": "presets", "session": "plain"})).await;
+    let mut verification = answer["presets"].as_array().unwrap().iter().find(|p| p["id"] == "verification").unwrap().clone();
+    assert_ne!(verification["edited"], true, "an untouched built-in is marked edited: {verification}");
+    verification["prompt"] = json!("You are the verification guard. Check only the timing claims.");
+    watchers(&fixture, json!({"action": "preset.save", "session": "plain", "scope": "project", "preset": verification})).await;
+    let answer = watchers(&fixture, json!({"action": "presets", "session": "plain"})).await;
+    let saved = answer["presets"].as_array().unwrap().iter().find(|p| p["id"] == "verification").unwrap().clone();
+    assert_eq!(saved["edited"], true, "a saved preset is not marked edited: {saved}");
+}
+
+#[tokio::test]
+async fn a_custom_guard_preset_checks_at_stops() {
+    let fixture = fixture().await;
+    let mine = json!({"id": "timing", "name": "Timing guard", "kind": "guard",
+        "prompt": "You are the timing guard. Raise a concern when a timing compares a build against itself.",
+        "returns": ["concerns"], "triggers": {"cooldownSeconds": 0}});
+    watchers(&fixture, json!({"action": "preset.save", "session": "plain", "scope": "project", "preset": mine})).await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "timing"})).await;
+    turn(&fixture, "plain", "m1", BUILD).await;
+    let found = runs(&fixture, "plain", "timing", 1, 5000).await;
+    assert!(!found.is_empty(), "the custom guard did not check the stop");
+}
+
+// Topics (§9)
+
+#[tokio::test]
+async fn a_chat_is_attached_to_a_picked_topic_before_its_first_turn() {
+    let fixture = fixture().await;
+    ledger(&fixture, json!({"action": "topic.create", "session": "other", "slug": "tiles", "name": "Tile lookup speed", "summary": "How fast a tile is found"})).await;
+    let sent = user_sends(&fixture, "plain", "scene:pick-tiles Make the tile lookup faster.").await;
+    assert_eq!(topics_of(&fixture, "plain").await, vec!["tiles".to_string()], "the chat was not attached to the picked topic");
+    assert!(sent.contains("tiles"), "the chat was not attached to a topic before its first turn: {sent}");
+}
+
+#[tokio::test]
+async fn the_picker_makes_a_new_topic_when_none_fits() {
+    let fixture = fixture().await;
+    user_sends(&fixture, "plain", "scene:pick-new Speed up the shader compiles.").await;
+    assert_eq!(topics_of(&fixture, "plain").await, vec!["shaders".to_string()], "the picker's new topic was not made and attached");
+}
+
+#[tokio::test]
+async fn a_chat_gets_a_topic_even_when_the_picker_fails() {
+    let fixture = fixture().await;
+    user_sends(&fixture, "plain", "scene:broken Speed up the shader compiles.").await;
+    assert!(!topics_of(&fixture, "plain").await.is_empty(), "the chat started its first turn with no topic");
+}
+
+#[tokio::test]
+async fn detaching_a_chats_last_topic_is_refused() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let error = refused(&fixture, json!({"action": "detach", "session": "plain", "topic": "tiles"})).await;
+    assert!(error.contains("attach"), "the refusal does not say to attach another first: {error}");
+    assert_eq!(topics_of(&fixture, "plain").await, vec!["tiles".to_string()]);
+}
+
+#[tokio::test]
+async fn a_worker_keeps_a_copy_of_its_orchestrators_topics() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "orch").await;
+    let worker = worker_of_orch(&fixture, "Benchmark the tile lookup.").await;
+    assert!(topics_of(&fixture, &worker).await.contains(&"tiles".to_string()), "the worker did not start with its orchestrator's topics");
+    topic(&fixture, "uploads", "Upload time", "orch").await;
+    let now = topics_of(&fixture, &worker).await;
+    assert!(!now.contains(&"uploads".to_string()), "a topic the orchestrator attached later reached the worker mid-work: {now:?}");
+    ledger(&fixture, json!({"action": "detach", "session": "orch", "topic": "tiles"})).await;
+    assert!(topics_of(&fixture, &worker).await.contains(&"tiles".to_string()), "the worker lost a topic its orchestrator detached");
+}
+
+#[tokio::test]
+async fn a_terminal_chat_gets_no_topic() {
+    let fixture = fixture().await;
+    fixture.state.database().create_session(chat("shell", &fixture.folder, json!({"origin": "terminal"}))).await.unwrap();
+    user_sends(&fixture, "shell", "ls").await;
+    assert!(topics_of(&fixture, "shell").await.is_empty(), "a terminal chat was given a topic");
+}
+
+#[tokio::test]
+async fn a_topic_close_to_an_existing_one_is_refused_and_named() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let error = refused(&fixture, json!({"action": "topic.create", "session": "plain", "slug": "tile-lookup", "name": "Tile lookup", "summary": "Tile lookup"})).await;
+    assert!(error.contains("tiles"), "the refusal does not name the existing topic: {error}");
+}
+
+#[tokio::test]
+async fn a_chat_left_with_no_topic_gets_one_again_before_its_next_turn() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    // The user deleted the chat's only topic in the project's ledger.
+    sql(&fixture, "DELETE FROM ledger_attach WHERE session = 'plain'").await;
+    user_sends(&fixture, "plain", "scene:pick-new Speed up the shader compiles.").await;
+    assert!(!topics_of(&fixture, "plain").await.is_empty(), "a chat whose topic was deleted started a turn with no topic");
+}
+
+#[tokio::test]
+async fn an_unused_topic_is_removed_after_two_weeks_and_one_with_entries_stays() {
+    let fixture = fixture().await;
+    ledger(&fixture, json!({"action": "topic.create", "session": "other", "slug": "unused", "name": "Unused area", "summary": "Nothing here"})).await;
+    topic(&fixture, "kept", "Kept area", "plain").await;
+    add(&fixture, "plain", "kept", settled_attempt(&head(&fixture))).await;
+    sql(&fixture, "UPDATE ledger_topic SET created_at = '2026-01-01T00:00:00.000Z'; DELETE FROM ledger_attach;").await;
+    let answer = ledger(&fixture, json!({"action": "topic.list", "session": "other"})).await;
+    let slugs: Vec<&str> = answer["topics"].as_array().into_iter().flatten().filter_map(|t| t["slug"].as_str()).collect();
+    assert!(!slugs.contains(&"unused"), "a topic unused for two weeks was not removed: {slugs:?}");
+    assert!(slugs.contains(&"kept"), "a topic with entries was removed: {slugs:?}");
+}
+
+#[tokio::test]
+async fn an_entry_keeps_the_folder_it_was_made_in_and_is_unverifiable_once_that_is_gone() {
+    let fixture = fixture().await;
+    let worktree = fixture._directory.path().join("worktree");
+    git(&fixture.folder, &["worktree", "add", "-q", "-b", "side", worktree.to_str().unwrap()]);
+    std::fs::write(worktree.join("src/tiles.rs"), "fn lookup() { /* faster */ }\n").unwrap();
+    git(&worktree, &["commit", "-q", "-am", "faster"]);
+    let commit = git(&worktree, &["rev-parse", "HEAD"]);
+    let mut row = chat("side", &fixture.folder, json!({}));
+    row.cwd = worktree.display().to_string();
+    fixture.state.database().create_session(row).await.unwrap();
+    topic(&fixture, "tiles", "Tile lookup speed", "side").await;
+    let entry = add(&fixture, "side", "tiles", settled_attempt(&commit)).await;
+    assert_eq!(entry["folder"], worktree.display().to_string(), "the entry does not keep its folder: {entry}");
+    assert_eq!(entry["status"], "settled", "an entry was not judged in its own folder: {entry}");
+    git(&fixture.folder, &["worktree", "remove", "--force", worktree.to_str().unwrap()]);
+    let now = entries(&fixture, "tiles").await[0].clone();
+    assert_eq!(now["status"], "unverifiable", "an entry whose folder is gone is not unverifiable: {now}");
+}
+
+#[tokio::test]
+async fn the_scribe_files_each_entry_under_a_topic_of_the_chat_and_refuses_others() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    topic(&fixture, "uploads", "Upload time", "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "scribe"})).await;
+    turn(&fixture, "plain", "m1", "scene:scribe-two-topics HTTP/3 is out, and so is a Go rewrite.").await;
+    watchers(&fixture, json!({"action": "run", "session": "plain", "watcher": "scribe"})).await;
+    let found = runs(&fixture, "plain", "scribe", 1, 5000).await;
+    let uploads = entries(&fixture, "uploads").await;
+    assert_eq!(uploads.len(), 1, "the entry was not filed under the topic the scribe gave: {uploads:?}");
+    assert!(entries(&fixture, "tiles").await.is_empty(), "an entry was filed under a topic the scribe did not give");
+    assert!(found[0].to_string().contains("elsewhere"), "the run does not say it refused an entry outside the chat's topics: {}", found[0]);
+}

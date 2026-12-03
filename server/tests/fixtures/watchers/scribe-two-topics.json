@@ -1,0 +1,1 @@
+{"entries":[{"type":"ruled-out","topic":"uploads","approach":"Upload over HTTP/3","reason":"the server has no QUIC support","relies_on":[],"revisit_if":"the server adds QUIC"},{"type":"ruled-out","topic":"elsewhere","approach":"Rewrite the uploader in Go","reason":"out of scope","relies_on":[],"revisit_if":"never"}],"warnings":[],"drift":[],"asks":[]}
