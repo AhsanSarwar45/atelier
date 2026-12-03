@@ -1463,3 +1463,152 @@ fn the_ledger_and_watcher_commands_are_in_the_command_list() {
         assert!(paths.iter().any(|p| p.starts_with(path)), "`atelier {path}` is not in the command list: {paths:?}");
     }
 }
+
+// --- Fields an entry takes -------------------------------------------------
+
+/// `atelier ARGS` run with no app, its output.
+fn atelier_out(args: &[&str]) -> std::process::Output {
+    let scratch = tempfile::tempdir().unwrap();
+    let mut program = std::process::Command::new(env!("CARGO_BIN_EXE_atelier"));
+    for (name, _) in std::env::vars() {
+        if name.starts_with("ATELIER_") || name.starts_with("BEADS_WEB_") {
+            program.env_remove(name);
+        }
+    }
+    program.args(args).current_dir(scratch.path()).env("ATELIER_DATA_DIR", scratch.path().join("data"))
+        .stdin(std::process::Stdio::null()).output().unwrap()
+}
+
+/// The field names in a list such as "`metric`, `result` {`runs`, `min`},
+/// `verdict` (`kept`, `discarded`)": the outer names only, without the
+/// values in brackets or parentheses.
+fn field_names(list: &str) -> Vec<String> {
+    let mut depth = 0;
+    let mut outer = String::new();
+    for c in list.chars() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ if depth == 0 => outer.push(c),
+            _ => {}
+        }
+    }
+    let mut names: Vec<String> = outer.split(',').map(|n| n.replace('`', "").trim().to_string()).filter(|n| !n.is_empty()).collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn an_entry_with_a_field_its_type_does_not_take_is_refused_naming_the_fields_it_takes() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let mut attempt = settled_attempt(&head(&fixture));
+    let reason = attempt.as_object_mut().unwrap().remove("explanation").unwrap();
+    attempt["why"] = reason;
+    let error = refused(&fixture, json!({"action": "add", "session": "plain", "topic": "tiles", "entry": attempt})).await;
+    for said in ["`why`", "explanation", "atelier tool ledger fields tried"] {
+        assert!(error.contains(said), "the refusal of a tried entry with `why` does not say {said}: {error}");
+    }
+    let mut measured = measurement(&head(&fixture), 5);
+    measured["approach"] = json!("a bench");
+    let error = refused(&fixture, json!({"action": "add", "session": "plain", "topic": "tiles", "entry": measured})).await;
+    assert!(error.contains("`approach`"), "a measured entry with `approach` was not refused for it: {error}");
+    assert!(entries(&fixture, "tiles").await.is_empty(), "a refused entry was stored");
+}
+
+#[tokio::test]
+async fn every_entry_type_takes_commit_files_and_evidence() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let commit = head(&fixture);
+    let shared = json!({"commit": commit, "files": ["src/tiles.rs"], "evidence": "cargo bench tile_lookup: median 9.1 ms"});
+    let cases = [
+        measurement(&commit, 20),
+        json!({"type": "decided", "question": "Which index?", "options": [{"option": "HashMap", "rejected": "slower"}], "choice": "sorted Vec", "reason": "faster", "decided_by": "agent"}),
+        json!({"type": "researched", "question": "Does serde keep order?", "finding": "With preserve_order", "sources": [{"url": "https://docs.rs/serde_json", "version": "1.0"}], "confidence": "primary"}),
+        json!({"type": "ruled-out", "approach": "A B-tree", "reason": "slower"}),
+        json!({"type": "in-progress", "approach": "Shorter keys", "expected": "below 2 ms"}),
+    ];
+    for mut entry in cases {
+        for (key, value) in shared.as_object().unwrap() {
+            entry[key] = value.clone();
+        }
+        add(&fixture, "plain", "tiles", entry).await;
+    }
+}
+
+#[tokio::test]
+async fn adding_an_entry_says_why_it_got_its_status() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let commit = head(&fixture);
+    let mut unexplained = settled_attempt(&commit);
+    unexplained.as_object_mut().unwrap().remove("explanation");
+    let mut weak = settled_attempt(&commit);
+    weak.as_object_mut().unwrap().remove("evidence");
+    for (entry, status, names) in [(unexplained, "unexplained", "explanation"), (weak, "weak", "evidence"), (measurement(&commit, 1), "noisy", "runs")] {
+        let kept = add(&fixture, "plain", "tiles", entry).await;
+        assert_eq!(kept["status"], status, "{kept}");
+        let because = kept["because"].as_str().unwrap_or_default();
+        assert!(because.contains(names), "a {status} entry does not say it lacks {names}: {kept}");
+    }
+    let settled = add(&fixture, "plain", "tiles", settled_attempt(&commit)).await;
+    assert_eq!(settled["status"], "settled", "{settled}");
+    assert!(settled["because"].as_str().unwrap_or_default().is_empty(), "a settled entry gives a reason it is not settled: {settled}");
+}
+
+#[tokio::test]
+async fn a_scribe_entry_the_ledger_refuses_is_kept_in_the_run_record() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "scribe"})).await;
+    goes(&fixture, "plain", &["thinking"]).await;
+    says(&fixture, "plain", "m1", "scene:scribe-misnamed I tried a HashMap; hashing was too slow.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+    let done = runs(&fixture, "plain", "scribe", 1, 4000).await;
+    let refusals = done.first().map(|run| run["refused"].to_string()).unwrap_or_default();
+    assert!(refusals.contains("why"), "the scribe's refused entry is not in its run record: {done:?}");
+}
+
+#[tokio::test]
+async fn the_ledger_summary_names_the_skill_and_the_fields_command() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    add(&fixture, "plain", "tiles", settled_attempt(&head(&fixture))).await;
+    ledger(&fixture, json!({"action": "attach", "session": "other", "topic": "tiles"})).await;
+    let summary = told(&fixture, "other", 3000).await.join("\n");
+    for said in ["atelier-ledger", "atelier tool ledger fields"] {
+        assert!(summary.contains(said), "the ledger summary does not name {said}: {summary}");
+    }
+}
+
+#[tokio::test]
+async fn an_entry_in_full_labels_each_part_by_its_field_name() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    add(&fixture, "plain", "tiles", settled_attempt(&head(&fixture))).await;
+    let full = ledger(&fixture, json!({"action": "context", "session": "plain"})).await;
+    let text = full["text"].as_str().unwrap_or_default();
+    assert!(text.contains("explanation: The profile shows"), "the explanation is not labelled by its field name: {text}");
+    assert!(!text.contains("; why:"), "the explanation is labelled `why`, which is not a field: {text}");
+}
+
+#[test]
+fn the_skill_lists_the_fields_the_ledger_takes() {
+    let skill = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../machinery/skills/atelier-ledger/SKILL.md")).unwrap();
+    let rows: Vec<Vec<String>> = skill.lines()
+        .filter(|line| line.starts_with("| `"))
+        .map(|line| line.trim_matches('|').split('|').map(|cell| cell.trim().to_string()).collect())
+        .collect();
+    let types: Vec<&str> = rows.iter().map(|row| row[0].trim_matches('`')).collect();
+    assert_eq!(types, ["tried", "measured", "decided", "researched", "ruled-out", "in-progress"], "the skill's field table lists other types");
+    for row in &rows {
+        let kind = row[0].trim_matches('`');
+        let out = atelier_out(&["tool", "ledger", "fields", kind]);
+        let printed = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(out.status.success(), "`atelier tool ledger fields {kind}` failed: {}{}", printed, String::from_utf8_lossy(&out.stderr));
+        let line = |label: &str| printed.lines().find_map(|l| l.trim().strip_prefix(label).map(field_names)).unwrap_or_default();
+        assert_eq!(field_names(&row[1]), line("needs:"), "the skill's required fields of {kind} differ from the ledger's: {printed}");
+        assert_eq!(field_names(&row[2]), line("also:"), "the skill's optional fields of {kind} differ from the ledger's: {printed}");
+    }
+}

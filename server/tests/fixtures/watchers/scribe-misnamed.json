@@ -1,0 +1,1 @@
+{"entries":[{"type":"tried","approach":"Cache the tile index in a HashMap","commit":"HEAD","expected":"tile lookup below 2 ms","actual":"tile lookup 9 ms","why":"hashing 64-byte keys costs more than the binary search","verdict":"discarded"}],"warnings":[],"drift":[],"asks":[]}

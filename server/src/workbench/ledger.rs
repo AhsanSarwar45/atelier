@@ -77,8 +77,17 @@ pub fn now() -> String {
 /// Every entry type, as agents and the scribe name them.
 pub const TYPES: &[&str] = &["tried", "measured", "decided", "researched", "ruled-out", "in-progress"];
 
-/// The fields each type must give.
-fn required(kind: &str) -> &'static [&'static str] {
+/// Fields every type takes besides its own: what its result rests on.
+const SHARED: &[&str] = &["commit", "files", "evidence"];
+
+/// Fields the ledger keeps itself; an entry read back and sent again may
+/// carry them, and they are dropped rather than refused.
+const KEPT: &[&str] = &["id", "type", "status", "chat", "history", "review", "topic", "title", "createdAt", "chatTitle", "because"];
+
+/// The fields each type must give. With `optional` and `shape`, the one
+/// list of what an entry takes: the check, `atelier tool ledger fields` and
+/// the scribe's prompt all read it.
+pub fn required(kind: &str) -> &'static [&'static str] {
     match kind {
         "tried" => &["approach", "expected", "actual", "verdict"],
         "measured" => &["metric", "unit", "method", "commit", "result"],
@@ -88,6 +97,41 @@ fn required(kind: &str) -> &'static [&'static str] {
         "in-progress" => &["approach", "expected"],
         _ => &[],
     }
+}
+
+/// The fields each type may also give.
+pub fn optional(kind: &str) -> Vec<&'static str> {
+    let own: &[&str] = match kind {
+        "tried" => &["explanation"],
+        "measured" => &["input", "hardware", "build"],
+        "decided" | "ruled-out" => &["relies_on", "revisit_if"],
+        "researched" => &["applies_to"],
+        _ => &[],
+    };
+    own.iter().chain(SHARED).copied().filter(|field| !required(kind).contains(field)).collect()
+}
+
+/// What a field holds, where its name does not say.
+pub fn shape(field: &str) -> &'static str {
+    match field {
+        "verdict" => " (kept, discarded, unexplained)",
+        "method" => " (the command run)",
+        "result" => " {runs, warmup, min, median, max}",
+        "options" => " [{option, rejected}]",
+        "decided_by" => " (agent, owner)",
+        "sources" => " [{url, version}]",
+        "confidence" => " (primary, secondary, inferred)",
+        "relies_on" => " [entry numbers]",
+        "files" => " [paths]",
+        "commit" => " (a sha or HEAD)",
+        _ => "",
+    }
+}
+
+/// A type's fields as `atelier tool ledger fields TYPE` prints them.
+pub fn fields_text(kind: &str) -> String {
+    let list = |names: &[&str]| names.iter().map(|name| format!("{name}{}", shape(name))).collect::<Vec<_>>().join(", ");
+    format!("{kind}\n  needs: {}\n  also: {}\n", list(required(kind)), list(&optional(kind)))
 }
 
 fn text<'a>(entry: &'a Value, field: &str) -> &'a str {
@@ -112,8 +156,21 @@ pub fn validate(entry: &Value) -> Result<String, String> {
     let missing: Vec<&str> = required(&kind).iter().copied().filter(|field| !given(entry.get(*field))).collect();
     // A list of options or sources is required to exist; it may be empty
     // only where the status says so.
+    let takes = || format!(
+        "A {kind} entry takes {}; also {}. See `atelier tool ledger fields {kind}` or the atelier-ledger skill.",
+        required(&kind).join(", "), optional(&kind).join(", "),
+    );
     if !missing.is_empty() {
-        return Err(format!("a {kind} entry needs {}", missing.join(", ")));
+        return Err(format!("a {kind} entry needs {}. {}", missing.join(", "), takes()));
+    }
+    let also = optional(&kind);
+    let unknown: Vec<String> = entry.as_object().into_iter().flat_map(|object| object.keys())
+        .filter(|field| !required(&kind).contains(&field.as_str()) && !also.contains(&field.as_str()) && !KEPT.contains(&field.as_str()))
+        .map(|field| format!("`{field}`"))
+        .collect();
+    if !unknown.is_empty() {
+        let fields = if unknown.len() == 1 { "field" } else { "fields" };
+        return Err(format!("a {kind} entry has no {fields} {}. {}", unknown.join(", "), takes()));
     }
     if kind == "tried" && !["kept", "discarded", "unexplained"].contains(&text(entry, "verdict")) {
         return Err("a tried entry's verdict is kept, discarded or unexplained".into());
@@ -169,6 +226,22 @@ pub fn status_of(kind: &str, entry: &Value, folder: &Path) -> &'static str {
         }
         "in-progress" => "in-progress",
         _ => "settled",
+    }
+}
+
+/// Why an entry has the status it was graded, with what lifts it; empty
+/// for an entry that is settled or not graded.
+pub fn because(kind: &str, status: &str, entry: &Value, slug: &str, number: i64) -> String {
+    let explain = format!("atelier tool ledger explain {slug} {number} --explanation TEXT --evidence TEXT");
+    match (kind, status) {
+        ("tried", "unexplained") if text(entry, "verdict") == "unexplained" => format!("its verdict is unexplained; once you know why, add the explanation with `{explain}`"),
+        ("tried", "unexplained") => format!("it was discarded with no explanation; add one with `{explain}`"),
+        ("tried", "weak") => format!("its explanation has no evidence; add it with `{explain}`"),
+        ("measured", "unreproducible") => "its method does not start with a command found here".into(),
+        ("measured", "noisy") => "its result has fewer than 2 runs".into(),
+        ("researched", "unsourced") => "it has no sources, or its confidence is inferred".into(),
+        ("ruled-out", "weak") => "its relies_on names no entry that shows it".into(),
+        _ => String::new(),
     }
 }
 
@@ -436,8 +509,8 @@ pub fn resolve_commits(folder: &Path, entry: &mut Value) {
 pub fn add(db: &Connection, topic: &Topic, chat: Option<&str>, mut entry: Value) -> Result<Row, String> {
     let kind = validate(&entry)?;
     if let Some(object) = entry.as_object_mut() {
-        for kept in ["id", "type", "status", "chat", "history", "review", "topic", "title", "createdAt", "chatTitle"] {
-            object.remove(kept);
+        for kept in KEPT {
+            object.remove(*kept);
         }
     }
     let status = status_of(&kind, &entry, Path::new(&topic.path));
@@ -519,12 +592,16 @@ fn shown(topic: &Topic, row: Row, status: String, review: bool) -> Value {
     object.insert("id".into(), json!(row.number));
     object.insert("topic".into(), json!(topic.slug));
     object.insert("type".into(), json!(row.kind));
-    object.insert("status".into(), json!(status));
     object.insert("chat".into(), json!(row.chat));
     object.insert("title".into(), json!(title_of(&row.kind, &row.data)));
     object.insert("review".into(), json!(review));
     object.insert("history".into(), row.history);
     object.insert("createdAt".into(), json!(row.created_at));
+    let reason = because(&row.kind, &status, &row.data, &topic.slug, row.number);
+    if !reason.is_empty() {
+        object.insert("because".into(), json!(reason));
+    }
+    object.insert("status".into(), json!(status));
     Value::Object(object)
 }
 
@@ -662,22 +739,22 @@ const SUMMARY_MOST: usize = 30;
 pub fn summary_line(entry: &Value) -> String {
     let kind = entry["type"].as_str().unwrap_or("");
     let mut line = format!("#{} {} [{}] {}", entry["id"], kind, entry["status"].as_str().unwrap_or(""), entry["title"].as_str().unwrap_or(""));
-    let add = |line: &mut String, label: &str, field: &str| {
+    // Each part is labelled by its field name, so a chat that copies the
+    // listing writes the fields the ledger reads.
+    let add = |line: &mut String, field: &str| {
         let said = text(entry, field);
         if !said.is_empty() {
-            line.push_str(&format!("; {label}: {said}"));
+            line.push_str(&format!("; {field}: {said}"));
         }
     };
     match kind {
         "tried" => {
-            add(&mut line, "expected", "expected");
-            add(&mut line, "actual", "actual");
-            add(&mut line, "why", "explanation");
-            add(&mut line, "verdict", "verdict");
+            for field in ["expected", "actual", "explanation", "evidence", "verdict"] {
+                add(&mut line, field);
+            }
         }
-        "decided" => add(&mut line, "because", "reason"),
-        "researched" => add(&mut line, "finding", "finding"),
-        "ruled-out" => add(&mut line, "because", "reason"),
+        "decided" | "ruled-out" => add(&mut line, "reason"),
+        "researched" => add(&mut line, "finding"),
         "in-progress" => {
             if let Some(chat) = entry["chat"].as_str() {
                 line.push_str(&format!("; by chat {chat}"));
@@ -731,7 +808,7 @@ pub fn context(sections: &[(Topic, Vec<Value>)]) -> String {
         return String::new();
     }
     format!(
-        "What this work's ledger holds. Before trying, measuring or deciding something, search it with `atelier tool ledger search SLUG WORDS`; `atelier tool ledger context` prints every entry in full. Do not repeat a settled entry without a reason; retry an unexplained one only to find out why. Record what you try, measure, decide and find with `atelier tool ledger add`.\n\n{}",
+        "What this work's ledger holds. Before trying, measuring or deciding something, search it with `atelier tool ledger search SLUG WORDS`; `atelier tool ledger context` prints every entry in full. Do not repeat a settled entry without a reason; retry an unexplained one only to find out why. Record what you try, measure, decide and find with `atelier tool ledger add`: `atelier tool ledger fields TYPE` lists the fields each type takes, and the atelier-ledger skill explains them.\n\n{}",
         parts.join("\n\n")
     )
 }
@@ -802,7 +879,7 @@ mod tests {
         assert!(short.contains("atelier tool ledger search scale WORDS"), "{short}");
         assert!(!short.contains("#30 "), "an older entry was listed: {short}");
         let full = context_full(&sections);
-        assert!(full.contains("; why: word"), "the full read lost an entry's detail");
+        assert!(full.contains("; explanation: word"), "the full read lost an entry's detail");
     }
 
     #[test]

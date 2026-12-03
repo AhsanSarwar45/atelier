@@ -115,6 +115,7 @@ pub const COMMANDS: &[Spec] = &[
     agent(LEDGER, "tool ledger attach", "SLUG", "Attach this chat to a ledger topic", "atelier tool ledger attach tiles", "write"),
     agent(LEDGER, "tool ledger detach", "SLUG", "Detach this chat from a ledger topic", "atelier tool ledger detach tiles", "write"),
     agent(LEDGER, "tool ledger add", "SLUG [--file FILE]", "Record a ledger entry from JSON", "atelier tool ledger add tiles --file entry.json", "write"),
+    agent(LEDGER, "tool ledger fields", "[TYPE]", "List the fields each ledger entry type takes", "atelier tool ledger fields tried", "read"),
     agent(LEDGER, "tool ledger list", "SLUG [--type TYPE]", "List a topic's ledger entries", "atelier tool ledger list tiles", "read"),
     agent(LEDGER, "tool ledger search", "SLUG WORDS [--type TYPE]", "Search a topic's ledger entries", "atelier tool ledger search tiles HashMap", "read"),
     agent(LEDGER, "tool ledger contest", "SLUG N --reason TEXT --evidence TEXT", "Dispute a ledger entry with evidence", "atelier tool ledger contest tiles 3 --reason \"not hashing\" --evidence \"perf: page faults\"", "write"),

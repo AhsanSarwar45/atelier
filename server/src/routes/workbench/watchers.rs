@@ -63,18 +63,20 @@ fn reply_shape(returns: &[String]) -> String {
     let fields: Vec<&str> = KINDS.iter().filter(|kind| returns.iter().any(|r| r == *kind)).map(|kind| field(kind)).collect();
     let mut shape = format!("Reply with JSON only, in this shape:\n{{{}}}\nLeave a list empty when you have nothing for it.", fields.join(", "));
     if returns.iter().any(|r| r == "entries") {
-        shape.push_str(&format!(" {ENTRY_TYPES}"));
+        shape.push_str(&format!(" {}", entry_types()));
     }
     shape
 }
 
-const ENTRY_TYPES: &str = r#"ENTRY is one of:
-- {"type": "tried", "approach", "expected", "actual", "verdict": "kept|discarded|unexplained", "evidence", "explanation", "commit", "files": []}
-- {"type": "measured", "metric", "unit", "method": "the command run", "commit", "input", "hardware", "build", "files": [], "result": {"runs", "warmup", "min", "median", "max"}}
-- {"type": "decided", "question", "options": [{"option", "rejected"}], "choice", "reason", "decided_by": "agent|owner", "relies_on": [N], "revisit_if"}
-- {"type": "researched", "question", "finding", "sources": [{"url", "version"}], "confidence": "primary|secondary|inferred", "applies_to"}
-- {"type": "ruled-out", "approach", "reason", "relies_on": [N], "revisit_if"}
-- {"type": "in-progress", "approach", "expected"}"#;
+/// What ENTRY may be, from the ledger's own field list, so the scribe is
+/// asked for exactly the fields the ledger takes.
+fn entry_types() -> String {
+    let mut text = String::from("ENTRY is an object with a \"type\" and that type's fields, no others:\n");
+    for kind in ledger::TYPES {
+        text.push_str(&ledger::fields_text(kind));
+    }
+    text
+}
 
 fn preset(id: &str, name: &str, prompt: &str, triggers: Value, returns: &[&str]) -> Value {
     json!({"id": id, "name": name, "prompt": prompt, "scope": "tree", "triggers": triggers, "returns": returns, "output": "notice", "builtIn": true})
@@ -838,7 +840,7 @@ impl Engine {
 // --- One run ---------------------------------------------------------------------------------
 
 async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &str, said: &str) {
-    let mut result = json!({"warnings": [], "drift": [], "concerns": [], "entries": [], "asks": []});
+    let mut result = json!({"warnings": [], "drift": [], "concerns": [], "entries": [], "asks": [], "refused": []});
     let status = match check(state, watcher, chat, said, &mut result).await {
         Ok(false) => "stopped",
         Ok(true) if ["warnings", "drift", "concerns"].iter().any(|kind| result[*kind].as_array().is_some_and(|list| !list.is_empty())) => "warned",
@@ -1040,7 +1042,10 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
                         unexplained.push((topic.slug.clone(), shown));
                     }
                 }
-                Err(error) => tracing::warn!(chat, error = error.message, "a watcher's entry was refused"),
+                Err(error) => {
+                    tracing::warn!(chat, error = error.message, "a watcher's entry was refused");
+                    result["refused"].as_array_mut().unwrap().push(json!(error.message));
+                }
             }
         }
     }

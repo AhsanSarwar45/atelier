@@ -2,6 +2,7 @@
 //! and watchers (docs/designs/ledgers-and-watchers.md). Both post to
 //! the running app, naming the chat that asks.
 
+use super::ledger;
 use serde_json::{json, Value};
 
 const LEDGER_USAGE: &str = "usage:
@@ -9,6 +10,7 @@ const LEDGER_USAGE: &str = "usage:
   atelier tool ledger topic list
   atelier tool ledger attach SLUG | detach SLUG
   atelier tool ledger add SLUG [--file FILE]          the entry as JSON, from stdin without --file
+  atelier tool ledger fields [TYPE]                   the fields each entry type takes
   atelier tool ledger list SLUG [--type TYPE]
   atelier tool ledger search SLUG WORDS [--type TYPE]
   atelier tool ledger contest SLUG N --reason TEXT --evidence TEXT
@@ -18,7 +20,7 @@ const LEDGER_USAGE: &str = "usage:
   atelier tool ledger suggest TEXT
 
 Entry types: tried, measured, decided, researched, ruled-out, in-progress.
-The atelier-ledger skill gives each type's fields.
+`atelier tool ledger fields TYPE` lists each type's fields; the atelier-ledger skill explains them.
 ";
 
 const WATCHER_USAGE: &str = "usage:
@@ -96,6 +98,9 @@ fn entry_line(entry: &Value) -> String {
     if entry["review"] == true {
         line.push_str(" (needs review)");
     }
+    if let Some(because) = entry["because"].as_str() {
+        line.push_str(&format!(": {because}"));
+    }
     line
 }
 
@@ -103,6 +108,18 @@ pub async fn ledger(rest: &[String]) -> Result<i32, String> {
     let action = rest.first().map(String::as_str).unwrap_or("help");
     if matches!(action, "help" | "--help" | "-h") {
         print!("{LEDGER_USAGE}");
+        return Ok(0);
+    }
+    if action == "fields" {
+        // Needs no app: the fields come from the ledger's own list.
+        let kinds: Vec<&str> = match rest.get(1).map(String::as_str) {
+            Some(kind) if ledger::TYPES.contains(&kind) => vec![kind],
+            Some(kind) => return Err(format!("{kind} is not an entry type; the types are {}", ledger::TYPES.join(", "))),
+            None => ledger::TYPES.to_vec(),
+        };
+        for kind in kinds {
+            print!("{}", ledger::fields_text(kind));
+        }
         return Ok(0);
     }
     let session = session()?;

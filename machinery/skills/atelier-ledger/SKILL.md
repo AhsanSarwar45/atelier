@@ -18,6 +18,7 @@ something, and record the result when you have one.
 | Attach this chat to a topic, or detach | `atelier tool ledger attach SLUG`, `atelier tool ledger detach SLUG` |
 | Read every entry of this chat's ledger in full | `atelier tool ledger context` |
 | Record an entry (JSON on stdin) | `atelier tool ledger add SLUG [--file FILE]` |
+| List the fields each entry type takes | `atelier tool ledger fields [TYPE]` |
 | List or search a topic | `atelier tool ledger list SLUG [--type TYPE]`, `atelier tool ledger search SLUG WORDS [--type TYPE]` |
 | Dispute an entry | `atelier tool ledger contest SLUG N --reason TEXT --evidence TEXT` |
 | Explain an attempt | `atelier tool ledger explain SLUG N --explanation TEXT --evidence TEXT` |
@@ -51,12 +52,17 @@ result rests on.
 
 | Type | Needs | Also |
 |---|---|---|
-| `tried` | `approach`, `expected`, `actual`, `verdict` (`kept`, `discarded`, `unexplained`) | `evidence`, `explanation`, `commit`, `files` |
-| `measured` | `metric`, `unit`, `method` (the command run), `commit`, `result` {`runs`, `warmup`, `min`, `median`, `max`} | `input`, `hardware`, `build`, `files` |
-| `decided` | `question`, `options` [{`option`, `rejected`}], `choice`, `reason`, `decided_by` (`agent`, `owner`) | `relies_on` [N], `revisit_if` |
-| `researched` | `question`, `finding`, `sources` [{`url`, `version`}], `confidence` (`primary`, `secondary`, `inferred`), `applies_to` | |
-| `ruled-out` | `approach`, `reason` | `relies_on` [N], `revisit_if` |
-| `in-progress` | `approach`, `expected` | |
+| `tried` | `approach`, `expected`, `actual`, `verdict` (`kept`, `discarded`, `unexplained`) | `explanation`, `evidence`, `commit`, `files` |
+| `measured` | `metric`, `unit`, `method` (the command run), `commit`, `result` {`runs`, `warmup`, `min`, `median`, `max`} | `input`, `hardware`, `build`, `files`, `evidence` |
+| `decided` | `question`, `options` [{`option`, `rejected`}], `choice`, `reason`, `decided_by` (`agent`, `owner`) | `relies_on` [N], `revisit_if`, `commit`, `files`, `evidence` |
+| `researched` | `question`, `finding`, `sources` [{`url`, `version`}], `confidence` (`primary`, `secondary`, `inferred`) | `applies_to`, `commit`, `files`, `evidence` |
+| `ruled-out` | `approach`, `reason` | `relies_on` [N], `revisit_if`, `commit`, `files`, `evidence` |
+| `in-progress` | `approach`, `expected` | `commit`, `files`, `evidence` |
+
+The ledger refuses a field its type does not take, and names the fields it
+does: the reason an attempt failed goes in `explanation`, and what shows it
+in `evidence`. `atelier tool ledger fields TYPE` prints this table. When an
+entry is graded below settled, its `because` says what it lacks.
 
 ```json
 {"type": "tried", "approach": "Cache the tile index in a HashMap", "commit": "HEAD",
