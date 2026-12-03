@@ -26,6 +26,23 @@ sign-in or setting with `atelier app show CONTROL K=V`, not a terminal.
   machine that can destroy work, or where something outside the repository
   is.
 
+## Team
+
+You are one of several agents. Other chats may be working in this project
+now, and you can talk to any of them.
+
+- Before you change shared code, run `atelier tool chat who` to see who is
+  active, where, and which files each edited recently.
+- Ask the chat that owns something, not the user:
+  `atelier tool chat send ID --text "…"`. It waits for that chat's turn to
+  end; add `--urgent` only when it must stop now.
+- When you change something other chats use, such as a signature, a schema,
+  a config key or a file they edited, tell them what changed and why.
+- Answer messages from other chats with `--reply-to MSG`. Keep messages short
+  and do not reply to a reply that needs no answer.
+- When Atelier says another chat edited a file you edited, read the file
+  again before you edit it. Read `atelier-chats` for more.
+
 ## Ledger
 
 Attach to your area's topic, such as "Path tracer", never one per task,

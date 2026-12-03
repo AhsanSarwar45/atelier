@@ -267,6 +267,8 @@ pub(super) fn watch(state: WorkbenchState) {
                 }
                 Err(RecvError::Closed) => break,
             };
+            // The team's edit index reads the same events (team.rs).
+            super::team::observe(&state, &update);
             let fields = &update.event.fields;
             let question = match update.event.kind {
                 EventKind::AskPermission => Some(format!(

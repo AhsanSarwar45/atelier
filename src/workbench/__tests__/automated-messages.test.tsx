@@ -63,6 +63,20 @@ describe('automated messages', () => {
     expect(screen.getByTestId('automated-message-full').textContent).toContain('The whole stage prompt, with every instruction.');
   });
 
+  it('draws a message from another chat, and a team note, as automated rows with their own marks', () => {
+    const { unmount } = draw(said('<atelier_chat_message from="alpha">I renamed login()</atelier_chat_message>', { kind: 'chat', label: 'Message from chat "alpha work"' }));
+    const chat = screen.getByTestId('automated-message');
+    expect(chat.getAttribute('data-from')).toBe('chat');
+    expect(chat.getAttribute('data-mark')).toBe('chat');
+    expect(screen.getByTestId('automated-message-line').textContent).toContain('Message from chat "alpha work"');
+    expect(screen.queryByTestId('user-message')).toBeNull();
+    unmount();
+    draw(said('src/auth.ts was just edited by chat "beta work".', { kind: 'team', label: 'src/auth.ts edited by "beta work"' }));
+    const note = screen.getByTestId('automated-message');
+    expect(note.getAttribute('data-from')).toBe('team');
+    expect(note.getAttribute('data-mark')).toBe('team');
+  });
+
   it('leaves a message the user typed as a message', () => {
     draw(said('Owner approved this earlier, go on'));
     expect(screen.queryByTestId('automated-message')).toBeNull();

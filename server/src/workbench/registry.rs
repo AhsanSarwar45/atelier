@@ -411,6 +411,7 @@ async fn supervise_driver(
     session_id: String,
     mut driver: Box<dyn ProviderDriver>,
     mut requests: mpsc::UnboundedReceiver<DriverRequest>,
+    queued: QueuedNotes,
 ) {
     loop {
         match requests.try_recv() {
@@ -438,7 +439,13 @@ async fn supervise_driver(
                 continue;
             }
             Ok(DriverRequest::Command(command, reply)) => {
+                // Every prompt a chat's agent gets passes here, whichever
+                // way it was sent, so queued notes go with the next one.
+                let (command, notes) = with_queued_notes(&queued, &session_id, command);
                 let result = driver.command(&command).await;
+                if result.is_err() {
+                    queue_again(&queued, &session_id, notes);
+                }
                 let detached = result
                     .as_ref()
                     .ok()
@@ -563,6 +570,42 @@ pub struct WorkbenchRegistry {
     /// ours, a process stays ours until it has been removed, so a chat being stopped is
     /// never drawn as another program's on the way down.
     owned: Arc<std::sync::Mutex<std::collections::HashSet<(u32, Option<String>)>>>,
+    /// Notes about the other chats of a project queued for each chat between
+    /// turns, sent with its next message (`note`, docs/designs/team-chats.md).
+    queued: QueuedNotes,
+}
+
+/// Notes queued for each chat until its next message, oldest first.
+type QueuedNotes = Arc<std::sync::Mutex<HashMap<String, Vec<String>>>>;
+
+/// The most notes queued for one chat; older ones give way.
+const QUEUED_NOTES: usize = 8;
+
+/// `command` with the notes queued for its chat, when it is a prompt and there
+/// are any: they go with it as `teamNotes`, for the driver to add as a block.
+fn with_queued_notes(queued: &QueuedNotes, session_id: &str, command: Command) -> (Command, Vec<String>) {
+    if command.kind != CommandKind::PromptSend {
+        return (command, Vec::new());
+    }
+    let Some(notes) = queued.lock().unwrap().remove(session_id) else {
+        return (command, Vec::new());
+    };
+    let mut command = command;
+    command.fields.insert("teamNotes".into(), json!(notes));
+    (command, notes)
+}
+
+/// Queue `notes` for chat `session_id` again, in front of any queued since.
+fn queue_again(queued: &QueuedNotes, session_id: &str, notes: Vec<String>) {
+    if notes.is_empty() {
+        return;
+    }
+    let mut queued = queued.lock().unwrap();
+    let waiting = queued.entry(session_id.to_string()).or_default();
+    let newer = std::mem::replace(waiting, notes);
+    waiting.extend(newer);
+    let over = waiting.len().saturating_sub(QUEUED_NOTES);
+    waiting.drain(..over);
 }
 
 type Supervising = Arc<tokio::sync::Mutex<HashMap<String, usize>>>;
@@ -688,6 +731,7 @@ impl WorkbenchRegistry {
             signins: Arc::default(),
             supervising: Arc::default(),
             owned: Default::default(),
+            queued: Default::default(),
         }
     }
 
@@ -1095,8 +1139,9 @@ impl WorkbenchRegistry {
         let database = self.database.clone();
         let supervising = self.supervising.clone();
         let paths = self.paths.clone();
+        let queued = self.queued.clone();
         tokio::spawn(async move {
-            supervise_driver(database.clone(), session_id.clone(), driver, receiver).await;
+            supervise_driver(database.clone(), session_id.clone(), driver, receiver, queued).await;
             let ours = {
                 let mut live = live.write().await;
                 let ours = live
@@ -3105,6 +3150,45 @@ impl WorkbenchRegistry {
             .get_session(session_id.to_string())
             .await?
             .is_some_and(|session| super::status::is_mid_turn(&session.state)))
+    }
+
+    /// Hold a note for chat `session_id` until its next message. The same
+    /// note is queued once; past `QUEUED_NOTES` the oldest give way.
+    pub(crate) fn hold_note(&self, session_id: &str, text: String) {
+        let mut queued = self.queued.lock().unwrap();
+        let notes = queued.entry(session_id.to_string()).or_default();
+        if notes.contains(&text) {
+            return;
+        }
+        notes.push(text);
+        let over = notes.len().saturating_sub(QUEUED_NOTES);
+        notes.drain(..over);
+    }
+
+    /// Tell a chat something it should know soon but that is not worth a turn
+    /// of its own: steered into its running turn, which goes on, or queued for
+    /// its next message when it is between turns. Never interrupts, never
+    /// wakes. True when it went into a running turn.
+    pub(crate) async fn note(&self, session_id: &str, text: String, from: Value) -> bool {
+        if self.mid_turn(session_id).await.unwrap_or(false) {
+            let command = Command {
+                kind: CommandKind::PromptSend,
+                fields: serde_json::Map::from_iter([
+                    ("sessionId".into(), json!(session_id)),
+                    ("text".into(), json!(text)),
+                    ("images".into(), json!([])),
+                    ("from".into(), from),
+                ]),
+            };
+            // The driver steers a prompt into a turn it is in; it does not
+            // end the turn as `send_now` does.
+            match self.driver_command(&command).await {
+                Ok(_) => return true,
+                Err(error) => tracing::debug!(chat = session_id, %error, "a note could not go into the turn; it is queued"),
+            }
+        }
+        self.hold_note(session_id, text);
+        false
     }
 
     /**
@@ -5483,6 +5567,7 @@ mod tests {
                 phase: 0,
             }),
             receive,
+            Default::default(),
         ));
         tokio::time::timeout(Duration::from_secs(2), task)
             .await
@@ -5509,6 +5594,7 @@ mod tests {
             "session-1".into(),
             Box::new(RefusesTeardown),
             receive,
+            Default::default(),
         ));
         let (reply, answer) = oneshot::channel();
         send.send(DriverRequest::Close(

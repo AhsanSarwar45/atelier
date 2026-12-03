@@ -333,8 +333,94 @@ pub async fn chat(rest: &[String]) -> Result<i32, String> {
             Ok(0)
         }
         Some("move") => move_chat(&rest[1..]).await,
+        Some("send") => chat_send(&rest[1..]).await,
+        Some("who") => chat_who(rest.iter().any(|word| word == "--all")).await,
+        Some("help" | "--help" | "-h") => {
+            print!("{}", crate::commands::area_help("chat"));
+            Ok(0)
+        }
         _ => Err(crate::commands::area_help("chat")),
     }
+}
+
+/// The chat this command runs in.
+fn this_chat(command: &str) -> Result<String, String> {
+    std::env::var("ATELIER_CHAT_SESSION_ID")
+        .map_err(|_| format!("atelier chat {command} runs inside an Atelier chat (ATELIER_CHAT_SESSION_ID is not set)"))
+}
+
+const SEND_USAGE: &str = "usage: atelier chat send ID [--urgent] [--reply-to MSG] [--text TEXT | --message FILE | WORDS...]\n       (with none of them, the message is read from standard input)";
+
+/// `atelier chat send`: message another chat (docs/designs/team-chats.md).
+async fn chat_send(rest: &[String]) -> Result<i32, String> {
+    let session = this_chat("send")?;
+    let valued = ["--text", "--message", "--reply-to"];
+    let words = positional(rest, &valued);
+    let Some(to) = words.first() else { return Err(SEND_USAGE.into()) };
+    let text = if let Some(text) = flag(rest, "--text") {
+        text.to_string()
+    } else if let Some(path) = flag(rest, "--message") {
+        std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?
+    } else if words.len() > 1 {
+        words[1..].join(" ")
+    } else if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        return Err(SEND_USAGE.into());
+    } else {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map_err(|error| format!("stdin: {error}"))?;
+        text
+    };
+    let mut body = json!({"action": "send", "session": session, "to": to, "text": text});
+    if rest.iter().any(|word| word == "--urgent") {
+        body["urgent"] = json!(true);
+    }
+    if let Some(asked) = flag(rest, "--reply-to") {
+        body["replyTo"] = json!(asked);
+    }
+    let answer = send(reqwest::Method::POST, "/api/workbench/team", &[], &body).await?;
+    let done = match answer["delivery"].as_str() {
+        Some("interrupted") => "Interrupted.",
+        Some("queued") => "Queued.",
+        _ => "Sent.",
+    };
+    println!("{done} Message {} to chat {}.", answer["messageId"].as_str().unwrap_or_default(), to);
+    if let Some(note) = answer["note"].as_str() {
+        println!("{note}");
+    }
+    Ok(0)
+}
+
+/// `atelier chat who`: the other active chats of this chat's project.
+async fn chat_who(all: bool) -> Result<i32, String> {
+    let session = this_chat("who")?;
+    let answer = send(reqwest::Method::POST, "/api/workbench/team", &[], &json!({"action": "who", "session": session, "all": all})).await?;
+    let chats = answer["chats"].as_array().cloned().unwrap_or_default();
+    if chats.is_empty() {
+        println!("No other active chats in this project.");
+        return Ok(0);
+    }
+    let here = answer["you"]["cwd"].as_str().unwrap_or_default();
+    for chat in &chats {
+        let cwd = chat["cwd"].as_str().unwrap_or_default();
+        let place = if cwd == here { "this folder".to_string() } else { cwd.to_string() };
+        let mut line = format!(
+            "{}  {}  {}  \"{}\"  in {place}",
+            chat["id"].as_str().unwrap_or_default(),
+            chat["state"].as_str().unwrap_or_default(),
+            chat["provider"].as_str().unwrap_or_default(),
+            chat["title"].as_str().unwrap_or("Untitled"),
+        );
+        if let Some(parent) = chat["parent"].as_str().filter(|_| chat["worker"] == true) {
+            line.push_str(&format!("  (worker of {parent})"));
+        }
+        println!("{line}");
+        let files: Vec<&str> = chat["files"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if !files.is_empty() {
+            println!("    edited lately: {}", files.join(", "));
+        }
+    }
+    println!("Message one with: atelier tool chat send ID --text \"...\"");
+    Ok(0)
 }
 
 const MOVE_USAGE: &str = "usage: atelier chat move NAME|PATH   (an existing worktree of this project)\n       atelier chat move --new BRANCH [--name NAME]   (a new worktree on a new branch)";

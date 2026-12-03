@@ -1220,6 +1220,24 @@ export const ATELIER_COMMANDS = [
     "guide": "atelier-chats"
   },
   {
+    "path": "chat who",
+    "args": "[--all]",
+    "summary": "List this project's other active chats and the files each edited lately",
+    "example": "atelier chat who",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats"
+  },
+  {
+    "path": "chat send",
+    "args": "ID [--urgent] [--reply-to MSG] [--text TEXT | --message FILE]",
+    "summary": "Send another chat a message",
+    "example": "atelier chat send chat-2 --text I renamed login()",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats"
+  },
+  {
     "path": "chat move",
     "args": "NAME|PATH | --new BRANCH",
     "summary": "Move this chat to another worktree when its turn ends",

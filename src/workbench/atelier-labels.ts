@@ -198,6 +198,8 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'chat list': fixed('Listed chats'),
   'chat read': { say: (a) => `Read chat ${nth(a, 0)}` },
   'chat rename': { say: (a) => `Renamed chat ${nth(a, 0)}` },
+  'chat who': fixed('Listed the active chats'),
+  'chat send': { say: (a) => `Messaged chat ${nth(a, 0)}` },
   'chat move': { say: (a) => `Asked to move this chat to ${a.flag('--new') ? `a new worktree on ${a.flag('--new')}` : nth(a, 0, 'a worktree')}` },
   'project list': fixed('Listed projects'),
   'project show': fixed('Read this project'),

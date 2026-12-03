@@ -16,7 +16,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 
 
-import { Ban, Bot, Brain, Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Grid3x3, Hand, MessageSquare, RotateCcw, Workflow } from 'lucide-react';
+import { Ban, Bot, Brain, Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Grid3x3, Hand, MessageSquare, MessagesSquare, RotateCcw, Users, Workflow } from 'lucide-react';
 
 import { FILE_BADGE_CLASS, FILE_KINDS, fileKind } from '@/components/file-kinds';
 import { MarkdownBody, type Mentions } from '@/components/markdown-body';
@@ -1201,6 +1201,8 @@ const MARKS = {
   grid: Grid3x3,
   worker: Bot,
   limit: Clock,
+  chat: MessagesSquare,
+  team: Users,
   message: MessageSquare,
 } as const;
 type MarkName = keyof typeof MARKS;
@@ -1211,7 +1213,7 @@ function markFor(kind: string, line: string): MarkName {
   if (line.startsWith('You reopened')) return 'reopened';
   if (/^You (rejected|discarded|cancelled)/.test(line)) return 'declined';
   if (kind === 'task' || kind === 'proposal' || line.startsWith('You ')) return 'answered';
-  if (kind === 'workflow' || kind === 'grid' || kind === 'worker' || kind === 'limit') return kind;
+  if (kind === 'workflow' || kind === 'grid' || kind === 'worker' || kind === 'limit' || kind === 'chat' || kind === 'team') return kind;
   return 'message';
 }
 

@@ -29,6 +29,7 @@ mod ai_search;
 mod grids;
 mod ledger;
 mod tasks;
+mod team;
 mod tell;
 mod watcher_presets;
 mod watchers;
@@ -97,6 +98,9 @@ pub struct WorkbenchState {
     watch_pollers: Arc<tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
     watch_poll_subscribers: Arc<AtomicUsize>,
     watch_poll_wake: Arc<tokio::sync::Notify>,
+    /// Which chat edited which file lately, and who messaged whom
+    /// (team.rs, docs/designs/team-chats.md).
+    team: Arc<std::sync::Mutex<team::Board>>,
     /// The hold set as the browsers last heard it, so a reading taken outside
     /// the beat — see `publish_external_sessions` — is measured against the same last word
     /// the beat measures its own against.
@@ -193,6 +197,7 @@ impl WorkbenchState {
             watch_pollers: Arc::new(tokio::sync::Mutex::new(None)),
             watch_poll_subscribers: Arc::new(AtomicUsize::new(0)),
             watch_poll_wake: Arc::new(tokio::sync::Notify::new()),
+            team: Arc::default(),
             published_external_sessions: Arc::new(tokio::sync::Mutex::new(Value::Null)),
             watchers: watchers::Handle::new(),
             chat_followers: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
@@ -222,6 +227,9 @@ impl WorkbenchState {
     }
     pub fn database(&self) -> &ChatDb {
         self.registry.database()
+    }
+    fn team(&self) -> &std::sync::Mutex<team::Board> {
+        &self.team
     }
     /// Put a deleted project's chats to sleep and forget what was said about
     /// them. See [`WorkbenchRegistry::retire_project`].
@@ -1212,6 +1220,7 @@ pub fn router(state: WorkbenchState) -> Router {
         .route("/grids/:project/:slug/cells/:row/:col", get(grids::cell))
         .route("/grid", post(grids::act))
         .route("/workers", post(workers::act))
+        .route("/team", post(team::act))
         .route("/ledger", post(ledger::act))
         .route("/watchers", post(watchers::act))
         .route("/workflow-runs", get(workflow_runs::list).post(workflow_runs::act))

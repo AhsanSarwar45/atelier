@@ -3647,6 +3647,9 @@ impl AcpDriver {
                     if let Some(block) = self.references_block(typed).await {
                         content.push(ContentBlock::Text(TextContent::new(block)));
                     }
+                    if let Some(block) = team_notes_block(command) {
+                        content.push(ContentBlock::Text(TextContent::new(block)));
+                    }
                 }
                 // Native slash commands must remain the leading (and only
                 // textual) command block for adapters to recognize them.
@@ -3936,6 +3939,19 @@ impl AcpDriver {
             _ => Err("command is not supported by the ACP transport".into()),
         }
     }
+}
+
+/// The notes about the project's other chats queued for this chat while it
+/// was between turns (`WorkbenchRegistry::note`), as one block.
+fn team_notes_block(command: &Command) -> Option<String> {
+    let notes: Vec<&str> = command.fields.get("teamNotes")?.as_array()?.iter().filter_map(Value::as_str).collect();
+    if notes.is_empty() {
+        return None;
+    }
+    Some(added_by_atelier(
+        crate::workbench::metadata::TEAM_NOTES,
+        &format!("While you were between turns, Atelier noted about the other chats of this project:\n\n- {}", notes.join("\n- ")),
+    ))
 }
 
 impl ProviderDriver for AcpDriver {

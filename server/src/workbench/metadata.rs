@@ -62,6 +62,12 @@ pub const WORKER_REPORT: &str = "atelier_worker_report";
 /// What a chat's topic ledgers hold, and a watcher's warning, sent to the
 /// chat after a short line (docs/designs/ledgers-and-watchers.md).
 pub const LEDGER: &str = "atelier_ledger";
+/// A message from another chat, after the short line the user sees
+/// (docs/designs/team-chats.md).
+pub const CHAT_MESSAGE: &str = "atelier_chat_message";
+/// Notes about the other chats of the project queued for a chat between turns,
+/// sent after its next message (docs/designs/team-chats.md).
+pub const TEAM_NOTES: &str = "atelier_team_notes";
 
 /// One block Atelier adds to a message, in the form `persons_words` removes.
 ///
@@ -70,7 +76,7 @@ pub const LEDGER: &str = "atelier_ledger";
 /// `&lt;` and cannot end the block early (bw-zldt.1).
 pub fn added_by_atelier(tag: &str, body: &str) -> String {
     let mut body = body.to_string();
-    for inner in [GUIDANCE, HANDOFF, COMMAND, REFERENCES, WORKER_REPORT, LEDGER] {
+    for inner in [GUIDANCE, HANDOFF, COMMAND, REFERENCES, WORKER_REPORT, LEDGER, CHAT_MESSAGE, TEAM_NOTES] {
         for written in [format!("<{inner}>"), format!("</{inner}>")] {
             body = body.replace(&written, &format!("&lt;{}", &written[1..]));
         }
@@ -84,7 +90,7 @@ pub fn persons_words(message: &str) -> String {
     // A command's instructions are added after what the user typed, and
     // their own tags inside it are escaped, so the last opening is Atelier's;
     // one the user typed in front of it is theirs (bw-zldt.1).
-    for tag in [REFERENCES, COMMAND, WORKER_REPORT, LEDGER] {
+    for tag in [TEAM_NOTES, REFERENCES, COMMAND, WORKER_REPORT, LEDGER] {
         let (opening, closing) = (format!("<{tag}>"), format!("</{tag}>"));
         if let Some(start) = rest.rfind(&opening) {
             if let Some(at) = rest[start..].find(&closing) {
