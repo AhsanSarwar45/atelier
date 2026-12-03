@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Picker } from '@/workbench/chat-tab';
 
 /**
- * A picker option is one card. The description is what tells the reader which
- * model he is choosing, so it has to belong to the card he clicks — not sit
+ * A picker option is one card. The description is what tells the user which
+ * model they are choosing, so it has to belong to the card they click — not sit
  * beneath it as a caption that highlights on nothing and answers no click
  * (bw-xtic.1).
  */
@@ -49,7 +49,7 @@ describe('a picker option card', () => {
     return card;
   }
 
-  it('draws the description inside the card the reader clicks', () => {
+  it('draws the description inside the card the user clicks', () => {
     openMenu();
 
     expect(cardFor('sonnet')).toContainElement(hintOf('sonnet'));

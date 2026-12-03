@@ -51,27 +51,27 @@ function refusal(said: string): string {
 export async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<AskEvent> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  let held = '';
+  let buffer = '';
   for (;;) {
     const { done, value } = await reader.read();
-    held += decoder.decode(value, { stream: !done });
-    let end = held.indexOf('\n');
+    buffer += decoder.decode(value, { stream: !done });
+    let end = buffer.indexOf('\n');
     while (end >= 0) {
-      const line = held.slice(0, end).trim();
-      held = held.slice(end + 1);
+      const line = buffer.slice(0, end).trim();
+      buffer = buffer.slice(end + 1);
       if (line) yield JSON.parse(line) as AskEvent;
-      end = held.indexOf('\n');
+      end = buffer.indexOf('\n');
     }
     if (done) break;
   }
-  if (held.trim()) yield JSON.parse(held) as AskEvent;
+  if (buffer.trim()) yield JSON.parse(buffer) as AskEvent;
 }
 
 interface AskProps<Thing extends Found> {
   source: AskSearch<Thing>;
   /** The keys the box understands, the same as the search in words. */
   grammar: Grammar;
-  /** The box, held by the panel so a switch of mode keeps its filters. */
+  /** The box text, stored by the panel so a switch of mode keeps its filters. */
   question: string;
   onQuestion: (question: string) => void;
   /** A key the panel handles first, saying whether it did. */
@@ -123,7 +123,7 @@ export const Ask = forwardRef(function Ask<Thing extends Found>(
         signal: mine.signal,
         deadlineMs: DEADLINE_MS,
       });
-      if (!answer.ok || !answer.body) throw new Error(refusal(await answer.text()) || `the app answered ${answer.status}`);
+      if (!answer.ok || !answer.body) throw new Error(refusal(await answer.text()) || `the app responded ${answer.status}`);
       for await (const event of events(answer.body)) {
         if (event.type === 'started') setBy(event.model ? `${event.provider} · ${event.model}` : event.provider);
         else if (event.type === 'step') setSteps((had) => [...had, event.text]);

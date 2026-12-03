@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils"
  * page. `strip` is an editor's row of open things — files, shells — flush
  * under a pane's bar, one tab against the next, the current one lifted to the
  * page's own colour. The open-files strip and the terminal's tab strip each
- * drew that by hand; the list says which look it is and every trigger in it
+ * drew that manually; the list says which look it is and every trigger in it
  * takes the same one.
  */
 const tabsListVariants = cva("", {
@@ -88,7 +88,7 @@ type TabsTriggerProps = React.ComponentPropsWithoutRef<
   /**
    * Drawn in place of the cross — a file's unsaved dot. The tab still closes
    * on a middle click; only the one-click way out is taken away, so a reader
-   * does not throw away an edit by aiming at the wrong pixel.
+   * does not discard an edit by aiming at the wrong pixel.
    */
   closeMark?: React.ReactNode
   /** On the box that holds the tab and its cross, when it has one. */

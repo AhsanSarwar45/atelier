@@ -2,7 +2,7 @@
 //! about it (bw-mi3s.2).
 //!
 //! The composer writes `@chat:<id>`, `@skill:standup`, `@diff:…` and `@task:12`
-//! into the message as plain text, and the person sees each as a badge. The
+//! into the message as plain text, and the user sees each as a badge. The
 //! agent gets the same text plus one block Atelier adds after it, which says
 //! what each reference is:
 //!
@@ -17,10 +17,10 @@
 //!   of the new version; `@diff:abc1234:src/a.ts:-30` is line 30 of the old
 //!   version in what commit abc1234 did (bw-v79ny.1);
 //! - a task: `@task:12` is task #12 of the chat's project, described by its
-//!   number, type, status, title, why, holder and plan. A bare `@task` is the
+//!   number, type, status, title, why, assignee and plan. A bare `@task` is the
 //!   owner asking for a new task from the message, and its entry says so
 //!   (docs/tasks.md). It is found with an empty id.
-//! - a merge: a bare `@merge` is the owner asking the agent to merge the
+//! - a merge: a bare `@merge` is the user asking the agent to merge the
 //!   chat's branch into the base branch. Its entry carries what git says about
 //!   the chat's folder (`tasks::git::merge_instructions`). Like a bare `@task`
 //!   it has an empty id, and `@merge:…` is nothing.
@@ -33,7 +33,7 @@
 //!   it to audit that grid. Both carry their own steps and have empty ids.
 //!
 //! The grammar is the composer's (`src/workbench/references.ts`), and both
-//! sides are held to one list of cases (`atelier-references.cases.json`).
+//! sides are tested against one list of cases (`atelier-references.cases.json`).
 //! `@bead:…`, which named a card on the retired board, is no longer a
 //! reference: older messages that hold it read as the plain text they are.
 
@@ -283,15 +283,15 @@ fn reference_at(text: &str, at: usize) -> Option<Found> {
             return Some(Found { kind, id: id.to_string(), start: at, end, run: false });
         }
     }
-    // A bare `@task`, as a word of its own: the owner asking for a new task.
+    // A bare `@task`, as a word of its own: the user asking for a new task.
     if rest.starts_with("task") && rest[4..].chars().next().is_none_or(char::is_whitespace) {
         return Some(Found { kind: Kind::Task, id: String::new(), start: at, end: at + 5, run: false });
     }
-    // A bare `@merge`: the owner asking the agent to merge this branch.
+    // A bare `@merge`: the user asking the agent to merge this branch.
     if rest.starts_with("merge") && rest[5..].chars().next().is_none_or(char::is_whitespace) {
         return Some(Found { kind: Kind::Merge, id: String::new(), start: at, end: at + 6, run: false });
     }
-    // A bare `@matrix`: the owner asking for a grid of the area; a bare
+    // A bare `@matrix`: the user asking for a grid of the area; a bare
     // `@audit`, for an audit of the grid named after it.
     for (word, kind) in [("matrix", Kind::Matrix), ("audit", Kind::Audit)] {
         if rest.starts_with(word) && rest[word.len()..].chars().next().is_none_or(char::is_whitespace) {
@@ -407,7 +407,7 @@ pub struct Looked {
 }
 
 /// How much of a task's long text is carried, so a task with an essay in it
-/// does not crowd the person's own words out of the turn.
+/// does not crowd the user's own words out of the turn.
 const LONG_TEXT: usize = 2_000;
 
 fn clipped(text: &str, limit: usize) -> String {
@@ -416,11 +416,11 @@ fn clipped(text: &str, limit: usize) -> String {
         return text.to_string();
     }
     let cut: String = text.chars().take(limit).collect();
-    format!("{cut}… (cut short)")
+    format!("{cut}… (truncated)")
 }
 
-pub(super) fn brand_name(brand: &str) -> &str {
-    match brand {
+pub(super) fn provider_name(provider: &str) -> &str {
+    match provider {
         "claude" => "Claude",
         "codex" => "Codex",
         "local" => "a local model",
@@ -430,11 +430,11 @@ pub(super) fn brand_name(brand: &str) -> &str {
 
 fn chat_entry(id: &str, chat: Option<&(String, String)>) -> String {
     match chat {
-        Some((name, brand)) => format!(
+        Some((name, provider)) => format!(
             "@chat:{id} — Atelier chat \"{name}\" with {}. Its conversation is not included; print the whole of it with `atelier tool chat read {id}` if you need it.",
-            brand_name(brand)
+            provider_name(provider)
         ),
-        None => format!("@chat:{id} is not a chat Atelier knows."),
+        None => format!("@chat:{id}: chat not found."),
     }
 }
 
@@ -494,13 +494,13 @@ fn diff_entry(id: &str, file: Option<&DiffFile>) -> String {
     patch.truncate(DIFF_LINES);
     let mut entry = format!("{head}:\n```diff\n{}\n```", patch.join("\n"));
     if cut {
-        entry.push_str("\n(cut short; read the rest with git diff)");
+        entry.push_str("\n(truncated; see git diff for the rest)");
     }
     entry
 }
 
 /// What a bare `@matrix` asks of the agent (docs/grids.md, "Drafting").
-pub const NEW_GRID: &str = "@matrix — The owner asks you to draft a coverage grid for the area this message describes: \
+pub const NEW_GRID: &str = "@matrix — The user asks you to draft a coverage grid for the area this message describes: \
 one row per user-visible feature, one column per requirement, a cell for each pair. Steps:
 1. Read the area's code. Write and commit a row-search script that prints one JSON line per feature, \
 `{\"id\", \"name\", \"paths\": [...]}`, plus a combination line `{\"id\", \"name\", \"kind\": \"combination\", \"of\": [ids]}` \
@@ -518,10 +518,10 @@ until no gaps are left.";
 /// What a bare `@audit SLUG` asks of the agent.
 fn audit_entry(slugs: &[String]) -> String {
     let Some(slug) = slugs.first() else {
-        return "@audit — The owner asks for an audit, but no grid slug follows @audit. Ask which grid (`atelier grid list`).".into();
+        return "@audit — The user asks for an audit, but no grid slug follows @audit. Ask which grid (`atelier grid list`).".into();
     };
     format!(
-        "@audit {slug} — The owner asks you to audit coverage grid \"{slug}\" adversarially. Run `atelier grid audit {slug}` \
+        "@audit {slug} — The user asks you to audit coverage grid \"{slug}\" adversarially. Run `atelier grid audit {slug}` \
 for its proved cells, each with its column's proof_rule, proof and last check. For each, decide whether the checks \
 really test the proof_rule, whether the ground truth is independent of the code under test, whether benchmarks are \
 measured rather than asserted, and whether combinations are really exercised. Read the tests themselves. Then give a \
@@ -531,7 +531,7 @@ with what is missing. Finish with `atelier grid audit {slug} --done`. You may no
 }
 
 /// What a bare `@task` asks of the agent.
-const NEW_TASK: &str = "@task — The owner asks you to create a task from this message. Pick the type, give a reason for each type in `decisions`, draft the plan and run `atelier task create` (`atelier task types TYPE` prints the payload); do not ask for confirmation first.";
+const NEW_TASK: &str = "@task — The user asks you to create a task from this message. Pick the type, give a reason for each type in `decisions`, draft the plan and run `atelier task create` (`atelier task types TYPE` prints the payload); do not ask for confirmation first.";
 
 fn task_entry(id: &str, task: Option<&serde_json::Value>) -> String {
     if id.is_empty() {
@@ -541,15 +541,15 @@ fn task_entry(id: &str, task: Option<&serde_json::Value>) -> String {
         return format!("@task:{id} is not a task in this project.");
     };
     let text = |key: &str| task.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());
-    let holder = match (text("sessionId"), text("sessionTitle")) {
-        (Some(session), Some(title)) => format!("held by chat \"{title}\" ({session})"),
-        (Some(session), None) => format!("held by chat {session}"),
+    let assignee = match (text("sessionId"), text("sessionTitle")) {
+        (Some(session), Some(title)) => format!("assigned to chat \"{title}\" ({session})"),
+        (Some(session), None) => format!("assigned to chat {session}"),
         _ => "unassigned".to_string(),
     };
     let mut lines = vec![
         format!("@task:{id} — task #{id} \"{}\"", text("title").unwrap_or("")),
         format!(
-            "type {}, status {}, {holder}",
+            "type {}, status {}, {assignee}",
             text("type").unwrap_or("unknown"),
             text("status").unwrap_or("unknown")
         ),
@@ -569,7 +569,7 @@ fn skill_entry(id: &str, library: &Snapshot) -> String {
             "@skill:{id} — Atelier shared skill \"{name}\" (revision {}). Use it as guidance for this request; it is not a command to run on its own:\n\n{text}",
             library.revision
         ),
-        Err(why) => format!("@skill:{id} could not be read: {why}"),
+        Err(why) => format!("@skill:{id} could not be loaded: {why}"),
     }
 }
 
@@ -603,7 +603,7 @@ pub fn block(found: &[Found], looked: &Looked, library: &Snapshot) -> Option<Str
                 looked.tasks.iter().find(|(id, _)| *id == reference.id).and_then(|(_, t)| t.as_ref()),
             ),
             Kind::Merge => looked.merge.clone().unwrap_or_else(|| {
-                "@merge — The owner asks you to merge this chat's branch into the base branch, but Atelier could not read git here. Tell the owner so.".to_string()
+                "@merge — The user asks you to merge this chat's branch into the base branch, but Atelier could not read git here. Tell the user so.".to_string()
             }),
             Kind::Matrix => NEW_GRID.to_string(),
             Kind::Audit => audit_entry(&looked.audit_slugs),
@@ -612,7 +612,7 @@ pub fn block(found: &[Found], looked: &Looked, library: &Snapshot) -> Option<Str
                 .iter()
                 .find(|(id, _)| *id == reference.id)
                 .map(|(_, entry)| entry.clone())
-                .unwrap_or_else(|| format!("@grid:{} could not be read.", reference.id)),
+                .unwrap_or_else(|| format!("@grid:{} could not be loaded.", reference.id)),
         });
     }
     if entries.is_empty() {
@@ -688,7 +688,7 @@ mod tests {
         let block = block(&found, &Looked::default(), &Snapshot::default()).unwrap();
         // A card on the retired board is plain text now, and is not described.
         assert!(!block.contains("bw-9"));
-        assert!(block.contains("@chat:gone is not a chat"));
+        assert!(block.contains("@chat:gone: chat not found."));
     }
 
     #[test]
@@ -766,7 +766,7 @@ mod tests {
     }
 
     #[test]
-    fn a_task_carries_its_number_type_status_title_why_holder_and_plan() {
+    fn a_task_carries_its_number_type_status_title_why_assignee_and_plan() {
         let found = find("look at @task:12 and @task:12.");
         assert_eq!(wanted(&found, Kind::Task), ["12"]);
         let task = serde_json::json!({
@@ -779,7 +779,7 @@ mod tests {
         assert_eq!(block.matches("@task:12 —").count(), 1, "{block}");
         for want in [
             "task #12 \"Login loops\"",
-            "type bug, status in_progress, held by chat \"Auth chat\" (s-1)",
+            "type bug, status in_progress, assigned to chat \"Auth chat\" (s-1)",
             "Why: Nobody can sign in",
             r#"Plan: {"symptom":"loops","repro_steps":["open /login"]}"#,
             "atelier task show 12",

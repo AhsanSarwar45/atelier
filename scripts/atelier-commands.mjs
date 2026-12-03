@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Writes src/workbench/atelier-commands.generated.ts from the program's own
 // command list (`atelier commands --json`, server/src/commands.rs), so the
-// chat's labels are held to the commands that exist.
+// chat's labels always match the commands that exist.
 //
 //   node scripts/atelier-commands.mjs [path/to/atelier]
 //

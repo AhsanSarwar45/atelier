@@ -1,7 +1,7 @@
 /**
  * The panel that says which kinds of message show.
  *
- * What is guarded here is what the reader sees and clicks: the button going
+ * What is guarded here is what the user sees and clicks: the button going
  * loud once anything is hidden, a group's switch carrying its children, a group
  * whose children disagree drawing half, the counts beside every line, and
  * commands arriving folded (bw-qdim.5).
@@ -41,7 +41,7 @@ const items: TranscriptItem[] = [
   { kind: 'message', id: id(), role: 'assistant', text: 'done', images: [], done: true, parentId: null },
 ];
 
-/** The panel, holding the reader's choice the way the chat holds it. */
+/** The panel, storing the user's selection in state the same way the chat does. */
 function Panel({ tree = false }: { tree?: boolean }) {
   const [off, setOff] = useState<ReadonlySet<KindId>>(() => new Set());
   const props = { items, off, onChange: setOff };
@@ -132,7 +132,7 @@ describe('when the filter has left nothing standing', () => {
   it('says the conversation is switched off rather than empty, and offers it back', () => {
     let back = 0;
     render(<NothingShowing hidden={12} onShowAll={() => (back += 1)} />);
-    expect(screen.getByTestId('nothing-showing').textContent).toContain('All 12 rows here are switched off');
+    expect(screen.getByTestId('nothing-showing').textContent).toContain('12 message types are hidden');
 
     fireEvent.click(screen.getByTestId('show-every-kind-back'));
     expect(back).toBe(1);
@@ -140,7 +140,7 @@ describe('when the filter has left nothing standing', () => {
 
   it('counts one row as one row', () => {
     render(<NothingShowing hidden={1} onShowAll={() => {}} />);
-    expect(screen.getByTestId('nothing-showing').textContent).toContain('The one row here is switched off');
+    expect(screen.getByTestId('nothing-showing').textContent).toContain('1 message type is hidden');
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * The task card's layout: a summary strip and the owner's buttons first, then
+ * The task card's layout: a summary strip and the user's buttons first, then
  * what to look at, the result, one checklist and the commits. The same card is
  * folded in a chat and open in the Tasks tab.
  */
@@ -106,7 +106,7 @@ describe('the open card', () => {
 });
 
 describe('the card in a chat', () => {
-  it('chat review: folded card shows the strip and the owner buttons', () => {
+  it('chat review: folded card shows the strip and the user buttons', () => {
     render(<ChatWidgetView widget={{ type: 'task', event: 'create', task: review }} />);
     const card = screen.getByTestId('task-card');
     expect(card).toHaveAttribute('data-compact', 'yes');
@@ -119,6 +119,6 @@ describe('the card in a chat', () => {
   it('chat proposal: counts the plan and offers the four answers', () => {
     render(<ChatWidgetView widget={{ type: 'task', event: 'propose', proposal }} />);
     expect(screen.getByTestId('task-summary')).toHaveTextContent('6 items · 8 checks');
-    for (const name of ['Create task', 'Just do it', 'Request changes', 'Cancel']) expect(screen.getByRole('button', { name })).toBeVisible();
+    for (const name of ['Create task', 'Skip task', 'Request changes', 'Cancel']) expect(screen.getByRole('button', { name })).toBeVisible();
   });
 });

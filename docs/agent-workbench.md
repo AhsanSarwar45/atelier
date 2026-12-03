@@ -3,15 +3,15 @@
 > Runtime note (August 2026): the Node sidecar described in the historical
 > design below has been replaced by `server/src/workbench/`. Atelier drives
 > Claude Code and Codex directly from its Rust binary; no Node/npm runtime or
-> helper process is shipped or started. The wire contract and UI behavior below
+> sidecar server process is shipped or started. The wire contract and UI behavior below
 > remain authoritative, while sidecar-specific sections are implementation
 > history. The current runtime, packaging, transcript paging and performance
 > contract is [ACP transport](architecture/acp-transport.md).
 
-The app becomes the place the owner talks to coding agents. Per project, two
+The app becomes the place the user talks to coding agents. Per project, two
 tabs: **Chat** and **Tasks** (beside **Files**). A task knows the chat that
 holds it ([tasks](tasks.md)), and a report links to its chat. Claude Code and OpenAI
-Codex are supported from day one behind one internal protocol; a third brand is
+Codex are supported from day one behind one internal protocol; a third provider is
 one new driver file.
 
 This document is the design. Card: `bw-7ks`.
@@ -66,7 +66,7 @@ wherever it goes; in Node it is `spawn` plus the SDK, in Rust it is a
 subsystem.
 
 **Decision 2 — keep upstream barely touched.** The sidecar is a new directory.
-The Rust side gains one 150-line proxy module and three lines in existing
+The Rust project gains one 150-line proxy module and three lines in existing
 files. An upstream merge cannot conflict with a directory upstream does not
 have.
 
@@ -96,9 +96,9 @@ whenever the chat is not actually running. The supervisor also invents a word pe
 sidecar, passes it down as `ATELIER_WORKBENCH_TOKEN`, and sends it on every
 proxied request as `x-atelier-workbench`; the sidecar answers 403 without it.
 
-It used to be a fixed 3009, forwarded to on trust: whatever program held that
-port received the reader's conversation and answered the health check in the
-app's name, so a binary whose sidecar never started once still reported the chat
+It used to be a fixed 3009, forwarded to on trust: whatever program had bound that
+port received the user's conversation and answered the health check in the
+app's name, so a binary whose sidecar never started still reported the chat
 healthy (bw-8um.3.5). Loopback is not a boundary — every program on the machine
 can reach it — which is what the shared word is for.
 
@@ -109,7 +109,7 @@ Three environment escapes:
   mode: run `npm run workbench` in your own terminal and get hot reload.
 - `BEADS_WORKBENCH_PORT` — the port the spawned sidecar tries to bind, instead of
   asking the machine for a free one. It changes nothing about the trust: the
-  proxy still waits for the child's own announcement, so a port already held by
+  proxy still waits for the child's own announcement, so a port already in use by
   something else means no announcement and a 503, never a stranger's answer.
 - `BEADS_WORKBENCH_ENTRY` — the file to run. Default is the source above; a
   missing file is a warning and an offline Chat tab, not a crash.
@@ -136,7 +136,7 @@ workbench/
     reports.ts          report detection
     drivers/
       types.ts          the Driver interface + Capabilities
-      index.ts          brand → driver
+      index.ts          provider → driver
       claude.ts         Agent SDK
       codex.ts          app-server JSON-RPC over stdio
 ```
@@ -165,8 +165,8 @@ prints an experimental warning and works). No native module to compile.
 
 ## 2. The internal protocol (WBP)
 
-One vocabulary. Drivers emit it; the UI consumes it; nothing brand-specific
-crosses the seam. Adding a brand — including ACP later, per decision 1 — means
+One vocabulary. Drivers emit it; the UI consumes it; nothing provider-specific
+crosses the seam. Adding a provider — including ACP later, per decision 1 — means
 writing one file that speaks this and nothing else.
 
 Every event carries `{ seq, sessionId, at, type, … }`. `seq` is a per-session
@@ -177,12 +177,12 @@ monotone integer, and it is the whole reconnect and replay story (§4).
 **Lifecycle**
 | event | payload |
 |---|---|
-| `session.started` | `brand, externalId, model, effort, cwd, projectId, permissionMode, resumedFrom?` |
+| `session.started` | `provider, externalId, model, effort, cwd, projectId, permissionMode, resumedFrom?` |
 | `session.state` | `state, label` — see §2.3 |
 | `session.title` | `title` (derived from the first user message) |
 | `session.ended` | `reason` |
 | `capabilities` | the matrix of §3.3 — the UI hides every control that is false |
-| `session.menu` | `commands[{name,description,argumentHint}], skills[], models[{value,displayName,description}], permissionModes[], collaborationModes[{value,displayName,description}]` — everything the writing box offers for THIS session (§7, §8.2.3). Sent at birth and again whenever the brand pushes a new list; an absent collaboration list means that provider offers no working-style control |
+| `session.menu` | `commands[{name,description,argumentHint}], skills[], models[{value,displayName,description}], permissionModes[], collaborationModes[{value,displayName,description}]` — everything the message input offers for THIS session (§7, §8.2.3). Sent at birth and again whenever the provider pushes a new list; an absent collaboration list means that provider offers no working-style control |
 | `error` | `message, fatal` |
 
 **Content**
@@ -201,7 +201,7 @@ monotone integer, and it is the whole reconnect and replay story (§4).
 |---|---|
 | `tool.started` | `toolCallId, name, input, title, parentToolCallId?` — `input` is kept and drawn behind the row's own click (§8.2.4), cut to `KEPT` |
 | `tool.completed` | `toolCallId, ok, output, error?` — `output` is kept and drawn the same way, cut the same way |
-| `tool.progress` | `toolCallId, seconds` — how long this call has been running, as the brand counts it (§8.2.2) |
+| `tool.progress` | `toolCallId, seconds` — how long this call has been running, as the provider counts it (§8.2.2) |
 | `diff` | `toolCallId, path, before, after` — side-by-side changed lines |
 | `todo` | `items[{text,status}]` — the agent's live checklist |
 | `subagent.started` / `subagent.ended` | `subagentId, name, parentToolCallId` |
@@ -228,9 +228,9 @@ docs/designs/app-shell.md §1.9), `session.resume`, `prompt.send` (text +
 attachments + mentions), `ask.answer` (`askId, optionId, updatedInput?,
 freeText?`), `session.stop`, `session.end`, `session.mode` (`mode`) and
 `session.model` (`model`) — both acting on the LIVE session and both kept in
-the owner's own settings afterwards (§8.2.3) — and
+the user's own settings afterwards (§8.2.3) — and
 `compact`, `clear`. A typed command is not its own message: it is sent as
-ordinary prompt text, which is how the brand runs one (§7).
+ordinary prompt text, which is how the provider runs one (§7).
 
 ### 2.3 Session state
 
@@ -242,11 +242,11 @@ waiting_choice · waiting_plan · stopped · errored · ended · dormant`
 The three `waiting_*` states plus `ended` are "blocked on the human". The tray
 is a filter over this and nothing more.
 
-Being worked in by another program is deliberately not one of these. It is not a
-state of a session of ours — the conversation may have no row here at all, and
-one this app drives can be held by a process of its own besides — so it rides
-beside the state rather than inside it, and `state` stays the authority on
-whether a driver of ours is attached (§6.3.4).
+Being open in another program (an external session) is deliberately not one of
+these states. It is not a state of one of our sessions — the conversation may
+have no row here at all, and one this app drives can also be open in another
+process — so it is reported alongside the state rather than inside it, and
+`state` remains the authority on whether one of our drivers is attached (§6.3.4).
 
 ### 2.4 The Driver interface
 
@@ -265,7 +265,7 @@ interface Driver {
 }
 ```
 
-That is the extension point. A third brand is `drivers/<brand>.ts` plus one
+That is the extension point. A third provider is `drivers/<provider>.ts` plus one
 line in `drivers/index.ts`.
 
 Permission mode and collaboration mode are deliberately different seams.
@@ -289,46 +289,46 @@ and hooks.
 
 Fixed at launch, every session:
 
-- **The permission mode is always passed explicitly, and it is the owner's.**
+- **The permission mode is always passed explicitly, and it is the user's.**
   Defaults are shifting and plan/bypass modes are *not* restored on resume, so
   the sidecar stores the mode per session and re-pins it on every resume. The
-  header shows the pinned mode. What it is pinned TO is read out of his own
+  header shows the pinned mode. What it is pinned TO is read out of their own
   settings pile (§8.2.3) — passing a mode explicitly beats `permissions.
   defaultMode`, so a value of this app's own invention here silently overrode
-  the one he had set (bw-b1o1, bw-7ks.23). The app's `default` is the last
+  the one they had set (bw-b1o1, bw-7ks.23). The app's `default` is the last
   answer, for a machine whose settings say nothing. Which mode asks about
   *every* tool was settled by running one and watching: a permission request
   arrived for `Read` and again for `Edit`.
 - **No MCP.** `--strict-mcp-config` with no `--mcp-config` — nothing attaches
-  unless the owner asks (decision 6).
-- **His own commands, skills and settings are loaded** — `settingSources:
+  unless the user asks (decision 6).
+- **User commands, skills and settings are loaded** — `settingSources:
   ['user', 'project', 'local']`, and deliberately *not* `skills: 'all'`: measured
-  2026-08-17, that option makes the kit pass `--allowedTools Skill`, leaving the
+  2026-08-17, that option makes the SDK pass `--allowedTools Skill`, leaving the
   agent the Skill tool and nothing else, and a turn then ends silently with no
   answer at all. Omitting it is not "skills off" — the CLI's own defaults still
-  apply, and with the settings loaded his 77 commands and skills are listed
+  apply, and with the settings loaded the user's 77 commands and skills are listed
   (bw-f1q). This reverses the
   build's first choice of `settingSources: []`. That choice bought a session
   that could not be surprised by anything on the machine, and its price was a
   chat with no commands and no skills at all, which is what the manager found:
   "no option to use skills. no option to use commands". Loading them is the
-  whole feature. It follows that his `CLAUDE.md`, his hooks and his own
+  whole feature. It follows that their `CLAUDE.md`, their hooks and their own
   commands apply inside this app exactly as they do in a terminal.
 - **Every mode the picker offers can actually be taken** —
   `allowDangerouslySkipPermissions: true` at launch, while `permissionMode`
   stays whatever the session is pinned to. The two are separate flags: the
   first only *permits* the switch, the second *takes* it, so a session still
-  starts asking about every tool and nothing is bypassed until he picks bypass.
-  Without it the kit refuses the switch outright — measured 2026-08-17, "Cannot
+  starts asking about every tool and nothing is bypassed until the user picks
+  Bypass permissions. Without it the SDK refuses the switch outright — measured 2026-08-17, "Cannot
   set permission mode to bypassPermissions because the session was not launched
   with --dangerously-skip-permissions" came back as a 500 to a picker that was
   offering the mode (bw-1u1).
 - **Never `--bare`, never `ANTHROPIC_API_KEY`.** The CLI's own help states
   `--bare` forces API-key auth and never reads OAuth or the keychain. The
-  sidecar launches `claude` in the owner's normal environment so the
-  subscription he already signed into in the terminal is what runs
+  sidecar launches `claude` in the user's normal environment so the
+  subscription they already signed into in the terminal is what runs
   (decision 5).
-- **His own rules are watched** — `includeHookEvents: true`. The kit's default
+- **User hooks are reported** — `includeHookEvents: true`. The SDK's default
   is false, and with it off only `SessionStart` and `Setup` arrive: the grey
   line this app promises for "a hook that failed" (§8.2.4) could not fire for a
   `PreToolUse` or a `PostToolUse` rule at all, which is the kind that fails
@@ -381,7 +381,7 @@ is the contract and we do not enumerate files there (§6.3).
 
 ### 3.3 Capability matrix
 
-Decision 13: where a brand lacks an ability the window **hides that control**.
+Decision 13: where a provider lacks an ability the window **hides that control**.
 It never greys it out with an excuse and never fakes parity.
 
 | capability | Claude | Codex |
@@ -404,10 +404,10 @@ It never greys it out with an excuse and never fakes parity.
 | compact | `/compact` | `thread/compact/start` |
 | clear | `/clear` | `thread/start` (new thread, same chat record) |
 
-`@`-file completion is **ours**, not a brand feature: the composer completes
+`@`-file completion is **ours**, not a provider feature: the composer completes
 from the project's file list via the existing `GET /api/fs/list`, and the
 driver's `mentionStyle` decides whether `@path` or a bare relative path is
-inserted. Identical behaviour on every brand.
+inserted. Identical behaviour on every provider.
 
 ---
 
@@ -443,7 +443,7 @@ id). Opening sends only the newest 40 visible items plus an exclusive item
 cursor. The browser folds later live events into those same item shapes. It
 never receives or replays the whole event log on open.
 
-Older pages are requested only after the reader scrolls upward to within one
+Older pages are requested only after the user scrolls upward to within one
 viewport of the loaded head. Each request returns at most 40 more complete
 items in chronological order. Prepending preserves the exact visible row; a
 chat switch paints an empty loading shell immediately and replaces it with the
@@ -467,7 +467,7 @@ already uses for `settings.db`
 only writer. `server/src/db.rs` is not touched.
 
 ```sql
-session(id PK, brand, external_id, project_id, project_path, cwd,
+session(id PK, provider, external_id, project_id, project_path, cwd,
         model, effort, permission_mode, title, state,
         origin,              -- 'app' | 'card' | 'terminal'
         created_at, last_active_at, ended_at)
@@ -482,7 +482,7 @@ transcript_agent(session_id, agent_id, tool_call_id, json,
                  PRIMARY KEY(session_id, agent_id))
 
 message(session_id, message_id, role, text, at)   -- flattened, for search
-turn(id PK, session_id, project_id, day, brand,
+turn(id PK, session_id, project_id, day, provider,
      usd REAL NULL, tokens_in INT NULL, tokens_out INT NULL, at)
 ask(session_id, ask_id, kind, json, answered_at, answer_json)
 report_link(session_id, project, slug, at)
@@ -496,7 +496,7 @@ report_link(session_id, project, slug, at)
 - `gevent` gives the cross-project stream a total order.
 - `ask` rows survive a restart, so a session that stopped mid-question comes
   back still asking (and still counted in the tray).
-- `turn` carries only what the brand reported — `usd` is null for Codex,
+- `turn` carries only what the provider reported — `usd` is null for Codex,
   `tokens_*` is null for Claude. Nothing is derived across that line.
 - Search is `LIKE` over `message.text` joined to `session`. Deliberately not
   FTS5: the corpus is one person's chats, `LIKE` is instant at this size, and
@@ -525,7 +525,7 @@ Nothing under `reporting/` is touched — it is out of scope by the card.
 
 Decision 8: after a restart the app lists yesterday's sessions per project; one
 click resumes one; **nothing auto-runs**. There is no "resume all": a button
-that starts forty agents at once is a bill nobody meant to sign, and the owner
+that starts forty agents at once is a bill nobody meant to sign, and the user
 asked for it gone.
 
 At startup the sidecar marks every non-`ended` session `dormant`. A dormant
@@ -539,15 +539,15 @@ when a project has forty of them:
 
 | line | what it carries |
 |---|---|
-| first | the conversation's own **name** — the brand's title for it, not ours |
+| first | the conversation's own **name** — the provider's title for it, not ours |
 | second | a **chip per card** it worked on, which opens that card, and a **chip naming the folder** it ran in |
-| beside them | the **state chip** — what it is doing this second — and, when another program holds the conversation, the **external mark** beside the name, whose tooltip names the holder (§6.3.4). Said once: a badge under the name repeating the word "external" was removed (bw-68kf.1) |
+| beside them | the **state chip** — what it is doing this second — and, when another program has the conversation open, the **external mark** beside the name, whose tooltip names that program (§6.3.4). Said once: a badge under the name repeating the word "external" was removed (bw-68kf.1) |
 
 The folder is the whole point of the second chip: a worktree's directory is
 named after the worktree, so two chats on the same project in different trees
 are told apart at a glance. The full path and the branch are in its tooltip.
 
-Sessions the owner started in a terminal are listed too, for Claude only, and
+Sessions the user started in a terminal are listed too, for Claude only, and
 they come from **the SDK's own session index** (`listSessions({dir,
 includeWorktrees})`), not from a directory scan of ours. That index carries the
 name, the cwd and the branch, and its shape is the SDK's contract rather than a
@@ -562,10 +562,10 @@ rather than showing something we cannot stand behind (decision 13).
 #### 6.3.1 Which chats are offered
 
 Constraint: the list holds the chats a person began. A chat an agent started to
-do a piece of work for another chat is behind a switch, off by default, and so
+do a task for another chat is behind a switch, off by default, and so
 is one from somewhere else with nothing said in it yet.
 
-External reality: the agent kit's index separates the two itself —
+External reality: the SDK's session index separates the two itself —
 `listSessions({includeProgrammatic: false})` is the same filter the terminal's
 own `/resume` picker uses. Measured on Corsetta, 2026-08-16: 306 chats offered,
 218 of them a person's; the 88 it withholds are every "You are reviewing a
@@ -580,7 +580,7 @@ the fast list, which answers from the database alone, obeys the same rule as
 the slow one. Until it was kept, each listing path filtered for itself and
 forgot: a chat cached once with a title stayed on the list with the switch off
 for good, and the ACP `session/list` path, which has no such filter, adopted
-every review and guardian chat on every load — 501 of them in the owner's own
+every review and guardian chat on every load — 501 of them in the user's own
 database by 2026-09-13, each its own session named by its prompt's first line,
 so the rail read as one chat repeated. A saved chat the record has not been
 read for is never hidden; a chat only the adapter names, with no record to say
@@ -600,14 +600,14 @@ one case that needed it most: a local chat is created with no title, no message
 and no model on purpose, since the model is chosen inside the chat, and a
 Claude or Codex chat in that same state is quietly handed back by provider
 discovery while a local one has no discovery to be handed back by. So the chat
-the person had just asked for left the list the instant it was made, and never
+the user had just asked for left the list the instant it was made, and never
 returned (bw-u6cl.1).
 
 #### 6.3.2 What an open chat shows of what was said before
 
 Constraint: opening a chat shows what was said in it, whoever started it, and
 the transcript stays the event log's to serve (§4). A chat's past is therefore
-read once from the agent kit's own record (`getSessionMessages`) and written
+read once from the SDK's transcript (`getSessionMessages`) and written
 into the log as the events that would have carried it, only while the log holds
 nothing for that chat — read twice, it would say everything twice.
 
@@ -617,9 +617,9 @@ screen that draws every one of them is the fault this app already paid for once
 came before is said in a line, not drawn.
 
 **Its calls come with it.** An earlier build imported the words only, on the
-grounds that "a row saying one ran tells the reader nothing they can act on".
+grounds that "a row saying one ran tells the user nothing they can act on".
 That was true of a row with nothing inside it, and it is the fault the manager
-photographed on 2026-08-17: the same session drawn in his terminal showed every
+photographed on 2026-08-17: the same session drawn in their terminal showed every
 command and its output, and drawn here showed sentences alone. A past call is
 imported as the same `tool.started` / `tool.completed` pair a live one emits,
 its result included, so it opens on a click like any other (§8.2.4) — and the
@@ -638,12 +638,12 @@ which a browser already drawing the old one folds to exactly what a browser
 connecting fresh would (§4, bw-1u1.27). Only a chat this app has never driven is
 rewritten that way — one with live turns in it is the only copy of those.
 
-**A partial read is not a read.** The tail of a record is held back while its
-last calls have no result yet — what they will say is still being written, and
-drawing an unfinished command as if it had finished is a lie the reader cannot
-see. That held-back tail is then drawn by the live follower (§6.3.4) and by
-nothing else, so the moment the reader looks away it is nobody's: the follower
-goes with him, and a chat already marked as read is never read again. Whatever
+**A partial read is not a read.** The tail of a record is withheld while its
+last tool calls have no result yet — their output is still being written, and
+showing an unfinished command as finished would mislead the user with no way to
+tell. That withheld tail is then rendered by the live follower (§6.3.4) and by
+nothing else, so once the user navigates away nothing renders it: the follower
+stops with the view, and a chat already marked as read is never read again. Whatever
 the other program was in the middle of would be dropped for good, along with
 everything said after it. So the mark is set only when the whole record was
 taken; a chat left mid-command is read afresh the next time it is opened, which
@@ -652,11 +652,11 @@ costs one re-read and gains the finished work (bw-dmxj.14).
 **Read through the protocol, except where the protocol loses it.** The past is
 asked for with ACP `session/load` and fed through the same normalizer the live
 `session/update` stream goes through, so a replayed chat and a live one are the
-same chat drawn by the same code (§3). One case is read the kit's own way
-instead: a Claude chat that sent work off to a helper. On load, the bundled
+same chat drawn by the same code (§3). One case is read the way the SDK reads it
+instead: a Claude chat that started a subagent. On load, the bundled
 claude adapter suppresses every `Task` call, meaning to send `subagent_spawned`
-in its place — but it only recognises a helper from transcript entries carrying
-`parent_tool_use_id`, and this Claude writes helper transcripts to a
+in its place — but it only recognises a subagent from transcript entries carrying
+`parent_tool_use_id`, and this Claude writes subagent transcripts to a
 `subagents/` directory instead, never inline. So the calls vanish and nothing
 takes their place: a chat that sent three agents off replays as if it had worked
 alone (measured 2026-09-03; the chat that proved it is
@@ -679,21 +679,21 @@ attached in exactly two places — resuming a chat, and sending into one that ha
 no driver yet — and each asks the marker directory at the moment of the attempt,
 reading it fresh rather than taking the remembered answer. The browser takes the
 box away as well, but the browser learns who is working from a
-stream, and a stream can drop: one did on the owner's machine, after which the
+stream, and a stream can drop: one did on the user's machine, after which the
 screen kept the last thing it had heard as if it were still true, never
 reconnected, and a chat the sidecar itself called running opened with an
-ordinary writing box. A lock only as good as a stream is not a lock
+ordinary message input. A lock only as good as a stream is not a lock
 (bw-dmxj.12).
 
 So the screen tells the truth about what it knows. Whether the conversation is
-held arrives with the chat's own facts when it opens, rather than only from the
+open in another program arrives with the chat's own facts when it opens, rather than only from the
 stream, which closed the beat after opening in which a message would have woken
 a second agent (bw-dmxj.8). A dropped stream leaves the screen knowing nothing
 until it is back, which it arranges itself, waiting twice as long each time from
 two seconds up to half a minute so a sidecar that is down is not hammered. And a
 message the sidecar refuses comes back into the box it was typed in with the
 reason under it, because the conversation being taken over between unlocking the
-box and pressing send does not make what was written any less the owner's.
+box and pressing send does not make what was written any less the user's.
 
 #### 6.3.4 Which chats another program has open
 
@@ -737,10 +737,10 @@ a rule that counted only terminals would have drawn it asleep and offered to
 wake a second agent on it — the whole of what this signal exists to prevent
 (bw-dmxj.13).
 
-**Held is not working, and the marker says which.** Occupancy and activity are
-two facts, and until 2026-08-21 the screens drew the first and called it the
-second: a terminal left at an empty prompt overnight held its conversation, and
-every screen said "working" over it. The tool answers this itself where it can —
+**Open in another app is not the same as working, and the marker says which.**
+Occupancy and activity are two facts, and until 2026-08-21 the screens showed
+the first and labelled it as the second: a terminal left at an empty prompt
+overnight kept its conversation open, and every screen said "working" over it. The tool answers this itself where it can —
 a marker written by a terminal carries `status` (`busy` or `idle`) and
 `statusUpdatedAt`, which is the process saying what it is doing rather than us
 inferring it from a file. Measured on this machine, 2026-08-21: of thirteen
@@ -754,7 +754,7 @@ question, because a record that grew a moment ago is a chat producing something
 now. A record written inside the last ten seconds reads as working, longer than
 that as idle, and the ten seconds are chosen to cover the gap between two lines
 of one answer while still letting a chat somebody walked away from stop claiming
-to work while the reader watches it. The seconds shown are counted from where
+to work while the user watches it. The seconds shown are counted from where
 the burst began, kept across beats, so a record written every second does not
 reset the count to zero every second.
 
@@ -770,18 +770,18 @@ follow the chat being opened is decided at the click and never revisited, and a
 two-second-old answer would leave a chat that started a moment ago drawn as a
 dead record for as long as it stays open.
 
-**What the list does with it.** A held chat sorts above every chat nobody is in
-and stands under a heading in place of a date — they sort above the days, so
-writing a day over them printed today twice on one list and explained nothing
-about why they were first (bw-dmxj.11). That heading is "Open elsewhere", which
-is the one thing every row under it has in common; it said "Working now" and
-filed a terminal sitting at a prompt as working, the same swap of occupancy for
-activity corrected everywhere else (bw-96is.15). Held-and-working and
-held-and-idle share the block rather than splitting into two: the list's order
-is held still while the reader is looking at it, so a second block would make a
-chat cross the rail under his hand the moment its terminal fell quiet, while
-what each one is doing is on the row itself and changes without moving. Date alone was the
-wrong order for the question the reader is asking, which is where the work is,
+**What the list does with it.** A chat open in another program sorts above
+every chat that is not, under a heading in place of a date — these chats sort
+above the days, so writing a day over them printed today twice in one list and
+did not explain why they were first (bw-dmxj.11). That heading is "Open
+elsewhere", which is the one thing every row under it has in common; it used to
+say "Working now" and filed a terminal sitting at a prompt as working, the same
+confusion of occupancy with activity corrected everywhere else (bw-96is.15).
+Working and idle external sessions share the block rather than splitting into
+two: the list's order is frozen while the user is looking at it, so a second
+block would move a chat under the user's pointer the moment its terminal went
+quiet, while what each one is doing is shown on the row itself and changes
+without moving. Date alone was the wrong order for the question the user is asking, which is where the work is,
 not what happened most recently: a chat running for an hour writes no more often
 than one read a minute ago, and the list draws a screenful, so the running one
 was not merely lower down, it was not drawn at all. The date on a row is the
@@ -790,35 +790,35 @@ app drives the chat and the chat worked on elsewhere is the one that matters
 most here (bw-dmxj.4). Both halves sort — the sidecar when it builds the list,
 the screen again after the stream has added to it.
 
-**And the order is held still while he is looking at it.** The rows at the top
+**And the order is frozen while the user is looking at it.** The rows at the top
 are the chats agents are working in, and on this machine that order moves every
 few seconds on its own: measured on 2026-08-20, the top six rows re-ordered
-inside six seconds with nothing clicked, so he aimed at the third row and opened
-the second (bw-khe.5). A row the list has already drawn therefore keeps its
+inside six seconds with nothing clicked, so the user aimed at the third row and
+opened the second (bw-khe.5). A row the list has already drawn therefore keeps its
 place while the tab stays open; only what is IN it changes, and a chat the list
 has never shown joins where the fresh order puts it. **The freeze stops at the
-heading over the row.** A row whose block has changed — his own message carried
-it out of yesterday into today, or another program took the chat up — is not
-where it was any more, and holding it there drew TODAY under YESTERDAY on the
-manager's own rail (bw-hgd2); such a row takes the place the fresh order gives
+heading over the row.** A row whose block has changed — the user's own message
+moved it out of yesterday into today, or another program opened the chat — is
+not where it was any more, and pinning it there showed TODAY under YESTERDAY in
+the user's own list (bw-hgd2); such a row takes the place the fresh order gives
 it, exactly as a row nobody has seen does. This costs the freeze nothing it was
-bought for: the rows that moved under his hand were rows an AGENT was writing
+bought for: the rows that moved under the user's pointer were rows an AGENT was writing
 in, and those keep one heading all day.
 
-**It keeps up without a reload.** The set of held conversations is its own frame
+**It updates without a reload.** The set of external sessions is its own frame
 on the watch stream, sent when the stream opens and again whenever it changes,
 the whole set each time: it is one entry per running chat on the machine, and a
 set is unambiguous where a started/stopped pair after a missed frame is not.
-Each entry carries what that holder is doing and which kind of holder it is, so
-a screen needs nothing else to draw the chat; the frame is sent again when a
-chat starts or stops being held, or when one of them changes between working and
-idle, and **not** on the passing of the seconds, or a long answer would send a
+Each entry carries what that session is doing and which kind of client it is
+(terminal or program), so a screen needs nothing else to render the chat; the
+frame is sent again when a chat is opened or closed in another program, or when
+one of them changes between working and idle, and **not** on the passing of the seconds, or a long answer would send a
 frame a beat for as long as it ran. It
 cannot ride a session's own events, because a chat being typed at in a terminal
 has no row here to carry one (bw-dmxj.5).
 
-**Inside such a chat, the messages arrive.** The line says what the holder is
-doing rather than asleep, and clears itself when that program stops
+**Inside such a chat, the messages arrive.** The status line says what the other
+program is doing, and clears itself when that program stops
 (bw-dmxj.10, §8.2.9), and opening one
 is no longer a photograph of the record at the moment of the click (bw-dmxj.6).
 There is no event to subscribe to — the other program answers to its own
@@ -826,7 +826,7 @@ terminal, not to us — so the record is watched: a beat every second and a half
 is one stat, the record is re-read only when that stat has moved, and only
 entries past the mark are said, so a chat nothing is happening in costs a stat
 and nothing else. Every chat being read that this app is not driving is watched,
-whether or not a terminal held it at the moment it was opened, because the owner
+whether or not a terminal had it open at the moment it was opened, because the user
 opens a conversation and types into it in a terminal afterwards (bw-4wcd.20).
 
 #### 6.3.5 What a record line can be, and how its end is read
@@ -834,7 +834,7 @@ opens a conversation and types into it in a terminal afterwards (bw-4wcd.20).
 Ground for the reading above, because that reading decides whether a chat
 somebody else holds draws Working or Idle, and it decides it from one line.
 
-**The kit does not declare what a record line is.** The SDK's own type for a
+**The SDK does not declare what a transcript line is.** The SDK's own type for a
 stored line is `SessionStoreEntry = { type: string; uuid?: string; timestamp?:
 string; [k: string]: unknown }`, and of the summary folded beside it: "Opaque
 SDK-owned state. Stores MUST persist verbatim and MUST NOT interpret." So `type`
@@ -843,47 +843,47 @@ read against — a reading built from what a line *ought* to look like would be
 built on nothing. The shapes below were therefore counted rather than
 remembered: every record on this machine, 2,777 of them, 754,615 lines,
 2026-08-21. The counts are of lines this reading can reach, so the 203,428 that
-belong to agents a chat sent off are excluded from every row but their own.
+belong to a chat's subagents are excluded from every row but their own.
 
-**Where the kit does rule, its rule is lifted rather than guessed.** Its own
-reader decides whether a `user` line is the person talking before it will use it
+**Where the SDK does define a rule, it is copied rather than guessed.** Its own
+reader decides whether a `user` line is user input before it will use it
 as a chat's last prompt, and it does so with two patterns —
 `/^\[Request interrupted by user[^\]]*\]/` and a test for a line opening with an
-XML-ish tag — plus a rule that a line carrying a `tool_result` is never his.
+XML-ish tag — plus a rule that a line carrying a `tool_result` is never user input.
 Those are taken as written. The tag test is applied narrower here, to the tags
-that are the kit talking to itself: a helper's finish notice has the same shape
+that the SDK writes for itself: a subagent's finish notice has the same shape
 and *is* something an agent is expected to answer, and calling it settled would
 put a chat to sleep in the middle of the turn it started.
 
-**What it is for.** A held chat has no stream to ask. Its holder's marker
-answers when it writes one — a terminal does, a host-driven process does not —
+**What it is for.** An external session has no stream to ask. Its client's
+marker answers when it writes one — a terminal does, a host-driven process does not —
 and where it does not, the end of the record is the only evidence on the
 machine. `answerOwed` (`src/workbench/chat-state.ts`) reads it; `lastSaidSync`
 (`workbench/src/record-tail.ts`) finds the line, scanning backwards in doubling
 windows because the physical last line of a record is usually not conversation
-at all: of 2,777 records, 1,455 end on a line belonging to an agent the chat
-sent off and 872 on the kit's own note of the last prompt.
+at all: of 2,777 records, 1,455 end on a line belonging to one of the chat's
+subagents and 872 on the SDK's `last-prompt` entry.
 
-| Line, as the kit writes it | Seen | How the end of a record reads it | Verdict |
+| Line, as the SDK writes it | Seen | How the end of a record reads it | Verdict |
 | --- | --- | --- | --- |
-| `user`, string content — the person typed it | 3,553 | An answer is owed | Drawn: the chat is working |
-| `user`, `text` blocks — the person typed it | 11 | An answer is owed | Drawn: the chat is working |
-| `user`, `image` — he pasted a picture and said nothing | 122 | An answer is owed: a line with nothing readable on it is still him putting something there | Drawn |
-| `user`, `tool_result` — a tool answered back | 89,599 | An answer is owed, whatever else is on the line — the kit stops reading a line at the first one, for the same reason | Drawn: mid-turn |
+| `user`, string content — the user typed it | 3,553 | An answer is owed | Drawn: the chat is working |
+| `user`, `text` blocks — the user typed it | 11 | An answer is owed | Drawn: the chat is working |
+| `user`, `image` — the user pasted an image and said nothing | 122 | An answer is owed: a line with nothing readable on it is still the user putting something there | Drawn |
+| `user`, `tool_result` — a tool answered back | 89,599 | An answer is owed, whatever else is on the line — the SDK stops reading a line at the first one, for the same reason | Drawn: mid-turn |
 | `user`, `tool_result` with `is_error` — a command refused or failed | within the above | An answer is owed: the agent still has to say what it does about it | Drawn: mid-turn |
-| `user`, `[Request interrupted by user]` / `…for tool use` — the person stopped the turn | 594, and the last word in 93 records | **Nothing is owed.** Matched with the kit's own pattern | Fault filed and fixed (bw-96is.30): it read as working for ever |
-| `user`, `<command-name>…` and `<local-command-stdout>…` — a slash command's echo and what it printed | 655, and the last word in 59 records | Nothing is owed; the kit's own reader skips these too | Fault filed and fixed (bw-96is.30) |
-| `user`, `<task-notification>…` — a helper the agent sent off has finished | 1,303 | An answer **is** owed: this is what wakes a turn | Drawn; deliberately kept out of the rule above |
-| `user` with `isCompactSummary` — what a compaction left in place of the history | 409 | Nothing is owed by itself, and the kit does not count it as something he said either | Drawn: the prompt after it reads as any other |
-| `user` or `assistant` with `isMeta` — the kit's own aside | 1,085 | Not conversation; skipped before the end is read | Deliberately not drawn |
-| anything with `isSidechain` — a turn belonging to an agent this chat sent off | 203,428 | Not this conversation; skipped | Deliberately not drawn (§6.3.2) |
+| `user`, `[Request interrupted by user]` / `…for tool use` — the user stopped the turn | 594, and the last word in 93 records | **Nothing is owed.** Matched with the SDK's own pattern | Fault filed and fixed (bw-96is.30): it read as working for ever |
+| `user`, `<command-name>…` and `<local-command-stdout>…` — a slash command's echo and what it printed | 655, and the last word in 59 records | Nothing is owed; the SDK's own reader skips these too | Fault filed and fixed (bw-96is.30) |
+| `user`, `<task-notification>…` — a subagent the agent started has finished | 1,303 | An answer **is** owed: this is what wakes a turn | Drawn; deliberately kept out of the rule above |
+| `user` with `isCompactSummary` — what a compaction left in place of the history | 409 | Nothing is owed by itself, and the SDK does not count it as user input either | Drawn: the prompt after it reads as any other |
+| `user` or `assistant` with `isMeta` — an SDK meta message | 1,085 | Not conversation; skipped before the end is read | Deliberately not drawn |
+| anything with `isSidechain` — a turn belonging to one of this chat's subagents | 203,428 | Not this conversation; skipped | Deliberately not drawn (§6.3.2) |
 | `assistant`, `tool_use` — it asked for a tool | 89,631 | An answer is owed | Drawn, and the command is drawn while it runs |
 | `assistant`, `text`+`tool_use` — it said a word and then asked | 1 | An answer is owed: every block is read, not the first that says something | Drawn |
 | `assistant`, `thinking` alone — the middle of a think | 43,901, and the last word in 0 records | **An answer is owed:** a turn never ends on a thought | Fault filed and fixed (bw-96is.30): a long think fell to Idle after ten seconds |
 | `assistant`, `text` — it said its piece | 13,745 | Nothing is owed: the turn is over | Drawn |
-| `assistant`, `text` with `isApiErrorMessage` — the turn failed | 241 | Nothing is owed: the turn is over | Drawn as the answer, which is what the kit did with it |
+| `assistant`, `text` with `isApiErrorMessage` — the turn failed | 241 | Nothing is owed: the turn is over | Drawn as the answer, which is what the SDK did with it |
 | `assistant`, a block shape nothing here knows (`fallback`) | 5 | Nothing is owed; the quiet timer decides instead | Deliberately not drawn |
-| `system`/`turn_duration` — the kit's own note that a turn ended | 3,043 | Not read. Measured useless for this: it stands after the last thing said in only 191 records of 2,777, and rescues none of the 182 below | Deliberately not read |
+| `system`/`turn_duration` — the SDK's record that a turn ended | 3,043 | Not read. Measured useless for this: it stands after the last thing said in only 191 records of 2,777, and rescues none of the 182 below | Deliberately not read |
 | `system`/`stop_hook_summary`, `away_summary`, `compact_boundary`, `local_command`, `informational`, `agents_killed`, `api_error`, `model_refusal_fallback`, `scheduled_task_fire`, `model_consent_fallback` | 2,384 | Not conversation; skipped | Deliberately not drawn |
 | `result` — the SDK's own end-of-run line, in host-driven records only | 42 | Not conversation; skipped | Deliberately not drawn |
 | bookkeeping: `attachment`, `last-prompt`, `mode`, `permission-mode`, `ai-title`, `queue-operation`, `atis-latch`, `relocated`, `worktree-state`, `file-history-*`, `bridge-session`, `pr-link`, `frame-link`, `agent-name`, `started`, `tag`, `history-suppression`, `fork-context-ref` | 302,862 | Not conversation; skipped — except the mode and the model, which are read off any line at all for the chat's own header (bw-ja9l.2) | Deliberately not drawn |
@@ -891,19 +891,19 @@ sent off and 872 on the kit's own note of the last prompt.
 
 **Measured, before and after.** A record nothing has written to for an hour is
 over; if the reading still calls it a turn in flight, that chat draws Working
-for ever wherever its holder writes no status of its own. Run over every record
+for ever wherever its client writes no status of its own. Run over every record
 on this machine with the app's own functions rather than a copy of them:
 **182 such records before, 30 after.** The 30 that remain are all genuine — 8
-processes killed mid-tool-call, 11 helper notices a dead agent never answered,
+processes killed mid-tool-call, 11 subagent notices a dead agent never answered,
 11 prompts nobody came back to — and none of them draws anything, because a dead
-holder is not in the running set and a chat nothing holds is read from our own
-side instead.
+client is not in the running set and a chat with no external session is read
+from our own side instead.
 
 ---
 
 ## 7. Typed-command menus
 
-Very important to the owner, and per-brand by construction: the driver hands the
+Very important to the user, and per-provider by construction: the driver hands the
 menu up, the composer renders whatever it gets.
 
 **Claude** — the install's real slash commands, which work in headless mode.
@@ -915,18 +915,18 @@ The list is asked for the moment the session exists, not when it announces
 itself: measured 2026-08-17, a session sends NOTHING — no `init` — until the
 first turn is sent to it, while `supportedCommands()` and `supportedModels()`
 answer on a silent one in 0.7 s (77 commands and 6 models on this machine).
-Waiting for `init` would leave a fresh chat with no menus until he had already
+Waiting for `init` would leave a fresh chat with no menus until they had already
 typed, which is the opposite of what the menus are for.
 
 So the menu is published twice: once at start from those two calls, and again at
 `init`, which adds what only it carries — `skills` (so a skill can be marked as
 one) and `terminal_slash_commands` (the ones a screen like this must hide). The
-kit also pushes a fresh command list mid-session when the agent discovers skills
+SDK also pushes a fresh command list mid-session when the agent discovers skills
 in a subdirectory; that push replaces the stored list. Every publication is one
 `session.menu` event, so a browser that opens the chat later is told the same
 thing without a round trip of its own.
 
-A picked command is sent as ordinary user text — that is how the kit runs one.
+A selected command is sent as ordinary user text, which is how the SDK runs one.
 A LOCAL command (`/usage` and friends) answers with `system/local_command_output`
 and bypasses the query loop entirely, so no `result` message closes the turn:
 the chat must draw that output and put itself back to Ready itself, or it waits
@@ -958,9 +958,9 @@ Results, questions, images and comparisons stay in the chat.
 
 ### 8.2 The chat tab
 
-- **Left sidebar** — every chat in this project, grouped by day, with brand
+- **Left sidebar** — every chat in this project, grouped by day, with provider
   icon, title and state pill. A "＋ New chat" header with the
-  brand / model / effort pickers.
+  provider / model / effort pickers.
 - **Transcript** — user and assistant bubbles; text arriving word by word;
   images as images; a collapsible thinking block; a tool row per call showing
   name and a one-line summary, expanding to full input and result; Edit and
@@ -970,7 +970,7 @@ Results, questions, images and comparisons stay in the chat.
 - **Composer** — multiline, paste/drop an image, `@` opens file completion,
   `/` opens the typed-command menu, Stop replaces Send while a turn runs.
 - **Right rail** — the chat's own second column, collapsible and remembered:
-  every agent it sent off, and what the work cost
+  every subagent it started, and what the work cost
   (§8.2.6).
 
 #### 8.2.1 The open chat's own line
@@ -981,7 +981,7 @@ what it has touched.
 
 Why: measured 2026-08-16 (bw-p61.3), one chat's 26 card chips made a row 2277 px
 wide in a pane about 700 px wide, and the model and permission text was squeezed
-to 37 px — three words stacked in a column, which is the picture the manager
+to 37 px — three words stacked in a column, which is the screenshot the manager
 sent back.
 
 **Superseded, 2026-08-20 (bw-7ks.22.10).** The first answer was to draw the
@@ -989,27 +989,27 @@ first few cards and a count. It kept the line one line high and still put the
 thing that grows with the work on the axis there is least of. The header line
 now carries **no** cards at all: they move into the right rail (§8.2.6), which
 is a column, so twenty-six of them cost height nobody is competing for instead
-of width everything is. What stays on the line is what names the chat — brand,
+of width everything is. What stays on the line is what names the chat — provider,
 model, mode, and the one mark that says what it is doing (§8.2.9) — none of
 which grows, so the constraint holds by
 construction rather than by a count. What it has spent stays here too, beside
-how full the conversation is and how much of the account's own allowance is
+how full the conversation is and how much of the account's own usage limit is
 left — three numbers that do not grow, each wearing its own mark so a row of
-them does not read as one figure (bw-7ks.22.13). The spend is the brand's own
+them does not read as one figure (bw-7ks.22.13). The spend is the provider's own
 dollars while a chat is being driven and the record's own tokens on a chat that
-is not, and both count every agent the chat sent off (§8.2.7, bw-7ks.22.8). The
+is not, and both count every subagent the chat started (§8.2.7, bw-7ks.22.8). The
 two are never converted into one another and never added together.
 
 #### 8.2.2 What a working chat shows (bw-f1q)
 
 Constraint: while the agent owes an answer, the foot of the transcript says what
 it is doing, and it changes. Three things stand there, in one line, immediately
-above the writing box:
+above the message input:
 
-- a moving mark, so a still screen and a working one are never the same picture;
+- a moving mark, so a still screen and a working one never look the same;
 - what it is doing **in its own words** — the tool call being run, or Thinking,
   or the command it is answering;
-- how long it has been at it, in seconds, taken from the kit's own
+- elapsed time in seconds, taken from the SDK's
   `tool_progress` (`elapsed_time_seconds`) where it gives one and counted from
   the state change where it does not.
 
@@ -1034,46 +1034,46 @@ other screen draws about a chat as well, from one reading rather than four
 #### 8.2.3 Steering the chat, and the settings a chat opens on (bw-f1q, bw-7ks.23)
 
 Constraint: the mode, the model, the skills and the commands are chosen from the
-writing box, and they act on the chat that is open and nothing else. The mode and
-the model are not this app's to invent: a NEW chat opens on what the owner's own
+message input, and they act on the chat that is open and nothing else. The mode and
+the model are not this app's to invent: a NEW chat opens on what the user's own
 settings already say. Those settings are read and never written (bw-7ojj).
 
 - **Permission mode** and **model** are pickers on the composer's own row. They
-  send `session.mode` / `session.model`, which call the kit's
+  send `session.mode` / `session.model`, which call the SDK's
   `setPermissionMode` / `setModel` on the live session; the change comes back as
   an event, so every window watching that chat agrees and the header's pinned
   mode is never a guess. The pick is stored against that chat and goes no
-  further. It used to be written into the owner's settings as well, so the next
+  further. It used to be written into the user's settings as well, so the next
   chat opened on it, and the manager asked for that to stop: "every new chat
   should start on the plain default, whatever I picked last." It was also doing
-  harm nobody asked for. The file it reached for first is his own global one,
-  which every terminal on the machine reads, so a pick made here changed what
-  his next terminal started on; and a chat with no model of its own is attached
-  with none, which is how the kit is asked to work one out — out of that same
-  moving file. So every chat begun in a terminal and every chat he had never
-  picked in took on his latest pick the first time he typed into it, and froze
-  there (bw-7ojj).
+  harm nobody asked for. The first file it wrote was the user's global settings
+  file, which every terminal on the machine reads, so a selection made here
+  changed the default for the next terminal session. A chat with no model of its
+  own is started without one, which makes the SDK resolve the model from that
+  same file. So every chat started in a terminal, and every chat with no
+  selection, took the latest selection the first time the user sent a message,
+  and kept it (bw-7ojj).
 - **`/`** at the start of the box opens the command and skill menu (§7),
-  filtered as he types, arrow keys and Enter to pick.
-- A **picture** — one waiting in the tray or one already sent — opens at full
+  filtered as they type, arrow keys and Enter to pick.
+- A **image** — one waiting in the tray or one already sent — opens at full
   size over the chat when clicked, and closes on Escape or a click away.
 
 A chat that has a past is resumed on the model that past was answering on, read
 from its own record (`record-tail.ts`, `runningIn`) and written onto its row the
 first time. Nothing is resolved from the settings for a chat that has ever been
 answered in. A chat that has never been answered in has nothing to freeze, so
-the kit works that one out as before.
+the SDK resolves its model as before.
 
 The mode a session is pinned to is still stored per session and re-pinned on
 resume (§3.1); a live change updates that store, so it survives the chat going
 to sleep and coming back.
 
-**Where those settings live.** The kit's own four files, in the kit's own order,
+**Where those settings live.** The SDK's four settings files, in the SDK's precedence order,
 the lowest first — the same order its command line reads them in:
 
 | whose | file |
 |---|---|
-| the owner's | `<config>/settings.json` — `CLAUDE_CONFIG_DIR`, else `~/.claude` |
+| the user's | `<config>/settings.json` — `CLAUDE_CONFIG_DIR`, else `~/.claude` |
 | the project's | `<project>/.claude/settings.json` |
 | this copy's | `<project>/.claude/settings.local.json` |
 | the company's | the managed file, where an install has one |
@@ -1081,25 +1081,25 @@ the lowest first — the same order its command line reads them in:
 The mode is `permissions.defaultMode` and the model is `model`; a chat is started
 on what the pile says, and only on the app's own `default` when it says nothing.
 The company's file is read and never written — it is the one an owner is not
-meant to be able to talk his way out of.
+meant to be able to talk their way out of.
 
 **Where a pick is written.** Into the file that setting is already kept in —
-highest of the writable three that names the key, and the owner's own when none
+highest of the writable three that names the key, and the user's own when none
 of them does. Writing a project file that never mentioned the key would put one
 person's choice in front of everyone who checks the repository out; writing under
 a file that overrides it would write a value that never takes effect. That second
 one is not left to reasoning: the write is read back through the whole pile, and
 a value that did not survive the trip is an error the picker shows rather than a
-change the owner thinks he made. Picking the model list's top row — the brand's
-own default — takes the key out of every file of his that holds it, because one
+change the user thinks they made. Picking the model list's top row — the provider's
+own default — takes the key out of every file of theirs that holds it, because one
 left behind is the same as not having picked it.
 
-Only what HE picks is kept. A mode the kit changes by itself mid-turn arrives as
-a status and is drawn like one; it never reaches his settings.
+Only the user's selections are saved. A mode the SDK changes by itself mid-turn arrives as
+a status and is drawn like one; it is never written to the user's settings.
 
 #### 8.2.4 Everything the agent does, on one page (bw-1u1)
 
-Constraint: nothing the kit sends is dropped. What the agent *says* reads as
+Constraint: nothing the SDK sends is dropped. What the agent *says* reads as
 speech; everything the machine says about itself is punctuation rather than a
 speaker — small, centred, out of the way, and coloured by what kind of thing it
 is (the six families below); and the body of anything — a call's arguments and
@@ -1109,66 +1109,66 @@ behind a click.
 **The driver has no whitelist.** `pump()` translates the kinds it knows and ends
 with an arm that catches every other message and turns it into a `note`. This is
 a rule about the shape of the code, not a list to keep up to date: measured
-2026-08-17 (bw-1u1), the switch had branches for 6 of the kit's 37 message kinds
+2026-08-17 (bw-1u1), the switch had branches for 6 of the SDK's 37 message kinds
 and silently dropped 31, and the manager's `/compact` answer was one of them —
 sent twice, as `system/status` (`compact_result: "failed"`, `compact_error:
 "Not enough messages to compact."`) and again as an assistant message with
 `model: "<synthetic>"` carrying that same sentence. A list would have lost the
 next one just as quietly.
 
-**Three ranks, and the kit names two of them itself.**
+**Three ranks, and the SDK defines two of them itself.**
 
 | rank | what is in it | how it is drawn |
 |---|---|---|
-| `say` | the agent's answer, his own turn | a bubble, as now |
+| `say` | the agent's answer, their own turn | a bubble, as now |
 | `note` | what the machine says about itself: compaction, retries, refusals, denials, mode changes, a hook that failed, a subagent starting | a chip on a hairline rule, coloured by its family, its body behind a click |
 | `detail` | the machine's own breathing: `status: "requesting"`, hook starts, rate-limit pings, and any kind this app has no name for | a grey chip, under the Routine switch |
 
-The kit's `system/informational` carries its own `level`, and its documentation
+The SDK's `system/informational` carries its own `level`, and its documentation
 already names the treatment the manager asked for — "'info' shows only in
 transcript mode; 'notice' renders in inactive gray". So `info` → `detail`, and
-`notice`/`suggestion`/`warning` → `note`. Where the kit ranks a message, that
+`notice`/`suggestion`/`warning` → `note`. Where the SDK ranks a message, that
 ranking is used rather than one of ours.
 
 **Two ways of sorting, and only one of them decides what is drawn
 (bw-6jq5).** Loudness says how hard a line pushes; it never said who the line
-was *for*, and the screen used it for both. So the reader opened a chat already
-holding every loud line the machine wrote about its own housekeeping. **This is the one place the measurement is written down**, because a count
+was *for*, and the screen used it for both. So the user opened a chat already
+containing every loud line the machine wrote about its own housekeeping. **This is the one place the measurement is written down**, because a count
 copied into a second file drifts from the first and did (bw-6jq5.7); the source
 comments point here. Measured 2026-08-20 by
 `scripts/chat-shows-what-is-yours.mjs` over the manager's own record: 118 chats,
-895 machine lines, folded to 510 rows on screen. **123 of those rows were drawn
-before he touched a switch**, and most were bookkeeping — 37 announcing the mode
-a chat opened in, not one of which was a change, and 35 saying an allowance
-window was open. His words on that one: "this rate limit event seems to be for
+895 system messages, grouped into 510 rows on screen. **123 of those rows were drawn
+before the user changed any filter**, and most were bookkeeping — 37 announcing the mode
+a chat opened in, not one of which was a change, and 35 saying a usage limit
+window was open. Their words on that one: "this rate limit event seems to be for
 the agent. why am I being shown it."
 
 Every kind therefore carries an audience beside its family, in `FOR`
-(`src/workbench/machine-lines.ts`), and the two axes are read separately:
+(`src/workbench/system-messages.ts`), and the two axes are read separately:
 
 | axis | decides | drawn from |
 |---|---|---|
-| audience — `you` / `machine` | whether the line is on screen before he touches a switch | `FOR`, read through `forWhom(kind, rank)` |
+| audience — `you` / `machine` | whether the line is on screen before they touch a switch | `FOR`, read through `forWhom(kind, rank)` |
 | family — the six below | what the line looks like: its colour and its mark | `BY_KIND`, unchanged |
 
-- **What is his** is what he can act on or has to know: something stopped,
+- **What is their** is what they can act on or has to know: something stopped,
   something failed, a busy service being ridden out, the chat compacting itself,
-  a mode or model that actually changed, an agent that came home having failed.
-- **The machine's own** is its housekeeping: an allowance window merely opening,
-  status pings, his own rules starting and finishing, memory being recalled, an
-  agent sent off or home unharmed. The panel is the list of agents (§8.2.7), so
+  a mode or model that actually changed, an agent that completed having failed.
+- **The machine's own** is its housekeeping: a usage limit window merely opening,
+  status pings, their own rules starting and finishing, memory being recalled, a
+  subagent starting or finishing without error. The panel is the list of agents (§8.2.7), so
   the chat drawing a line per dispatch says the same thing twice — the manager's
   ruling of 2026-08-20.
 - **A kind that means different things by how it went is settled by the driver,
   which is the only place the state exists.** Rank was doing this job and cannot:
-  it has two values, and an allowance window filling up and one that has stopped
-  his work are both "not simply open". The driver reads the state, decides, and
+  it has two values, and a usage limit window filling up and one that has stopped
+  their work are both "not simply open". The driver reads the state, decides, and
   carries the answer on the note (`audience?` on the `note` event); `forWhom`
   is what answers for a line written before that existed. See §8.2.4.1.
 - **The switch is the audience**, not the family: `OFF_BY_DEFAULT = ['machine']`
   is the one fact the browser's filter and the check script both read, the
   status tree stacks families under "For you" and "The machine's own", and what
-  is remembered is what he switched *off* — so a kind added later arrives
+  is remembered is what they switched *off* — so a kind added later arrives
   visible rather than hidden in a group nobody opens.
 
 **A chat is silent about the state it opened in.** Every chat wrote a line
@@ -1185,16 +1185,16 @@ what became of it. Anything the app has never met says whatever words the
 message carried, from one level down or the first of a list, and falls back to a
 sentence that admits the app has no words for it rather than to the name itself.
 
-**It is checked against his own record, not a copy of it.**
+**It is checked against the user's real transcripts, not a copy.**
 `scripts/chat-shows-what-is-yours.mjs` reads the workbench store read-only,
 rebuilds every chat through the real driver, folds it with the real screen's
-fold, and — since §8.2.4.1 — reads the kit's own type file as well. Six things,
-any one of them red being a failure: that nothing meant for the machine reaches
-him unasked; that no line's sentence is its own wire name; that every kind and
-state the kit declares is named in the table; that no state draws a wire word or
-draws nothing; that every state lands in front of the reader it was ruled for;
+fold, and — since §8.2.4.1 — reads the SDK's type file as well. It checks six
+things, and any failure fails the run: that no system message reaches the user
+unless a filter is enabled; that no line's sentence is its own wire name; that
+every kind and state the SDK declares is named in the table; that no state draws a wire word or
+draws nothing; that every state lands in front of the user it was ruled for;
 and that a chat which just opened announces no mode. Measured 2026-08-21 over
-122 chats and 961 machine lines, folded to 534 rows: **81 rows drawn instead of
+122 chats and 961 system messages, grouped into 534 rows: **81 rows drawn instead of
 126**, 15%. Of those 81, 37 are the opening mode line, frozen into chats made
 before this build and never written again — so the same days of work started
 today would draw 44. A model line is not among them: it is only ever written
@@ -1207,9 +1207,9 @@ real change.
   reaches a chat that already holds it. Rewriting the store is `bw-x6hb` and is
   still not done; what §8.2.4.1 does instead is restate the frozen ones on the
   way to the screen, for the three that mattered.
-- **The check needs a real record and is run by hand.** It opens the workbench
+- **The check needs a real record and is run manually.** It opens the workbench
   store read-only and dies if there is none, so it is not in `npm test`, which
-  has to pass on a machine that has never held a chat. `STORE=` points it at
+  has to pass on a machine that has never stored a chat. `STORE=` points it at
   another record.
 
 **Six families, and every kind lands in exactly one (bw-jkh2).** The rank above
@@ -1223,11 +1223,11 @@ the family carries the colour and the mark:
 
 | family | what lands there | colour, mark |
 |---|---|---|
-| `stopped` | he stopped it (`user/synthetic`), the agent shut down, the chat was started over | `--warning`, a stop mark |
+| `stopped` | they stopped it (`user/synthetic`), the agent shut down, the chat was started over | `--warning`, a stop mark |
 | `failed` | an error result, a permission denied, a model refusal, a mirror error, a hook that failed, a sign-in that went wrong, a plugin that would not install | `--danger`, a warning triangle |
 | `waiting` | a busy service being ridden out (`system/api_retry`) | `--status-review`, a turning arrow, with how many times |
 | `memory` | the chat compacting itself, the answer to `/compact`, what it recalled, earlier messages not drawn | `--epic`, a folding mark |
-| `background` | an agent sent off, an agent reporting back, a mode or model change, anything the machine wanted him to know rather than to act on | `--info`, a small robot |
+| `background` | a subagent starting, a subagent reporting back, a mode or model change, anything the machine wanted the user to know rather than to act on | `--info`, a small robot |
 | `breathing` | hooks starting and finishing cleanly, status pings, tool-use summaries, anything with nothing to say | `--text-faint`, a dot |
 
 Three rules hold this together, and each of them is a fault it already had:
@@ -1242,7 +1242,7 @@ Three rules hold this together, and each of them is a fault it already had:
   family's name.** Tailwind ships a class only when it read the literal string in
   the source; interpolating the name is exactly how the app's own state
   colours once went grey (bw-ufso.2, `src/lib/state-styles.ts`).
-  `src/workbench/__tests__/machine-lines.test.tsx` runs the real Tailwind over
+  `src/workbench/__tests__/system-messages.test.tsx` runs the real Tailwind over
   the real tree, and has a case that goes red when the file spelling them is out
   of reach.
 - **A kind whose meaning depends on how it went is sorted by its rank, not by
@@ -1252,8 +1252,8 @@ Three rules hold this together, and each of them is a fault it already had:
 
 There is no default family. The same test reads every kind out of
 `workbench/src/drivers/claude.ts` — the `noteBody` switch and every `this.note`
-written by hand — and fails on any that has none, so a kind added to the driver
-cannot quietly arrive in grey. A kind the *kit* invents that the driver has
+written manually — and fails on any that has none, so a kind added to the driver
+cannot quietly arrive in grey. A kind the *SDK* invents that the driver has
 never seen keeps the loudness the driver's fallback gave it: `background` when
 it carries a sentence, `breathing` when it is only structure.
 
@@ -1273,7 +1273,7 @@ otherwise cut the run in two and draw the same thing twice with nothing between.
 
 **The app's own asides take the same shape.** `notice` — "N earlier messages are
 not drawn here", "Continuing this chat." — was a second, plainer centred line,
-unlike everything around it. It is drawn as a machine line like any other. A
+unlike everything around it. It is drawn as a system message like any other. A
 note has the driver's kind to sort on and an aside has only its sentence, so the
 sidecar sends the family with it (`family?` on the `notice` event); one recorded
 before there were families falls back to `background`, which is the app
@@ -1285,26 +1285,26 @@ word. It is kept now, with the arguments from `tool.started`, and the row opens
 on a click. That is the manager's "i don't get output in chat for that".
 
 A result that is not plain text is named and measured rather than pasted in: the
-kit hands back blocks, and a block carrying a picture carries its bytes as
+SDK hands back blocks, and a block carrying an image carries its bytes as
 base64. Turning the lot into JSON put thousands of characters of encoding where
-the picture belongs — invisible while the browser was discarding output, and
+the image belongs — invisible while the browser was discarding output, and
 unmissable the moment the row started opening onto it (bw-1u1.30).
 
 **There is no control that opens everything.** There was: Ctrl+O opened every
 call and every `detail` line at once. It also GATED the quiet lines, and the
 kind filter counted only what it let through — so a chat carrying thirty-three
-status lines reported none, and the reader was told to press a button he did not
+status lines reported none, and the user was told to press a button they did not
 want to exist. Every line is drawn now, and the kind filter alone decides which
-of them he sees: one switch per family under Status lines (bw-jkh2.13, §1.11 of
+of them they see: one switch per family under Status lines (bw-jkh2.13, §1.11 of
 the app-shell design). A row opens on its own click.
 
 **A message with no stream behind it is still drawn.** Text has only ever come
-from `stream_event` deltas, so a message the kit writes itself — a compaction
+from `stream_event` deltas, so a message the SDK writes itself — a compaction
 refusal, an abort notice, a model refusal — arrived with its words in
 `message.content` and was drawn nowhere. The `assistant` arm now draws text
 blocks it has not already seen streamed, and the `user` arm draws text blocks
-when `isSynthetic` is set, which is the flag that separates a turn the kit wrote
-from one of his (his own turn is written to the log on send and must not be
+when `isSynthetic` is set, which is the flag that separates a turn the SDK wrote
+from a user turn (the user's turn is written to the log on send and must not be
 drawn twice).
 
 **A line that was cut can always be opened.** A quiet line's text is cut at two
@@ -1312,7 +1312,7 @@ hundred characters; the row's own toggle is disabled when there is no body, so a
 long notification or a subagent's description ended in an ellipsis with the rest
 of it reachable nowhere — against this section's own promise that the body of
 anything sits behind a click. Every quiet line whose text was cut now carries
-one, held where the line is built rather than in each branch so the next branch
+one, set where the line is built rather than in each branch so the next branch
 cannot forget it (bw-1u1.39). The converse holds too: a line that says
 everything it has keeps no body, and its toggle stays shut — a hook starting
 names the rule and the moment, and its line already says both, which is what
@@ -1324,8 +1324,8 @@ the side-by-side diff, and — in the mode that asks — on the permission card.
 three are cut to `KEPT`. The first was capped and the other two were not, so one
 sizeable file still landed whole in the record; the card's copy was worse than
 useless, because the browser's card keeps no arguments at all and not one byte
-of it was ever drawn (bw-1u1.40, bw-1u1.42). What the kit is *answered* with is
-never cut — only what is stored and shown.
+of it was ever drawn (bw-1u1.40, bw-1u1.42). What is sent back to the SDK is
+never truncated — only what is stored and shown.
 
 **A mode change says so, whoever made it — a mode nobody changed does not.**
 Switching permission mode mid-chat writes a `note`; the mode a chat merely opens
@@ -1333,7 +1333,7 @@ in is not a change and is drawn nowhere (bw-6jq5, above).
 A chat that quietly stopped asking about tools is a trap, and bypass is now
 reachable from the picker (§3.1). It says so *every* time, including the same
 mode picked twice: a quiet line is otherwise skipped when the same sentence has
-just gone past — which is how one thing the kit says in two shapes is drawn once
+just gone past — which is how one message the SDK sends in two shapes is drawn once
 — and that rule cannot tell a repeated sentence from a repeated decision, so a
 line reporting a decision opts out of it (bw-1u1.32).
 
@@ -1345,32 +1345,32 @@ knew and, when it differs, says the line and republishes the pinned mode; the
 sidecar stores it, so the chat does not wake up back in the old mode
 (bw-1u1.43).
 
-##### 8.2.4.1 One table of everything the kit can say (bw-iiv6)
+##### 8.2.4.1 One table of every SDK message (bw-iiv6)
 
-"Allowance: the seven-day window is allowed_warning until 12:00 PM", drawn in
-his own group. "again, this message and others like it are not for me... go
+"Usage limit: the seven-day window is allowed_warning until 12:00 PM", drawn in
+their own group. "again, this message and others like it are not for me... go
 through all statuses and actually read them, and then properly categorise them"
 — the manager, 2026-08-21. Two faults in one row, and they have one cause.
 
 The sentence was **built by pasting the wire's own word into English prose**, so
-the reader was handed `allowed_warning` and `seven_day` and left to guess. And
+the user was handed `allowed_warning` and `seven_day` and left to guess. And
 the audience was **derived from the wording and the loudness** by the screen,
 which never saw the state at all: `allowed_warning` and `rejected` are one thing
 to a rank with two values, so a window filling up rode in beside a window that
-had stopped his work.
+had stopped their work.
 
-So the kit's own type file is read end to end into one table,
-`src/workbench/machine-words.ts`, and for every kind and every state it holds
+So the SDK's type file is read end to end into one table,
+`src/workbench/sdk-message-text.ts`, and for every kind and every state it holds
 both answers together: **the English sentence it draws, and who it is for.**
 
 | what the table holds | how many | example |
 |---|---|---|
-| kinds the kit sends, all named | 42 | `rate_limit_event`, `system/hook_response` |
+| kinds the SDK sends, all named | 42 | `rate_limit_event`, `system/hook_response` |
 | of those, kinds the union its iterator reads leaves out | 4 (3 written down nowhere) | `active_goal`, `system/post_turn_summary` (§8.2.4.4) |
 | states over 18 of those kinds | 59 | `allowed_warning`, `error_max_budget_usd` |
-| kinds deliberately silent, each with its reason | 4 | a guess at what he might type next belongs in the writing box |
-| sentences the kit writes in the chat's own voice | 6 | "You've hit your session limit" (§8.2.4.2) |
-| shapes the kit writes in HIS name | 8 | a background agent's report, a note about a picture he pasted (§8.2.4.3) |
+| kinds deliberately silent, each with its reason | 4 | a guess at what they might type next belongs in the message input |
+| messages the SDK writes as assistant text | 6 | "You've hit your session limit" (§8.2.4.2) |
+| shapes the SDK writes in the user's name | 8 | a background agent's report, a note about an image the user pasted (§8.2.4.3) |
 
 And then the table itself: every kind, every state of it, the line a reader
 actually gets, and whose line it is. It is **printed by the check, not typed** —
@@ -1386,8 +1386,8 @@ value shown is the sample's.
 | `active_goal` | `chasing` | Still working towards the goal you set: the tests pass. | machine |
 | `active_goal` | `cleared` | The goal you set is no longer running. | you |
 | `auth_status` | — | Checking sign-in | machine |
-| `autocompact_state` | `off` | This chat does not fold its own history up. | machine |
-| `autocompact_state` | `on` | This chat folds its own history up as the window fills. | machine |
+| `autocompact_state` | `off` | Auto-compact is off. | machine |
+| `autocompact_state` | `on` | Auto-compact is on. | machine |
 | `conversation_reset` | — | This chat was started over. | you |
 | `kit/limit_near` | — | *quoted whole* — "You've used…" | machine |
 | `kit/limit_reached` | — | *quoted whole* — "You've hit your…" | you |
@@ -1395,21 +1395,21 @@ value shown is the sample's.
 | `kit/org_blocked` | — | *quoted whole* — "This service is disabled for your org…" | you |
 | `kit/paying_differently` | — | *quoted whole* — "You're now using usage credits…" | you |
 | `kit/service_failed` | — | *quoted whole* — "API Error…" | you |
-| `prompt_suggestion` | — | *nothing, on purpose: a guess at what he might type next; it belongs in the writing box, never in the record* | — |
-| `rate_limit_event` | `allowed_warning` | Your weekly allowance is running low (it renews at 03:13 AM). | machine |
-| `rate_limit_event` | `allowed` | Your weekly allowance is fine (it renews at 03:13 AM). | machine |
-| `rate_limit_event` | `credits_required` | Your weekly allowance has run out, and buying credits is the way on. | you |
-| `rate_limit_event` | `overage_blocked` | Your weekly allowance is fine (it renews at 03:13 AM). There is no extra usage behind it: you are out of credits. | machine |
-| `rate_limit_event` | `overage_low` | Your weekly allowance is fine (it renews at 03:13 AM). The extra usage behind it is running low. | machine |
-| `rate_limit_event` | `rejected` | Your weekly allowance has run out — nothing more runs until 03:13 AM. | you |
+| `prompt_suggestion` | — | *nothing, on purpose: a guess at what they might type next; it belongs in the message input, never in the record* | — |
+| `rate_limit_event` | `allowed_warning` | Your weekly usage limit is running low (it renews at 03:13 AM). | machine |
+| `rate_limit_event` | `allowed` | Your weekly usage limit is fine (it renews at 03:13 AM). | machine |
+| `rate_limit_event` | `credits_required` | Your weekly usage limit has run out, and buying credits is the way on. | you |
+| `rate_limit_event` | `overage_blocked` | Your weekly usage limit is fine (it renews at 03:13 AM). There is no extra usage behind it: you are out of credits. | machine |
+| `rate_limit_event` | `overage_low` | Your weekly usage limit is fine (it renews at 03:13 AM). Extra usage is running low. | machine |
+| `rate_limit_event` | `rejected` | Your weekly usage limit has run out — nothing more runs until 03:13 AM. | you |
 | `system/api_retry` | — | Retrying | you |
 | `system/background_tasks_changed` | — | Nothing is running in the background now | machine |
 | `system/commands_changed` | — | *nothing, on purpose: the list of commands, drawn as the list of commands* | — |
-| `system/compact_boundary` | `auto` | This chat filled up and folded itself up: 120000 → 30000 tokens. | you |
-| `system/compact_boundary` | `manual` | You asked this chat to fold itself up: 120000 → 30000 tokens. | you |
+| `system/compact_boundary` | `auto` | Conversation auto-compacted: 120000 → 30000 tokens. | you |
+| `system/compact_boundary` | `manual` | Conversation compacted (manual): 120000 → 30000 tokens. | you |
 | `system/control_request_progress` | `api_retry` | The app is asking the agent again after the service was busy. | machine |
 | `system/control_request_progress` | `started` | The app asked the agent to do something. | machine |
-| `system/elicitation_complete` | — | An add-on finished asking. | machine |
+| `system/elicitation_complete` | — | An MCP server elicitation finished. | machine |
 | `system/files_persisted` | `some_failed` | Could not store 1 file: too large. | you |
 | `system/files_persisted` | `stored` | Stored 1 file. | machine |
 | `system/hook_progress` | — | Your own rule is running. | machine |
@@ -1434,10 +1434,10 @@ value shown is the sample's.
 | `system/notification` | `low` | something to know | machine |
 | `system/notification` | `medium` | something to know | machine |
 | `system/permission_denied` | — | A tool was not allowed: no reason given | you |
-| `system/plugin_install` | `completed` | Plugin an add-on finished installing. | machine |
-| `system/plugin_install` | `failed` | Plugin an add-on could not be installed. | machine |
-| `system/plugin_install` | `installed` | Plugin an add-on is installed. | machine |
-| `system/plugin_install` | `started` | Plugin an add-on is being installed. | machine |
+| `system/plugin_install` | `completed` | Plugin example-plugin finished installing. | machine |
+| `system/plugin_install` | `failed` | Plugin example-plugin could not be installed. | machine |
+| `system/plugin_install` | `installed` | Plugin example-plugin is installed. | machine |
+| `system/plugin_install` | `started` | Plugin example-plugin is being installed. | machine |
 | `system/post_turn_summary` | `blocked` | This turn is stopped, waiting on you — waiting on your answer. | you |
 | `system/post_turn_summary` | `failed` | This turn failed — waiting on your answer. | you |
 | `system/post_turn_summary` | `need_input` | This turn is stopped, waiting on you — waiting on your answer. | you |
@@ -1450,19 +1450,19 @@ value shown is the sample's.
 | `system/status` | `compacting` | Folding this chat up to make room | machine |
 | `system/status` | `idle` | Sitting idle | machine |
 | `system/status` | `requesting` | Asking the model | machine |
-| `system/task_notification` | `completed` | A sent-off agent finished: what it did | machine |
-| `system/task_notification` | `failed` | A sent-off agent failed: what it did | you |
-| `system/task_notification` | `stopped` | A sent-off agent was stopped: what it did | machine |
-| `system/task_progress` | — | A sent-off agent is still going | machine |
-| `system/task_started` | — | Sent off a piece of work. | machine |
-| `system/task_summary` | `cleared` | This chat has nothing on the go. | machine |
+| `system/task_notification` | `completed` | A subagent finished: what it did | machine |
+| `system/task_notification` | `failed` | A subagent failed: what it did | you |
+| `system/task_notification` | `stopped` | A subagent was stopped: what it did | machine |
+| `system/task_progress` | — | A subagent is still running | machine |
+| `system/task_started` | — | Started a subagent. | machine |
+| `system/task_summary` | `cleared` | This chat has nothing active. | machine |
 | `system/task_summary` | `doing` | Working on: reading the settings. | machine |
-| `system/task_updated` | `completed` | A sent-off agent has finished. | machine |
-| `system/task_updated` | `failed` | A sent-off agent failed. | machine |
-| `system/task_updated` | `killed` | A sent-off agent was stopped. | machine |
-| `system/task_updated` | `paused` | A sent-off agent is in background. | machine |
-| `system/task_updated` | `pending` | A sent-off agent is waiting to start. | machine |
-| `system/task_updated` | `running` | A sent-off agent is running. | machine |
+| `system/task_updated` | `completed` | A subagent has finished. | machine |
+| `system/task_updated` | `failed` | A subagent failed. | machine |
+| `system/task_updated` | `killed` | A subagent was stopped. | machine |
+| `system/task_updated` | `paused` | A subagent is in the background. | machine |
+| `system/task_updated` | `pending` | A subagent is waiting to start. | machine |
+| `system/task_updated` | `running` | A subagent is running. | machine |
 | `system/thinking_tokens` | — | *nothing, on purpose: an estimate twice a second, drawn as the thinking counter* | — |
 | `system/worker_shutting_down` | — | This chat stopped running. | you |
 | `tool_use_summary` | — | A tool call, summarised. | machine |
@@ -1470,24 +1470,24 @@ value shown is the sample's.
 
 Four rulings hold it:
 
-- **The driver decides the reader, because the driver is the only thing that has
+- **The driver decides the user, because the driver is the only thing that has
   the state.** It puts the answer on the note (`audience?` on the `note` event),
-  and the screen takes it over anything it would have guessed. The allowance is
+  and the screen takes it over anything it would have guessed. The usage limit is
   the case that forced it: merely running low is the machine's, and only a window
-  that has actually turned work away — or one that wants credits, which the kit
-  files on `errorCode` beside a rejected status and never on `status` itself —
-  reaches him, saying "nothing more runs until 03:20 AM".
+  that has actually turned work away — or one that wants credits, which the SDK
+  reports in `errorCode` beside a rejected status and never on `status` itself —
+  reaches them, saying "nothing more runs until 03:20 AM".
 - **A line is written from the WHOLE message, not from the fields somebody
-  read.** His allowance carries a second window behind the first — paid overflow,
+  read.** Their usage limit carries a second window behind the first — paid overflow,
   with its own three-word status and thirteen reasons for being shut — and none
   of it was read, so a chat that could not spend another penny said "Your weekly
-  allowance is fine." and stopped there (bw-iiv6.16). The window that turned work
+  usage limit is fine." and stopped there (bw-iiv6.16). The window that turned work
   away is still the sentence; the overflow is a clause on the end of it, and it
-  names whose switch it is — his own credits, or an organisation that has turned
+  names whose switch it is — their own credits, or an organisation that has turned
   it off. Two neighbours of the same fault went with it: a refusal with nothing
   left to try drew a completely blank row when the refusal carried no words of
   its own (bw-iiv6.17), and a chat whose program stopped read "Shutting down:
-  host_exit" — a code word the kit's own type file spells out as one, now said in
+  host_exit" — an identifier the SDK's type file documents as one, now shown in
   English and no longer ending on a dangling colon when the host gives no reason
   (bw-iiv6.19).
 - **A state the table has never met is readable and quiet**, never its own wire
@@ -1497,43 +1497,43 @@ Four rulings hold it:
 - **The lines already in the record are restated on the way to the screen.**
   Wording is frozen at write time (bw-x6hb), so a reworded sentence never
   reaches a chat that already holds the old one, and four sets were worth
-  restating rather than leaving: the 37 that announced a chat had stopped asking
-  before it runs things by naming the setting — "Permission mode is now
-  bypassPermissions." — the allowance sentences from his screenshot, the lines
-  whose whole text was the kind itself, and the 600 rules that named themselves
-  the way the kit does. `Hook SessionStart:startup (SessionStart)` handed him the
-  moment twice, once inside the name and once in the English after it; it now
-  reads "Your startup rule is running, when the chat opens." Only wording the app
+  restating rather than leaving: the 37 that announced a permission mode change
+  by naming the setting — "Permission mode is now bypassPermissions." — the
+  usage limit messages from the user's screenshot, the lines whose whole text was
+  the kind itself, and the 600 hook lines named the way the SDK names them.
+  `Hook SessionStart:startup (SessionStart)` repeated the event twice, once inside
+  the name and once in the text after it; it now names the hook and the event
+  once. Only wording the app
   itself wrote is matched, so anything reworded since passes through untouched.
-  A restatement keeps the **tone** as well as the words: an allowance that turned
+  A restatement keeps the **tone** as well as the words: a usage limit that turned
   work away says when the work starts again, and one merely keeping its books
   says when the counter turns over, by the same rule the live line uses —
   restating both in the softer half put the look-alike back for every record
   already written (bw-iiv6.11).
-- **The picker says what the setting does**, not what it is spelled: "Skip all
-  checks", not `bypassPermissions`. The one line on this screen that MUST be read
+- **The picker shows the setting's label**, not its identifier: "Bypass
+  permissions", not `bypassPermissions`. The one line on this screen that MUST be read
   was the one written in the machine's own language.
 
-The check reads `sdk.d.ts` as text rather than as types — a union member the kit
+The check reads `sdk.d.ts` as text rather than as types — a union member the SDK
 adds is not a type error anywhere, which is exactly how these gaps opened — and
 then drives the real driver once per kind and state. It fails on a kind or state
 the table has never heard of, on a sentence with an identifier-shaped word in it,
 on a state that draws nothing, on one that lands in front of the wrong reader, on
 a sentence that prints a field its message never carried — `Retrying (undefined
-of undefined)`, and `A sent-off agent finished: ""`, which was the two quote
+of undefined)`, and `A subagent finished: ""`, which was the two quote
 marks JSON writes for a missing value (bw-iiv6.15) — and on any of the 626 rows
 of the manager's own record drawing a wire word once restated.
 
 One gap in that sweep took a third pass to close. Every kind is driven with a
 message carrying no fields on it, so a line that pastes a field IN draws an empty
-gap and passes — which is how "Shutting down: host_exit" sat there through every
-gate. So the check now reads the kit's own doc comments as well: a field whose
-comment spells it out with a code word ("a short snake_case reason set by the
-host CLI", `host_exit`) is filled with the kit's own example and must not reach
-the drawn line. Two fields qualify today, and the day the kit documents another
-one the gate covers it without being told (bw-iiv6.19).
+gap and passes — which is how "Shutting down: host_exit" passed every earlier
+check. So the check now reads the SDK's doc comments as well: a field whose
+comment documents an identifier value ("a short snake_case reason set by the
+host CLI", `host_exit`) is filled with the SDK's own example, which must not
+appear in the drawn line. Two fields qualify today, and any field the SDK
+documents the same way later is covered automatically (bw-iiv6.19).
 
-##### 8.2.4.2 The kit talking in the chat's own voice (bw-iiv6.12)
+##### 8.2.4.2 SDK messages sent as assistant text (bw-iiv6.12)
 
 A screenshot, 2026-08-21: `You've hit your session limit · resets 3:50pm
 (Asia/Karachi)`, drawn as a plain grey message among the answers. "this you hit
@@ -1542,26 +1542,26 @@ message" — the manager. And, when it was filed as separate work: "its not its
 own job, fix it as part of this. and there are many other predefined statuses
 like this that aren't treated as such."
 
-He is right twice over. **These sentences never arrive as messages about the
+They are right twice over. **These sentences never arrive as messages about the
 run.** Everything §8.2.4.1 sorts is a kind and a state the driver reads off a
 message; this family arrives as the run's own answer text — an assistant
-message whose whole content is one sentence the kit wrote — so nothing that
+message whose whole content is one sentence the SDK wrote — so nothing that
 sorts messages ever saw it. It is not a status that was filed wrongly; it was
 never offered to the filing at all.
 
-**The kit says which sentences these are**, in four exported lists in the same
+**The SDK lists these messages itself**, in four exported lists in the same
 `sdk.d.ts` this app already depends on, each with a doc comment telling a
 consumer to present that list differently:
 
-| the kit's list | what it means here | family | for |
+| SDK list | what it means here | family | for |
 |---|---|---|---|
-| `USAGE_LIMIT_ERROR_PREFIXES` | the work has stopped and will not go on until the allowance comes back | stopped | you |
-| `ORG_POLICY_LIMIT_PREFIXES` | the org has switched this off; nothing he does in the app changes it | stopped | you |
+| `USAGE_LIMIT_ERROR_PREFIXES` | the work has stopped and will not go on until the usage limit comes back | stopped | you |
+| `ORG_POLICY_LIMIT_PREFIXES` | the org has disabled this; nothing the user does in the app changes it | stopped | you |
 | `USAGE_WARNING_PREFIXES` | a window filling up, which the token gauge already draws (§8.7) | breathing | machine |
 | `USAGE_TRANSITION_PREFIXES` | the same work now being paid for differently | background | you |
 
 Two more are not on any list and are recognised by their opening all the same:
-the service failing (`API Error: 529 Overloaded`), which is his, and `No response
+the service failing (`API Error: 529 Overloaded`), which is theirs, and `No response
 requested.`, which is the machine noting that nobody wanted an answer.
 
 **They are quoted, never rewritten.** Each carries a time, a sum or a link this
@@ -1569,77 +1569,77 @@ build cannot regenerate — `resets 3:50pm (Asia/Karachi)` is the whole use of t
 line — so the second table decides only what a sentence MEANS and who it is for,
 and the sentence itself goes through word for word. That is the opposite rule
 from §8.2.4.1, and for the opposite reason: there the app writes the sentence
-from a state, here the kit has already written it for a person.
+from a state, here the SDK has already written it for the user.
 
 In the manager's own record, 61 of these sit in 26 chats — 44 stops, 11 "no
 answer wanted", 6 services failing — every one of them a single line under 150
 characters, which is why a long answer that merely opens with the same words is
-left alone. Two stops in a row fold into one row like any other machine line, so
-the duplicate the kit writes on a retry costs him nothing.
+left alone. Two consecutive stops are grouped into one row like any other system
+message, so the duplicate the SDK writes on a retry adds no extra row.
 
-The check reads the four lists on every run: a sentence a new kit version adds
-fails until somebody has given it a family and a reader, and an opening this
-build watches for that the kit has dropped fails too.
+The check reads the four lists on every run: a message a new SDK version adds
+fails until it is assigned a family and an audience, and a prefix this build
+matches that the SDK has removed fails too.
 
-##### 8.2.4.3 The third door: what the kit writes in HIS name (bw-iiv6.18)
+##### 8.2.4.3 SDK messages sent with the user role (bw-iiv6.18)
 
 Two doors were shut before this one, and the leak was through neither. A message
 ABOUT the run arrives with a kind and a state on it, and §8.2.4.1 sorts it. A
-run's own answer that is really one of the kit's sentences is caught by §8.2.4.2.
-The third door is the kit opening a message with the role `user` — his side of
-the page, his colour, his name on it — and writing something itself.
+run's own answer that is really one of the SDK's messages is caught by §8.2.4.2.
+The third case is the SDK sending a message with the role `user`, which is drawn
+as a user message, with text the SDK wrote itself.
 
-**Sixty-three of the 526 messages standing in the manager's name are the kit's.**
+**Sixty-three of the 526 user-role messages in the manager's transcripts were written by the SDK.**
 One shape of them was recognised: a single line in square brackets. So a whole
 background-task report, five paragraphs long and opening "SYSTEM NOTIFICATION -
-NOT USER INPUT", was drawn as five paragraphs he had typed — twenty-one times.
-The kit's note about a picture he pasted was drawn as a grey interrupt chip,
-seven times, each one telling him to multiply coordinates by 1.76.
+NOT USER INPUT", was drawn as five paragraphs they had typed — twenty-one times.
+The SDK's note about an image the user pasted was drawn as a grey interrupt chip,
+seven times, each one telling them to multiply coordinates by 1.76.
 
 Eight shapes, each recognised by its **shape and never by its wording** — the
-wordings are the kit's and change without us — and asked in this order, because
-the picture note and the agent report are both bracketed and a bracket rule would
+SDK owns the wording and can change it at any release — and checked in this order, because
+the image note and the agent report are both bracketed and a bracket rule would
 swallow either:
 
-| what it is | filed as | the line he gets |
+| what it is | filed as | the line they get |
 |---|---|---|
-| a sent-off agent reporting back | `system/task_notification` | what the agent said, and to him only when it FAILED |
-| the kit's note about a picture he pasted | `user/pasted_image` | "You pasted a picture." |
-| a marker where something of his interrupted the run | `user/synthetic` | "You stopped this run." |
-| a slash command he ran | — *his* | the command, with the kit's tags off |
+| a subagent reporting back | `system/task_notification` | what the agent said, and to the user only when it FAILED |
+| the SDK's note about an image the user pasted | `user/pasted_image` | "You pasted an image." |
+| a marker where something of their interrupted the run | `user/synthetic` | "You stopped this run." |
+| a slash command the user ran | — *user* | the command, with the SDK's tags removed |
 | what that command printed | `user/command_output` | its first line, terminal colours stripped |
-| the briefing handed to a worker | — *his*, or `user/fork_brief` | the one line he asked for, with pages of standing orders off |
-| a line he sent while the run was working | — *his* | his line, without the kit's explanation around it |
+| the briefing handed to a worker | — *their*, or `user/fork_brief` | the one line they asked for, with pages of standing orders off |
+| a message the user sent while the run was working | — *user* | the user's message, without the SDK's wrapper text |
 | any other message that is one tagged block | `user/note` | "The chat wrote a note of its own here: …" |
 
-**Three of them are his after all.** A slash command, the line he sent mid-turn
-and the directive at the end of a worker's briefing are his own words inside the
-kit's wrapper, so those come back as his message with the wrapper taken off
-rather than as a machine line — which is the half a rule written only to hide
-things gets wrong. The briefing is the sharpest case: filing the whole thing as
-the machine's would have hidden the question he actually asked along with it.
+**Three of them are user messages after all.** A slash command, a message sent
+mid-turn and the directive at the end of a worker's briefing are user text inside
+the SDK's wrapper, so those are drawn as user messages with the wrapper removed
+rather than as system messages. The briefing is the clearest case: filing the
+whole thing as a system message would have hidden the user's actual request.
 
-Over his own record: 59 filed as machine lines — 30 stops, 21 agent reports (17
-of them the machine's, 4 his because they failed), 7 pictures, 1 command's
-output — and 4 given back to him as his own words.
+Over the manager's transcripts: 59 filed as system messages — 30 stops, 21 agent
+reports (17 system-only, 4 shown to the user because they failed), 7 images,
+1 command's output — and 4 drawn as user messages.
 
-The check cannot ask `notHisWords` whether a line is the kit's, because it would
-only ever agree with it. It uses **six structural tells** instead, each read off
-his own record and not one of them a wording: a message that IS one tagged block,
-one that OPENS with a tagged block and carries his line after it, one that is a
+The check cannot ask `notHisWords` whether a line was written by the SDK, because
+it would only ever agree with it. It uses **six structural tells** instead, each
+derived from real transcripts and none of them a wording: a message that IS one tagged block,
+one that OPENS with a tagged block and carries user text after it, one that is a
 single bracketed marker, a shouted disclaimer in capitals, a terminal's own
-colour codes, and prose that writes about him in the third person while standing
-in his name. Anything a tell catches must come back either as a machine line or
-as his own words with the wrapper off — never as text he typed. A person sending
-one of these as an entire message costs himself one grey chip; the kit sends 63.
+colour codes, and prose that refers to the user in the third person while sent
+with the user role. Anything a tell catches must be drawn either as a system
+message or as user text with the wrapper removed — never as text the user typed.
+A user who sends one of these as an entire message sees one grey chip; the SDK
+sends 63.
 
-##### 8.2.4.4 The kit sends more than it declares (bw-cx70)
+##### 8.2.4.4 Messages the SDK sends but does not declare (bw-cx70)
 
 "maybe other messages that you missed. are you checking their sdk and dcos?" —
 the manager, 2026-08-21, on the sweep above. The honest answer was **half of
-them**. Everything §8.2.4.1 knows came from one union in the kit's type file,
+them**. Everything §8.2.4.1 knows came from one union in the SDK's type file,
 `SDKMessage`, read as text so a kind added to it is caught the day it lands. But
-the kit ships a program as well as a type file, and its read loop is the thing
+the SDK ships a program as well as a type file, and its read loop is the thing
 that actually decides what a chat receives: it eats five kinds where they
 arrive — the control channel, a keep-alive, the transcript mirror — and hands
 everything else to whoever is iterating the run. **Four of the kinds it hands on
@@ -1655,25 +1655,25 @@ The other three are named in the type file nowhere at all. The run reports both
 numbers, and it works them out by reading: hide the declaration and the count of
 kinds written down nowhere moves from three to four.
 
-| what the kit sends | what it means | the line it draws | for |
+| what the SDK sends | what it means | the line it draws | for |
 |---|---|---|---|
-| `active_goal` | a standing goal of his, checked every time the run tries to stop | "Still working towards the goal you set: …", and "The goal you set is no longer running." | machine while it is chased, his once it is gone |
-| `autocompact_state` | whether this chat folds its own history up as the window fills | "This chat folds its own history up as the window fills." | machine |
-| `system/post_turn_summary` | the kit's own reading of where the turn ended | "This turn is stopped, waiting on you — waiting on your answer." | his when it is stopped or failed |
+| `active_goal` | a standing goal of theirs, checked every time the run tries to stop | "Still working towards the goal you set: …", and "The goal you set is no longer running." | machine while it is chased, theirs once it has run out |
+| `autocompact_state` | whether auto-compact is enabled for this chat | "Auto-compact is on." | machine |
+| `system/post_turn_summary` | the SDK's classification of where the turn ended | "This turn is stopped, waiting on you — waiting on your answer." | their when it is stopped or failed |
 | `system/task_summary` | what this chat is doing right now, in one line | "Working on: reading the settings." | machine |
 
 Fed through the driver before this, the first two drew `The machine said
 something this build has no words for (active_goal)` — the wire's own word, in
-brackets, in the middle of his conversation — and the other two drew whatever
+brackets, in the middle of their conversation — and the other two drew whatever
 text they carried with nobody having ruled who they were for. None had reached
-his record yet: the first standing goal set in any chat produces one.
+their record yet: the first standing goal set in any chat produces one.
 
-**So the check reads the kit's program as well as its types.** It finds the read
+**So the check reads the SDK's program as well as its types.** It finds the read
 loop, walks its branches, and takes every kind handed on rather than eaten there;
 a bundle whose loop it cannot find is a failure and not an empty answer, because
 the alternative is falling silently back to the file it was already reading.
 
-Three gates behind that, each of which a driver case alone used to satisfy:
+Further checks after that, each of which a driver case alone used to satisfy:
 
 - **A case is not a ruling.** The family a line lands in is read off `BY_KIND` as
   it is drawn and its reader off `FOR`, so a kind with a sentence and neither
@@ -1683,13 +1683,13 @@ Three gates behind that, each of which a driver case alone used to satisfy:
   table and finds nothing there draws its fallback at every reader, forever, and
   the states sweep cannot see it — a kind missing from the table is a kind that
   sweep never reaches.
-- **An empty record is not a pass.** Every verdict is counted over his real
+- **An empty record is not a pass.** Every verdict is counted over their real
   chats, so a store that will not open makes all of them true. It had been doing
   exactly that on this machine, whose record is under an earlier name.
-- **A field name cannot be invented.** The kit is the pipe, not the author:
+- **A field name cannot be invented.** The SDK only forwards these messages:
   these four are written by Claude Code, which ships its own schema for each one
   with a sentence beside every field. That is where the names in the table came
-  from — and until this gate, nothing in the repo said so twice. A fixture and
+  from — and until this check, nothing in the repo verified it. A fixture and
   the case it exercises agree on an invented name as readily as on a real one,
   so a name read wrong would pass every test, pass this check, and send every
   real message of that kind to the fallback line for good. The check now reads
@@ -1700,7 +1700,7 @@ Three gates behind that, each of which a driver case alone used to satisfy:
 
 And the last-resort line for a kind nobody has ever met no longer ends in the
 kind's own name in brackets — the same wire word one punctuation mark further
-from the reader. The name is still on the note's body and on the kind the record
+from the user. The name is still on the note's body and on the kind the record
 keeps, where anyone opening the line can read it.
 
 #### 8.2.5 What this costs the log
@@ -1751,7 +1751,7 @@ bw-7bj.
 
 #### 8.2.6 The right rail (bw-7ks.22.9)
 
-Constraint: the chat has a second column, on the right, and it is the reader's
+Constraint: the chat has a second column, on the right, and it is the user's
 to shut. Open, it is a narrow fixed-width column beside the transcript; shut, it
 is a thin edge with a handle and the transcript takes the width back. The choice
 is remembered for the browser and survives a reload — a rail that comes back
@@ -1761,13 +1761,13 @@ It is the left rail turned around, and deliberately the same component
 (`chat-rail`, §8.2): in flow on a wide window with the transcript between the
 two, absolutely placed and sliding over the transcript on a narrow one, where a
 click outside shuts it. Two rails and a readable conversation do not fit in a
-phone's width, and the conversation is what the reader came for.
+phone's width, and the conversation is what the user came for.
 
 What it holds, in this order:
 
-- **The agents it sent off** — §8.2.7. The tallest thing in the rail and the
+- **Its subagents** — §8.2.7. The tallest thing in the rail and the
   reason the rail exists, so it takes the rest of the column.
-  What still runs is what the reader opened the rail for, so those rows come
+  What still runs is what the user opened the rail for, so those rows come
   first inside the section and the ones that are over stay behind a control
   (§8.2.7).
 - **The reports it produced** — `report.available` already crosses the wire and
@@ -1775,31 +1775,31 @@ What it holds, in this order:
 What it has spent does **not** live here. Manager's ruling, 2026-08-20
 (bw-7ks.22.13): the running spend and how full the conversation is are numbers
 that say whether the work can go on at all, so they stay on the chat's own line
-(§8.2.1) where nothing has to be opened to see them. The rail is the reader's to
+(§8.2.1) where nothing has to be opened to see them. The rail is the user's to
 shut, and a number behind a shut rail is a number nobody reads.
 
 A rail and not a tab: its whole job is to answer *what is happening away from
 here* without leaving the words that sent it.
 
-#### 8.2.7 Every agent the chat sent off (bw-7ks.22)
+#### 8.2.7 Every subagent the chat started (bw-7ks.22)
 
 Constraint: work a chat hands to another agent is a **row you can see, open and
 steer**, from the moment it is sent to the moment it answers. Today it is a grey
 line ranked `detail` — grey and easy to scroll past — and then silence
 until a result appears in the parent's speech as if the parent had done it.
 
-**One row per piece of sent-off work**, and the panel is a work panel rather
-than a subagent panel: the kit's own list of background work names four kinds —
-a helper agent, a command left running, a watch, a scripted run — and all four
+**One row per background task**, and the panel lists all background work, not
+only subagents: the SDK's list of background work names four kinds —
+a subagent, a command left running, a watch, a scripted run — and all four
 are work the chat is waiting on, so all four get a row and the kind is a mark on
 the row.
 
 | column | what it says | where it comes from |
 |---|---|---|
 | what | the brief in its own words, one line | `task_started.description` |
-| kind | helper, command, watch, run | the background-work list |
-| agent | the helper definition, such as `screen-check` | `agentType` on the sent-off row |
-| model | which model this one runs | the kit's list of agents, and the model on the helper's own messages |
+| kind | subagent, command, watch, run | the background-work list |
+| agent | the subagent definition, such as `screen-check` | `agentType` on the subagent's row |
+| model | which model this one runs | the SDK's list of agents, and the model on the subagent's own messages |
 | for | how long it has been going, live | `task_progress.usage.duration_ms`, counted from the start where absent |
 | spent | tokens, and how many calls it has made | `task_progress.usage` |
 | doing | its own last line, refreshed about every 30s | progress summaries |
@@ -1807,34 +1807,34 @@ the row.
 
 **Every one of those numbers already arrives and is thrown away.** Nothing here
 needs a new source; it needs the driver to stop discarding what it is handed.
-The one genuinely new cost is the progress sentence, which re-uses the helper's
+The one genuinely new cost is the progress sentence, which re-uses the subagent's
 own cache rather than paying for a fresh read.
 
-**Its own conversation opens from its row** (bw-7ks.22.4). A helper's turns are
+**Its own conversation opens from its row** (bw-7ks.22.4). A subagent's turns are
 a conversation like any other and are drawn by the same renderer as the parent's
-— the transcript and the live stream are one code path (§4), and a helper is
+— the transcript and the live stream are one code path (§4), and a subagent is
 just a stream with a parent. Clicking the row opens it in place of the parent's
-transcript, with the way back where the reader expects it.
+transcript, with the way back where the user expects it.
 
 **Steering is three tiers, and the honest reason there are three**
-(bw-7ks.22.5). Neither brand gives anyone a private input channel into a running
-helper, so we do not pretend to have one:
+(bw-7ks.22.5). Neither provider gives anyone a private input channel into a running
+subagent, so we do not pretend to have one:
 
 1. **Direct** — stop it, or put it in the background and let it run on. Both are
-   the kit's own controls (`stopTask`, `backgroundTasks`) and both are exact;
+   the SDK's controls (`stopTask`, `backgroundTasks`) and both are exact;
    the row says **Background** and then **in background**, not the wire's
    `parked` token.
-2. **Its own asks** — a permission ask a helper raised is answered on the
-   helper's row, attributed to the helper that raised it, not to the parent it
+2. **Its own asks** — a permission request a subagent raised is answered on the
+   subagent's row, attributed to the subagent that raised it, not to the parent it
    arrived through.
-3. **Relayed** — a typed message goes to the parent, naming which helper it is
-   for, because that is the only road either brand offers. Codex's own
-   documentation says to ask the parent to steer a running helper; Claude has
+3. **Relayed** — a typed message goes to the parent, naming which subagent it is
+   for, because that is the only road either provider offers. Codex's own
+   documentation says to ask the parent to steer a running subagent; Claude has
    no other door either. The row says the message was relayed, so nobody reads
    a delivered word as a private one.
 
 Six things about the built shape that the tiers above do not tell you, each of
-which is a way of getting it wrong (kit 2.1.237, measured 2026-08-20):
+which is a way of getting it wrong (SDK 2.1.237, measured 2026-08-20):
 
 - **The two direct controls take two different ids.** `stopTask` takes the task
   id, which is what the row is keyed by; `backgroundTasks` takes the `tool_use`
@@ -1845,32 +1845,32 @@ which is a way of getting it wrong (kit 2.1.237, measured 2026-08-20):
   one thing only: no work of that name was in the FOREGROUND. So a no is not a
   failed click, it is an answer about the work — it is already in the background
   — and the row takes it as one (bw-7ks.22.24).
-- **A row is ended by two writers, and a stop outranks both.** The kit sends its
+- **A row is ended by two writers, and a stop outranks both.** The SDK sends its
   own `task_notification` about the work, and the CALL that dispatched the work
   comes back separately with a `tool_result` carrying what the run cost — and an
   interrupted call's receipt is not marked in error, so it reads as a clean
   finish whatever became of the work. Either can land last. So a stop is written
-  down the moment the kit takes it, and once a row reads `stopped` nothing later
+  down the moment the SDK takes it, and once a row reads `stopped` nothing later
   moves it: not the receipt, not a second notification, not the fold replaying
-  the whole record from the start. Without that, what he did is quietly rewritten
+  the whole record from the start. Without that, what they did is quietly rewritten
   into `done`, with no error and nothing on the screen to say so (bw-7ks.22.27).
-- **The kit's permission hook names the call, not the agent.** `canUseTool`
+- **The SDK's permission hook names the call, not the agent.** `canUseTool`
   carries an `agentID`, but the task messages carry no `agent_id` at all, so
   that id cannot be matched to the `task_id` a row is keyed by — it is a
   different id-space. Attribution is worked out instead from the parentage every
-  one of a helper's words already carries: the driver notes, as it reads them,
-  which calls a helper made, and `toolUseID` then leads back to the call that
-  sent the helper and from there to its row. Nothing new is asked of the kit.
+  one of a subagent's messages already carries: the driver notes, as it reads them,
+  which calls a subagent made, and `toolUseID` then leads back to the call that
+  started the subagent and from there to its row. Nothing new is asked of the SDK.
 - **A row waiting to be answered says so itself.** It reads `waiting on you`
   from the moment the ask goes out until it is answered, said by the driver
-  rather than waited for from the kit's next report about that task — which is
+  rather than waited for from the SDK's next report about that task — which is
   the whole reason a row's state is not a boolean. In-background state arrives
-  the other way round, from the kit: `task_updated.is_backgrounded`, which is
+  the other way round, from the SDK: `task_updated.is_backgrounded`, which is
   the ONLY message that carries it — a launch does not, so work started in the
   background arrives looking exactly like work started in front of you, and the
   click is what finds out which it was.
 - **Which controls exist is a per-session answer**, carried on `session.menu` as
-  `agentControls` and defaulting to none. A brand declares only the tiers it
+  `agentControls` and defaulting to none. A provider declares only the tiers it
   has, a chat nobody is driving declares none — which is the truth, there is
   nothing there to steer with — and a tier not declared is not drawn. The relay
   sends the turn to the parent first and marks the row second, so a row never
@@ -1878,126 +1878,126 @@ which is a way of getting it wrong (kit 2.1.237, measured 2026-08-20):
 - **A click that does not land says so.** All three tiers come back to life the
   moment the ask is answered, a refusal included — so nothing on the screen
   tells a refused stop from one that worked unless the refusal itself is drawn,
-  and the reader walks away believing an agent is stopped that is still running.
+  and the user walks away believing an agent is stopped that is still running.
   It is drawn where it happened: under the two controls on that row, and under
   the relay box in the pane, in the far end's own words. The relay also keeps
   the typed words in the box, because emptying the box is how the pane says they
   went (bw-7ks.22.34).
 
-**Four faults this closes on the way past**, each of which is why the picture is
+**Four faults this closes on the way past**, each of which is why the data is
 missing today rather than merely thin:
 
-- a helper's words are never forwarded, because the driver does not ask for them
+- a subagent's messages are never forwarded, because the driver does not ask for them
   (bw-7ks.22.2);
-- "sent off" is filed as `detail`, so the one line that exists is hidden by
+- the subagent start is filed as `detail`, so the one line that exists is hidden by
   default, and the line saying it came back is not drawn at all: the driver
-  skips a quiet line a line just before it already said — meant for the kit
-  reporting one thing in two shapes — and a helper's own words were kept in that
-  same breath, so a helper answering "DONE" ate "DONE (completed)", which quotes
+  skips a quiet line a line just before it already said — meant for the SDK
+  reporting one thing in two shapes — and a subagent's own messages were kept in that
+  same breath, so a subagent answering "DONE" ate "DONE (completed)", which quotes
   it by design. The panel then said finished while the conversation never said
-  it came home (bw-7ks.22.6);
+  it completed (bw-7ks.22.6);
 - a chat read back from the record has **no agents at all**: not a flattened
-  helper, not a dropped one — none. The kit files a helper's whole conversation
+  subagent, not a dropped one — none. The SDK files a subagent's whole conversation
   in a file of its own beside the record, `<chat>/subagents/agent-<id>.jsonl`,
-  with an `agent-<id>.meta.json` naming the call that sent it off, and the
+  with an `agent-<id>.meta.json` naming the call that started it, and the
   chat's own record keeps one call and one answer. Nothing here ever opened
   that directory, so a chat found on disk had an empty panel, nothing to open,
-  and a card only a helper ever touched on no chat anywhere. The fix reads
+  and a card only a subagent ever touched on no chat anywhere. The fix reads
   those files at import and says them as the events the live wire would have
-  carried, so one drawing serves both paths (bw-7ks.22.7, kit 2.1.237,
+  carried, so one drawing serves both paths (bw-7ks.22.7, SDK 2.1.237,
   measured 2026-08-20; the tail reader's line discarding sidechain messages is
   vestigial — no such line reaches a parent's record on this version, and it
-  still guards against pointing the tail at a helper's own file);
-- **how a helper went is on the call that sent it, and nowhere in its own
-  record.** A helper's file says what it did and stops there: nothing in it
-  marks a last line as last, let alone as a failure, and a helper that gave up
+  still guards against pointing the tail at a subagent's own file);
+- **how a subagent ended is on the call that started it, and nowhere in its own
+  record.** A subagent's file says what it did and stops there: nothing in it
+  marks a last line as last, let alone as a failure, and a subagent that gave up
   said so only in words. The answer is the `is_error` on the `tool_result`
   answering the Task call — the same signal the live driver reads to choose
   `done` from `failed`. Both the reading paths ignored it and drew every row
-  finished, so a helper watched failing was green when the chat was reopened,
-  and one that failed while a reader followed it went green the moment its
+  finished, so a subagent seen failing was green when the chat was reopened,
+  and one that failed while the user followed it went green the moment its
   answer landed (bw-7ks.22.28);
 - a chat nobody is driving says nothing about what it cost, and what it cost is
-  mostly the work it sent away. The claim this job opened with — that a turn's
+  mostly the work its subagents did. The claim this job opened with — that a turn's
   cost counts the main loop only — is **false for a live Claude chat** and was
-  measured false on the way past (2026-08-20, kit 2.1.237): a turn that sent one
-  agent off reported `$0.2399167`, which is its own `$0.232197` plus that
-  helper's `$0.007720` exactly, and the kit's own contract says the dollars
+  measured false on the way past (2026-08-20, SDK 2.1.237): a turn that started one
+  subagent reported `$0.2399167`, which is its own `$0.232197` plus that
+  subagent's `$0.007720` exactly, and the SDK's contract says the dollars
   cover the same calls as its per-model totals — main loop, Task subagents,
   sidechains and workflow agents alike. Only its `usage` field is main-loop-only,
   and that is the field the fullness gauge wants. What was genuinely missing is
   the other chat: one found on disk has no result message to read a figure off,
   so it showed no spend at all. It now says one, worked out from the record —
-  every turn the chat itself was answered on, plus the whole of every helper's
+  every turn the chat itself was answered on, plus the whole of every subagent's
   own file — and in tokens, because tokens are what a record states and a price
   worked out here from a table of our own would be a guess wearing a dollar sign
   (bw-7ks.22.8, and see bw-wg89 for what the same misreading does to the spend
   view).
 
-**One seam, both brands** (§2.1). The vocabulary grows by three lines and a
-command family, and a brand is still one driver file:
+**One seam, both providers** (§2.1). The vocabulary grows by three lines and a
+command family, and a provider is still one driver file:
 
 - `agent.started` / `agent.progress` / `agent.finished` — the row and its
   numbers;
 - `message.started` gains `parentToolCallId`, exactly as `tool.started` already
-  carries it, so a helper's speech is filed under its own row by the same
+  carries it, so a subagent's messages are filed under its own row by the same
   attribution that already files its calls there;
 - `agent.stop`, `agent.park`, `agent.say` — the three tiers, going the other
   way.
 
-**A helper's ending and its last words race, and the ending usually wins.** A
-native Claude helper is ended in one of three ways, and only one of them is the
-helper saying so: an ending of its own (`subagent_state_update`), the
+**A subagent's ending and its last messages race, and the ending usually wins.** A
+native Claude subagent is ended in one of three ways, and only one of them is the
+subagent reporting it: an ending of its own (`subagent_state_update`), the
 dispatching `Task` call completing, or the turn finishing. Launched async, the
-helper goes on talking after the first two, so whichever fired announced a
-result the reader could see was wrong: the card for a helper sent to read two
+subagent goes on writing after the first two, so whichever fired announced a
+result the user could see was wrong: the card for a subagent started to read two
 files said "I'll read both files." (measured on a live chat, 2026-09-03).
 
-So every place that ends a helper records the result it announced, and the end
-of the turn compares what the helper actually said against that — not against
+So every place that ends a subagent records the result it announced, and the end
+of the turn compares what the subagent actually said against that — not against
 any one path's idea of it, since which path fires is a race — and says the whole
 of it again if there is more. The record is kept across turns rather than
-drained with each one: an async helper outlives the turn that launched it, and a
+drained with each one: an async subagent outlives the turn that launched it, and a
 turn starting from an empty record would report its tail as though it were the
 whole report.
 
-There used to be a fourth ending: the chat speaking again, read as the helper
-being over because for some helpers the kit sends no ending at all. It is a
-guess about a helper that is still out, and on ten live runs it was wrong twice
-— the chat answered while the helper was still reading, and the card kept that
+There used to be a fourth ending: the chat speaking again, read as the subagent
+being over because for some subagents the SDK sends no ending at all. It is a
+guess about a subagent that is still running, and on ten live runs it was wrong twice
+— the chat answered while the subagent was still reading, and the card kept that
 first sentence until the correction landed, which on a failing run was after the
-reader had already looked. A helper still out is running; nothing but its own
+user had already looked. A subagent that has not ended is running; nothing but its own
 ending or the end of the turn says otherwise. What it says meanwhile is kept, so
 the turn's ending reports the whole of it.
 
-**The two ids a native helper arrives under.** `subagent_spawned` names a
-session id; the helper's actual work arrives on the parent session stamped
-`_meta.claudeCode.parentToolUseId` — the `Task` call — and the kit sends no
+**The two ids a native subagent arrives under.** `subagent_spawned` names a
+session id; the subagent's actual work arrives on the parent session stamped
+`_meta.claudeCode.parentToolUseId` — the `Task` call — and the SDK sends no
 `tool_call` start for it. The only authoritative join is
 `_meta.claudeCode.toolResponse.agentId` on that call's update, which arrives
 after the rows are already drawn and, in async mode, carries no content at all.
-Where exactly one helper is out and its call was never announced, the call is
-taken to be that helper's; where two are out, no guess is made and the rows keep
+Where exactly one subagent is running and its call was never announced, the call is
+taken to be that subagent's; where two are out, no guess is made and the rows keep
 the call they came with. Being wrong here opens an empty pane.
 
 **A message the provider replaces is finished, not left open.** Claude starts a
 second message in the same place — same session, same parent — without
 completing the first, and there is no completion of its own to wait for. The
 replacement is the ending: measured on a live chat, two of a turn's four
-messages were started and never finished, so the reader's transcript kept them
+messages were started and never finished, so the user's transcript kept them
 open for the rest of the session.
 
-Codex helpers shipped 2026-03-16 and are the same shape: their own definition
+Codex subagents shipped 2026-03-16 and are the same shape: their own definition
 file, their own model and effort, threads the parent surfaces, steering asked of
 the parent. So the capability matrix row that said Codex has none is stale, and
-is corrected in §3.3. Where a brand cannot do one of the three tiers, that
+is corrected in §3.3. Where a provider cannot do one of the three tiers, that
 control is hidden and nothing is faked (decision 13).
 
 #### 8.2.8 What the plan has left (bw-malh)
 
 Constraint: the chat's own line says how much of the account's five-hour window
-is gone and when it comes back, and how much of the week is gone beside it, and
-clicking either opens the whole usage picture — the week scoped to a model,
+has been used and when it resets, and how much of the week has been used beside it, and
+clicking either opens the whole usage view — the week scoped to a model,
 credits, and what the spending has gone on.
 
 Both figures are drawn, and each carries its own colour: the week is what a run
@@ -2008,13 +2008,13 @@ which is a panel line, not a status line.
 Why: the line already carried this turn's dollars and the conversation's room,
 and neither is the thing that actually stops the work. What stops it is the plan
 window, and until now it could only be read by leaving the app and typing
-`/usage` in a terminal — so the first the reader knew of it was an agent
+`/usage` in a terminal — so the first the user knew of it was an agent
 refusing to run.
 
 Three decisions worth keeping:
 
 **Account-wide, so the server owns it and no screen asks.** Every chat on the
-machine spends the same allowance. The sidecar reads it on a beat of its own —
+machine spends the same usage limit. The sidecar reads it on a beat of its own —
 every thirty seconds, for as long as any page is connected and not once when
 none is — and says it down the app-wide feed (`/api/live`) as a `usage` frame. That frame belongs to no
 session: it is never written into a chat's transcript, and a page opening is
@@ -2025,41 +2025,41 @@ Polling from the browser is what this replaced. The chips then moved only when
 the chat they sat on moved, so a conversation left sitting while another spent
 showed a figure minutes old (bw-dmoe).
 
-**The kit is asked through one helper of ours, and nothing is derived.** The
+**The SDK is queried through one function, and nothing is derived.** The
 five-hour and weekly figures are the server's, reached through the Claude SDK's
 own `/usage` channel. The sidecar keeps a session of its own with nothing to say
 for the purpose, and shuts it down after four idle minutes — measured
 2026-08-20: 1.9s cold, 0 tokens. Asking whichever chat happens to be running was
-tried and removed: the answer then depended on which chat that was, and the kit
+tried and removed: the answer then depended on which chat that was, and the SDK
 serves a five-minute-old snapshot from disk, without saying so, when its live
 read fails.
 
 That snapshot is why an answer is weighed before it is drawn (`believable()`).
 A window whose percentage has FALLEN while its reset time has not moved cannot
-be true — an allowance is not un-spent inside its own window — and neither can
+be true — a usage limit is not un-spent inside its own window — and neither can
 an answer that has dropped the five-hour or weekly figure altogether. Either is
 refused, the last good reading stands, and the next read is five seconds later
 rather than a full beat. A real fall comes with a new reset time and is
 believed. Nothing here counts tokens or adds up dollars to guess at a
-percentage; a guessed allowance is worse than none.
+percentage; a guessed usage limit is worse than none.
 
 **A window nobody has draws nothing.** On an API key, on Bedrock, on Vertex,
 `rate_limits_available` is false and both chips are absent — because a chip reading
 0% there says "nothing spent", which is the opposite of "this account has no
 plan window at all". The reading is in `src/workbench/plan-usage.ts`, shared by
-the sidecar that normalises the kit's answer and the browser that draws it, and
+the sidecar that normalises the SDK's answer and the browser that draws it, and
 tested against a real captured answer rather than a hand-written one: the answer
 carries more than its published type admits, including windows under codenames
 no plan of ours has.
 
-Colour is a floor, never a ceiling: the server ranks each window itself and its
+Colour is a floor, never a limit: the server ranks each window itself and its
 ranking is believed, but 80% and 95% raise the ranking anyway, so a build that
 sends no severity cannot draw a calm chip at 99%.
 
 **The chips are buttons, because they are the only door.** A `Badge` renders a
 `<span>`, and a click handler on a span is reachable by mouse and by nothing
 else — no tab stop, no Enter, nothing for a screen reader to press. These chips
-are the only way into the usage picture anywhere in the app, so each is a real
+are the only way into the usage view anywhere in the app, so each is a real
 `<button>` inside the badge (the pattern `ReportChip` already uses) and
 announces the whole sentence rather than its own shorthand: `wk 56%` read aloud
 is not a sentence. `scripts/shoot-plan-usage.mjs` proves it the way a reader
@@ -2087,36 +2087,36 @@ manager's reading of it, 2026-08-21: "just make sure everything about the state
 of chat is intuitive. currently its awful."
 
 **One reading, four drawings.** `src/workbench/chat-state.ts` is a pure function
-from what the driver last published and what the sidecar says about the holder,
+from what the driver last published and what the sidecar says about external sessions,
 to the three facts. Every screen draws that and nothing else, so they cannot
 disagree; it is a function rather than a component because the sidebar row, the
 chat's own line and the tray all need the answer and none of them are in
 the same tree.
 
-**The strip is gone; the tray is not.** The bar carried both — what runs beside
+**The strip has been removed; the tray is not.** The bar carried both — what runs beside
 what waits — until 055a5c8 took the running half out and left the waiting half,
-so what follows the owner across every screen is now the tray alone. Nothing
+so what follows the user across every screen is now the tray alone. Nothing
 under it changed: `isRunning` still answers the same question for the chat's own line, and the strip itself is one component in the history if
 it is ever wanted back. An e2e case went on asking for it for a week and failed
 on an element deliberately deleted (bw-t26l.20).
 
 **Ten words, one list, and never one word for five things.** `DOING_WORD` in
-`chat-state.ts` is the whole vocabulary a chat may be in — summarising itself,
-thinking, answering, running a command, waiting on the reader, retrying, a
-helper working, working, idle, and unknown — each with its own mark
+`chat-state.ts` is the whole vocabulary a chat may be in — compacting itself,
+thinking, answering, running a command, waiting on the user, retrying, a
+subagent working, working, idle, and unknown — each with its own mark
 (`DOING_MARK`) and its own answer to whether a clock counts against it
 (`DOING_COUNTS`). Every screen reads that one table. Before it, a running chat
 was a single yes-or-no: busy, or not. The manager's screenshot, 2026-08-22, is
 a two-minute compaction drawn as `Working 1h 38m` beside a command card that
 had already finished — one word for a compaction, a think, a permission prompt
-nobody had answered, a wait on a usage limit, and three helpers grinding away.
+nobody had answered, a wait on a usage limit, and three subagents still running.
 
 **Told beats read, and the order is a rule.** `whatItIsDoing` combines exactly
 two tiers. **Told** is a signal the session emitted about itself: our own
 driver's published state, or a hook the session fires as it enters a state
 worth naming. **Read** is what was worked out from the tail of its record. The
 failure the order prevents is one-sided — a read that overrides a told signal
-draws a confident wrong word (a summarising chat is silent, and silence reads
+draws a confident wrong word (a compacting chat is silent, and silence reads
 as somebody who walked away), while a told signal that overrides a read one is
 only ever more specific than what it replaced. `unknown` on either side is that
 side declining to answer, not an answer, so it never displaces the other.
@@ -2124,14 +2124,14 @@ side declining to answer, not an answer, so it never displaces the other.
 **The told tier distrusts its own file.** A session writes
 `<config>/sessions/<id>.doing.json` beside the marker Claude Code writes — the
 `doing` hook does the writing, and it is registered in the **project's** own
-`.claude/settings.json` by `atelier init`, never in the reader's global one
+`.claude/settings.json` by `atelier init`, never in the user's global one
 (`docs/hooks.md`) — and
 `doing-told.ts` reads it as nothing-said whenever it is unreadable, not JSON,
 carries a word the table does not have, carries a clock more than a minute
 ahead of ours, or makes a claim old enough that the session has plainly moved
 on. A told claim stands only while the conversation is silent — the record's next
-line is what ends it, so the gate rides two events and none whose job is to
-take a claim back — and a told summarising claim expires at fifteen minutes — far past the longest run
+line is what ends it, so the hook is registered on two events and none whose job is to
+take a claim back — and a told compacting claim expires at fifteen minutes — far past the longest run
 measured on this machine (371s) and far short of a wait anybody would sit
 through. A permission prompt never expires: it stands until a person answers
 it, and people go to lunch.
@@ -2143,7 +2143,7 @@ The turn behind it is said quietly, and only when it adds thirty seconds or
 more (`turnWorthSaying`). They used to be one number and it was the turn's, so
 a forty-second compaction read as an hour and a half.
 
-**One state has a known length, so one state gets a bar.** Summarising, and
+**One state has a known length, so one state gets a bar.** Compacting, and
 nothing else. `summaryFill` fills against 124 seconds — the middle of 453 runs
 recorded on this machine, half of them inside 108–140s — and holds at 95%
 rather than claiming to finish, because the real finish lands on top of it.
@@ -2154,7 +2154,7 @@ two was slower, and a bar filling against one measurement is less honest than
 one filling against 453.
 
 **The runs are measured by the beat that was already running.** The sidecar's
-own beat watches each chat enter and leave summarising and writes the length to
+own beat watches each chat enter and leave compacting and writes the length to
 `summary_run` (`summary-runs.ts`). The beat itself never opens a database: the
 memory is injected once at boot, so the whole reading still works with none at
 all. A run longer than half an hour is discarded rather than recorded — that is
@@ -2162,23 +2162,23 @@ a closed laptop, not a compaction — and a chat killed mid-run writes nothing,
 since a run that never ended has no length.
 
 **The mark is the same mark, ours or somebody else's.** A spinner, the verb in
-its own words, and the seconds — the picture §8.2.2 defines for our own agent —
+its own words, and the seconds — the display §8.2.2 defines for our own agent —
 is what a chat a terminal holds draws too, because to a reader those are the
-same fact. A chat waiting on the reader wears a different mark, a hand, since it
+same fact. A chat waiting on the user wears a different mark, a hand, since it
 is not working and saying so is the point.
 
-**Who holds it never stands in place of the doing, and is said once.** Another
-program holding the conversation is a third fact, drawn as a small external mark
-beside the conversation's name, with the kind of holder in its tooltip — a
-terminal, or a program driving through the kit. It is drawn only on chats
-somebody else holds, so it means something by being there; the word it replaced
+**Which program has it open never replaces what it is doing, and is said once.**
+Another program having the conversation open is a third fact, shown as a small
+external mark beside the conversation's name, with the kind of client in its
+tooltip — a terminal, or a program driving through the SDK. It is shown only on
+chats open in another program, so it means something by being there; the word it replaced
 meant "occupied" and was read as "working", which is the whole of what went
 wrong.
 
 It used to be said twice: the mark beside the name, and an `external` badge on
 the line below carrying the same word again. On a two-line row that is one fact
-occupying both lines, and the mark is the one the reader meets first, so the
-badge was removed and its tooltip's sentence — the holder — moved onto the mark
+occupying both lines, and the mark is the one the user sees first, so the
+badge was removed and its tooltip's sentence — the client — moved onto the mark
 (bw-68kf.1). The badge's own history is why the sentence was kept rather than
 dropped: it first shipped as `secondary`/`outline`, a pair `Badge` has no
 compound rule for, so it fell back to the same flat grey as an idle mark and
@@ -2186,46 +2186,46 @@ disappeared into the background of the selected row (bw-96is.10, bw-96is.19) —
 twice fixed for being unreadable, and a mark nobody can read is worth what the
 tooltip says and no more.
 
-**A hold that claims nothing opens no line.** The chip draws nothing at all for
-a hold whose holder reports neither a state nor a verb, and the badge used to be
-the only thing on that second line for such a chat. Without it the rail asks for
-a word before it opens the line, or a held row would carry an empty strip under
-its name (`chat-sidebar.tsx`).
+**An external session that reports nothing opens no line.** The chip renders
+nothing at all for an external session whose client reports neither a state nor
+a verb, and the badge used to be the only thing on that second line for such a
+chat. Without it the sidebar requires a word before it opens the line, or such a
+row would carry an empty strip under its name (`chat-sidebar.tsx`).
 
-**A held chat has no writing box, and the line in its place agrees with the
+**An external session has no composer, and the line in its place agrees with the
 mark.** The box used to be drawn in full and refuse every keystroke — a locked
 door where there is no door — because a message typed into it would wake a
 second agent on the same record (§6.3.3). What stands there instead is one
-sentence, and its words come from the same reading the mark does (`heldLine`),
+sentence, and its words come from the same reading the mark does (`externalSessionLine`),
 so the two cannot contradict: they *have this chat open*, and only when the mark
-says working does the sentence add that they are working in it now. It promises
-the box back when they **let go**, not when they stop — a terminal that has gone
-quiet still holds the conversation, and the box does not return until it exits
-(bw-96is.9). What refuses a send is that there is no box to send from, and not
-a flag on the button: the send carried a leftover `|| held` that could never
-come out true, since the branch it lives in only exists while nothing else holds
-the chat, and it is gone (bw-96is.23).
+says working does the sentence add that they are working in it now. It says the
+box returns when they **close it**, not when they go idle — a terminal that has
+gone quiet still has the conversation open, and the box does not return until
+it exits (bw-96is.9). A send is refused because there is no box to send from,
+not because of a flag on the button: the send carried a stale check for an
+external session that could never be true, since the branch it lives in only
+runs while no other program has the chat open, and it has been removed (bw-96is.23).
 
 **Three screens say who has the chat, and the sentence is written once.** The
-badge's tooltip, the line where the writing box would be, and the sidecar's
-refusal when a message is sent into a held conversation anyway all read
-`HOLDER_WORD` (`chat-state.ts`), which the sidecar imports across the process
+badge's tooltip, the line where the message input would be, and the sidecar's
+refusal when a message is sent into an external session anyway all read
+`CLIENT_LABEL` (`chat-state.ts`), which the sidecar imports across the process
 boundary like everything else it shares with the screen. Typed out separately
-they had already drifted — two of them said the holder *has this chat open* and
-the third said it was *working in* it, which is the swap this whole change
-removed, surviving in the one sentence a reader sees only when he has already
-been refused (bw-96is.13). The constant carries no full stop: the tooltip ends
+they had already drifted — two of them said the client *has this chat open* and
+the third said it was *working in* it, which is the confusion this whole change
+removed, surviving in the one sentence the user sees only after a send has
+already been refused (bw-96is.13). The constant carries no full stop: the tooltip ends
 the sentence, the line continues it.
 
 **Both marks carry an edge, so their shape does not depend on what they stand
 on.** A mark at rest is filled with the theme's `secondary`, and in every theme
 this app ships that is the same colour as `accent`, which is what fills the row
-the reader has open — so "Idle" and "Asleep" lost their shape on exactly the row
-he was looking at and read as loose text (bw-96is.16). The fill stays, because
+the user has open — so "Idle" and "Asleep" lost their shape on exactly the row
+they were looking at and read as loose text (bw-96is.16). The fill stays, because
 on the other forty rows it is right; what is added is a border mixed from the
 mark's own text colour rather than named from a theme token, since `border` too
 equals `secondary` in half the themes while the text has to contrast with the
-fill or the mark could not be read at all.
+fill or the mark could not be loaded at all.
 
 The badge beside it had the same disappearing act, and this document said for a
 while that it had already been cured. It had not. The cure named there —
@@ -2260,7 +2260,7 @@ hiding is the label inside it, and that is what the check measures.
 
 **A chat that is asleep says nothing at all.** Most of a list is asleep, and a
 pill on every row is a pill on none. The mark appears only when there is
-something to say — working, waiting, reachable, or held.
+something to say — working, waiting, reachable, or open elsewhere.
 
 **One clock for the page.** The seconds come off a single interval shared by
 every chip, so a list of forty rows costs one beat a second rather than forty,
@@ -2274,17 +2274,17 @@ the pane was opened; a row's, read when the list was drawn — is the freshest
 thing there is, and drawing it is right. After it has spoken and the connection
 has dropped, that same fetch is *older than what was just thrown away*: drawing
 it restarts a mark that had stopped and counts its seconds from whenever the
-pane happened to be opened, through up to the thirty-second retry ceiling, and
+pane happened to be opened, through up to the thirty-second retry limit, and
 nothing on the screen tells it from a chat somebody is really in. So the store
-remembers whether it has ever been told, and `useHeldFactsAreOld` is the one
-word both screens read — spoken before, silent now. On it each keeps the holder
-and forgets the doing (`holderOnly`): the badge stays, because a terminal does
+remembers whether it has ever been told, and `useExternalSessionsStale` is the one
+word both screens read — spoken before, silent now. On it each keeps the external session
+and drops its activity (`withoutActivity`): the badge stays, because a terminal does
 not walk away because a browser lost its connection, and the mark and its clock
 go, because that is the half that was changing second by second. Whether a chat
-is held at all is never degraded this way — it still falls back to what the
-fetch said, which is what keeps the writing box shut on somebody else's
+is open elsewhere at all is never degraded this way — it still falls back to what the
+fetch said, which is what keeps the message input shut on somebody else's
 conversation (bw-dmxj.12, bw-96is.22). A drop clears both halves of what the
-stream said; the map of what each holder is doing carried a comment claiming it
+stream said; the map of what each external session is doing carried a comment claiming it
 already did, and did not.
 
 #### Worktrees
@@ -2329,15 +2329,15 @@ lands on that chat with the ask focused.
 that is asked to make one (§8.3).
 
 **(c) Glance strip.** A collapsible one-line-per-running-session strip under the
-header: brand, project, title, current activity, elapsed. Same global stream,
+header: provider, project, title, current activity, elapsed. Same global stream,
 same store.
 
-**(d) Phone, home network only.** axum already binds `0.0.0.0:3008`, so the
+**(d) Phone, local network only.** axum already binds `0.0.0.0:3008`, so the
 app is reachable today; the sidecar stays on loopback and is reached only
 through the proxy, so the workbench adds no new exposed port. On top of that,
 the workbench routes carry a middleware that refuses a peer address outside
-loopback and the RFC1918 private ranges — "home network only" implemented as
-a check rather than as a hope. Plus a responsive chat layout: the sidebar
+loopback and the RFC1918 private ranges, which enforces local-network-only
+access. Plus a responsive chat layout: the sidebar
 collapses to a drawer under 768px and the composer stays reachable.
 
 **(e) Search across conversations.** `GET /search?q=` over `message.text`,
@@ -2349,7 +2349,7 @@ Opened from inside a project, it starts in that project, the way the files
 search always did (bw-c1ti). The box opens already reading
 `project:<name>`, which the Project menu reads back and which can be deleted to
 search every project again — the scope is a word in the query, never a hidden
-setting. The AI ask has no box to read, so it is held to the project on the
+setting. The AI ask has no box to read, so it is restricted to the project on the
 server instead: it carries the project id, and every search its agent makes is
 made there whatever its own query names.
 
@@ -2386,23 +2386,23 @@ new page reading the old frame threw inside `EventSource.onmessage`, and the
 throw was invisible: every other frame went on arriving, the list went on
 drawing rows with their titles and times, and the screen was simply, silently,
 permanently wrong about the one fact the whole job was about — no moving mark
-and no badge on any held chat, until the tab was closed. Measured on the running
+and no badge on any external session, until the tab was closed. Measured on the running
 copy 2026-08-21: sidecar up since 10:51, page served 13:48, the wire still
 carrying `conversations` at 14:00.
 
 So `absorb` checks the shape of the one frame that carries structure, the
 message handler catches anything else, and both answer the same way:
-`useHelperMismatch()` goes true, the list draws one line saying the helper is out
-of date, and the rest of the stream keeps working. What is known about who is
-holding a chat goes to `null` — never to an empty set, which would draw every
-held chat as free and open the writing box on a conversation somebody is typing
+`useServerMismatch()` goes true, the list draws one line saying the server is out
+of date, and the rest of the stream keeps working. What is known about which
+chats are open elsewhere goes to `null` — never to an empty set, which would show
+every external session as free and open the composer on a conversation somebody is typing
 in, the exact door `bw-dmxj.12` closed. It clears itself on the first frame that
 does read, so a restarted sidecar heals the open tab without a reload
-(bw-96is.24; `helper-of-another-age.test.tsx`).
+(bw-96is.24; `server-of-another-age.test.tsx`).
 
 **The rule.** A wire word this app owns both ends of is still a wire word across
 time, because the two ends are restarted independently. Changing what one
-carries needs the reader to survive the older cargo and say so — the checks that
+carries needs the user to survive the older cargo and say so — the checks that
 matter are the ones that feed the page the PREVIOUS version's own frame.
 
 ### 8.7 The two token numbers
@@ -2411,17 +2411,17 @@ The gauge on a chat's status line is a way in, not a label. Clicking it opens
 `src/workbench/token-view.tsx`, which holds the only two token figures a chat
 has and says in words which of them resets.
 
-**Now — what fills the window.** Only the kit can answer this. The record on
+**Now — what fills the window.** Only the SDK can answer this. The record on
 disk holds what each turn COST, never what the next prompt will be MADE OF: the
 system prompt, the tool schemas, the skills and the memory files are never
 written into it. So `ClaudeDriver.windowNow()` asks the SDK's
 `Query.getContextUsage()` down the channel that is already open — measured
 2026-08-20 at ~1.4s and **0 tokens**, no turn taken — and
-`src/workbench/window-now.ts` normalises the answer for the browser. Three
+`src/workbench/context-breakdown.ts` normalises the answer for the browser. Three
 kinds of band come back and they are kept apart: the filled ones (which sum
 exactly to `totalTokens`), the room ("Free space", "Autocompact buffer"), and
 the deferred tools, which are NOT in the total because they cost nothing until
-something calls them. `messageBreakdown` is the kit's own walk of the messages
+something calls them. `messageBreakdown` is the SDK's walk of the messages
 and does **not** reconcile with the conversation band it sits under — 6,587
 against a 4,504 band on a fresh chat — so `Inside.total` is the parts added and
 the panel says so on the page rather than quietly implying agreement.
@@ -2430,7 +2430,7 @@ A chat this app is not driving cannot be asked at all, and is told so:
 `NOT_OURS_TO_ASK` is printed verbatim rather than a figure worked out here from
 a guess (decision 13).
 
-The gauge takes its window from the same answer. The kit's ordinary messages
+The gauge takes its window from the same answer. The SDK's ordinary messages
 almost never state one, so the line sat on the 200,000 default while a session
 actually running on a million read 3% full — and the panel that gauge opens,
 which asks outright, said `26k/1M` on the same screen (bw-3ug7.11). So
@@ -2441,7 +2441,7 @@ reads as a million (bw-3ug7.12).
 
 Both this panel and the plan-usage panel beside it stand at the height of the
 screen and scroll their own bodies. They were each one growing box with
-`overflow-y-auto` and no ceiling, so a long picture ran off the bottom of the
+`overflow-y-auto` and no limit, so a long panel ran off the bottom of the
 window with its last rows unreachable (bw-3ug7.13, bw-3ug7.14).
 
 The chip's test hook belongs on the painted pill, not on the button inside it.
@@ -2451,7 +2451,7 @@ what is drawn — which would have kept that check passing straight through the
 overlap it exists to catch (bw-3ug7.9). The button carries a hook of its own,
 `context-chip-open`, as the plan chips do.
 
-**Ever — what the task has spent.** `src/workbench/token-picture.ts`, over the
+**Ever — what the task has spent.** `src/workbench/task-spend.ts`, over the
 chat's own record file, whole. Two traps, both measured on record `bde56edd`:
 
 1. One answer is written as SEVERAL lines — thinking, words, each tool call —
@@ -2462,15 +2462,15 @@ chat's own record file, whole. Two traps, both measured on record `bde56edd`:
    blocks are divided between them rather than repeated, and deduplicating both
    lost two calls in five.
 2. `getSessionMessages()` hands back only the turns since the last compaction —
-   37 turns of a record holding 2,313. `allLines()` in
+   37 turns of a record containing 2,313. `allLines()` in
    `workbench/src/record-tail.ts` reads the file whole instead (124ms on 30MB),
    which is the only source that spans every forgetting.
 
-Helpers are added in from their own files (`helpersOf`), so work sent away is
+Subagents are added in from their own files (`subagentsOf`), so subagent work is
 counted rather than lost with the agent that did it.
 
 **One route, both halves.** `GET /api/workbench/tokens?session=<id>` returns
-`TokenPicture`: `window` with `windowNote`, `spent` with `spentNote`. Either
+`TokenUsage`: `window` with `windowNote`, `spent` with `spentNote`. Either
 half may be null, and when it is, the note is a sentence a manager can read —
 the panel prints it rather than inventing a reason. Read once on open: neither
 number moves fast enough to follow, and the click pays for both.
@@ -2482,7 +2482,7 @@ No price, ever: tokens are never converted into money anywhere in this app
 
 ### 8.8 Orchestrator chats and their workers
 
-A chat can hand its coding to worker chats. The owner picks the agent and
+A chat can hand its coding to worker chats. The user picks the agent and
 account the workers run on with **Workers** in the chat bar, or **None** to turn
 them off. It is saved on the chat and can be changed at any time; an idle agent
 reconnects on its next message so it learns its new role (`session.workers`).
@@ -2532,7 +2532,7 @@ The design is docs/designs/orchestrator-workers.md.
 | `src/app/layout.tsx` | one `<WorkbenchGlobals/>` — tray + strip |
 | `package.json` | added dependency and script lines only; no existing line modified |
 | `tsconfig.json` | `workbench` added to `exclude` — the sidecar carries its own |
-| `playwright.config.ts` | `baseURL` reads `BEADS_E2E_URL`, so a worktree drives its own instance instead of the owner's |
+| `playwright.config.ts` | `baseURL` reads `BEADS_E2E_URL`, so a worktree drives its own instance instead of the user's |
 
 `server/src/db.rs`, `src/lib/api.ts` and everything under `reporting/` are not
 touched at all. If the build needs to exceed this list, that is a design
@@ -2542,12 +2542,12 @@ change and it gets said out loud, not absorbed.
 
 `workbench/` (the sidecar), `server/src/routes/workbench.rs` (proxy +
 supervisor), `src/workbench/**` (protocol types, store, chat UI, tray, strip,
-search, spend, plan usage, the token picture, report viewer), `tests/e2e/workbench.spec.ts`,
+search, spend, plan usage, the token usage, report viewer), `tests/e2e/workbench.spec.ts`,
 `tests/e2e/chat-settings.spec.ts`, this document.
 
 ### 9.3 Declared shortcuts
 
-- The kit's read loop is found in its shipped program by the name of the method
+- The SDK's read loop is found in its shipped program by the name of the method
   that runs it. A bundle that renames or restructures it fails the run outright
   rather than falling back to the type file, which is the point: half an answer
   read silently is the fault §8.2.4.4 exists for.
@@ -2565,40 +2565,40 @@ search, spend, plan usage, the token picture, report viewer), `tests/e2e/workben
 - The Claude terminal-session project guess reads the directory name as
   `cwd` with `/`→`-`. Observed on this machine, not documented; it degrades
   to "Unknown project", never to a wrong project silently.
-- A picture is inlined as a data URL in the event that carries it, so the
+- An image is inlined as a data URL in the event that carries it, so the
   transcript stays self-contained. A habit of pasting large images would grow
   the event log fast; the fix, when it is needed, is a blob beside the database
-  with the event holding a reference.
+  with the event storing a reference.
 - The side-by-side change view diffs the fragment the tool was handed
   (`old_string` against `new_string`), not the whole file before and after.
 - The body of anything is cut to `KEPT`, four thousand characters. A file
   bigger than that cannot be read to its end from the chat: the cut line says
   how many characters were left out, and the whole of it is on disk in the
-  kit's own record. Raising the number is a storage decision, not a drawing
+  SDK's transcript. Raising the number is a storage decision, not a drawing
   one (§8.2.5).
 - Every hook event is forwarded (§3.1), so an install with hooks pays for its
   own rules: one hook on this machine answers with 10.7 KB, and hook lines were
   12,474 of the 17,104 quiet bytes measured. Cutting every body to `KEPT` and
   dropping the two lines that need none is what keeps that bounded. An install
   without hooks pays nothing.
-- That the tool changes the permission mode by itself is held at driver level
+- That the tool changes the permission mode by itself is tested at driver level
   rather than in the browser, because whether the agent calls `ExitPlanMode` is
   the model's decision and a standing browser check resting on it goes red for
-  no reason. It was watched happening once by hand instead, 2026-08-19
+  no reason. It was watched happening once manually instead, 2026-08-19
   (`scripts/README.md`).
-- The plan figures come from the kit's own usage channel through a method the
+- The plan figures come from the SDK's usage channel through a method the
   SDK shouts is unstable (`usage_EXPERIMENTAL_…_DO_NOT_RELY_ON_THIS_API_YET`).
   A version that renames or drops it degrades to `available: false`, which draws
   no chips at all — the state this feature replaced — and never to a wrong
   number. The alternative was adding up tokens to guess at a percentage, and a
-  guessed allowance is worse than none.
+  guessed usage limit is worse than none.
 - The reading always costs a session of its own: the sidecar starts one with
   nothing to say, asks it, and shuts it down after four idle minutes. It sends
   no message and spends no tokens (measured 2026-08-20: 1.9s cold, 0 tokens),
   but it is a process, and an install that never opens a chat still starts one
   the first time a page connects.
 - The figure can be up to thirty seconds old, or thirty-five when an answer was
-  refused as the kit's stale snapshot. A five-hour window does not move fast
+  refused as the SDK's stale snapshot. A five-hour window does not move fast
   enough for that to mislead anyone.
 - A refusal that never ends would freeze the figure, so only the account's own
   two windows can cause one. A per-model row that stops appearing is believed:
@@ -2614,7 +2614,7 @@ search, spend, plan usage, the token picture, report viewer), `tests/e2e/workben
   Windows a marker a crash left behind whose number the system has since given
   to something else reads as a working chat until that program exits.
 - The lock only sees this machine. Two copies of the app on one machine share
-  the markers and so agree; a conversation held on another machine is invisible
+  the markers and so agree; a conversation open on another machine is invisible
   to both, which is a remote-machines question (§10, `bw-4rw`).
 - Following another program's chat is a poll, not a subscription: a stat every
   second and a half per chat being read. It is bounded by what is on screen —
@@ -2625,18 +2625,18 @@ search, spend, plan usage, the token picture, report viewer), `tests/e2e/workben
   here has one, so the branch where it overrides a pick — the picker refusing
   the change and saying which file beat it (§8.2.3) — is reasoned and unit-
   tested against a stand-in, never watched on a real managed install. It fails
-  towards saying so rather than towards a change the owner thinks he made.
-- The browser proof of a chat opening on his settings drives the PROJECT's own
-  `.claude/settings.json`, one layer above his own file, so a run never reads
-  past or writes into anything in his home. Which layer wins is proved in the
+  towards saying so rather than towards a change the user thinks they made.
+- The browser proof of a chat opening on their settings drives the PROJECT's own
+  `.claude/settings.json`, one layer above their own file, so a run never reads
+  past or writes into anything in their home. Which layer wins is proved in the
   unit cases instead, against real files in a temporary directory.
 
 - `tests/e2e/chat-live.spec.ts` carries this job's wording but has never been
-  run against it: its fixture wants the owner's own instance with a chat
+  run against it: its fixture wants the user's own instance with a chat
   actually running in it, which the isolated stack a check run builds cannot
   provide. What it covers is covered there by `chat-state.spec.ts` against a
   planted marker; the wording itself is unwatched.
-- No browser check kills the stream mid-session, so a held chat's mark stopping
+- No browser check kills the stream mid-session, so an external session's mark stopping
   when the connection drops (§8.2.9) is proved at both ends in unit cases — the
   store's word, the reading, the row builder — and by reverting each half, never
   on a drawn screen.
@@ -2647,40 +2647,40 @@ search, spend, plan usage, the token picture, report viewer), `tests/e2e/workben
   us; a node that drops it degrades to a Chat tab that never comes up, which is
   loud rather than subtle.
 
-- What the kit writes in the manager's own name is recognised by SHAPE, never
-  by wording (§8.2.4.3), so a message he genuinely types that is entirely one
-  tagged block, or one line in square brackets, is drawn as a machine note
-  rather than as his words. The cost of being wrong is one grey chip on a
-  message nobody was going to re-read; the alternative, matching the kit's
-  wordings, is wrong the day the kit rewords one of the sixty-three.
+- What the SDK sends with the user role is recognised by SHAPE, never
+  by wording (§8.2.4.3), so a message the user actually types that is entirely one
+  tagged block, or one line in square brackets, is drawn as a system message
+  rather than as user text. The cost of being wrong is one grey chip on a
+  message nobody was going to re-read; the alternative, matching the SDK's
+  wording, is wrong the day the SDK rewords one of the sixty-three.
 - Three of the four kinds in §8.2.4.4 are written down in no type file
-  anywhere: their shapes are read out of the strings the kit's shipped program
+  anywhere: their shapes are read out of the strings the SDK's shipped program
   is caught writing. So their lines read only the fields that program is caught
   writing, and the four fields beside the compaction setting — how big the
   window is, the point it folds at, whether the setting was imposed and where it
-  came from — are drawn nowhere, however useful they look. The day the kit
+  came from — are drawn nowhere, however useful they look. The day the SDK
   declares them, they can be read.
-- The kit's read loop is found by the name of the method that holds it. A bundle
+- The SDK's read loop is found by the name of the method that holds it. A bundle
   that renames it fails the check loudly rather than passing over a vocabulary
-  it could not read — which is the right way round, but it does mean a kit
+  it could not read — which is the right way round, but it does mean an SDK
   upgrade that moves the loop stops the check until somebody looks.
-- The gate that catches a code word pasted into a line reads the kit's own doc
+- The check that catches an identifier pasted into a line reads the SDK's doc
   comments, and only sees a field whose comment carries an example of the word
   ("a short snake_case reason set by the host CLI", `host_exit`). Two fields
-  qualify today. A code word the kit documents in prose without an example, or
+  qualify today. A code word the SDK documents in prose without an example, or
   does not document at all, is not covered — that one is still caught by the
   sweep over the manager's real record, but only once it has actually happened
-  to him.
+  to them.
 
 Three faults found under this section's work are filed rather than fixed, and
 each is still open: the menu of what a chat can do is republished whole every
 turn and is four fifths of the stored log (`bw-7bj`); a frontend-only change is
 never embedded in the installed binary, so the built product keeps serving the
-previous screen unless the frontend is built first by hand (`bw-a4o`); and
+previous screen unless the frontend is built first manually (`bw-a4o`); and
 every browser check and screenshot run leaves its chats on whichever list it
 was pointed at (`bw-guo`).
 
-Two more were found while the sent-off-agent panel was built and are filed
+Two more were found while the subagent panel was built and are filed
 open: a browser that loses its stream and reconnects is subscribed again but
 never re-follows the chat it was reading, so a chat another program is driving
 goes quiet after the first drop (`bw-tous`); and the chat's own working line
@@ -2734,11 +2734,11 @@ capability matrix or has a stated fallback.
 ## 12. Work items
 
 Ordered. Each is `what to do | how we know it is done`, and the done half is
-always a screen, per the owner's standing rule on this job.
+always a screen, per the user's standing rule on this job.
 
 1. **Sidecar, proxy and the Claude driver, end to end: one live conversation with a clickable permission ask.** | On `/project?id=<p>` → Chat tab, two screenshots one second apart during a turn show the same assistant message grown longer, with a Stop button beside it; a permission card reads "Allow Edit on `<path>`?" with Allow once / Allow always / Deny; after clicking Allow once the card collapses to "Allowed" and the tool row in the feed turns complete.
 
-2. **The rest of the transcript vocabulary: tool feed, diffs, images, todo list, subagents, cost.** | One screenshot of a finished turn shows all six at once — a row per tool call with name and summary, an expanded Edit row with before and after side by side and the changed lines marked, a pasted PNG rendered as a picture in the user's own bubble, the todo checklist with at least one item ticked and one running, an indented subagent block under its parent row, and a dollar cost chip in the turn footer.
+2. **The rest of the transcript vocabulary: tool feed, diffs, images, todo list, subagents, cost.** | One screenshot of a finished turn shows all six at once — a row per tool call with name and summary, an expanded Edit row with before and after side by side and the changed lines marked, a pasted PNG rendered as an image in the user's own bubble, the todo checklist with at least one item ticked and one running, an indented subagent block under its parent row, and a dollar cost chip in the turn footer.
 
 3. **Reports inline and in a modal.** | A screenshot of a report rendered as an inline preview card in the transcript, and after a click the same report filling a modal over the app.
 
@@ -2746,7 +2746,7 @@ always a screen, per the owner's standing rule on this job.
 
 5. **The Codex driver behind the same protocol, with the capability matrix hiding what it lacks.** | Two screenshots at the same size, a Claude chat and a Codex chat: both stream text and show tool rows; the Codex one shows a token-count chip and has no plan-approve control and no subagent panel; the Claude one shows a dollar chip and has both. (Blocked until `codex` is installed — see §11.3.)
 
-6. **The typed-command menu, per brand.** | A screenshot of the composer after typing `/` in a Claude chat shows a menu of that install's real slash commands with descriptions; the same composer in a Codex chat shows exactly four entries — Model, Review, Compact, Skills — with Skills expanding to the live skill list; running Compact in each puts a "compacted" divider in the transcript.
+6. **The typed-command menu, per provider.** | A screenshot of the composer after typing `/` in a Claude chat shows a menu of that install's real slash commands with descriptions; the same composer in a Codex chat shows exactly four entries — Model, Review, Compact, Skills — with Skills expanding to the live skill list; running Compact in each puts a "compacted" divider in the transcript.
 
 7. **Waiting-on-you tray, across projects.** | With sessions running in two different projects, a screenshot of the project list page `/` shows a header badge reading "2" and the tray open, listing both blocked sessions with project name and what each is waiting for; clicking a tray row lands on that chat with the ask focused.
 
@@ -2754,4 +2754,4 @@ always a screen, per the owner's standing rule on this job.
 
 9. **The phone layout.** | A 390×844 screenshot of a chat is readable with no horizontal scrolling and the composer in reach.
 
-10. **The acceptance run.** | `npx playwright test tests/e2e/workbench.spec.ts` reports 0 failures, and the screenshots the run saves under `tests/results/` show, one per assertion: an answer streaming in, a picture inline and a report open large.
+10. **The acceptance run.** | `npx playwright test tests/e2e/workbench.spec.ts` reports 0 failures, and the screenshots the run saves under `tests/results/` show, one per assertion: an answer streaming in, an image inline and a report open large.

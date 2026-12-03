@@ -5,7 +5,7 @@
  * the colour: a PDF and a log are both `text`, an HEIC and a PNG are both
  * `image`. This answers a different question — what the browser can actually
  * SHOW — and the two do not line up. A PDF opens in a frame and a log opens as
- * words. An HEIC is a picture no browser will draw and the store will not serve
+ * words. An HEIC is an image no browser will draw and the store will not serve
  * as one, so it gets the same tile a zip gets rather than a broken `<img>`.
  *
  * The lists here are the client's half of one agreement: the server decides
@@ -15,7 +15,7 @@
  * will not serve inline would draw an empty box, so the two lists are the same
  * list, written on both sides of the wire.
  */
-const PICTURE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp']);
+const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp']);
 const VIDEO = new Set(['mp4', 'm4v', 'webm', 'ogv', 'mov', 'mkv']);
 const AUDIO = new Set(['mp3', 'wav', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'flac']);
 const WORDS = new Set([
@@ -26,7 +26,7 @@ const WORDS = new Set([
 ]);
 
 /** What a reader can be shown of one attachment. */
-export type Look = 'picture' | 'video' | 'audio' | 'pdf' | 'words' | 'nothing';
+export type Look = 'image' | 'video' | 'audio' | 'pdf' | 'words' | 'nothing';
 
 /** What one file is, named and typed as far as anything knows either. */
 export interface Attached {
@@ -39,25 +39,25 @@ export interface Attached {
 /**
  * The type first, the name second.
  *
- * A picture that came out of a chat's own record is called `Picture 1` and has
+ * An image that came out of a chat's own record is called `Image 1` and has
  * no extension at all — the harness never wrote one — so a look worked out from
  * the name alone read it as an unopenable file and a reader clicking it got an
  * empty box instead of the viewer they have had all along. Its `mime` was
  * `image/png` the whole time. The name is the fallback, for the phones that
  * hand back a file with no type (bw-ad3r.6) and for a path typed into the
- * writing box, which has a name and nothing else.
+ * message input, which has a name and nothing else.
  */
 export function lookOf(file: Attached | string): Look {
   const { alt, mime } = typeof file === 'string' ? { alt: file, mime: undefined } : file;
   const said = (mime ?? '').toLowerCase();
-  if (said.startsWith('image/')) return 'picture';
+  if (said.startsWith('image/')) return 'image';
   if (said.startsWith('video/')) return 'video';
   if (said.startsWith('audio/')) return 'audio';
   if (said === 'application/pdf') return 'pdf';
   if (said.startsWith('text/')) return 'words';
 
   const extension = alt.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
-  if (PICTURE.has(extension)) return 'picture';
+  if (IMAGE.has(extension)) return 'image';
   if (VIDEO.has(extension)) return 'video';
   if (AUDIO.has(extension)) return 'audio';
   if (extension === 'pdf') return 'pdf';
@@ -65,7 +65,7 @@ export function lookOf(file: Attached | string): Look {
   return 'nothing';
 }
 
-/** Whether opening this attachment would show the reader anything. */
+/** Whether opening this attachment would show the user anything. */
 export function opens(file: Attached | string): boolean {
   return lookOf(file) !== 'nothing';
 }

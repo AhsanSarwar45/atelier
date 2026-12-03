@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { VisualArtifactView } from '../visual-artifact-view';
 
 vi.mock('mermaid', () => ({ default: { initialize: vi.fn(), render: vi.fn() } }));
@@ -26,7 +27,7 @@ describe('interactive visual mockups', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open artifact full screen' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getAllByTestId('mockup-artifact')).toHaveLength(2);
-    // Pressed where the reader is: inside the window, whose focus is on its close control.
+    // Pressed where the user is: inside the window, whose focus is on its close control.
     expect(screen.getByRole('button', { name: 'Close full-screen artifact' })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

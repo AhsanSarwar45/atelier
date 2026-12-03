@@ -8,18 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Scope = { install: boolean; project: boolean | null };
 /** What the app's server holds; the settings read and write it over HTTP. */
-let held: { enabled: Scope; approval: Scope };
+let stored: { enabled: Scope; approval: Scope };
 let puts: Array<{ address: string; body: { scope: string; setting?: string; enabled: boolean | null } }>;
 
 const answer = () => ({
-  install: held.enabled.install,
-  project: held.enabled.project,
-  enabled: held.enabled.project ?? held.enabled.install,
-  approval: { ...held.approval, enabled: held.approval.project ?? held.approval.install },
+  install: stored.enabled.install,
+  project: stored.enabled.project,
+  enabled: stored.enabled.project ?? stored.enabled.install,
+  approval: { ...stored.approval, enabled: stored.approval.project ?? stored.approval.install },
 });
 
 beforeEach(() => {
-  held = { enabled: { install: true, project: null }, approval: { install: true, project: null } };
+  stored = { enabled: { install: true, project: null }, approval: { install: true, project: null } };
   puts = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string | URL, init?: RequestInit) => {
     const address = String(url);
@@ -27,7 +27,7 @@ beforeEach(() => {
     if (init?.method === 'PUT') {
       const body = JSON.parse(String(init.body)) as { scope: string; setting?: string; enabled: boolean | null };
       puts.push({ address, body });
-      const scope = body.setting === 'approval' ? held.approval : held.enabled;
+      const scope = body.setting === 'approval' ? stored.approval : stored.enabled;
       if (body.scope === 'install') scope.install = body.enabled ?? true;
       else scope.project = body.enabled;
     }
@@ -37,27 +37,27 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Require approval', () => {
-  it('can be turned off for the whole app', async () => {
+  it('can be disabled for the whole app', async () => {
     const { TasksSwitch } = await import('@/components/settings/tasks-switch');
     render(<TasksSwitch />);
     const toggle = await screen.findByRole('switch', { name: 'Require approval' });
     await waitFor(() => expect(toggle).toBeChecked());
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).not.toBeChecked());
-    expect(held.approval.install).toBe(false);
-    expect(held.enabled.install).toBe(true);
+    expect(stored.approval.install).toBe(false);
+    expect(stored.enabled.install).toBe(true);
     expect(puts.at(-1)?.body).toEqual({ scope: 'install', setting: 'approval', enabled: false });
   });
 
   it('is chosen per project from a select that can follow the app', async () => {
-    held.approval.install = false;
+    stored.approval.install = false;
     const { TasksSwitch } = await import('@/components/settings/tasks-switch');
     render(<TasksSwitch projectId="p1" />);
     const select = await screen.findByRole('combobox', { name: 'Require approval' });
     await waitFor(() => expect(select).toHaveTextContent('Same as app (Off)'));
     fireEvent.click(select);
     fireEvent.click(await screen.findByRole('option', { name: 'On' }));
-    await waitFor(() => expect(held.approval.project).toBe(true));
+    await waitFor(() => expect(stored.approval.project).toBe(true));
     expect(puts.at(-1)?.address).toContain('project=p1');
     expect(puts.at(-1)?.body).toEqual({ scope: 'project', setting: 'approval', enabled: true });
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Require approval' })).toHaveTextContent('On'));
@@ -66,7 +66,7 @@ describe('Require approval', () => {
 
 describe('Use tasks in a project', () => {
   it('is a select, not a list of radio buttons', async () => {
-    held.enabled.install = false;
+    stored.enabled.install = false;
     const { TasksSwitch } = await import('@/components/settings/tasks-switch');
     render(<TasksSwitch projectId="p1" />);
     const select = await screen.findByRole('combobox', { name: 'Use tasks' });
@@ -76,7 +76,7 @@ describe('Use tasks in a project', () => {
     const list = await screen.findByRole('listbox');
     expect(within(list).getAllByRole('option').map((option) => option.textContent)).toEqual(['Same as app (Off)', 'On', 'Off']);
     fireEvent.click(within(list).getByRole('option', { name: 'On' }));
-    await waitFor(() => expect(held.enabled.project).toBe(true));
+    await waitFor(() => expect(stored.enabled.project).toBe(true));
     expect(puts.at(-1)?.body).toEqual({ scope: 'project', enabled: true });
   });
 });

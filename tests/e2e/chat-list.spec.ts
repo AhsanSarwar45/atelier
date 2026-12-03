@@ -37,25 +37,25 @@ test.describe('the list of chats', () => {
     ).toEqual([]);
 
     // The list draws a screenful and grows as it is pulled, so what the switch
-    // changes is read off what the list holds, not off how many rows are drawn.
-    const held = () =>
+    // changes is read from the list's total count, not from how many rows are rendered.
+    const total = () =>
       page.getByTestId('chat-list-more').innerText().then(
         (t) => Number(t.replace(/\D+/g, '')),
         () => 0,
       );
-    const before = await held();
+    const before = await total();
 
     await page.getByTestId('toggle-everything').click();
-    await expect.poll(held, { timeout: 15_000 }).toBeGreaterThan(before);
+    await expect.poll(total, { timeout: 15_000 }).toBeGreaterThan(before);
     expect(
       (await page.getByTestId('row-name').allInnerTexts()).some((n) => /reviewing a change/i.test(n)) ||
-        (await held()) > before,
+        (await total()) > before,
       'the switch let nothing new in',
     ).toBe(true);
 
     // And back off again, since it is remembered between visits.
     await page.getByTestId('toggle-everything').click();
-    await expect.poll(held, { timeout: 15_000 }).toBe(before);
+    await expect.poll(total, { timeout: 15_000 }).toBe(before);
   });
 
   test('a chat opens when its name is clicked, and the same click wakes it', async ({ page, request }) => {

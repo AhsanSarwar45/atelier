@@ -1,10 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
-
 import { join } from 'node:path';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { WbpEvent } from '../../src/workbench/protocol';
+import { expect, test, type Page } from '@playwright/test';
+
+
 import { makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * Where a status-line chip's letters actually land, at the density they are
@@ -17,7 +19,7 @@ import { makeFixtureProject } from './fixture-project';
  * are visibly low (bw-r8iy).
  *
  * So: shoot the real chips, and let the pixels say where the ink is. Once per
- * device scale, because a 20px pill holding a 15px line box has 2.5px of room
+ * device scale, because a 20px pill containing a 15px line box has 2.5px of room
  * above and below, and 2.5px is not a whole pixel at scale 1 -- which is the
  * only scale anybody looks at.
  */
@@ -33,7 +35,7 @@ async function mount(page: Page, projectPath: string) {
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
     {
-      ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture',
+      ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture',
       model: 'claude-opus-5[1m]', cwd: projectPath, permissionMode: 'bypassPermissions', effort: 'high',
     },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
@@ -59,7 +61,7 @@ async function mount(page: Page, projectPath: string) {
         // The limit chips read the window's shared stream, not this chat's.
         send({ tag: 'workbench', data: JSON.stringify({
           kind: 'usage',
-          brand: 'claude',
+          provider: 'claude',
           usage: {
             available: true, plan: 'max', perModel: [], credits: null, driving: [],
             at: new Date(0).toISOString(),
@@ -81,9 +83,9 @@ async function mount(page: Page, projectPath: string) {
     await route.continue({ url: url.toString() });
   });
   const session = {
-    sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'Chip centering',
+    sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Chip centering',
     state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath,
-    origin: 'terminal', cwd: projectPath, runningElsewhere: false, held: null,
+    origin: 'terminal', cwd: projectPath, runningElsewhere: false, externalSession: null,
   };
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [session] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: session }));

@@ -7,14 +7,14 @@ work once, in the chat, with a passkey, from your computer or your phone.
 
 ## Setting it up
 
-Open **Settings → Root access** and press **Turn on**. Your computer's password
+Open **Settings → Root access** and press **Enable**. Your computer's password
 window opens. Enter your password there. Atelier installs a small root helper
 as a system service.
 
 Your password is only checked by the system. Atelier never sees or stores it.
 
-Run `atelier sudo setup` again after updating Atelier, so the helper runs the
-new version.
+Run `atelier sudo setup` again after updating Atelier, so the root helper runs
+the new version.
 
 ## Approving
 
@@ -85,9 +85,9 @@ This works on any file system. It does not need snapshots.
   has neither your password nor your passkey. An approval for one grant does
   not work for another, or for different items.
 - Adding a passkey needs a setup code that only root can make.
-- The helper runs from its own root-owned copy of Atelier, so nothing you can
+- The root helper runs from its own root-owned copy of Atelier, so nothing you can
   write to can change what root runs.
-- The helper takes package and service names that cannot be read as options,
+- The root helper takes package and service names that cannot be read as options,
   and file paths that are absolute and clean and do not pass through a
   symbolic link.
 - Every action, allowed or refused, is written to an audit log:

@@ -4,10 +4,10 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } from '@playwright/test';
 
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
- * The plan chip letting go of a figure nobody is saying any more.
+ * The plan chip releasing a figure nobody is saying any more.
  *
  * The chip is the one number on the line that reads exactly the same whether it
  * was fetched a moment ago or an hour ago, so a page that has stopped being
@@ -27,7 +27,7 @@ import { writeChatWithHelper } from './fixture-record';
  * being claimed is about a connection: a mock WebSocket cannot be found still
  * open, and "still open" is the whole of the first case. So the page's own
  * connection is let through to the running sidecar and only the frames carrying
- * the figure are held back on the way past — the same connection goes on
+ * the figure are dropped on the way past — the same connection goes on
  * carrying everything else, and the proxy counts the readings it refused, which
  * is what says the sidecar was still speaking while the page went quiet.
  *
@@ -38,7 +38,7 @@ import { writeChatWithHelper } from './fixture-record';
  * Run: BEADS_E2E_LIVE_PROVIDERS=1 scripts/workbench-e2e.sh tests/e2e/the-plan-figure-goes-quiet.spec.ts
  *
  * It needs the live-providers flag: the chip draws nothing at all for an
- * account with no plan allowance to report, and the allowance is only readable
+ * account with no plan usage limit to report, and the usage limit is only readable
  * with the real credentials the harness copies in.
  */
 
@@ -75,7 +75,7 @@ const CUT = join(__dirname, '..', '.workbench-figure-cut');
 
 /**
  * A project of this run's own, marked as a test project so it stays off the
- * owner's dashboard and is swept up rather than living on his machine.
+ * owner's dashboard and is swept up rather than living on their machine.
  */
 async function fixtureProject(
   request: APIRequestContext,
@@ -97,7 +97,7 @@ async function fixtureProject(
  * Whether one frame off the wire is the sidecar saying the figure.
  *
  * Everything the window watches comes down one connection with each frame
- * tagged by the feed it came from, and the helper's own frame is carried whole
+ * tagged by the feed it came from, and the sidecar's own frame is carried whole
  * inside it as text (live-wire.ts, server/src/routes/live.rs) — so the figure
  * is two layers down, and both are read rather than the text being searched.
  */
@@ -114,12 +114,12 @@ function saysTheFigure(message: string | Buffer): boolean {
 
 /** What the case can do to the page's own connection, and what it has seen on it. */
 interface Tap {
-  /** Sockets the page has opened. It re-opens when the reader moves, never on its own. */
+  /** Sockets the page has opened. It re-opens when the user moves, never on its own. */
   opened: number;
   /** Readings the sidecar sent that this proxy refused to pass on. */
   withheld: number;
-  /** Whether the figure is being kept from the page. */
-  holding: boolean;
+  /** Whether the figure is being blocked from the page. */
+  blocking: boolean;
   /** Take the connection away, and leave every later one hearing nothing. */
   cut: () => Promise<void>;
 }
@@ -128,15 +128,15 @@ interface Tap {
  * Sits between the page and the running sidecar on the page's own connection.
  *
  * Everything is forwarded both ways until a case asks for the figure to be
- * held; then the readings are counted and dropped and the rest goes through, so
- * the socket the page is holding is a live one throughout. Installed before the
+ * blocked; then the readings are counted and dropped and the rest goes through, so
+ * the page's socket stays live throughout. Installed before the
  * page is opened, because the connection is opened with the first screen.
  */
 async function tapTheStream(page: Page): Promise<Tap> {
-  const tap: Tap = { opened: 0, withheld: 0, holding: false, cut: async () => {} };
-  // Held in a box rather than a bare variable: the route runs later than the
-  // line that would read it, and only the box survives that.
-  const held: { socket: WebSocketRoute | null } = { socket: null };
+  const tap: Tap = { opened: 0, withheld: 0, blocking: false, cut: async () => {} };
+  // Stored in an object rather than a bare variable: the route callback runs
+  // later than the code that reads it, and the object reference survives that.
+  const current: { socket: WebSocketRoute | null } = { socket: null };
   let severed = false;
 
   await page.routeWebSocket(/\/api\/live/, (ws) => {
@@ -145,10 +145,10 @@ async function tapTheStream(page: Page): Promise<Tap> {
     // onto a live sidecar would be told the figure again, and the case would be
     // proving the reconnection rather than the drop.
     if (severed) return;
-    held.socket = ws;
+    current.socket = ws;
     const sidecar = ws.connectToServer();
     sidecar.onMessage((message) => {
-      if (tap.holding && saysTheFigure(message)) {
+      if (tap.blocking && saysTheFigure(message)) {
         tap.withheld += 1;
         return;
       }
@@ -158,7 +158,7 @@ async function tapTheStream(page: Page): Promise<Tap> {
 
   tap.cut = async () => {
     severed = true;
-    await held.socket?.close();
+    await current.socket?.close();
   };
   return tap;
 }
@@ -217,21 +217,21 @@ test.describe('the plan figure goes quiet', () => {
     await page.clock.install();
 
     const project = await fixtureProject(request, 'figure-goes-quiet', QUIET);
-    const written = writeChatWithHelper({ cwd: QUIET, sessionId: randomUUID(), card: 'bw-643q' });
+    const written = writeChatWithSubagent({ cwd: QUIET, sessionId: randomUUID(), card: 'bw-643q' });
 
     try {
       await openTheChat(page, project, written.sessionId);
       const said = await theFigureOnScreen(page);
       await page.screenshot({ path: `${SHOTS}/plan-figure-standing.png` });
 
-      // How many sockets it took to get here. It moves as the reader moves —
+      // How many sockets it took to get here. It moves as the user moves —
       // asking for a chat asks the connection for a new shape — so it is read
       // now and must not move again: a page that re-opened is a page whose
       // socket dropped, which is the other case entirely.
       const openedByNow = tap.opened;
 
       // From here the page hears everything except the figure.
-      tap.holding = true;
+      tap.blocking = true;
 
       // The sidecar goes on speaking down this same socket, and this proxy goes
       // on catching readings on it. That is the whole of the fault: nothing has
@@ -239,7 +239,7 @@ test.describe('the plan figure goes quiet', () => {
       await expect
         .poll(() => tap.withheld, {
           timeout: A_BEAT_MS,
-          message: 'the sidecar said nothing more, so nothing here was held back from the page',
+          message: 'the sidecar sent nothing more, so nothing here was blocked from the page',
         })
         .toBeGreaterThan(0);
       expect(
@@ -262,7 +262,7 @@ test.describe('the plan figure goes quiet', () => {
 
       // And the connection really was live the whole way through: let the
       // readings past again and the next one lands on the same socket.
-      tap.holding = false;
+      tap.blocking = false;
       await expect(page.getByTestId('plan-chip')).toHaveCount(1, { timeout: A_BEAT_MS });
       expect(tap.opened, 'the figure came back down a socket the page had to re-open').toBe(openedByNow);
     } finally {
@@ -275,7 +275,7 @@ test.describe('the plan figure goes quiet', () => {
   test('lets the figure go when the connection goes', async ({ page, request }) => {
     const tap = await tapTheStream(page);
     const project = await fixtureProject(request, 'figure-cut-off', CUT);
-    const written = writeChatWithHelper({ cwd: CUT, sessionId: randomUUID(), card: 'bw-643q' });
+    const written = writeChatWithSubagent({ cwd: CUT, sessionId: randomUUID(), card: 'bw-643q' });
 
     try {
       await openTheChat(page, project, written.sessionId);

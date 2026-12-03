@@ -4,13 +4,13 @@
 //! asking — the setting is refused, or the organisation removed it — and the
 //! owner is left pressing the same button on every tool call. With
 //! auto-approve on, the provider keeps asking exactly as its mode says, and the
-//! app presses the allow option for him.
+//! app presses the allow option for them.
 //!
 //! It is a setting of its own, beside the permission mode rather than one of
 //! them, so it can be on while the chat is in plan mode or any other mode
 //! (bw-q8ehk.1). Nothing here writes to the provider's own settings, and the
 //! answer is always the once-only option where one is offered, so turning it
-//! off leaves no rule behind that keeps approving after he stopped asking for
+//! off leaves no rule behind that keeps approving after they stopped asking for
 //! it.
 
 use serde_json::Value;
@@ -20,14 +20,14 @@ use serde_json::Value;
 pub const ATELIER_AUTO: &str = "atelierAuto";
 
 /// What a card answered this way is marked with, so the transcript can say the
-/// app pressed the button rather than the owner.
+/// app pressed the button rather than the user.
 pub const ANSWERED_BY_APP: &str = "atelier";
 
 /// The option to press on a permission card, from the options the agent gave.
 ///
 /// The once-only option is preferred wherever the agent offers one. The other
 /// approving option — "allow always" — is a request to write a standing rule
-/// into the provider's own settings, which is both the thing the owner's
+/// into the provider's own settings, which is both the thing the user's
 /// organisation may be auditing and a rule that outlives the mode. Ids are the
 /// agent's own vocabulary and are never matched on; only the protocol `kind`
 /// is read (the same rule as the plan path, bw-t26l.20).
@@ -84,10 +84,10 @@ mod tests {
     #[test]
     fn the_option_is_chosen_by_its_kind_and_never_by_its_name() {
         // Claude's approving option is called "allow-once" and its refusing
-        // one "reject"; an agent that named its refusal "allowance-denied"
+        // one "reject"; an agent that named its refusal "usage-limit-denied"
         // would be approved by any rule that read the letters in the id.
         let options = json!([
-            {"id":"allowance-denied","kind":"reject_once"},
+            {"id":"usage-limit-denied","kind":"reject_once"},
             {"id":"proceed","kind":"allow_once"}
         ]);
         assert_eq!(allow_option(options.as_array().unwrap()).as_deref(), Some("proceed"));

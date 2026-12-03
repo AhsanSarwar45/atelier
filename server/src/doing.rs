@@ -1,7 +1,7 @@
 //! What a chat says it is doing, written by the program itself.
 //!
-//! The screens draw five states — summarising, thinking, waiting on a
-//! permission prompt, retrying, a helper working — and two of them cannot be
+//! The screens draw five states — compacting, thinking, waiting on a
+//! permission prompt, retrying, a subagent working — and two of them cannot be
 //! read off a chat's own record at all. A compaction and a permission prompt
 //! are only visible from inside the session, as events, so the session has to
 //! say so itself: a line beside the marker Claude Code already writes, naming
@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! <CLAUDE_CONFIG_DIR>/sessions/<session_id>.doing.json
-//! {"doing":"summarising","since":1787138400000,"detail":"auto"}
+//! {"doing":"compacting","since":1787138400000,"detail":"auto"}
 //! ```
 //!
 //! That line used to be written by `workbench/hooks/session-doing.py`, which
@@ -20,30 +20,29 @@
 //! every chat read Working forever. The binary is the one thing that is always
 //! present, so the binary writes the line (bw-14ij.1).
 //!
-//! Two halves, and they meet at a word:
+//! Two parts, joined by the hook name:
 //!
-//!   * `atelier hook doing` is the gate, fed one event on standard input.
-//!   * `join::install` writes that command into the PROJECT's own
-//!     `.claude/settings.json` when somebody runs `atelier init`, beside every
-//!     other gate this program registers, and `join::remove` takes it out
-//!     again.
+//!   * `atelier hook doing` is the hook, fed one event on standard input.
+//!   * `join::install` writes that command into the project's own
+//!     `.claude/settings.json` when `atelier init` runs, beside every other
+//!     hook this program registers, and `join::remove` removes it again.
 //!
-//! It used to write itself into the reader's global `~/.claude/settings.json`
+//! It used to write itself into the user's global `~/.claude/settings.json`
 //! at every startup instead. That is one file for every project on the
-//! computer, edited by a program the person only started, and it outlived the
+//! computer, edited by a program the user only started, and it outlived the
 //! app — so `unwire_global` now takes those registrations back out, and
 //! nothing here writes there again (bw-t26l.20).
 //!
-//! The reader of what this writes is `src/workbench/doing-told.ts`, which
+//! The user of what this writes is `src/workbench/doing-told.ts`, which
 //! distrusts every byte: a half-written, abandoned or nonsensical line reads as
 //! "nothing said" and the screen falls back to what it can work out for itself.
 //! That contract is what lets this be as small as it is.
 //!
 //! Two rules hold throughout:
 //!
-//! **Never fail.** A gate that exits non-zero or writes to standard output
-//! interrupts the session it is describing, and no status line is worth that.
-//! Every path through the gate ends in 0 with nothing said.
+//! **Never fail.** A hook that exits non-zero or writes to standard output
+//! interrupts the session it reports on, and no status line is worth that.
+//! Every path through the hook exits 0 with no output.
 //!
 //! **Never widen.** Only a state the app has a word for is written, and only
 //! when this event is the moment it begins. Everything else is left to the
@@ -55,15 +54,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The word a settings file names, and the one gate this program answers to
+/// The hook name a settings file uses, and the one hook this program runs
 /// itself rather than looking for on disk.
-pub const GATE: &str = "doing";
+pub const HOOK_NAME: &str = "doing";
 
-/// The states this gate is allowed to claim. The app's vocabulary is wider —
-/// thinking, retrying, a helper working — but those are read off the record,
-/// and a gate writing a word the reader would have worked out anyway only adds
-/// a way for the two to disagree.
-const SUMMARISING: &str = "summarising";
+/// The states this hook may report. The app has more states (thinking,
+/// retrying, a subagent working), but those are read from the transcript, and
+/// a hook that also wrote them would only add a way for the two to disagree.
+const COMPACTING: &str = "compacting";
 const WAITING: &str = "waiting";
 
 /// The one notification that is a state rather than a nudge. `idle_prompt`
@@ -81,18 +79,18 @@ const ASKING: &str = "needs your permission to use ";
 /// A detail is a few words on a chip, never a paragraph.
 const MOST: usize = 80;
 
-/// The two events this gate answers to.
+/// The two events this hook handles.
 ///
 /// One per state, and no event whose only job is to take a state back. A
-/// claim ends when the conversation writes its next line, which the reader
+/// claim ends when the conversation writes its next line, which the user
 /// already watches for (`workbench::external::told`) — the record is the
 /// authority on "something happened", and asking a session to report it a
 /// second time bought nothing but five more registrations in somebody's
 /// settings file (bw-t26l.20).
 ///
 /// `join::install` is what registers them, in the project's own settings; this
-/// list is here because it is this module's business which events it needs, and
-/// `join`'s table names them beside every other gate.
+/// list is here because this module decides which events it needs, and
+/// `join`'s table lists them beside every other hook.
 pub const EVENTS: [(&str, bool); 2] = [
     // A compaction begins. It ends when the record's boundary line lands.
     ("PreCompact", true),
@@ -101,12 +99,12 @@ pub const EVENTS: [(&str, bool); 2] = [
     ("Notification", true),
 ];
 
-/// Is this the gate the program answers to itself?
+/// Is this the hook the program runs itself?
 pub fn is_ours(name: &str) -> bool {
-    name == GATE
+    name == HOOK_NAME
 }
 
-/// Run the gate: one event on standard input, one line written or removed.
+/// Run the hook: one event on standard input, one line written or removed.
 ///
 /// Gives back what to exit with, which is always 0.
 pub fn run(heard: &str) -> i32 {
@@ -121,7 +119,7 @@ fn sessions_dir() -> Option<PathBuf> {
     claude_dir().map(|dir| dir.join("sessions"))
 }
 
-/// Where the reader's own Claude Code settings and markers live.
+/// Where the user's own Claude Code settings and markers live.
 fn claude_dir() -> Option<PathBuf> {
     match std::env::var("CLAUDE_CONFIG_DIR") {
         Ok(dir) if !dir.trim().is_empty() => Some(PathBuf::from(dir)),
@@ -134,9 +132,8 @@ fn note(heard: &str, sessions: &Path) {
     let Ok(Value::Object(data)) = serde_json::from_str::<Value>(heard) else {
         return;
     };
-    // The file is named after the conversation, because that is what the screen
-    // is drawing. Without one there is nothing to name, and a name holding a
-    // separator is a path to somewhere else.
+    // The file is named after the session ID. Without one there is nothing to
+    // name, and an ID containing a path separator would write outside the folder.
     let Some(id) = data.get("session_id").and_then(Value::as_str) else {
         return;
     };
@@ -145,12 +142,12 @@ fn note(heard: &str, sessions: &Path) {
     }
 
     match data.get("hook_event_name").and_then(Value::as_str) {
-        // Its own word for why: `manual` is him typing /compact and watching,
+        // Its own word for why: `manual` is them typing /compact and watching,
         // `auto` is the window filling up, and the screen says which.
-        Some("PreCompact") => say(sessions, id, SUMMARISING, a_word(&data, &["trigger", "matcher"])),
+        Some("PreCompact") => say(sessions, id, COMPACTING, a_word(&data, &["trigger", "matcher"])),
         // Six seconds after the prompt goes up, not the instant it does: the
         // tool holds this notification back that long and drops it entirely if
-        // he answers first, so a wait the screen names is a wait he is actually
+        // they answer first, so a wait the screen names is a wait they are actually
         // sitting in front of.
         Some("Notification") => {
             if a_word(&data, &["notification_type"]).as_deref() == Some(PERMISSION) {
@@ -161,7 +158,7 @@ fn note(heard: &str, sessions: &Path) {
     }
 }
 
-/// What a line says, in the order the reader's own tests read it.
+/// What a line says, in the order the user's own tests read it.
 #[derive(Serialize)]
 struct Said<'a> {
     doing: &'a str,
@@ -241,13 +238,13 @@ fn next() -> u64 {
     COUNT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Take this gate back out of the reader's global Claude settings.
+/// Remove this hook from the user's global Claude settings.
 ///
 /// Older copies of this program wrote themselves in there at every startup.
 /// Nothing does now — the registration belongs to the project, written by
 /// `atelier init` — so what those runs left behind is removed here rather than
-/// left pointing at a binary that may not even be there. Only entries that are
-/// this gate are touched; everything else in the file is written back exactly
+/// left pointing at a binary that may not even be there. Only entries that run
+/// this hook are touched; everything else in the file is written back exactly
 /// as it was found, and a file that cannot be read is left alone.
 ///
 /// Says how many registrations it took out, which is 0 on every computer that
@@ -262,7 +259,7 @@ pub fn unwire_global() -> Result<(usize, PathBuf), String> {
 }
 
 /// The rule behind it, kept apart from the environment so it can be run
-/// against a folder that is not the reader's own.
+/// against a folder that is not the user's own.
 fn unwire(settings: &Path) -> Result<usize, String> {
     let text = match std::fs::read_to_string(settings) {
         Ok(text) => text,
@@ -270,10 +267,10 @@ fn unwire(settings: &Path) -> Result<usize, String> {
         Err(e) => return Err(format!("{}: {e}", settings.display())),
     };
     let mut root: Value = match serde_json::from_str(&text) {
-        Ok(Value::Object(held)) => Value::Object(held),
+        Ok(Value::Object(object)) => Value::Object(object),
         _ => {
             return Err(format!(
-                "{} is not something this can read, so it was left alone",
+                "{} is not valid JSON; skipped",
                 settings.display()
             ))
         }
@@ -287,20 +284,20 @@ fn unwire(settings: &Path) -> Result<usize, String> {
             continue;
         };
         for block in blocks.iter_mut() {
-            if let Some(held) = block.get_mut("hooks").and_then(Value::as_array_mut) {
-                let before = held.len();
-                held.retain(|hook| {
+            if let Some(entries) = block.get_mut("hooks").and_then(Value::as_array_mut) {
+                let before = entries.len();
+                entries.retain(|hook| {
                     !hook.get("command").and_then(Value::as_str).is_some_and(ours)
                 });
-                taken += before - held.len();
+                taken += before - entries.len();
             }
         }
-        // A block left with nothing in it is this program's litter, not the
-        // reader's: it only ever held this gate.
+        // A block left empty contained only this program's hook, not one of the
+        // user's, so remove it.
         blocks.retain(|block| {
             block["hooks"]
                 .as_array()
-                .is_none_or(|held| !held.is_empty())
+                .is_none_or(|entries| !entries.is_empty())
         });
     }
     if taken == 0 {
@@ -318,9 +315,9 @@ fn unwire(settings: &Path) -> Result<usize, String> {
     Ok(taken)
 }
 
-/// Is this command line this gate, whichever copy of the program it names?
+/// Does this command line run this hook, whichever copy of the program it names?
 fn ours(command: &str) -> bool {
-    command.trim_end().ends_with(&format!("hook {GATE}"))
+    command.trim_end().ends_with(&format!("hook {HOOK_NAME}"))
 }
 
 /// Write the settings whole, or leave what was there.
@@ -331,7 +328,7 @@ fn write_whole(settings: &Path, root: &Value) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     // Renamed over the file rather than written into it, so a copy stopped
-    // halfway leaves the reader the settings they had rather than half of them.
+    // halfway leaves the user the settings they had rather than half of them.
     let tmp = settings.with_extension(format!("atelier-{}.tmp", std::process::id()));
     std::fs::write(&tmp, body).map_err(|e| format!("{}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, settings).map_err(|e| {
@@ -363,7 +360,7 @@ mod tests {
             .cloned()
             .unwrap_or_default()
             .iter()
-            .flat_map(|held| held["hooks"].as_array().cloned().unwrap_or_default())
+            .flat_map(|block| block["hooks"].as_array().cloned().unwrap_or_default())
             .filter_map(|hook| hook["command"].as_str().map(str::to_string))
             .collect()
     }
@@ -377,7 +374,7 @@ mod tests {
         serde_json::from_str(&text).ok()
     }
 
-    /// What older copies wrote into the reader's global settings, taken back
+    /// What older copies wrote into the user's global settings, taken back
     /// out — and nothing else in that file touched (bw-t26l.20).
     #[test]
     fn what_older_copies_wrote_into_the_global_settings_is_taken_back_out() {
@@ -392,7 +389,7 @@ mod tests {
                         {"type": "command", "command": "\"/opt/atelier\" hook doing"}
                     ]}],
                     "Stop": [{"hooks": [
-                        {"type": "command", "command": "their-own-gate.py"},
+                        {"type": "command", "command": "their-own-hook.py"},
                         {"type": "command", "command": "\"/opt/atelier\" hook doing"}
                     ]}]
                 }
@@ -403,16 +400,17 @@ mod tests {
 
         assert_eq!(unwire(&settings).expect("the removal"), 2);
 
-        let held = read(&settings);
-        assert_eq!(held["model"], json!("opus"), "a setting of theirs was dropped");
+        let after = read(&settings);
         assert_eq!(
-            commands(&held, "Stop"),
-            vec!["their-own-gate.py".to_string()],
-            "their own gate went with ours"
+            after["model"], json!("opus"), "a setting of theirs was dropped");
+        assert_eq!(
+            commands(&after, "Stop"),
+            vec!["their-own-hook.py".to_string()],
+            "their own hook was removed with ours"
         );
         assert!(
-            held["hooks"].get("PreCompact").is_none(),
-            "an event holding nothing but ours was left behind: {held}"
+            after["hooks"].get("PreCompact").is_none(),
+            "an event containing only our hook was left behind: {after}"
         );
 
         // Nothing of ours left, so a second run has nothing to do and does not
@@ -459,7 +457,7 @@ mod tests {
         );
 
         let said = line(&sessions).expect("a line");
-        assert_eq!(said["doing"], json!("summarising"));
+        assert_eq!(said["doing"], json!("compacting"));
         assert_eq!(said["detail"], json!("auto"));
         assert!(said["since"].as_u64().unwrap_or(0) > 1_700_000_000_000);
     }
@@ -506,9 +504,8 @@ mod tests {
 
     #[test]
     fn the_events_it_asks_to_be_wired_to_are_the_ones_it_answers() {
-        // Every registration costs a line in somebody's settings file, so a
-        // gate that asks for an event it does nothing with is asking for
-        // nothing. The two it asks for are the two states it can claim.
+        // Every registration adds a line to the user's settings file, so a
+        // hook must not register for an event it does nothing with. The two it asks for are the two states it can claim.
         let home = tempfile::tempdir().expect("a folder");
         let sessions = home.path().join("sessions");
 
@@ -529,7 +526,7 @@ mod tests {
 
     #[test]
     fn the_events_that_only_took_a_claim_back_are_not_asked_for_any_more() {
-        // The record says "something happened" already, and the reader ends a
+        // The record says "something happened" already, and the user ends a
         // claim on the conversation's next line, so these five bought only
         // registrations (bw-t26l.20).
         let home = tempfile::tempdir().expect("a folder");
@@ -546,7 +543,7 @@ mod tests {
 
         assert_eq!(
             line(&sessions).expect("the compaction to still stand")["doing"],
-            json!("summarising"),
+            json!("compacting"),
             "an event it no longer asks for still moved the line"
         );
     }
@@ -568,7 +565,7 @@ mod tests {
         assert_eq!(line(&sessions), None);
         assert!(
             !home.path().join("elsewhere.doing.json").exists(),
-            "a name holding a path wrote outside the folder"
+            "a session ID containing a path wrote outside the folder"
         );
     }
 

@@ -19,10 +19,10 @@ import { ControlBody } from '@/workbench/controls/control-body';
 import { APP_CONTROLS } from '@/workbench/controls.generated';
 import { GridCard } from '@/workbench/grids/grid-card';
 import { ImageComparisonView } from '@/workbench/image-comparison';
+import { ImageViewer } from '@/workbench/image-viewer';
 import { useOpenPath } from '@/workbench/open-path';
-import { PictureViewer } from '@/workbench/picture-viewer';
 import type { LookableImage } from '@/workbench/protocol';
-import { RootGrantCard } from '@/workbench/root-access/root-grant-card';
+import { RootGrantLine } from '@/workbench/root-access/root-access-bar';
 import { ProposalCard, TaskCard } from '@/workbench/tasks/task-card';
 import { TaskEventRow } from '@/workbench/tasks/task-event-row';
 import { TaskTypesCard } from '@/workbench/tasks/task-types-card';
@@ -290,11 +290,9 @@ export function ChatWidgetView({ widget }: { widget: ChatWidget }) {
     </WidgetFrame>
   );
   if (widget.type === 'explainer') return <Explainer widget={widget} />;
-  if (widget.type === 'root-grant') return (
-    <WidgetFrame kind="root-grant">
-      <RootGrantCard id={widget.id} />
-    </WidgetFrame>
-  );
+  // The grant itself is pinned in the chat's Root access bar; here, where
+  // the agent asked, it is one line.
+  if (widget.type === 'root-grant') return <RootGrantLine id={widget.id} />;
   if (widget.type === 'control') return (
     <WidgetFrame kind="control" control={widget.control} title={APP_CONTROLS.find((c) => c.id === widget.control)?.title}>
       <ControlBody widget={widget} />
@@ -325,7 +323,7 @@ export function ChatWidgetView({ widget }: { widget: ChatWidget }) {
     } as const;
     return <WidgetFrame kind="image_compare" title={widget.title}>
       <ImageComparisonView comparison={comparison} onLook={setLooking} />
-      {looking && <PictureViewer image={looking} onClose={() => setLooking(null)} />}
+      {looking && <ImageViewer image={looking} onClose={() => setLooking(null)} />}
     </WidgetFrame>;
   }
   if (widget.type === 'video') return (
@@ -353,7 +351,7 @@ export function ChatWidgetView({ widget }: { widget: ChatWidget }) {
   // `w-max` is what makes the frame's scroller work at all: a table told to
   // fill its box shrinks to fit instead of overflowing, so the scroll bar never
   // appeared and the columns crushed together on a phone. Sized to its content
-  // it overflows and the reader pushes it along, the same shape the sequence
+  // it overflows and the user pushes it along, the same shape the sequence
   // diagram above already uses (bw-343e.2).
   return (
     <WidgetFrame kind="table" title={widget.title} className="overflow-x-auto"><table className="w-max min-w-full text-left text-xs"><thead className="border-b bg-muted/40"><tr>{widget.columns.map((column) => <th key={column} className="px-3 py-2 font-medium">{column}</th>)}</tr></thead><tbody>{widget.rows.map((row, index) => <tr key={index} className="border-b last:border-0">{row.map((cell, cellIndex) => <td key={cellIndex} className="px-3 py-2 text-muted-foreground">{cell}</td>)}</tr>)}</tbody></table></WidgetFrame>

@@ -31,7 +31,7 @@
  * A rename is not only a call: the file may be open in the viewer, named in the
  * address and sitting in the strip of open files. `onMoved` is how the screen
  * that owns those is told, so a file open under one name stays open under the
- * next one rather than the reader being dropped onto "Pick a file".
+ * next one rather than the user being dropped onto "Select a file".
  */
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -75,9 +75,9 @@ export interface PathInCheckout {
 /**
  * Told that a path became another path, or became nothing.
  *
- * `to` is null when the path is gone. A folder is reported as itself: whatever
- * is holding open files works out which of them were inside it, because it is
- * the thing that knows what it has open.
+ * `to` is null when the path was deleted. A folder is reported as itself: the
+ * component that has files open works out which of them were inside it,
+ * because it is the one that knows which files are open.
  */
 export type PathMoved = (from: string, to: string | null) => void;
 
@@ -91,8 +91,8 @@ export function nameOf(path: string): string {
  * extension.
  *
  * Renaming a file almost always means keeping the extension, and a box that
- * selects the whole of `survivor-concept.png` makes the reader put `.png` back
- * by hand every time. A dotfile is all name (`.gitignore`), which is why a dot
+ * selects the whole of `survivor-concept.png` makes the user put `.png` back
+ * manually every time. A dotfile is all name (`.gitignore`), which is why a dot
  * at position zero is not an extension.
  */
 export function stemLength(name: string): number {
@@ -245,7 +245,7 @@ export function useFileActions(onMoved?: PathMoved, onMade?: (path: string) => v
       }
       const { root, path } = asked.target;
       // An unsaved edit lives in the viewer, keyed by the path it was typed
-      // into. Renaming underneath it would leave the reader looking at a file
+      // into. Renaming underneath it would leave the user looking at a file
       // whose changes belong to a name that no longer exists, so the rename is
       // refused rather than the work being quietly dropped.
       if (isUnsaved(path)) {
@@ -325,7 +325,7 @@ export function useFileActions(onMoved?: PathMoved, onMade?: (path: string) => v
         >
           <AlertDialogHeader>
             <AlertDialogTitle>Move to Trash?</AlertDialogTitle>
-            {/* Where it goes, in the sentence the reader answers — not in a
+            {/* Where it goes, in the sentence the user answers — not in a
                 toast afterwards. This is the only call in the app that cannot
                 be undone from inside it, so what "delete" means here is said
                 out loud: the desktop's trash, restorable from the file manager,
@@ -362,7 +362,7 @@ export function useFileActions(onMoved?: PathMoved, onMade?: (path: string) => v
               ? ''
               : makesSomething(asked.what)
                 ? `In ${nameOf(folderFor(asked.target)) || folderFor(asked.target)}.`
-                : `${nameOf(asked.target.path)} stays in the folder it is in; only its name changes.`}
+                : `${nameOf(asked.target.path)} is renamed in place.`}
           </DialogDescription>
         </DialogHeader>
         {/* A form, so Enter finishes it — a name box that needs the mouse is a

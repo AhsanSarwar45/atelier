@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -106,9 +107,9 @@ async function seeTestProjects(page: Page): Promise<void> {
  *
  * A row that has run out of room says so in one number: it holds more than it
  * can show. Nothing is pushed off the end where it could be forgotten — the
- * row is a flex line with `ml-auto` holding the send button against the right
+ * row is a flex line with `ml-auto` pinning the send button against the right
  * edge — so what runs out of room is printed over its neighbour instead, and
- * the picture beside these numbers is where that is read.
+ * the screenshot beside these numbers is where that is read.
  */
 async function rows(page: Page) {
   return page.evaluate(() => {
@@ -124,7 +125,7 @@ async function rows(page: Page) {
       const el = document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
       return el !== null && getComputedStyle(el).display !== 'none';
     };
-    const tools = (document.querySelector('[data-testid="attach-picture"]')?.parentElement ?? null) as HTMLElement | null;
+    const tools = (document.querySelector('[data-testid="attach-image"]')?.parentElement ?? null) as HTMLElement | null;
     return {
       tools: read(tools),
       status: read(document.querySelector('[data-testid="chat-status-line"]')),
@@ -142,7 +143,7 @@ test('the composer row at 390, 700 and 900, with every steering control a chat c
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd: fixture, permissionMode: 'on-request' },
     // The busiest honest row: every steering control a Claude session offers,
     // because a row measured with two buttons in it proves nothing about a row.
     {
@@ -211,10 +212,10 @@ test('the composer row at 390, 700 and 900, with every steering control a chat c
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat with every control it can have',
         cwd: fixture,
       },

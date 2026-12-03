@@ -44,7 +44,7 @@ function row(over: Partial<RestoreRow> = {}): RestoreRow {
   return {
     sessionId: 's1',
     externalId: null,
-    brand: 'claude',
+    provider: 'claude',
     title: 'A chat',
     lastActiveAt: '2026-08-16T10:00:00.000Z',
     // Awake by default: an agent of ours is attached, which is the only kind of
@@ -159,8 +159,8 @@ describe('the control on a row', () => {
 describe('where it is drawn', () => {
   it('over the clock, so it holds no width of its own', async () => {
     // The fault the manager sent it back for: a control standing in the line as
-    // its own item held a width and a gap on all forty rows, so every name in
-    // the list was cut short to reserve room for a button nobody could see.
+    // its own item took up a width and a gap on all forty rows, so every name in
+    // the list was truncated to reserve room for a button nobody could see.
     // Drawn over the clock instead, the box is the clock's width whether the
     // pointer is on the row or not. jsdom has no layout to measure, so what is
     // asserted is the arrangement that makes the width constant: the control is
@@ -236,7 +236,7 @@ describe('clicking it', () => {
   });
 
   it('and a refusal is drawn rather than swallowed', async () => {
-    refuse = 'the helper is not running';
+    refuse = 'the server is not running';
     await draw();
 
     await closeAndConfirm('A chat of ours');
@@ -271,12 +271,12 @@ describe('what the row says afterwards', () => {
     // nothing in between would read as a click that did nothing, and invite a
     // second one — the same reason opening a chat says `opening`.
     let land = () => {};
-    const held = new Promise<void>((go) => {
+    const blocked = new Promise<void>((go) => {
       land = go;
     });
     const answer = globalThis.fetch as unknown as (u: string, i?: { method?: string; body?: string }) => Promise<Response>;
     vi.stubGlobal('fetch', async (u: string, i?: { method?: string; body?: string }) => {
-      if (i?.method === 'POST') await held;
+      if (i?.method === 'POST') await blocked;
       return answer(u, i);
     });
     await draw();
@@ -289,7 +289,7 @@ describe('what the row says afterwards', () => {
 
     await act(async () => {
       land();
-      await held;
+      await blocked;
     });
   });
 });

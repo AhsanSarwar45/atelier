@@ -266,7 +266,7 @@ pub fn check_proof(payload: &Value) -> Result<Proof, String> {
             },
         };
         if checks.iter().any(|known: &Check| known.name == name) {
-            return Err(format!("{at}name \"{name}\" is used twice; each check needs its own name"));
+            return Err(format!("{at}duplicate check name \"{name}\"; each check needs a unique name"));
         }
         stored_checks.push(json!({"name": name, "command": command, "timeout_s": timeout_s}));
         checks.push(Check { name, command, timeout_s });
@@ -293,7 +293,7 @@ pub fn check_proof(payload: &Value) -> Result<Proof, String> {
                 .get(key)
                 .and_then(Value::as_f64)
                 .filter(|n| n.is_finite())
-                .ok_or_else(|| format!("{at}{key} is required and is a number"))
+                .ok_or_else(|| format!("{at}{key} is required and must be a number"))
         };
         let value = number("value")?;
         let budget = number("budget")?;

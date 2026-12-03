@@ -1,7 +1,7 @@
 //! How the AI search runs: which agent, on which account, with which model,
 //! how hard it thinks, and how long it may take.
 //!
-//! Held by the server, in the same `settings` table the terminal's shell and
+//! Stored by the server, in the same `settings` table the terminal's shell and
 //! the new-chat defaults use, because the server is what starts the agent and
 //! the app is opened from more than one device — a choice kept in one
 //! browser would be a different search on the phone.
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
 const PROVIDER: &str = "workbench.search.provider";
@@ -24,7 +24,7 @@ const EFFORT: &str = "workbench.search.effort";
 const TIME_LIMIT: &str = "workbench.search.time-limit";
 
 /// The agents a search can run on.
-const BRANDS: &[&str] = &["claude", "codex", "local"];
+const PROVIDERS: &[&str] = &["claude", "codex", "local"];
 
 /// How long a search may run when nobody has said.
 pub const DEFAULT_TIME_LIMIT: u32 = 120;
@@ -73,7 +73,7 @@ pub fn search_settings(db: &AppState) -> Result<SearchSettings, String> {
 async fn read(State(db): State<AppState>) -> Result<Json<SearchSettings>, Refusal> {
     search_settings(&db)
         .map(Json)
-        .map_err(|why| unreadable("The search settings could not be read", why))
+        .map_err(|why| unreadable("The search settings could not be loaded", why))
 }
 
 /// PUT /api/settings/search
@@ -86,7 +86,7 @@ async fn write(
 ) -> Result<Json<SearchSettings>, Refusal> {
     let provider = trimmed(asked.provider.as_deref());
     if let Some(named) = provider {
-        if !BRANDS.contains(&named) {
+        if !PROVIDERS.contains(&named) {
             return Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("There is no agent called {named} to search with."),

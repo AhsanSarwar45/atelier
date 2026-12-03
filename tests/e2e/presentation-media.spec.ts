@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 import { widgetSpecs, type ChatWidget } from '../../src/workbench/chat-widgets';
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 const CHAT = 'managed-presentation-media';
@@ -27,7 +29,7 @@ test('CLI-produced media survives a chat reload', async ({ page, request }) => {
   const visuals: ChatWidget[] = [...compact, image, comparison];
 
   const common = { sessionId: CHAT, at: new Date(0).toISOString() };
-  const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', brand: 'codex', externalId: 'media', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' }];
+  const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', provider: 'codex', externalId: 'media', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' }];
   let seq = 2;
   visuals.forEach((widget, index) => {
     const messageId = `media-${index}`;
@@ -51,8 +53,8 @@ test('CLI-produced media survives a chat reload', async ({ page, request }) => {
     Object.defineProperty(window, 'WebSocket', { value: Socket, configurable: true });
   }, { chat: CHAT, view: snapshot });
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => { if (route.request().method() !== 'GET') return route.continue(); const url = new URL(route.request().url()); url.searchParams.set('include_test', 'true'); await route.continue({ url: url.toString() }); });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'media', brand: 'codex', title: 'Durable visuals', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'codex', externalId: 'media', runningElsewhere: false, held: null, title: 'Durable visuals', cwd: process.cwd() } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'media', provider: 'codex', title: 'Durable visuals', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'codex', externalId: 'media', runningElsewhere: false, externalSession: null, title: 'Durable visuals', cwd: process.cwd() } }));
   let project: { id: string } | null = null;
   try {
     const made = await request.post('/api/projects', { data: { name: 'Durable visual proof', path: process.cwd(), isTest: true } });
@@ -84,17 +86,17 @@ test('CLI-produced media survives a chat reload', async ({ page, request }) => {
       clip: { x: progressBox.x, y: progressBox.y, width: Math.max(progressBox.width, tableBox.width), height: tableBox.y + tableBox.height - progressBox.y },
     });
     await page.getByRole('button', { name: 'Open Colored explainer gallery to zoom' }).click();
-    await expect(page.getByTestId('picture-viewer')).toBeVisible();
+    await expect(page.getByTestId('image-viewer')).toBeVisible();
     await page.getByRole('button', { name: 'Zoom in' }).click();
-    await expect(page.getByTestId('picture-zoom-level')).toHaveText('150%');
+    await expect(page.getByTestId('image-zoom-level')).toHaveText('150%');
     await page.screenshot({ path: 'tests/results/presentation-media-enlarged-after.png', fullPage: true });
-    await page.getByRole('button', { name: 'Close the picture' }).click();
+    await page.getByRole('button', { name: 'Close the image' }).click();
     await page.getByRole('button', { name: 'Open Monochrome gallery comparison to zoom' }).click();
-    await expect(page.getByTestId('picture-viewer-comparison')).toBeVisible();
+    await expect(page.getByTestId('image-viewer-comparison')).toBeVisible();
     await page.getByRole('button', { name: 'Zoom in' }).click();
-    await expect(page.getByTestId('picture-zoom-level')).toHaveText('150%');
-    await page.getByRole('button', { name: 'Close the picture' }).click();
-    await expect(page.getByTestId('picture-viewer')).not.toBeVisible();
+    await expect(page.getByTestId('image-zoom-level')).toHaveText('150%');
+    await page.getByRole('button', { name: 'Close the image' }).click();
+    await expect(page.getByTestId('image-viewer')).not.toBeVisible();
     await page.getByRole('img', { name: 'Colored explainer gallery' }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: 'tests/results/presentation-media-after.png', fullPage: true });
   } finally { if (project) await request.delete(`/api/projects/${project.id}`); }

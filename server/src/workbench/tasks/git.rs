@@ -274,31 +274,31 @@ pub async fn merge_facts(cwd: &Path) -> MergeFacts {
 
 /// What a bare `@merge` tells the agent.
 pub fn merge_instructions(facts: &MergeFacts) -> String {
-    let head = "@merge — The owner asks you to merge this chat's branch into the base branch.";
+    let head = "@merge — The user asks you to merge this chat's branch into the base branch.";
     if !facts.repo {
-        return format!("{head} {} is not a git repository, so there is nothing to merge. Tell the owner so.", facts.cwd);
+        return format!("{head} {} is not a git repository, so there is nothing to merge. Tell the user so.", facts.cwd);
     }
     let Some(base) = facts.base.as_deref() else {
         return format!(
-            "{head} Atelier found no base branch in {} (no origin/HEAD, main or master). Tell the owner so and ask which branch to merge into; do nothing else.",
+            "{head} Atelier found no base branch in {} (no origin/HEAD, main or master). Tell the user so and ask which branch to merge into; do nothing else.",
             facts.cwd
         );
     };
     let Some(branch) = facts.branch.as_deref() else {
         return format!(
-            "{head} {} is on a detached HEAD, not a branch, so there is nothing to merge. Tell the owner so.",
+            "{head} {} is on a detached HEAD, not a branch, so there is nothing to merge. Tell the user so.",
             facts.cwd
         );
     };
     if branch == base {
         return format!(
-            "{head} {} is already on the base branch {base}, so there is nothing to merge. Tell the owner so.",
+            "{head} {} is already on the base branch {base}, so there is nothing to merge. Tell the user so.",
             facts.cwd
         );
     }
     let mut lines = vec![
         head.to_string(),
-        "Atelier worked out:".to_string(),
+        "Atelier detected:".to_string(),
         format!("- this worktree: {}", facts.cwd),
         format!("- current branch: {branch}"),
         format!("- base branch: {base}"),
@@ -309,7 +309,7 @@ pub fn merge_instructions(facts: &MergeFacts) -> String {
             lines.push(format!("- {base} is checked out at {checkout}, which has uncommitted changes"));
             lines.push(String::new());
             lines.push(format!(
-                "Do not merge. The checkout of {base} at {checkout} has uncommitted changes that are not yours to touch. Tell the owner, and stop."
+                "Do not merge. The checkout of {base} at {checkout} has uncommitted changes that are not yours to touch. Tell the user, and stop."
             ));
             return lines.join("\n");
         }
@@ -322,11 +322,11 @@ pub fn merge_instructions(facts: &MergeFacts) -> String {
     lines.extend([
         String::new(),
         "Do this, in order:".to_string(),
-        "1. Commit any uncommitted work here that belongs to this chat's work; if some of it does not, tell the owner what it is.".to_string(),
+        "1. Commit any uncommitted work here that belongs to this chat's work; if some of it does not, tell the user what it is.".to_string(),
         format!(
             "2. Merge {base} into {branch} here (`git merge {base}`). Never rebase: tasks name their commits, and whether a task is merged is read from commit ancestry. Resolve any conflicts, then re-run the project's tests."
         ),
-        format!("3. Fast-forward {base} to {branch}: {fast_forward}. If it is refused, stop and tell the owner."),
+        format!("3. Fast-forward {base} to {branch}: {fast_forward}. If it is refused, stop and tell the user."),
         "4. Never push, and never touch remotes.".to_string(),
         format!("5. Report the commit {base} now points at (`git rev-parse {base}`)."),
     ]);

@@ -83,7 +83,7 @@ fn manifest_error(error: String) -> (StatusCode, Json<ErrorResponse>) {
 
 fn local_root(project: &crate::db::Project) -> Result<std::path::PathBuf, String> {
     let raw = project.local_path.as_deref().unwrap_or(&project.path);
-    std::fs::canonicalize(raw).map_err(|error| format!("{raw} could not be read: {error}"))
+    std::fs::canonicalize(raw).map_err(|error| format!("{raw} could not be loaded: {error}"))
 }
 
 fn located_for(path: &str, local_path: Option<&str>, data: &std::path::Path) -> Option<LocatedManifest> {
@@ -107,7 +107,7 @@ fn located_or_created(project: &crate::db::Project, data: &std::path::Path) -> R
     let path = project_manifest::create(&root, data, ManifestStorage::Personal, &manifest)?;
     project_manifest::write_instructions(&path, &project_manifest::infer_instructions(&root))?;
     located_for(&project.path, project.local_path.as_deref(), data)
-        .ok_or_else(|| "the new settings file could not be read back".into())
+        .ok_or_else(|| "the new settings file could not be loaded back".into())
 }
 
 fn data_dir() -> Result<std::path::PathBuf, String> {
@@ -119,7 +119,7 @@ fn data_dir() -> Result<std::path::PathBuf, String> {
 /// left as it is and said so in the log, never a reason to refuse the project.
 fn tidy(root: &std::path::Path) {
     if let Err(error) = crate::join::tidy(root) {
-        tracing::warn!(root = %root.display(), %error, "could not take retired board hooks out");
+        tracing::warn!(root = %root.display(), %error, "could not remove legacy board hooks");
     }
 }
 
@@ -127,7 +127,7 @@ pub async fn probe_project(
     Json(input): Json<ProbeProjectInput>,
 ) -> Result<Json<ProjectProbe>, (StatusCode, Json<ErrorResponse>)> {
     let root = std::fs::canonicalize(&input.path)
-        .map_err(|error| manifest_error(format!("{} could not be read: {error}", input.path)))?;
+        .map_err(|error| manifest_error(format!("{} could not be loaded: {error}", input.path)))?;
     if let Some(located) = project_manifest::locate(&root, &data_dir().map_err(manifest_error)?) {
         return Ok(Json(ProjectProbe {
             manifest: located.manifest,
@@ -153,7 +153,7 @@ pub async fn initialize_project(
     }
     let data = data_dir().map_err(manifest_error)?;
     let root = std::fs::canonicalize(&input.path)
-        .map_err(|error| manifest_error(format!("{} could not be read: {error}", input.path)))?;
+        .map_err(|error| manifest_error(format!("{} could not be loaded: {error}", input.path)))?;
     let existing = project_manifest::locate(&root, &data);
     let manifest = if let Some(existing) = existing {
         project_manifest::write_atomic(&existing.path, &input.manifest).map_err(manifest_error)?;
@@ -219,7 +219,7 @@ pub async fn move_project_manifest(
     let root = local_root(&project).map_err(manifest_error)?;
     let path = project_manifest::move_to(&root, &data_dir().map_err(manifest_error)?, input.storage).map_err(manifest_error)?;
     let located = project_manifest::locate(&root, &data_dir().map_err(manifest_error)?)
-        .ok_or_else(|| manifest_error(format!("{} was written but could not be read", path.display())))?;
+        .ok_or_else(|| manifest_error(format!("{} was written but could not be loaded", path.display())))?;
     Ok(Json(ProjectSettingsAnswer { located }))
 }
 
@@ -327,13 +327,13 @@ pub async fn delete_project(
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     // Before the project goes, and not after: its chats are found by its id,
-    // and once the row is gone there is nothing left to find them by. Failing
-    // to tidy them is logged rather than refused — the owner asked for the
+    // and once the row has been removed there is nothing left to find them by. Failing
+    // to tidy them is logged rather than refused — the user asked for the
     // project to be taken off the list, and one chat that will not close may
     // not stand in the way of that (bw-altj).
     if let Some(axum::Extension(workbench)) = workbench {
         if let Err(why) = workbench.retire_project(&id).await {
-            tracing::warn!("a deleted project's chats could not be retired: {why}");
+            tracing::warn!("a deleted project's chats could not be archived: {why}");
         }
     }
     db.delete_project(&id).map_err(db_error_response)?;

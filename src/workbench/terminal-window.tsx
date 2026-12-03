@@ -20,7 +20,7 @@
  * Filling the screen is that button and only that button. The bar carries no
  * shortcut to it, because the bar is what you hit when you aim at a small
  * control and miss, and a window that filled the screen every time somebody
- * missed the cross twice is a window arguing with the person closing it.
+ * missed the cross twice is a window arguing with the user closing it.
  *
  * It draws itself into the body of the page rather than where it was written,
  * because the shell is exactly the height of the screen and clips (see
@@ -34,7 +34,7 @@
  * Nothing about it survives a reload. Where a window was is worth less than it
  * costs: a remembered shape has to be checked against a screen that may be a
  * different one before it can be trusted, and a remembered shape that is wrong
- * puts the window somewhere the reader did not put it and cannot explain. The
+ * puts the window somewhere the user did not put it and cannot explain. The
  * card does not ask for it, and a terminal that comes back where it opens is
  * not a surprise to anybody. If a later one does ask, it belongs in local
  * storage beside the chat's panel widths, and it comes back through the same
@@ -232,7 +232,7 @@ export function TerminalWindow({
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
 
-  // The window is what the reader just asked for, so the keys go to it — but
+  // The window is what the user just asked for, so the keys go to it — but
   // only if whatever is inside has not already claimed them, which is what a
   // terminal does the moment it mounts.
   useEffect(() => {

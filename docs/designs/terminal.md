@@ -4,10 +4,10 @@ A real login shell, in the app, from any device in the house. Card: `bw-8jzg`.
 
 ## 1. What the feature is
 
-A terminal inside the workbench: the person's own default login shell, opened
+A terminal inside the workbench: the user's own default login shell, opened
 from the app, drawn in a window that floats over whatever they were already
 doing, with tabs when they want more than one. It is reachable from anything on
-the local network — the manager opens `nobara.local:3008` on his phone and
+the local network — the manager opens `nobara.local:3008` on their phone and
 expects a shell, and gets one.
 
 One sentence decides most of the shape below: **a shell existing and a shell
@@ -18,7 +18,7 @@ closing it by disconnecting — is what makes a terminal that loses your build
 when the wifi drops.
 
 The server half lives in `server/src/terminal/`: `shell` is one shell on a
-pseudo-terminal and the order its pieces have to be let go in, `pump` is the one
+pseudo-terminal and the order its pieces have to be released in, `pump` is the one
 thread that drains it, `register` is every shell this process has open, `routes`
 is the three HTTP calls, `stream` is the socket. `server/src/local_host.rs`
 decides who is allowed to ask at all. The browser half is `terminal-pane.tsx`
@@ -44,10 +44,10 @@ with a tab, a reload and a laptop lid; the shell behind it notices none of that.
 not `Sync` — it may be moved between threads, but two may not hold it at once —
 and a register every request handler shares needs exactly what it lacks. There
 is no way past this short of `unsafe` and nothing here wants one: the lock is
-held for the length of a write or a question to the kernel about a child, never
+taken for the length of a write or a question to the kernel about a child, never
 across an await. Where both locks are taken, the register's is the outer one —
 sweeping asks each session whether its shell has ended, which reaches for the
-shell's lock while holding the register's. Nothing goes the other way and
+shell's lock while the register's is taken. Nothing goes the other way and
 nothing should start.
 
 **The pump starts with the shell, not with the first watcher.** A shell nobody
@@ -65,8 +65,8 @@ still listed, and says it has exited.
 register can only grow through the same three calls that sweep it — nothing
 opens a shell without asking this type to, and it answers nothing without first
 dropping the long dead — so a register nobody is touching cannot be a register
-that is filling up. The price is that the last few ended shells of a sitting are
-held until something asks again: one file descriptor and up to a quarter of a
+that is filling up. The price is that the last few ended shells of a session are
+retained until something asks again: one file descriptor and up to a quarter of a
 megabyte of remembered output each. A thread waking every minute to find nothing
 to do would cost more than that and buy a bound that is already there. The grace
 period is a field rather than a constant, so the forgetting is provable in a
@@ -78,7 +78,7 @@ which one is on screen and the server would only be guessing at the same answer
 from further away. With none named the shell starts in the home directory, which
 is where a shell opened from anywhere else on this machine would start. A path
 that is not there, or is there and is not a folder, is refused with 400 before a
-spawn is attempted — the alternative reaches the person as a sentence about an
+spawn is attempted — the alternative reaches the user as a sentence about an
 error number from inside the pty crate. Nothing narrower is checked, because a
 shell can `cd` anywhere its owner can the moment it opens: confining where it
 begins would keep out nobody who got this far, and what decides who gets this
@@ -115,10 +115,10 @@ not the control surface here; it never sees the handshake at all.
 The obvious guard — check that `Origin` matches `Host` — is what ttyd
 (`check_host_origin()`) and code-server (`authenticateOrigin()`) both do, and
 DNS rebinding walks straight through it. The attacker serves the page from the
-very name he is about to rebind, so when the rebind lands on this box the
+very name they are about to rebind, so when the rebind lands on this box the
 browser sends `Origin: http://rebind.evil.com` *and*
 `Host: rebind.evil.com:3008`. They agree perfectly, and neither header carries
-any sign that the connection arrived here. What he cannot do is make the
+any sign that the connection arrived here. What they cannot do is make the
 victim's browser claim to be visiting a name *we* answer to. So the rule is an
 allowlist of what this machine is — what Vite shipped as `server.allowedHosts`
 after its own rebinding advisory (GHSA-vg6x-rcgg-rjx6). `Origin` is never
@@ -149,7 +149,7 @@ literal simply is not an address and falls through to the name branch where it
 matches nothing; and `to_canonical()` folds a four-part address written inside a
 six-part one back down before the predicates run.
 
-## 4. The pty, and the order the pieces are let go in
+## 4. The pty, and the order the pieces are released in
 
 `shell.rs` has a deadlock in it if its pieces are dropped in the wrong order, so
 the order is the point of the module.
@@ -158,7 +158,7 @@ the order is the point of the module.
 two ends; the child gets the slave, we keep the master. The kernel only reports
 the end of the output when *every* handle on the slave side is closed — and the
 moment `spawn_command` returns, the child has its own copy, so ours is pure
-ballast. Keep it and the reader blocks forever on a shell that exited minutes
+ballast. Keep it and the user blocks forever on a shell that exited minutes
 ago. `open` is written so there is no path where the slave is stored.
 
 That claim needed a test with teeth, and the obvious one has none: a test
@@ -166,10 +166,10 @@ written against `Shell` can only watch the output end, and it passes just as
 happily with the drop removed, because the slave goes out of scope either way.
 So the test keeps a slave handle deliberately — the output does not end for a
 full two seconds after the shell has exited and been waited for, and ends the
-moment the handle is let go. Parking the slave in a field for later would now
+moment the handle is released. Parking the slave in a field for later would now
 fail loudly.
 
-**The master goes the other way**: held until the child has been waited for. The
+**The master goes the other way**: retained until the child has been waited for. The
 crate's own example warns that some platforms are unhappy if it goes sooner, so
 `Drop` takes the child down first and lets the master go after.
 
@@ -202,7 +202,7 @@ into their shell — a worktree's port or log level leaking into an interactive
 shell is the kind of thing that is discovered a month later, in something
 unrelated.
 
-**And when the shell is let go, nothing it started stays behind.** Closing a
+**And when the shell is released, nothing it started stays behind.** Closing a
 tab hangs the shell up (the crate's `kill` is a `SIGHUP` on Unix) and waits for
 it. That was assumed to be enough, because a hung-up shell passes the hangup to
 its jobs — and fish does, every time. Bash does only when it is idle at its
@@ -314,7 +314,7 @@ line and puts the colours back to normal. It does not restore a cursor position,
 an alternate screen, or a character set chosen before the trim, so a full-screen
 program that was running when the page was reloaded still comes back looking
 wrong. Getting that right means keeping a parsed screen rather than bytes, which
-is a different piece of work. The worst case of the rule is in §13.
+is a different task. The worst case of the rule is in §13.
 
 ### 5.3 Too much in flight
 
@@ -329,7 +329,7 @@ What happens when a queue fills is the whole decision.
 
 **Broadcast was rejected.** `tokio::sync::broadcast` is the obvious shape for
 one writer and several readers, and it is the wrong one: a receiver that falls
-behind is handed `Lagged` and the bytes it missed are gone. A terminal that
+behind is handed `Lagged` and the bytes it missed are lost. A terminal that
 quietly loses a run of bytes is not a slow terminal, it is a broken one, because
 the missing run is as likely to be half an escape sequence as it is to be text,
 and the screen never recovers on its own — nothing later says what the missing
@@ -345,7 +345,7 @@ stops reading stops the socket, which stops the pump, which stops the master,
 which stops the shell.
 
 The cost is written down here and paid in §6: one wedged viewer holds up all the
-others, which means whatever streams this has to let go of its receiver the
+others, which means whatever streams this has to release its receiver the
 moment its socket dies rather than leaving it lying about.
 
 ## 6. The wire
@@ -402,15 +402,15 @@ frame from output by the frame's type alone without looking inside it.
 
 `WEDGED_AFTER` is five seconds. §5.3 deliberately drops nothing for a viewer
 that falls behind — it waits — which means a viewer that never reads again would
-hold up the pump, and a held-up pump eventually blocks the shell's own writes. A
+stall the pump, and a stalled pump eventually blocks the shell's own writes. A
 half-open socket, a phone that went into a tunnel, a tab closed with no close
 frame: none of those may cost the other people watching that shell, or the
 shell. So the waiting is bounded here rather than there. A send that has not
-moved at all for `WEDGED_AFTER` is taken as a viewer that is gone and the socket
+moved at all for `WEDGED_AFTER` is taken as a viewer that has disconnected and the socket
 is dropped, which drops the receiver, which fails the pump's pending send
-immediately and lets every other viewer carry on.
+immediately and lets every other viewer continue.
 
-That the cut is cheap is what makes it the right answer: a viewer let go of
+That the cut is cheap is what makes it the right answer: a viewer released
 reconnects and is handed a replay, so the cost of being wrong about a slow link
 is a reload, while the cost of being wrong the other way is everybody else's
 terminal freezing.
@@ -459,7 +459,7 @@ waiting for the shell's lock is the same block once removed.
 
 `terminal-pane.tsx` is the inside of a terminal and nothing around it: handed
 the id of a shell that already exists, it attaches, draws everything the shell
-prints, and sends back everything the person does. It draws no chrome, keeps no
+prints, and sends back everything the user does. It draws no chrome, keeps no
 list, and decides nothing about when a shell should exist.
 
 **Built fresh, torn down whole.** Everything the pane owns — the terminal, its
@@ -469,7 +469,7 @@ nothing outlives the mount that made it. That is not tidiness, it is the only
 shape that survives React: in development React mounts a component, unmounts it
 and mounts it again straight away, so a terminal built outside the effect, or
 built inside it and not disposed, leaves a dead grid in the page under the live
-one and a second socket on the shell — and what the person then types goes to a
+one and a second socket on the shell — and what the user then types goes to a
 terminal nobody can see. It is the single most common way a terminal in React
 goes wrong (`xtermjs/xterm.js#4978`). The test renders the pane under
 `StrictMode` and counts what is left: one grid, one socket. With the disposal
@@ -496,11 +496,11 @@ observer does nothing at all until the box has real size.
 
 And a shape is sent whenever measuring *succeeds*, not only when the grid
 changes: a pane reattaching to a shell whose grid happens to match fires no
-change and would leave the shell holding a stale shape forever. A guard keeps a
+change and would leave the shell with a stale shape forever. A guard keeps a
 shape the shell already has from being sent twice.
 
 **Unknown words are tolerated both ways.** A text frame arriving from a server
-one version ahead is dropped rather than drawn, so the person loses a feature
+one version ahead is dropped rather than drawn, so the user loses a feature
 and not their terminal.
 
 The socket's address is built the way the app's other socket is built
@@ -535,7 +535,7 @@ shape is also the only record that the window is filled — one piece of state
 rather than two, so the two can never disagree about which is true.
 
 **The clamp keeps the bar, not the window.** All of the bar's height and enough
-of its width to grab is what is held on screen, because shoving a window mostly
+of its width to grab is what is kept on screen, because shoving a window mostly
 out of the way is a thing people do on purpose, while losing the only handle it
 has is not. It is re-clamped whenever the browser changes size, so a window
 parked at the right edge of a wide screen is pulled back into a narrow one.
@@ -549,7 +549,7 @@ a gesture can mean nothing else.
 **Nothing is remembered across a reload.** Where a window was is worth less than
 it costs: a saved shape has to be re-checked against a screen that may be a
 different one before it can be trusted, and a remembered shape that is wrong
-puts the window somewhere the reader did not put it and cannot explain. A
+puts the window somewhere the user did not put it and cannot explain. A
 terminal that comes back where it opens surprises nobody. If a later card does
 ask for it, it belongs in local storage beside the chat's panel widths, and it
 comes back through the same clamp as everything else here.
@@ -578,8 +578,8 @@ close the circle.
 as long as its tab exists, and switching tabs only changes which one is
 displayed. §7 is the reason: the pane builds its terminal and its socket in an
 effect and destroys both in that effect's cleanup, so unmounting a pane to hide
-it would drop the socket, throw away everything the shell had printed, and put
-the reader back at the bottom of a screen they had scrolled up from. Hiding
+it would drop the socket, discard everything the shell had printed, and put
+the user back at the bottom of a screen they had scrolled up from. Hiding
 costs a box with no size, which is a state the pane is built to sit in quietly
 — it measures nothing until it has a size again.
 
@@ -612,7 +612,7 @@ terminal in the app.
 
 **The list is kept in a ref as well as in state.** Opening, closing and
 restoring are all asynchronous, and each has to act on the list as it is when
-its answer arrives rather than as it was when it was called. One helper writes
+its answer arrives rather than as it was when it was called. One function writes
 both, so the two cannot drift.
 
 **The button is a `ToolButton` on the project bar**, drawn by the app shell
@@ -627,7 +627,7 @@ anyway, and it bought nothing over a `tablist` of our own.
 ## 10. The one-wire exception
 
 The standing rule (`bw-zkh4`) is that however much of the app is on screen, the
-window holds one connection. The board, the helper and the open chat read from
+window holds one connection. The board, the server feed and the open chat read from
 it by tag, and no other file may open a second — a browser allows six
 connections to one address across every window it has and an event stream never
 gives its slot back, which is what left screens stuck on loading until they were
@@ -666,7 +666,7 @@ shell chosen on the settings screen is the shell the next tab opens, and the
 system's own comes back when the choice is cleared; and the icon face the app
 bundles is served, loaded by the browser, and drawn at one cell.
 
-**The shell case turns on `-sh` rather than `sh`.** The login shell recorded for
+**The shell case enables `-sh` rather than `sh`.** The login shell recorded for
 whoever runs it is bash, so `$0` reading `-sh` cannot be the system agreeing by
 accident, and the dash in front is only there if the shell was started the way
 §4.1 describes. The second half is the negative control: with the choice
@@ -712,7 +712,7 @@ pane is done.
 The cases run one at a time. A shell one case leaves behind is a tab the next
 case finds already open, because the window fills itself from the shell list
 before it starts anything new, so each case begins by closing every shell the
-instance is holding. Run side by side they would be handing each other tabs.
+instance has open. Run side by side they would be handing each other tabs.
 
 ## 12. Measured, so it is not guessed at
 
@@ -726,7 +726,7 @@ instance is holding. Run side by side they would be handing each other tabs.
 | One replay piece | 32 KB |
 | Rate a 32 KB piece needs to finish inside 5 s | about 7 KB/s |
 | Rate one 128 KB send would have needed | about 26 KB/s |
-| An exited shell is held | 5 minutes |
+| An exited shell is retained | 5 minutes |
 
 At the last terminal commit the Rust suite was 645 cases, run twenty times in a
 row for twenty clean runs after §6.5 was fixed; the browser suite was 2078
@@ -756,7 +756,7 @@ a loaded machine. They now wait for the state they were always trying to reach.
 - **One wedged viewer holds the others up for the length of the bound**, because
   waiting is what a bounded queue with no drop-on-lag does. That is the accepted
   price of never losing half an escape sequence.
-- **Ended shells are held until something else calls.** One file descriptor and
+- **Ended shells are retained until something else calls.** One file descriptor and
   up to 256 KB each, for as long as nobody touches the register. Accepted in
   exchange for having no timer.
 - **The pane's measuring and the window's geometry are proved in the browser

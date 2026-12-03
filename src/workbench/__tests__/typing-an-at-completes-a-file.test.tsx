@@ -43,7 +43,7 @@ function answers(...entries: (FsFoundPath | MentionOffer)[]) {
 /** What the menu asked the server for. */
 const asked = () => search.mock.calls.map(([where, q, limit]) => [where.cwd, q, limit]);
 
-/** A composer with the `@` menu in it, holding `value`, cursor at the end. */
+/** A composer with the `@` menu in it, containing `value`, cursor at the end. */
 async function aComposer(value: string, root = CHECKOUT) {
   const drawn = render(
     <ComposerEditor
@@ -119,7 +119,7 @@ describe('typing @ in the composer', () => {
     expect(menu[1]!.detail).toBe('docs');
     expect(menu[1]!.type).toBe('folder');
 
-    // The picture is the material icon, the same one `file-icon.tsx` picks for
+    // The icon is the material icon, the same one `file-icon.tsx` picks for
     // the same name, so one file does not wear two faces in one window.
     const drawn = await waitFor(() => {
       const icon = document.querySelector('.cm-tooltip-autocomplete img.cm-fileIcon');
@@ -197,7 +197,7 @@ describe('typing @ in the composer', () => {
     expect(editor.state.doc.toString()).toBe('@docs/designs/');
 
     // The slash is what narrows: the next search is for the place, not a name,
-    // and it is asked for without him touching a key.
+    // and it is asked for without them touching a key.
     answers({ path: 'docs/designs/one.md', kind: 'file' });
     await waitFor(() => expect(asked().at(-1)).toEqual([CHECKOUT, 'docs/designs/', 20]));
   });
@@ -226,7 +226,7 @@ describe('typing @ offers Atelier’s own things beside the files', () => {
     answers(
       { kind: 'skill', id: 'standup', label: 'Standup', detail: 'Write the standup' },
       { path: 'src/standup.ts', kind: 'file' },
-      { kind: 'chat', id: CHAT, label: 'Standup notes', brand: 'claude', projectId: 'p2' },
+      { kind: 'chat', id: CHAT, label: 'Standup notes', provider: 'claude', projectId: 'p2' },
     );
     const { editor } = await aComposer('@stand');
 
@@ -244,7 +244,7 @@ describe('typing @ offers Atelier’s own things beside the files', () => {
   });
 
   it('asks for only one kind when the kind is typed before a colon', async () => {
-    answers({ kind: 'chat', id: CHAT, label: 'Standup notes', brand: 'claude', projectId: 'p2' });
+    answers({ kind: 'chat', id: CHAT, label: 'Standup notes', provider: 'claude', projectId: 'p2' });
     const { editor } = await aComposer('@chat:stan');
 
     await menuOf(editor);
@@ -254,8 +254,8 @@ describe('typing @ offers Atelier’s own things beside the files', () => {
   });
 
   it('writes the reference and draws its badge with the name the menu showed', async () => {
-    answers({ kind: 'chat', id: CHAT, label: 'Standup notes', brand: 'codex', projectId: 'p2' });
-    const { editor, container } = await aComposer('Compare with @stan');
+    answers({ kind: 'chat', id: CHAT, label: 'Standup notes', provider: 'codex', projectId: 'p2' });
+    const { editor } = await aComposer('Compare with @stan');
 
     const menu = await menuOf(editor);
     act(() => {

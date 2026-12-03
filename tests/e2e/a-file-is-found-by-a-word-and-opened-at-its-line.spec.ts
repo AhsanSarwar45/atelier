@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
-import { aProjectOfItsOwn } from './fixture-held';
+import { aProjectOfItsOwn } from './fixture-external';
 
 /**
  * The files' search finds a word inside a file — and not in a file git

@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import ts from 'typescript';
 
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 function sourceFiles(root: string, extensions = /\.(?:ts|tsx)$/): string[] {

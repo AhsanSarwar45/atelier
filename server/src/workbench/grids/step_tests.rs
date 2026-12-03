@@ -116,9 +116,9 @@ fn create(store: &Store, cells: &[(&str, &str)]) -> Result<tasks::Outcome, TaskE
 }
 
 fn task(store: &Store, action: &str, number: i64, payload: Value) -> Result<tasks::Outcome, TaskError> {
-    let held = tasks::get(store.connection(), "p", number).unwrap();
+    let current = tasks::get(store.connection(), "p", number).unwrap();
     tasks::apply(store, &tasks::Request {
-        gate: tasks::gate::tests::simulated(held.as_ref(), action),
+        check_results: tasks::check_state::tests::simulated(current.as_ref(), action),
         action: action.into(),
         actor: "agent".into(),
         session: Some("s1".into()),
@@ -206,8 +206,8 @@ fn order_takes_cell_prerequisites_and_next_holds_the_cell_back() {
     let next = next_batch(store.connection(), "p", "camera", &Prints::new(), &Scope::First, 4).unwrap();
     assert_eq!(handed(&next), ["glare.gpu", "glare.perf", "sunstar.perf"], "sunstar.gpu waits for glare.perf: {next}");
     let waiting = next["waiting"].as_array().cloned().unwrap_or_default();
-    let held = waiting.iter().find(|c| c["row"] == "sunstar" && c["col"] == "gpu").unwrap_or_else(|| panic!("sunstar.gpu is not waiting: {next}"));
-    assert_eq!(held["after"], json!(["glare.perf"]), "{next}");
+    let blocked = waiting.iter().find(|c| c["row"] == "sunstar" && c["col"] == "gpu").unwrap_or_else(|| panic!("sunstar.gpu is not waiting: {next}"));
+    assert_eq!(blocked["after"], json!(["glare.perf"]), "{next}");
 }
 
 /// Rule 5: `grid order` refuses a cell prerequisite that names no cell, or makes a cycle.
@@ -225,7 +225,7 @@ fn order_refuses_unknown_cells_and_cycles_in_cell_prerequisites() {
 }
 
 /// A task may reference a cell whose prerequisites are not done: tasks
-/// never gate cells, and cells never gate tasks.
+/// never block cells, and cells never block tasks.
 #[test]
 fn a_task_may_reference_a_cell_whose_prerequisites_are_not_done() {
     let (_d, store) = store();

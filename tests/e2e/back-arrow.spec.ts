@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 /**
- * The arrow in the project bar: back where he came from, not back to the front
+ * The arrow in the project bar: back where they came from, not back to the front
  * door.
  *
  * Opening a report from a chat pushes an address, so the way out of that report
@@ -15,7 +15,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
  *
  * Which left the project list reachable only by accident, so a house sits
  * beside the arrow and is the plain link the arrow used to be (bw-430t). Two
- * controls, two questions: where the reader came from, and where the app
+ * controls, two questions: where the user came from, and where the app
  * starts.
  *
  * Needs an instance with at least one project.
@@ -46,7 +46,7 @@ test.describe('the project bar arrow', () => {
     await expect(page, 'the arrow went to the list instead of back').toHaveURL(/tab=tasks/);
   });
 
-  test('gives back a whole page the reader loaded', async ({ page, request }) => {
+  test('gives back a whole page the user loaded', async ({ page, request }) => {
     const id = await projectId(request);
     await page.goto('/');
     await page.goto(`/project?id=${id}&tab=tasks`);

@@ -28,7 +28,7 @@ The query understands:
 | `"exact phrase"` | the words together |
 | `-codex` | chats without the word |
 | `title:loader` | the word in the title |
-| `me:why` | the word in what the person said |
+| `me:why` | the word in what the user said |
 | `agent:fixed` | the word in what the agent said |
 | `tool:cargo` | the word in a command or file path an agent used |
 | `project:web` | chats in a project, by name |
@@ -46,11 +46,11 @@ at a time: pass the `next` it returns as the next `offset`.
    Drop filler like "chat", "we", "the thing".
 2. Search more than one way. Try the likely words, then synonyms and related
    terms ("crash", "panic", "segfault"), a `title:` search, and a `me:` search
-   for what the person probably typed. Turn "yesterday" or "last week" into
+   for what the user probably typed. Turn "yesterday" or "last week" into
    `after:`, and a named project into `project:`.
 3. Read the promising chats before you choose. A snippet is a hint, not proof.
 4. Stop when you are confident, or when new searches stop finding anything new.
-   Be quick: the person is waiting.
+   Be quick: the user is waiting.
 
 ## Answer
 

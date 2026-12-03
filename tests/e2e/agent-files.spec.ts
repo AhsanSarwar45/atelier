@@ -104,7 +104,7 @@ test('a skill is one row named for the skill, not every file inside it', async (
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings?section=files');
   const list = page.getByRole('complementary', { name: 'Agent files' });
-  // Pictured before anything is asserted, so a run against the old discovery
+  // Screenshot taken before anything is asserted, so a run against the old discovery
   // still leaves the screenful it drew.
   await expect(list.getByTestId('agent-file-CLAUDE.md')).toBeVisible();
   await expect(list.getByText('Skills').first()).toBeVisible();

@@ -10,8 +10,8 @@ import { expect, test } from '@playwright/test';
  * The manager's own report. "remove the 'shut off chat' button that appears
  * inline on mobile, because on mobile that action is already done via the three
  * dots menu" -- the control is drawn over the clock and only under a pointer
- * that hovers, which a thumb has not got, so on a phone it was a place held for
- * a button nobody could summon. "move the time to the second row. make sure the
+ * that hovers, which touch screens lack, so on a phone it reserved space for
+ * a button nobody could show. "move the time to the second row. make sure the
  * status badge is adjusted accordingly and time doesnt get pushed off the
  * screen by long status messages" (bw-8kk4.1).
  *
@@ -72,7 +72,7 @@ function seed(project: { id: string; path: string }): void {
     database.exec('BEGIN IMMEDIATE');
     const session = database.prepare(
       `INSERT INTO session
-         (id, brand, project_id, project_path, cwd, permission_mode, title,
+         (id, provider, project_id, project_path, cwd, permission_mode, title,
           state, origin, created_at, last_active_at, last_spoke_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     );
@@ -121,7 +121,7 @@ test('a row on a phone keeps its clock and drops the control a thumb cannot summ
     for (const row of rows) await expect(row.getByTestId('row-name')).toBeVisible({ timeout: 60_000 });
 
     // Taken before anything is asserted, so a run on a build without this
-    // leaves the picture of what the manager was looking at either way.
+    // leaves the screenshot of what the manager was looking at either way.
     mkdirSync(SHOTS, { recursive: true });
     await page.waitForTimeout(500);
     await rail.screenshot({ path: join(SHOTS, 'rail-on-a-phone.png') });
@@ -155,7 +155,7 @@ test('a row on a phone keeps its clock and drops the control a thumb cannot summ
       expect(said.x, `the time on ${title} went off the left`).toBeGreaterThanOrEqual(edge.x - 0.5);
     }
 
-    // The long status is the one that had to give: it is cut short rather than
+    // The long status is the one that had to give: it is truncated rather than
     // taking the line the clock is on.
     const busy = rows[0].getByTestId('row-pill');
     await expect(busy, 'the working row lost the word for what it is doing').toBeVisible();

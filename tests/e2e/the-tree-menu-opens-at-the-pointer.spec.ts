@@ -7,7 +7,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 /**
  * A right-click on the tree opens its menu where the pointer is (bw-5gax.1).
  *
- * The owner reported the menu opening far below the row it was asked about. The
+ * The user reported the menu opening far below the row it was asked about. The
  * cause was not the coordinates — those were the pointer's own — but what they
  * were read against: the Files rail carries a transform at every width
  * (`-translate-x-full` when shut, `translate-x-0` when open), which makes the

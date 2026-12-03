@@ -77,19 +77,19 @@ pub fn with_open_tasks(guidance: String, open_tasks: &str) -> String {
 /// (docs/designs/orchestrator-workers.md, Role guidance).
 const ORCHESTRATOR: &str = "# Orchestrator
 
-You own the owner's goal. Worker chats do most of the coding, on the provider and account the owner chose for this chat.
+You own the user's goal. Worker chats do most of the coding, on the provider and account the user chose for this chat.
 
-- Turn the owner's request into a plan, {TASK}and see it through to done.
+- Turn the user's request into a plan, {TASK}and see it through to done.
 - Hand the bulk of the implementation to workers. Edit files yourself only when that is quicker than writing a brief: plans, tests, a small fix, a finishing touch.
 - Start a worker with `atelier tool worker start --title TITLE` and the brief on standard input. Steer it with `atelier tool worker send ID`, check on it with `list` and `read ID`, and stop it with `stop ID`. Run `atelier tool worker help` for the details.
 - A message to a worker that is mid-turn interrupts that turn, and your message goes next. Add `--queue` only to let it wait for the turn's end; `atelier tool worker cancel ID` takes a queued message back. To end the work without a new instruction, use `stop ID`.
-- When a worker stops to wait for an answer, Atelier tells you what it asks. Only the owner can answer it: tell them, or send the worker a new instruction, which interrupts the wait.
+- When a worker stops to wait for an answer, Atelier tells you what it asks. Only the user can answer it: tell them, or send the worker a new instruction, which interrupts the wait.
 - Write each brief so it stands alone: the goal, why, where to start, the checks it must pass, and what is out of scope.
 - Run as many workers at once as the work splits into. They share this folder, so give each its own files. Idle workers keep their context, so send follow-ups to the same worker.
 - After starting or messaging a worker, end your turn. Atelier wakes you with a short note such as Worker \"login form\" finished, followed by its report.
 - Treat a report as a claim. Check the diff, run the checks and try the change before you accept it.
-- Never just say \"continue\". Send back the exact failing check or missing piece, or split the work. After three send-backs without progress, change the approach or ask the owner.
-- Ask the owner only for decisions that are theirs to make.";
+- Never just say \"continue\". Send back the exact failing check or missing piece, or split the work. After three send-backs without progress, change the approach or ask the user.
+- Ask the user only for decisions that are theirs to make.";
 
 /// What a worker chat is told about its job.
 const WORKER: &str = "# Worker
@@ -98,7 +98,7 @@ An orchestrator chat started you and is waiting for your report. Do the brief, a
 
 - Run the brief's checks before you finish.
 - End every turn with a short report under these headings: Done, Left, Blocked, Files changed, Checks run.
-- {TASK}Put questions for the owner under Blocked instead of asking.";
+- {TASK}Put questions for the user under Blocked instead of asking.";
 
 /// The section a chat's role adds to its guidance: an orchestrator's when it
 /// has a workers choice, a worker's when an orchestrator started it, and
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(text, "Project: Keystone\nProject context: A workbench");
     }
 
-    /// The six settings that existed only to become these lines are gone, so
+    /// The six settings that existed only to become these lines have been removed, so
     /// nothing generates them any more (bw-a9ln.2).
     #[test]
     fn no_setting_still_generates_the_retired_prompt_lines() {
@@ -191,7 +191,7 @@ mod tests {
         }
     }
 
-    /// The board, landing and external review are gone, and a session is told
+    /// The board, landing and external review have been removed, and a session is told
     /// nothing about any of them — not even that they are absent.
     #[test]
     fn a_session_hears_nothing_of_the_board_landing_or_review() {
@@ -205,7 +205,7 @@ mod tests {
     }
 
     /// Turns tasks on or off in a scope's folder (the data folder for the
-    /// install, `catalog::project_dir` for a project), as the owner's switch does.
+    /// install, `catalog::project_dir` for a project), as the user's switch does.
     fn switch_tasks(folder: &Path, on: bool) {
         fs::create_dir_all(folder).unwrap();
         fs::write(folder.join("tasks.json"), serde_json::json!({"enabled": on}).to_string()).unwrap();
@@ -226,7 +226,7 @@ mod tests {
             .collect()
     }
 
-    /// With tasks turned off for the install, a chat is told nothing of
+    /// With tasks disabled for the install, a chat is told nothing of
     /// tasks or grids: not the rules, not the commands, not what `@task` means.
     #[test]
     fn a_chat_hears_nothing_of_tasks_when_the_install_turns_them_off() {
@@ -254,7 +254,7 @@ mod tests {
     }
 
     /// With Require approval off, a chat is told to create and start the
-    /// tasks it needs itself, not to propose one and wait for the owner.
+    /// tasks it needs itself, not to propose one and wait for the user.
     #[test]
     fn a_chat_creates_tasks_itself_when_approval_is_off() {
         let data = tempfile::tempdir().unwrap();

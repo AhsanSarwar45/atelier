@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+
 import { patchClaudeStopMain } from '../claude-stop-main.mjs';
 
 // The upstream shapes the patch rewrites, cut down to what they do: the
@@ -65,7 +66,7 @@ function load(): Patched {
   return exports;
 }
 
-/** A chat whose main agent runs a command and waits on a helper, and a helper of its own runs a command. */
+/** A chat whose main agent runs a command and waits on a subagent, and the subagent runs a command of its own. */
 function chat() {
   const calls: string[] = [];
   const session: Session = {
@@ -85,7 +86,7 @@ function chat() {
       },
     },
   };
-  for (const [id, name] of [['main-bash', 'Bash'], ['main-agent', 'Agent'], ['helper-bash', 'Bash']] as const) {
+  for (const [id, name] of [['main-bash', 'Bash'], ['main-agent', 'Agent'], ['subagent-bash', 'Bash']] as const) {
     session.toolUseCache[id] = { type: 'tool_use', id, name, input: {} };
   }
   return { session, calls };
@@ -97,14 +98,14 @@ const said = (parent: string | null, ids: string[]) => ({
   message: { usage: 1, content: ids.map((id) => ({ type: 'tool_use', id })) },
 });
 
-describe("the Claude adapter stops the main agent's tools and keeps its helpers", () => {
-  it("stops the main agent's command, moves its helper to the background, and leaves the helper's own command alone", async () => {
+describe("the Claude adapter stops the main agent's tools and keeps its subagents", () => {
+  it("stops the main agent's command, moves its subagent to the background, and leaves the subagent's own command alone", async () => {
     const { Agent, routes } = load();
     const agent = new Agent();
     const { session, calls } = chat();
     agent.sessions.s = session;
     agent.consume(session, said(null, ['main-bash', 'main-agent']));
-    agent.consume(session, said('main-agent', ['helper-bash']));
+    agent.consume(session, said('main-agent', ['subagent-bash']));
 
     expect(await agent.atelierStopMain({ sessionId: 's' })).toEqual({ ok: true, stopped: 1, kept: 1 });
     expect(calls).toEqual(['background main-bash', 'stop task-main-bash', 'background main-agent']);

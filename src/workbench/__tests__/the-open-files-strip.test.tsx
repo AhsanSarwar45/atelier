@@ -5,7 +5,7 @@
  * Both halves are here because both are about *which* thing ends up where, and
  * a screenshot cannot tell one from another: whether the second single click
  * replaced the preview slot or grew the strip, whether a double click stopped
- * the tab being replaceable, and whether an `.svg` is drawn as a picture while
+ * the tab being replaceable, and whether an `.svg` is drawn as an image while
  * an `.md` is drawn as prose. The screenshots prove the previews are legible;
  * these prove they are the right ones.
  */
@@ -80,7 +80,7 @@ describe('what the open-files strip holds', () => {
     const three = pinning(pinning(pinning(NOTHING_OPEN, A), B), C);
     const middle = { ...three, current: B };
     expect(closing(middle, B).current).toBe(C);
-    // The last one has nothing to its right, so the reader lands to the left.
+    // The last one has nothing to its right, so the user lands to the left.
     expect(closing(three, C).current).toBe(B);
     expect(closing(pinning(NOTHING_OPEN, A), A)).toEqual(NOTHING_OPEN);
   });

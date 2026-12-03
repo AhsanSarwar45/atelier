@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * Orchestrator chats and the worker chats they start, as the owner sees them
+ * Orchestrator chats and the worker chats they start, as the user sees them
  * (docs/designs/orchestrator-workers.md, How it looks).
  *
- * The owner picks Workers in the chat bar, like the chat's other settings:
+ * The user picks Workers in the chat bar, like the chat's other settings:
  * None, or the provider and account the workers run on. The orchestrator's details list its workers, like subagents,
  * rather than the chat list, and each worker links back.
  *
@@ -79,7 +79,7 @@ test('the chat bar Workers setting chooses none or a provider and account', asyn
   const started: string[] = [];
   try {
     const chat = await command(request, {
-      type: 'session.start', brand: 'claude', projectId: made.id, projectPath: made.path, title: 'Plan the login work',
+      type: 'session.start', provider: 'claude', projectId: made.id, projectPath: made.path, title: 'Plan the login work',
     });
     started.push(chat.id as string);
     await page.goto(`/project?id=${made.id}&tab=chat&chat=${chat.id}`);
@@ -122,14 +122,14 @@ test('the worker model and effort are chosen in the chat bar before any worker s
   try {
     // A Codex chat in the project, so Atelier knows what Codex offers.
     const codex = await command(request, {
-      type: 'session.start', brand: 'codex', projectId: made.id, projectPath: made.path, title: 'A Codex chat',
+      type: 'session.start', provider: 'codex', projectId: made.id, projectPath: made.path, title: 'A Codex chat',
     });
     started.push(codex.id as string);
     await page.goto(`/project?id=${made.id}&tab=chat&chat=${codex.id}`);
     await expect(page.getByTestId('model-picker')).toBeVisible({ timeout: 60_000 });
 
     const chat = await command(request, {
-      type: 'session.start', brand: 'claude', projectId: made.id, projectPath: made.path, title: 'Plan the login work',
+      type: 'session.start', provider: 'claude', projectId: made.id, projectPath: made.path, title: 'Plan the login work',
     });
     started.push(chat.id as string);
     await page.goto(`/project?id=${made.id}&tab=chat&chat=${chat.id}`);
@@ -181,7 +181,7 @@ test('the Workers setting works from the keyboard', async ({ page, request }) =>
   const started: string[] = [];
   try {
     const chat = await command(request, {
-      type: 'session.start', brand: 'claude', projectId: made.id, projectPath: made.path, title: 'Keyboard chat',
+      type: 'session.start', provider: 'claude', projectId: made.id, projectPath: made.path, title: 'Keyboard chat',
     });
     started.push(chat.id as string);
     await page.goto(`/project?id=${made.id}&tab=chat&chat=${chat.id}`);
@@ -223,8 +223,8 @@ test('workers show in their orchestrator details, not the chat list, and link ba
   const started: string[] = [];
   try {
     const orchestrator = await command(request, {
-      type: 'session.start', brand: 'claude', projectId: made.id, projectPath: made.path,
-      title: 'Plan the login work', workers: { brand: 'codex', profileId: 'system' },
+      type: 'session.start', provider: 'claude', projectId: made.id, projectPath: made.path,
+      title: 'Plan the login work', workers: { provider: 'codex', profileId: 'system' },
     });
     started.push(orchestrator.id as string);
     // With no workers yet the chat looks as it did before workers existed.
@@ -232,7 +232,7 @@ test('workers show in their orchestrator details, not the chat list, and link ba
     await expect(page.getByTestId('chat-sidebar').getByText('Plan the login work')).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/chat-before.png` });
     const worker = await command(request, {
-      type: 'session.start', brand: 'codex', projectId: made.id, projectPath: made.path,
+      type: 'session.start', provider: 'codex', projectId: made.id, projectPath: made.path,
       title: 'Login form', parentSessionId: orchestrator.id,
     });
     started.push(worker.id as string);
@@ -269,7 +269,7 @@ test('the Workers setting fits a phone screen', async ({ page, request }) => {
   const started: string[] = [];
   try {
     const chat = await command(request, {
-      type: 'session.start', brand: 'claude', projectId: made.id, projectPath: made.path, title: 'Phone chat',
+      type: 'session.start', provider: 'claude', projectId: made.id, projectPath: made.path, title: 'Phone chat',
     });
     started.push(chat.id as string);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -295,16 +295,16 @@ test('the worker model setting fits a phone screen and works from the keyboard',
   const started: string[] = [];
   try {
     const codex = await command(request, {
-      type: 'session.start', brand: 'codex', projectId: made.id, projectPath: made.path, title: 'A Codex chat',
+      type: 'session.start', provider: 'codex', projectId: made.id, projectPath: made.path, title: 'A Codex chat',
     });
     started.push(codex.id as string);
     await page.goto(`/project?id=${made.id}&tab=chat&chat=${codex.id}`);
     await expect(page.getByTestId('model-picker')).toBeVisible({ timeout: 60_000 });
     const chat = await command(request, {
-      type: 'session.start', brand: 'claude', projectId: made.id, projectPath: made.path, title: 'Phone chat',
+      type: 'session.start', provider: 'claude', projectId: made.id, projectPath: made.path, title: 'Phone chat',
     });
     started.push(chat.id as string);
-    await command(request, { type: 'session.workers', sessionId: chat.id, workers: { brand: 'codex', profileId: 'system' } });
+    await command(request, { type: 'session.workers', sessionId: chat.id, workers: { provider: 'codex', profileId: 'system' } });
 
     // Keyboard: open the Workers menu, step into Worker model and choose a model with Enter.
     await page.goto(`/project?id=${made.id}&tab=chat&chat=${chat.id}`);

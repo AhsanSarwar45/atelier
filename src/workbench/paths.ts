@@ -5,8 +5,8 @@
  * src/workbench/chat-tab.tsx:212"), in the line where a tool says which file it
  * read, and above all inside the commands they run, where nearly every line
  * opens `cd /home/dev/beads-web/worktrees/bw-1p2 && …`. Every one of
- * them was dead text: the reader had to select it, leave the app, and find it
- * by hand (bw-khe.13).
+ * them was dead text: the user had to select it, leave the app, and find it
+ * manually (bw-khe.13).
  *
  * ## Only files that are really there
  *
@@ -17,10 +17,10 @@
  * and the words are left alone, which is the right thing to draw while the
  * answers are still coming back — the same rule `mentions.ts` follows for cards.
  *
- * ## What the reader wrote is not what gets opened
+ * ## What the user wrote is not what gets opened
  *
  * A message says `src/workbench/paths.ts`; the file is at
- * `/home/dev/dev/beads-web/src/workbench/paths.ts`. A chip keeps the reader's
+ * `/home/dev/dev/beads-web/src/workbench/paths.ts`. A chip keeps the user's
  * own words as its text — so copying a command still copies the command — and
  * carries the resolved address separately, worked out against the folder that
  * chat was running in.
@@ -44,7 +44,7 @@ export type PathPiece =
     };
 
 /**
- * An address rooted somewhere the reader can name: `/a/b`, `~/a/b`, `./a`,
+ * An address rooted somewhere the user can name: `/a/b`, `~/a/b`, `./a`,
  * `../a`. The last segment may be empty so a trailing slash is part of the
  * match rather than left dangling in the prose.
  */
@@ -79,7 +79,7 @@ const GLUED = /[\w\\]/;
 export interface Rooted {
   /** The folder that chat ran in. Empty when it is not known yet. */
   cwd: string;
-  /** The reader's home, for an address written with `~`. Empty when unknown. */
+  /** The user's home, for an address written with `~`. Empty when unknown. */
   home: string;
   /**
    * More folders a relative address may be written from, tried in order when it

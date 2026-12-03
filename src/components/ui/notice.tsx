@@ -6,10 +6,10 @@ import { cn } from '@/lib/utils';
 
 /**
  * Where a lasting notice stands: the bottom corner of the window, clear of the
- * work, until the reader answers it or puts it away.
+ * work, until the user answers it or puts it away.
  *
  * Not a toast. A toast times out, can be swiped off, and is drawn over
- * everything, dimming included, because it is news about something the reader
+ * everything, dimming included, because it is news about something the user
  * just did. A notice like "an update is waiting" is none of those: it carries
  * its own controls and its own progress, it stays until it is answered, and
  * while a sheet is open over the page it is background — so it sits BELOW the

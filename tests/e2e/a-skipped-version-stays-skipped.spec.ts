@@ -8,8 +8,8 @@ import { expect, test } from '@playwright/test';
  *
  * The notice used to offer only "not now", which meant this page and nothing
  * more: the next load asked again, and the only way to stop being asked was to
- * take the update. Skipping names one version, is held by the server so the
- * phone stops asking too, and is taken back in About — where the update is
+ * take the update. Skipping applies to one version, is stored by the server so
+ * the phone stops asking too, and can be undone in About — where the update is
  * still offered, because skipping is about being told, not about being able to
  * (bw-p4le).
  *
@@ -74,7 +74,7 @@ test('a version skipped in About stays skipped after a reload, and can be taken 
   await page.reload();
   const skipped = page.getByTestId('about-skipped');
   await expect(skipped).toContainText('v0.16.0');
-  // Still offered here. The reader said "stop telling me", not "never".
+  // Still offered here. The user said "stop telling me", not "never".
   await expect(page.getByTestId('about-update-now')).toBeVisible();
   await page.screenshot({ path: join(results, 'after.png') });
 

@@ -51,7 +51,7 @@ const dialogVariants = cva(
     variants: {
       still: {
         false: FADE,
-        // Opens and closes at once. The fullscreen picture used to fade in, and
+        // Opens and closes at once. The fullscreen image used to fade in, and
         // a click or wheel during that fade could leave it stuck half
         // transparent (bw-ux93q).
         true: "",
@@ -73,14 +73,14 @@ const dialogVariants = cva(
         // sideways scrolling. `grid-cols-1` compiles to
         // `repeat(1, minmax(0, 1fr))`, giving the column a real 0 minimum.
         box: BOX,
-        // The same box on a wide screen; on a phone a sheet held to the bottom
+        // The same box on a wide screen; on a phone a sheet pinned to the bottom
         // edge, where the thumb is, rather than a box floating mid-screen whose
         // last row the window cut off. Add Project wore these rules as a line
         // copied into its own className; everything the app adds something with
         // wears them from here (bw-6ecp.3).
         sheet: `${BOX} ${SHEET_ON_A_PHONE}`,
         // Fills the window and paints nothing, so the dim behind it is the
-        // overlay's and the picture is the only thing on it (bw-dks8.13).
+        // overlay's and the image is the only thing on it (bw-dks8.13).
         screen: "inset-0",
       },
     },

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 /**
@@ -53,7 +54,7 @@ test('a new chat is offered the project, a worktree of it, or one made here', as
     await page.goto(`/project?id=${project.id}&tab=chat`);
     await page.getByTestId('new-chat-tool').click();
     const dialog = page.getByTestId('new-chat-provider-dialog');
-    await expect(dialog.getByTestId('where-to-work')).toBeVisible();
+    await expect(dialog.getByTestId('workspace-picker')).toBeVisible();
 
     // The project's own checkout is offered by that name; the folder is the
     // tooltip.
@@ -97,13 +98,13 @@ test('a new chat is offered the project, a worktree of it, or one made here', as
 
     // The base is picked by typing at it rather than by scrolling a list: the
     // repository has seven branches here and a real one has hundreds
-    // (bw-ov7a.7). The popover is drawn outside the dialog, so the picture is
+    // (bw-ov7a.7). The popover is drawn outside the dialog, so the screenshot is
     // of the page.
     await dialog.getByTestId('where-base').click();
     await page.getByTestId('where-base-search').fill('feature');
     await expect(page.getByRole('option')).toHaveCount(2);
-    // The popover fades in; a picture taken during that is a picture of
-    // nothing readable, so the animation is held still for it.
+    // The popover fades in; a screenshot taken during that shows nothing
+    // readable, so animations are disabled for it.
     await page.screenshot({ path: 'tests/results/bw-ov7a7-searching-branches.png', animations: 'disabled' });
     await page.getByRole('option', { name: 'feature/logout' }).click();
     await expect(dialog.getByTestId('where-base')).toHaveText('feature/logout');
@@ -142,8 +143,8 @@ test('a project that is not a git repository is offered no worktree choice', asy
     expect((await read).status()).toBe(422);
 
     // Worktrees are a git idea: with no repository there is nothing to pick
-    // and git's own complaint is not the reader's business.
-    await expect(dialog.getByTestId('where-to-work')).toHaveCount(0);
+    // and git's own complaint is not the user's business.
+    await expect(dialog.getByTestId('workspace-picker')).toHaveCount(0);
     await expect(dialog.getByTestId('where-unreadable')).toHaveCount(0);
     await expect(dialog).not.toContainText('not a git repository');
     await dialog.screenshot({ path: 'tests/results/bw-cc1m3-a-plain-folder.png' });

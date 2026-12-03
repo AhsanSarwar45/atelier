@@ -26,7 +26,7 @@ const before = { outcome: 'Chats export', criteria: [{ id: 'md', text: 'Exports 
 const after = { outcome: 'Chats export', criteria: [{ id: 'md', text: 'Exports markdown' }] };
 
 describe('a plan change the agent made', () => {
-  it('applies without waiting, says what it may weaken, and the owner can undo it', async () => {
+  it('applies without waiting, says what it may weaken, and the user can undo it', async () => {
     const task = makeTask({ status: 'in_progress', plan: after, pendingAmend: null, updatedAt: 3 });
     act.mockResolvedValue({ task: makeTask({ ...task, plan: before, updatedAt: 5 }), widget: null });
     render(<ChatWidgetView widget={{

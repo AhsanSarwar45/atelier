@@ -15,11 +15,8 @@ fn a_retired_hook_allows_every_call_and_says_nothing() {
         "session_id": "s-1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
         "tool_input": {"command": "git push origin main"}, "cwd": root.path(),
     });
-    for name in [
-        "workflow-gate", "board-actor", "board-merge-gate", "board-status-gate", "wait-gate",
-        "board-touch", "board-prime", "board-push", "completion-gate", "board-gate",
-        "landing-gate", "a-gate-that-never-was",
-    ] {
+    let names = atelier::join::retired_hooks().iter().copied().chain(["a-hook-that-never-was"]);
+    for name in names {
         let mut child = Command::new(env!("CARGO_BIN_EXE_atelier"))
             .args(["hook", name])
             .current_dir(root.path())

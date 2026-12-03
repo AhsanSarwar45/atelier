@@ -2,8 +2,8 @@
 //!
 //! The terminal hands out a real login shell over a socket, and this server
 //! binds every interface by default (`main.rs`, `ATELIER_HOST`) with no
-//! password on anything. The manager wants that: he opens `nobara.local:3008`
-//! from his phone and expects a shell. So the question is not "is this
+//! password on anything. The manager wants that: they open `nobara.local:3008`
+//! from their phone and expects a shell. So the question is not "is this
 //! loopback" but "is the caller talking to *this machine*, by one of the names
 //! this machine actually answers to".
 //!
@@ -20,13 +20,13 @@
 //! Which is why `Origin` cannot be the defence on its own. The obvious guard —
 //! check that `Origin` matches `Host` — is what ttyd (`check_host_origin()`)
 //! and code-server (`authenticateOrigin()`) both do, and DNS rebinding walks
-//! straight through it. The attacker serves the page from the very name he is
+//! straight through it. The attacker serves the page from the very name they are
 //! about to rebind, so when the rebind lands on this box the browser sends
 //! `Origin: http://rebind.evil.com` *and* `Host: rebind.evil.com:3008`. They
 //! agree perfectly. Neither header carries any sign that the connection arrived
 //! here.
 //!
-//! What he cannot do is make the victim's browser claim to be visiting a name
+//! What they cannot do is make the victim's browser claim to be visiting a name
 //! *we* answer to. So the rule that decides is an allowlist of what this machine
 //! is, applied to `Host`, which is what Vite shipped as `server.allowedHosts`
 //! after its own rebinding advisory (GHSA-vg6x-rcgg-rjx6) and what GitHub's
@@ -37,7 +37,7 @@
 //! and open on the manager's phone can aim a request — or a handshake, which
 //! CORS never sees — at `nobara.local:3008`, and the `Host` it carries passes
 //! honestly. A stated `Origin` names the page that asked, a browser fills it in
-//! itself and script cannot forge it, so holding it to the same allowlist turns
+//! itself and script cannot forge it, so checking it against the same allowlist turns
 //! that request away. It is a second layer and never the first: any caller that
 //! is not a browser simply sends no `Origin` at all, so only requests that state
 //! one are judged by it, and curl, a same-origin `GET` and an address-bar
@@ -53,9 +53,9 @@
 //! carrier-grade range, which is neither private nor loopback. So every route
 //! guarded here was refused at it — the terminal, a new chat, and the push
 //! endpoints a phone needs before a closed app can be notified at all, which
-//! is the whole point of reaching it from away (bw-ndlu.4).
+//! is the purpose of remote access (bw-ndlu.4).
 //!
-//! The allowance is the machine's own name and its own addresses, read from
+//! The usage limit is the machine's own name and its own addresses, read from
 //! the daemon, and never the `.ts.net` suffix. Every tailnet in the world sits
 //! under that suffix, so allowing it would admit a name somebody else controls
 //! — the one thing this module exists to refuse. It is the same rule as the
@@ -211,8 +211,8 @@ fn answers_to(host: &str, tailnet: &crate::remote::OnTheTailnet) -> bool {
     }
     // `.local` is reserved to multicast DNS by RFC 6762 and answered by the
     // machine itself through Avahi, so no one can hold authoritative DNS for a
-    // name under it the way an attacker holds it for his own domain. That is
-    // what makes a whole-suffix allowance safe here and nowhere else.
+    // name under it the way an attacker holds it for their own domain. That is
+    // what makes a whole-suffix usage limit safe here and nowhere else.
     if name.ends_with(".local") {
         return true;
     }
@@ -241,19 +241,19 @@ const TAILNET_IS_FRESH_FOR: Duration = Duration::from_secs(10);
 fn on_the_tailnet() -> crate::remote::OnTheTailnet {
     static KNOWN: OnceLock<Mutex<Option<(Instant, crate::remote::OnTheTailnet)>>> = OnceLock::new();
     let known = KNOWN.get_or_init(|| Mutex::new(None));
-    let mut held = match known.lock() {
-        Ok(held) => held,
+    let mut cached = match known.lock() {
+        Ok(cached) => cached,
         // A panic in another request's read must not take the guard down with
         // it; the safe answer is the one that admits nothing extra.
         Err(_) => return crate::remote::OnTheTailnet::default(),
     };
-    if let Some((read, ref what)) = *held {
+    if let Some((read, ref what)) = *cached {
         if read.elapsed() < TAILNET_IS_FRESH_FOR {
             return what.clone();
         }
     }
     let now = crate::remote::on_the_tailnet();
-    *held = Some((Instant::now(), now.clone()));
+    *cached = Some((Instant::now(), now.clone()));
     now
 }
 
@@ -297,7 +297,7 @@ fn address_is_local(address: IpAddr) -> bool {
 /// A missing `Host` is a refusal too. Every browser sends one and HTTP/1.1
 /// requires it, so its absence means the caller is not the kind of client this
 /// route is for. A missing `Origin` is not: most callers that belong here send
-/// none, and only a stated one is held to the allowlist.
+/// none, and only a stated one is checked against the allowlist.
 pub async fn require_local_host(request: Request<Body>, next: Next) -> Response {
     let claimed = request
         .headers()
@@ -308,11 +308,11 @@ pub async fn require_local_host(request: Request<Body>, next: Next) -> Response 
     if !host_is_local(claimed) {
         tracing::warn!(
             host = %claimed,
-            "refused a terminal request naming a host this machine does not answer to"
+            "Rejected terminal request with an unrecognized Host header"
         );
         return (
             StatusCode::FORBIDDEN,
-            "The terminal answers only to this machine's own names and addresses.",
+            "Terminal access is only allowed from this machine.",
         )
             .into_response();
     }
@@ -332,7 +332,7 @@ pub async fn require_local_host(request: Request<Body>, next: Next) -> Response 
             );
             return (
                 StatusCode::FORBIDDEN,
-                "The terminal answers only to pages this machine served itself.",
+                "Terminal requests must come from this app's origin.",
             )
                 .into_response();
         }
@@ -374,7 +374,7 @@ mod tests {
     fn refuses_a_name_someone_else_controls() {
         for host in [
             // The rebinding case the whole module exists for: the attacker owns
-            // this name and can point it at this machine, but he can never make
+            // this name and can point it at this machine, but they can never make
             // the browser claim a name we answer to.
             "rebind.evil.com",
             "rebind.evil.com:3008",
@@ -422,7 +422,7 @@ mod tests {
     fn refuses_a_tailnet_that_is_not_this_one() {
         for host in [
             // Every tailnet in the world is under this suffix. Allowing the
-            // suffix would admit a name its owner points wherever he likes.
+            // suffix would admit a name its owner points wherever they like.
             "nobara.tail99z999.ts.net",
             "evil.tail58b026.ts.net",
             "nobara.tail58b026.ts.net.evil.com",

@@ -1,5 +1,5 @@
 /**
- * A question the reader has answered stops claiming it is still waiting for
+ * A question the user has answered stops claiming it is still waiting for
  * them (bw-qrgl.1).
  *
  * The manager answered a question card, watched the card flip to "Answered",
@@ -20,7 +20,7 @@
  *     scripts/workbench-e2e.sh tests/e2e/an-answered-question-stops-saying-it-is-waiting.spec.ts
  *
  * The other half of the pair is the same case against the build before the
- * fix — THE_ANSWERED_LINE_LINGERS=1 says which picture is being taken and what
+ * fix — THE_ANSWERED_LINE_LINGERS=1 says which screenshot is being taken and what
  * the screen is expected to say.
  */
 import { mkdirSync, rmSync } from 'node:fs';
@@ -35,7 +35,7 @@ const SHOTS = 'tests/results';
 /** The question the scripted agent asks, drawn from its schema. */
 const HEADER = 'Direction';
 const CHOSEN = 'Prompt for the passphrase in the UI';
-/** The build that left the line standing, which is the picture of the complaint. */
+/** The build that left the line standing, which is the screenshot of the complaint. */
 const LINGERS = Boolean(process.env.THE_ANSWERED_LINE_LINGERS);
 
 test('the waiting line goes when the answer is given, not when the agent next speaks', async ({ page, request }) => {
@@ -67,7 +67,7 @@ test('the waiting line goes when the answer is given, not when the agent next sp
         type: 'session.start',
         projectId: project.id,
         projectPath: project.path,
-        brand: 'claude',
+        provider: 'claude',
         permissionMode: 'bypassPermissions',
       },
     });
@@ -90,7 +90,7 @@ test('the waiting line goes when the answer is given, not when the agent next sp
     await expect(card).toContainText(HEADER);
     const line = page.getByTestId('working-line');
     await expect(line).toHaveAttribute('data-waiting', 'true');
-    await expect(line).toContainText('Waiting for you');
+    await expect(line).toContainText('Needs input');
 
     await card.getByLabel(CHOSEN).click();
     await card.getByRole('button', { name: 'Answer' }).click();
@@ -98,16 +98,16 @@ test('the waiting line goes when the answer is given, not when the agent next sp
     // Answered, and the agent has said nothing since — it is away working, the
     // way a real one is. This is the window the complaint lives in.
     await expect(card).toHaveAttribute('data-question-state', 'resolved', { timeout: 30_000 });
-    await expect(page.getByTestId('assistant-message').filter({ hasText: 'the reader answered' })).toHaveCount(0);
+    await expect(page.getByTestId('assistant-message').filter({ hasText: 'the user answered' })).toHaveCount(0);
 
     if (LINGERS) {
       // The build before the fix: the card says answered and the line, an inch
-      // below it, still says the reader has not answered.
+      // below it, still says the user has not answered.
       await expect(line).toHaveAttribute('data-waiting', 'true');
-      await expect(line).toContainText('Waiting for you');
+      await expect(line).toContainText('Needs input');
     } else {
       await expect(line).toHaveAttribute('data-waiting', 'false', { timeout: 15_000 });
-      await expect(line).not.toContainText('Waiting for you');
+      await expect(line).not.toContainText('Needs input');
       await expect(line).toContainText('Working');
     }
     await page.screenshot({

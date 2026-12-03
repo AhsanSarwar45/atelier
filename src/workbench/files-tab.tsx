@@ -10,7 +10,7 @@
  *
  * The viewer side is the strip of open files and, under it, the file itself:
  * text in CodeMirror (bw-g3o3.17) and everything else as the thing it is
- * (`file-preview.tsx`). Which file is shown stays in the address, so a link
+ * (`file-preview.tsx`). The selected file stays in the URL, so a link
  * still opens exactly what it names; what the strip holds is only which files
  * are open and which of them are pinned, remembered per project so a reader
  * comes back to the set they were working in.
@@ -32,8 +32,9 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 
-import { PanelLeft, PanelRight, PanelRightClose, Search } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
+
+import { PanelLeft, PanelRight, PanelRightClose, Search } from 'lucide-react';
 
 import { TabLead, TabTrail, ToolButton } from '@/components/shell';
 import { Picker } from '@/components/ui/picker';
@@ -107,7 +108,7 @@ export function rootsAmong(trees: GitTree[], projectPath: string): GitTree[] {
   const main = trees.filter((tree) => tree.isMain);
   const rest = trees.filter((tree) => !tree.isMain);
   if (main.length > 0) return [...main, ...rest];
-  // Git could not be read, or this project is no repository at all. The folder
+  // Git could not be loaded, or this project is no repository at all. The folder
   // itself is still a folder full of files, so it is still offered.
   return [{ name: folderName(projectPath), path: projectPath, branch: null, isMain: true, dirty: false, ahead: 0, behind: 0 }, ...rest];
 }
@@ -153,7 +154,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
    * The column on the other edge, which is the chat's own — the same switch,
    * the same width, the same remembered diff (bw-rpgh.5). Only the Git tab is
    * offered here: there is no chat behind this tab to have sent anything away,
-   * so an Agents tab would be a tab onto an empty panel. What the reader has
+   * so an Agents tab would be a tab onto an empty panel. What the user has
    * open is one thing about the app rather than one thing about a tab, so
    * crossing from the chat to the files does not shut it.
    */
@@ -174,14 +175,14 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
   const showDiff = diffTab !== null;
   const openCommit = diffTab?.commit ?? null;
   // The file the tab was opened on, read once: putting `file` in the effect
-  // below would throw the sheet open again on every file the reader picks.
+  // below would throw the sheet open again on every file the user picks.
   const openedOn = useRef(file);
 
   useEffect(() => {
     // A phone that arrived with a file to read starts shut — the sheet would
     // otherwise lie over the very file the address named. A phone that arrived
     // with none starts open, because the alternative is a tab that opens on
-    // "Pick a file" with the way to pick one out of sight.
+    // "Select a file" with the way to extract one from sight.
     setRailOpen(!isPhoneScreen() || !openedOn.current);
   }, []);
 
@@ -293,10 +294,10 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
 
   // The strip's own way of naming a file, beside `openFile` above: the tree
   // pushes, because clicking through a tree is a journey Back should be able
-  // to walk; a tab is where the reader already is, so it replaces.
+  // to walk; a tab is where the user already is, so it replaces.
   //
   // `tab` is written every time: dropping the last file from an address that
-  // never spelled the tab out would otherwise send the reader to the board.
+  // never spelled the tab out would otherwise send the user to the board.
   const show = useCallback(
     (path: string | null) => router.replace(addressWith(params, { tab: 'files', file: path, line: null })),
     [router, params],
@@ -304,11 +305,11 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
 
   /**
    * A path that moved on disk — renamed, or gone — carried through everything
-   * this tab is holding (bw-5gax.2).
+   * this tab has open (bw-5gax.2).
    *
    * A folder is reported as itself, so what was open INSIDE it has to be worked
    * out here, which is right: this is the part that knows what is open. The
-   * address is replaced rather than pushed, because the reader did not travel
+   * address is replaced rather than pushed, because the user did not travel
    * anywhere — the file they were already looking at is now called something
    * else, and a Back that returned to a name with nothing behind it would be a
    * dead end.
@@ -417,9 +418,9 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
   const wantsText = kind !== null && PREVIEWS_NEEDING_TEXT.includes(kind);
   const [read, setRead] = useState<{ file: ViewedFile | null; error: string | null }>({ file: null, error: null });
 
-  // Which file the answer being waited on is for. A read started for one file
-  // can still land after the reader has clicked on to the next, and without
-  // this the second file would be drawn holding the first one's text.
+  // The file the pending response is for. A read started for one file
+  // can still resolve after the user has clicked the next one, and without
+  // this the second file would be shown with the first one's text.
   const wanted = useRef(file);
   wanted.current = file;
 
@@ -437,13 +438,13 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
       });
     } catch (why: unknown) {
       if (wanted.current !== asked) return;
-      setRead({ file: null, error: why instanceof Error ? why.message : 'This file could not be read.' });
+      setRead({ file: null, error: why instanceof Error ? why.message : 'This file could not be loaded.' });
     }
   }, [file, wantsText]);
 
   // Read once when the file is named, and again whenever its folder moves. Each
   // fresh read is handed to the viewer, which decides what it means: nothing
-  // typed yet and the text takes; something typed and the reader is asked
+  // typed yet and the text takes; something typed and the user is asked
   // (`use-file-edits.ts`). This is what makes a file written from a terminal
   // show up here without a reload, and what makes a save settle.
   const folder = file ? file.slice(0, file.lastIndexOf('/')) : null;
@@ -498,7 +499,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
           onClick={flipRight}
         />
       </TabTrail>
-      {/* The library's sheet held inside this box: on a phone a sheet from the
+      {/* The library's sheet, contained in this box: on a phone a sheet from the
           left edge with its own dimming beside it, over the work area only,
           like the chat's two (bw-e3dw.9); on a wide screen (`docked`) the
           column it has always been. Kept drawn while shut, so the folders
@@ -527,7 +528,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
       >
         <div className="shrink-0 border-b border-border/40 p-2">
           <Picker
-            label="Files root"
+            label="Root folder"
             data-testid="files-root"
             placeholder="Select a worktree"
             searchPlaceholder="Search worktrees"
@@ -587,7 +588,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
           </div>
         ) : !file || !kind ? (
           <div className="flex min-h-0 flex-1 items-center justify-center">
-            <p className="text-sm text-muted-foreground">Pick a file</p>
+            <p className="text-sm text-muted-foreground">Select a file</p>
           </div>
         ) : viewerDraws(kind) ? (
           // Text, markdown, binaries with no preview of their own, and files

@@ -5,26 +5,26 @@ import { useCallback, useEffect, useState } from 'react';
 import { ExtensionSummary } from '@/components/settings/extensions-panel';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
-import type { Brand, ExtensionItem, ExtensionKindList } from '@/workbench/protocol';
+import type { Provider, ExtensionItem, ExtensionKindList } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** One installed plugin of the account, with the switch that turns it on or off. */
-export function PluginControl({ brand, id }: { brand: Brand; id: string }) {
+/** One installed plugin of the account, with the switch that enables it or off. */
+export function PluginControl({ provider, id }: { provider: Provider; id: string }) {
   const [plugin, setPlugin] = useState<ExtensionItem | null | undefined>(undefined);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const read = useCallback(() => {
-    sendCommand<{ kinds: ExtensionKindList[] }>({ type: 'extensions.list', brand, scope: 'account' })
+    sendCommand<{ kinds: ExtensionKindList[] }>({ type: 'extensions.list', provider, scope: 'account' })
       .then((r) => {
         const items = r.kinds?.find((k) => k.kind === 'plugins')?.items ?? [];
         setPlugin(items.find((item) => item.id === id) ?? null);
         setProblem(null);
       })
       .catch((e: unknown) => setProblem(said(e)));
-  }, [brand, id]);
+  }, [provider, id]);
 
   useEffect(() => {
     read();
@@ -44,7 +44,7 @@ export function PluginControl({ brand, id }: { brand: Brand; id: string }) {
 
   const toggle = (on: boolean) => {
     setBusy(true);
-    sendCommand({ type: 'plugin.set-enabled', brand, scope: 'account', id, enabled: on })
+    sendCommand({ type: 'plugin.set-enabled', provider, scope: 'account', id, enabled: on })
       .then(read, (e: unknown) => setProblem(said(e)))
       .finally(() => setBusy(false));
   };

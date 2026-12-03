@@ -19,7 +19,7 @@ in their area's topic. An agent attaches to the topic of its area and makes
 one only when none covers it. Naming a topic that does not exist points the
 agent at the topic list, not at making it.
 
-The owner manages topics in the project's settings, under Topics: each
+The user manages topics in the project's settings, under Topics: each
 topic with its entry and chat counts, and one open to change its name, ID
 and summary, merge it into another, delete it, or read its ledger. Only the
 owner renames, merges or deletes (`topic.update`, `topic.merge`,
@@ -60,7 +60,7 @@ that does not. Numbers count within a topic (#1, #2 …).
   database writer.
 - A contest needs a reason and evidence. A contested attempt goes back to
   unexplained; other entries become contested. The history keeps what was
-  argued with, the reason and the evidence. Only the owner reopens a
+  argued with, the reason and the evidence. Only the user reopens a
   decision whose decided_by is owner.
 
 ## What a chat was asked to do
@@ -68,7 +68,7 @@ that does not. Numbers count within a topic (#1, #2 …).
 Drift is judged against what the chat was asked to do, read from what
 already exists rather than a form someone fills in:
 
-- the owner's own messages to the chat;
+- the user's own messages to the chat;
 - an orchestrator's brief to a worker and its later messages;
 - a workflow stage's prompt;
 - the chat's open tasks (todo, in progress, blocked, in review).
@@ -81,8 +81,12 @@ replaces an earlier one it contradicts.
 
 ## What a chat is told
 
-The ledger summary (the latest 30 entries per topic, with status, and how
-to search the rest) is sent:
+The ledger summary is short: each topic's entry count by type, its latest
+8 entry titles (each cut to 100 characters, about 2,000 characters in all),
+and the commands that read the rest. `atelier tool ledger search SLUG WORDS`
+finds entries, and `atelier tool ledger context` prints the latest 30 of each
+topic in full. A full dump on every compaction filled a chat's context with
+entries it might never need. The summary is sent:
 
 - when a chat attaches to a topic that has entries;
 - with a worker's brief, when it starts;
@@ -117,7 +121,7 @@ much it has read.
 
 | Trigger | Runs |
 |---|---|
-| events: `turn-end` | a turn ends (a mid-turn state goes to idle, waiting_for_agents, stopped or errored, and no waiting message continues it) |
+| events: `turn-end` | a turn ends (a mid-turn state goes to idle, waiting_for_agents, stopped or errored, and no queued message continues it) |
 | events: `compaction` | a compaction starts |
 | events: `worker-report` | a worker's turn ends, for its orchestrator's watcher |
 | `intervalSeconds` | the interval passed since the last run |
@@ -128,23 +132,47 @@ Every trigger but Run now runs only when the chat said something since the
 watcher's last run, so an idle chat costs nothing. A paused watcher does not
 run.
 
+- **Cooldown.** A watcher runs on one chat at most once per its
+  `cooldownSeconds`. An event that comes while it runs or cools down is not
+  lost: the watcher runs once when both are over, and that run reads all
+  that happened meanwhile.
+- **No self-trigger.** Every line a watcher sends names it. A turn started by
+  that line, such as the chat answering the scribe's question, does not run
+  that watcher; the next run reads the answer. Lines watchers send are not
+  read as the chat's own activity.
+
+Without these, a watcher's note ended the chat's turn, the turn's end ran the
+watcher, and the watcher sent another note: the scribe ran about every 20
+seconds across an orchestrator and two workers.
+
 ### A run
 
 The model gets the watcher's prompt, the reply shape, what the chat was
-asked to do, its ledger and its new activity, and answers
-`{"entries", "warnings", "drift", "concerns", "asks"}`. The new activity is
+asked to do, its ledger and its new activity, and answers with the kinds its
+preset returns, out of `{"entries", "warnings", "drift", "concerns",
+"asks"}`. A preset's `returns` lists them, and the user picks them under
+Sends back in the preset's editor. A built-in returns only what its job
+covers; a new preset returns every kind until the user turns some off.
+A kind the watcher does not return is dropped from its reply, so the scribe
+records and asks but never sends a review note. The new activity is
 the chat's words, the tools it called, and the last 600 characters each tool
 printed, where a benchmark's numbers usually are.
 
 - Entries go to the chat's first topic, as that chat's. An unexplained
   attempt makes the watcher ask the chat why, and tells its orchestrator.
 - Warnings cite an entry (#N). A chat mid-turn is interrupted: the warning
-  waits first in line and the turn is cancelled, as an orchestrator's
+  is queued first and the turn is cancelled, as an orchestrator's
   message to a busy worker is. The orchestrator is told too.
 - Drift quotes the words of the request it conflicts with.
 - A concern quotes the chat's words or a tool's output it is about, such as
-  a number. It interrupts the chat as a warning does.
+  a number. It waits for the chat's turn to end, unless it is marked
+  `urgent`: work under way will be wasted unless the chat stops. An urgent
+  concern interrupts the chat as a warning does.
 - A run with nothing to say posts nothing.
+
+A watcher's runs take turns in its side chat, one at a time. Runs on
+several chats of a tree often start together, at the end of their turns, and
+a reply read off a chat they share would otherwise go to every one of them.
 
 Each run is recorded (at, trigger, chat, status, warnings, drift, entries,
 error). The watcher list shows status (idle, checking, warned, error), last
@@ -156,10 +184,14 @@ Built in:
 
 | Preset | Does | Triggers |
 |---|---|---|
-| scribe | records entries; asks for missing explanations | turn-end, compaction, worker-report; intervalSeconds 600; toolCalls 30 |
-| redundancy | warns of repeats of the ledger | as scribe |
-| drift | warns of work against what the chat was asked to do | turn-end; intervalSeconds 900 |
-| performance | raises a cost out of proportion to the work's share (grass taking 50 ms of a 16.6 ms frame), a cost that got worse unremarked, or work whose cost matters left unmeasured | turn-end, worker-report; intervalSeconds 900 |
+| scribe | records entries; asks for missing explanations | turn-end, compaction, worker-report; intervalSeconds 600; cooldown 300 |
+| redundancy | warns of repeats of the ledger | as scribe, and toolCalls 30 to catch a repeat while it is under way; cooldown 120 |
+| drift | warns of work against what the chat was asked to do | turn-end; intervalSeconds 900; cooldown 300 |
+| performance | raises a cost out of proportion to the work's share (grass taking 50 ms of a 16.6 ms frame), a cost that got worse unremarked, or work whose cost matters left unmeasured | turn-end, worker-report; intervalSeconds 900; cooldown 300 |
+| verification | raises a result its evidence does not support: a build without the change, the wrong baseline, old numbers quoted as current, runs picked after seeing them, a report the code or output contradicts | turn-end, worker-report; cooldown 120 |
+
+Each returns: scribe entries and asks; redundancy warnings; drift drift;
+performance concerns and asks; verification concerns.
 
 Every preset is editable in Settings → Watchers or with `atelier tool
 watcher preset show|save|delete`. A preset is saved for a project or for
@@ -170,10 +202,14 @@ One saved for the project beats one saved for every project, which beats a
 built-in with the same id; deleting a saved copy brings back the one below
 it, so deleting a changed built-in resets it to its default. Triggers are
 checked on save: events from turn-end, compaction and worker-report,
-intervalSeconds 0 or at least 60, toolCalls 0 or more. A watcher keeps the
+intervalSeconds 0 or at least 60, toolCalls 0 or more, cooldownSeconds 0 or
+more (180 when left out), and `returns` at least one kind. Watchers and
+presets saved before `returns` and `cooldownSeconds` existed were given them
+once, when the app started: a copy of a built-in got the built-in's, any
+other every kind and 180 seconds. A watcher keeps the
 copy it was added with, so a change reaches only watchers added afterwards.
 Each watcher runs in a side chat of its own. It starts on the watched
-chat's account, model and effort; the owner can pick others on the card,
+chat's account, model and effort; the user can pick others on the card,
 and the next run then starts a new chat on them. A run is one turn of that
 chat: the check is its prompt and the reply is read as JSON. Stop ends the
 turn and records the run as stopped; the watcher stays on. Deleting a
@@ -189,11 +225,15 @@ no watcher reads it.
   Resume, Run now, Stop (while it checks), Account and model, and Delete
   (after a confirmation). Opening it opens its chat. Add watcher offers the presets, and Edit presets… opens the
   project settings at Watchers.
+- The Watchers section and the Ledger view say "Loading…" until their
+  first read arrives, never "No watchers" or "No entries". If that read
+  fails, they say so and offer Retry.
 - Settings → Watchers, in the project and the app settings, lists the
   presets like workflows: name, triggers and where each comes from (Built
   in, All projects, Edited, Custom). One opens in an editor of settings
-  rows: General (name, Watch workers), Prompt, and Runs (one switch per
-  event, Every N minutes, After N tool calls), with Duplicate, Reset to
+  rows: General (name, Watch workers), Prompt, Runs (one switch per
+  event, Every N minutes, After N tool calls, Cooldown in minutes) and Sends
+  back (one switch per kind of reply), with Duplicate, Reset to
   default and Delete under More actions.
 - The Ledger tab shows the entries, filtered by type, each with its status and a
   link to the chat it came from, and topics the chat may want to attach.
@@ -202,4 +242,4 @@ no watcher reads it.
 
 `POST /api/workbench/ledger` and `POST /api/workbench/watchers`, with an
 `action`; `atelier tool ledger` and `atelier tool watcher` post to them as
-the chat they run in. The owner's screens add `actor: owner`.
+the chat they run in. The user's screens add `actor: owner`.

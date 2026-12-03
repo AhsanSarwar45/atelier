@@ -1,6 +1,6 @@
 # Choose a visual around a question
 
-Before composing JSON, finish this sentence: “The reader should be able to
+Before composing JSON, finish this sentence: “The user should be able to
 see ___.” State the answer in the surrounding prose. A visual earns its place
 by making a comparison, relationship or change easier to inspect. One answer,
 one visual. A valid payload is not proof of a useful explanation.
@@ -35,7 +35,7 @@ plotting tools. Do not squeeze it into the bar/line schema or invent fields.
 
 ## Composition
 
-1. Identify the reader, question, takeaway and evidence. Separate measured
+1. Identify the user, question, takeaway and evidence. Separate measured
    values from illustrative data. Mark an example as illustrative in its title
    or surrounding prose. Never invent data to make a real result look complete.
 2. Choose the representation from the table. Start with 3–6 categories or
@@ -53,7 +53,7 @@ plotting tools. Do not squeeze it into the bar/line schema or invent fields.
    between the same actors. Use separate explainers or a scene when that
    distinction is essential. Do not imply measured timing from playback speed.
 6. Use motion only when the transition carries information. Keep the starting
-   and ending states understandable while paused. Never make the reader wait
+   and ending states understandable while paused. Never make the user wait
    for an animation to learn the answer. Prefer simultaneous bars or a table
    when the task is comparing values across states.
 7. Validate through the presenter, then inspect the rendered result. Check a

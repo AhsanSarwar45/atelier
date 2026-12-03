@@ -89,7 +89,7 @@ export interface FsEntry {
  *
  * A symlink is never followed, so it is a `link` whatever it points at. An
  * entry git ignores is still listed, flagged: the tree dims it or hides it on
- * the reader's say-so, which it could not do for something it was never told
+ * the user's say-so, which it could not do for something it was never told
  * about.
  */
 export interface FsTreeEntry {
@@ -166,7 +166,7 @@ export interface FsPathMoved {
  *
  * A screen is built from many parts and several of them ask for the same thing
  * as it opens — the project list four times over, the memory twice. Each of those was a separate journey to
- * the server, so the reader waited for the same answer several times over
+ * the server, so the user waited for the same answer several times over
  * (bw-uiyz.9). Now the first asker's journey is the one everybody waits on.
  *
  * Only reads share, and only while one is actually in the air: nothing is kept
@@ -219,8 +219,8 @@ function eitherOf(theirs: AbortSignal | null | undefined, deadline: AbortSignal)
  * written without a deadline by forgetting to add one. A read that runs out of
  * time fails in words a screen can draw, rather than as an abort nobody prints.
  *
- * It is also where nothing is kept. Everything asked for here is a picture of
- * work that changes while the reader is looking at it, and its address is the
+ * It is also where nothing is kept. Everything asked for here is a snapshot of
+ * work that changes while the user is looking at it, and its address is the
  * same after anything moves as it was before — so there is no name a stale copy
  * could ever be asked about by. The server says so on every answer it gives;
  * this is the same thing said on the way out, so a browser that never saw the
@@ -241,7 +241,7 @@ export async function request(path: string, options?: ReadOptions): Promise<Resp
     // read already knows why, and the browser's network errors say something.
     if (deadline.aborted && !signal?.aborted) {
       throw new Error(
-        `no answer from the app in ${Math.round(wait / 1000)}s — it may be stopped, or busy`,
+        `no response from the app in ${Math.round(wait / 1000)}s. The server may be down or busy.`,
       );
     }
     throw e;
@@ -262,7 +262,7 @@ export async function reachable(path: string, deadlineMs: number): Promise<boole
 }
 
 /**
- * Helper for fetch with error handling
+ * Fetch an API path and turn a failed response into an error.
  */
 function fetchApi<T>(path: string, options?: ReadOptions): Promise<T> {
   const method = options?.method ?? 'GET';
@@ -297,7 +297,7 @@ function fetchApi<T>(path: string, options?: ReadOptions): Promise<T> {
 export class ApiError extends Error {
   constructor(
     message: string,
-    /** The status the server answered with. */
+    /** The status the server responded with. */
     readonly status: number,
     /** The parsed body, when there was one to parse. */
     readonly body?: unknown,
@@ -395,12 +395,12 @@ export interface MentionOffer {
   detail?: string;
   folder?: boolean;
   status?: string;
-  brand?: string;
+  provider?: string;
   projectId?: string;
 }
 
 /** Where the `@` is being typed, which decides what it offers. */
-/** The owner's Use tasks switch: the app's choice, a project's own, and what applies. */
+/** The user's Use tasks switch: the app's choice, a project's own, and what applies. */
 /** One tasks setting: the app's choice, the project's own (`null` follows the app) and what applies. */
 export interface TasksSetting {
   install: boolean;
@@ -423,7 +423,7 @@ export interface MentionPlace {
   projectId: string | null;
   /** The chat asking, which is not offered to itself. */
   session: string | null;
-  /** The owner turned tasks off here: the menu offers no tasks or grids. */
+  /** The user turned tasks off here: the menu offers no tasks or grids. */
   tasksOff?: boolean;
 }
 
@@ -647,7 +647,7 @@ export interface GitLogQuery {
   file?: string;
   /** The line of work to walk, instead of the one checked out. */
   ref?: string;
-  /** A reader asked for this themselves, so git is run rather than a held answer given. */
+  /** The user asked for this explicitly, so git is run rather than a cached answer returned. */
   fresh?: boolean;
 }
 
@@ -752,7 +752,7 @@ export interface GitDiffResponse {
  * server, which had the push inside the request, killed it on the way out
  * (bw-8qrr.1). The server no longer does that; this is the other half. Fifteen
  * minutes is not a wait anybody sits through, and it does not have to be: the
- * toast says what is happening and the reader can go and do something else.
+ * toast says what is happening and the user can go and do something else.
  * It exists only so that a call which will never answer eventually stops.
  */
 const REMOTE_DEADLINE_MS = 15 * 60_000;
@@ -821,8 +821,8 @@ export const git = {
   }),
 
   /**
-   * Throw away what these files have changed and not saved. Destructive: git
-   * keeps no copy of an unstaged edit, so the panel asks before calling this.
+   * Discard what these files have changed and not saved. Destructive: git
+   * does not store an unstaged edit, so the panel asks before calling this.
    */
   discard: (path: string, files: string[]) => fetchApi<GitOk>('/api/git/discard', {
     method: 'POST',
@@ -1012,7 +1012,7 @@ export const git = {
    * has just been cleared means the opposite of that.
    */
   log: (path: string, query: GitLogQuery = {}, signal?: AbortSignal) => {
-    // Built by hand rather than with URLSearchParams, which spells a space as
+    // Built manually rather than with URLSearchParams, which spells a space as
     // `+`: every other call in this file encodes its path the one way, and a
     // project path is the last thing that should read differently here.
     const asked = [
@@ -1141,7 +1141,7 @@ export const fs = {
    * Make an empty file or an empty folder in `dir` (bw-5gax.4).
    *
    * A name already in use answers 409, refused by the same call that would have
-   * made the file rather than by a look beforehand — so there is no window
+   * created the file rather than by a look beforehand — so there is no window
    * between the looking and the making for something else to take the name.
    */
   create: (root: string, dir: string, name: string, kind: 'file' | 'dir') =>
@@ -1201,7 +1201,7 @@ export interface VersionCheckResponse {
   asset_url: string | null;
   checksums_url: string | null;
   /**
-   * The version the person asked not to be told about again.
+   * The version the user asked not to be told about again.
    *
    * `update_available` is left true by a skip — the update still exists, and
    * About goes on offering it. Only the notice reads this, and only to decide
@@ -1251,7 +1251,7 @@ export const update = {
   perform: () => fetchApi<UpdateResponse>('/api/update', { method: 'POST' }),
 };
 
-/** What the person has said about updates (server/src/routes/update_settings.rs). */
+/** What the user has said about updates (server/src/routes/update_settings.rs). */
 export interface UpdateSettings {
   /** The version they asked not to be told about again, or null for none. */
   skippedVersion: string | null;
@@ -1260,7 +1260,7 @@ export interface UpdateSettings {
 /** Read what the server holds about updates. */
 export async function updateSettings(): Promise<UpdateSettings> {
   const answer = await request('/api/settings/update');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as UpdateSettings;
 }
 
@@ -1276,7 +1276,7 @@ export async function saveUpdateSettings(settings: UpdateSettings): Promise<Upda
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as UpdateSettings;
 }
 
@@ -1299,14 +1299,14 @@ export interface TerminalShell {
  *
  * Through `request` rather than `fetchApi`, for the sake of the refusal: the
  * server answers a path it cannot run with one sentence naming that path
- * (server/src/terminal/settings.rs), written for the person who typed it, and
+ * (server/src/terminal/settings.rs), written for the user who typed it, and
  * the form under the field draws it as it stands. Anything that reworded it
  * here would be showing what this file guessed instead of what the server
  * looked at.
  */
 export async function terminalSettings(): Promise<TerminalShell> {
   const answer = await request('/api/settings/terminal');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as TerminalShell;
 }
 
@@ -1321,7 +1321,7 @@ export async function saveTerminalSettings(shell: string | null): Promise<Termin
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ shell }),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as TerminalShell;
 }
 
@@ -1388,7 +1388,7 @@ export class RemoteAccessRefused extends Error {
  *
  * Every one of them asks Tailscale, and the server gives each question it
  * asks six seconds before it stops waiting; turning serving on asks several
- * in a row. So the honest ceiling here is well past the ten seconds the rest
+ * in a row. So the honest limit here is well past the ten seconds the rest
  * of the app gets — and a reader who waited out that ten was told the app
  * might be stopped, which was never what had happened (bw-ar1o).
  */
@@ -1396,7 +1396,7 @@ const TAILSCALE_DEADLINE_MS = 45_000;
 
 /** What the app said about a refusal, kept whole. */
 async function remoteRefusal(answer: Response): Promise<RemoteAccessRefused> {
-  const fallback = `the app answered ${answer.status}`;
+  const fallback = `the app responded ${answer.status}`;
   try {
     const said = (await answer.json()) as { error?: string; link?: string };
     return new RemoteAccessRefused(said.error || fallback, said.link ?? null);
@@ -1451,7 +1451,7 @@ export interface SearchSettings {
 /** How the AI search runs, as the server holds it (server/src/routes/search_settings.rs). */
 export async function searchSettings(): Promise<SearchSettings> {
   const answer = await request('/api/settings/search');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as SearchSettings;
 }
 
@@ -1465,7 +1465,7 @@ export interface CommitMessageSettings {
 
 export async function commitMessageSettings(): Promise<CommitMessageSettings> {
   const answer = await request('/api/settings/commit-message');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as CommitMessageSettings;
 }
 
@@ -1477,7 +1477,7 @@ export async function saveCommitMessageSettings(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as CommitMessageSettings;
 }
 
@@ -1488,7 +1488,7 @@ export async function saveSearchSettings(settings: SearchSettings): Promise<Sear
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as SearchSettings;
 }
 
@@ -1504,7 +1504,7 @@ export interface LimitSettings {
 
 export async function limitSettings(): Promise<LimitSettings> {
   const answer = await request('/api/settings/limits');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as LimitSettings;
 }
 
@@ -1515,14 +1515,14 @@ export async function saveLimitSettings(settings: LimitSettings): Promise<LimitS
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as LimitSettings;
 }
 
 /** How much memory one chat may hold (server/src/routes/memory_settings.rs). */
 export async function memorySettings(): Promise<MemorySettings> {
   const answer = await request('/api/settings/memory');
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as MemorySettings;
 }
 
@@ -1533,7 +1533,7 @@ export async function saveMemorySettings(settings: MemorySettings): Promise<Memo
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as MemorySettings;
 }
 
@@ -1592,7 +1592,7 @@ export interface StorageUsage {
 }
 
 async function storageAnswer<T>(answer: Response): Promise<T> {
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as T;
 }
 
@@ -1610,11 +1610,11 @@ export interface StorageChat {
   active: boolean;
 }
 
-/** One archived chat (server/src/workbench/store/upkeep.rs). */
+/** One archived chat (server/src/workbench/store/maintenance.rs). */
 export interface ArchivedChat {
   id: string;
   title: string | null;
-  brand: string;
+  provider: string;
   projectId: string;
   lastAt: string;
   archivedAt: string;
@@ -1645,7 +1645,7 @@ export const storage = {
 };
 
 /**
- * Tasks (docs/tasks.md, "HTTP"). The screens act as the owner; agents change
+ * Tasks (docs/tasks.md, "HTTP"). The screens act as the user; agents change
  * tasks through `atelier task`, never through here.
  */
 export const tasks = {
@@ -1662,7 +1662,7 @@ export const tasks = {
     return TaskDetailSchema.parse(answer);
   },
   types: async () => (await fetchApi<{ types: TaskTypeInfo[] }>('/api/workbench/task-types')).types,
-  /** The types a project's tasks may use (or the install's, without one), with those turned off. */
+  /** The types a project's tasks may use (or the install's, without one), with those disabled. */
   /** Whether tasks are on for the app, and for a project when one is named. */
   switchState: async (projectId?: string | null) => {
     const query = projectId ? `?${new URLSearchParams({ project: projectId })}` : '';
@@ -1695,7 +1695,7 @@ export const tasks = {
     return TaskActionResponseSchema.parse(answer);
   },
   /**
-   * The owner's Create task for grid cells: a task claiming the cells picked
+   * The user's Create task for grid cells: a task claiming the cells picked
    * (only the gaps among them with `onlyGaps`), in an existing chat or a new
    * one, whose agent is told to start. Answers with the task and its chat.
    */
@@ -1713,16 +1713,41 @@ export const tasks = {
     );
     return ProposalResponseSchema.parse(answer).proposal;
   },
-  /** The owner's answer to a proposal; the chat that made it is told. */
-  answerProposal: async (projectId: string, id: number, choice: ProposalChoice, note?: string) => {
-    const payload = note === undefined ? { choice } : { choice, note };
+  /** The user's answer to a proposal; the chat that made it is told. */
+  answerProposal: async (projectId: string, id: number, choice: ProposalChoice, note?: string, workIn?: WorkIn) => {
+    const payload: Record<string, unknown> = note === undefined ? { choice } : { choice, note };
+    if (workIn) payload.workIn = workIn;
     const answer = await fetchApi<{ proposal: TaskProposal; task: Task | null; summary?: string }>('/api/workbench/task', {
       method: 'POST',
       body: JSON.stringify({ action: 'answer_proposal', actor: 'owner', project: projectId, number: id, payload }),
     });
     return ProposalAnswerSchema.parse(answer);
   },
+  /** The worktrees of chat `sessionId`'s project, with the chats in each. */
+  worktrees: async (sessionId: string): Promise<Worktree[]> => {
+    const response = await request('/api/workbench/command', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'worktrees.list', sessionId }),
+    });
+    const value = await response.json().catch(() => null) as { trees?: Worktree[]; error?: string } | null;
+    if (!response.ok || value?.error || !Array.isArray(value?.trees)) throw new Error(value?.error || "Couldn't load the worktrees.");
+    return value.trees;
+  },
 };
+
+/** One checkout of a project, as `worktrees.list` answers. */
+export interface Worktree {
+  path: string;
+  name: string;
+  branch: string | null;
+  isMain: boolean;
+  dirty: boolean;
+  bytes: number;
+  chats: Array<{ sessionId: string; title: string | null; state: string }>;
+}
+
+/** Where a task's work happens: a new worktree, or an existing one by path. */
+export type WorkIn = { new: true } | { path: string };
 
 /** The grid cells an owner's Create task claims: rows times columns, each `*` or ids. */
 export interface GridTaskCells {
@@ -1744,7 +1769,7 @@ export interface GridActionTarget {
 }
 
 /**
- * Coverage grids (docs/grids.md, "HTTP"). The screens act as the owner; agents
+ * Coverage grids (docs/grids.md, "HTTP"). The screens act as the user; agents
  * change grids through `atelier grid`, never through here.
  */
 export const grids = {

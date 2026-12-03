@@ -3,7 +3,7 @@
 #
 # Starts the release binary built from THIS worktree on a port of its own, with
 # its own data directory, and prints the URL. Stop it with the PID it writes to
-# $RUN/server.pid. It never touches the owner's app, data, or port.
+# $RUN/server.pid. It never touches the user's app, data, or port.
 #
 #   BEADS_WEB_PORT=3411 scripts/files-perf-stack.sh
 set -euo pipefail
@@ -40,4 +40,4 @@ for _ in $(seq 1 120); do
   fi
   sleep 0.5
 done
-echo "server did not answer"; tail -20 "$RUN/server.log"; exit 1
+echo "server did not respond"; tail -20 "$RUN/server.log"; exit 1

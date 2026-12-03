@@ -23,7 +23,7 @@
  * Because output is not text. It is bytes with escape sequences in them: a
  * build that paints its errors red, a test runner that rewrites its own
  * progress line, a `\r` that means "start this line again". Put that in a
- * `<pre>` and the reader gets `[0;31m` sprayed through it and every rewritten
+ * `<pre>` and the user gets `[0;31m` sprayed through it and every rewritten
  * line stacked one under the next. The app already has the parser that gets
  * this right and already ships the font that draws it (terminal-pane.tsx);
  * this is the same grid with nobody typing into it.
@@ -68,7 +68,7 @@ export function howItEnded(run: TerminalRun): Outcome | null {
  *
  * Output arrives as the whole tail every time, because that is what the client
  * holds — so writing all of it on each update would repaint the command from
- * the top a few times a second, and the reader would never see the bottom of
+ * the top a few times a second, and the user would never see the bottom of
  * a build. Only the new suffix is written.
  *
  * When the new text is NOT an extension of what was drawn, the head has been
@@ -139,7 +139,7 @@ export function RanTerminal({
    * A command drawn from a provider that does not use this app's terminals has
    * no exit code to read — what it has is the chat's own account of the row
    * ("stopped", "the chat went to sleep"), and printing `ended` over that would
-   * throw away the only thing anybody knows.
+   * discard the only thing anybody knows.
    */
   outcome?: Outcome | null;
   className?: string;
@@ -156,7 +156,7 @@ export function RanTerminal({
       className={cn('overflow-hidden', className)}
     >
       {/* The command, on a prompt, because that is the one line that says what
-          the reader is looking at. Selectable: the commonest thing anybody
+          the user is looking at. Selectable: the commonest thing anybody
           wants from a command an agent ran is to run it again themselves. */}
       <div className="flex items-start gap-2 border-b border-border/60 px-2 py-1.5">
         <span aria-hidden="true" className="shrink-0 select-none pt-px font-mono text-xs text-success">
@@ -170,13 +170,13 @@ export function RanTerminal({
         </code>
       </div>
 
-      {/* The head is gone when the output outgrew its cap, and that is said
+      {/* The head has been removed when the output outgrew its cap, and that is said
           where the missing part would be rather than at the bottom, so a
           reader scrolling up meets the notice before they draw a conclusion
           from a line that has no beginning. */}
       {run.truncated && (
         <p data-testid="ran-terminal-truncated" className="px-2 pt-1 font-mono text-[11px] text-warning">
-          … earlier output dropped
+          … earlier output truncated
         </p>
       )}
 

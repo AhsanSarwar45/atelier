@@ -31,11 +31,11 @@
 //! On Linux a watch is one inotify watch *per directory*, whatever
 //! `RecursiveMode::Recursive` looks like from here — and the number of them one
 //! user may hold is finite (`max_user_watches`, commonly 8192). A recursive
-//! watch on a monorepo would therefore spend the whole allowance on
+//! watch on a monorepo would therefore spend the whole usage limit on
 //! `node_modules` before it reached anything a reader is looking at. So the
 //! folders worth watching are walked first, by the rules above, and each is
 //! watched on its own; a folder created later is picked up as it appears, and a
-//! ceiling caps what one window can ever cost.
+//! limit caps what one window can ever cost.
 //!
 //! The debounce is hand-rolled, the way `git_watch.rs` does it, rather than
 //! `notify-debouncer-full`: that crate's cache is built around recursive roots,
@@ -69,20 +69,20 @@ const DEBOUNCE_MS: u64 = 200;
 /// has more than enough to know its drawing is stale.
 const MOST_PATHS: usize = 200;
 
-/// The most paths held between two frames, so a runaway build cannot grow this
+/// The most paths buffered between two frames, so a runaway build cannot grow this
 /// without bound while nothing is reading.
-const MOST_HELD: usize = 2_000;
+const MOST_BUFFERED: usize = 2_000;
 
 /// The most directories one window's watch ever costs.
 ///
 /// Well under the usual `max_user_watches`, because several windows may be open
-/// on several projects at once and none of them may spend the whole allowance.
+/// on several projects at once and none of them may spend the whole usage limit.
 const MOST_FOLDERS: usize = 4_096;
 
 /// The directory names never watched and never reported.
 ///
 /// Not a matter of taste: every one of these is either not part of the project
-/// (`.git`, `worktrees`) or is written by the hundred by a tool the reader
+/// (`.git`, `worktrees`) or is written by the hundred by a tool the user
 /// started on purpose, and a tree redrawn for each write of a build is worse
 /// than a tree that waits.
 const NEVER: [&str; 8] = [
@@ -163,7 +163,7 @@ fn changed(tag: Option<&'static str>, paths: &BTreeSet<PathBuf>) -> Tagged {
 
 /// Every folder at or under `from` worth watching, breadth first, up to `room`.
 ///
-/// Breadth first on purpose: if a project is large enough to reach the ceiling,
+/// Breadth first on purpose: if a project is large enough to reach the limit,
 /// what a reader is looking at is far likelier to be near the top of it than at
 /// the bottom of its deepest branch.
 fn folders(from: &Path, rules: &Rules, room: usize) -> Vec<PathBuf> {
@@ -217,7 +217,7 @@ pub(super) async fn watch_folder(
     if !root.is_dir() {
         // The tab draws what the read routes say about it, which is the same
         // "no such folder"; there is simply nothing here to watch.
-        info!("Nothing to watch: {:?} is not a folder", root);
+        info!("Nothing to watch: {:?} is not a directory", root);
         return;
     }
     if let Err(e) = run(root, tx, tag).await {
@@ -300,7 +300,7 @@ async fn run(
                             }
                         }
                     }
-                    if moved.len() < MOST_HELD {
+                    if moved.len() < MOST_BUFFERED {
                         moved.insert(path);
                     }
                 }
@@ -351,8 +351,8 @@ mod tests {
     /// stops when the window does.
     #[tokio::test]
     async fn a_file_written_outside_the_app_is_named() {
-        let held = tempfile::tempdir().unwrap();
-        let root = held.path().canonicalize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
         std::fs::create_dir(root.join("src")).unwrap();
 
         let (mut rx, running) = watching_on(&root).await;
@@ -384,8 +384,8 @@ mod tests {
     /// ignored file says nothing at all.
     #[tokio::test]
     async fn the_noisy_folders_are_not_reported() {
-        let held = tempfile::tempdir().unwrap();
-        let root = held.path().canonicalize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
         std::fs::create_dir_all(root.join("node_modules").join("left-pad")).unwrap();
         std::fs::write(root.join(".gitignore"), "coverage/\n*.log\n").unwrap();
         std::fs::create_dir(root.join("coverage")).unwrap();
@@ -416,8 +416,8 @@ mod tests {
     /// The rules themselves, away from a watcher.
     #[test]
     fn what_is_never_watched() {
-        let held = tempfile::tempdir().unwrap();
-        let root = held.path().canonicalize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
         std::fs::write(root.join(".gitignore"), "build-output/\n*.tmp\n").unwrap();
         let rules = Rules::of(&root);
 
@@ -437,8 +437,8 @@ mod tests {
     /// `node_modules` never costs a watch.
     #[test]
     fn the_walk_stops_at_the_noisy_names() {
-        let held = tempfile::tempdir().unwrap();
-        let root = held.path().canonicalize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
         std::fs::create_dir_all(root.join("node_modules").join("left-pad")).unwrap();
         std::fs::create_dir_all(root.join("src").join("workbench")).unwrap();
         std::fs::write(root.join(".gitignore"), "generated/\n").unwrap();
@@ -456,8 +456,8 @@ mod tests {
     /// A folder made after the watch started is watched too.
     #[tokio::test]
     async fn a_folder_made_later_is_watched() {
-        let held = tempfile::tempdir().unwrap();
-        let root = held.path().canonicalize().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
 
         let (mut rx, running) = watching_on(&root).await;
 

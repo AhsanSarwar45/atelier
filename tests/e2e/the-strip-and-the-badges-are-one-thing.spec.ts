@@ -8,12 +8,12 @@ import { foldAll } from '../../src/workbench/fold';
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
- * The strip above the writing box and the badges inside it are one list
+ * The strip above the message input and the badges inside it are one list
  * (bw-oamr.8).
  *
  * They were two readings of the draft: the strip read the attached files, the
- * badges read those AND every path typed in the line. So a path the reader
- * wrote had a badge and no tile, and there was no way to take it back out
+ * badges read those AND every path typed in the line. So a path the user
+ * wrote had a badge and no tile, and there was no way to undo it out
  * except by finding the characters and deleting them.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/the-strip-and-the-badges-are-one-thing.spec.ts
@@ -49,7 +49,7 @@ async function openTheBox(page: Page, request: { post: Function; get: Function }
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: FIXTURE, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: FIXTURE, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'session.menu', commands: [], skills: [], models: [], permissionModes: ['on-request', 'plan'], collaborationModes: [], efforts: [], agentDefinitions: [], configOptions: [], agentControls: [] },
     { ...base, seq: 3, type: 'session.state', state: 'idle', label: 'Ready' },
   ];
@@ -71,7 +71,7 @@ async function openTheBox(page: Page, request: { post: Function; get: Function }
   }, { chat: CHAT, view: foldAll(events) });
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({
-    json: { sessionId: CHAT, origin: 'app', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'One list', cwd: FIXTURE },
+    json: { sessionId: CHAT, origin: 'app', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'One list', cwd: FIXTURE },
   }));
 
   await page.goto(`/project?id=${project.id}&chat=${CHAT}`);
@@ -112,7 +112,7 @@ test('an attached file and a typed path stand in the strip together, in writing 
   await openTheBox(page, request);
 
   const chooser = page.waitForEvent('filechooser', { timeout: WAIT });
-  await page.getByTestId('attach-picture').click();
+  await page.getByTestId('attach-image').click();
   await (await chooser).setFiles([join(FIXTURES, 'shot.png')]);
 
   const tiles = page.getByTestId('attachment-thumb');
@@ -124,7 +124,7 @@ test('an attached file and a typed path stand in the strip together, in writing 
   await expect(tiles.nth(0)).toHaveAccessibleName('shot.png');
   await expect(tiles.nth(1)).toHaveAccessibleName('notes.txt');
 
-  // Taking the picture out takes its badge with it, and leaves the path alone.
+  // Taking the image out takes its badge with it, and leaves the path alone.
   await page.getByTestId('attachment-remove').first().click();
   await expect(tiles).toHaveCount(1, { timeout: WAIT });
   await expect(page.getByTestId('composer-image-badge')).toHaveCount(0);

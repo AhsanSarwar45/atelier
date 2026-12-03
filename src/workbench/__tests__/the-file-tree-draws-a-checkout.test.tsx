@@ -49,7 +49,7 @@ vi.mock('@/lib/api', async (real) => {
         return { dir, entries: disk.get(dir) ?? [] };
       },
       // The wire is proved on its own (bw-g3o3.3); here it only has to exist
-      // and to be let go of again.
+      // and to be released again.
       watch: () => () => {},
     },
     git: { ...actual.git, status: async () => says, watch: () => () => {} },
@@ -134,7 +134,7 @@ beforeEach(() => {
   asked = [];
   says = blank();
   // One `git status` is shared by everything drawn from a repository, and the
-  // answer is held for a moment (`repository-status.ts`). A bench that rewrites
+  // result is cached briefly (`repository-status.ts`). A bench that rewrites
   // what git says between cases has to say so, or the next case is shown the
   // last one's checkout.
   forgetRepositoryStatus();
@@ -236,11 +236,11 @@ describe('the icon beside a name', () => {
     folder(ROOT, entry(`${ROOT}/src`, 'dir'), entry(`${ROOT}/main.ts`, 'file'), entry(`${ROOT}/notes.wibble`, 'file'));
     await tree();
 
-    const picture = row(`${ROOT}/main.ts`).querySelector('img')!;
-    expect(picture.getAttribute('src')).toBe('/file-icons/typescript.svg');
+    const icon = row(`${ROOT}/main.ts`).querySelector('img')!;
+    expect(icon.getAttribute('src')).toBe('/file-icons/typescript.svg');
     expect(row(`${ROOT}/src`).querySelector('[data-icon="folder-src"]')).not.toBeNull();
     // Nothing in the table matches, so the app's own glyph stands in — an
-    // outline, not a gap where a picture should be.
+    // outline, not a gap where an icon should be.
     expect(row(`${ROOT}/notes.wibble`).querySelector('[data-icon="lucide"]')).not.toBeNull();
   });
 });
@@ -327,7 +327,7 @@ describe('git says what colour a name is', () => {
 });
 
 describe('what git ignores', () => {
-  it('dims it, and hides it when the reader says so', async () => {
+  it('dims it, and hides it when the user says so', async () => {
     folder(ROOT, entry(`${ROOT}/src`, 'dir'), entry(`${ROOT}/dist`, 'dir', true));
     await tree();
 

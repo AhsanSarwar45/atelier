@@ -12,7 +12,7 @@ usage: atelier workflow <command>
   show                         the workflow this chat runs: every stage, where each outcome leads, and the current stage
   done OUTCOME                 finish the current stage with one of its outcomes, also while the run waits; the run moves on when your reply ends
   wait --minutes N --for TEXT  wait up to 60 minutes inside the stage (a review bot, CI); you are told to check again when the time is up
-  block --needs TEXT           stop for the owner, saying what you need";
+  block --needs TEXT           stop for the user, saying what you need";
 
 fn session() -> Result<String, String> {
     std::env::var("ATELIER_CHAT_SESSION_ID")
@@ -33,7 +33,7 @@ async fn send(body: Value) -> Result<Value, String> {
     let status = response.status();
     let value: Value = response.json().await.map_err(|error| format!("invalid response from Atelier: {error}"))?;
     if !status.is_success() {
-        return Err(value["error"].as_str().unwrap_or("Atelier refused the request").to_string());
+        return Err(value["error"].as_str().unwrap_or("Atelier rejected the request").to_string());
     }
     Ok(value)
 }
@@ -62,7 +62,7 @@ fn listing(shown: &Value) -> String {
     let outcomes: Vec<&str> = shown["outcomes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let waits = shown["stages"].as_array().into_iter().flatten().any(|stage| stage["id"] == current && stage["kind"] == "wait");
     if waits {
-        out.push_str(&format!("This stage checks on its own. To move the run now: atelier workflow done <{}>", outcomes.join("|")));
+        out.push_str(&format!("This stage completes automatically. To advance the run now: atelier workflow done <{}>", outcomes.join("|")));
     } else {
         out.push_str(&format!("This stage finishes with: atelier workflow done <{}>", outcomes.join("|")));
     }

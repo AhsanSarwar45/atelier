@@ -117,7 +117,7 @@ fn task_create(store: &Store, session: &str, cells: Value) -> Result<tasks::Outc
     owner_says(store, session, "@task do these cells");
     let plan = cell_plan(store, &cells);
     tasks::apply(store, &tasks::Request { types: Default::default(), approval_off: false,
-        gate: None,
+        check_results: None,
         action: "create".into(),
         actor: "agent".into(),
         session: Some(session.into()),
@@ -132,9 +132,9 @@ fn task_create(store: &Store, session: &str, cells: Value) -> Result<tasks::Outc
 }
 
 fn task(store: &Store, session: Option<&str>, actor: &str, action: &str, number: i64, payload: Value) -> Result<tasks::Outcome, TaskError> {
-    let held = tasks::get(store.connection(), "p", number).ok().flatten();
+    let existing = tasks::get(store.connection(), "p", number).ok().flatten();
     tasks::apply(store, &tasks::Request { types: Default::default(), approval_off: false,
-        gate: tasks::gate::tests::simulated(held.as_ref(), action),
+        check_results: tasks::check_state::tests::simulated(existing.as_ref(), action),
         action: action.into(),
         actor: actor.into(),
         session: session.map(str::to_string),
@@ -262,7 +262,7 @@ fn a_feature_belongs_to_one_grid_and_a_reference_reads_the_owners_cells() {
     // The reference row has no cells of its own and does not count.
     assert!(lens.cells.iter().all(|cell| cell.row == "bokeh"));
     assert_eq!(counts(&lens, &Prints::new())["counted"], 2);
-    // Its cells are the owner's; working on them goes to the owner's grid.
+    // Its cells are the user's; working on them goes to the user's grid.
     let refusal = refused(apply(store.connection(), &on(request("na", "agent", Some("s2"), "lens"), "glare", "gpu")));
     assert!(refusal.contains("reference row") && refusal.contains("camera.glare"), "{refusal}");
 }
@@ -536,7 +536,7 @@ fn na_applies_at_once_and_reopen_undoes_it() {
     assert_eq!(outcome.widget, Some("na"));
     let cell = state(&store, "camera", "glare", "perf");
     assert_eq!((cell.state.as_str(), cell.reason.as_deref()), ("na", Some("glare has no perf budget")));
-    // The owner, or any agent, may reopen an N/A cell.
+    // The user, or any agent, may reopen an N/A cell.
     let mut reopen = on(request("reopen", "owner", None, "camera"), "glare", "perf");
     reopen.payload = json!({"reason": "it applies after all"});
     apply(store.connection(), &reopen).unwrap();
@@ -617,7 +617,7 @@ fn chat(store: &Store, id: &str, title: &str) {
     store
         .connection()
         .execute(
-            "INSERT INTO session (id, brand, project_id, project_path, cwd, permission_mode, title, state, origin, created_at, last_active_at)
+            "INSERT INTO session (id, provider, project_id, project_path, cwd, permission_mode, title, state, origin, created_at, last_active_at)
              VALUES (?1, 'claude', 'p', '/p', '/p', 'default', ?2, 'idle', 'app', '2026', '2026')",
             rusqlite::params![id, title],
         )
@@ -627,7 +627,7 @@ fn chat(store: &Store, id: &str, title: &str) {
 fn agent_create(store: &Store, session: &str, cells: Value) -> Result<tasks::Outcome, TaskError> {
     let plan = cell_plan(store, &cells);
     tasks::apply(store, &tasks::Request { types: Default::default(), approval_off: false,
-        gate: None,
+        check_results: None,
         action: "create".into(),
         actor: "agent".into(),
         session: Some(session.into()),
@@ -645,7 +645,7 @@ fn agent_create(store: &Store, session: &str, cells: Value) -> Result<tasks::Out
 fn a_task_with_cells_still_needs_task() {
     let (_d, store) = store();
     camera(&store);
-    owner_says(&store, "s1", "keep going on the camera grid");
+    owner_says(&store, "s1", "continue on the camera grid");
     assert!(task_refused(agent_create(&store, "s1", json!([{"grid": "camera", "row": "glare", "col": "gpu"}]))).contains("no @task"));
     assert!(task_refused(agent_create(&store, "s1", json!([]))).contains("no @task"));
     owner_says(&store, "s1", "@task the glare cell");
@@ -697,20 +697,20 @@ fn the_owner_creates_a_task_from_a_selection() {
     // glare.perf is proved; sunstar.gpu is referenced by another task, which takes nothing.
     prove(&store, "s3", "camera", "glare", "perf", "f1").unwrap();
     owner_says(&store, "s1", "@task sunstar gpu");
-    let held = agent_create(&store, "s1", json!([{"grid": "camera", "row": "sunstar", "col": "gpu"}])).unwrap().task.number;
+    let other = agent_create(&store, "s1", json!([{"grid": "camera", "row": "sunstar", "col": "gpu"}])).unwrap().task.number;
     let pick = Pick::parse(&json!({"slug": "camera", "rows": ["glare"], "cols": "*", "onlyGaps": false})).unwrap();
     let (task, grids, prompt) = tasks::create_from_pick(&store, "p", "s2", &pick, &none, None, 5, &Default::default()).unwrap();
     assert_eq!(grids, ["camera"]);
     assert_eq!((task.status.as_str(), task.session_id.as_deref(), task.kind.as_str()), ("todo", Some("s2"), "general"));
     assert_eq!(task.title, "camera: GLARE × Runs on the GPU");
     assert_eq!(state(&store, "camera", "glare", "gpu").state, "unchecked");
-    assert!(prompt.starts_with(&format!("The owner created task #{} from the camera grid (GLARE × Runs on the GPU).", task.number)), "{prompt}");
+    assert!(prompt.starts_with(&format!("The user created task #{} from the camera grid (GLARE × Runs on the GPU).", task.number)), "{prompt}");
     assert!(prompt.contains(&format!("`atelier task start {}`", task.number)), "{prompt}");
     // The card's shape: the whole glare row, since its other cell is proved.
     let json = tasks::to_json(&store, &task);
     assert_eq!(json["claimShape"], json!({"grid": "camera", "kind": "row", "id": "glare", "name": "GLARE", "count": 1}));
     // The other task's cell is not a whole row or column (sunstar.perf is open).
-    assert!(tasks::to_json(&store, &tasks::get(store.connection(), "p", held).unwrap().unwrap())["claimShape"].is_null());
+    assert!(tasks::to_json(&store, &tasks::get(store.connection(), "p", other).unwrap().unwrap())["claimShape"].is_null());
     // A column pick: only sunstar.perf is free; glare.perf is proved.
     let pick = Pick::parse(&json!({"slug": "camera", "rows": "*", "cols": ["perf"], "onlyGaps": true})).unwrap();
     let (task, _, prompt) = tasks::create_from_pick(&store, "p", "s2", &pick, &none, None, 6, &Default::default()).unwrap();
@@ -831,7 +831,7 @@ fn a_cell_without_checks_needs_one_and_is_listed_apart() {
     assert_eq!(needing, ["sunstar.perf"]);
     assert_eq!(next["needsCheckInGrid"], 1);
     assert!(next["cells"].as_array().unwrap().iter().all(|c| !(c["row"] == "sunstar" && c["col"] == "perf")));
-    // The owner's pick of only that cell is refused.
+    // The user's pick of only that cell is refused.
     let pick = Pick::parse(&json!({"slug": "camera", "rows": ["sunstar"], "cols": ["perf"], "onlyGaps": false})).unwrap();
     let refusal = task_refused(tasks::create_from_pick(&store, "p", "s2", &pick, &Prints::new(), None, 5, &Default::default()));
     assert!(refusal.contains("camera.sunstar.perf has no check"), "{refusal}");
@@ -925,4 +925,51 @@ fn a_grid_from_before_checks_keeps_working_with_the_agents_own_checks() {
     apply(store.connection(), &verify).unwrap();
     // The grid shows these cells as needing a check, but nothing it had is lost.
     assert_eq!(with_checks(&loaded, "glare", "gpu", json!({}))["needsCheck"], true);
+}
+
+/// What the task list reads for a task does not grow with the grid its cells
+/// are in: a task in a large grid whose cells hold long proofs and notes lists
+/// on about the pages of one in a small, bare grid. Twice as many is allowed:
+/// a larger grid has deeper indexes, and each task reads its own cells and
+/// their notes. Reading the grid whole costs a hundred times as many.
+#[test]
+fn listing_tasks_reads_the_same_pages_whatever_the_size_of_their_grid() {
+    let pages_for = |rows: usize, note: usize| {
+        let (directory, store) = store();
+        let found: Vec<search::Found> =
+            (0..rows).map(|row| found(&format!("row{row}"), &[&format!("camera/row{row}.rs")])).collect();
+        approved(&store, "s1", "camera", found);
+        store.connection().execute("UPDATE grid_cell SET reason = ?1", ["a long note on the cell. ".repeat(note)]).unwrap();
+        let mut numbers = Vec::new();
+        for row in 0..30 {
+            let cells = json!([{"grid": "camera", "row": format!("row{row}"), "col": "gpu"}]);
+            numbers.push(task_create(&store, &format!("s{row}"), cells).unwrap().task.number);
+        }
+        drop(store);
+        let reader = Store::open_reader(&directory.path().join("workbench.db")).unwrap();
+        let tasks: Vec<tasks::TaskRow> =
+            numbers.iter().map(|n| tasks::get(reader.connection(), "p", *n).unwrap().unwrap()).collect();
+        touched(reader.connection(), || tasks.iter().map(|task| tasks::to_json(&reader, task)).collect::<Vec<_>>())
+    };
+    let small = pages_for(40, 0);
+    let large = pages_for(400, 160);
+    println!("listing read {large} pages for thirty tasks of a large grid and {small} of a small one");
+    assert!(
+        large <= small * 2,
+        "listing read {large} pages for thirty tasks of a large grid and {small} of a small one: each task reads its whole grid"
+    );
+}
+
+/// Pages `run` read from the database, through SQLite's cache, its memory map
+/// or a read call alike (`io_count`): the work a read does, which a warm cache
+/// hides from a count of misses.
+pub(super) fn touched<R>(_connection: &rusqlite::Connection, run: impl FnOnce() -> R) -> i64 {
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let name = format!("grid test {}", RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    {
+        let _doing = crate::io_count::doing(&name);
+        run();
+    }
+    let read = crate::io_count::report().into_iter().find(|work| work.name == name).map_or(0, |work| work.read);
+    (read / 4096) as i64
 }

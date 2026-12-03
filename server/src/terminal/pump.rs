@@ -45,7 +45,7 @@
 //! position, an alternate screen, or a character set chosen before the trim, so
 //! a full-screen program that was running when the page was reloaded will still
 //! come back looking wrong. Getting that right means keeping a parsed screen
-//! rather than bytes, which is a different piece of work.
+//! rather than bytes, which is a different task.
 //!
 //! ## Too much in flight
 //!
@@ -57,7 +57,7 @@
 //! What happens when it fills is the whole decision. `tokio::sync::broadcast` is
 //! the obvious shape for one writer and several readers, and it is the wrong
 //! one: a receiver that falls behind is handed `Lagged` and the bytes it missed
-//! are gone. A terminal that quietly loses a run of bytes is not a slow
+//! are lost. A terminal that quietly loses a run of bytes is not a slow
 //! terminal, it is a broken one, because the missing run is as likely to be half
 //! an escape sequence as it is to be text and the screen never recovers on its
 //! own. So each viewer gets its own bounded channel and the pump waits when one
@@ -68,7 +68,7 @@
 //! blocks. That is precisely what happens to a program printing into a terminal
 //! that is not keeping up, so the shell is being told the truth. The cost is
 //! that one wedged viewer holds up all the others, which means whatever streams
-//! this has to let go of its receiver the moment its socket dies instead of
+//! this has to release its receiver the moment its socket dies instead of
 //! leaving it lying about.
 
 use crate::terminal::shell::Shell;
@@ -88,14 +88,14 @@ const READ_AT_ONCE: usize = 32 * 1024;
 /// How long a burst is gathered before it is sent on.
 ///
 /// One frame at sixty hertz, so nothing a browser could have drawn any sooner is
-/// being held back.
+/// being delayed.
 const GATHER_FOR: Duration = Duration::from_millis(20);
 
 /// Where gathering stops, whatever is left of the window.
 ///
 /// Without it a fast enough shell could grow one message without limit inside
 /// the window, which is the thing this module exists to prevent. It is where
-/// gathering stops rather than a ceiling on the result: the read that carries a
+/// gathering stops rather than a limit on the result: the read that carries a
 /// message past it is already in hand, so a message can run one read over.
 const MOST_IN_ONE_MESSAGE: usize = 128 * 1024;
 
@@ -133,7 +133,7 @@ struct Kept {
     /// How much of the oldest run has been trimmed off its front.
     skip: usize,
     /// Bytes actually retained, which is every run's length less `skip`.
-    held: usize,
+    retained: usize,
     /// Whether anything has ever been dropped from the oldest end.
     trimmed: bool,
     listeners: Vec<mpsc::Sender<Message>>,
@@ -148,21 +148,21 @@ impl Kept {
     /// leave. The oldest run is kept whole and read from an offset, so trimming
     /// costs nothing but the arithmetic.
     fn remember(&mut self, run: Message) {
-        self.held += run.len();
+        self.retained += run.len();
         self.runs.push_back(run);
-        while self.held > KEPT_PER_SHELL {
+        while self.retained > KEPT_PER_SHELL {
             let alive = {
-                let oldest = self.runs.front().expect("bytes held with no run holding them");
+                let oldest = self.runs.front().expect("bytes retained with no run containing them");
                 oldest.len() - self.skip
             };
-            let over = self.held - KEPT_PER_SHELL;
+            let over = self.retained - KEPT_PER_SHELL;
             if over >= alive {
                 self.runs.pop_front();
                 self.skip = 0;
-                self.held -= alive;
+                self.retained -= alive;
             } else {
                 self.skip += over;
-                self.held -= over;
+                self.retained -= over;
             }
             self.trimmed = true;
         }
@@ -173,7 +173,7 @@ impl Kept {
     /// Untrimmed, this is every byte the shell has printed, in order and
     /// untouched. Trimmed, it is the approximation the module doc admits to.
     fn replay(&self) -> Vec<u8> {
-        let mut raw = Vec::with_capacity(self.held);
+        let mut raw = Vec::with_capacity(self.retained);
         let mut skip = self.skip;
         for run in &self.runs {
             raw.extend_from_slice(&run[skip..]);
@@ -199,8 +199,8 @@ impl Kept {
 /// The one thread draining a shell, and what it does with what it reads.
 ///
 /// Lives as long as the shell's output does, and is ended by that output ending
-/// and by nothing else. Letting go of this handle deliberately does not stop it:
-/// the viewers holding receivers from `attach` outlive whoever started the pump,
+/// and by nothing else. Releasing this handle deliberately does not stop it:
+/// the viewers that own receivers from `attach` outlive whoever started the pump,
 /// and a shell the register still has is a shell whose output still has to go
 /// somewhere. Dropping the `Shell` is what closes the master, ends the read, and
 /// brings all of this down.
@@ -302,11 +302,11 @@ impl Pump {
     /// The cap applies to this and not to `replay`, which adds a reset and drops
     /// a partial line on top of it.
     #[cfg(test)]
-    pub fn held(&self) -> usize {
+    pub fn retained(&self) -> usize {
         self.kept
             .lock()
             .expect("the kept output lock is never poisoned")
-            .held
+            .retained
     }
 
     /// How much has been taken off the master since the pump started.
@@ -351,7 +351,7 @@ async fn gather_and_send(mut reads: mpsc::Receiver<Vec<u8>>, kept: Arc<Mutex<Kep
                 }
                 match tokio::time::timeout(left, reads.recv()).await {
                     Ok(Some(more)) => message.extend_from_slice(&more),
-                    // The reading thread is gone. Send what is in hand first;
+                    // The reading thread has exited. Send what is in hand first;
                     // the end is reported after it, never instead of it.
                     Ok(None) => {
                         ended = true;
@@ -368,7 +368,7 @@ async fn gather_and_send(mut reads: mpsc::Receiver<Vec<u8>>, kept: Arc<Mutex<Kep
         }
     }
 
-    // A channel ends when its last sender goes, so letting go of the list is
+    // A channel ends when its last sender goes, so releasing the list is
     // what tells every viewer the shell is over. Setting the flag under the same
     // lock means a viewer that sees the end and then asks cannot be told no.
     let mut kept = kept.lock().expect("the kept output lock is never poisoned");
@@ -379,7 +379,7 @@ async fn gather_and_send(mut reads: mpsc::Receiver<Vec<u8>>, kept: Arc<Mutex<Kep
 /// Remembers a message and gives it to everyone watching.
 ///
 /// The listeners are copied out from under the lock and sent to outside it,
-/// because sending is where this waits and holding the lock through the wait
+/// because sending is where this waits and keeping the lock through the wait
 /// would stop a viewer attaching until whichever one is wedged reads again.
 async fn send_on(kept: &Mutex<Kept>, message: Message) {
     let listeners = {
@@ -509,16 +509,16 @@ mod tests {
             printed.len()
         );
         assert_eq!(
-            pump.held(),
+            pump.retained(),
             KEPT_PER_SHELL,
-            "a shell that printed {} bytes should be holding exactly its cap",
+            "a shell that printed {} bytes should retain exactly its cap",
             printed.len()
         );
 
         let replay = pump.replay();
         assert!(
             replay.len() <= KEPT_PER_SHELL + COLOURS_BACK_TO_NORMAL.len(),
-            "a replay is what is held plus a reset and no more, and this one is {} bytes",
+            "a replay is what is retained plus a reset and no more, and this one is {} bytes",
             replay.len()
         );
         assert!(
@@ -552,7 +552,7 @@ mod tests {
             .type_into(b"head -c 8000000 /dev/zero | tr '\\0' 'x'; printf 'THEEND\\n'; exit\n")
             .unwrap();
 
-        // Everything the pump can be holding at once, counted out of its own
+        // Everything the pump can be buffering at once, counted out of its own
         // constants: the read in hand, the reads queued behind it, the message
         // being gathered, the message being sent, and the viewer's backlog.
         let room = READ_AT_ONCE * (1 + READS_IN_HAND)
@@ -572,7 +572,7 @@ mod tests {
         );
         assert!(
             stalled_at <= room,
-            "the pump is holding {stalled_at} bytes, which is more than the {room} bytes its \
+            "the pump is buffering {stalled_at} bytes, which is more than the {room} bytes its \
              own queues add up to — something in here is buffering without a bound"
         );
         // What the count alone cannot say: that the pump stopped because this
@@ -583,13 +583,13 @@ mod tests {
         assert_eq!(
             viewer.len(),
             MESSAGES_PER_VIEWER,
-            "the pump stopped with the viewer holding {} of the {MESSAGES_PER_VIEWER} messages \
+            "the pump stopped with the viewer queue at {} of the {MESSAGES_PER_VIEWER} messages \
              it can, so it was not waiting for room and this case would prove nothing about \
              what happens when it is",
             viewer.len()
         );
 
-        // Held still for a moment already, and now for a whole second on top of
+        // Stalled for a moment already, and now for a whole second on top of
         // it: a pump that is waiting for room stays where it is for as long as
         // nobody makes any.
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -663,7 +663,7 @@ mod tests {
         let mut whole = before;
         whole.extend_from_slice(&live);
         assert_eq!(
-            pump.held(),
+            pump.retained(),
             whole.len(),
             "nothing should have been trimmed from so little output"
         );
@@ -695,13 +695,13 @@ mod tests {
         let (_, mut viewer) = pump.attach();
         watch_until_over(&mut viewer).await;
 
-        assert_eq!(pump.held(), KEPT_PER_SHELL, "the cap should have been reached");
+        assert_eq!(pump.retained(), KEPT_PER_SHELL, "the cap should have been reached");
 
         let replay = pump.replay();
         assert!(
             replay.starts_with(COLOURS_BACK_TO_NORMAL),
             "a replay that begins in the middle of what was printed should open by putting the \
-             colours back, in case what turned them on was trimmed away"
+             colours back, in case what enabled them was trimmed away"
         );
         assert_eq!(
             replay[COLOURS_BACK_TO_NORMAL.len()],

@@ -25,7 +25,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { formatDistanceToNow } from 'date-fns';
 import {
   Archive,
   ArchiveRestore,
@@ -82,6 +81,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { ApiError, git, type GitBranch, type GitChange, type GitCommit, type GitStatus } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { CommitLog } from '@/workbench/commit-log';
 import {
   howManyFiles,
   quietlyOn,
@@ -90,11 +90,10 @@ import {
   type GitDeed,
 } from '@/workbench/git-deeds';
 import { usePathActions } from '@/workbench/path-menu';
-import { FOLDER_FIXED, WorktreeMissing } from '@/workbench/worktree-missing';
-import { CommitLog } from '@/workbench/commit-log';
-import { SplitColumn } from '@/workbench/split-column';
 import { readRepositoryStatus } from '@/workbench/repository-status';
+import { SplitColumn } from '@/workbench/split-column';
 import { useRepositoryReads } from '@/workbench/use-repository-reads';
+import { FOLDER_FIXED, WorktreeMissing } from '@/workbench/worktree-missing';
 
 /**
  * A repository-relative path made absolute. git talks in paths relative to the
@@ -109,7 +108,7 @@ export function under(root: string, file: string): string {
  *
  * The server answers a failed call with git's stderr whole, and the fetch
  * wrapper puts its own `API error: 500` in front of it. The number is the app's
- * business and not the reader's, so it comes off and git's sentence leads.
+ * business and not the user's, so it comes off and git's sentence leads.
  */
 export function gitSaid(trouble: unknown): string {
   const said = trouble instanceof Error ? trouble.message : String(trouble);
@@ -124,7 +123,7 @@ export function gitSaid(trouble: unknown): string {
  * a key is locked, missing or simply not accepted, so no amount of reading its
  * text would tell them apart. Anything else is left alone: a rejected push and
  * an HTTPS password are not a locked key, and offering to unlock one would
- * send the reader hunting for a passphrase that was never the trouble.
+ * send the user hunting for a passphrase that was never the trouble.
  */
 function wantsAKey(trouble: unknown): boolean {
   return (
@@ -133,7 +132,7 @@ function wantsAKey(trouble: unknown): boolean {
   );
 }
 
-/** Whether the read failed because the folder itself is gone. */
+/** Whether the read failed because the folder itself has been removed. */
 export function folderMissing(trouble: unknown): boolean {
   return (
     trouble instanceof ApiError
@@ -244,7 +243,7 @@ function Section({
  *
  * The letter used to be the whole of it, and every letter was drawn in the one
  * grey the section headings were drawn in — RGB(161,161,170), measured off the
- * screen — so an added file, a changed one and a new one were the same picture
+ * screen — so an added file, a changed one and a new one looked the same
  * and telling them apart meant reading the heading above the row instead of
  * glancing at the row (bw-8dp8.10). Every other git client colours these.
  *
@@ -261,11 +260,11 @@ function Section({
  * together. What the tokens do NOT buy is contrast on the four light palettes.
  * The letter against its own 18% tint runs 4.4-5.1:1 on the seven dark
  * palettes but only 1.8-2.8:1 on soft-light, notion-warm, github-clean and
- * catppuccin-latte. That ceiling is those palettes' own accents and not this
+ * catppuccin-latte. That limit is those palettes' own accents and not this
  * row's doing: soft-light's `--warning` cannot clear 2:1 against soft-light's
  * own page at ANY opacity, so a solid or a ghost chip does not rescue it
  * either. Every `appearance="light"` chip in the app sits under the same
- * ceiling, the `detached` badge further down this file included. Lifting it
+ * limit, the `detached` badge further down this file included. Lifting it
  * means changing the light palettes in themes.css, which is a card of its own.
  *
  * Colour is therefore never the only signal, and could not be. The letter
@@ -419,8 +418,8 @@ function FileLine({
         >
           <span className="min-w-0 truncate text-xs text-t-secondary">{name}</span>
           {folder && (
-            // Gives way first: a folder cut short still says roughly where the
-            // file lives, a name cut short says nothing at all.
+            // Gives way first: a folder truncated still says roughly where the
+            // file lives, a name truncated says nothing at all.
             <span className="min-w-0 shrink-[10] truncate text-[10px] text-t-faint">{folder}</span>
           )}
         </Button>
@@ -599,7 +598,7 @@ export interface GitViewProps {
    */
   shown?: boolean;
   /**
-   * The chat this panel reads for. Given, a folder that is gone (the chat's
+   * The chat this panel reads for. Given, a folder that has been removed (the chat's
    * worktree was deleted) offers to make it again or move the chat.
    */
   sessionId?: string;
@@ -641,7 +640,7 @@ export function GitView({
    * with the way to make one, and none of the controls that need a repository.
    */
   const [noRepository, setNoRepository] = useState(false);
-  /** Whether the folder itself is gone, as a deleted worktree is. */
+  /** Whether the folder itself has been removed, as a deleted worktree is. */
   const [gone, setGone] = useState(false);
   const [reading, setReading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -649,7 +648,7 @@ export function GitView({
   const [message, setMessage] = useState('');
   /**
    * Whether Commit rewrites the last saved change rather than adding one.
-   * Sticky only until it is used: `save` turns it off again, so an amend is
+   * Sticky only until it is used: `save` disables it again, so an amend is
    * never the thing that quietly happens to the next commit as well.
    */
   const [amend, setAmend] = useState(false);
@@ -660,11 +659,11 @@ export function GitView({
    * drawn outside the app, cannot be styled, cannot be reached by the
    * end-to-end run without special handling, and — the reason that matters —
    * blocks the whole page while it is up. This is the library's confirmation
-   * window, and it names the thing it is about to throw away.
+   * window, and it names the thing it is about to discard.
    *
-   * `run` is held as a function returning a function, because a plain one
-   * handed to `setAsking` would be taken for an updater and called on the spot
-   * — the very call the reader has not agreed to yet.
+   * `run` is stored as a function returning a function, because a plain one
+   * passed to `setAsking` would be treated as an updater and called at once,
+   * before the user has confirmed it.
    */
   const [asking, setAsking] = useState<{
     said: string;
@@ -688,7 +687,7 @@ export function GitView({
   const [named, setNamed] = useState('');
   /**
    * The call that came back wanting an unlocked key, kept so that answering
-   * the prompt runs the very thing the reader asked for rather than a guess at
+   * the prompt runs the very thing the user asked for rather than a guess at
    * it — a push that was setting an upstream is still setting one on the
    * second go. How it is to be reported travels with it, so the retry raises
    * the same toast the first go would have.
@@ -697,13 +696,13 @@ export function GitView({
     { told: Telling; run: (passphrase?: string) => Promise<unknown> } | null
   >(null);
   /**
-   * What the reader has typed. Held no longer than the call it is for: every
-   * path out of `act` empties it, so it is gone whether the key opened or not.
+   * The passphrase the user typed. Stored only for the duration of the call:
+   * every path out of `act` clears it, whether the key was unlocked or not.
    */
   const [passphrase, setPassphrase] = useState('');
   /**
    * Whether a passphrase was already tried and did not open the key. Kept
-   * apart from `fault` because it is not a failure of the action — the reader
+   * apart from `fault` because it is not a failure of the action — the user
    * is still in the middle of doing it — so it is said quietly inside the
    * prompt rather than as the panel's red word on the call (bw-8nwh.1).
    */
@@ -713,13 +712,13 @@ export function GitView({
    *
    * The panel re-reads itself every few seconds, and a read that works used to
    * clear the panel — including the words a push had just failed with, five
-   * seconds after the reader pressed the button (bw-8qrr.1). A push also moves
+   * seconds after the user pressed the button (bw-8qrr.1). A push also moves
    * the git directory, so the watcher fired a read at once and the failure was
    * regularly gone before it could be read at all: pressing Push and being
    * told nothing was the everyday result.
    *
    * So a read clears only what a read put there. What an operation failed with
-   * stays until the reader does something else, which is the next time it
+   * stays until the user does something else, which is the next time it
    * could possibly be out of date.
    */
   const faultFrom = useRef<'a read' | 'an operation' | null>(null);
@@ -754,7 +753,7 @@ export function GitView({
         // The status goes through the shared reader so that the file tree
         // beside this rail, drawn from the same answer on the same rule,
         // does not run git a second time a few milliseconds later
-        // (bw-o5i3.4). A read the reader asked for — a refresh, or the read
+        // (bw-o5i3.4). A read the user asked for — a refresh, or the read
         // after a stage or a commit — asks for a fresh one, because the
         // point of reading again after a write is to see the write.
         const state = await readRepositoryStatus(path, { fresh: !quietly });
@@ -889,8 +888,8 @@ export function GitView({
         if (wantsAKey(trouble)) {
           // Nothing has gone wrong yet: the call is waiting on a key, and the
           // way on is the prompt. So no fault is set — see the form below —
-          // and the toast is let go rather than left spinning behind a dialog
-          // that is now the thing the reader is being asked about.
+          // and the toast is released rather than left spinning behind a dialog
+          // that is now the thing the user is being asked about.
           telling.letGo();
           setLocked({ told, run });
           // Only the second and later goes are a refusal of what was typed;
@@ -905,7 +904,7 @@ export function GitView({
           setKeyRefused(false);
         }
       } finally {
-        // Never held past the call it was typed for, on either outcome.
+        // Cleared after the call on either outcome.
         setPassphrase('');
         setBusy(false);
       }
@@ -917,9 +916,9 @@ export function GitView({
    * Saying no to the key, whichever way it is said.
    *
    * Cancel, Escape and a press on the dim behind the dialog are one word, so
-   * they are one function: the call is let go of, what was typed is dropped,
+   * they are one function: the call is released, what was typed is dropped,
    * and the refusal sentence goes with it. Nothing is reported, because
-   * nothing went wrong — the reader simply decided not to.
+   * nothing went wrong — the user simply decided not to.
    */
   const waveOffTheKey = useCallback(() => {
     setLocked(null);
@@ -987,7 +986,7 @@ export function GitView({
 
   /**
    * Turning the amend on with nothing typed borrows the last commit's subject,
-   * so the common case — rewriting what was just saved, keeping its wording —
+   * so the common case — rewriting what was just saved, preserving its wording —
    * is a tick and a press rather than retyping a line that is on the screen
    * already. Anything the writer has typed is left exactly as it is.
    */
@@ -1437,7 +1436,7 @@ export function GitView({
 
           It is still drawn in place of git's words, not above them (bw-8nwh.1):
           a locked key is not
-          a failure the reader has to read about, it is a question, and the
+          a failure the user has to read about, it is a question, and the
           panel used to answer a press of Push with a red block of ssh's stderr
           — the same three lines whether the key is locked, missing or refused
           — sitting over a box asking for a passphrase. Nothing has gone wrong
@@ -1605,7 +1604,7 @@ export function GitView({
           back, and now the app's own modal dialog rather than a red strip in
           the panel (bw-ahf2.1). A strip could be scrolled past, and sat in the
           same column as the rows it was about — a question about throwing work
-          away should stop the reader, which is what a modal is for. It says
+          away should stop the user, which is what a modal is for. It says
           what would go, in the words of the thing itself, and the button that
           agrees is the only red one in it. Keep is the way out and does nothing
           at all; so is Escape. It is the library's confirmation window, so a

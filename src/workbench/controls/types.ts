@@ -1,4 +1,4 @@
-/** Who may take an action: the agent itself, only the person, or the person after confirming. */
+/** Who may take an action: the agent itself, only the user, or the user after confirming. */
 export type ControlActor = 'agent' | 'user' | 'confirm';
 
 export interface AppControl {

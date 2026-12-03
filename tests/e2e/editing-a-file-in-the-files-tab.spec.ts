@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * Editing a file the reader opened out of the tree, in the app (bw-g3o3.18).
+ * Editing a file the user opened out of the tree, in the app (bw-g3o3.18).
  *
  * The engine was built and proved by bw-g3o3.8, but against a harness of its
  * own: the Files tab's viewer slot was still being furnished at the time, so
@@ -90,7 +90,7 @@ test('a file opened from the tree is typed into, saved to disk, and reloaded fro
     await page.getByTestId('files-tab').waitFor({ timeout: WAIT });
 
     // Open it the way a reader does: down the tree in the rail, one click at a
-    // time. Nothing about the address is typed by hand here.
+    // time. Nothing about the address is typed manually here.
     const folder = page.locator('[data-testid=files-tree-row][data-kind=dir]', { hasText: 'src' }).first();
     await folder.click();
     const row = page.locator(`[data-testid=files-tree-row][data-path="${file}"]`);

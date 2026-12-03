@@ -55,7 +55,7 @@ export function DependenciesSettings() {
     finally { setBusy(null); }
   }
 
-  if (!tools.length && !error) return <p className="text-sm text-t-tertiary">Checking this computer…</p>;
+  if (!tools.length && !error) return <p className="text-sm text-t-tertiary">Checking dependencies…</p>;
   return <div className="space-y-4">
     {tools.map((tool, index) => <Fragment key={tool.tool}>{index > 0 && <Separator />}<div>
       <div className="flex items-start justify-between gap-3">

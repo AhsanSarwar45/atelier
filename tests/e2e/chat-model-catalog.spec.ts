@@ -14,8 +14,8 @@ import { restartInstance } from './restart';
  * The unit cases under src/workbench/__tests__ and workbench/src/__tests__
  * prove the merge and the markup on their own. This one proves the two ends are
  * joined through the real server, the real sidecar and a real agent — that what
- * the install knows is what the reader is offered, and that the picture the job
- * is signed off on is a picture of the running app.
+ * the install knows is what the user is offered, and that the screenshot the job
+ * is signed off on is a screenshot of the running app.
  *
  * Run with the hermetic adapters and installed-provider stand-ins:
  * BEADS_E2E_ACP_ADAPTERS="$PWD/tests/fixtures/acp-adapters" \
@@ -38,13 +38,13 @@ const SCREEN = { width: 1440, height: 1000 };
 const PROVIDERS = ['claude', 'codex'] as const;
 const BINARY = process.env.ATELIER_BINARY ?? join(__dirname, '..', '..', 'server', 'target', 'debug', 'atelier');
 
-function installProviderCatalog(brand: typeof PROVIDERS[number], models: string[]) {
-  writeFileSync(join(process.env.WORKBENCH_E2E_RUN!, `${brand}-models.json`), JSON.stringify(models));
+function installProviderCatalog(provider: typeof PROVIDERS[number], models: string[]) {
+  writeFileSync(join(process.env.WORKBENCH_E2E_RUN!, `${provider}-models.json`), JSON.stringify(models));
 }
 
 /**
  * A project of this run's own, marked as a test project so it stays off the
- * owner's dashboard and is swept up rather than living on his machine.
+ * owner's dashboard and is swept up rather than living on their machine.
  */
 async function fixtureProject(request: APIRequestContext): Promise<{ id: string; path: string }> {
   const listed = (await (await request.get('/api/projects?include_test=true')).json()) as {
@@ -84,10 +84,10 @@ test.describe('the model menu', () => {
     });
   });
 
-  for (const brand of PROVIDERS) test(`${brand} draws exactly its active provider catalog and can select one of its models`, async ({
+  for (const provider of PROVIDERS) test(`${provider} draws exactly its active provider catalog and can select one of its models`, async ({
     page, request,
   }) => {
-    installProviderCatalog(brand, [`${brand}-installed-old`, `${brand}-installed-other`]);
+    installProviderCatalog(provider, [`${provider}-installed-old`, `${provider}-installed-other`]);
     const project = await fixtureProject(request);
     await page.goto(`/project?id=${project.id}&tab=chat`);
     await page.getByTestId('new-chat-tool').click();
@@ -95,7 +95,7 @@ test.describe('the model menu', () => {
     // must come from the selected agent rather than a shared release list.
     const asking = page.getByTestId('new-chat-provider-dialog');
     await asking.waitFor({ timeout: HELLO_MS });
-    await page.getByTestId(`new-chat-provider-${brand}`).click();
+    await page.getByTestId(`new-chat-provider-${provider}`).click();
     await asking.getByRole('button', { name: 'Start chat' }).click();
     await page.waitForURL((url) => Boolean(url.searchParams.get('chat')), { timeout: HELLO_MS });
     await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
@@ -119,11 +119,11 @@ test.describe('the model menu', () => {
     database.close();
     const durableMenu = JSON.parse(row.json) as Record<string, unknown>;
     expect(durableMenu.models, 'the live provider catalog was persisted in the chat').toBeUndefined();
-    expect(values).toEqual([`${brand}-installed-old`, `${brand}-installed-other`]);
+    expect(values).toEqual([`${provider}-installed-old`, `${provider}-installed-other`]);
     for (const option of await options.all()) await expect(option).not.toHaveText('');
 
     const menu = page.getByTestId('model-picker-menu');
-    await menu.screenshot({ path: `${SHOTS}/${brand === 'claude' ? 'model-menu-provider-catalog' : 'model-menu-codex-provider-catalog'}.png` });
+    await menu.screenshot({ path: `${SHOTS}/${provider === 'claude' ? 'model-menu-provider-catalog' : 'model-menu-codex-provider-catalog'}.png` });
     const current = await model.getAttribute('data-current');
     const selectable = values.find((value) => value !== current);
     if (selectable) {
@@ -134,10 +134,10 @@ test.describe('the model menu', () => {
     // Replace the executable's catalog in place. A new session must ask that
     // same user installation again; rebuilding Atelier is neither required nor
     // able to influence this fixture.
-    installProviderCatalog(brand, ['gpt-6-astra', `${brand}-installed-current`]);
+    installProviderCatalog(provider, ['gpt-6-astra', `${provider}-installed-current`]);
     await page.getByTestId('new-chat-tool').click();
     await asking.waitFor({ timeout: HELLO_MS });
-    await page.getByTestId(`new-chat-provider-${brand}`).click();
+    await page.getByTestId(`new-chat-provider-${provider}`).click();
     await asking.getByRole('button', { name: 'Start chat' }).click();
     await page.waitForURL((url) => url.searchParams.get('chat') !== sessionId, { timeout: HELLO_MS });
     await expect(model).toHaveAttribute('data-current', 'gpt-6-astra', { timeout: HELLO_MS });
@@ -145,7 +145,7 @@ test.describe('the model menu', () => {
     await expect(page.getByTestId('model-picker-option')).toHaveCount(2, { timeout: HELLO_MS });
     await expect(page.getByTestId('model-picker-option').first()).toHaveAttribute('data-value', 'gpt-6-astra');
     await page.getByTestId('model-picker-menu').screenshot({
-      path: `${SHOTS}/${brand === 'claude' ? 'model-menu-provider-catalog' : 'model-menu-codex-provider-catalog'}.png`,
+      path: `${SHOTS}/${provider === 'claude' ? 'model-menu-provider-catalog' : 'model-menu-codex-provider-catalog'}.png`,
     });
   });
 
@@ -199,7 +199,7 @@ test.describe('the model menu', () => {
   /**
    * Which models a provider offers depends on the account. A default the
    * chat's account does not list moves that chat to a model it does list, and
-   * says so; the owner's own default is left exactly as it was (bw-0a00g.1).
+   * says so; the user's own default is left exactly as it was (bw-0a00g.1).
    */
   test('a default the account does not offer starts the chat on one it does, for that chat only', async ({ page, request }) => {
     installProviderCatalog('claude', ['claude-account-one', 'claude-account-two']);
@@ -228,7 +228,7 @@ test.describe('the model menu', () => {
       const row = database.prepare('SELECT model FROM session WHERE id = ?').get(sessionId) as { model: string };
       database.close();
       expect(row.model).toBe('claude-account-one');
-      expect(readFileSync(settings, 'utf8'), 'the owner default was changed').toBe(owned);
+      expect(readFileSync(settings, 'utf8'), 'the user default was changed').toBe(owned);
     } finally {
       rmSync(settings, { force: true });
     }

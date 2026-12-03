@@ -15,7 +15,7 @@ export function toBase64Url(value: ArrayBuffer): string {
 }
 
 /**
- * Sign a challenge with one of the owner's passkeys. The browser asks for the
+ * Sign a challenge with one of the user's passkeys. The browser asks for the
  * owner's fingerprint, face or PIN; the root helper checks the signature.
  */
 export async function signChallenge(challenge: string): Promise<RootGrantAssertion> {
@@ -27,7 +27,7 @@ export async function signChallenge(challenge: string): Promise<RootGrantAsserti
       timeout: 120_000,
     },
   }) as PublicKeyCredential | null;
-  if (!credential) throw new Error('No passkey was used');
+  if (!credential) throw new Error('Passkey authentication was cancelled');
   const response = credential.response as AuthenticatorAssertionResponse;
   return {
     credentialId: toBase64Url(credential.rawId),
@@ -52,7 +52,7 @@ export async function createPasskey(): Promise<{ credentialId: string; publicKey
       timeout: 120_000,
     },
   }) as PublicKeyCredential | null;
-  if (!credential) throw new Error('No passkey was made');
+  if (!credential) throw new Error('Passkey creation was cancelled');
   const response = credential.response as AuthenticatorAttestationResponse;
   const publicKey = response.getPublicKey?.();
   if (!publicKey) throw new Error('This browser cannot share the passkey\'s public key');
@@ -61,9 +61,9 @@ export async function createPasskey(): Promise<{ credentialId: string; publicKey
 
 /**
  * Whether the page was opened on the computer Atelier runs on. There the
- * system's password window is in front of the owner, so it approves instead of
+ * system's password window is in front of the user, so it approves instead of
  * a passkey: a desktop browser often has no passkey store of its own, and a
- * password manager add-on may take the prompt over.
+ * password manager extension may take the prompt over.
  */
 export function onTheComputer(hostname = typeof location === 'undefined' ? '' : location.hostname): boolean {
   return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname);

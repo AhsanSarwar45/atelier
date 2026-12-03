@@ -1,0 +1,590 @@
+# Exact phrases from docs/copy-audit.md that must no longer appear in src/ or server/src/.
+A chat over this is stopped and restarted. Empty is no limit
+A chat started over
+A commit name
+A device has to give an endpoint and both of its keys to be pushed to
+A memory limit has to be a number of gigabytes
+A message for the agent you sent off (id
+A new thing is a file or a folder
+A skill folder already owns this ID
+A terminal could not be opened to ask on
+A version to skip looks like 0.22.12, not
+A worktree is checked out on a branch
+A worktree needs a name
+A worktree's name is one plain folder name
+Active guidance
+Agents reporting back
+Agents sent off
+An agent shutting down
+An update is ready
+Another program has this chat open
+Another value
+Anyone on your Wi-Fi can open it
+Application guidance
+Ask a fresh agent which cases a cell misses
+Ask for more items on a grant
+Ask the agent to make a task of this message
+Ask the owner for root access
+Asked Docker to
+Asked GitHub for
+Asked for more on root access
+Asked systemd for
+Asked the GitHub API
+Asked the cluster to
+Asking the model
+Asks the agent to make a task of this message
+Atelier approves each tool request for you, in any permission mode. Plans still wait for you
+Atelier named no project for this session
+Atelier refused the request
+Atelier runs the coverage review: run
+Atelier worked out
+Attach a picture or a file
+Available on demand
+Available to create
+Back to the newest message
+Background working
+Benchmarked the Rust side
+Cannot make
+Capture a settled screen, or store an image, as an asset
+Chats handed to a worker
+Checked how long the system has run
+Checked on a command left running
+Checked what Atelier needs installed
+Checked what is listening
+Checking the download
+Checking this computer
+Claude did not answer in the form it says it does
+Clicked something on the page
+Close the picture
+Close the shell in
+Column retired
+Coming back
+Commands you refused
+Condition path leaves the project
+Context full
+Copied files across
+Could not answer in the shape asked for
+Could not check
+Could not make somewhere for ssh to ask for the passphrase
+Could not read worktrees, so this chat will run in the main checkout
+Could not reset your limits. Nothing was used
+Default items
+Deleted what it found
+Do not ask
+Docker answered
+Downloads, checks, then restarts
+Drop waiting message
+Edit freely
+Edit waiting message
+Edits pass, commands ask
+Empty hides it
+Every stored image and file is shown in a chat
+Explain why an attempt turned out as it did
+Files can be deleted once the installed app is updated and running
+Files root
+Find the control that does what the text asks
+Finished with shortfalls
+Fit picture to view
+Folding this chat up to make room
+Get it from GitHub
+Hand the person a control
+Hands back at most 400 lines at a time
+Hidden from the list, kept
+Hit the spending limit
+Hit the turn limit
+Hold it until this turn is over (Enter
+Home network address
+Home network and Tailscale
+Hooks answering
+Hooks working
+Hovered over something
+How a turn ended
+Images and files no chat shows are deleted too
+Included in this connection
+It draws here as it goes
+It stops watching this chat, and its chat is deleted
+Its checks pass
+Its warnings come to this chat
+Just do it
+Just doing it, without a task
+Keep general instructions below 128 KiB
+Kept while the chat is stopped
+Kinds of message
+List proved cells to audit
+List the app's controls: what each changes, where it is and who may change it
+Listed the helpers
+Listed the library
+Listed the work in flight
+Listed what is running
+Local access only. Settings > Remote access changes what it answers on
+Looked at the screen
+Looked for a tool it could use
+Looked up an app control
+MB, which is more than a message can carry
+Made a branch
+Made a passkey setup code
+Made a worktree
+Made ledger topic
+Made topic
+Make a ledger topic
+Measured what is on disk
+Message kinds
+Mirror trouble
+Missing: the row search no longer lists it
+More runs wait in a queue
+Moved a piece of work on
+Name the account. Signing in to it follows
+Named by hand
+Named the current commit
+Needed to continue
+Next, when this turn ends
+No access from your Wi-Fi
+No checks: its cells need one
+No commit named
+No more watchers
+No passkey was made
+No passkey was used
+No repository is known for this server
+Not asked yet
+Not chosen
+Not copied
+Not enough free space. Shrinking needs about
+Not installed
+Not sent to the background
+Not stopped
+Nothing asks
+Nothing matches
+Nothing to show
+Nothing was different
+Nothing you have run matches that
+Only when run by hand
+Open another shell
+Open chats pick this up when they reconnect
+Open elsewhere
+Open new chats on
+Packed an archive
+Packed the package
+Passes without the change
+Pick a file
+Picked a file name out of a path
+Picked a folder out of a path
+Picked columns out of text
+Picked lines out of
+Pictures you pasted
+Pretended to be another device
+Print every action tried under a grant
+Print the library as this folder sees it
+Print what this chat's ledger holds
+Print where library files are kept
+Print where memories are kept
+Propose a task to the owner
+Proves nothing
+Provider problem
+Pull request line
+Put a plan up for you
+Put it back in the writing box
+Read a piece of work
+Read a task
+Read a workflow (as the JSON save takes with --json), or with no ID the one this run's chat runs
+Read one library item
+Read the Atelier addresses
+Read the Chrome address
+Read the Rust dependency tree
+Read the current project
+Read the dependencies
+Read the end of
+Read the network traffic
+Read the text out of
+Read the top of
+Read what a helper came back with
+Read where memories are kept
+Read where the library is kept
+Reading README
+Reading accounts
+Reading what you have run before
+Ready to read
+Refills your
+Refuses instead
+Removed a helper team
+Reported what the review found
+Rerun proved cells' checks
+Reset to the app version
+Run a cell's checks and prove it
+Run a session gate a project's settings name
+Run an item's checks and tick it when they pass
+Runs at once
+Say what the chat was about
+Say what the file was about
+Say what you are looking for
+Send now, into the turn that is running (Ctrl/Cmd + Enter
+Send this now, into the turn that is running
+Sending now
+Sent through the main chat
+Serve root access (run by the system as root
+Served root access
+Served the library skills
+Set when to look again
+Settings for alerts and devices
+Settings for how much memory the app may use
+Settings for reaching the app from another device
+Settings for sign-ins for each provider
+Settings for the shell terminals run
+Settings for the template new chats are named by
+Settings for the version and updates
+Settings for theme and type
+Settings for whether tasks are used, and their types
+Settings kept
+Settings unset here are cleared there
+Show Codex account allowance and reset times
+Show app addresses
+Show every kind
+Show one of the app's controls to the person in the chat
+Show retired
+Show the file as
+Show the person the sign-in for an MCP server
+Show the whole result
+Show whether this worktree's Chrome runs
+Shrink chat database?
+Shrink the database
+Sign in again to keep going
+Signing in to
+Sitting idle
+Somebody has this chat open in a terminal
+Something changed about an agent you sent off
+Something works wrong
+Space from deleted chats. New chats reuse it
+Start with
+Started a helper team
+Started a piece of work
+Started a repository
+Started measuring the page
+Status pings
+Stop being told about this version
+Stop starting Atelier at login
+Stop the run for the owner
+Stop what is running (Ctrl-C
+Stopped Atelier from starting at login
+Stopped a command left running
+Stopped measuring the page
+Stopped short
+Stopped the run for the owner
+Tabs already open keep the shell they started with. The next tab you open uses this one
+Take back messages queued for a worker chat
+Taken by this chat
+Tell the owner so
+That chat is no longer there
+That command printed nothing
+That copy is
+That could not be attached
+That is not a name
+That message is still waiting
+That path names nothing
+That sign-in is not running
+That was too large to send. Try it with fewer pictures attached
+The MCP servers could not be read
+The account's folder could not be made at
+The agent a new chat opens on
+The agent finished without naming any
+The answer could not be read
+The app answered
+The app asked the agent to do something
+The app’s own notes
+The chat it was running in went to sleep, so nothing reported how it ended
+The chat’s own notes
+The code could not be handed over
+The extra usage behind it is running low
+The first line wanted
+The message waits until the worker's turn ends. To take it back
+The model refusing
+The one row here is switched off
+The one you pick goes to the prompt to run or change — nothing is run for you
+The owner asks
+The provider could not find something this chat pointed it at
+The request failed
+The server is not answering. It may still be starting up
+The server took too long to answer
+The shell would not close
+The shell would not start
+The shells already running could not be listed
+The sign-in cannot be typed into
+The sign-in could not be typed into
+The sign-ins cannot be reached
+The tag is taken off every project that carries it. This cannot be undone
+The task types could not be read
+The terminal answers only to pages this machine served itself
+The terminal answers only to this machine's own names and addresses
+The terminal's shell setting could not be read
+The turn stopped at the model's token ceiling
+The waiting message could not be sent, and is still waiting
+The watcher runs only when the chat did something since its last run
+There is no extra usage behind it
+This app no longer recognises you. Reload the page
+This chat does not fold its own history up
+This chat filled up and folded itself up
+This chat folds its own history up as the window fills
+This chat has nothing on the go
+This chat is not yours to write to at the moment
+This chat was handed to a worker to carry on
+This chat's brand cannot say what is in its window
+This condition was retired
+This device could not be remembered
+This file could not be read
+This line is
+This lists shared guidance, not every native provider instruction
+This session holds no tasks
+This stage checks on its own. To move the run now
+This turn is done and there is something to look at
+Threw away every change
+Threw away untracked files
+Too large to colour — showing it plain
+Took the stash back
+Tool requests wait for you, as the permission mode says
+Tool servers
+Turn a plugin on
+Turn a task type
+Turn work in progress into the attempt it became
+Turning it off
+Turning it on
+Undid root access
+Upkeep with no change in behaviour
+Vetted the Go side
+Wait for the owner to answer a grant
+Wait inside the run's stage
+Waiting for you
+Waiting on a service
+Watched for something to happen
+What a command printed
+What a new chat starts with. Skills load when used
+What agents use to attach to this topic
+What this chat has touched
+What to look for
+When the model asks
+Which file
+Which kinds of message show
+Worked on a picture
+You are running on extra usage now
+You asked this chat to fold itself up
+You pasted a picture
+You stopped this run while a tool was going
+You will not be told about this one
+Your allowance
+Your usage allowance changed
+a chat could not be read to push about it
+a chat's turn could not be interrupted for a line
+a deleted project's chats could not be retired
+a line could not be held for its chat either
+a line could not be sent to its chat
+a listed grant lists at least one package, service or file
+a long upkeep turn
+a planned resume could not be recorded
+a push could not be sealed for
+a push service answered
+a row carries
+a schedule needs a number of minutes
+a screen carries
+a step lights
+a stopped chat could not be told why
+a waiting workflow run could not wake
+after the chat folded itself up
+agent records' pictures
+alerts and devices
+an agent this chat sent off
+and it records what a fresh reviewer finds
+and takes at most
+and takes at most 60
+and the images and files only it shows are deleted
+another value
+any moment
+applies here but is unavailable: missing
+attach to the topic of your area from: atelier tool ledger topic list
+before the chat folds itself up
+brand is claude or codex, not
+but there are
+carried an incomplete ACP adapter bundle
+carried screen
+change files without asking
+change its
+characters, and stops at
+chat record space not handed back
+chats not moved off the event log
+component ids are unique
+composition is an object
+could not be forgotten
+could not be kept
+could not be unpacked
+could not keep Claude chat summaries
+could not keep Codex rollout answers
+could not keep the Codex thread listing
+could not keep what the record passes found
+could not move on
+could not read the picture
+could not remember the look at
+could not take retired board hooks out
+could not take the retired Goose gate plugin out
+could not tidy the retired Goose gate plugin
+decide for itself
+did not answer in
+did not answer in JSON
+did not answer in time
+does not sign in
+does not sign in, so there is no account to start it on
+does the signing in. This app never sees your password
+done is refused while a check fails
+driving it from elsewhere was turned off
+earlier output dropped
+every chat checked as moved, dropping the event log
+evidence[].line is a whole number from 1 upwards
+exceeds the reading limit
+from the person watching this chat
+git described that commit in a shape this server does not know
+give --row or --col, not both
+give cases, dismiss or both
+give checks or declined, not both
+give items, skills
+give one or more checks
+give the outcome as a tried entry
+give the technical cause
+give the topic a name
+has no copy on this computer yet
+has run out, and buying credits is the way on
+held by chat
+in of, which is not another row this run prints
+in this repository
+is a whole number of 0 or more
+is already there
+is below 1024, which this app is not allowed to take
+is blank, and displayed text must say something
+is given twice
+is managed by this machine and cannot be edited here
+is named twice
+is not a chat Atelier knows
+is not a folder
+is not one
+is not something the helper does
+is not something this can read, so it was left alone
+is not the name of a gate
+is printed twice
+is required and is a number
+is required and is an object
+is saved for
+is true or false
+is used twice
+is worth repeating
+it is turned off for you
+it was holding
+keeping it
+keeps its history in a form this app cannot read, so there is nothing to search
+long, click to read
+maintained by Atelier
+minute-seconds is a whole number
+minutes is from 1 to 1440
+more since you scrolled up — back to now
+moves to a compressed archive and leaves the chat list
+moving chats off the event log
+named no commands in time
+names at least one node to light
+needs the person
+no answer from the app in
+no chat shows ·
+no copy of
+nobody found out why it turned out as it did
+none was named
+nothing more runs on this chat until the window comes back, or until it is paid for
+nothing was left of it to send
+off course
+old chat-status hook
+one that lists the cell ticks it with
+only its name changes
+only real files are written
+outcome is required: the tried entry the work became
+output is notice, not
+pictures not stripped from record
+pictures stripped from agent records
+plan only, and change nothing
+projects and history
+push watching fell
+reachable from away: serving port
+reaching this from away is switched on but did not start
+read the rest with git diff
+reading and writing your project
+red pattern
+refused a terminal request naming a host this machine does not answer to
+refused this app a moment ago
+replaces the one saved for every project
+restarting at the reader's request
+rows here are switched off
+runs at once must be at least 1
+s — it may be stopped, or busy
+saved for every project
+saved for this project
+say why the entry is wrong
+scope is listed or anything
+sign-ins for each provider
+skip every permission check
+so it was left alone
+some changes could not be put back
+standing down so it takes over
+standing down so this computer can start whatever replaced it
+start is refused
+states[].duration runs from 0 to 30 seconds
+stop asking about tools
+stopped what the over-limit chat left running
+stopping the chat holding the most
+storage index not caught up
+taskkill refused provider holder
+that no chat or archive shows
+the amend cannot be filed
+the app answered
+the app is stalled for memory
+the app it was running under closed
+the event log is gone
+the grant changed after it was shown: look at it again
+the history could not be read
+the kit could not find out why
+the kit does not say why
+the kit has no background task for this agent
+the passkey did not check it was you
+the person confirms
+the person does
+the provider's ceiling on requests in one turn
+the server answered
+the server runs the item's checks and ticks it when all pass
+the server stopped without saying why
+the tools the app needs
+the tray could not be cleared
+the update archive carried no atelier program
+the writing box comes back when they let go of it
+then what was said in order, a page at a time
+there is no folder at
+this agent says it cannot be sent pictures, and the file was not kept
+this agent speaks ACP
+this app speaks
+this command runs inside an Atelier chat (ATELIER_CHAT_SESSION_ID is not set
+this program cannot be told to stop by signal
+times without getting through
+to do something
+two components are called
+upkeep job failed
+upkeep thread did not start
+waiting on you
+was called off
+was made by the other scope
+what is waiting could not be read
+what waits on the owner could not be read to push about it
+what was announced about a chat could not be written down
+what was announced about a waiting item could not be written down
+when a message is drawn
+when a notice goes up
+when a turn ends badly
+when a working copy is cut
+when an add-on asks you something
+when something is refused
+when the working folder changes
+when you answer an add-on
+whether each is on
+which no route takes
+with shortfalls
+workflow runs could not tick
+you are allowed none
+your seat is allowed none
+· reference image asked for

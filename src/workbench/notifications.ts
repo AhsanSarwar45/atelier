@@ -2,7 +2,7 @@
  * What the app has to say to its owner, as the server sees it.
  *
  * The tray used to work this out for itself: it took the live chats from the
- * stream, fetched the project list separately, joined the two by hand, and
+ * stream, fetched the project list separately, joined the two manually, and
  * subtracted a record of what had been cleared that it kept in the browser. All
  * three parts of that went wrong at once (bw-altj) — a chat whose project had
  * been deleted drew a row reading "Unknown project" that nothing could remove,
@@ -36,7 +36,7 @@ export interface Notification {
   item: string | null;
   /**
    * What to call this chat, settled by the server and never nothing: its
-   * title, else the folder it works in, else the agent holding it (server,
+   * title, else its working folder, else the agent's name (server,
    * `notice::naming`). The tray used to draw a raw title and write
    * "Untitled chat" when there was none, which named nothing anybody could
    * act on (bw-altj.7).
@@ -46,7 +46,7 @@ export interface Notification {
   /** Always a real project's name: a chat that cannot be named is not a row. */
   projectName: string;
   state: string;
-  /** What this row says, in the owner's words rather than a state name. */
+  /** What this row says, in the user's words rather than a state name. */
   says: string;
   href: string;
   needsAction: boolean;
@@ -63,7 +63,7 @@ export interface Notification {
 
 export async function readNotifications(): Promise<Notification[]> {
   const answer = await request('/api/workbench/notifications');
-  if (!answer.ok) throw new Error(`the notifications could not be read: ${answer.status}`);
+  if (!answer.ok) throw new Error(`the notifications could not be loaded: ${answer.status}`);
   return (await answer.json()) as Notification[];
 }
 
@@ -77,7 +77,7 @@ export async function markRead(chats: { id: string; state: string; item?: string
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ chats }),
   });
-  if (!answer.ok) throw new Error(`the tray could not be cleared: ${answer.status}`);
+  if (!answer.ok) throw new Error(`Couldn't mark notifications as read (${answer.status})`);
 }
 
 /**
@@ -133,7 +133,7 @@ export function useNotifications(): {
     void load();
   }, [load, standing]);
 
-  // A task or grid changing can start or end something waiting on the owner,
+  // A task or grid changing can start or end something waiting on the user,
   // which no chat's state says; the feed announces those changes, and a
   // dropped connection may have missed one.
   useEffect(() => {
@@ -150,7 +150,7 @@ export function useNotifications(): {
   }, [load]);
 
   const clear = useCallback(async () => {
-    // Cleared against the states the owner was actually shown, not the states
+    // Cleared against the states the user was actually shown, not the states
     // as they stand when the request lands: a chat that moved on in between is
     // still unread, which is the safe way to be wrong.
     const seen = notifications.map((n) => ({ id: n.id, state: n.state, item: n.item }));

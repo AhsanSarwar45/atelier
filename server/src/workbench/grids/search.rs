@@ -43,7 +43,7 @@ pub struct Run {
 pub fn check_row_search(value: &Value) -> Result<Value, String> {
     let object = value
         .as_object()
-        .ok_or("row_search is required and is an object: {command, watch[], timeout_s?}")?;
+        .ok_or("row_search is required and must be an object: {command, watch[], timeout_s?}")?;
     if let Some(unknown) = object.keys().find(|key| !["command", "watch", "timeout_s"].contains(&key.as_str())) {
         return Err(format!("row_search.{unknown} is not a row_search field (allowed: command, watch, timeout_s)"));
     }
@@ -96,7 +96,7 @@ pub fn parse(stdout: &str) -> Result<Vec<Found>, String> {
             return Err(format!("{at}: id \"{id}\" is not a valid id ({})", super::ID_RULE));
         }
         if !seen.insert(id.to_string()) {
-            return Err(format!("{at}: id \"{id}\" is printed twice"));
+            return Err(format!("{at}: duplicate id \"{id}\""));
         }
         let name = object.get("name").and_then(Value::as_str).map(str::trim).unwrap_or("");
         if name.is_empty() || name.chars().count() > 120 {
@@ -135,7 +135,7 @@ pub fn parse(stdout: &str) -> Result<Vec<Found>, String> {
     let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
     for row in &rows {
         if let Some(other) = row.of.iter().find(|other| !ids.contains(other.as_str()) || *other == &row.id) {
-            return Err(format!("combination \"{}\" names \"{other}\" in of, which is not another row this run prints", row.id));
+            return Err(format!("combination \"{}\" references \"{other}\" in of, which is not a row in this output", row.id));
         }
     }
     Ok(rows)
@@ -146,7 +146,7 @@ pub async fn run(folder: &Path, row_search: &Value) -> Result<Run, String> {
     let command = row_search["command"].as_str().ok_or("the grid has no row search command")?;
     let timeout = row_search["timeout_s"].as_u64().unwrap_or(TIMEOUT_S).clamp(1, TIMEOUT_MAX_S);
     if !folder.is_dir() {
-        return Err(format!("{} is not a folder", folder.display()));
+        return Err(format!("{} is not a directory", folder.display()));
     }
     let head = super::proof::head(folder).await;
     let ran = run_shell(folder, command, Duration::from_secs(timeout), false, STDOUT_CAP, false)
@@ -186,9 +186,9 @@ mod tests {
         assert_eq!((rows[2].kind.as_str(), rows[2].of.len()), ("combination", 2));
         assert!(parse("{\"id\":\"Glare\",\"name\":\"x\"}").unwrap_err().contains("not a valid id"));
         assert!(parse("{\"id\":\"a.b\",\"name\":\"x\"}").unwrap_err().contains("not a valid id"));
-        assert!(parse("{\"id\":\"a\",\"name\":\"x\"}\n{\"id\":\"a\",\"name\":\"y\"}").unwrap_err().contains("printed twice"));
+        assert!(parse("{\"id\":\"a\",\"name\":\"x\"}\n{\"id\":\"a\",\"name\":\"y\"}").unwrap_err().contains("duplicate id"));
         assert!(parse("not json").unwrap_err().contains("not valid JSON"));
-        assert!(parse("{\"id\":\"c\",\"name\":\"x\",\"kind\":\"combination\",\"of\":[\"a\",\"b\"]}").unwrap_err().contains("not another row"));
+        assert!(parse("{\"id\":\"c\",\"name\":\"x\",\"kind\":\"combination\",\"of\":[\"a\",\"b\"]}").unwrap_err().contains("not a row in this output"));
         assert!(parse("{\"id\":\"a\",\"name\":\"x\",\"paths\":[\"/etc\"]}").unwrap_err().contains("repo-relative"));
     }
 

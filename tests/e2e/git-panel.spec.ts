@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 import { openGitView } from './open-git-view';
 
 /**
@@ -76,7 +76,7 @@ function git(cwd: string, ...args: string[]): string {
  * Written into the repository's OWN config rather than the environment,
  * because the commit under test is made by the server: it shells out to git in
  * this directory with its own environment, so anything the test exports is
- * gone by then. `commit.gpgsign` is turned off for the same reason — a machine
+ * gone by then. `commit.gpgsign` is disabled for the same reason — a machine
  * whose global config signs every commit has no terminal here to ask for the
  * passphrase, and the commit would hang rather than fail.
  */
@@ -145,7 +145,7 @@ function seedRepository(): void {
 
 /**
  * A project of this case's own, pointed at that repository and marked as a
- * test project so it stays off the owner's dashboard and is swept up after.
+ * test project so it stays off the user's dashboard and is swept up after.
  */
 async function fixtureProject(request: APIRequestContext): Promise<{ id: string; path: string }> {
   const listed = (await (await request.get('/api/projects?include_test=true')).json()) as {

@@ -4,7 +4,7 @@
  * This is the inside of a terminal and nothing around it. It is handed the id
  * of a shell that already exists — opened over HTTP by whoever owns the tabs —
  * and its whole job is to attach to that shell, draw everything it prints, and
- * send back everything the person does. It draws no chrome, keeps no list, and
+ * send back everything the user does. It draws no chrome, keeps no list, and
  * decides nothing about when a shell should exist: `server/src/terminal/routes.rs`
  * says why those are a different lifetime from this one, and the floating window
  * in `terminal-window.tsx` is what a pane like this gets put inside.
@@ -19,7 +19,7 @@
  * React mounts a component, unmounts it and mounts it again straight away, so a
  * terminal built outside the effect (or built inside it and not disposed) leaves
  * a dead grid in the page under the live one and a second socket on the shell,
- * and what the person then types goes to a terminal nobody can see. It is the
+ * and what the user then types goes to a terminal nobody can see. It is the
  * single most common way a terminal in React goes wrong (xtermjs/xterm.js#4978).
  * The test beside this file renders the pane under `StrictMode` for that reason
  * and counts what is left: one grid, one socket.
@@ -71,8 +71,8 @@ import { Terminal } from '@xterm/xterm';
 import { apiUrl } from '@/lib/api-base';
 import { cn } from '@/lib/utils';
 
-import { clipboardKeys, meansToOpen, openLink, resyncScrollbar, shellClipboard, touchScroll } from './terminal-habits';
 import { useTerminalShells } from './terminal-shells';
+import { clipboardKeys, meansToOpen, openLink, resyncScrollbar, shellClipboard, touchScroll } from './terminal-shortcuts';
 
 import '@xterm/xterm/css/xterm.css';
 
@@ -87,7 +87,7 @@ type Shape = { cols: number; rows: number };
  * A prompt anybody has taken ten minutes over is built from characters in the
  * private use area — the arrow between two powerline segments, a branch, a
  * folder, the logo of the distribution — and nothing in a system font stack
- * draws a single one of them. What the reader gets instead is a row of hollow
+ * draws a single one of them. What the user gets instead is a row of hollow
  * boxes where their prompt should be, which is what this stack is here to fix.
  *
  * The icon face goes last but one, and that placement is the whole design. A
@@ -98,7 +98,7 @@ type Shape = { cols: number; rows: number };
  * space — so put it first and the grid would be sized against a font that
  * cannot draw one character of what the shell prints.
  *
- * It is the app's to serve rather than the reader's to have installed: this
+ * It is the app's to serve rather than the user's to have installed: this
  * terminal is meant to be opened from the other end of the house, and the
  * fonts on that machine are not ours to arrange. `src/app/globals.css` holds
  * the `@font-face`; `public/fonts/` holds the file it names.
@@ -146,11 +146,11 @@ export function TerminalPane({
    */
   shellId: string;
   /**
-   * Whether this pane is the one the reader is looking at: its tab is the
+   * Whether this pane is the one the user is looking at: its tab is the
    * chosen one and the window is open. The grid takes the keyboard while that
    * is true, and it has to be told rather than work it out, because a hidden
    * tab is a mounted pane and a pane that focused itself on mount would pull
-   * the keyboard out of the tab the reader is actually in.
+   * the keyboard out of the tab the user is actually in.
    */
   focused?: boolean;
   /** Whatever the caller needs on the box; it fills whatever it is put in. */
@@ -177,7 +177,7 @@ export function TerminalPane({
     // unreadable. The app's scale dresses the box around it instead.
     //
     // The rest is what a desktop terminal does without being asked:
-    // `terminal-habits.ts` says why each of those is here.
+    // `terminal-shortcuts.ts` says why each of those is here.
     let lastPointer = 'mouse';
     const opens = (event: MouseEvent, uri: string): void => {
       if (meansToOpen(event, lastPointer)) openLink(uri);
@@ -216,7 +216,7 @@ export function TerminalPane({
      * up late. So the prompt printed in the first moments of a shell — which is
      * every prompt, the one at the top of the screen — keeps whatever was drawn
      * for it before the file arrived, for as long as it is on the screen. The
-     * second half of this is therefore not a precaution: without it the reader
+     * second half of this is therefore not a precaution: without it the user
      * sees the boxes anyway, and only a line they type themselves comes out
      * right.
      *

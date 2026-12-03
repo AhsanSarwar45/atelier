@@ -8,7 +8,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
  *
  * The fault: the app learned what the new chat was called from the launch's
  * answer, and the launch answers when the agent is up — a second or two later,
- * and the whole of that second the address still named the chat he had left. So
+ * and the whole of that second the address still named the chat they had left. So
  * did the list, which reads the address and nothing else: the new chat's row
  * appears within a frame of the click, and it sat there unlit under a highlight
  * belonging to the old chat until the launch finished.
@@ -26,12 +26,12 @@ const SHOTS = 'tests/results';
 const HELLO_MS = 120_000;
 
 /**
- * How long the second launch's ANSWER is held back. The server still does the
+ * How long the second launch's RESPONSE is delayed. The server still does the
  * work — it makes the chat, and the row appears — the screen is just told late,
  * which is what a real launch does to it. Against the stub that gap is a few
  * hundred milliseconds, too narrow for a case to stand in.
  */
-const HELD_MS = 4_000;
+const RESPONSE_DELAY_MS = 4_000;
 
 /** How the list says which row is the open chat. */
 const LIT = '.bg-accent';
@@ -88,7 +88,7 @@ test.describe('the row the list lights', () => {
       const body = route.request().postDataJSON() as { type?: string } | null;
       if (body?.type !== 'session.start') return route.continue();
       const answer = await route.fetch();
-      await new Promise((done) => setTimeout(done, HELD_MS));
+      await new Promise((done) => setTimeout(done, RESPONSE_DELAY_MS));
       await route.fulfill({ response: answer });
     });
 
@@ -96,16 +96,16 @@ test.describe('the row the list lights', () => {
     await page.getByTestId('new-chat-provider-dialog').getByRole('button', { name: 'Start chat' }).click();
 
     // A quarter of the hold in: the chat has been made and its row is in the
-    // list, and nothing that follows can be the answer arriving. The picture is
+    // list, and nothing that follows can be the answer arriving. The screenshot is
     // taken before anything is asserted, so a tree with the fault in it still
-    // leaves the picture that shows the fault.
-    await page.waitForTimeout(HELD_MS / 4);
+    // leaves the screenshot that shows the fault.
+    await page.waitForTimeout(RESPONSE_DELAY_MS / 4);
     await expect(page.getByTestId('chat-starting')).toContainText('Starting Claude chat…');
     await expect(page.getByTestId('new-chat-provider-dialog')).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/bw-akk9-starting.png` });
 
     // The address is the new chat, and the lit row is the new chat's — the one
-    // he left is dark, and it is the only other row there is.
+    // they left is dark, and it is the only other row there is.
     const second = new URL(page.url()).searchParams.get('chat') ?? '';
     expect(second).not.toBe(first);
     expect(second).not.toBe('');

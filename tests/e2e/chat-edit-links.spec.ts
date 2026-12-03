@@ -1,10 +1,12 @@
-import { expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { WbpEvent } from '../../src/workbench/protocol';
+import { expect, test } from '@playwright/test';
+
 import { discardFixture, makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { WbpEvent } from '../../src/workbench/protocol';
 
 const CHAT = 'chat-edit-links-fixture';
 
@@ -13,9 +15,9 @@ const CHAT = 'chat-edit-links-fixture';
  * (bw-g3o3.9).
  *
  * The point of the app is to be a whole coding environment, so the plain click
- * lands on the Files tab with the named line marked, and the reader never left.
+ * lands on the Files tab with the named line marked, and the user never left.
  * The way out is still there, one modifier away: Alt-click asks the machine to
- * open the reader's own editor, which is the only program that can be told a
+ * open the user's own editor, which is the only program that can be told a
  * line the app is not showing.
  */
 test('edit paths open in the Files tab at the first changed line', async ({ page, request }) => {
@@ -29,7 +31,7 @@ test('edit paths open in the Files tab at the first changed line', async ({ page
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'codex', externalId: 'fixture', model: 'gpt-5', cwd: projectPath, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'codex', externalId: 'fixture', model: 'gpt-5', cwd: projectPath, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'tool.started', toolCallId: 'edit', name: 'Edit', input: { file_path: edited }, title: `Changed ${edited}`, parentToolCallId: null },
     { ...base, seq: 3, type: 'diff', toolCallId: 'edit', path: edited, before: 'line 72\nline 73', after: 'line 72\nchanged line 73', line: 73 },
     { ...base, seq: 4, type: 'tool.completed', toolCallId: 'edit', ok: true, output: 'Done' },
@@ -68,8 +70,8 @@ test('edit paths open in the Files tab at the first changed line', async ({ page
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'codex', title: 'Clickable edit links', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'codex', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Clickable edit links', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'codex', title: 'Clickable edit links', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'codex', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Clickable edit links', cwd: projectPath } }));
 
   let project: { id: string } | null = null;
   try {
@@ -90,7 +92,7 @@ test('edit paths open in the Files tab at the first changed line', async ({ page
     for (const what of ['files', 'editor', 'reveal', 'copy-path', 'copy-reference']) {
       await expect(menu.getByTestId(`path-menu-${what}`)).toBeVisible();
     }
-    // The menu fades in, so the picture is taken once it has finished arriving.
+    // The menu fades in, so the screenshot is taken once it has finished arriving.
     await page.waitForTimeout(400);
     await page.screenshot({ path: 'tests/results/chat-edit-links-menu.png', fullPage: false });
     await page.keyboard.press('Escape');
@@ -101,7 +103,7 @@ test('edit paths open in the Files tab at the first changed line', async ({ page
     // ---- the way out, kept one modifier away -------------------------------
     await rowLink.click({ modifiers: ['Alt'] });
     await expect.poll(() => opened).toEqual([{ path: edited, target: 'vscode', line: 73 }]);
-    // And it stayed where it was: the escape hatch does not move the reader.
+    // And it stayed where it was: the escape hatch does not move the user.
     await expect(page).toHaveURL(/tab=chat/);
 
     // ---- and the plain click, which is where a path goes now ---------------

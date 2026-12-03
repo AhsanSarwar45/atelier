@@ -23,7 +23,7 @@ fn grid_with_checks(store: &Db) {
 }
 
 fn prove(store: &Db, row: &str, col: &str) {
-    prove_held(store, "camera", row, col, "f");
+    prove_cell(store, "camera", row, col, "f");
 }
 
 fn order(store: &Db, payload: Value) -> Result<grids::Outcome, atelier::workbench::tasks::TaskError> {

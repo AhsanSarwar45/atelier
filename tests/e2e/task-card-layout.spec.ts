@@ -68,7 +68,7 @@ async function serveTasks(page: Page) {
 /** A chat whose replies hold the given task cards. */
 async function chatWith(page: Page, widgets: ChatWidget[]) {
   const common = { sessionId: CHAT, at: new Date(0).toISOString() };
-  const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', brand: 'claude', externalId: CHAT, model: 'opus', cwd: folder!, permissionMode: 'default' }];
+  const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', provider: 'claude', externalId: CHAT, model: 'opus', cwd: folder!, permissionMode: 'default' }];
   let seq = 2;
   widgets.forEach((widget, index) => {
     const messageId = `task-${index}`;
@@ -92,7 +92,7 @@ async function chatWith(page: Page, widgets: ChatWidget[]) {
       setTimeout(() => ws.send(JSON.stringify({ tag: 'chat.snapshot', scope: CHAT, data: JSON.stringify(view) })), 200);
     }
   });
-  const row = { sessionId: CHAT, externalId: CHAT, brand: 'claude', title: 'Task cards', name: 'Task cards', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, held: null };
+  const row = { sessionId: CHAT, externalId: CHAT, provider: 'claude', title: 'Task cards', name: 'Task cards', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, externalSession: null };
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [row] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { ...row, origin: 'terminal', cwd: folder! } }));
   await page.goto(`/project?id=${project!.id}&tab=chat&chat=${CHAT}`);

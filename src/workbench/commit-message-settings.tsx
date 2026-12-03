@@ -17,7 +17,7 @@ import { ReadFailed } from '@/components/ui/read-failed';
 import {
   commitMessageSettings,
   saveCommitMessageSettings,
-  type CommitMessageSettings as Held,
+  type CommitMessageSettings as Settings,
 } from '@/lib/api';
 import { SYSTEM_PROFILE } from '@/workbench/protocol';
 import { Choose } from '@/workbench/search-settings';
@@ -31,7 +31,7 @@ const PROVIDERS = [
 ];
 
 export function CommitMessageSettings() {
-  const [held, setHeld] = useState<Held | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -40,7 +40,7 @@ export function CommitMessageSettings() {
     let gone = false;
     setUnread(null);
     commitMessageSettings()
-      .then((it) => !gone && setHeld(it))
+      .then((it) => !gone && setSettings(it))
       .catch((e) => !gone && setUnread(e instanceof Error ? e.message : String(e)));
     return () => {
       gone = true;
@@ -48,20 +48,20 @@ export function CommitMessageSettings() {
   }, [attempt]);
 
   const save = useCallback(
-    async (patch: Partial<Held>) => {
-      if (!held) return;
+    async (patch: Partial<Settings>) => {
+      if (!settings) return;
       setRefused(null);
       try {
-        setHeld(await saveCommitMessageSettings({ ...held, ...patch }));
+        setSettings(await saveCommitMessageSettings({ ...settings, ...patch }));
       } catch (e) {
         setRefused(e instanceof Error ? e.message : String(e));
       }
     },
-    [held],
+    [settings],
   );
 
-  const brand = held?.provider === 'codex' ? 'codex' : 'claude';
-  const { profiles } = useProfiles(brand);
+  const provider = settings?.provider === 'codex' ? 'codex' : 'claude';
+  const { profiles } = useProfiles(provider);
 
   if (unread) {
     return (
@@ -73,7 +73,7 @@ export function CommitMessageSettings() {
       />
     );
   }
-  if (!held) return null;
+  if (!settings) return null;
 
   return (
     <SettingsGroup title="Commit messages" data-testid="commit-message-settings">
@@ -84,11 +84,11 @@ export function CommitMessageSettings() {
       >
         <Choose
           id="commit-message-provider"
-          value={held.provider}
+          value={settings.provider}
           choices={PROVIDERS}
           onChange={(provider) =>
             void save({
-              provider: provider as Held['provider'],
+              provider: provider as Settings['provider'],
               profile: null,
               model: null,
               effort: null,
@@ -96,17 +96,17 @@ export function CommitMessageSettings() {
           }
         />
       </SettingRow>
-      {held.provider && profiles && (
+      {settings.provider && profiles && (
         <SettingRow label="Account" description="Provider account used to generate commit messages">
           <AccountPicker
-            brand={brand}
+            provider={provider}
             profiles={profiles}
-            value={held.profile}
+            value={settings.profile}
             onChange={(id) => void save({ profile: id === SYSTEM_PROFILE ? null : id })}
           />
         </SettingRow>
       )}
-      {held.provider && (
+      {settings.provider && (
         <SettingRow
           label="Model"
           description="Model used to generate commit messages"
@@ -114,13 +114,13 @@ export function CommitMessageSettings() {
         >
           <Choose
             id="commit-message-model"
-            value={held.model}
-            choices={named(held.provider === 'codex' ? CODEX_MODELS : CLAUDE_MODELS)}
+            value={settings.model}
+            choices={named(settings.provider === 'codex' ? CODEX_MODELS : CLAUDE_MODELS)}
             onChange={(model) => void save({ model })}
           />
         </SettingRow>
       )}
-      {held.provider && (
+      {settings.provider && (
         <SettingRow
           label="Effort"
           description="Reasoning used for each commit message"
@@ -128,8 +128,8 @@ export function CommitMessageSettings() {
         >
           <Choose
             id="commit-message-effort"
-            value={held.effort}
-            choices={held.provider === 'codex' ? CODEX_EFFORT : CLAUDE_EFFORT}
+            value={settings.effort}
+            choices={settings.provider === 'codex' ? CODEX_EFFORT : CLAUDE_EFFORT}
             onChange={(effort) => void save({ effort })}
           />
         </SettingRow>

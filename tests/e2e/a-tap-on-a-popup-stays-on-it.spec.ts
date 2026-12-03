@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -49,7 +50,7 @@ async function fixtureProject(request: APIRequestContext, name: string) {
 async function openChat(page: Page): Promise<void> {
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'An answer behind the menus.\n\n'.repeat(30) },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -111,10 +112,10 @@ async function openChat(page: Page): Promise<void> {
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat tapped on a phone',
         cwd: fixture,
       },
@@ -167,7 +168,7 @@ test('a tap on a line of the @ menu inserts it and presses nothing behind the me
 test('a tap on a menu item picks it and presses nothing behind the menu', async ({ page }) => {
   await openChat(page);
   await page.getByTestId('chat-more-tools').tap();
-  const item = page.getByRole('menuitem', { name: 'Message kinds' });
+  const item = page.getByRole('menuitem', { name: 'Message types' });
   await expect(item).toBeVisible();
   await strays(page);
 
@@ -179,7 +180,7 @@ test('a tap on a menu item picks it and presses nothing behind the menu', async 
 test('the panel a menu item opens stays open', async ({ page }) => {
   await openChat(page);
   await page.getByTestId('chat-more-tools').tap();
-  await page.getByRole('menuitem', { name: 'Message kinds' }).tap();
+  await page.getByRole('menuitem', { name: 'Message types' }).tap();
   await page.waitForTimeout(600);
   await expect(page.getByTestId('kind-filter-panel'), 'the panel the item opened closed by itself').toBeVisible();
 });

@@ -1,13 +1,13 @@
 /**
- * The arrow in a screen's bar: back where the reader came from, not back to
+ * The arrow in a screen's bar: back where the user came from, not back to
  * the front door.
  *
  * Written as a link to `href` and turned into a step back through the history
  * at the moment it is pressed, so it draws the same before and after the
  * browser takes it over, a middle-click still opens `href` in its own tab, and
  * a screen with nothing of ours behind it — a pasted address, a fresh tab —
- * still has a way out (bw-zhgh, bw-430t). A held key is the reader asking for a
- * second tab, so that too is left to the link underneath.
+ * still has a way out (bw-zhgh, bw-430t). A click with a modifier key opens a
+ * new tab, so that is also left to the link underneath.
  *
  * One component rather than one idiom per screen: the settings screen used to
  * be a plain anchor to the list, which threw the whole visit away and reloaded
@@ -36,7 +36,7 @@ export function BackLink({
   /** Where the link goes when there is nothing of ours behind this screen. */
   href: string;
   /**
-   * How many entries back "where the reader came from" is. A screen that
+   * How many entries back "where the user came from" is. A screen that
    * pushed an entry for each of its own sections steps over all of them;
    * zero means nothing of ours was pushed and the link is simply followed.
    */
@@ -61,7 +61,7 @@ export function BackLink({
   return (
     // Ink named from the app's own text scale: the quiet button style is written
     // in borrowed colour names that three skins paint the same as the bar, and
-    // the picture carries its own strength because the button dims any picture
+    // the icon carries its own strength because the button dims any icon
     // inside it (see src/components/global-settings-button.tsx).
     <Button
       variant="ghost"

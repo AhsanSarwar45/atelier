@@ -65,7 +65,7 @@ it('leaves the button it came out of alone, so a press there does not close and 
   }
 });
 
-it('stops listening once it is gone', async () => {
+it('stops listening once it has been removed', async () => {
   const onClose = vi.fn();
   const { unmount } = await act(async () =>
     render(<HistoryPanel onPick={() => {}} onClose={onClose} />),

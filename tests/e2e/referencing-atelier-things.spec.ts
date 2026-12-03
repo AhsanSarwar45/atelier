@@ -54,7 +54,7 @@ async function theProject(request: APIRequestContext, name: string): Promise<Pro
 
 async function aChat(request: APIRequestContext, project: Project): Promise<string> {
   const started = await request.post(`${backend()}/api/workbench/command`, {
-    data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+    data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
   });
   expect(started.ok(), await started.text()).toBe(true);
   return ((await started.json()) as { id: string }).id;
@@ -65,7 +65,7 @@ async function open(page: Page, project: Project, chat: string): Promise<void> {
   await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
 }
 
-/** Type into the line he sees and wait for the menu's answer to exactly that. */
+/** Type into the line they see and wait for the menu's answer to exactly that. */
 async function typeAndSettle(page: Page, text: string, asking: string): Promise<void> {
   const settled = page.waitForResponse(
     (answer) => answer.url().includes('/api/workbench/mention?') && answer.url().includes(`q=${encodeURIComponent(asking)}&`),
@@ -94,7 +94,7 @@ test.describe('referencing Atelier things from the composer', () => {
   test.afterEach(async ({ request }) => {
     for (const { run, id } of made.splice(0)) {
       if (id) await request.delete(`${backend()}/api/projects/${id}`);
-      // A loaded machine can keep writing past the helper's own retries; give
+      // A loaded machine can keep writing past the server's own retries; give
       // it one more moment rather than fail a case that passed.
       try {
         discardFixture(run);
@@ -144,7 +144,7 @@ test.describe('referencing Atelier things from the composer', () => {
 
     const badges = page.getByTestId('composer-frame').locator('[data-testid="composer-reference"][data-reference-kind]');
     await expect(badges).toHaveCount(2);
-    await expect(badges.nth(0)).toHaveAttribute('data-brand', 'claude');
+    await expect(badges.nth(0)).toHaveAttribute('data-provider', 'claude');
     await expect(badges.nth(0).locator('svg[aria-label="Claude"]')).toHaveCount(1);
     await expect(badges.nth(1)).toHaveText('Reference proof');
     await page.getByTestId('composer-frame').screenshot({ path: 'tests/results/bw-mi3s-composer-badges.png' });
@@ -247,8 +247,8 @@ test.describe('referencing Atelier things from the composer', () => {
     await expect(rows).toContainText(MARKER, { timeout: 180_000 });
     await expect(rows).toContainText(`atelier tool chat read ${other}`);
 
-    // The sent message: the person's words, with the same badges the composer drew.
-    await expect(rows.getByTestId('mention-chat').first()).toHaveAttribute('data-brand', 'claude');
+    // The sent message: the user's words, with the same badges the composer drew.
+    await expect(rows.getByTestId('mention-chat').first()).toHaveAttribute('data-provider', 'claude');
     await expect(rows.getByTestId('mention-skill').first()).toHaveText('Reference proof');
     await expect(rows).not.toContainText('atelier_references');
     await page.screenshot({ path: 'tests/results/bw-mi3s-sent-badges.png' });

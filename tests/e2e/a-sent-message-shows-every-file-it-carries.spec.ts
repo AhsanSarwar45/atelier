@@ -3,19 +3,20 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { ImagePayload, WbpEvent } from '../../src/workbench/protocol';
 import { makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { ImagePayload, WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * A sent message shows the same strip it was written with (bw-oamr.9).
  *
- * The strip above the words held pictures only. So the writing box showed a
+ * The strip above the text showed images only. So the composer showed a
  * video, a recording and a zip as tiles, and pressing send made all three
- * vanish: the message the owner read back was not the message he wrote.
+ * vanish: the sent message the user saw was not the message they wrote.
  *
- * His own message shows everything it carries. The agent's shows only what
- * there is something to look at — a picture, a video, a recording — because a
+ * The user's own message shows everything it carries. The agent's shows only what
+ * there is something to look at — an image, a video, a recording — because a
  * row of icons for every file an agent mentioned would be a second, worse copy
  * of what it already said in words.
  *
@@ -27,7 +28,7 @@ const SHOTS = join(process.cwd(), 'tests', 'results');
 const FIXTURES = join(__dirname, '..', 'fixtures', 'files-preview');
 
 const CARRIED = [
-  { name: 'shot.png', look: 'picture' },
+  { name: 'shot.png', look: 'image' },
   { name: 'clip.mp4', look: 'video' },
   { name: 'song.mp3', look: 'audio' },
   { name: 'contract.pdf', look: 'pdf' },
@@ -35,7 +36,7 @@ const CARRIED = [
   { name: 'bundle.zip', look: 'nothing' },
 ];
 
-test('his message shows every file it carries; the agent’s shows only what can be looked at', async ({ page, request }) => {
+test('their message shows every file it carries; the agent’s shows only what can be looked at', async ({ page, request }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1100, height: 900 });
   const run = join(process.cwd(), 'tests', `.workbench-run-${CHAT}`);
@@ -55,7 +56,7 @@ test('his message shows every file it carries; the agent’s shows only what can
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'sent', role: 'user', composedHere: true },
     ...carried.map((image, i) => ({ ...base, seq: 3 + i, type: 'image', messageId: 'sent', image })),
     { ...base, seq: 20, type: 'text.delta', messageId: 'sent', text: 'Everything I am sending you' },
@@ -89,8 +90,8 @@ test('his message shows every file it carries; the agent’s shows only what can
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'Every file it carries', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Every file it carries', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Every file it carries', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Every file it carries', cwd: projectPath } }));
 
   const made = await request.post('/api/projects', { data: { name: 'Every file it carries', path: projectPath, isTest: true } });
   expect(made.status(), await made.text()).toBe(201);
@@ -99,7 +100,7 @@ test('his message shows every file it carries; the agent’s shows only what can
   await page.getByTestId('restore-row').filter({ hasText: 'Every file it carries' }).getByTestId('row-name').click();
   await expect(page.getByText('Everything I am sending you')).toBeVisible();
 
-  // His own: one cell per file, in writing order, each knowing what it holds.
+  // Their own: one cell per file, in writing order, each knowing what it holds.
   const mine = page.locator('[data-testid="user-message"]');
   await expect(mine.locator('[data-testid="message-image"]')).toHaveCount(1);
   await expect(mine.locator('[data-testid="message-attachment"]')).toHaveCount(5);

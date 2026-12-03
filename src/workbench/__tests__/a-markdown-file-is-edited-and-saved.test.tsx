@@ -80,7 +80,7 @@ describe('a markdown file in the Files tab', () => {
     expect(previewKind('/p/README.md')).toBe('markdown');
     expect(viewerDraws(previewKind('/p/README.md'))).toBe(true);
     expect(viewerDraws(previewKind('/p/main.ts'))).toBe(true);
-    // A picture and a PDF still belong to the preview: there is nothing to type.
+    // An image and a PDF still belong to the preview: there is nothing to type.
     expect(viewerDraws(previewKind('/p/shot.png'))).toBe(false);
     expect(viewerDraws(previewKind('/p/paper.pdf'))).toBe(false);
   });

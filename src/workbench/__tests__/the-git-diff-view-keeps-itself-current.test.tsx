@@ -4,9 +4,9 @@
  * The rail worked this out first and the diff needs the same thing, so the rule
  * lives in `useRepositoryReads` and neither of them owns it. Two things are
  * asserted here: the rule itself, on its own, away from anything it draws — one
- * read at a time, a hidden tab reading nothing, and letting go on the way out —
+ * read at a time, a hidden tab reading nothing, and releasing on the way out —
  * and then the diff obeying it, which is the part a reader would notice, since
- * a re-read that threw away the sections they had shut would be worse than no
+ * a re-read that discarded the sections they had shut would be worse than no
  * re-read at all.
  */
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
@@ -90,7 +90,7 @@ afterEach(() => {
 });
 
 describe('the rule for keeping a drawing of a repository current', () => {
-  it('asks to be told about the repository it was pointed at, and lets go on the way out', () => {
+  it('asks to be told about the repository it was pointed at, and releases on the way out', () => {
     const read = vi.fn().mockResolvedValue(undefined);
     const drawn = renderHook(() => useRepositoryReads(REPO, read));
 
@@ -184,13 +184,13 @@ describe('the rule for keeping a drawing of a repository current', () => {
   });
 });
 
-describe('the diff redraws itself without losing what the reader said', () => {
-  it('takes the new lines on being told, and keeps a section the reader shut still shut', async () => {
+describe('the diff redraws itself without losing what the user said', () => {
+  it('takes the new lines on being told, and keeps a section the user shut still shut', async () => {
     calls.diff.mockResolvedValue({ files: [changed('src/one.ts', 2), changed('src/two.ts', 2)] });
     render(<GitDiffView path={REPO} />);
     await waitFor(() => expect(screen.getAllByTestId('git-diff-file')).toHaveLength(2));
 
-    // The reader shuts the file they have finished with.
+    // The user shuts the file they have finished with.
     fireEvent.click(within(section('src/one.ts')).getByTestId('git-diff-file-toggle'));
     expect(section('src/one.ts')).toHaveAttribute('data-open', 'false');
 
@@ -208,7 +208,7 @@ describe('the diff redraws itself without losing what the reader said', () => {
     expect(section('src/three.ts')).toHaveAttribute('data-open', 'true');
     expect(
       section('src/one.ts'),
-      'a read nobody asked for reopened a file the reader had shut',
+      'a read nobody asked for reopened a file the user had shut',
     ).toHaveAttribute('data-open', 'false');
   });
 

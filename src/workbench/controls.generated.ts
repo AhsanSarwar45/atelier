@@ -23,7 +23,7 @@ export const APP_CONTROLS: AppControls = [
     ],
     "params": [
       {
-        "name": "brand",
+        "name": "provider",
         "values": [
           "claude",
           "codex"
@@ -33,9 +33,9 @@ export const APP_CONTROLS: AppControls = [
         "name": "id"
       }
     ],
-    "link": "/settings?section={brand}&tab=mcp&item={id}",
+    "link": "/settings?section={provider}&tab=mcp&item={id}",
     "example": {
-      "brand": "claude",
+      "provider": "claude",
       "id": "linear"
     },
     "actions": [
@@ -43,38 +43,38 @@ export const APP_CONTROLS: AppControls = [
         "id": "list",
         "label": "List",
         "actor": "agent",
-        "command": "atelier mcp list --brand BRAND"
+        "command": "atelier mcp list --provider PROVIDER"
       },
       {
         "id": "login",
         "label": "Sign in",
         "actor": "user",
-        "command": "atelier mcp login ID --brand BRAND"
+        "command": "atelier mcp login ID --provider PROVIDER"
       },
       {
         "id": "logout",
         "label": "Sign out",
         "actor": "confirm",
-        "command": "atelier mcp logout ID --brand BRAND"
+        "command": "atelier mcp logout ID --provider PROVIDER"
       }
     ]
   },
   {
     "id": "plugin",
     "title": "Plugin",
-    "summary": "Turn a plugin on or off",
+    "summary": "Enable or disable a plugin",
     "keywords": [
       "plugin",
       "plugins",
-      "turn on",
-      "turn off",
+      "enable",
+      "disable",
       "enable",
       "disable",
       "extension"
     ],
     "params": [
       {
-        "name": "brand",
+        "name": "provider",
         "values": [
           "claude",
           "codex"
@@ -84,9 +84,9 @@ export const APP_CONTROLS: AppControls = [
         "name": "id"
       }
     ],
-    "link": "/settings?section={brand}&tab=plugins&item={id}",
+    "link": "/settings?section={provider}&tab=plugins&item={id}",
     "example": {
-      "brand": "claude",
+      "provider": "claude",
       "id": "skilltap@market"
     },
     "actions": [
@@ -94,19 +94,19 @@ export const APP_CONTROLS: AppControls = [
         "id": "list",
         "label": "List",
         "actor": "agent",
-        "command": "atelier plugin list --brand BRAND"
+        "command": "atelier plugin list --provider PROVIDER"
       },
       {
         "id": "enable",
-        "label": "Turn on",
+        "label": "Enable",
         "actor": "agent",
-        "command": "atelier plugin enable ID --brand BRAND"
+        "command": "atelier plugin enable ID --provider PROVIDER"
       },
       {
         "id": "disable",
-        "label": "Turn off",
+        "label": "Disable",
         "actor": "agent",
-        "command": "atelier plugin disable ID --brand BRAND"
+        "command": "atelier plugin disable ID --provider PROVIDER"
       }
     ]
   },
@@ -126,7 +126,7 @@ export const APP_CONTROLS: AppControls = [
     ],
     "params": [
       {
-        "name": "brand",
+        "name": "provider",
         "values": [
           "claude",
           "codex"
@@ -135,14 +135,14 @@ export const APP_CONTROLS: AppControls = [
     ],
     "link": "/settings?section=accounts",
     "example": {
-      "brand": "claude"
+      "provider": "claude"
     },
     "actions": [
       {
         "id": "signin",
         "label": "Sign in",
         "actor": "user",
-        "command": "atelier app show account brand=BRAND"
+        "command": "atelier app show account provider=PROVIDER"
       }
     ]
   },
@@ -200,7 +200,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "section.appearance",
     "title": "Appearance",
-    "summary": "Settings for theme and type",
+    "summary": "Settings for theme and text size",
     "keywords": [
       "theme",
       "dark mode",
@@ -225,7 +225,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "section.notifications",
     "title": "Notifications",
-    "summary": "Settings for alerts and devices",
+    "summary": "Settings for notifications and devices",
     "keywords": [
       "notification",
       "notifications",
@@ -249,7 +249,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "section.accounts",
     "title": "Accounts",
-    "summary": "Settings for sign-ins for each provider",
+    "summary": "Settings for provider accounts",
     "keywords": [
       "account",
       "accounts",
@@ -408,7 +408,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "section.task-types",
     "title": "Tasks",
-    "summary": "Settings for whether tasks are used, and their types",
+    "summary": "Settings for enabling tasks, and task types",
     "keywords": [
       "tasks",
       "task types",
@@ -451,7 +451,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "section.memory",
     "title": "Memory",
-    "summary": "Settings for how much memory the app may use",
+    "summary": "Settings for memory limit",
     "keywords": [
       "memory",
       "memory limit",
@@ -494,7 +494,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "section.terminal",
     "title": "Terminal",
-    "summary": "Settings for the shell terminals run",
+    "summary": "Settings for terminal shell",
     "keywords": [
       "terminal",
       "shell"
@@ -514,7 +514,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "section.remote",
     "title": "Remote access",
-    "summary": "Settings for reaching the app from another device",
+    "summary": "Settings for access from other devices",
     "keywords": [
       "remote",
       "remote access",
@@ -561,7 +561,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "section.dependencies",
     "title": "Dependencies",
-    "summary": "Settings for the tools the app needs",
+    "summary": "Settings for dependencies",
     "keywords": [
       "dependencies",
       "tools",
@@ -603,7 +603,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "section.about",
     "title": "About",
-    "summary": "Settings for the version and updates",
+    "summary": "Settings for version and updates",
     "keywords": [
       "about",
       "version",
@@ -679,7 +679,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "project-section.chat-names",
     "title": "Chat names",
-    "summary": "Settings for the template new chats are named by",
+    "summary": "Settings for chat naming template",
     "keywords": [
       "chat names",
       "chat name template"
@@ -705,7 +705,7 @@ export const APP_CONTROLS: AppControls = [
   {
     "id": "project-section.task-types",
     "title": "Project tasks",
-    "summary": "Settings for whether the project uses tasks, and its task types",
+    "summary": "Settings for enabling tasks in the project, and task types",
     "keywords": [
       "project task types"
     ],

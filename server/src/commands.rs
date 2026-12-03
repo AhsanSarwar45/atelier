@@ -1,9 +1,9 @@
 //! Every `atelier` command, written down once.
 //!
 //! The chat's labels (`src/workbench/atelier-commands.generated.ts`), each
-//! command's `--help` and the agent guidance are all held to this list, so a
+//! command's `--help` and the agent guidance are all checked against this list, so a
 //! command cannot be added in one place and forgotten in the others. Dispatch
-//! goes through `gate` first: a path that is not here is refused, so a
+//! goes through `check_command` first: a path that is not here is refused, so a
 //! command handled somewhere further down but missing from the list cannot be
 //! reached at all.
 
@@ -52,53 +52,53 @@ const SUDO: &str = "atelier-sudo";
 pub const COMMANDS: &[Spec] = &[
     owner("run", "[--no-browser]", "Start Atelier and open it", "atelier run --no-browser", "run"),
     owner("init", "[folder]", "Configure a project", "atelier init .", "write"),
-    owner("where", "", "Show app addresses", "atelier where", "read"),
+    owner("where", "", "Show the app's URLs", "atelier where", "read"),
     owner("tools", "", "Show dependencies", "atelier tools", "read"),
     owner("--data-dir", "", "Show the data directory", "atelier --data-dir", "read"),
     owner("help", "", "Show help", "atelier help", "read"),
     owner("version", "", "Show the version", "atelier version", "read"),
     agent(RULES, "commands", "[--json]", "List every atelier command", "atelier commands --json", "read"),
-    owner("hook", "NAME", "Run a session gate a project's settings name", "atelier hook doing", "run"),
+    owner("hook", "NAME", "Run a session hook named in a project's settings", "atelier hook doing", "run"),
     owner("service status", "", "Show whether Atelier starts at login", "atelier service status", "read"),
     owner("service install", "", "Start Atelier at login", "atelier service install", "write"),
-    owner("service uninstall", "", "Stop starting Atelier at login", "atelier service uninstall", "write"),
+    owner("service uninstall", "", "Disable starting Atelier at login", "atelier service uninstall", "write"),
     owner("remote status", "", "Show remote access status", "atelier remote status", "read"),
     owner("remote install", "[--yes]", "Install private remote access", "atelier remote install", "write"),
     owner("sudo setup", "[--yes]", "Set up root access for chats (asks for your password once)", "atelier sudo setup", "write"),
     owner("sudo enroll-code", "[--json]", "Print a setup code for adding a passkey (run as root)", "atelier sudo enroll-code", "write"),
-    owner("sudo helper", "[--socket PATH] [--state DIR] [--rp-id NAME]...", "Serve root access (run by the system as root)", "atelier sudo helper", "run"),
+    owner("sudo serve", "[--socket PATH] [--state DIR] [--rp-id NAME]...", "Run the root helper service (runs as root)", "atelier sudo serve", "run"),
     owner("sudo approve", "ID", "Approve a grant with a passkey assertion on stdin", "atelier sudo approve g1a2b3c4d < assertion.json", "write"),
     owner("sudo deny", "ID", "Deny a grant that is waiting", "atelier sudo deny g1a2b3c4d", "write"),
     owner("sudo revoke", "ID", "End an approved grant now", "atelier sudo revoke g1a2b3c4d", "write"),
     owner("sudo undo", "ID", "Undo every change a grant made", "atelier sudo undo g1a2b3c4d", "write"),
-    agent(SUDO, "sudo request", "[--json]", "Ask the owner for root access from JSON on stdin", "atelier sudo request < grant.json", "write"),
-    agent(SUDO, "sudo wait", "ID [--timeout SECONDS]", "Wait for the owner to answer a grant", "atelier sudo wait g1a2b3c4d", "read"),
+    agent(SUDO, "sudo request", "[--json]", "Ask the user for root access from JSON on stdin", "atelier sudo request < grant.json", "write"),
+    agent(SUDO, "sudo wait", "ID [--timeout SECONDS]", "Wait for the user to answer a grant", "atelier sudo wait g1a2b3c4d", "read"),
     agent(SUDO, "sudo status", "ID", "Show a grant and what it changed", "atelier sudo status g1a2b3c4d", "read"),
     agent(SUDO, "sudo list", "", "List root access grants", "atelier sudo list", "read"),
-    agent(SUDO, "sudo extend", "ID [--json]", "Ask for more items on a grant from JSON on stdin", "atelier sudo extend g1a2b3c4d < more.json", "write"),
+    agent(SUDO, "sudo extend", "ID [--json]", "Request additional permissions for a grant from JSON on stdin", "atelier sudo extend g1a2b3c4d < more.json", "write"),
     agent(SUDO, "sudo package", "install|reinstall|remove ID PACKAGE...", "Install, reinstall or remove packages a grant lists", "atelier sudo package install g1a2b3c4d pipewire", "run"),
     agent(SUDO, "sudo service", "ID ACTION NAME", "Start, stop, restart, reload, enable or disable a service a grant lists", "atelier sudo service g1a2b3c4d restart wireplumber", "run"),
     agent(SUDO, "sudo write", "ID PATH", "Write a file a grant lists from stdin", "atelier sudo write g1a2b3c4d /etc/pipewire/pipewire.conf < pipewire.conf", "write"),
     agent(SUDO, "sudo run", "ID -- COMMAND...", "Run any command as root under a full-access grant", "atelier sudo run g1a2b3c4d -- grub2-mkconfig -o /boot/grub2/grub.cfg", "run"),
-    agent(SUDO, "sudo log", "ID", "Print every action tried under a grant", "atelier sudo log g1a2b3c4d", "read"),
+    agent(SUDO, "sudo log", "ID", "Print the audit log of a grant", "atelier sudo log g1a2b3c4d", "read"),
     agent(RULES, "tool present widget", "[--input FILE]", "Show a widget in the chat from JSON", "atelier tool present widget --input widget.json", "write"),
     agent(RULES, "tool present image", "--file PATH --alt TEXT", "Show an image in the chat", "atelier tool present image --file screen.png --alt screen", "write"),
     agent(RULES, "tool present compare", "--before PATH --after PATH --before-alt TEXT --after-alt TEXT", "Show a before and after comparison in the chat", "atelier tool present compare --before old.png --after new.png --before-alt old --after-alt new", "write"),
     agent(RULES, "tool present artifact", "--file FILE", "Show a diagram, scene or mockup in the chat", "atelier tool present artifact --file report.json", "write"),
-    agent(BROWSER, "tool screen-check capture", "--recipe FILE | --window-id ID | --target IMAGE", "Capture a settled screen, or store an image, as an asset", "atelier tool screen-check capture --recipe recipe.json", "run"),
+    agent(BROWSER, "tool screen-check capture", "--recipe FILE | --window-id ID | --target IMAGE", "Capture a screenshot once the page is idle, or save an image, as an asset", "atelier tool screen-check capture --recipe recipe.json", "run"),
     agent(BROWSER, "tool screen-check check", "--recipe FILE | --window-id ID | --target IMAGE", "Capture a screen as an asset to check", "atelier tool screen-check check --recipe recipe.json", "run"),
     agent(BROWSER, "tool screen-check windows", "", "List native windows a screen check can capture", "atelier tool screen-check windows", "read"),
     agent(BROWSER, "tool screen-check compare", "--before PATH --after PATH", "Compare two images and store their difference", "atelier tool screen-check compare --before old.png --after new.png", "run"),
     agent(BROWSER, "tool chrome up", "[--headless]", "Start this worktree's private Chrome", "atelier tool chrome up", "run"),
     agent(BROWSER, "tool chrome env", "", "Print the CDP address of this worktree's Chrome", "atelier tool chrome env", "read"),
-    agent(BROWSER, "tool chrome status", "", "Show whether this worktree's Chrome runs", "atelier tool chrome status", "read"),
+    agent(BROWSER, "tool chrome status", "", "Show whether this worktree's Chrome is running", "atelier tool chrome status", "read"),
     agent(BROWSER, "tool chrome down", "[--wipe]", "Stop this worktree's Chrome", "atelier tool chrome down", "run"),
     agent(BROWSER, "tool chrome mcp", "[--headed] [--cwd DIR]", "Serve this worktree's Chrome to an MCP client", "atelier tool chrome mcp", "run"),
-    agent(LIBRARY, "tool skills locations", "[--project PATH]", "Print where library files are kept", "atelier tool skills locations", "read"),
-    agent(LIBRARY, "tool skills list", "", "Print the library as this folder sees it", "atelier tool skills list", "read"),
+    agent(LIBRARY, "tool skills locations", "[--project PATH]", "Print library file paths", "atelier tool skills locations", "read"),
+    agent(LIBRARY, "tool skills list", "", "Print the library items that apply in this folder", "atelier tool skills list", "read"),
     agent(LIBRARY, "tool skills read", "REVISION ID [RESOURCE]", "Read a skill pinned for this chat", "atelier tool skills read 5ce0852b atelier-reference", "read"),
     agent(LIBRARY, "tool skills mcp", "REVISION", "Serve pinned skills to an MCP client", "atelier tool skills mcp 5ce0852b", "run"),
-    agent(MEMORY, "tool memory locations", "", "Print where memories are kept", "atelier tool memory locations", "read"),
+    agent(MEMORY, "tool memory locations", "", "Print memory storage paths", "atelier tool memory locations", "read"),
     agent(MEMORY, "tool memory list", "[--scope global|project] [--json]", "List saved memories", "atelier tool memory list", "read"),
     agent(MEMORY, "tool memory show", "ID [--scope global|project] [--json]", "Read one memory", "atelier tool memory show port", "read"),
     agent(MEMORY, "tool memory add", "ID --scope global|project --description TEXT [--type TYPE] (--body TEXT | --body-file PATH | --body -)", "Save a memory", "atelier tool memory add port --scope project --description Port --body 3008", "write"),
@@ -106,11 +106,11 @@ pub const COMMANDS: &[Spec] = &[
     agent(MEMORY, "tool memory remove", "ID [--scope global|project]", "Remove a memory", "atelier tool memory remove port", "delete"),
     agent(WORKERS, "tool worker start", "--title TITLE [--brief FILE | --text TEXT] [--despite N --reason TEXT]", "Start a worker chat from an orchestrator", "atelier tool worker start --title Tests --text Run the tests", "run"),
     agent(WORKERS, "tool worker send", "ID [--queue] [--message FILE | --text TEXT] [--despite N --reason TEXT]", "Send a worker chat a message", "atelier tool worker send chat-2 --text Continue", "write"),
-    agent(WORKERS, "tool worker cancel", "ID [MESSAGE_ID]", "Take back messages queued for a worker chat", "atelier tool worker cancel chat-2", "write"),
+    agent(WORKERS, "tool worker cancel", "ID [MESSAGE_ID]", "Cancel messages queued for a worker chat", "atelier tool worker cancel chat-2", "write"),
     agent(WORKERS, "tool worker list", "", "List this orchestrator's workers", "atelier tool worker list", "read"),
     agent(WORKERS, "tool worker read", "ID [--all]", "Read a worker chat's latest turn", "atelier tool worker read chat-2", "read"),
     agent(WORKERS, "tool worker stop", "ID", "Stop a worker chat's turn", "atelier tool worker stop chat-2", "run"),
-    agent(LEDGER, "tool ledger topic create", "SLUG --name NAME [--summary TEXT]", "Make a ledger topic for an area of work", "atelier tool ledger topic create tiles --name \"Tile lookup speed\"", "write"),
+    agent(LEDGER, "tool ledger topic create", "SLUG --name NAME [--summary TEXT]", "Create a ledger topic for an area of work", "atelier tool ledger topic create tiles --name \"Tile lookup speed\"", "write"),
     agent(LEDGER, "tool ledger topic list", "", "List this project's ledger topics", "atelier tool ledger topic list", "read"),
     agent(LEDGER, "tool ledger attach", "SLUG", "Attach this chat to a ledger topic", "atelier tool ledger attach tiles", "write"),
     agent(LEDGER, "tool ledger detach", "SLUG", "Detach this chat from a ledger topic", "atelier tool ledger detach tiles", "write"),
@@ -118,9 +118,9 @@ pub const COMMANDS: &[Spec] = &[
     agent(LEDGER, "tool ledger list", "SLUG [--type TYPE]", "List a topic's ledger entries", "atelier tool ledger list tiles", "read"),
     agent(LEDGER, "tool ledger search", "SLUG WORDS [--type TYPE]", "Search a topic's ledger entries", "atelier tool ledger search tiles HashMap", "read"),
     agent(LEDGER, "tool ledger contest", "SLUG N --reason TEXT --evidence TEXT", "Dispute a ledger entry with evidence", "atelier tool ledger contest tiles 3 --reason \"not hashing\" --evidence \"perf: page faults\"", "write"),
-    agent(LEDGER, "tool ledger explain", "SLUG N --explanation TEXT --evidence TEXT", "Explain why an attempt turned out as it did", "atelier tool ledger explain tiles 3 --explanation \"hashing 64-byte keys\" --evidence \"perf record\"", "write"),
-    agent(LEDGER, "tool ledger finish", "SLUG N [--file FILE]", "Turn work in progress into the attempt it became", "atelier tool ledger finish tiles 4 --file outcome.json", "write"),
-    agent(LEDGER, "tool ledger context", "", "Print what this chat's ledger holds", "atelier tool ledger context", "read"),
+    agent(LEDGER, "tool ledger explain", "SLUG N --explanation TEXT --evidence TEXT", "Record why an attempt succeeded or failed", "atelier tool ledger explain tiles 3 --explanation \"hashing 64-byte keys\" --evidence \"perf record\"", "write"),
+    agent(LEDGER, "tool ledger finish", "SLUG N [--file FILE]", "Record the outcome of an in-progress entry", "atelier tool ledger finish tiles 4 --file outcome.json", "write"),
+    agent(LEDGER, "tool ledger context", "", "Print this chat's ledger context", "atelier tool ledger context", "read"),
     agent(LEDGER, "tool ledger suggest", "TEXT", "List topics related to some text", "atelier tool ledger suggest tile lookup", "read"),
     agent(LEDGER, "tool watcher presets", "", "List the watcher presets this chat can add", "atelier tool watcher presets", "read"),
     agent(LEDGER, "tool watcher preset show", "ID", "Print a watcher preset's prompt and triggers", "atelier tool watcher preset show scribe", "read"),
@@ -136,13 +136,13 @@ pub const COMMANDS: &[Spec] = &[
     agent(TASKS, "task types", "[TYPE]", "List task types, or print one type's payloads", "atelier task types feature", "read"),
     agent(TASKS, "task types create", "[--scope install|project]", "Add a task type from JSON on stdin", "atelier task types create < type.json", "write"),
     agent(TASKS, "task types edit", "TYPE [--scope install|project]", "Change a task type from JSON on stdin", "atelier task types edit feature < type.json", "write"),
-    agent(TASKS, "task types disable", "TYPE [--item ID] [--scope install|project]", "Turn a task type or one of its items off", "atelier task types disable docs", "write"),
-    agent(TASKS, "task types enable", "TYPE [--item ID] [--scope install|project]", "Turn a task type or one of its items back on", "atelier task types enable docs", "write"),
+    agent(TASKS, "task types disable", "TYPE [--item ID] [--scope install|project]", "Disable a task type or one of its items", "atelier task types disable docs", "write"),
+    agent(TASKS, "task types enable", "TYPE [--item ID] [--scope install|project]", "Enable a task type or one of its items", "atelier task types enable docs", "write"),
     agent(TASKS, "task types undo", "[--scope install|project]", "Undo the last task type change", "atelier task types undo", "write"),
     agent(TASKS, "task create", "[--input FILE]", "Create a task from JSON on stdin", "atelier task create < task.json", "write"),
-    agent(TASKS, "task propose", "[--input FILE]", "Propose a task to the owner from JSON on stdin", "atelier task propose < task.json", "write"),
+    agent(TASKS, "task propose", "[--input FILE]", "Propose a task to the user from JSON on stdin", "atelier task propose < task.json", "write"),
     agent(TASKS, "task start", "N", "Start a task", "atelier task start 12", "run"),
-    agent(TASKS, "task check", "N ITEM", "Run an item's checks and tick it when they pass", "atelier task check 12 export", "run"),
+    agent(TASKS, "task check", "N ITEM", "Run an item's checks and mark it done when all pass", "atelier task check 12 export", "run"),
     agent(TASKS, "task block", "N --cause TEXT --needs TEXT", "Block a task", "atelier task block 12 --cause CI is down --needs CI back", "write"),
     agent(TASKS, "task unblock", "N", "Unblock a task", "atelier task unblock 12", "write"),
     agent(TASKS, "task amend", "N [--input FILE]", "Change a task's plan from JSON on stdin", "atelier task amend 12 < plan.json", "write"),
@@ -151,7 +151,7 @@ pub const COMMANDS: &[Spec] = &[
     agent(TASKS, "task take", "N", "Take over a task from another chat", "atelier task take 12", "write"),
     agent(TASKS, "task note", "N --text TEXT", "Leave a note on a task", "atelier task note 12 --text Check the logs", "write"),
     agent(TASKS, "task list", "[--all]", "List this chat's tasks", "atelier task list", "read"),
-    agent(TASKS, "task show", "N", "Read a task", "atelier task show 12", "read"),
+    agent(TASKS, "task show", "N", "Show a task", "atelier task show 12", "read"),
     agent(GRIDS, "grid list", "[--rows]", "List coverage grids", "atelier grid list", "read"),
     agent(GRIDS, "grid show", "SLUG [ROW COL]", "Read a grid or one cell", "atelier grid show login", "read"),
     agent(GRIDS, "grid next", "SLUG [--row ROW | --col COL] [--batch N]", "Read the next cells to work on", "atelier grid next login", "read"),
@@ -162,20 +162,20 @@ pub const COMMANDS: &[Spec] = &[
     agent(GRIDS, "grid change", "SLUG [--input FILE]", "Add or remove a grid's rows and columns", "atelier grid change login < change.json", "write"),
     agent(GRIDS, "grid order", "SLUG [--input FILE]", "Set a grid's working order", "atelier grid order login < order.json", "write"),
     agent(GRIDS, "grid cases", "SLUG ROW COL [--input FILE]", "Set a cell's cases", "atelier grid cases login mobile proof < cases.json", "write"),
-    agent(GRIDS, "grid review", "SLUG ROW COL", "Ask a fresh agent which cases a cell misses", "atelier grid review login mobile proof", "run"),
+    agent(GRIDS, "grid review", "SLUG ROW COL", "Ask a new agent to find missing test cases for a cell", "atelier grid review login mobile proof", "run"),
     agent(GRIDS, "grid discover", "SLUG", "Rerun a grid's row search", "atelier grid discover login", "run"),
-    agent(GRIDS, "grid prove", "SLUG ROW COL [--input FILE]", "Run a cell's checks and prove it", "atelier grid prove login mobile proof < proof.json", "run"),
-    agent(GRIDS, "grid verify", "SLUG [ROW COL]", "Rerun proved cells' checks", "atelier grid verify login", "run"),
+    agent(GRIDS, "grid prove", "SLUG ROW COL [--input FILE]", "Run a cell's checks and mark it proved when they pass", "atelier grid prove login mobile proof < proof.json", "run"),
+    agent(GRIDS, "grid verify", "SLUG [ROW COL]", "Rerun the checks of proved cells", "atelier grid verify login", "run"),
     agent(GRIDS, "grid na", "SLUG ROW COL --reason TEXT", "Mark a cell N/A", "atelier grid na login mobile proof --reason No phone", "write"),
     agent(GRIDS, "grid pass", "SLUG ROW COL [--note TEXT]", "Pass a cell in an audit", "atelier grid pass login mobile proof", "write"),
     agent(GRIDS, "grid note", "SLUG [--row ROW] [--col COL] --text TEXT", "Leave a note on a grid", "atelier grid note login --text Slow", "write"),
     agent(GRIDS, "grid reopen", "SLUG ROW COL --reason TEXT", "Reopen a cell", "atelier grid reopen login mobile proof --reason Broke", "write"),
-    agent(GRIDS, "grid audit", "SLUG [--done]", "List proved cells to audit", "atelier grid audit login", "read"),
+    agent(GRIDS, "grid audit", "SLUG [--done]", "List the proved cells to audit", "atelier grid audit login", "read"),
     agent(GRIDS, "case", "SLUG/ROW/COL/CASE -- COMMAND", "Run a grid case's command and print its CASE line", "atelier case login/mobile/proof/one -- npm test", "run"),
-    agent(WORKFLOWS, "workflow show", "[ID [--json]]", "Read a workflow (as the JSON save takes with --json), or with no ID the one this run's chat runs", "atelier workflow show review", "read"),
+    agent(WORKFLOWS, "workflow show", "[ID [--json]]", "Show a workflow (with --json, in the format save accepts), or with no ID the current run's workflow", "atelier workflow show review", "read"),
     agent(WORKFLOWS, "workflow done", "OUTCOME", "Finish the run's current stage with an outcome", "atelier workflow done pass", "write"),
-    agent(WORKFLOWS, "workflow wait", "--minutes N --for TEXT", "Wait inside the run's stage", "atelier workflow wait --minutes 10 --for CI", "write"),
-    agent(WORKFLOWS, "workflow block", "--needs TEXT", "Stop the run for the owner", "atelier workflow block --needs A token", "write"),
+    agent(WORKFLOWS, "workflow wait", "--minutes N --for TEXT", "Wait in the current stage", "atelier workflow wait --minutes 10 --for CI", "write"),
+    agent(WORKFLOWS, "workflow block", "--needs TEXT", "Stop the run for the user", "atelier workflow block --needs A token", "write"),
     agent(WORKFLOWS, "workflow list", "", "List this project's workflows", "atelier workflow list", "read"),
     agent(WORKFLOWS, "workflow save", "[--input FILE]", "Add or replace a workflow from JSON on stdin", "atelier workflow save < review.json", "write"),
     agent(WORKFLOWS, "workflow delete", "ID", "Delete a workflow", "atelier workflow delete review", "delete"),
@@ -185,26 +185,27 @@ pub const COMMANDS: &[Spec] = &[
     agent(CHATS, "chat list", "[--all]", "List this project's chats", "atelier chat list", "read"),
     agent(CHATS, "chat read", "ID", "Read a whole chat", "atelier chat read chat-1", "read"),
     agent(CHATS, "chat rename", "ID TITLE", "Rename a chat", "atelier chat rename chat-1 Login fix", "write"),
+    agent(CHATS, "chat move", "NAME|PATH | --new BRANCH", "Move this chat to another worktree when its turn ends", "atelier chat move --new fix/login", "write"),
     agent(PROJECTS, "project list", "", "List the projects", "atelier project list", "read"),
-    agent(PROJECTS, "project show", "", "Read the current project", "atelier project show", "read"),
+    agent(PROJECTS, "project show", "", "Show the current project", "atelier project show", "read"),
     agent(PROJECTS, "worktree list", "", "List this project's worktrees", "atelier worktree list", "read"),
     agent(PROJECTS, "worktree delete", "PATH [--force]", "Delete a worktree and its folder", "atelier worktree delete ../repo-job", "delete"),
     agent(LIBRARY, "library list", "[--scope global|project]", "List instructions, skills and styles", "atelier library list", "read"),
-    agent(LIBRARY, "library show", "ID", "Read one library item", "atelier library show deploy-notes", "read"),
+    agent(LIBRARY, "library show", "ID", "Show a library item", "atelier library show deploy-notes", "read"),
     agent(LIBRARY, "library save", "--scope global|project [--input FILE]", "Add or replace a library item from JSON on stdin", "atelier library save --scope project < item.json", "write"),
     agent(LIBRARY, "library delete", "ID --scope global|project", "Delete a library item", "atelier library delete deploy-notes --scope project", "delete"),
     agent(SETTINGS, "settings list", "", "List the settings an agent may read and change", "atelier settings list", "read"),
     agent(SETTINGS, "settings get", "NAME", "Print one group of settings as JSON", "atelier settings get search", "read"),
     agent(SETTINGS, "settings set", "NAME [--input FILE]", "Replace one group of settings from JSON on stdin", "atelier settings set search < search.json", "write"),
-    agent(SETTINGS, "app controls", "[--json]", "List the app's controls: what each changes, where it is and who may change it", "atelier app controls --json", "read"),
-    agent(SETTINGS, "app find", "TEXT [--json]", "Find the control that does what the text asks", "atelier app find sign in to an mcp server", "read"),
-    agent(SETTINGS, "app show", "CONTROL [NAME=VALUE ...]", "Show one of the app's controls to the person in the chat", "atelier app show mcp.server brand=claude id=linear", "read"),
-    agent(SETTINGS, "mcp list", "[--brand claude|codex] [--json]", "List an account's MCP servers and whether each is signed in", "atelier mcp list --brand claude", "read"),
-    agent(SETTINGS, "mcp login", "ID [--brand claude|codex]", "Show the person the sign-in for an MCP server", "atelier mcp login linear --brand claude", "read"),
-    agent(SETTINGS, "mcp logout", "ID [--brand claude|codex]", "Show the person the sign-out for an MCP server", "atelier mcp logout linear --brand claude", "read"),
-    agent(SETTINGS, "plugin list", "[--brand claude|codex] [--json]", "List an account's plugins and whether each is on", "atelier plugin list --brand claude", "read"),
-    agent(SETTINGS, "plugin enable", "ID [--brand claude|codex]", "Turn a plugin on", "atelier plugin enable skilltap@market --brand claude", "write"),
-    agent(SETTINGS, "plugin disable", "ID [--brand claude|codex]", "Turn a plugin off", "atelier plugin disable skilltap@market --brand claude", "write"),
+    agent(SETTINGS, "app controls", "[--json]", "List the app's settings: what each changes, where it is and who can change it", "atelier app controls --json", "read"),
+    agent(SETTINGS, "app find", "TEXT [--json]", "Search settings by description", "atelier app find sign in to an mcp server", "read"),
+    agent(SETTINGS, "app show", "CONTROL [NAME=VALUE ...]", "Show one of the app's controls to the user in the chat", "atelier app show mcp.server provider=claude id=linear", "read"),
+    agent(SETTINGS, "mcp list", "[--provider claude|codex] [--json]", "List an account's MCP servers and whether each is signed in", "atelier mcp list --provider claude", "read"),
+    agent(SETTINGS, "mcp login", "ID [--provider claude|codex]", "Show the user the sign-in for an MCP server", "atelier mcp login linear --provider claude", "read"),
+    agent(SETTINGS, "mcp logout", "ID [--provider claude|codex]", "Show the user the sign-out for an MCP server", "atelier mcp logout linear --provider claude", "read"),
+    agent(SETTINGS, "plugin list", "[--provider claude|codex] [--json]", "List an account's plugins and whether each is enabled", "atelier plugin list --provider claude", "read"),
+    agent(SETTINGS, "plugin enable", "ID [--provider claude|codex]", "Enable a plugin", "atelier plugin enable skilltap@market --provider claude", "write"),
+    agent(SETTINGS, "plugin disable", "ID [--provider claude|codex]", "Disable a plugin", "atelier plugin disable skilltap@market --provider claude", "write"),
 ];
 
 /// Areas reached as `atelier tool AREA …` as well as `atelier AREA …`.
@@ -294,7 +295,7 @@ fn area(words: &[String]) -> bool {
 }
 
 /// What happens before dispatch.
-pub enum Gate {
+pub enum CommandCheck {
     /// The list has nothing to say: hand the arguments on.
     Pass(Vec<String>),
     /// Answered here, with this exit code.
@@ -303,9 +304,9 @@ pub enum Gate {
 
 /// Answer `--help`, `commands`, an area with no command, and anything that is
 /// not listed, before any command runs.
-pub fn gate(args: &[String]) -> Gate {
+pub fn check_command(args: &[String]) -> CommandCheck {
     let words = canonical(args);
-    let Some(first) = words.first().cloned() else { return Gate::Pass(words) };
+    let Some(first) = words.first().cloned() else { return CommandCheck::Pass(words) };
     // The program's own flags are commands of their own.
     let words: Vec<String> = match first.as_str() {
         "--help" | "-h" => std::iter::once("help".to_string()).chain(words[1..].iter().cloned()).collect(),
@@ -316,7 +317,7 @@ pub fn gate(args: &[String]) -> Gate {
         let depth = spec.path.split(' ').count();
         if is_help(words.get(depth)) && !(spec.path == "help" && words.len() == 1) {
             print!("{}", help_for(spec));
-            return Gate::Done(0);
+            return CommandCheck::Done(0);
         }
         if spec.path == "commands" {
             match words.get(1).map(String::as_str) {
@@ -324,12 +325,12 @@ pub fn gate(args: &[String]) -> Gate {
                 None => COMMANDS.iter().for_each(|c| println!("{:<34} {}", usage_line(c).chars().take(34).collect::<String>(), c.summary)),
                 Some(other) => {
                     eprintln!("atelier: unknown command `{other}`.\n{}", help_for(spec));
-                    return Gate::Done(2);
+                    return CommandCheck::Done(2);
                 }
             }
-            return Gate::Done(0);
+            return CommandCheck::Done(0);
         }
-        return Gate::Pass(words);
+        return CommandCheck::Pass(words);
     }
     // An area alone, or asked for its help, lists what it holds. `service`
     // and `remote` alone ask for their status, as they always have.
@@ -341,22 +342,22 @@ pub fn gate(args: &[String]) -> Gate {
         let prefix = words[..depth].join(" ");
         let next = words.get(depth);
         if next.is_none() && matches!(prefix.as_str(), "service" | "remote") {
-            return Gate::Pass(words);
+            return CommandCheck::Pass(words);
         }
         if next.is_none() || is_help(next) {
             print!("{}", area_help(&prefix));
-            return Gate::Done(0);
+            return CommandCheck::Done(0);
         }
         // A flag where a command would be goes to the area itself
         // (`atelier tool screen-check --schema`).
         if next.is_some_and(|w| w.starts_with('-')) {
-            return Gate::Pass(words);
+            return CommandCheck::Pass(words);
         }
         eprintln!("atelier: unknown command `{}`.\n{}", next.unwrap(), area_help(&prefix));
-        return Gate::Done(2);
+        return CommandCheck::Done(2);
     }
     eprintln!("atelier: unknown command `{first}`.\nRun `atelier commands` to list every command.");
-    Gate::Done(2)
+    CommandCheck::Done(2)
 }
 
 #[cfg(test)]

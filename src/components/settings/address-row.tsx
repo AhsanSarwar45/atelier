@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * An address the reader opens Atelier at: the address, a copy, and an edit.
+ * An address the user opens Atelier at: the address, a copy, and an edit.
  *
  * Every address in settings is the same three controls in the same order, so
  * one of them is never a field with a Save while the next is a line of text
@@ -34,7 +34,7 @@ export function AddressRow({
   editHref?: string;
   /** What changing it does, when it is done here. */
   onEdit?: () => void;
-  /** The address the reader just copied, so the tick lands on the right row. */
+  /** The address the user just copied, so the tick lands on the right row. */
   copied: string | null;
   onCopy: (address: string) => void;
   'data-testid'?: string;

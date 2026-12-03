@@ -2,6 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
+
 import { test as base, expect, chromium } from '@playwright/test';
 
 const test = base.extend({ browser: [async ({}, use) => {
@@ -38,7 +39,7 @@ test('the reported chat opens with bounded agent data and no hidden completed ro
       db.prepare("UPDATE event SET json=json_set(json,'$.cwd',?,'$.projectPath',?,'$.projectId',?) WHERE session_id=? AND type='session.started'")
         .run(fixture, fixture, project.id, CHAT);
       const at = new Date().toISOString();
-      db.prepare(`INSERT INTO session (id,brand,project_id,project_path,cwd,permission_mode,title,state,origin,created_at,last_active_at,last_spoke_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      db.prepare(`INSERT INTO session (id,provider,project_id,project_path,cwd,permission_mode,title,state,origin,created_at,last_active_at,last_spoke_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(OTHER,'claude',project.id,fixture,fixture,'default','Switch target','dormant','app',at,at,at);
       const put = db.prepare('INSERT INTO event (session_id,seq,at,type,json) VALUES (?,?,?,?,?)');
       [{type:'message.started',messageId:'other-message',role:'assistant'}, {type:'text.delta',messageId:'other-message',text:'Other conversation.'}, {type:'message.completed',messageId:'other-message'}]
@@ -76,7 +77,7 @@ test('the reported chat opens with bounded agent data and no hidden completed ro
                 const layout=[...(transcript?.querySelectorAll('[data-transcript-key]')??[])].map(n=>`${n.getAttribute('data-transcript-key')}:${n.getBoundingClientRect().y}:${n.getBoundingClientRect().height}`).join('|');
                 same=layout===last?same+1:0;last=layout;
                 if(same>=2&&scroll&&Math.abs(scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop)<3){
-                  (window as any).__chatTiming={shell,content,settled:performance.now()-start,hiddenRows:document.querySelectorAll('[data-testid="sent-away-stopped"] [data-testid="sent-away-row"]').length};return;
+                  (window as any).__chatTiming={shell,content,settled:performance.now()-start,hiddenRows:document.querySelectorAll('[data-testid="subagent-stopped"] [data-testid="subagent-row"]').length};return;
                 }
               }
             }
@@ -108,16 +109,16 @@ test('the reported chat opens with bounded agent data and no hidden completed ro
     if(!baseline){
       await page.getByTestId('toggle-stopped-agents').click();
       await expect(page.getByTestId('virtual-agent-list')).toHaveAttribute('data-count','40');
-      await expect.poll(() => page.getByTestId('sent-away-stopped').getByTestId('sent-away-row').count()).toBeGreaterThan(0);
-      expect(await page.getByTestId('sent-away-stopped').getByTestId('sent-away-row').count()).toBeLessThan(20);
+      await expect.poll(() => page.getByTestId('subagent-stopped').getByTestId('subagent-row').count()).toBeGreaterThan(0);
+      expect(await page.getByTestId('subagent-stopped').getByTestId('subagent-row').count()).toBeLessThan(20);
       await page.getByTestId('load-more-agents').click();
       await expect(page.getByTestId('virtual-agent-list')).toHaveAttribute('data-count','80');
       await page.getByTestId('chat-right-rail-body').evaluate(el => { el.scrollTop = el.scrollHeight; });
       await expect(page.locator('[data-testid=virtual-agent-list] [data-index="79"]')).toBeVisible();
-      console.log('VIRTUAL',JSON.stringify({loaded:80,mounted:await page.getByTestId('sent-away-stopped').getByTestId('sent-away-row').count()}));
-      expect(await page.getByTestId('sent-away-stopped').getByTestId('sent-away-row').count()).toBeLessThan(20);
+      console.log('VIRTUAL',JSON.stringify({loaded:80,mounted:await page.getByTestId('subagent-stopped').getByTestId('subagent-row').count()}));
+      expect(await page.getByTestId('subagent-stopped').getByTestId('subagent-row').count()).toBeLessThan(20);
       await page.screenshot({path:info.outputPath('reported-chat-expanded.png')});
-      await page.getByTestId('sent-away-stopped').getByTestId('sent-away-open').first().click();
+      await page.getByTestId('subagent-stopped').getByTestId('subagent-open').first().click();
       await expect(page.getByTestId('agent-view')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('agent-view')).not.toBeVisible();

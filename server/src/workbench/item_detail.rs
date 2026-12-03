@@ -599,7 +599,7 @@ pub fn github_repo(url: &str) -> Option<(String, String)> {
     Some((repo, inner))
 }
 
-/// Relative links and pictures in a README fetched from GitHub, made to point
+/// Relative links and images in a README fetched from GitHub, made to point
 /// at GitHub: on this computer there is no folder for them to be next to.
 pub fn absolute_links(markdown: &str, repo: &str, path: &str) -> String {
     let folder = if path.is_empty() { String::new() } else { format!("{path}/") };
@@ -687,7 +687,7 @@ pub async fn mcp_detail(repository: Option<&str>) -> McpDetail {
     let Some(url) = repository.map(str::trim).filter(|u| !u.is_empty()) else {
         return McpDetail {
             readme: None,
-            unread: Some("No repository is known for this server".into()),
+            unread: Some("No repository URL for this server".into()),
         };
     };
     let Some((repo, path)) = github_repo(url) else {

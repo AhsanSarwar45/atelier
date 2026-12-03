@@ -1,26 +1,27 @@
 /**
- * One sent-off agent's own conversation, opened from its row
+ * One subagent's own conversation, opened from its row
  * (docs/agent-workbench.md §8.2.7).
  *
- * Every event a sent-off agent produced carries the call that sent it. The
+ * Every event a subagent produced carries the call that started it. The
  * newest bounded page is read by that canonical parent, older pages are fetched
  * only at the top, and live rows still arrive through the parent chat stream.
  * No provider has a private transcript implementation and nothing depends on
- * this browser having watched the helper at the time.
+ * this browser having watched the subagent at the time.
  *
  * It opens over the conversation rather than inside the column it was clicked
  * in. The column is 288px because it holds chips; a conversation read at that
  * width is a column of two words per line.
  *
  * The chat's own kind switches are deliberately not applied. A reader who has
- * turned commands off in the conversation has turned them off in the
+ * turned commands off in the conversation has disabled them in the
  * conversation; this pane is opened to see everything one agent did, and a
  * pane that silently hid half of it would be worse than no pane.
  */
 'use client';
 
-import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+
+import dynamic from 'next/dynamic';
 
 import { Clock, Coins, Gauge, X } from 'lucide-react';
 
@@ -34,34 +35,34 @@ import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { commandRun } from '@/workbench/command-run';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
-import type { SentAway, TranscriptItem } from '@/workbench/fold';
+import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
+import { modelName } from '@/workbench/model-mode-chips';
+import { withPresented } from '@/workbench/presented';
 import type { AgentControl } from '@/workbench/protocol';
+import { AgentSteering, effortNamed, forHowLong, isOver, KINDS, liveSeconds, spend, STATES, steerable, useNow } from '@/workbench/subagent-panel';
+import { InSubagentPane, TranscriptRow } from '@/workbench/transcript-rows';
+import { sendCommand } from '@/workbench/use-session';
 // A finished shell's output is drawn with xterm, fetched when one is shown (bw-fbzd.4).
 const RanTerminal = dynamic(() => import('@/workbench/ran-terminal').then((m) => m.RanTerminal), { ssr: false });
-import { AgentSteering, effortNamed, forHowLong, isOver, KINDS, liveSeconds, spend, STATES, steerable, useNow } from '@/workbench/sent-away';
-import { modelName } from '@/workbench/what-it-runs';
-import { withPresented } from '@/workbench/presented';
-import { InHelperPane, TranscriptRow } from '@/workbench/transcript-rows';
-import { sendCommand } from '@/workbench/use-session';
 
 
 
 
 /**
- * Everything one sent-off agent said, in the order it said it.
+ * Everything one subagent said, in the order it said it.
  *
- * By the CALL that sent it, never by the agent's own id: the kit gives a helper
- * an id of its own and stamps everything the helper says with the call instead,
+ * By the CALL that started it, never by the agent's own id: the SDK gives a subagent
+ * an id of its own and stamps everything the subagent says with the call instead,
  * and the two are different strings. Read by the agent's id, the pane opened on
  * an empty conversation every time — measured 2026-08-20, against a real chat.
  *
- * A permission question a helper raised reaches here on the same terms as its
- * words: the kit names the call being asked about, that call is on record as
- * the helper's own, and the question is stamped with the call that sent the
- * helper (bw-7ks.22.5). So it is answered on the helper's own conversation,
- * where the reader can see what it was for.
+ * A permission question a subagent raised reaches here on the same terms as its
+ * words: the SDK names the call being asked about, that call is on record as
+ * the subagent's own, and the question is stamped with the call that started the
+ * subagent (bw-7ks.22.5). So it is answered in the subagent's own conversation,
+ * where the user can see what it was for.
  */
-export function saidBy(items: TranscriptItem[], row: Pick<SentAway, 'id' | 'toolCallId'>): TranscriptItem[] {
+export function saidBy(items: TranscriptItem[], row: Pick<SubagentRow, 'id' | 'toolCallId'>): TranscriptItem[] {
   const sentBy = row.toolCallId ?? row.id;
   return items.filter((item) => 'parentId' in item && item.parentId === sentBy);
 }
@@ -70,7 +71,7 @@ export function saidBy(items: TranscriptItem[], row: Pick<SentAway, 'id' | 'tool
  * The third tier of steering, and the honest one (docs/agent-workbench.md
  * §8.2.7).
  *
- * Neither brand gives anyone a private input channel into a helper that is
+ * Neither provider gives anyone a private input channel into a subagent that is
  * already running, so this does not pretend to be one: what is typed goes to
  * the CHAT that sent the agent, naming which agent it is for, and the pane says
  * so both before it is sent and after. A word drawn as delivered would be a lie
@@ -80,7 +81,7 @@ export function saidBy(items: TranscriptItem[], row: Pick<SentAway, 'id' | 'tool
  * this pane says the words went; clearing it on a refusal would be the same lie
  * with the evidence thrown away (bw-7ks.22.34).
  */
-function RelayBox({ row, sessionId, typing }: { row: SentAway; sessionId: string; typing: RefObject<ComposerHandle> }) {
+function RelayBox({ row, sessionId, typing }: { row: SubagentRow; sessionId: string; typing: RefObject<ComposerHandle> }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -92,7 +93,7 @@ function RelayBox({ row, sessionId, typing }: { row: SentAway; sessionId: string
     setRefused(null);
     void sendCommand({ type: 'agent.say', sessionId, agentId: row.id, text: said })
       .then(() => setText(''))
-      .catch((e: unknown) => setRefused(`Not sent. ${e instanceof Error ? e.message : String(e)}`))
+      .catch((e: unknown) => setRefused(`Couldn't send. ${e instanceof Error ? e.message : String(e)}`))
       .finally(() => setSending(false));
   };
 
@@ -116,13 +117,13 @@ function RelayBox({ row, sessionId, typing }: { row: SentAway; sessionId: string
             send();
             return true;
           }}
-          // Only words reach a helper: the chat passes them on as a sentence.
+          // Only text reaches a subagent: the chat passes it on as a message.
           onFiles={() => {}}
           placeholder="Message subagent"
           className="w-full leading-6"
         />
         <div className="mt-1.5 flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Sent through the main chat</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Sent via the main chat</span>
           <SendButton testId="agent-view-relay-send" disabled={sending || text.trim() === ''} onClick={send} />
         </div>
       </ComposerFrame>
@@ -131,11 +132,11 @@ function RelayBox({ row, sessionId, typing }: { row: SentAway; sessionId: string
 }
 
 export interface AgentViewProps {
-  row: SentAway;
+  row: SubagentRow;
   /** The whole conversation; what belongs to this agent is picked out here. */
   items: TranscriptItem[];
   sessionId: string;
-  /** Which steering controls this chat's brand has. None is a real answer. */
+  /** Which steering controls this chat's provider has. None is a real answer. */
   controls: AgentControl[];
   mentions: Mentions;
   onClose: () => void;
@@ -145,7 +146,7 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
   const sentBy = row.toolCallId ?? row.id;
   // A command has no conversation, and never had one. What it has is a
   // terminal, and this pane draws that instead: no transcript is read for it,
-  // no older pages are fetched, and no box invites the reader to talk to a
+  // no older pages are fetched, and no box invites the user to talk to a
   // shell (command-run.ts).
   const isShell = row.kind === 'command';
   const live = useMemo(() => saidBy(items, row), [items, row]);
@@ -257,8 +258,8 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
   const state = STATES[row.state];
   const model = modelName(row.model);
   const effort = effortNamed(row.effort);
-  // The row's own clock, not the kit's raw count: the row that was clicked is
-  // counting live between the kit's reports, and a pane that answered `0s`
+  // The row's own clock, not the SDK's raw count: the row that was clicked is
+  // counting live between the SDK's reports, and a pane that answered `0s`
   // beside a row reading `2s` is two accounts of one agent (measured 2026-08-20).
   const now = useNow(!isOver(row.state));
   const shell = isShell ? commandRun(row, items, liveSeconds(row, now)) : null;
@@ -283,8 +284,8 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
       }}
     >
       {/* One shape every time it is opened, and only the conversation inside it
-          moves. Sized to its content, a pane opened on a helper that has said one
-          line is a toast, and it grows under the reader as the helper talks.
+          moves. Sized to its content, a pane opened on a subagent that has written one
+          line is a toast, and it grows as the subagent writes more.
           A shell is the exception: its terminal is a fixed number of lines, so
           it is already one shape, and stretching the pane past it left half
           the screen empty under the grid. */}
@@ -386,15 +387,15 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
           >
             {loadingOlder && <div className="text-center text-[11px] text-muted-foreground" data-testid="agent-view-older-loading">Loading older messages…</div>}
             {historyError && <div className="text-center text-[11px] text-red-500" data-testid="agent-view-history-error">{historyError}</div>}
-            <InHelperPane.Provider value={true}>
+            <InSubagentPane.Provider value={true}>
               {said.map((item) => (
                 <TranscriptRow key={item.id} item={item} sessionId={sessionId} mentions={mentions} onLook={() => {}} />
               ))}
-            </InHelperPane.Provider>
+            </InSubagentPane.Provider>
           </div>
         )}
 
-        {/* Words the reader typed FOR it, and where they actually went. Drawn
+        {/* Words the user typed FOR it, and where they actually went. Drawn
             as relayed, never as said to it: it never heard them. */}
         {row.relayed.length > 0 && (
           <div className="border-t border-border/60 px-4 py-3" data-testid="agent-view-relayed" data-count={row.relayed.length}>

@@ -8,7 +8,7 @@ use std::process::Command;
 
 use atelier::workbench::grids::{self, search, Outcome, Request};
 use atelier::workbench::store::Store;
-use atelier::workbench::tasks::{self, checks::{Gate, Run}, TaskError};
+use atelier::workbench::tasks::{self, checks::{CheckResults, Run}, TaskError};
 use serde_json::{json, Value};
 
 /// The app's store, and a second connection to its database for the grid
@@ -145,14 +145,14 @@ pub fn commit(dir: &Path, file: &str, body: &str) -> String {
 
 // ---- tasks ----
 
-/// A store whose chat s1 has the owner's `@task`, so `create` is allowed.
+/// A store whose chat s1 has the user's `@task`, so `create` is allowed.
 pub fn task_store() -> (tempfile::TempDir, Db) {
     let (directory, store) = store();
     owner_says(&store, "s1", "@task do it");
     (directory, store)
 }
 
-pub fn ask(store: &Db, action: &str, number: Option<i64>, payload: Value, gate: Option<Gate>) -> Result<tasks::Outcome, TaskError> {
+pub fn ask(store: &Db, action: &str, number: Option<i64>, payload: Value, check_results: Option<CheckResults>) -> Result<tasks::Outcome, TaskError> {
     tasks::apply(&store.store, &tasks::Request {
         action: action.into(),
         actor: "agent".into(),
@@ -160,7 +160,7 @@ pub fn ask(store: &Db, action: &str, number: Option<i64>, payload: Value, gate: 
         project: "p".into(),
         number,
         payload: decided(payload),
-        gate,
+        check_results,
         now: 1,
         ..Default::default()
     })
@@ -198,7 +198,7 @@ pub fn hold(store: &Db, slug: &str, row: &str, col: &str) -> i64 {
         .enumerate()
         .map(|(index, check)| json!({"id": format!("c{index}"), "text": "Prove the cell", "checks": [check]}))
         .collect();
-    let mut red = Gate::default();
+    let mut red = CheckResults::default();
     for (index, check) in checks.iter().enumerate() {
         let output = match check["case"].as_str() {
             Some(case) => format!("CASE {case} FAIL - -"),
@@ -216,7 +216,7 @@ pub fn hold(store: &Db, slug: &str, row: &str, col: &str) -> i64 {
 }
 
 /// Proves a cell with its checks, from chat s1.
-pub fn prove_held(store: &Db, slug: &str, row: &str, col: &str, print: &str) {
+pub fn prove_cell(store: &Db, slug: &str, row: &str, col: &str, print: &str) {
     let mut prove = on(request("prove", "agent", Some("s1"), slug), row, col);
     prove.payload = json!({"summary": "s"});
     prove.checks = vec![grids::proof::CheckResult { name: col.into(), exit: 0, ms: 1, tail: format!("CASE {slug}/{row}/{col}/{col} PASS - -") }];

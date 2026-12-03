@@ -18,10 +18,10 @@
 //!   for the Git panel, the task list, the chat list. Those launches draw on a
 //!   budget ([`GIT_BURST`], [`GIT_PER_SECOND`]) that each folder has to
 //!   itself, and once a folder's is spent git is refused there until it
-//!   refills. Nothing the app is meant to do in one folder comes near the
+//!   resets. Nothing the app is meant to do in one folder comes near the
 //!   budget, so a refusal means a fault, and the fault costs the computer a
 //!   bounded amount instead of everything it has. Work in other folders is
-//!   not held up by it.
+//!   not blocked by it.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -50,7 +50,7 @@ pub enum Purpose {
     Probe,
     /// Installing or restarting the app itself.
     Update,
-    /// A helper program run to produce an answer: a search, a commit message.
+    /// A program run to produce an answer: a search, a commit message.
     Tool,
 }
 
@@ -76,7 +76,7 @@ impl Purpose {
 /// one folder in a moment; this is many times that.
 pub const GIT_BURST: f64 = 600.0;
 
-/// How many git launches a second a folder's budget refills by.
+/// How many git launches a second a folder's budget resets by.
 ///
 /// The fault this exists for ran 160 a second in one folder without end.
 /// Twenty is several times what the busiest real use of one folder sustains.
@@ -249,7 +249,7 @@ pub fn in_a_terminal(purpose: Purpose, program: impl AsRef<OsStr>) -> CommandBui
     CommandBuilder::new(program)
 }
 
-/// An agent reached over the agent client protocol; the kit starts its
+/// An agent reached over the agent client protocol; the SDK starts its
 /// process when the connection is made.
 pub fn acp_agent(config: AcpAgentConfig) -> AcpAgent {
     admit(Purpose::Agent, None);
@@ -260,7 +260,7 @@ pub fn acp_agent(config: AcpAgentConfig) -> AcpAgent {
 mod tests {
     use super::*;
 
-    /// A budget refills at its rate and never past its burst.
+    /// A budget resets at its rate and never past its burst.
     #[test]
     fn a_spent_budget_refills_at_its_rate_and_stops_at_the_burst() {
         assert_eq!(refilled(0.0, Duration::from_secs(1)), GIT_PER_SECOND);

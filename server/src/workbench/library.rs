@@ -182,7 +182,7 @@ pub struct Resolved {
 pub struct Snapshot {
     pub revision: String,
     pub items: Vec<Resolved>,
-    /// The owner turned tasks off here (tasks::switch): the chat is told
+    /// The user turned tasks off here (tasks::switch): the chat is told
     /// nothing of tasks or grids.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tasks_off: bool,
@@ -213,7 +213,7 @@ pub(super) fn bounded_read(path: &Path, max: usize) -> Result<String, String> {
         .read_to_string(&mut text)
         .map_err(|e| e.to_string())?;
     if text.len() > max {
-        return Err(format!("{} exceeds the reading limit", path.display()));
+        return Err(format!("{} exceeds the maximum file size", path.display()));
     }
     Ok(text)
 }
@@ -231,7 +231,7 @@ fn project_file(root: &Path, path: &str) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())?
         .starts_with(&root)
     {
-        return Err("Condition path leaves the project".into());
+        return Err("Condition path is outside the project".into());
     }
     Ok(joined)
 }
@@ -279,7 +279,7 @@ impl Condition {
     pub fn evaluate(&self, root: Option<&Path>) -> Evaluation {
         match self {
             Self::Always => Evaluation::answer(true, "Always available".into()),
-            Self::ProjectBeads => Evaluation::answer(false, "This condition was retired".into()),
+            Self::ProjectBeads => Evaluation::answer(false, "This condition is deprecated".into()),
             Self::All { conditions } | Self::Any { conditions } => {
                 let children: Vec<_> = conditions.iter().map(|c| c.evaluate(root)).collect();
                 let all = matches!(self, Self::All { .. });
@@ -513,7 +513,7 @@ impl Condition {
 
 pub fn validate(library: &Library, project: bool) -> Result<(), String> {
     if library.general_instructions.len() > MAX_TEXT {
-        return Err("Keep general instructions below 128 KiB".into());
+        return Err("General instructions must be under 128 KiB".into());
     }
     if project && !library.general_instructions.is_empty() {
         return Err("Project general instructions belong in project settings".into());
@@ -648,7 +648,7 @@ pub fn write_with_source(
         .into_iter().map(|s| s.item.id).collect();
     if library.items.iter().any(|item| folder_ids.contains(&item.id)
         && !previous.items.iter().any(|old| old.id == item.id)) {
-        return Err("A skill folder already owns this ID. Edit its SKILL.md or choose another ID.".into());
+        return Err("A skill folder already uses this ID. Edit its SKILL.md or choose another ID.".into());
     }
     super::provider_defaults::atomic_write(
         &path,
@@ -661,14 +661,14 @@ pub fn write_with_source(
 /// and waiting (docs/tasks.md, "Require approval").
 fn without_approval(rules: &str) -> String {
     const ASK: &str = "write only the
-  check files, run `atelier task propose`, and stop. The owner answers
-  **Create task** (start it), **Just do it** (work without a task),
+  check files, run `atelier task propose`, and stop. The user answers
+  **Create task** (start it), **Skip task** (work without a task),
   **Cancel** (remove the check files) or **Request changes** with a note
   (revise and propose again). A new proposal replaces a waiting one.";
     const CREATE: &str = "write the
-  check files, run `atelier task create`, then start it. The owner has
+  check files, run `atelier task create`, then start it. The user has
   turned approval off, so do not propose and wait.";
-    const REFUSED: &str = " `create` is refused unless the owner's latest
+    const REFUSED: &str = " `create` is refused unless the user's latest
   message has `@task`.";
     debug_assert!(rules.contains(ASK) && rules.contains(REFUSED), "the Tasks rules no longer say what without_approval replaces");
     rules.replace(ASK, CREATE).replace(REFUSED, "")
@@ -696,7 +696,7 @@ fn builtins() -> Vec<Item> {
         id: id.into(),
         name: name.into(),
         kind: Kind::Instruction,
-        description: "Application guidance; maintained by Atelier".into(),
+        description: "Built-in instructions (managed by Atelier)".into(),
         content: body(text),
         when,
         requires,
@@ -990,7 +990,7 @@ impl Snapshot {
         };
         let mut text = text.clone();
         if let Some(folder) = &row.folder {
-            text.push_str(&format!("\n\nSkill directory: {}\nResolve relative paths from this directory. Read references and run helpers with your existing filesystem/shell tools and permissions. This is a pinned copy: write generated output elsewhere, not into this directory.", folder.directory.display()));
+            text.push_str(&format!("\n\nSkill directory: {}\nResolve relative paths from this directory. Read references and run scripts with your existing filesystem/shell tools and permissions. This is a pinned copy: write generated output elsewhere, not into this directory.", folder.directory.display()));
         }
         // Replace placeholders once, never recursively interpret substituted values.
         let pattern = regex::Regex::new(r"\{\{([a-z0-9-]+)\}\}").expect("constant regex");
@@ -1026,7 +1026,7 @@ impl Snapshot {
     /// The block that tells the agent to run `/skill:<id>`, for a message that
     /// starts with one; nothing for any other message.
     ///
-    /// A block of its own, sent after everything the person sent, rather than
+    /// A block of its own, sent after everything the user sent, rather than
     /// the message's text rewritten: a message with an attachment is sent as
     /// its parts, and rewriting the text alone lost the instructions on the way
     /// (bw-mi3s.2).
@@ -1035,7 +1035,7 @@ impl Snapshot {
             return Ok(None);
         };
         let (id, arguments) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-        // The block says outright that this is a command the person ran, so the
+        // The block says outright that this is a command the user ran, so the
         // provider carries it out the way it would one of its own slash
         // commands rather than reading a pasted skill as background (bw-zldt.1).
         let arguments = arguments.trim();
@@ -1047,7 +1047,7 @@ impl Snapshot {
         );
         Ok(Some(super::metadata::added_by_atelier(super::metadata::COMMAND, &body)))
     }
-    /// A `/skill:` line and its block together, as one text: what the person
+    /// A `/skill:` line and its block together, as one text: what the user
     /// typed stays first and stays theirs, and the instructions ride in a block
     /// Atelier added, which the chat's title and transcript leave out.
     pub fn expand(&self, text: &str) -> Result<Option<String>, String> {
@@ -1092,7 +1092,7 @@ impl Snapshot {
                     ));
                 }
             } else if row.state == "unavailable" {
-                pieces.push(format!("{} applies here but is unavailable: missing {}. Do not assume its requirements are installed.", row.item.name, row.missing.join(", ")));
+                pieces.push(format!("{} is active but unavailable: missing requirement {}. Do not assume its requirements are installed.", row.item.name, row.missing.join(", ")));
             }
         }
         pieces.join("\n\n")
@@ -1465,7 +1465,7 @@ mod tests {
         let expanded = snap.expand("/skill:manual `literal`\nsecond line").unwrap().unwrap();
         assert!(expanded.contains("{{two}} $(touch should-not-exist) {{unknown}}"));
         assert!(expanded.contains("`literal`\nsecond line"));
-        // The line is what the person typed; the instructions are Atelier's,
+        // The line is what the user typed; the instructions are Atelier's,
         // told as a command to carry out, and left out of their words
         // (bw-zldt.1).
         assert!(expanded.starts_with("/skill:manual `literal`\nsecond line\n\n<atelier_command>"));

@@ -2,7 +2,7 @@
  * Checks for critical API responses.
  * Only covers endpoints where malformed data causes silent runtime errors.
  *
- * Written out by hand. These were zod schemas, and zod was 56 KB of every
+ * Written out manually. These were zod schemas, and zod was 56 KB of every
  * screen's first download — the home screen and settings included — to check
  * a handful of answers (bw-fbzd.9). A bad answer still throws, naming where it went wrong.
  */
@@ -21,25 +21,13 @@ function fail(at: string, expected: string, value: unknown): never {
 
 const string: Check = (value, at) => { if (typeof value !== 'string') fail(at, 'string', value); };
 const number: Check = (value, at) => { if (typeof value !== 'number' || Number.isNaN(value)) fail(at, 'number', value); };
-const boolean: Check = (value, at) => { if (typeof value !== 'boolean') fail(at, 'boolean', value); };
 
 /** Absent, null or the thing itself. */
 const nullish = (check: Check): Check => (value, at) => { if (value != null) check(value, at); };
-/** Absent or the thing itself; null is refused. */
-const optional = (check: Check): Check => (value, at) => { if (value !== undefined) check(value, at); };
-/** Null or the thing itself; absent is refused. */
-const nullable = (check: Check): Check => (value, at) => { if (value !== null) check(value, at); };
 
 const array = (check: Check): Check => (value, at) => {
   if (!Array.isArray(value)) fail(at, 'array', value);
   for (let i = 0; i < value.length; i += 1) check(value[i], `${at}[${i}]`);
-};
-
-const either = (checks: Check[], expected: string): Check => (value, at) => {
-  for (const check of checks) {
-    try { check(value, at); return; } catch { /* the next one may fit */ }
-  }
-  fail(at, expected, value);
 };
 
 /** An object with these fields; fields not named are let through. */
@@ -80,7 +68,7 @@ export const TaskDetailSchema = schema(object({
 
 export const TaskActionResponseSchema = schema(object({ task, widget: nullish(string) }));
 
-/** The owner's Create task from grid cells: the task, and the chat it went to. */
+/** The user's Create task from grid cells: the task, and the chat it went to. */
 export const TaskCreateResponseSchema = schema(object({ task, sessionId: string }));
 
 /** A proposal (docs/tasks.md, "Proposals"). */

@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { PARENT_CARD, discardFixture, makeFixtureProject } from './fixture-project';
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * The RAM popup is a tree (bw-7as6r.1).
  *
  * It used to be three flat lists — chats, every process, every container —
- * so finding what one chat held meant reading its title off dozens of rows.
+ * so finding what one chat was using meant reading its title off dozens of rows.
  * Each chat is now one entry that opens to its own process tree and its
  * containers, the app's own processes sit under one App entry split by what
  * they do, and containers nobody here started are listed apart.
@@ -35,7 +35,7 @@ const DOCS: [string, string] = ['chat-2', 'Write the docs'];
 const REPORT = {
   totalBytes: 3.2 * GB,
   swapBytes: 0,
-  metric: 'heldPssWithSwap',
+  metric: 'usedPssWithSwap',
   processCount: 11,
   chats: [
     { sessionId: 'chat-1', title: 'Grade the essays', bytes: 1.6 * GB, processes: 5, containerBytes: 5 * GB, containers: 2 },
@@ -77,7 +77,7 @@ async function aChatOnScreen(page: Page, request: APIRequestContext): Promise<st
   await page.setViewportSize({ width: 1440, height: 1000 });
   makeFixtureProject(path, join(run, 'reports'));
   const project = await projectAt(request, `workbench-ram-tree-${randomUUID().slice(0, 8)}`, path);
-  const written = writeChatWithHelper({ cwd: path, sessionId: randomUUID(), card: PARENT_CARD });
+  const written = writeChatWithSubagent({ cwd: path, sessionId: randomUUID(), card: PARENT_CARD });
   await page.goto(`/project?id=${project.id}&tab=chat`);
   const row = page.locator(`[data-testid="restore-row"][data-external-id="${written.sessionId}"]`);
   await row.waitFor({ timeout: OPEN_MS });
@@ -95,7 +95,7 @@ test('each chat and the app are one entry that opens to what they hold', async (
     await badge.click();
     const popup = page.getByTestId('memory-popup');
     await expect(popup).toBeVisible();
-    // The popover fades in; a picture taken mid-fade shows the chat through it.
+    // The popover fades in; a screenshot taken mid-fade shows the chat through it.
     await expect(popup).toHaveCSS('opacity', '1');
     await page.screenshot({ path: join(SHOTS, 'closed.png'), clip: { x: 288, y: 96, width: 560, height: 720 } });
 

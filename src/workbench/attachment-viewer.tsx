@@ -3,17 +3,17 @@
 /**
  * An attachment, opened full size — in the Files tab's own readers.
  *
- * A picture already had this: click the thumbnail and it fills the screen, with
- * the wheel zoom and the drag (`picture-viewer.tsx`). Everything else had
+ * An image already had this: click the thumbnail and it fills the screen, with
+ * the wheel zoom and the drag (`image-viewer.tsx`). Everything else had
  * nothing, so this grew a `<video>`, an `<audio>`, an `<iframe>` and a `<pre>`
  * of its own — a second, worse answer to a question the Files tab had already
- * answered properly. The owner asked why: "we already have the whole Files
+ * answered properly. The user asked why: "we already have the whole Files
  * functionality where we can show syntax highlighted text files. why didn't you
  * use that?" (bw-p4r3.2).
  *
  * So there is one set of readers now. `previewKind` decides what a file is, the
  * same function the Files tab decides by, and `FilePreview` draws it — the
- * checkerboard behind a picture, the scrubbable video, the PDF frame, Markdown
+ * checkerboard behind an image, the scrubbable video, the PDF frame, Markdown
  * either read or as source. Text goes to `CodeEditor`, read-only, which is the
  * viewer the Files tab puts a file in: the grammar is chosen from the name, so
  * an attached `.ts` opens highlighted rather than as a wall of monospace.
@@ -34,11 +34,11 @@ import { lookOf } from '@/workbench/attachment-look';
 import { attachmentSrc } from '@/workbench/attachment-store';
 import { CodeEditor } from '@/workbench/code-editor';
 import { FilePreview, PREVIEWS_NEEDING_TEXT, previewKind } from '@/workbench/file-preview';
-import { PictureViewer } from '@/workbench/picture-viewer';
+import { ImageViewer } from '@/workbench/image-viewer';
 import type { ImagePayload, LookableImage } from '@/workbench/protocol';
 
 /**
- * The file's own words, read from the store when the reader opens it.
+ * The file's own words, read from the store when the user opens it.
  *
  * Only the head of it. A log is the one attachment that is routinely enormous,
  * and a reader opening one wants to see what it is, not to hand the browser
@@ -67,7 +67,7 @@ function useWords(src: string, wanted: boolean) {
 
 /**
  * The steps to the file before and the file after, when the one opened was
- * clicked among others — a message's grid of pictures, the writing box's tray.
+ * clicked among others — a message's grid of images, the message input's tray.
  *
  * The arrow keys step too, unless the key is already somebody else's: the wipe's
  * split moves on them, a focused video seeks on them, and the text reader moves
@@ -124,17 +124,17 @@ export function AttachmentViewer({ image, set, onClose }: { image: LookableImage
 
 function OneAttachment({ image, onClose, children }: { image: LookableImage; onClose: () => void; children?: ReactNode }) {
   const single: ImagePayload | null = 'mode' in image ? null : image;
-  const look = single ? lookOf(single) : 'picture';
+  const look = single ? lookOf(single) : 'image';
   const name = single?.path ?? single?.alt ?? '';
   // What the Files tab would call this file. The name is enough: it is what
   // chooses the view there too.
   const kind = previewKind(name);
   const src = single ? attachmentSrc(single) : '';
-  const { said, failed } = useWords(src, Boolean(single) && look !== 'picture' && PREVIEWS_NEEDING_TEXT.includes(kind));
+  const { said, failed } = useWords(src, Boolean(single) && look !== 'image' && PREVIEWS_NEEDING_TEXT.includes(kind));
 
-  // A comparison, and a picture, are the picture viewer's own: it has the zoom,
+  // A comparison, and an image, are the image viewer's own: it has the zoom,
   // the pan and the wipe, and none of that is this dialog's business.
-  if (!single || look === 'picture') return <PictureViewer image={image} onClose={onClose}>{children}</PictureViewer>;
+  if (!single || look === 'image') return <ImageViewer image={image} onClose={onClose}>{children}</ImageViewer>;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -154,7 +154,7 @@ function OneAttachment({ image, onClose, children }: { image: LookableImage; onC
         {kind === 'text' ? (
           <div data-testid="attachment-words" className="flex h-full w-full min-h-0 flex-col overflow-hidden rounded">
             {failed ? (
-              <p className="text-sm text-white">{single.alt} could not be read. {failed}</p>
+              <p className="text-sm text-white">{single.alt} could not be loaded. {failed}</p>
             ) : said === null ? (
               <p className="text-sm text-white">Reading {single.alt}…</p>
             ) : (

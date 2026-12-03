@@ -1,7 +1,7 @@
 //! Backward-compatible storage for chat sessions and their event log.
 //!
 //! This deliberately opens the same `workbench.db` schema as the existing
-//! helper. Moving the writer into Axum must not make an existing conversation
+//! Node server. Moving the writer into Axum must not make an existing conversation
 //! disappear or require an export/import step.
 
 use crate::workbench::projection::fold_from;
@@ -19,8 +19,9 @@ use std::time::Duration;
 mod convert;
 #[cfg(test)]
 pub(crate) use convert::write_old_log;
-mod upkeep;
-pub use upkeep::{archive_file, archived_chats, archived_session, drop_archive, trim_saves, ArchivedChat, TRIM_OVER};
+pub(crate) mod legacy_names;
+mod maintenance;
+pub use maintenance::{archive_file, archived_chats, archived_session, drop_archive, trim_saves, ArchivedChat, TRIM_OVER};
 
 /// Provider-history normalization generations. A provider advances only when
 /// replaying its record can add or correct canonical events; changing Claude
@@ -28,8 +29,8 @@ pub use upkeep::{archive_file, archived_chats, archived_session, drop_archive, t
 pub const IMPORT_RECIPE: i64 = 11;
 pub const CLAUDE_IMPORT_RECIPE: i64 = 13;
 
-pub fn import_recipe(brand: &str) -> i64 {
-    if brand == "claude" {
+pub fn import_recipe(provider: &str) -> i64 {
+    if provider == "claude" {
         CLAUDE_IMPORT_RECIPE
     } else {
         IMPORT_RECIPE
@@ -45,7 +46,7 @@ pub fn import_recipe(brand: &str) -> i64 {
 /// once kept its rows again from the event log; there is no log now, so a fold
 /// change must carry the rows it changes forward itself.
 ///
-/// 1: a picture a call answered with is kept on the call's row (bw-343e.1).
+/// 1: an image a call answered with is kept on the call's row (bw-343e.1).
 /// 2: a call's row keeps when it began and ended (bw-iavgo.1).
 /// 3: a call's row keeps the widgets the presenter printed (bw-yh4nu).
 const TRANSCRIPT_FOLD_VERSION: i64 = 3;
@@ -154,7 +155,7 @@ pub const PROVIDER_CATALOGUE_FIELDS: &[&str] = &[
 
 /// The provider's own `/` commands in a menu, without Atelier's.
 ///
-/// They are kept beside the catalogue so a stopped chat can list them when he
+/// They are kept beside the catalogue so a stopped chat can list them when they
 /// types a slash; they are shown, never used to accept a command, which only
 /// the chat's own woken session does. Atelier's rows are left out because they
 /// are read afresh from the library, which may have changed since (bw-zldt.2).
@@ -174,7 +175,7 @@ pub fn native_commands(menu: &Value) -> Vec<Value> {
 const LEGACY_MIGRATIONS: &[&str] = &[
     r#"CREATE TABLE session (
          id TEXT PRIMARY KEY,
-         brand TEXT NOT NULL,
+         provider TEXT NOT NULL,
          external_id TEXT,
          project_id TEXT NOT NULL,
          project_path TEXT NOT NULL,
@@ -216,7 +217,7 @@ const LEGACY_MIGRATIONS: &[&str] = &[
        CREATE TABLE turn (
          session_id TEXT NOT NULL,
          project_id TEXT NOT NULL,
-         brand TEXT NOT NULL,
+         provider TEXT NOT NULL,
          day TEXT NOT NULL,
          at TEXT NOT NULL,
          usd REAL,
@@ -249,10 +250,10 @@ const LEGACY_MIGRATIONS: &[&str] = &[
        )
        WHERE type = 'session.menu';"#,
     r#"CREATE TABLE IF NOT EXISTS session_external_alias (
-         brand TEXT NOT NULL,
+         provider TEXT NOT NULL,
          external_id TEXT NOT NULL,
          session_id TEXT NOT NULL,
-         PRIMARY KEY (brand, external_id)
+         PRIMARY KEY (provider, external_id)
        );
        CREATE INDEX IF NOT EXISTS session_external_alias_by_session
          ON session_external_alias(session_id);"#,
@@ -303,13 +304,13 @@ const LEGACY_MIGRATIONS: &[&str] = &[
 /// The native owner of the existing workbench database.
 pub struct Store {
     connection: Connection,
-    /// Each chat's helpers as last folded, with the newest lifecycle row and
+    /// Each chat's subagents as last folded, with the newest lifecycle row and
     /// the count of them they were folded from (`projected_agents`).
     agents_folded: std::cell::RefCell<HashMap<String, ((i64, i64), Vec<Value>)>>,
-    /// The writer's stored helpers of each chat it has written to, with the
-    /// seq the chat's items held them at (`project_appended`).
+    /// The writer's stored subagents of each chat it has written to, with the
+    /// seq the chat's items had them at (`project_appended`).
     projected_agents: std::cell::RefCell<HashMap<String, (i64, Vec<Value>)>>,
-    /// Each chat's helpers and their states as last read (`agent_states`).
+    /// Each chat's subagents and their states as last read (`agent_states`).
     agent_states_seen: std::cell::RefCell<HashMap<String, ((i64, i64), Vec<(i64, Value)>)>>,
     /// A reader beside the writer (`open_reader`), which writes nothing.
     reader: bool,
@@ -333,7 +334,7 @@ pub struct Store {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Notice {
-    /// The state the owner last read this chat in.
+    /// The state the user last read this chat in.
     pub read_state: Option<String>,
     /// The state last pushed to a device.
     pub announced_state: Option<String>,
@@ -352,7 +353,8 @@ pub struct Notice {
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     pub id: String,
-    pub brand: String,
+    #[serde(alias = "brand")]
+    pub provider: String,
     pub external_id: Option<String>,
     pub project_id: String,
     pub project_path: String,
@@ -376,12 +378,12 @@ pub struct Session {
     /// never a reason to hide a chat — a chat is not put out of sight on a
     /// guess (bw-p61.17).
     pub begun_by: Option<String>,
-    /// Whether the owner named this chat by hand. Such a name is shown as it
+    /// Whether the user named this chat manually. Such a name is shown as it
     /// was typed, and the project's name template leaves it alone
     /// (workbench::chat_name).
     #[serde(default)]
     pub named_by_owner: bool,
-    /// Whether the app approves this chat's tool requests for the owner.
+    /// Whether the app approves this chat's tool requests for the user.
     /// Kept apart from the permission mode so it holds in any mode, plan
     /// included (`workbench::answering`).
     #[serde(default)]
@@ -409,11 +411,12 @@ impl Session {
     }
 }
 
-/// The owner's choice of where an orchestrator's workers run.
+/// The user's choice of where an orchestrator's workers run.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkersChoice {
-    pub brand: String,
+    #[serde(alias = "brand")]
+    pub provider: String,
     #[serde(default)]
     pub profile_id: Option<String>,
     #[serde(default)]
@@ -427,7 +430,7 @@ pub struct WorkersChoice {
 pub struct SessionPatch {
     /// Only ever changed together with `external_id`: a chat moves to another
     /// provider by starting a new conversation there (`switch_profile`).
-    pub brand: Option<String>,
+    pub provider: Option<String>,
     pub external_id: Option<Option<String>>,
     pub title: Option<Option<String>>,
     pub state: Option<String>,
@@ -469,7 +472,7 @@ pub struct SearchHit {
 pub struct Turn {
     pub session_id: String,
     pub project_id: String,
-    pub brand: String,
+    pub provider: String,
     pub at: String,
     pub usd: Option<f64>,
     pub input: Option<i64>,
@@ -482,7 +485,7 @@ pub struct Turn {
 pub struct Spend {
     pub day: String,
     pub project_id: String,
-    pub brand: String,
+    pub provider: String,
     pub usd: f64,
     pub tokens: i64,
 }
@@ -491,7 +494,7 @@ pub struct Spend {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StandingLimit {
     pub session_id: String,
-    pub brand: String,
+    pub provider: String,
     /// The notice's own seq, so one notice is acted on once.
     pub seq: i64,
     /// When the notice was written, which is what a bare "9pm" is the next
@@ -517,7 +520,7 @@ pub struct TokenStats {
     pub turns: i64,
     pub tool_calls: i64,
     pub forgettings: i64,
-    pub helper_count: i64,
+    pub subagent_count: i64,
     pub cost: Option<Value>,
 }
 
@@ -536,7 +539,9 @@ const BACKGROUND_OUTPUTS_SQL: &str = r#"SELECT tool_call_id, json_extract(output
 
 /// The calls the chat's items show still running, read off the item keys
 /// alone, so no other item's JSON is opened.
-const UNFINISHED_TOOLS_SQL: &str = r#"SELECT substr(item_key,6) FROM transcript_item
+/// The condition is `transcript_item_running`'s, word for word, so SQLite
+/// answers from that index.
+const UNFINISHED_TOOLS_SQL: &str = r#"SELECT substr(item_key,6) FROM transcript_item INDEXED BY transcript_item_running
    WHERE session_id = ?1 AND item_key >= 'tool:' AND item_key < 'tool;'
      AND json_extract(json,'$.status') = 'running'
      AND COALESCE(json_extract(json,'$.endedAt'),0) = 0"#;
@@ -544,7 +549,7 @@ const UNFINISHED_TOOLS_SQL: &str = r#"SELECT substr(item_key,6) FROM transcript_
 /// What every connection, the writer and each reader, reads the file with.
 ///
 /// SQLite's own default is a 2 MB page cache, too small to hold even the
-/// index pages one busy chat's reads walk. 16 MB held one chat's, but the
+/// index pages one busy chat's reads walk. 16 MB fit one chat's, but the
 /// database is 19 GB and the chat list's and a big chat's index pages were
 /// still read again each time. Each connection keeps 64 MB of its own (four
 /// connections, so 256 MB at most, and only as it fills), and maps the first
@@ -563,11 +568,11 @@ struct Growing {
 /// much of it. Storing rewrites the whole message, so a reply stored with
 /// every piece wrote its own length thousands of times.
 const GROWN_WAITS: std::time::Duration = std::time::Duration::from_secs(2);
-const GROWN_HELD: usize = 16 * 1024;
+const GROWN_MAX_BYTES: usize = 16 * 1024;
 
 /// How much streamed text a chat holds back from its items before folding it
 /// (`project_appended`).
-const PIECES_HELD: usize = 64 * 1024;
+const PENDING_DELTA_BYTES: usize = 64 * 1024;
 
 /// The item a streamed piece adds its text to, for a piece.
 fn piece_key(event: &Event) -> Option<String> {
@@ -595,6 +600,7 @@ impl Store {
             std::fs::create_dir_all(parent)
                 .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         }
+        crate::io_count::install();
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(Duration::from_secs(10))?;
         connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
@@ -625,6 +631,7 @@ impl Store {
     /// query-only: a read that tried to write would fail rather than take the
     /// write lock the sends and stops need (bw-0xeav.3).
     pub fn open_reader(path: &Path) -> rusqlite::Result<Self> {
+        crate::io_count::install();
         let connection = Connection::open_with_flags(
             path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -692,14 +699,14 @@ impl Store {
     pub fn create_session(&self, session: &Session) -> rusqlite::Result<()> {
         self.connection.execute(
             r#"INSERT INTO session
-                 (id, brand, external_id, project_id, project_path, cwd, model,
+                 (id, provider, external_id, project_id, project_path, cwd, model,
                   permission_mode, effort, collaboration_mode, profile, title, state,
                   origin, created_at, last_active_at, last_spoke_at, begun_by, auto_approve,
                   parent_session_id, workers)
                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"#,
             params![
                 session.id,
-                session.brand,
+                session.provider,
                 session.external_id,
                 session.project_id,
                 session.project_path,
@@ -742,7 +749,7 @@ impl Store {
         // Everything else kept by chat. `turn` stays: it is what was spent,
         // and the spend totals still count it.
         for table in [
-            "message", "held_message", "transcript_item", "transcript_projection", "transcript_agent", "held_piece",
+            "message", "queued_message", "transcript_item", "transcript_projection", "transcript_agent", "pending_delta",
             "removed_item",
         ] {
             transaction.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
@@ -774,10 +781,10 @@ impl Store {
         rows.collect()
     }
 
-    /// Write down that the owner has read these chats, in the states given.
+    /// Write down that the user has read these chats, in the states given.
     ///
     /// One transaction for the lot: clearing a tray is one act, and half of it
-    /// landing would leave the owner having read some of what he pressed once.
+    /// landing would leave the user having read some of what they pressed once.
     pub fn mark_read(&mut self, states: &[(String, String)], at: &str) -> rusqlite::Result<()> {
         let transaction = self.connection.transaction()?;
         for (session_id, state) in states {
@@ -795,7 +802,7 @@ impl Store {
     ///
     /// For when the project itself is deleted. The chats stay — the button that
     /// deletes a project promises its cards and files are untouched, and a
-    /// transcript is the owner's work, not the list's — but nothing will ever
+    /// transcript is the user's work, not the list's — but nothing will ever
     /// announce them again, so a row saying who has heard what about them is
     /// dead weight that only grows (bw-altj).
     pub fn forget_notices_for_project(&self, project_id: &str) -> rusqlite::Result<usize> {
@@ -841,9 +848,9 @@ impl Store {
         nullable("collaboration_mode", patch.collaboration_mode);
         nullable("profile", patch.profile);
         nullable("workers", patch.workers);
-        if let Some(brand) = patch.brand {
-            sets.push("brand = ?".to_string());
-            values.push(SqlValue::Text(brand));
+        if let Some(provider) = patch.provider {
+            sets.push("provider = ?".to_string());
+            values.push(SqlValue::Text(provider));
         }
         if let Some(state) = patch.state {
             self.note_when_it_appeared(id, &state)?;
@@ -902,14 +909,14 @@ impl Store {
         let was: Option<(String, Option<String>)> = self
             .connection
             .query_row(
-                "SELECT brand, external_id FROM session WHERE id = ?1",
+                "SELECT provider, external_id FROM session WHERE id = ?1",
                 [id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
         match was {
-            Some((brand, Some(left))) if Some(left.as_str()) != next => {
-                self.remember_external_alias(id, &brand, &left)
+            Some((provider, Some(left))) if Some(left.as_str()) != next => {
+                self.remember_external_alias(id, &provider, &left)
             }
             _ => Ok(()),
         }
@@ -975,7 +982,7 @@ impl Store {
     }
 
     /// Put each saved chat back in the folder its provider's record says it
-    /// was begun in, given as `(brand, external id, folder)`.
+    /// was begun in, given as `(provider, external id, folder)`.
     ///
     /// Rows adopted while the record was read by its last `cd` carry that
     /// folder, and the list files a chat by the folder it holds — so a chat
@@ -986,11 +993,11 @@ impl Store {
         let mut moved = 0;
         {
             let mut statement = transaction.prepare(
-                "UPDATE session SET cwd = ?3 WHERE brand = ?1 AND external_id = ?2 AND cwd <> ?3
+                "UPDATE session SET cwd = ?3 WHERE provider = ?1 AND external_id = ?2 AND cwd <> ?3
                    AND id NOT IN (SELECT session_id FROM session_moved)",
             )?;
-            for (brand, external_id, cwd) in found {
-                moved += statement.execute(params![brand, external_id, cwd])?;
+            for (provider, external_id, cwd) in found {
+                moved += statement.execute(params![provider, external_id, cwd])?;
             }
         }
         transaction.commit()?;
@@ -1038,42 +1045,42 @@ impl Store {
     fn remember_external_alias(
         &self,
         session_id: &str,
-        brand: &str,
+        provider: &str,
         external_id: &str,
     ) -> rusqlite::Result<()> {
         self.connection.execute(
-            r#"INSERT INTO session_external_alias (brand, external_id, session_id)
+            r#"INSERT INTO session_external_alias (provider, external_id, session_id)
                VALUES (?1, ?2, ?3)
-               ON CONFLICT (brand, external_id)
+               ON CONFLICT (provider, external_id)
                DO UPDATE SET session_id = excluded.session_id"#,
-            params![brand, external_id, session_id],
+            params![provider, external_id, session_id],
         )?;
         Ok(())
     }
 
-    /// The model this brand was last started on anywhere in this app.
+    /// The model this provider was last started on anywhere in this app.
     ///
     /// Not scoped to a project on purpose: the thing being remembered is which
-    /// model the person likes to work with on this machine, and a runtime that
+    /// model the user likes to work with on this machine, and a runtime that
     /// holds one model at a time makes that a property of the machine rather
     /// than of any one repository.
-    pub fn last_model_for_brand(&self, brand: &str) -> rusqlite::Result<Option<String>> {
+    pub fn last_model_for_provider(&self, provider: &str) -> rusqlite::Result<Option<String>> {
         self.connection
             .query_row(
-                "SELECT model FROM session WHERE brand = ?1 AND model IS NOT NULL \
+                "SELECT model FROM session WHERE provider = ?1 AND model IS NOT NULL \
                  ORDER BY COALESCE(last_spoke_at, last_active_at) DESC LIMIT 1",
-                [brand],
+                [provider],
                 |row| row.get::<_, String>(0),
             )
             .optional()
     }
 
-/// Whether a saved chat is really held in the project it is filed under.
+/// Whether a saved chat's folder is really in the project it is filed under.
 ///
 /// Provider discovery used to adopt every chat an adapter listed into
 /// whichever project was open at the time, and those rows are still on disk:
-/// 455 of the 643 filed under one project on the owner's own machine are held
-/// in other checkouts, in /tmp and in the home folder. The folder is the
+/// 455 of the 643 filed under one project on the user's own machine are
+    /// located in other checkouts, in /tmp and in the home folder. The folder is the
 /// answer, so the rows correct themselves as they are read rather than needing
 /// the store rewritten under a running app (bw-t9no.2).
 ///
@@ -1082,7 +1089,7 @@ impl Store {
 /// keeps it; `folders` holds each project's once per listing (bw-ggbj.1).
 /// A chat inside a project nested in it — one of `others`, or a folder with
 /// its own `.atelier` — is that project's, not this one's (bw-6twt.1).
-fn held_in_its_project(
+fn belongs_to_its_project(
     session: &Session,
     folders: &mut std::collections::HashMap<String, Vec<std::path::PathBuf>>,
     others: &[std::path::PathBuf],
@@ -1095,7 +1102,8 @@ fn held_in_its_project(
         .or_insert_with(|| {
             crate::workbench::provider::folders_of(std::path::Path::new(&session.project_path))
         });
-    crate::workbench::provider::held_in(std::path::Path::new(&session.cwd), folders, others)
+    crate::workbench::provider::belongs_to_project(std::path::Path::new(&session.cwd), folders, others,
+        )
 }
 
     /// What the sweep asks for: the chats in the middle of a turn.
@@ -1109,7 +1117,7 @@ fn held_in_its_project(
     /// sweep asks this every five seconds, so it must not reach the events at
     /// all: asking each chat's events cost one seek per chat into a table of
     /// millions of rows, and before that a pass over every state row ever
-    /// kept, 620 MB a tick on the owner's store (bw-y18u.1). That it reads no
+    /// kept, 620 MB a tick on the user's store (bw-y18u.1). That it reads no
     /// event is asserted in a test.
     fn active_session_sql() -> String {
         let placeholders = super::status::ACTIVE_STATES
@@ -1192,13 +1200,13 @@ fn held_in_its_project(
         found
     }
 
-    /// Restore-list rows: every saved chat held in the project, wherever it was
+    /// Restore-list rows: every saved chat located in the project, wherever it was
     /// started, except the ones an agent started.
     ///
     /// This is the quick answer the list draws before provider discovery
     /// finishes, so it must hold the same chats the full answer does. It used
     /// to also require a title, a recorded message or an app origin — a guard
-    /// against the kit's unnamed review agents, which `begun_by` now keeps out
+    /// against the SDK's unnamed review agents, which `begun_by` now keeps out
     /// by who started them. That guard hid every untitled chat begun in a
     /// terminal, which the full answer shows, so those rows dropped out on
     /// every refresh and came back when discovery finished (bw-og6k).
@@ -1214,7 +1222,7 @@ fn held_in_its_project(
         if everything {
             let mut found = self.list_sessions(project_id)?;
             let mut folders = std::collections::HashMap::new();
-            found.retain(|session| Self::held_in_its_project(session, &mut folders, others));
+            found.retain(|session| Self::belongs_to_its_project(session, &mut folders, others));
             return Ok(found);
         }
         let visible = "COALESCE(begun_by, '') <> 'agent'";
@@ -1236,7 +1244,7 @@ fn held_in_its_project(
                 .collect::<rusqlite::Result<_>>()?,
         };
         let mut folders = std::collections::HashMap::new();
-        found.retain(|session| Self::held_in_its_project(session, &mut folders, others));
+        found.retain(|session| Self::belongs_to_its_project(session, &mut folders, others));
         Ok(found)
     }
 
@@ -1316,10 +1324,10 @@ fn held_in_its_project(
     /// limit looks at (`limit_resume.rs`).
     ///
     /// Candidates come off `chat_notice_by_kind`, so the read touches
-    /// limit notices alone; each is then held to the rule `current_notices` draws by.
+    /// limit notices alone; each is then checked against the rule `current_notices` uses.
     pub fn standing_usage_limits(&self) -> rusqlite::Result<Vec<StandingLimit>> {
         let mut statement = self.connection.prepare(
-            r#"SELECT DISTINCT notice.session_id, session.brand FROM chat_notice AS notice
+            r#"SELECT DISTINCT notice.session_id, session.provider FROM chat_notice AS notice
                 JOIN session ON session.id=notice.session_id
                 WHERE notice.signal_kind='usage_limit' AND notice.type='provider.message'
                   AND session.origin='app'"#,
@@ -1328,13 +1336,13 @@ fn held_in_its_project(
             .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut standing = Vec::new();
-        for (session_id, brand) in candidates {
+        for (session_id, provider) in candidates {
             let limit = self
                 .standing_notices(&session_id)?
                 .into_iter()
                 .rfind(|(_, _, signal)| signal["kind"] == "usage_limit");
             if let Some((seq, at, signal)) = limit {
-                standing.push(StandingLimit { session_id, brand, seq, at, signal });
+                standing.push(StandingLimit { session_id, provider, seq, at, signal });
             }
         }
         Ok(standing)
@@ -1416,7 +1424,7 @@ fn held_in_its_project(
             }
         }
         let mut json = serde_json::to_string(event).map_err(json_error)?;
-        if carries_pictures(event.kind) && json.len() > BASE64_KEPT {
+        if carries_images(event.kind) && json.len() > BASE64_KEPT {
             let mut value = serde_json::to_value(event).map_err(json_error)?;
             if scrub_base64(&mut value) > 0 {
                 json = serde_json::to_string(&value).map_err(json_error)?;
@@ -1562,7 +1570,7 @@ fn held_in_its_project(
         }
         match event.kind {
             EventKind::ToolStarted => count("tool_calls")?,
-            EventKind::AgentStarted => count("helpers")?,
+            EventKind::AgentStarted => count("subagents")?,
             EventKind::Note if matches!(text("kind"), Some("compact" | "thread/compacted")) => {
                 count("forgettings")?
             }
@@ -1630,16 +1638,16 @@ fn held_in_its_project(
 
     /// The list's own clock, kept by the one event that moves it.
     ///
-    /// `last_spoke_at` is when the PERSON last spoke, which is what the chat
+    /// `last_spoke_at` is when the USER last spoke, which is what the chat
     /// list is ordered and dated by (bw-zhs9). Until now only a message sent
     /// from this app wrote it, so a chat worked in elsewhere had its clock
     /// carried by the live stream alone: the row showed the right minute until
     /// anything re-read the database, and then went back to the turn before —
-    /// the manager, watching a chat he was typing in from a terminal, saw its
-    /// time jump backwards the moment he opened it.
+    /// the manager, watching a chat they were typing in from a terminal, saw its
+    /// time jump backwards the moment they opened it.
     ///
     /// Forwards only. A chat is replayed from its record on every cold open,
-    /// and its whole past goes through here; the last thing he said is the
+    /// and its whole past goes through here; the last thing they said is the
     /// latest of them, never the earliest (bw-t26l.22).
     fn note_the_person_spoke(
         &self,
@@ -1700,9 +1708,9 @@ fn held_in_its_project(
         self.projected_agents.borrow_mut().clear();
     }
 
-    /// What the chat's helpers have done so far, as the lifecycle edges that
+    /// What the chat's subagents have done so far, as the lifecycle edges that
     /// say it: each one's start, then its finish or its latest totals. Used
-    /// once to restore finished helpers before accepting a new live helper
+    /// once to restore finished subagents before accepting a new live subagent
     /// signal after a process restart.
     pub fn agent_lifecycle_events(&self, session_id: &str) -> rusqlite::Result<Vec<Event>> {
         let mut events = Vec::new();
@@ -1824,18 +1832,18 @@ fn held_in_its_project(
         let counts: Option<(i64, i64, i64, i64)> = self
             .connection
             .prepare_cached(
-                "SELECT turns, tool_calls, helpers, forgettings FROM transcript_projection WHERE session_id=?1",
+                "SELECT turns, tool_calls, subagents, forgettings FROM transcript_projection WHERE session_id=?1",
             )?
             .query_row([session_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
             .optional()?;
-        let (turns, tool_calls, helper_count, forgettings) = counts.unwrap_or_default();
+        let (turns, tool_calls, subagent_count, forgettings) = counts.unwrap_or_default();
         let cost = self
             .connection
             .prepare_cached("SELECT json_extract(json,'$.cost') FROM view_event WHERE session_id=?1 AND slot='cost:tokens'")?
             .query_row([session_id], |row| row.get::<_, String>(0))
             .optional()?
             .and_then(|text| serde_json::from_str(&text).ok());
-        Ok(TokenStats { turns, tool_calls, forgettings, helper_count, cost })
+        Ok(TokenStats { turns, tool_calls, forgettings, subagent_count, cost })
     }
     pub fn timeline_count(&self, session_id: &str) -> rusqlite::Result<i64> {
         self.projection_number(session_id, "timeline")
@@ -1843,7 +1851,7 @@ fn held_in_its_project(
     pub fn followed_to(&self, session_id: &str) -> rusqlite::Result<Option<i64>> {
         self.connection
             .query_row(
-                "SELECT CASE WHEN imported_recipe>=CASE brand WHEN 'claude' THEN ?1 ELSE ?2 END THEN followed_to ELSE NULL END FROM session WHERE id=?3",
+                "SELECT CASE WHEN imported_recipe>=CASE provider WHEN 'claude' THEN ?1 ELSE ?2 END THEN followed_to ELSE NULL END FROM session WHERE id=?3",
                 rusqlite::params![CLAUDE_IMPORT_RECIPE, IMPORT_RECIPE, session_id],
                 |row| row.get(0),
             )
@@ -1859,7 +1867,7 @@ fn held_in_its_project(
     }
     pub fn mark_imported(&self, session_id: &str) -> rusqlite::Result<usize> {
         self.connection.execute(
-            "UPDATE session SET imported_at=?1,imported_recipe=CASE brand WHEN 'claude' THEN ?2 ELSE ?3 END,followed_to=NULL,followed_drawn=NULL WHERE id=?4",
+            "UPDATE session SET imported_at=?1,imported_recipe=CASE provider WHEN 'claude' THEN ?2 ELSE ?3 END,followed_to=NULL,followed_drawn=NULL WHERE id=?4",
             rusqlite::params![chrono::Utc::now().to_rfc3339(), CLAUDE_IMPORT_RECIPE, IMPORT_RECIPE, session_id],
         )
     }
@@ -2046,12 +2054,12 @@ fn held_in_its_project(
         }
         let at = menu["at"].as_str().map(str::to_string).unwrap_or_else(|| chrono::Utc::now().to_rfc3339());
         self.connection.execute(
-            "INSERT INTO provider_catalogue (brand, profile, project_id, project_path, at, json)
+            "INSERT INTO provider_catalogue (provider, profile, project_id, project_path, at, json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (brand, profile, project_id, project_path)
+             ON CONFLICT (provider, profile, project_id, project_path)
              DO UPDATE SET at = excluded.at, json = excluded.json",
             params![
-                session.brand,
+                session.provider,
                 session.profile.unwrap_or_default(),
                 session.project_id,
                 session.project_path,
@@ -2083,12 +2091,12 @@ fn held_in_its_project(
     /// The models and efforts a provider account last offered, for a chat
     /// choosing what its workers start on: what it offered in this project
     /// if it has run here, else what it offered most recently anywhere.
-    pub fn account_catalogue(&self, brand: &str, profile: &str, project_id: &str, project_path: &str) -> rusqlite::Result<Option<Value>> {
+    pub fn account_catalogue(&self, provider: &str, profile: &str, project_id: &str, project_path: &str) -> rusqlite::Result<Option<Value>> {
         self.connection
             .query_row(
-                "SELECT json FROM provider_catalogue WHERE brand = ?1 AND profile = ?2
+                "SELECT json FROM provider_catalogue WHERE provider = ?1 AND profile = ?2
                  ORDER BY (project_id = ?3 AND project_path = ?4) DESC, at DESC LIMIT 1",
-                params![brand, profile, project_id, project_path],
+                params![provider, profile, project_id, project_path],
                 |row| row.get::<_, String>(0),
             )
             .optional()?
@@ -2103,9 +2111,9 @@ fn held_in_its_project(
         self.connection
             .query_row(
                 "SELECT json FROM provider_catalogue
-                 WHERE brand = ?1 AND profile = ?2 AND project_id = ?3 AND project_path = ?4",
+                 WHERE provider = ?1 AND profile = ?2 AND project_id = ?3 AND project_path = ?4",
                 params![
-                    session.brand,
+                    session.provider,
                     session.profile.as_deref().unwrap_or_default(),
                     session.project_id,
                     session.project_path,
@@ -2117,7 +2125,7 @@ fn held_in_its_project(
             .transpose()
     }
 
-    /// The title the person explicitly chose, distinct from the provider's
+    /// The title the user explicitly chose, distinct from the provider's
     /// generated session title. Old rename events predate `titleSource`; their
     /// exact app-written shape remains recognizable so the first shipped
     /// version of Rename is repaired on upgrade rather than asking for another
@@ -2146,9 +2154,9 @@ fn held_in_its_project(
         self.connection
             .prepare_cached("INSERT OR IGNORE INTO message (session_id, message_id, role, text, at) VALUES (?1,?2,?3,'',?4)")?
             .execute(params![session_id, message_id, role, at])?;
-        // An agent's reply arrives in thousands of pieces and is held
-        // (`grow_message`). What a person wrote is stored at once: it is one
-        // piece, and it is read back the moment it is sent.
+        // An agent's reply arrives as thousands of deltas and is buffered in
+        // memory (`grow_message`). A user message is stored at once: it is a
+        // single piece, and it is read back as soon as it is sent.
         if role == "assistant" && !self.reader {
             self.growing.borrow_mut().insert(
                 (session_id.to_string(), message_id.to_string()),
@@ -2160,8 +2168,8 @@ fn held_in_its_project(
 
     /// Add a piece to a message.
     ///
-    /// A piece of a reply opened by this process is held, and the stored
-    /// message is rewritten at most every `GROWN_WAITS` or `GROWN_HELD` bytes,
+    /// A delta of a reply opened by this process is buffered, and the stored
+    /// message is rewritten at most every `GROWN_WAITS` or `GROWN_MAX_BYTES` bytes,
     /// when anything else happens in the chat (`store_grown`) and before the
     /// messages are read here.
     pub fn grow_message(
@@ -2172,15 +2180,15 @@ fn held_in_its_project(
     ) -> rusqlite::Result<()> {
         let key = (session_id.to_string(), message_id.to_string());
         let mut growing = self.growing.borrow_mut();
-        let Some(held) = growing.get_mut(&key) else {
+        let Some(buffered) = growing.get_mut(&key) else {
             return self.add_to_message(session_id, message_id, text);
         };
-        held.text.push_str(text);
-        if held.text.len() < GROWN_HELD && held.stored_at.elapsed() < GROWN_WAITS {
+        buffered.text.push_str(text);
+        if buffered.text.len() < GROWN_MAX_BYTES && buffered.stored_at.elapsed() < GROWN_WAITS {
             return Ok(());
         }
-        let text = std::mem::take(&mut held.text);
-        held.stored_at = std::time::Instant::now();
+        let text = std::mem::take(&mut buffered.text);
+        buffered.stored_at = std::time::Instant::now();
         drop(growing);
         self.add_to_message(session_id, message_id, &text)
     }
@@ -2195,7 +2203,7 @@ fn held_in_its_project(
         Ok(())
     }
 
-    /// Store what is held of a chat's streamed replies and stop holding them:
+    /// Store the buffered text of a chat's streamed replies and stop buffering them:
     /// something other than a piece of text happened in the chat, so its
     /// replies so far are complete. `None` is every chat.
     pub fn store_grown(&self, session_id: Option<&str>) -> rusqlite::Result<()> {
@@ -2209,38 +2217,38 @@ fn held_in_its_project(
                 .filter(|(session, _)| session_id.is_none_or(|id| id == session))
                 .cloned()
                 .collect();
-            keys.into_iter().filter_map(|key| growing.remove(&key).map(|held| (key, held))).collect()
+            keys.into_iter().filter_map(|key| growing.remove(&key).map(|buffered| (key, buffered))).collect()
         };
-        for ((session, message), held) in ended {
-            self.add_to_message(&session, &message, &held.text)?;
+        for ((session, message), buffered) in ended {
+            self.add_to_message(&session, &message, &buffered.text)?;
         }
         Ok(())
     }
 
-    /// Store everything held and keep holding: the messages are about to be
+    /// Store all buffered text and keep buffering: the messages are about to be
     /// read on this connection.
     fn store_grown_now(&self) -> rusqlite::Result<()> {
         if self.growing.borrow().is_empty() {
             return Ok(());
         }
-        let held: Vec<_> = self
+        let buffered: Vec<_> = self
             .growing
             .borrow_mut()
             .iter_mut()
-            .filter(|(_, held)| !held.text.is_empty())
-            .map(|(key, held)| {
-                held.stored_at = std::time::Instant::now();
-                (key.clone(), std::mem::take(&mut held.text))
+            .filter(|(_, buffered)| !buffered.text.is_empty())
+            .map(|(key, buffered)| {
+                buffered.stored_at = std::time::Instant::now();
+                (key.clone(), std::mem::take(&mut buffered.text))
             })
             .collect();
-        for ((session, message), text) in held {
+        for ((session, message), text) in buffered {
             self.add_to_message(&session, &message, &text)?;
         }
         Ok(())
     }
 
     /// Store what has waited `GROWN_WAITS`, so a reply that stopped arriving
-    /// part way is not held for good. The replies stay held.
+    /// part way is not buffered indefinitely. The replies stay buffered.
     pub fn store_grown_that_waited(&self) -> rusqlite::Result<()> {
         if self.growing.borrow().is_empty() {
             return Ok(());
@@ -2249,10 +2257,12 @@ fn held_in_its_project(
             .growing
             .borrow_mut()
             .iter_mut()
-            .filter(|(_, held)| !held.text.is_empty() && held.stored_at.elapsed() >= GROWN_WAITS)
-            .map(|(key, held)| {
-                held.stored_at = std::time::Instant::now();
-                (key.clone(), std::mem::take(&mut held.text))
+            .filter(|(_, buffered)| {
+                !buffered.text.is_empty() && buffered.stored_at.elapsed() >= GROWN_WAITS
+            })
+            .map(|(key, buffered)| {
+                buffered.stored_at = std::time::Instant::now();
+                (key.clone(), std::mem::take(&mut buffered.text))
             })
             .collect();
         for ((session, message), text) in waited {
@@ -2271,22 +2281,22 @@ fn held_in_its_project(
     }
 
     /**
-     * The messages a reader wrote while the agent was working and chose to
-     * hold rather than interrupt with.
+     * Queue a message the user sent while the agent was running a turn,
+     * instead of interrupting the turn.
      *
-     * A held message is the reader's, not the provider's: it is kept here
-     * rather than in the event stream so it survives a reload and a restart,
-     * and so every window watching the chat sees the same waiting line. It
-     * becomes an ordinary message only when it is sent, either by the chat
-     * settling or by the reader pushing it through.
+     * Queued messages belong to the user, not the provider: they are stored
+     * here rather than in the event stream so they survive a reload and a
+     * restart, and every window showing the chat sees the same queue. A
+     * queued message becomes an ordinary message only when it is sent, either
+     * when the turn ends or when the user sends it immediately.
      *
-     * `sending` is the whole of the race control. Two drains can look at the
-     * same chat in the same instant — the five-second sweep and the event that
-     * ended the turn — and both would otherwise take the same line and send it
-     * twice. Taking a line is a conditional update, so exactly one of them
-     * comes away with it, and a send that fails puts it back (bw-r54j.2).
+     * The `sending` column prevents double sends. Two drains can check the
+     * same chat at the same moment (the five-second sweep and the event that
+     * ended the turn), and both would otherwise take the same message and send
+     * it twice. Taking a message is a conditional update, so exactly one of
+     * them gets it, and a failed send puts it back (bw-r54j.2).
      */
-    pub fn hold_message(
+    pub fn queue_message(
         &self,
         session_id: &str,
         id: &str,
@@ -2299,13 +2309,13 @@ fn held_in_its_project(
         let position: i64 = self
             .connection
             .query_row(
-                "SELECT COALESCE(MAX(position), 0) + 1 FROM held_message WHERE session_id = ?1",
+                "SELECT COALESCE(MAX(position), 0) + 1 FROM queued_message WHERE session_id = ?1",
                 params![session_id],
                 |row| row.get(0),
             )
             .unwrap_or(1);
         self.connection.prepare_cached(
-            "INSERT INTO held_message (id, session_id, position, text, images, parts, held_at, sending, origin)
+            "INSERT INTO queued_message (id, session_id, position, text, images, parts, queued_at, sending, origin)
              VALUES (?1,?2,?3,?4,?5,?6,?7,0,?8)",
         )?.execute(params![
             id,
@@ -2317,13 +2327,13 @@ fn held_in_its_project(
             at,
             from.map(Value::to_string)
         ])?;
-        Ok(held_row(id, session_id, text, images.clone(), parts.cloned(), from.cloned(), at, false))
+        Ok(queued_row(id, session_id, text, images.clone(), parts.cloned(), from.cloned(), at, false))
     }
 
-    /// Every message this chat is holding, oldest first.
-    pub fn held_messages(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
+    /// Every queued message of this chat, oldest first.
+    pub fn queued_messages(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
         let mut statement = self.connection.prepare_cached(
-            "SELECT id, text, images, parts, held_at, pushed, origin FROM held_message
+            "SELECT id, text, images, parts, queued_at, pushed, origin FROM queued_message
              WHERE session_id = ?1 ORDER BY position",
         )?;
         let rows = statement.query_map(params![session_id], |row| {
@@ -2334,7 +2344,7 @@ fn held_in_its_project(
             let at: String = row.get(4)?;
             let pushed: bool = row.get(5)?;
             let from: Option<String> = row.get(6)?;
-            Ok(held_row(
+            Ok(queued_row(
                 &id,
                 session_id,
                 &text,
@@ -2348,75 +2358,75 @@ fn held_in_its_project(
         rows.collect()
     }
 
-    /// Whether this chat has a held message no sender has claimed yet.
-    pub fn has_waiting_message(&self, session_id: &str) -> rusqlite::Result<bool> {
+    /// Whether this chat has a queued message no sender has claimed yet.
+    pub fn has_queued_message(&self, session_id: &str) -> rusqlite::Result<bool> {
         self.connection
-            .prepare_cached("SELECT EXISTS (SELECT 1 FROM held_message WHERE session_id = ?1 AND sending = 0)")?
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM queued_message WHERE session_id = ?1 AND sending = 0)")?
             .query_row(params![session_id], |row| row.get(0))
     }
 
     /**
-     * Claim one held message for sending, or nothing when another sender
+     * Claim one queued message for sending, or nothing when another sender
      * already has it.
      *
-     * `id` names a message the reader pushed; without one this takes the
+     * `id` names a message the user pushed; without one this takes the
      * oldest, which is what a settled chat does on its own.
      */
-    pub fn take_held(
+    pub fn take_queued(
         &self,
         session_id: &str,
         id: Option<&str>,
     ) -> rusqlite::Result<Option<Value>> {
-        let held = self.held_messages(session_id)?;
+        let queued = self.queued_messages(session_id)?;
         let wanted = match id {
-            Some(id) => held.into_iter().find(|row| row["id"] == json!(id)),
-            None => held.into_iter().next(),
+            Some(id) => queued.into_iter().find(|row| row["id"] == json!(id)),
+            None => queued.into_iter().next(),
         };
         let Some(wanted) = wanted else {
             return Ok(None);
         };
         let taken = self
             .connection
-            .prepare_cached("UPDATE held_message SET sending = 1 WHERE id = ?1 AND sending = 0")?
+            .prepare_cached("UPDATE queued_message SET sending = 1 WHERE id = ?1 AND sending = 0")?
             .execute(params![wanted["id"].as_str().unwrap_or_default()])?;
         Ok((taken == 1).then_some(wanted))
     }
 
     /**
-     * Move a waiting message to the front of its chat's queue, because the
-     * reader asked for it now.
+     * Move a queued message to the front of its chat's queue, because the
+     * user chose to send it now.
      *
-     * The turn is being interrupted for this message, so it is the one the
-     * turn's end sends, whatever was waiting before it, and it is marked
-     * pushed: the reader has sent it, and it is drawn as sent. None when it is
-     * not waiting any more: already on its way, dropped, or never this chat's.
+     * The turn is being interrupted for this message, so it is the one sent
+     * when the turn ends, ahead of any message queued before it, and it is
+     * marked pushed: the user has sent it, and it is shown as sent. None when
+     * it is no longer queued: already being sent, dropped, or not in this chat.
      */
     pub fn put_first(&self, session_id: &str, id: &str) -> rusqlite::Result<Option<Value>> {
         let moved = self.connection.prepare_cached(
-            "UPDATE held_message
-             SET position = (SELECT MIN(position) - 1 FROM held_message WHERE session_id = ?1),
+            "UPDATE queued_message
+             SET position = (SELECT MIN(position) - 1 FROM queued_message WHERE session_id = ?1),
                  pushed = 1
              WHERE id = ?2 AND session_id = ?1 AND sending = 0",
         )?.execute(params![session_id, id])?;
         if moved == 0 {
             return Ok(None);
         }
-        Ok(self.held_messages(session_id)?.into_iter().find(|row| row["id"] == json!(id)))
+        Ok(self.queued_messages(session_id)?.into_iter().find(|row| row["id"] == json!(id)))
     }
 
     /**
-     * Put pushed messages back to plain waiting, because the turn they were
-     * pushed into was stopped rather than ended for them. Answers the rows it
-     * changed, first in line first.
+     * Return pushed messages to the queue, because the turn they were pushed
+     * into was stopped rather than ended for them. Returns the changed rows,
+     * in queue order.
      */
-    pub fn unpush_held(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
+    pub fn unpush_queued(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
         let pushed: Vec<Value> = self
-            .held_messages(session_id)?
+            .queued_messages(session_id)?
             .into_iter()
             .filter(|row| row["pushed"] == json!(true))
             .collect();
         self.connection
-            .prepare_cached("UPDATE held_message SET pushed = 0 WHERE session_id = ?1")?
+            .prepare_cached("UPDATE queued_message SET pushed = 0 WHERE session_id = ?1")?
             .execute(params![session_id])?;
         Ok(pushed
             .into_iter()
@@ -2429,37 +2439,37 @@ fn held_in_its_project(
 
     /// Put a claimed message back, because the send it was claimed for failed.
     /// It is waiting again, so it is no longer drawn as sent.
-    pub fn release_held(&self, id: &str) -> rusqlite::Result<()> {
+    pub fn release_queued(&self, id: &str) -> rusqlite::Result<()> {
         self.connection
-            .prepare_cached("UPDATE held_message SET sending = 0, pushed = 0 WHERE id = ?1")?
+            .prepare_cached("UPDATE queued_message SET sending = 0, pushed = 0 WHERE id = ?1")?
             .execute(params![id])?;
         Ok(())
     }
 
     /**
-     * Drop a held message at the reader's word.
+     * Delete a queued message at the user's request.
      *
-     * A message already claimed for sending is not the reader's to drop: it is
-     * on its way, and deleting the row here would leave the transcript with a
-     * message nothing is holding and nothing can put back. Those answer None,
-     * the same as an id this chat never held.
+     * A message already claimed for sending cannot be dropped: it is being
+     * sent, and deleting the row here would leave the transcript with a
+     * message that is neither queued nor recoverable. Those return None, the
+     * same as an id this chat never queued.
      */
-    pub fn drop_held(&self, session_id: &str, id: &str) -> rusqlite::Result<Option<Value>> {
-        let held = self
-            .held_messages(session_id)?
+    pub fn drop_queued(&self, session_id: &str, id: &str) -> rusqlite::Result<Option<Value>> {
+        let queued = self
+            .queued_messages(session_id)?
             .into_iter()
             .find(|row| row["id"] == json!(id));
         let gone = self
             .connection
-            .prepare_cached("DELETE FROM held_message WHERE id = ?1 AND session_id = ?2 AND sending = 0")?
+            .prepare_cached("DELETE FROM queued_message WHERE id = ?1 AND session_id = ?2 AND sending = 0")?
             .execute(params![id, session_id])?;
-        Ok((gone == 1).then_some(held).flatten())
+        Ok((gone == 1).then_some(queued).flatten())
     }
 
     /// Forget a claimed message once its send was accepted.
-    pub fn forget_held(&self, id: &str) -> rusqlite::Result<()> {
+    pub fn forget_queued(&self, id: &str) -> rusqlite::Result<()> {
         self.connection
-            .prepare_cached("DELETE FROM held_message WHERE id = ?1")?
+            .prepare_cached("DELETE FROM queued_message WHERE id = ?1")?
             .execute(params![id])?;
         Ok(())
     }
@@ -2473,7 +2483,7 @@ fn held_in_its_project(
         let mut statement = self.connection.prepare(
             r#"SELECT m.session_id, m.message_id, m.role, m.text, m.at, s.title, s.project_id
                -- Left, so a message is never dropped for want of a chat row to
-               -- name it. A hit the reader cannot place still says the word
+               -- name it. A hit the user cannot place still says the word
                -- was said; a hit that is not returned says it never was.
                FROM message m LEFT JOIN session s ON s.id = m.session_id
                WHERE m.text LIKE ?1 ESCAPE '\' ORDER BY m.at DESC LIMIT ?2"#,
@@ -2527,7 +2537,7 @@ fn held_in_its_project(
 
     /// Every message of a chat, oldest first, as `User:` and `Assistant:`
     /// paragraphs: what `atelier tool chat read` prints for an agent handed a
-    /// reference to this chat (bw-mi3s.3). The person's messages are their own
+    /// reference to this chat (bw-mi3s.3). The user's messages are their own
     /// words, without the blocks Atelier added to them.
     pub fn chat_text(&self, session_id: &str) -> rusqlite::Result<String> {
         self.store_grown_now()?;
@@ -2549,7 +2559,7 @@ fn held_in_its_project(
         Ok(lines.join("\n\n"))
     }
 
-    /// What chat `session_id` was asked to do, oldest first: the owner's own
+    /// What chat `session_id` was asked to do, oldest first: the user's own
     /// words and the lines Atelier sent that carry a request (`tell::asking`),
     /// without the blocks Atelier added; not its ledger summaries, warnings or
     /// reports.
@@ -2658,12 +2668,12 @@ fn held_in_its_project(
     pub fn remember_turn(&self, turn: &Turn) -> rusqlite::Result<()> {
         self.connection.execute(
             r#"INSERT OR REPLACE INTO turn
-                 (session_id, project_id, brand, day, at, usd, input, output, total)
+                 (session_id, project_id, provider, day, at, usd, input, output, total)
                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"#,
             params![
                 turn.session_id,
                 turn.project_id,
-                turn.brand,
+                turn.provider,
                 turn.at.get(..10).unwrap_or(&turn.at),
                 turn.at,
                 turn.usd,
@@ -2698,10 +2708,10 @@ fn held_in_its_project(
         at: &str,
         cost: &serde_json::Value,
     ) -> rusqlite::Result<()> {
-        let Some((project_id, brand)) = self
+        let Some((project_id, provider)) = self
             .connection
             .query_row(
-                "SELECT project_id, brand FROM session WHERE id = ?1",
+                "SELECT project_id, provider FROM session WHERE id = ?1",
                 params![session_id],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
             )
@@ -2722,7 +2732,7 @@ fn held_in_its_project(
         let turn = Turn {
             session_id: session_id.to_string(),
             project_id,
-            brand,
+            provider,
             // The day is cut from this, so an event that arrived without a
             // clock would file itself under the empty day and never group.
             at: if at.len() >= 10 {
@@ -2745,16 +2755,16 @@ fn held_in_its_project(
 
     pub fn spend(&self) -> rusqlite::Result<Vec<Spend>> {
         let mut statement = self.connection.prepare(
-            r#"SELECT day, project_id, brand,
+            r#"SELECT day, project_id, provider,
                       COALESCE(SUM(usd), 0), COALESCE(SUM(total), 0)
-               FROM turn GROUP BY day, project_id, brand ORDER BY day"#,
+               FROM turn GROUP BY day, project_id, provider ORDER BY day"#,
         )?;
         let found = statement
             .query_map([], |row| {
                 Ok(Spend {
                     day: row.get(0)?,
                     project_id: row.get(1)?,
-                    brand: row.get(2)?,
+                    provider: row.get(2)?,
                     usd: row.get(3)?,
                     tokens: row.get(4)?,
                 })
@@ -2781,7 +2791,7 @@ fn held_in_its_project(
             }
         };
         Ok(Some(json!({
-            // A call whose arguments are not an object has none: the reader
+            // A call whose arguments are not an object has none: the user
             // is handed an empty object rather than a null it would read a
             // key off (bw-t26l.20).
             "input": read(input, json!({}))?,
@@ -2790,9 +2800,9 @@ fn held_in_its_project(
         })))
     }
 
-    /// Fold `events` into the chat's stored items and helpers, rewriting
+    /// Fold `events` into the chat's stored items and subagents, rewriting
     /// only the rows each one can affect, inside the caller's transaction.
-    /// `agents` are the chat's stored helpers; the helpers after `events`
+    /// `agents` are the chat's stored subagents; the subagents after `events`
     /// are returned.
     fn project_events(
         &self,
@@ -2802,7 +2812,7 @@ fn held_in_its_project(
         mut agents: Vec<Value>,
     ) -> rusqlite::Result<Vec<Value>> {
         let events = joined_pieces(events);
-        let mut helpers_changed = false;
+        let mut subagents_changed = false;
         let mut next_position: i64 = transaction.query_row(
             "SELECT COALESCE(MAX(position), 0) + 1 FROM transcript_item WHERE session_id = ?1",
             [session_id],
@@ -2821,7 +2831,7 @@ fn held_in_its_project(
                 "items".into(),
                 Value::Array(selected.into_iter().map(|(_, item)| item).collect()),
             );
-            // Helpers are copied only for an event that can change them, to
+            // Subagents are copied only for an event that can change them, to
             // tell afterwards what changed; every other event moves them in
             // and back out.
             let was = crate::workbench::projection::changes_agents(&event.kind).then(|| agents.clone());
@@ -2878,21 +2888,21 @@ fn held_in_its_project(
             }
             agents = projection.take_agents();
             let Some(was) = was else { continue };
-            let same_helpers = |left: &[Value], right: &[Value]| {
+            let same_subagents = |left: &[Value], right: &[Value]| {
                 left.len() == right.len()
                     && left.iter().zip(right).all(|(left, right)| left["id"] == right["id"])
             };
             if agents == was {
-                // Nothing a helper shows changed.
+                // Nothing a subagent shows changed.
                 continue;
             }
-            helpers_changed = true;
-            let kept = agents.len() >= was.len() && same_helpers(&agents[..was.len()], &was);
+            subagents_changed = true;
+            let kept = agents.len() >= was.len() && same_subagents(&agents[..was.len()], &was);
             if kept {
-                // The same helpers in the same order, perhaps with new ones
+                // The same subagents in the same order, perhaps with new ones
                 // after them: only the ones that changed and the new ones are
-                // written, not every helper the chat ever ran. Rewriting them
-                // all for each new helper made a chat of 800 helpers write
+                // written, not every subagent the chat ever ran. Rewriting them
+                // all for each new subagent made a chat of 800 subagents write
                 // 320,000 rows.
                 for agent in &agents[was.len()..] {
                     transaction
@@ -2941,7 +2951,7 @@ fn held_in_its_project(
                 }
             }
         }
-        if helpers_changed {
+        if subagents_changed {
             let (finished, live): (Vec<&Value>, Vec<&Value>) =
                 agents.iter().partition(|agent| agent_is_finished(agent));
             transaction
@@ -2957,16 +2967,16 @@ fn held_in_its_project(
         Ok(agents)
     }
 
-    /// Fold one written event into the chat's items and helpers.
+    /// Fold one written event into the chat's items and subagents.
     fn project_appended(&self, session_id: &str, seq: i64, mut event: Event) -> rusqlite::Result<()> {
         event.fields.insert("seq".into(), json!(seq));
         super::wire::bound_event(&mut event);
         // A reply streams in as many small pieces, and folding each into its
         // item rewrote the whole item every time: a 600 KB reply in 2,000
-        // pieces wrote about a gigabyte. A piece whose item is already there
-        // waits in `held_piece` and is folded with the next other event, or
-        // once `PIECES_HELD` bytes wait; a page shows the waiting text on top
-        // of its item (`with_held_pieces`).
+        // pieces wrote about a gigabyte. A piece whose item already exists
+        // waits in `pending_delta` and is folded with the next other event, or
+        // once `PENDING_DELTA_BYTES` bytes wait; a page shows the waiting text on top
+        // of its item (`with_pending_deltas`).
         if let Some(key) = piece_key(&event) {
             let there = self
                 .connection
@@ -2975,34 +2985,34 @@ fn held_in_its_project(
             if there {
                 let text = event.fields.get("text").and_then(Value::as_str).unwrap_or_default();
                 self.connection
-                    .prepare_cached("INSERT OR REPLACE INTO held_piece VALUES (?1,?2,?3,?4)")?
+                    .prepare_cached("INSERT OR REPLACE INTO pending_delta VALUES (?1,?2,?3,?4)")?
                     .execute(params![session_id, seq, key, text])?;
                 let waiting: i64 = self
                     .connection
-                    .prepare_cached("SELECT COALESCE(SUM(length(text)),0) FROM held_piece WHERE session_id=?1")?
+                    .prepare_cached("SELECT COALESCE(SUM(length(text)),0) FROM pending_delta WHERE session_id=?1")?
                     .query_row([session_id], |row| row.get(0))?;
-                if (waiting as usize) < PIECES_HELD {
+                if (waiting as usize) < PENDING_DELTA_BYTES {
                     return Ok(());
                 }
-                return self.fold_held(session_id, None);
+                return self.fold_pending_deltas(session_id, None);
             }
         }
-        self.fold_held(session_id, Some(event))
+        self.fold_pending_deltas(session_id, Some(event))
     }
 
     /// Fold the chat's waiting pieces, then `event`.
-    fn fold_held(&self, session_id: &str, event: Option<Event>) -> rusqlite::Result<()> {
-        let held: Vec<(i64, String, String)> = self
+    fn fold_pending_deltas(&self, session_id: &str, event: Option<Event>) -> rusqlite::Result<()> {
+        let pending: Vec<(i64, String, String)> = self
             .connection
-            .prepare_cached("SELECT seq, item_key, text FROM held_piece WHERE session_id=?1 ORDER BY seq")?
+            .prepare_cached("SELECT seq, item_key, text FROM pending_delta WHERE session_id=?1 ORDER BY seq")?
             .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let mut events = Vec::with_capacity(held.len() + 1);
-        if !held.is_empty() {
+        let mut events = Vec::with_capacity(pending.len() + 1);
+        if !pending.is_empty() {
             self.connection
-                .prepare_cached("DELETE FROM held_piece WHERE session_id=?1")?
+                .prepare_cached("DELETE FROM pending_delta WHERE session_id=?1")?
                 .execute([session_id])?;
-            for (seq, key, text) in held {
+            for (seq, key, text) in pending {
                 let (kind, id) = key.split_once(':').unwrap_or_default();
                 let kind = if kind == "thinking" { "thinking.delta" } else { "text.delta" };
                 let piece = json!({"type": kind, "sessionId": session_id, "messageId": id, "text": text, "seq": seq});
@@ -3013,18 +3023,18 @@ fn held_in_its_project(
         self.fold_appended(session_id, events)
     }
 
-    /// `rows` with the text still waiting in `held_piece` added to its items.
-    fn with_held_pieces(&self, session_id: &str, rows: &mut [(i64, Value)]) -> rusqlite::Result<()> {
-        let held: Vec<(String, String)> = self
+    /// `rows` with the text still waiting in `pending_delta` added to its items.
+    fn with_pending_deltas(&self, session_id: &str, rows: &mut [(i64, Value)]) -> rusqlite::Result<()> {
+        let pending: Vec<(String, String)> = self
             .connection
-            .prepare_cached("SELECT item_key, text FROM held_piece WHERE session_id=?1 ORDER BY seq")?
+            .prepare_cached("SELECT item_key, text FROM pending_delta WHERE session_id=?1 ORDER BY seq")?
             .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        if held.is_empty() {
+        if pending.is_empty() {
             return Ok(());
         }
         let mut waiting: HashMap<String, String> = HashMap::new();
-        for (key, text) in held {
+        for (key, text) in pending {
             waiting.entry(key).or_default().push_str(&text);
         }
         for (_, item) in rows.iter_mut() {
@@ -3048,7 +3058,7 @@ fn held_in_its_project(
         let seq = last.fields.get("seq").and_then(Value::as_i64).unwrap_or_default();
         if last.kind == EventKind::TranscriptReset {
             self.projected_agents.borrow_mut().remove(session_id);
-            for table in ["transcript_item", "transcript_agent", "removed_item", "held_piece"] {
+            for table in ["transcript_item", "transcript_agent", "removed_item", "pending_delta"] {
                 self.connection
                     .prepare_cached(&format!("DELETE FROM {table} WHERE session_id=?1"))?
                     .execute([session_id])?;
@@ -3068,15 +3078,15 @@ fn held_in_its_project(
             .query_row([session_id], |row| row.get(0))
             .optional()?
             .unwrap_or_default();
-        // The helpers held from the last event folded, if nothing else has
-        // moved the items since; read again otherwise.
-        let held_agents = self
+        // The subagents cached from the last folded event, if nothing else has
+        // changed the items since; read again otherwise.
+        let cached_agents = self
             .projected_agents
             .borrow_mut()
             .remove(session_id)
             .filter(|(at, _)| *at == projected)
             .map(|(_, agents)| agents);
-        let agents = match held_agents {
+        let agents = match cached_agents {
             Some(agents) => agents,
             None => self.projected_agents_without_ensuring(session_id)?,
         };
@@ -3099,7 +3109,7 @@ fn held_in_its_project(
         limit: usize,
     ) -> rusqlite::Result<TranscriptItemPage> {
         let newest_seq = self.newest_seq(session_id)?;
-        let ceiling = before.filter(|cursor| *cursor > 0).unwrap_or(i64::MAX);
+        let max_seq = before.filter(|cursor| *cursor > 0).unwrap_or(i64::MAX);
         let read = |row: &rusqlite::Row<'_>| -> rusqlite::Result<(i64, Value)> {
             let json: String = row.get(1)?;
             Ok((row.get(0)?, serde_json::from_str(&json).map_err(json_error)?))
@@ -3111,7 +3121,7 @@ fn held_in_its_project(
                      WHERE session_id = ?1 AND visible = 1 AND nested = 0 AND position < ?2
                      ORDER BY position DESC LIMIT ?3"#,
             )?
-            .query_map(params![session_id, ceiling, limit as i64], read)?
+            .query_map(params![session_id, max_seq, limit as i64], read)?
             .collect::<rusqlite::Result<_>>()?;
         rows.reverse();
         let oldest = rows.first().map(|row| row.0);
@@ -3122,8 +3132,8 @@ fn held_in_its_project(
             )?.query_row(params![session_id, cursor], |row| row.get::<_, bool>(0))?,
             None => false,
         };
-        // The helpers' newest rows below the page, counted apart from the
-        // chat's own items: a helper's thought begun before the page's
+        // The subagents' newest rows below the page, counted apart from the
+        // chat's own items: a subagent's thought begun before the page's
         // oldest item is still on it while it runs.
         let nested = self
             .connection
@@ -3132,11 +3142,11 @@ fn held_in_its_project(
                    WHERE session_id=?1 AND visible=1 AND nested=1 AND position<?2
                    ORDER BY position DESC LIMIT ?3"#,
             )?
-            .query_map(params![session_id, ceiling, limit as i64], read)?
+            .query_map(params![session_id, max_seq, limit as i64], read)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.extend(nested);
         rows.sort_by_key(|row| row.0);
-        self.with_held_pieces(session_id, &mut rows)?;
+        self.with_pending_deltas(session_id, &mut rows)?;
         Ok(TranscriptItemPage {
             items: rows.into_iter().map(|row| row.1).collect(),
             cursor: if has_older { oldest } else { None },
@@ -3155,7 +3165,7 @@ fn held_in_its_project(
             .unwrap_or_default())
     }
 
-    /// Every helper the chat ran since its last reset, each with its place
+    /// Every subagent the chat ran since its last reset, each with its place
     /// in start order, which is the cursor a page of finished ones moves by.
     fn agent_states(&self, session_id: &str) -> rusqlite::Result<Vec<(i64, Value)>> {
         Ok(self
@@ -3167,20 +3177,20 @@ fn held_in_its_project(
     }
 
     pub fn snapshot_agents(&self, session_id: &str) -> rusqlite::Result<(Vec<Value>, usize)> {
-        // The live helpers and a count of the rest, however many the chat
+        // The live subagents and a count of the rest, however many the chat
         // has run.
-        let held: Option<(String, i64)> = self
+        let stored: Option<(String, i64)> = self
             .connection
             .prepare_cached("SELECT live_agents, finished_agents FROM transcript_projection WHERE session_id=?1")?
             .query_row([session_id], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?;
-        match held {
+        match stored {
             Some((live, finished)) => Ok((serde_json::from_str(&live).map_err(json_error)?, finished as usize)),
             None => Ok((Vec::new(), 0)),
         }
     }
 
-    /// The cursor is the helper's place in start order, stable across new events.
+    /// The cursor is the subagent's place in start order, stable across new events.
     pub fn finished_agents(&self, session_id: &str, after: Option<i64>, limit: usize) -> rusqlite::Result<Value> {
         let rows = self.agent_states(session_id)?;
         let selected = rows
@@ -3199,10 +3209,10 @@ fn held_in_its_project(
         self.projected_agents_without_ensuring(session_id)
     }
 
-    /// Page one helper's private transcript by the call that owns its rows.
+    /// Page one subagent's private transcript by the call that owns its rows.
     /// This is deliberately independent from the parent chat cursor: a large
-    /// helper cannot starve the main transcript, and exhausting the main
-    /// transcript cannot make older helper words unreachable.
+    /// subagent cannot starve the main transcript, and exhausting the main
+    /// transcript cannot make older subagent words unreachable.
     pub fn agent_transcript_items(
         &self,
         session_id: &str,
@@ -3211,7 +3221,7 @@ fn held_in_its_project(
         limit: usize,
     ) -> rusqlite::Result<TranscriptItemPage> {
         let newest_seq = self.newest_seq(session_id)?;
-        let ceiling = before.filter(|cursor| *cursor > 0).unwrap_or(i64::MAX);
+        let max_seq = before.filter(|cursor| *cursor > 0).unwrap_or(i64::MAX);
         let mut rows: Vec<(i64, Value)> = self
             .connection
             .prepare_cached(
@@ -3219,7 +3229,7 @@ fn held_in_its_project(
                      WHERE session_id=?1 AND parent_id=?2 AND position<?3 AND visible=1
                      ORDER BY position DESC LIMIT ?4"#,
             )?
-            .query_map(params![session_id, parent_id, ceiling, limit as i64 + 1], |row| {
+            .query_map(params![session_id, parent_id, max_seq, limit as i64 + 1], |row| {
                 let json: String = row.get(1)?;
                 Ok((row.get(0)?, serde_json::from_str::<Value>(&json).map_err(json_error)?))
             })?
@@ -3227,7 +3237,7 @@ fn held_in_its_project(
         let has_older = rows.len() > limit;
         rows.truncate(limit);
         rows.reverse();
-        self.with_held_pieces(session_id, &mut rows)?;
+        self.with_pending_deltas(session_id, &mut rows)?;
         let oldest = rows.first().map(|row| row.0);
         Ok(TranscriptItemPage {
             items: rows.into_iter().map(|row| row.1).collect(),
@@ -3288,9 +3298,9 @@ fn projection_items_for_event(
             .unwrap_or_default()
     };
     let keys: Vec<String> = match event.kind {
-        // A picture a call answered with names the call, not a message, and
+        // An image a call answered with names the call, not a message, and
         // the row it has to reach is that call's. Asking for `message:` with
-        // nothing after the colon loaded no row at all, so the picture had
+        // nothing after the colon loaded no row at all, so the image had
         // nowhere to land even once the fold knew where to put it (bw-343e.1).
         EventKind::Image if !field("toolCallId").is_empty() => {
             vec![format!("tool:{}", field("toolCallId"))]
@@ -3366,7 +3376,7 @@ fn projection_items_matching(
 pub(crate) fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
     Ok(Session {
         id: row.get("id")?,
-        brand: row.get("brand")?,
+        provider: row.get("provider")?,
         external_id: row.get("external_id")?,
         project_id: row.get("project_id")?,
         project_path: row.get("project_path")?,
@@ -3396,14 +3406,14 @@ pub(crate) fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
 ///
 /// A screenshot or a PDF read came back from the agent as base64, and the
 /// tool event kept it: the raw ACP echo holds it twice (`rawOutput` and
-/// `content`), each progress report again, and the picture itself is already
+/// `content`), each progress report again, and the image itself is already
 /// its own `image` event. One PDF read of twenty pages stored 5 MB per event;
 /// the manager's record reached 11 GB, and reading it filled the page cache
 /// the service is limited by (bw-xeeqg.14). Nothing reads these runs back —
 /// the transcript shows the `image` event — so they are kept as a note.
 const BASE64_KEPT: usize = 4096;
 
-fn carries_pictures(kind: EventKind) -> bool {
+fn carries_images(kind: EventKind) -> bool {
     matches!(
         kind,
         EventKind::ToolStarted | EventKind::ToolProgress | EventKind::ToolCompleted
@@ -3488,7 +3498,7 @@ fn explicit_title_from_event(event: &Value) -> Option<&str> {
         .flatten()
 }
 
-fn held_row(
+fn queued_row(
     id: &str,
     session_id: &str,
     text: &str,
@@ -3504,11 +3514,11 @@ fn held_row(
         "text": text,
         "images": images,
         "parts": parts,
-        "heldAt": at,
+        "queuedAt": at,
         "pushed": pushed,
     });
     // Where a line Atelier sent on its own came from (`tell_chat`); absent
-    // for what the owner wrote.
+    // for what the user wrote.
     if let Some(from) = from {
         row["from"] = from;
     }
@@ -3527,15 +3537,19 @@ fn json_error(error: serde_json::Error) -> rusqlite::Error {
 
 fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Before the numbered steps, which use the current column names.
+    legacy_names::rename_provider_columns(&transaction)?;
+    legacy_names::rename_queue_tables(&transaction)?;
+    legacy_names::rename_subagent_names(&transaction)?;
     transaction
         .execute_batch("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")?;
-    let held = transaction
+    let stored = transaction
         .query_row("SELECT version FROM schema_version", [], |row| {
             row.get::<_, i64>(0)
         })
         .optional()?;
-    let mut version = held.unwrap_or(0).max(0) as usize;
-    if held.is_none() {
+    let mut version = stored.unwrap_or(0).max(0) as usize;
+    if stored.is_none() {
         transaction.execute("INSERT INTO schema_version VALUES (0)", [])?;
     }
     let from = version;
@@ -3559,13 +3573,13 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     // while it is there; a chat written since sets its own.
     let logged = table_exists(transaction, "event")?;
     // The event table's own key is (session_id, seq), so this index was an
-    // exact copy of it: every append wrote it twice and it held a second
+    // exact copy of it: every append wrote it twice and it stored a second
     // copy of the key on disk. It is dropped here, not in the numbered list,
     // because that list is replayed from whatever version a database is at
     // (bw-xeeqg.7).
     transaction.execute_batch("DROP INDEX IF EXISTS event_by_session;")?;
-    // A chat is found by the provider's own id without knowing its brand,
-    // and both keys that hold that id begin with the brand, so the lookup
+    // A chat is found by the provider's own id without knowing its provider,
+    // and both keys that hold that id begin with the provider, so the lookup
     // read every chat and every alias (bw-xeeqg.11).
     transaction.execute_batch(
         "CREATE INDEX IF NOT EXISTS session_by_external_id ON session(external_id)
@@ -3634,7 +3648,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     {
         transaction.execute_batch("ALTER TABLE session ADD COLUMN profile TEXT;")?;
     }
-    // Whether the owner named the chat by hand, so a project's name template
+    // Whether the user named the chat manually, so a project's name template
     // can leave that name alone without reading the chat's events on every
     // list. Filled once from the same events `explicit_title` reads.
     if !columns(transaction, "session")?
@@ -3681,7 +3695,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
             r#"ALTER TABLE session ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0;
                UPDATE session
                SET auto_approve = 1,
-                   permission_mode = CASE brand WHEN 'claude' THEN 'default' ELSE 'on-request' END
+                   permission_mode = CASE provider WHEN 'claude' THEN 'default' ELSE 'on-request' END
                WHERE permission_mode = 'atelierAuto';"#,
         )?;
     }
@@ -3717,35 +3731,35 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
          ) WITHOUT ROWID;",
     )?;
     transaction.execute_batch(
-        "CREATE TABLE IF NOT EXISTS held_message (
+        "CREATE TABLE IF NOT EXISTS queued_message (
            id TEXT PRIMARY KEY,
            session_id TEXT NOT NULL,
            position INTEGER NOT NULL,
            text TEXT NOT NULL,
            images TEXT NOT NULL,
            parts TEXT,
-           held_at TEXT NOT NULL,
+           queued_at TEXT NOT NULL,
            sending INTEGER NOT NULL DEFAULT 0
          );
-         CREATE INDEX IF NOT EXISTS held_message_in_order
-           ON held_message(session_id, position);",
+         CREATE INDEX IF NOT EXISTS queued_message_in_order
+           ON queued_message(session_id, position);",
     )?;
-    // Whether the reader sent it now: the turn is being ended for it, so it is
+    // Whether the user sent it now: the turn is being ended for it, so it is
     // drawn as sent rather than as waiting (`put_first`).
-    if !columns(transaction, "held_message")?
+    if !columns(transaction, "queued_message")?
         .iter()
         .any(|name| name == "pushed")
     {
         transaction
-            .execute_batch("ALTER TABLE held_message ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0;")?;
+            .execute_batch("ALTER TABLE queued_message ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0;")?;
     }
     // Where a line Atelier sent on its own came from, kept while it waits so
     // it is still drawn as an automated message once sent.
-    if !columns(transaction, "held_message")?
+    if !columns(transaction, "queued_message")?
         .iter()
         .any(|name| name == "origin")
     {
-        transaction.execute_batch("ALTER TABLE held_message ADD COLUMN origin TEXT;")?;
+        transaction.execute_batch("ALTER TABLE queued_message ADD COLUMN origin TEXT;")?;
     }
     /*
       The choices a provider last offered, one row per provider account and
@@ -3757,13 +3771,13 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     */
     transaction.execute_batch(
         "CREATE TABLE IF NOT EXISTS provider_catalogue (
-           brand TEXT NOT NULL,
+           provider TEXT NOT NULL,
            profile TEXT NOT NULL,
            project_id TEXT NOT NULL,
            project_path TEXT NOT NULL,
            at TEXT NOT NULL,
            json TEXT NOT NULL,
-           PRIMARY KEY (brand, profile, project_id, project_path)
+           PRIMARY KEY (provider, profile, project_id, project_path)
          );",
     )?;
     transaction.execute_batch(
@@ -3780,14 +3794,14 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
       kept another in the tab, and the push watcher kept a third in memory that
       died with the process (bw-altj). One row per chat, here, beside the chat.
 
-      `read_state` is the state the owner last READ the chat in — what the tray
+      `read_state` is the state the user last READ the chat in — what the tray
       compares against, so a chat cleared while it wanted permission comes back
       the moment it wants something else. `announced_state` is the state last
       PUSHED to a device. They are deliberately apart: announcing something is
-      not the owner having read it, and a push that emptied the tray would take
-      the row away before he ever looked.
+      not the user having read it, and a push that emptied the tray would take
+      the row away before they ever looked.
     */
-    // Chats the owner moved to another folder of their project. The
+    // Chats the user moved to another folder of their project. The
     // provider's record still names the folder a chat began in, and reading
     // it back (`correct_folders`) must not undo the move.
     transaction.execute_batch(
@@ -3805,7 +3819,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
 
     // When each chat reached the state it is being announced in, and which
     // state that was. Added after the table (bw-zvgc): a notification that
-    // cannot say when it appeared leaves the owner unable to tell a chat that
+    // cannot say when it appeared leaves the user unable to tell a chat that
     // stopped a minute ago from one that stopped last night, and nothing
     // anywhere was writing that time down.
     let notice_columns = columns(transaction, "session_notice")?;
@@ -3839,13 +3853,24 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
            );
            CREATE INDEX IF NOT EXISTS transcript_item_page
              ON transcript_item(session_id, visible, position DESC);
+           -- The items changed since a seq, for the jobs that follow a chat
+           -- (search, the storage measure) without reading its history.
+           CREATE INDEX IF NOT EXISTS transcript_item_changed
+             ON transcript_item(session_id, updated_seq);
+           -- The calls still running, so finding them reads no finished
+           -- call's JSON (`UNFINISHED_TOOLS_SQL` repeats this condition).
+           CREATE INDEX IF NOT EXISTS transcript_item_running
+             ON transcript_item(session_id, item_key)
+             WHERE item_key >= 'tool:' AND item_key < 'tool;'
+               AND json_extract(json,'$.status') = 'running'
+               AND COALESCE(json_extract(json,'$.endedAt'),0) = 0;
            CREATE TABLE IF NOT EXISTS removed_item (
              session_id TEXT NOT NULL,
              item_key TEXT NOT NULL,
              seq INTEGER NOT NULL,
              PRIMARY KEY (session_id, item_key)
            ) WITHOUT ROWID;
-           CREATE TABLE IF NOT EXISTS held_piece (
+           CREATE TABLE IF NOT EXISTS pending_delta (
              session_id TEXT NOT NULL,
              seq INTEGER NOT NULL,
              item_key TEXT NOT NULL,
@@ -3889,9 +3914,9 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
             "ALTER TABLE transcript_projection ADD COLUMN event_seq INTEGER NOT NULL DEFAULT 0;",
         )?;
     }
-    // Whether an item is a helper's row: a tool call, message or thought
-    // inside a helper, other than a failed call. A page takes the chat's own
-    // items and the helpers' rows by separate counts, each off this index,
+    // Whether an item is a subagent's row: a tool call, message or thought
+    // inside a subagent, other than a failed call. A page takes the chat's own
+    // items and the subagents' rows by separate counts, each off this index,
     // so neither walks past the other kind of row when one is rare.
     if !columns(transaction, "transcript_item")?
         .iter()
@@ -3929,9 +3954,9 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
              ALTER TABLE transcript_projection_by_chat RENAME TO transcript_projection;",
         )?;
     }
-    // The chat's live helpers and how many have finished, kept on its
-    // projection row as its helpers change, so an open reads them with the
-    // row rather than every helper the chat ever ran. Rows from before are
+    // The chat's live subagents and how many have finished, kept on its
+    // projection row as its subagents change, so an open reads them with the
+    // row rather than every subagent the chat ever ran. Rows from before are
     // marked as an older fold, so they are built again from the chat's last
     // reset before an open reads them.
     if !columns(transaction, "transcript_projection")?
@@ -3956,7 +3981,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
         transaction.execute_batch("ALTER TABLE session ADD COLUMN driven_from INTEGER;")?;
     }
 
-    // A chat is kept as its items, helpers and settings alone; there is no log
+    // A chat is kept as its items, subagents and settings alone; there is no log
     // of the events that built them. What the items cannot answer is kept in
     // these, each written as the event arrives:
     //
@@ -4009,7 +4034,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
         "replied_seq",
         "turns",
         "tool_calls",
-        "helpers",
+        "subagents",
         "forgettings",
         "entries",
         "timeline",
@@ -4020,7 +4045,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
             ))?;
         }
     }
-    // A helper's rows, found by the call that started it.
+    // A subagent's rows, found by the call that started it.
     if !columns(transaction, "transcript_item")?
         .iter()
         .any(|name| name == "parent_id")
@@ -4037,7 +4062,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     // and number, with one event row per change.
     super::tasks::ensure_schema(transaction)?;
     super::grids::ensure_schema(transaction)?;
-    // What the owner has read and a device been told of what waits on him
+    // What the user has read and a device been told of what waits on them
     // besides a chat's own question (`waiting.rs`).
     super::waiting::ensure_schema(transaction)?;
     // Each item's way through a workflow (`workflows.rs`).
@@ -4049,7 +4074,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
 }
 
 /**
- * One row per chat another program is holding, enforced by the database.
+ * One row per external session (a chat open in another program), enforced by the database.
  *
  * A chat opened in a terminal is discovered rather than created here, and the
  * discovery caches a row for it the first time it is seen. Two of those
@@ -4063,7 +4088,7 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
  * So the pair is made unique, once, and the duplicates already written are
  * collapsed onto the row that read the most of the chat. What the losers hold
  * of the transcript is a shorter copy of the same conversation and is read
- * again from the provider on the next open; what they hold of the reader's own
+ * again from the provider on the next open; what they hold of the user's own
  * work — the cards they were linked to, the spend they were billed — is moved
  * onto the survivor rather than dropped.
  */
@@ -4080,19 +4105,19 @@ fn one_row_per_external_chat(transaction: &Transaction<'_>) -> rusqlite::Result<
     }
 
     // The survivor of each group, and every row it replaces. Ordered by how
-    // much of the chat each one actually read, so the row the reader has been
+    // much of the chat each one actually read, so the row the user has been
     // looking at is the one that stays.
     let mut statement = transaction.prepare(
-        r#"SELECT brand, external_id, id,
+        r#"SELECT provider, external_id, id,
                   COALESCE((SELECT event_seq FROM transcript_projection
                              WHERE transcript_projection.session_id = session.id), 0) AS depth
              FROM session
             WHERE external_id IS NOT NULL
               AND EXISTS (SELECT 1 FROM session AS peer
-                           WHERE peer.brand = session.brand
+                           WHERE peer.provider = session.provider
                              AND peer.external_id = session.external_id
                              AND peer.id <> session.id)
-            ORDER BY brand, external_id, depth DESC,
+            ORDER BY provider, external_id, depth DESC,
                      COALESCE(last_spoke_at, last_active_at) DESC, created_at DESC, id"#,
     )?;
     let ranked: Vec<(String, String)> = statement
@@ -4120,7 +4145,7 @@ fn one_row_per_external_chat(transaction: &Transaction<'_>) -> rusqlite::Result<
         let Some(keep) = winner.as_deref() else {
             continue;
         };
-        // The reader's own work first, so nothing of theirs is deleted with
+        // The user's own work first, so nothing of theirs is deleted with
         // the row. `OR IGNORE` because the survivor may already carry the
         // same card or the same billed turn.
         transaction.execute(
@@ -4157,7 +4182,7 @@ fn one_row_per_external_chat(transaction: &Transaction<'_>) -> rusqlite::Result<
     }
 
     transaction.execute_batch(
-        "CREATE UNIQUE INDEX session_by_external ON session(brand, external_id)
+        "CREATE UNIQUE INDEX session_by_external ON session(provider, external_id)
            WHERE external_id IS NOT NULL;",
     )
 }
@@ -4169,7 +4194,7 @@ fn columns(transaction: &Transaction<'_>, table: &str) -> rusqlite::Result<Vec<S
             | "event"
             | "transcript_projection"
             | "session_notice"
-            | "held_message"
+            | "queued_message"
             | "transcript_item"
     ));
     let mut statement = transaction.prepare(&format!("PRAGMA table_xinfo({table})"))?;
@@ -4211,7 +4236,7 @@ mod tests {
     use super::*;
 
     /// Whether an item takes a place on a chat's page: the chat's own, or a
-    /// helper's call that failed.
+    /// subagent's call that failed.
     fn item_counts_toward_page(item: &Value) -> bool {
         if !item_visible(item) {
             return false;
@@ -4258,21 +4283,21 @@ mod tests {
     }
 
     #[test]
-    fn tool_events_keep_no_base64_pictures() {
+    fn tool_events_keep_no_base64_images() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("workbench.db");
         let store = Store::open(&path).unwrap();
         store
             .create_session(&session("chat", "claude", None, "2026-09-27T00:00:00Z"))
             .unwrap();
-        let picture = "/9j/".to_string() + &"A".repeat(200_000);
-        let data_url = format!("data:image/png;base64,{picture}");
+        let image = "/9j/".to_string() + &"A".repeat(200_000);
+        let data_url = format!("data:image/png;base64,{image}");
         let completed = |seq: i64| -> Event {
             serde_json::from_value(json!({
                 "type":"tool.completed", "sessionId":"chat", "seq":seq, "at":"now",
                 "toolCallId":format!("call-{seq}"), "ok":true, "output":"read 1 page",
-                "acp":{"rawOutput":[{"type":"image","source":{"type":"base64","data":picture}}],
-                       "content":[{"content":{"type":"image","data":picture}}]}
+                "acp":{"rawOutput":[{"type":"image","source":{"type":"base64","data":image}}],
+                       "content":[{"content":{"type":"image","data":image}}]}
             }))
             .unwrap()
         };
@@ -4293,7 +4318,7 @@ mod tests {
         assert!(stored(1).len() < 1_000, "{} bytes stored", stored(1).len());
         assert_eq!(fresh["acp"]["rawOutput"][0]["source"]["data"], "[200004 bytes of base64 not stored]");
         assert_eq!(fresh["output"], "read 1 page");
-        assert!(stored(2).len() > 200_000, "the picture itself is kept");
+        assert!(stored(2).len() > 200_000, "the image itself is kept");
 
         assert!(!is_base64_run(&"word ".repeat(2_000)));
     }
@@ -4416,7 +4441,7 @@ mod tests {
     ///
     /// They are written by different callers at different moments, so each has
     /// to be able to land without wiping the other: a push that cleared the
-    /// reading would take the row out of the tray before the owner ever looked
+    /// reading would take the row out of the tray before the user ever looked
     /// at it, and a clearing that wiped the announcement would have the next
     /// restart push it all over again.
     #[test]
@@ -4453,7 +4478,7 @@ mod tests {
     ///
     /// A tray row said what a chat wanted and never when it started wanting it,
     /// so a chat that stopped a minute ago and one that stopped last night read
-    /// exactly alike, and nothing anywhere held the difference (bw-zvgc). The
+    /// exactly alike, and nothing anywhere stored the difference (bw-zvgc). The
     /// moment is kept here, where every state change passes, and only an
     /// arrival counts: a chat told again what it is already doing has not
     /// appeared again.
@@ -4535,7 +4560,7 @@ mod tests {
         }
     }
 
-    /// A chat that is gone has nothing left to say.
+    /// A chat that has been removed has nothing left to say.
     #[test]
     fn deleting_a_chat_takes_what_was_said_about_it() {
         let root = tempfile::tempdir().unwrap();
@@ -4555,10 +4580,10 @@ mod tests {
         );
     }
 
-    fn session(id: &str, brand: &str, external_id: Option<&str>, at: &str) -> Session {
+    pub(super) fn session(id: &str, provider: &str, external_id: Option<&str>, at: &str) -> Session {
         Session {
             id: id.to_string(),
-            brand: brand.to_string(),
+            provider: provider.to_string(),
             external_id: external_id.map(str::to_string),
             project_id: "project-1".to_string(),
             project_path: "/project".to_string(),
@@ -4622,9 +4647,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("workbench.db");
         let store = Store::open(&path).unwrap();
-        for (id, brand) in [("claude-auto", "claude"), ("codex-auto", "codex"), ("plain", "claude")] {
+        for (id, provider) in [("claude-auto", "claude"), ("codex-auto", "codex"), ("plain", "claude")] {
             store
-                .create_session(&session(id, brand, None, "2026-09-11T00:00:00Z"))
+                .create_session(&session(id, provider, None, "2026-09-11T00:00:00Z"))
                 .unwrap();
         }
         store
@@ -4657,7 +4682,7 @@ mod tests {
         assert!(reopened.get_session("plain").unwrap().unwrap().auto_approve);
     }
 
-    /// A name the owner typed is known to be theirs without reading the
+    /// A name the user typed is known to be theirs without reading the
     /// chat's events, on a database that had renamed chats before the flag
     /// existed as well as on a rename made since (bw-mv45).
     #[test]
@@ -4731,7 +4756,7 @@ mod tests {
             [Spend {
                 day: "2026-08-20".to_string(),
                 project_id: "project-1".to_string(),
-                brand: "claude".to_string(),
+                provider: "claude".to_string(),
                 usd: 0.0,
                 tokens: 300,
             }]
@@ -5070,13 +5095,13 @@ mod tests {
      *
      * Provider discovery adopted every chat an adapter listed into whichever
      * project was open, and those rows are on disk: 455 of the 643 filed under
-     * one project on the owner's machine are held in aspen, in keystone, in
+     * one project on the user's machine are located in aspen, in keystone, in
      * /tmp and in the home folder. Reading the folder off the row is what
      * corrects them, so the switch for the agents' own chats — which shows
      * every row for diagnosis — does not bring them back either (bw-t9no.2).
      */
     #[test]
-    fn restore_sessions_drop_a_chat_filed_under_a_project_it_is_not_held_in() {
+    fn restore_sessions_drop_a_chat_filed_under_a_project_it_is_not_located_in() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         for (id, cwd) in [
@@ -5160,9 +5185,9 @@ mod tests {
     }
 
     /// A worktree git keeps outside the project's own folder is still the
-    /// project's, so a saved chat held there stays on its list (bw-ggbj.1).
+    /// project's, so a saved chat located there stays on its list (bw-ggbj.1).
     #[test]
-    fn restore_sessions_keep_a_chat_held_in_a_worktree_outside_the_project_folder() {
+    fn restore_sessions_keep_a_chat_located_in_a_worktree_outside_the_project_folder() {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("keystone");
         let beside = root.path().join("worktrees").join("keystone").join("key-1");
@@ -5222,19 +5247,19 @@ mod tests {
      * The restore list answers from the database alone, before provider
      * discovery has finished, so the record's reading of who started a chat is
      * kept on the row the first time it is seen. Without it the rows adopted
-     * before there was any such rule filled the list forever: Corsetta's held
-     * 125 review and harness chats against 63 of his own (bw-p61.17).
+     * before there was any such rule filled the list forever: one user's list
+     * showed 125 review and harness chats against 63 of their own (bw-p61.17).
      */
     #[test]
     fn restore_sessions_hide_a_saved_chat_an_agent_started() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
-        for id in ["his-own", "the-agents-own", "not-yet-read"] {
+        for id in ["their-own", "the-agents-own", "not-yet-read"] {
             let mut row = session(id, "claude", None, "2026-08-20T00:00:00Z");
             row.origin = "terminal".into();
             store.create_session(&row).unwrap();
         }
-        store.mark_begun_by("his-own", "person").unwrap();
+        store.mark_begun_by("their-own", "person").unwrap();
         store.mark_begun_by("the-agents-own", "agent").unwrap();
 
         let listed = |everything| {
@@ -5248,7 +5273,7 @@ mod tests {
         assert_eq!(
             listed(false),
             std::collections::HashSet::from([
-                "his-own".to_string(),
+                "their-own".to_string(),
                 // Never read, so never hidden: a chat is not put out of sight
                 // on a guess.
                 "not-yet-read".to_string(),
@@ -5303,7 +5328,7 @@ mod tests {
     /// message, no model, no driver — it is waiting to be told which model to
     /// use. Under the old title-or-a-message rule it was dropped from the
     /// restore list at once, and unlike Claude and Codex nothing rediscovered
-    /// it, so the chat the person had just asked for was never seen again
+    /// it, so the chat the user had just asked for was never seen again
     /// (bw-u6cl.1). A chat of the same shape begun in a terminal is offered
     /// too (bw-og6k).
     #[test]
@@ -5355,10 +5380,10 @@ mod tests {
         store.create_session(&unanswered).unwrap();
 
         assert_eq!(
-            store.last_model_for_brand("local").unwrap().as_deref(),
+            store.last_model_for_provider("local").unwrap().as_deref(),
             Some("ollama::qwen")
         );
-        assert_eq!(store.last_model_for_brand("goose").unwrap(), None);
+        assert_eq!(store.last_model_for_provider("goose").unwrap(), None);
     }
 
     #[test]
@@ -5427,7 +5452,7 @@ mod tests {
             .remember_turn(&Turn {
                 session_id: "chat-1".to_string(),
                 project_id: "project-1".to_string(),
-                brand: "claude".to_string(),
+                provider: "claude".to_string(),
                 at: "2026-08-20T00:01:00.000Z".to_string(),
                 usd: Some(0.25),
                 input: None,
@@ -5439,7 +5464,7 @@ mod tests {
             .remember_turn(&Turn {
                 session_id: "codex-chat".to_string(),
                 project_id: "project-1".to_string(),
-                brand: "codex".to_string(),
+                provider: "codex".to_string(),
                 at: "2026-08-20T00:02:00.000Z".to_string(),
                 usd: None,
                 input: Some(10),
@@ -5453,14 +5478,14 @@ mod tests {
                 Spend {
                     day: "2026-08-20".to_string(),
                     project_id: "project-1".to_string(),
-                    brand: "claude".to_string(),
+                    provider: "claude".to_string(),
                     usd: 0.25,
                     tokens: 0,
                 },
                 Spend {
                     day: "2026-08-20".to_string(),
                     project_id: "project-1".to_string(),
-                    brand: "codex".to_string(),
+                    provider: "codex".to_string(),
                     usd: 0.0,
                     tokens: 30,
                 },
@@ -5490,7 +5515,7 @@ mod tests {
         assert_eq!(newest.newest_seq, 39);
         assert!(
             newest.items.len() <= 6,
-            "one primary page plus one helper tail"
+            "one primary page plus one subagent tail"
         );
         assert!(newest.has_older);
         assert_eq!(
@@ -5586,20 +5611,20 @@ mod tests {
     /// Opening a chat reads the events of the rows it shows and no others.
     ///
     /// The first page picked its events by the ids inside each event's JSON,
-    /// so it read every tool result, progress report and picture the chat had
-    /// ever stored: a gigabyte on the owner's busiest chat, on the one thread
+    /// so it read every tool result, progress report and image the chat had
+    /// ever stored: a gigabyte on the user's busiest chat, on the one thread
     /// every send and stop waits behind. An old call's result is stored here
     /// as text that is not JSON at all, so a page that so much as looks inside
     /// it fails. A chat stored before the id rows existed gets them filled
     /// the first time, and the page and the pruning of progress come out the
     /// same (bw-0xeav.1).
-    /// A helper's call files its events under the call as their parent, so a
-    /// page tells the chat's own rows from the helper's without reading any
+    /// A subagent's call files its events under the call as their parent, so a
+    /// page tells the chat's own rows from the subagent's without reading any
     /// event's JSON. A chat an older build filed has no such ids: its old mark
     /// is dropped when the store opens, and the chat is filled once more
     /// (bw-xeeqg.2).
     #[test]
-    fn a_helpers_rows_are_told_apart_by_their_parent_id() {
+    fn a_subagents_rows_are_told_apart_by_their_parent_id() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("workbench.db");
         let store = Store::open(&path).unwrap();
@@ -5628,16 +5653,16 @@ mod tests {
         assert_eq!(parent_of("child"), Some(json!("task")));
     }
 
-    /// Reopening a chat still shows the picture an agent read.
+    /// Reopening a chat still shows the image an agent read.
     ///
     /// The manager's report: "images dont show when we reload a chat (the
     /// images that usually show when agent reads an image)". The read goes
     /// through the stored rows, not through the browser's own fold, and the
-    /// picture rides an event that names the CALL rather than a message. This
+    /// image rides an event that names the CALL rather than a message. This
     /// is the whole road -- record the events, then read the page back the way
     /// a reopened chat does (bw-343e.1).
     #[test]
-    fn a_picture_an_agent_read_is_still_there_when_the_chat_is_reopened() {
+    fn an_image_an_agent_read_is_still_there_when_the_chat_is_reopened() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let mut seq = 0;
@@ -5651,13 +5676,13 @@ mod tests {
                 .append_event(&serde_json::from_value(Value::Object(object)).unwrap())
                 .unwrap());
         };
-        let picture = json!({
+        let image = json!({
             "mime":"image/png",
             "dataUrl":"data:image/png;base64,iVBORw0KGgo=",
             "alt":"Tool image"
         });
         append(json!({"type":"tool.started","toolCallId":"read","name":"Read","title":"Read shot.png"}));
-        append(json!({"type":"image","messageId":null,"toolCallId":"read","image":picture}));
+        append(json!({"type":"image","messageId":null,"toolCallId":"read","image":image}));
         append(json!({"type":"tool.completed","toolCallId":"read","ok":true}));
 
         let page = store.transcript_items("looked", None, 40).unwrap();
@@ -5668,13 +5693,13 @@ mod tests {
             .expect("the call is on the page");
         assert_eq!(
             call["images"],
-            json!([picture]),
-            "the picture is read back onto the call that answered with it: {call:?}"
+            json!([image]),
+            "the image is read back onto the call that answered with it: {call:?}"
         );
 
         // The other road into the same chat: the folded rows the store keeps as
         // a cache. Paging back through an open chat is served from there, and
-        // it dropped the picture for its own separate reason.
+        // it dropped the image for its own separate reason.
         let cached: Vec<Value> = store
             .connection
             .prepare("SELECT json FROM transcript_item WHERE session_id='looked'")
@@ -5689,8 +5714,8 @@ mod tests {
             .expect("the call has a folded row");
         assert_eq!(
             folded["images"],
-            json!([picture]),
-            "the folded row keeps the picture too: {folded:?}"
+            json!([image]),
+            "the folded row keeps the image too: {folded:?}"
         );
     }
 
@@ -5722,7 +5747,7 @@ mod tests {
                 }
                 let call = format!("call-{turn}");
                 append(json!({"type":"tool.started","toolCallId":call,"name":"Agent","input":{}}));
-                append(json!({"type":"agent.started","agentId":format!("helper-{turn}"),"toolCallId":call}));
+                append(json!({"type":"agent.started","agentId":format!("subagent-{turn}"),"toolCallId":call}));
                 let child = format!("child-{turn}");
                 append(json!({"type":"message.started","messageId":child,"role":"assistant","parentToolCallId":call}));
                 append(json!({"type":"text.delta","messageId":child,"text":"helping"}));
@@ -5761,7 +5786,7 @@ mod tests {
     }
 
     #[test]
-    fn helper_history_cannot_consume_the_parent_transcript_page() {
+    fn subagent_history_cannot_consume_the_parent_transcript_page() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let mut seq = 0;
@@ -5808,7 +5833,7 @@ mod tests {
         assert_eq!(primary.len(), 40);
         assert_eq!(primary.first().unwrap()["text"], "root 5");
         assert_eq!(primary.last().unwrap()["text"], "root 44");
-        assert_eq!(child.len(), 40, "the helper panel tail stays bounded too");
+        assert_eq!(child.len(), 40, "the subagent panel tail stays bounded too");
         assert_eq!(child.last().unwrap()["text"], "child 79");
         assert_eq!(newest.items.len(), 80);
         assert!(newest.has_older);
@@ -5870,14 +5895,14 @@ mod tests {
     }
 
     #[test]
-    fn helper_history_pages_on_its_own_cursor() {
+    fn subagent_history_pages_on_its_own_cursor() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let mut seq = 0;
         let mut append = |body: Value| {
             seq += 1;
             let mut object = body.as_object().unwrap().clone();
-            object.insert("sessionId".into(), json!("helper-pages"));
+            object.insert("sessionId".into(), json!("subagent-pages"));
             object.insert("seq".into(), json!(seq));
             object.insert("at".into(), json!("now"));
             assert!(store
@@ -5904,7 +5929,7 @@ mod tests {
         }
 
         let newest = store
-            .agent_transcript_items("helper-pages", "spawn", None, 40)
+            .agent_transcript_items("subagent-pages", "spawn", None, 40)
             .unwrap();
         assert_eq!(newest.items.len(), 40);
         assert_eq!(newest.items.first().unwrap()["text"], "child 45");
@@ -5912,7 +5937,7 @@ mod tests {
         assert!(newest.has_older);
 
         let middle = store
-            .agent_transcript_items("helper-pages", "spawn", newest.cursor, 40)
+            .agent_transcript_items("subagent-pages", "spawn", newest.cursor, 40)
             .unwrap();
         assert_eq!(middle.items.len(), 40);
         assert_eq!(middle.items.first().unwrap()["text"], "child 5");
@@ -5920,7 +5945,7 @@ mod tests {
         assert!(middle.has_older);
 
         let oldest = store
-            .agent_transcript_items("helper-pages", "spawn", middle.cursor, 40)
+            .agent_transcript_items("subagent-pages", "spawn", middle.cursor, 40)
             .unwrap();
         assert_eq!(oldest.items.len(), 5);
         assert_eq!(oldest.items.first().unwrap()["text"], "child 0");
@@ -5929,14 +5954,14 @@ mod tests {
     }
 
     #[test]
-    fn cold_helper_tail_keeps_an_items_complete_early_events() {
+    fn cold_subagent_tail_keeps_an_items_complete_early_events() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let mut seq = 0;
         let mut append = |body: Value| {
             seq += 1;
             let mut object = body.as_object().unwrap().clone();
-            object.insert("sessionId".into(), json!("complete-helper"));
+            object.insert("sessionId".into(), json!("complete-subagent"));
             object.insert("seq".into(), json!(seq));
             object.insert("at".into(), json!("now"));
             assert!(store
@@ -5962,7 +5987,7 @@ mod tests {
         }));
         append(json!({"type":"message.completed","messageId":"long-thought"}));
 
-        let newest = store.transcript_items("complete-helper", None, 40).unwrap();
+        let newest = store.transcript_items("complete-subagent", None, 40).unwrap();
         let thought = newest
             .items
             .iter()
@@ -6002,13 +6027,13 @@ mod tests {
         // The agent answering is the turn going through.
         append(json!({"type":"message.started","messageId":"reply","role":"assistant"}));
         assert!(store.current_notices("chat").unwrap().is_empty());
-        // A helper's words are not the chat's turn.
+        // A subagent's words are not the chat's turn.
         append(sign_in("active"));
-        append(json!({"type":"message.started","messageId":"helper","role":"assistant","parentToolCallId":"t"}));
+        append(json!({"type":"message.started","messageId":"subagent","role":"assistant","parentToolCallId":"t"}));
         assert_eq!(store.current_notices("chat").unwrap().len(), 1);
     }
 
-    /// A chat counts as held by its usage limit while its newest limit notice
+    /// A chat counts as blocked by its usage limit while its newest limit notice
     /// stands, and only a chat started here counts at all: one begun in a
     /// terminal is that terminal's to resume.
     #[test]
@@ -6088,7 +6113,7 @@ mod tests {
             store.append_event(&serde_json::from_value(value).unwrap()).unwrap();
         };
         for id in 0..43 {
-            append(json!({"type":"agent.started","agentId":format!("a{id}"),"kind":"helper","what":"Inspect"}));
+            append(json!({"type":"agent.started","agentId":format!("a{id}"),"kind":"subagent","what":"Inspect"}));
             append(json!({"type":"agent.relayed","agentId":format!("a{id}"),"text":"Keep this relay"}));
             if id < 42 {
                 append(json!({"type":"agent.finished","agentId":format!("a{id}"),"state":"done","result":"Full old report"}));
@@ -6108,7 +6133,7 @@ mod tests {
         assert_eq!(first["agents"][0]["relayed"][0], "Keep this relay");
         assert_eq!(first["hasMore"], true);
         let cursor = first["cursor"].as_i64().unwrap();
-        append(json!({"type":"agent.started","agentId":"new","kind":"helper","what":"New"}));
+        append(json!({"type":"agent.started","agentId":"new","kind":"subagent","what":"New"}));
         append(json!({"type":"agent.finished","agentId":"new","state":"failed","result":"Failure report"}));
         let next = store.finished_agents("chat", Some(cursor), 40).unwrap();
         assert_eq!(next["agents"].as_array().unwrap().len(), 3);
@@ -6117,7 +6142,7 @@ mod tests {
         assert_eq!(next["hasMore"], false);
         assert!(next["cursor"].is_null());
         append(json!({"type":"transcript.reset"}));
-        append(json!({"type":"agent.started","agentId":"a0","kind":"helper","what":"New generation"}));
+        append(json!({"type":"agent.started","agentId":"a0","kind":"subagent","what":"New generation"}));
         let (active, finished) = store.snapshot_agents("chat").unwrap();
         assert_eq!(finished, 0);
         assert_eq!(active.len(), 1);
@@ -6127,7 +6152,7 @@ mod tests {
     }
 
     #[test]
-    fn helpers_are_folded_again_only_when_their_rows_change() {
+    fn subagents_are_folded_again_only_when_their_rows_change() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let append = |store: &Store, value: Value| {
@@ -6135,10 +6160,10 @@ mod tests {
                 .append_event(&serde_json::from_value(value).unwrap())
                 .unwrap());
         };
-        append(&store, json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-23T00:00:00Z","agentId":"a","toolCallId":"t","kind":"helper","what":"Inspect","agentType":null,"model":null}));
+        append(&store, json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-23T00:00:00Z","agentId":"a","toolCallId":"t","kind":"subagent","what":"Inspect","agentType":null,"model":null}));
         assert_eq!(store.projected_agents("chat").unwrap()[0]["state"], "running");
 
-        // Rows that are not the helpers' own leave the fold standing.
+        // Rows that are not the subagents' own leave the fold standing.
         append(&store, json!({"type":"notice","sessionId":"chat","seq":2,"at":"now","text":"unrelated"}));
         assert_eq!(store.projected_agents("chat").unwrap()[0]["what"], "Inspect");
 
@@ -6185,7 +6210,9 @@ mod tests {
         let source_path = source.path().join("old-workbench.db");
         let fixture = Connection::open(&source_path).unwrap();
         fixture
-            .execute_batch(include_str!("../../tests/fixtures/workbench-legacy.sql"))
+            .execute_batch(&legacy_names::with_old_provider_column(include_str!(
+                "../../tests/fixtures/workbench-legacy.sql"
+            )))
             .unwrap();
         let before = snapshot(&fixture);
         drop(fixture);
@@ -6196,7 +6223,7 @@ mod tests {
 
         let opened = |store: &Store| {
             assert_eq!(snapshot(store.connection()), before);
-            assert!(!table_exists(store.connection(), "event").unwrap(), "the log is gone");
+            assert!(!table_exists(store.connection(), "event").unwrap(), "the log has been removed");
             let items = store.transcript_items("old-chat", None, 40).unwrap();
             assert_eq!(items.newest_seq, 2);
             assert_eq!(items.items.len(), 1);
@@ -6261,9 +6288,9 @@ mod tests {
      *
      * The duplicates are written the way the race wrote them, with the index
      * out of the way, because that is the state every install that ran the old
-     * code is in. What is asserted is what the reader loses and keeps: one row
+     * code is in. What is asserted is what the user loses and keeps: one row
      * in the sidebar, the fullest transcript of the four, and their own card
-     * link and billed turn carried over from a row that is gone.
+     * link and billed turn carried over from a row that has been removed.
      */
     #[test]
     fn workbench_store_keeps_one_row_per_chat_another_program_holds() {
@@ -6272,7 +6299,7 @@ mod tests {
         let store = Store::open(&path).unwrap();
         store.connection().execute_batch(
             r#"DROP INDEX session_by_external;
-               INSERT INTO session (id,brand,external_id,project_id,project_path,cwd,
+               INSERT INTO session (id,provider,external_id,project_id,project_path,cwd,
                                     permission_mode,title,state,origin,created_at,last_active_at)
                  VALUES ('thin','claude','term-1','p','/p','/p','default','App performance issues',
                          'dormant','terminal','2026-09-03T11:03:05.801Z','2026-09-03T11:03:05.801Z'),
@@ -6286,7 +6313,7 @@ mod tests {
                  VALUES ('thin',1,0,0,1,1), ('full',2,0,0,2,2), ('alone',1,0,0,1,1);
                INSERT INTO bead_link (session_id,bead_id,via,first_seen_at)
                  VALUES ('thin','bw-1','said','2026-09-03T11:03:06.000Z');
-               INSERT INTO turn (session_id,project_id,brand,day,at,usd,input,output,total)
+               INSERT INTO turn (session_id,project_id,provider,day,at,usd,input,output,total)
                  VALUES ('empty','p','claude','2026-09-03','2026-09-03T11:03:06.000Z',0.5,1,2,3);"#,
         )
         .unwrap();
@@ -6319,8 +6346,8 @@ mod tests {
     /// message, and counting them reads the started messages once.
     ///
     /// The count used to be asked per completion, which re-read the chat's
-    /// whole message history each time; on the owner's heaviest chat that was
-    /// fifteen seconds with the single database thread held shut (bw-oion.1).
+    /// whole message history each time; on the user's heaviest chat that was
+    /// fifteen seconds with the single database thread blocked (bw-oion.1).
     #[test]
     fn workbench_core_turns_are_counted_in_one_pass_over_the_started_messages() {
         let directory = tempfile::tempdir().unwrap();
@@ -6341,7 +6368,7 @@ mod tests {
             message(2, "message.completed", "m1", "assistant"),
             message(3, "message.started", "m2", "assistant"),
             message(4, "message.completed", "m2", "assistant"),
-            // What the person said is not a turn of the agent's.
+            // What the user said is not a turn of the agent's.
             message(5, "message.started", "m3", "user"),
             message(6, "message.completed", "m3", "user"),
             // A completion whose start never arrived is not counted either.
@@ -6529,7 +6556,7 @@ mod tests {
     /// chats' own rows and reads no event.
     ///
     /// It used to read the events: first every state row the store had ever
-    /// kept (166,534 rows and 620 MB every five seconds on the owner's 6.1 GB
+    /// kept (166,534 rows and 620 MB every five seconds on the user's 6.1 GB
     /// store, bw-y18u.1), then the newest state row of each chat, which was
     /// still one seek per chat into the largest table at every start.
     #[test]

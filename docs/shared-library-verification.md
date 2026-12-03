@@ -2,7 +2,7 @@
 
 ## Browser and provider evidence
 
-Tested on 2026-09-23 against disposable worktree-local stacks, not the owner's
+Tested on 2026-09-23 against disposable worktree-local stacks, not the user's
 application. Chrome DevTools MCP drove real browser navigation, keyboard input,
 editor clicks, screenshots and browser-side API inspection. Playwright supplies
 repeatable regression assertions in addition to that exploration.

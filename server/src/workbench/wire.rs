@@ -37,35 +37,35 @@ fn trim(value: &mut Value, depth: usize, key: &str) {
     }
 }
 
-/// Where pictures are kept once they leave the conversation, set once at start.
+/// Where images are kept once they leave the conversation, set once at start.
 ///
-/// Unset — a test, or a tool that never serves pictures — and pictures stay in
+/// Unset — a test, or a tool that never serves images — and images stay in
 /// the conversation as they came.
-static PICTURE_STORE: OnceLock<PathBuf> = OnceLock::new();
+static IMAGE_STORE: OnceLock<PathBuf> = OnceLock::new();
 
-/// Below this, a picture costs less inline than the request that would fetch it.
-const INLINE_PICTURE_KEPT: usize = 8 * 1024;
+/// Below this, an image costs less inline than the request that would fetch it.
+const INLINE_IMAGE_KEPT: usize = 8 * 1024;
 
-/// Name the store pictures are moved into. Called once, by the app at start.
-pub fn keep_pictures_in(directory: PathBuf) {
-    let _ = PICTURE_STORE.set(directory);
+/// Name the store images are moved into. Called once, by the app at start.
+pub fn keep_images_in(directory: PathBuf) {
+    let _ = IMAGE_STORE.set(directory);
 }
 
-/// A picture as bytes becomes a picture as a name.
+/// An image as bytes becomes an image as a name.
 ///
 /// A screenshot is most of a conversation's weight, and base64 does not
-/// compress, so every snapshot carried every picture in full — to a phone on
+/// compress, so every snapshot carried every image in full — to a phone on
 /// Wi-Fi, again on every open. Kept in the content-addressed store instead, it
 /// is fetched once through `/api/presentation-assets`, cached for good, and
 /// only when it is drawn. The shape goes with the name, so the page can hold
-/// the picture's place before it arrives.
-fn keep_pictures(value: &mut Value, depth: usize, store: &Path) {
+/// the image's place before it arrives.
+fn keep_images(value: &mut Value, depth: usize, store: &Path) {
     match value {
         Value::Object(fields) => {
             if let Some(kept) = fields
                 .get("dataUrl")
                 .and_then(Value::as_str)
-                .and_then(|url| kept_picture(url, store))
+                .and_then(|url| kept_image(url, store))
             {
                 let (asset, size, shape) = kept;
                 fields.insert("dataUrl".into(), Value::String(String::new()));
@@ -81,24 +81,24 @@ fn keep_pictures(value: &mut Value, depth: usize, store: &Path) {
             }
             if depth > 0 {
                 for value in fields.values_mut() {
-                    keep_pictures(value, depth - 1, store)
+                    keep_images(value, depth - 1, store)
                 }
             }
         }
         Value::Array(values) if depth > 0 => {
             for value in values {
-                keep_pictures(value, depth - 1, store)
+                keep_images(value, depth - 1, store)
             }
         }
         _ => {}
     }
 }
 
-fn kept_picture(
+fn kept_image(
     url: &str,
     store: &Path,
 ) -> Option<(String, usize, Option<super::media::Dimensions>)> {
-    if url.len() < INLINE_PICTURE_KEPT {
+    if url.len() < INLINE_IMAGE_KEPT {
         return None;
     }
     let (head, data) = url.strip_prefix("data:")?.split_once(',')?;
@@ -108,10 +108,10 @@ fn kept_picture(
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data.trim())
         .ok()?;
-    // Anything the store will not take — too big, not a picture it knows —
+    // Anything the store will not take — too big, not an image it knows —
     // stays as it came rather than being lost.
-    let asset = super::media::import_image(&bytes, "picture", store).ok()?;
-    Some((asset, bytes.len(), super::media::picture_dimensions(&bytes)))
+    let asset = super::media::import_image(&bytes, "image", store).ok()?;
+    Some((asset, bytes.len(), super::media::image_dimensions(&bytes)))
 }
 
 /// Cards the task, grid and task types commands answered an agent with, by
@@ -172,9 +172,9 @@ fn take_printed_cards(event: &Event) -> Vec<Value> {
 /// Bound the fields whose native provider shapes are intentionally unbounded.
 /// This is applied once by the durable actor for every provider and delivery.
 pub fn bound_event(event: &mut Event) {
-    if let Some(store) = PICTURE_STORE.get() {
+    if let Some(store) = IMAGE_STORE.get() {
         for value in event.fields.values_mut() {
-            keep_pictures(value, DEPTH, store);
+            keep_images(value, DEPTH, store);
         }
     }
     match event.kind {
@@ -188,7 +188,7 @@ pub fn bound_event(event: &mut Event) {
             // a large table is not lost to its missing closing fence. The chat
             // draws these at the call itself: an agent that forgot to paste
             // the block into its reply — a quarter of every block presented
-            // (bw-yh4nu) — no longer leaves the reader without the widget. As
+            // (bw-yh4nu) — no longer leaves the user without the widget. As
             // with a diff's hunks, the second bounding finds the field set.
             //
             // Codex hands its output back as JSON (`formatted_output`), which
@@ -433,9 +433,9 @@ mod tests {
     }
 
     /// A screenshot leaves the conversation as a name the page fetches once,
-    /// with its shape, and a small picture stays inline.
+    /// with its shape, and a small image stays inline.
     #[test]
-    fn a_large_picture_is_sent_as_a_name_and_a_small_one_stays() {
+    fn a_large_image_is_sent_as_a_name_and_a_small_one_stays() {
         let store = tempfile::tempdir().unwrap();
         // A 3x2 PNG header, padded past the inline limit.
         let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x03\0\0\0\x02".to_vec();
@@ -446,7 +446,7 @@ mod tests {
         );
         let mut value =
             json!({"images":[{"dataUrl":big},{"dataUrl":"data:image/png;base64,AAAA"}]});
-        keep_pictures(&mut value, DEPTH, store.path());
+        keep_images(&mut value, DEPTH, store.path());
 
         let kept = &value["images"][0];
         assert_eq!(kept["dataUrl"], "");

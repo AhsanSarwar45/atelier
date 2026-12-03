@@ -25,7 +25,7 @@
  * window, and the alternative was typing `history` at somebody's live shell to
  * find out, which this app is not going to do.
  *
- * Fetched each time the panel opens rather than held. A history file is
+ * Fetched each time the panel opens rather than cached. A history file is
  * appended to all day by every shell on the machine, and a list kept here would
  * be an hour stale by lunchtime for the sake of a read the operating system
  * has in its page cache anyway.
@@ -139,11 +139,11 @@ export function HistoryPanel({
     void (async () => {
       try {
         const answer = await request('/api/terminal/history');
-        if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
+        if (!answer.ok) throw new Error(`the server responded ${answer.status}`);
         const said = (await answer.json()) as Told;
         if (live) setTold(said);
       } catch (trouble) {
-        if (live) setWhy(trouble instanceof Error ? trouble.message : 'the history could not be read');
+        if (live) setWhy(trouble instanceof Error ? trouble.message : 'the history could not be loaded');
       }
     })();
     return () => {
@@ -216,16 +216,16 @@ export function HistoryPanel({
 
   const empty = (): string => {
     if (why) return why;
-    if (!told) return 'Reading what you have run before…';
+    if (!told) return 'Loading history…';
     if (!told.readable) {
-      return `${told.shell} keeps its history in a form this app cannot read, so there is nothing to search.`;
+      return `${told.shell} history format isn't supported.`;
     }
     if (!told.commands.length) return 'No command history.';
-    return 'Nothing you have run matches that.';
+    return 'No matching commands.';
   };
 
   return (
-    // A sheet held inside the terminal's own box, over the grid and no further:
+    // A sheet contained in the terminal's own box, over the grid and no further:
     // the library's non-modal sheet, drawn where it is written, so the tab
     // strip above it and the app beside it still take presses.
     <Sheet contained open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -285,7 +285,7 @@ export function HistoryPanel({
         )}
       </div>
       <p className="shrink-0 border-t border-border/40 px-3 py-1 text-[10px] text-t-tertiary">
-        The one you pick goes to the prompt to run or change — nothing is run for you.
+        The selected command is inserted at the prompt without running.
       </p>
     </SheetContent>
     </Sheet>

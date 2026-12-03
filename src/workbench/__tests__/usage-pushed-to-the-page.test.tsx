@@ -108,7 +108,7 @@ describe('the plan figure on a silent chat', () => {
   });
 
   it('keeps each account\'s figure apart, and both of them fresh', async () => {
-    // An allowance belongs to a login. One figure per brand meant the work
+    // A usage limit belongs to a login. One figure per provider meant the work
     // account's reading landed on the personal account's chat and back again
     // every thirty seconds, each overwriting the other (bw-5ihw.8).
     const { usePlanUsage } = await freshModule();
@@ -135,7 +135,7 @@ describe('the plan figure on a silent chat', () => {
     expect(second.result.current.session?.percent).toBe(61);
   });
 
-  it('lets the figure go when the stream drops, rather than holding it', async () => {
+  it('clears the figure when the stream drops, rather than retaining it', async () => {
     const { usePlanUsage } = await freshModule();
     const { result } = renderHook(() => usePlanUsage());
 

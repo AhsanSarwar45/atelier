@@ -36,9 +36,9 @@ import {
 import { copyAndSay } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { paintLines } from '@/workbench/colouring';
+import { DownloadFileItem } from '@/workbench/download-file';
 import { under } from '@/workbench/git-view';
 import type { DiffRow } from '@/workbench/line-diff';
-import { DownloadFileItem } from '@/workbench/download-file';
 import { PointerAnchor } from '@/workbench/menu-anchor';
 import { useOpenPath } from '@/workbench/open-path';
 import { formatDiffReference, formatReference } from '@/workbench/references';
@@ -163,7 +163,7 @@ function endsOfRange(table: HTMLTableElement, range: Range): { from: number; to:
 /**
  * The line a node is part of, or null when the node is not in a drawn row.
  *
- * Used on the selection's anchor — the row the reader pressed in — which is
+ * Used on the selection's anchor — the row the user pressed in — which is
  * the one end of a drag that does not move while the other one does.
  */
 function rowOf(table: HTMLTableElement, node: Node | null): number | null {
@@ -259,7 +259,7 @@ export interface MarkedLines {
   asked: number;
 }
 
-/** Whether a row carries one of the marked lines. */
+/** Whether a row contains one of the marked lines. */
 function isMarked(row: DiffRow, marked: MarkedLines | null | undefined): boolean {
   if (!marked?.line) return false;
   const no = marked.side === 'old' ? row.leftNo : row.rightNo;
@@ -300,7 +300,7 @@ export function DiffTable({
   // row on its own left the inside of every block comment and every long
   // string read as fresh code (bw-4wcd.16).
   //
-  // Held for the rows it was worked out from. It used to be worked out again
+  // Memoized on the rows it was computed from. It used to be recomputed
   // on every render, and the panel around this one re-reads itself every five
   // seconds (bw-o5i3.3).
   const painted = useMemo(() => {
@@ -336,7 +336,7 @@ export function DiffTable({
   const window_ = virtual.getVirtualItems();
   /** Which rows are drawn: a window of them when there are many, else all. */
   const drawn = many ? window_.map((item) => item.index) : rows.map((_, at) => at);
-  /** The scroll the window is not filling, held open above it and below it. */
+  /** The scroll height outside the rendered window, padded above it and below it. */
   const above = many ? (window_[0]?.start ?? 0) : 0;
   const below = many ? virtual.getTotalSize() - (window_[window_.length - 1]?.end ?? 0) : 0;
   // The marked lines are brought into view once they are drawn, after the
@@ -366,7 +366,7 @@ export function DiffTable({
    * The line the selection being dragged right now was begun in.
    *
    * A drag down a long diff scrolls as it goes and unmounts the rows it began
-   * in, so at any moment the drawn part of it may be missing its own start.
+   * in, so at any time the rendered part of it may be missing its own start.
    * The start is the one end that does not move, so it is enough to have seen
    * it once — while it was still drawn — and to keep it for as long as it is
    * the same selection, which is what the anchor tells us. The other end is
@@ -375,7 +375,7 @@ export function DiffTable({
    */
   const began = useRef<{ anchor: Node | null; at: number | null; row: number } | null>(null);
 
-  /** What the reader has selected inside this table right now, if anything. */
+  /** What the user has selected inside this table right now, if anything. */
   const selected = useCallback((): { range: Range; copied: CopiedDiff } | null => {
     if (!path || !table.current) return null;
     const range = rangeInside(table.current);
@@ -399,7 +399,7 @@ export function DiffTable({
     const from = start === null ? ends.from : Math.min(start, ends.from);
     const to = start === null ? ends.to : Math.max(start, ends.to);
     // Sliced out of `rows` and not out of the tbody: the lines between the two
-    // ends are owed to the reader whether they are drawn at this moment or not.
+    // ends are owed to the user whether they are drawn at this moment or not.
     const copied = copiedFromRows(rows.slice(from, to + 1), path, commit);
     return copied ? { range, copied } : null;
   }, [path, rows, commit]);
@@ -490,10 +490,10 @@ export function DiffTable({
             <col />
           </colgroup>
           <tbody className="max-md:block">
-            {/* The scroll above the window, as one row of nothing. A table cannot
-                hold its rows anywhere but in order, so the space a windowed
-                table is not drawing is held by a row rather than by the
-                absolute placing a list would use. */}
+            {/* The scroll height above the window, as one empty spacer row. A table
+                must render its rows in order, so the space for rows a windowed
+                table does not render is taken by a spacer row rather than by
+                the absolute positioning a list would use. */}
             {above > 0 && <tr aria-hidden="true" style={{ height: `${above}px` }} />}
             {drawn.map((i) => {
               const r = rows[i]!;

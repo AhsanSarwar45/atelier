@@ -1,11 +1,11 @@
 //! Editable task types: the install's types, inherited by each project, with
 //! default items every task of the type must answer. Agents create and edit
-//! types with the CLI; the owner can undo a change. Every create and propose
+//! types with the CLI; the user can undo a change. Every create and propose
 //! gives a reason for each type it chose or declined.
 
 use std::path::Path;
 
-use atelier::workbench::tasks::{self, catalog::{self, Catalog}, checks::Gate, Outcome, TaskError};
+use atelier::workbench::tasks::{self, catalog::{self, Catalog}, checks::CheckResults, Outcome, TaskError};
 use crate::gaps::*;
 use serde_json::{json, Value};
 
@@ -45,7 +45,7 @@ fn ask_with(store: &Db, types: &Catalog, action: &str, number: Option<i64>, payl
         project: "p".into(),
         number,
         payload,
-        gate: Some(Gate::default()),
+        check_results: Some(CheckResults::default()),
         types: types.clone(),
         now: 1,
         ..Default::default()
@@ -98,7 +98,7 @@ fn a_project_inherits_the_install_types_and_can_turn_one_off() {
     }
     change(&global, Some(&project), json!({"action": "disable", "scope": "project", "name": "render_change"}));
     let names = load(&global, Some(&project)).names();
-    assert!(!names.contains(&"render_change".to_string()), "turned off in the project: {names:?}");
+    assert!(!names.contains(&"render_change".to_string()), "disabled in the project: {names:?}");
     assert!(load(&global, None).names().contains(&"render_change".to_string()), "still on for the install");
 }
 
@@ -113,10 +113,10 @@ fn a_project_adds_its_own_items_and_turns_inherited_items_off() {
         "items": [{"id": "phone", "text": "Fits a 390 pixel wide screen"}]}));
     change(&global, Some(&project), json!({"action": "disable", "scope": "project", "name": "chore", "item": "long-text"}));
     let items = load(&global, Some(&project)).items("chore");
-    assert_eq!(items, vec!["existing-components".to_string(), "phone".to_string()], "inherited, minus the one turned off, plus the project's own");
+    assert_eq!(items, vec!["existing-components".to_string(), "phone".to_string()], "inherited, minus the one disabled, plus the project's own");
 }
 
-// --- edit: agents change types with the CLI, the owner can undo --------------
+// --- edit: agents change types with the CLI, the user can undo --------------
 
 #[test]
 fn an_agent_creates_a_type_and_the_owner_can_undo_the_change() {
@@ -242,7 +242,7 @@ fn a_task_of_a_custom_type_is_planned_like_general_and_listed_in_decisions() {
     assert_eq!(made.task.kind, API_TYPE);
 }
 
-// --- grid: a task the owner makes from grid cells gets the type's items ------
+// --- grid: a task the user makes from grid cells gets the type's items ------
 
 /// The camera grid (rows glare, sunstar; columns gpu, perf) with a live
 /// check on both columns, so every cell can be picked.

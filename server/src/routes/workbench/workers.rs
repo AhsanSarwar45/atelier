@@ -1,5 +1,5 @@
 //! Worker chats: an orchestrator chat starts and steers ordinary chats on
-//! the provider, account and model the owner chose for it
+//! the provider, account and model the user chose for it
 //! (docs/designs/orchestrator-workers.md). `atelier tool worker` is the
 //! agent's way in; the calling chat is named in every request.
 
@@ -54,7 +54,7 @@ async fn chat(state: &WorkbenchState, id: &str) -> Result<Session, ApiError> {
         .database()
         .get_session(id.to_string())
         .await?
-        .ok_or_else(|| ApiError::from(format!("{id} is not a chat Atelier knows")))
+        .ok_or_else(|| ApiError::from(format!("@chat:{id}: chat not found.")))
 }
 
 /// Chat `id` when it is one of `orchestrator`'s workers.
@@ -83,7 +83,7 @@ fn words<'a>(value: &'a Option<String>, what: &str) -> Result<&'a str, ApiError>
 
 async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let choice = orchestrator.workers.clone().ok_or_else(|| {
-        ApiError::from("this chat has no workers; the owner turns them on with Workers in the chat bar".to_string())
+        ApiError::from("this chat has no workers; the user enables them with Workers in the chat bar".to_string())
     })?;
     let title = words(&ask.title, "title")?;
     let brief = words(&ask.text, "brief")?;
@@ -103,7 +103,7 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
         ("sessionId".into(), json!(id)),
         ("projectId".into(), json!(orchestrator.project_id)),
         ("projectPath".into(), json!(orchestrator.project_path)),
-        ("brand".into(), json!(choice.brand)),
+        ("provider".into(), json!(choice.provider)),
         ("title".into(), json!(title)),
         ("parentSessionId".into(), json!(orchestrator.id)),
     ]);
@@ -120,7 +120,7 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
         .execute(&Command { kind: CommandKind::SessionStart, fields })
         .await
         .map_err(|error| ApiError::from(format!("the worker could not be started: {error}")))?;
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
     if reply["id"].as_str() != Some(id.as_str()) {
         return Err(format!("the worker came back without its id: {reply}").into());
     }
@@ -153,7 +153,7 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
     // Without `queue` a busy worker is interrupted and reads the message next.
     let when = if ask.queue { When::TurnEnd } else { When::Now };
     let delivery = tell_chat(state, &worker.id, text.to_string(), from_the_orchestrator(), when).await;
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
     Ok(Json(match delivery {
         Delivery::Sent => json!({"ok": true, "workerId": worker.id, "delivery": "sent"}),
         Delivery::Interrupted => json!({
@@ -163,7 +163,7 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
         Delivery::Queued(message) => json!({
             "ok": true, "workerId": worker.id, "delivery": "queued", "messageId": message,
             "note": format!(
-                "The message waits until the worker's turn ends. To take it back: atelier tool worker cancel {} {}",
+                "The message waits until the worker's turn ends. To undo it: atelier tool worker cancel {} {}",
                 worker.id,
                 message.as_deref().unwrap_or("")
             ).trim_end().to_string(),
@@ -171,18 +171,18 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
     }))
 }
 
-/// Take back messages this orchestrator queued for its worker: the one named,
-/// or all of them. The owner's own queued messages are never touched.
+/// Cancel messages this orchestrator queued for its worker: the one named,
+/// or all of them. The user's own queued messages are never touched.
 async fn cancel(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let worker = own_worker(state, orchestrator, ask.worker.as_deref()).await?;
-    let ours = |held: &Value| {
-        held["from"] == from_the_orchestrator() && ask.message.as_deref().is_none_or(|wanted| held["id"] == wanted)
+    let ours = |message: &Value| {
+        message["from"] == from_the_orchestrator() && ask.message.as_deref().is_none_or(|wanted| message["id"] == wanted)
     };
-    let queued = state.database().held_messages(worker.id.clone()).await?;
+    let queued = state.database().queued_messages(worker.id.clone()).await?;
     if let Some(wanted) = ask.message.as_deref().filter(|_| !queued.iter().any(ours)) {
         return Err(format!("{wanted} is not a message you queued for this worker, or it was already sent").into());
     }
-    // One already on its way is not the orchestrator's to take back.
+    // One already on its way is not the orchestrator's to undo.
     let cancelled = take_back(state, &worker.id, ours).await;
     Ok(Json(json!({"ok": true, "workerId": worker.id, "cancelled": cancelled})))
 }
@@ -197,7 +197,7 @@ async fn list(state: &WorkbenchState, orchestrator: &Session) -> Result<Json<Val
                 "id": worker.id,
                 "title": crate::workbench::chat_name::name_session(&worker),
                 "state": worker.state,
-                "brand": worker.brand,
+                "provider": worker.provider,
                 "lastActiveAt": worker.last_active_at,
             })
         })
@@ -219,7 +219,7 @@ async fn read(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
         "text": format!(
             "Worker {} — \"{name}\" ({}), {}\n\n{}\n",
             worker.id,
-            worker.brand,
+            worker.provider,
             worker.state,
             if text.is_empty() { "(no messages yet)" } else { &text }
         )
@@ -241,12 +241,12 @@ async fn stop(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
 const REPORT_TAIL: usize = 4000;
 
 /// Tell each orchestrator when one of its workers' turns ends, and when one
-/// stops to wait for an answer: a short line the owner sees, with the
+/// stops to wait for an answer: a short line the user sees, with the
 /// worker's last words in a block for the agent. It goes through `tell_chat`,
 /// so an orchestrator between turns is woken by it and one in a turn gets it
 /// when that turn ends.
 ///
-/// A turn cut short for a message waiting to go next, as an interrupting
+/// A turn truncated for a message waiting to go next, as an interrupting
 /// `send` does, is not reported: the worker has not finished, and the turn
 /// that reads the message is reported when it ends.
 pub(super) fn watch(state: WorkbenchState) {
@@ -341,7 +341,7 @@ async fn report_waiting(state: &WorkbenchState, worker: &str, question: Option<S
     let name = crate::workbench::chat_name::name_session(&session);
     let line = format!("Worker \"{name}\" is waiting for an answer");
     let details = format!(
-        "Worker chat: {worker}\nIt asks for: {}\n\nOnly the owner can answer it, in the worker's chat. To change course instead, send the worker a message (it interrupts the wait), or stop it with: atelier tool worker stop {worker}\n\nIts latest messages:\n{}",
+        "Worker chat: {worker}\nIt asks for: {}\n\nOnly the user can answer it, in the worker's chat. To change course instead, send the worker a message (it interrupts the wait), or stop it with: atelier tool worker stop {worker}\n\nIts latest messages:\n{}",
         question.as_deref().unwrap_or("an answer"),
         latest_words(state, worker).await
     );

@@ -95,7 +95,7 @@ describe('a tray row', () => {
   it('draws the time the server gave it, whatever kind of row it is', async () => {
     rows = [
       aRow(),
-      aRow({ id: 'chat-2', state: 'idle', says: 'Ready to read', needsAction: false, at: aFortnightAgo() }),
+      aRow({ id: 'chat-2', state: 'idle', says: 'Response ready', needsAction: false, at: aFortnightAgo() }),
     ];
     await openTheTray();
 

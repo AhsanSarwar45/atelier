@@ -269,7 +269,7 @@ pub fn forget_stored_port() -> bool {
 /// Which of the two answers is listened to first, and why it depends on who
 /// started this copy.
 ///
-/// A copy started by hand was handed `ATELIER_PORT` by a person, at the moment
+/// A copy started manually was handed `ATELIER_PORT` by a person, at the moment
 /// they started it, and that is this run's answer in the ordinary sense: it
 /// wins.
 ///
@@ -307,7 +307,7 @@ pub fn port_from(first: Option<String>, then: Option<String>) -> u16 {
         .unwrap_or(crate::command_line::PORT)
 }
 
-/// One answer read as a port, or nothing if it is not one this program can take.
+/// One response parsed as a port, or None if it is not a port this program can use.
 fn a_port(said: Option<String>) -> Option<u16> {
     said?.trim().parse().ok().filter(|&number| usable_port(number))
 }
@@ -319,7 +319,7 @@ fn a_port(said: Option<String>) -> Option<u16> {
 /// at a dialog and able to pick another number, is the only moment the answer
 /// is any use to them.
 ///
-/// It is a snapshot, not a promise: whatever holds the port could let go a
+/// It is a snapshot, not a promise: whatever holds the port could release a
 /// second later, and something else could take it before the restart. It
 /// catches the case that actually happens, which is a reader typing the port
 /// of a thing they already run.
@@ -334,7 +334,7 @@ pub fn port_is_free(host: &str, port: u16) -> bool {
 
 /// Whether a number is a port this program can be asked to take.
 ///
-/// Zero is "pick one for me", which would leave the reader with an address
+/// Zero is "pick one for me", which would leave the user with an address
 /// nobody wrote down. Below 1024 needs privileges this program does not ask
 /// for, and asking for them to serve a board is the wrong trade.
 pub fn usable_port(number: u16) -> bool {
@@ -344,9 +344,8 @@ pub fn usable_port(number: u16) -> bool {
 /// The address to type on this computer's own network, when there is one.
 ///
 /// The name before the number, because the name still works next week and a
-/// leased address does not. Nothing when this program answers only here:
-/// there is no home network address then, and printing one would be a lie the
-/// reader finds out about from their phone.
+/// leased address does not. `None` when the server listens only on loopback:
+/// there is no local network address then.
 pub fn home_address(host: &str, port: u16, network: Option<IpAddr>, name: Option<&str>) -> Option<String> {
     match Listening::from(host) {
         Listening::OnlyHere => None,
@@ -402,7 +401,7 @@ pub fn openable_at(
             Some(url) => vec![here, format!("Network            {url}")],
             None => vec![
                 here,
-                "Local access only. Settings > Remote access changes what it answers on."
+                "Local access only. Change this in Settings > Remote access."
                     .to_string(),
             ],
         },
@@ -595,7 +594,7 @@ mod tests {
         // computer can work out its own number.
         let said = named("0.0.0.0", None, "nobara.local");
         assert!(said.contains("http://nobara.local:3008"), "{said}");
-        assert!(!said.contains("no route out"), "it apologised while holding the answer:\n{said}");
+        assert!(!said.contains("no route out"), "it reported no route despite having the address:\n{said}");
     }
 
     #[test]
@@ -658,7 +657,7 @@ mod tests {
         );
         assert!(!offered.contains("http://"), "a plain address was offered: {offered}");
         // Still printed, because the mesh can be down and the LAN is then all
-        // the reader has left to type.
+        // the user has left to type.
         assert!(said.contains("Network fallback   http://nobara.local:3008"), "{said}");
         assert!(said.contains("Network fallback   http://192.168.1.11:3008"), "{said}");
     }
@@ -677,7 +676,7 @@ mod tests {
     fn a_computer_with_no_route_out_behind_something_in_front_has_an_address_after_all() {
         let said = fronted("0.0.0.0", None, None, "https://nobara.tail1a2b.ts.net");
         assert!(said.contains("https://nobara.tail1a2b.ts.net"), "{said}");
-        assert!(!said.contains("unavailable"), "it reported nothing while holding an address: {said}");
+        assert!(!said.contains("unavailable"), "it reported nothing despite having an address: {said}");
     }
 
     #[test]
@@ -733,7 +732,7 @@ mod tests {
     #[test]
     fn this_runs_answer_outranks_the_screens() {
         // A worktree, a test or an agent's own copy sets one of these for a
-        // single run. It must not be able to lose the reader's stored choice,
+        // single run. It must not be able to lose the user's stored choice,
         // and it must not be ignored either.
         assert_eq!(
             bind_host_from(Some("127.0.0.1".into()), Some("0.0.0.0".into())),
@@ -763,8 +762,8 @@ mod tests {
 
     #[test]
     fn the_stored_answer_is_read_before_anything_is_started() {
-        // Read straight off the file, with no migration run and nothing held
-        // open, because this happens before the door is taken.
+        // Read directly from the file, with no migration run and nothing left
+        // open, because this happens before the port is bound.
         let dir = std::env::temp_dir().join(format!("atelier-bw-hdor-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a folder to write a database into");
         let file = dir.join("settings.db");
@@ -828,8 +827,8 @@ mod tests {
 
     #[test]
     fn a_service_started_copy_takes_the_port_the_screen_saved_since() {
-        // The registration handed it 5000 when the reader installed. They have
-        // since asked for 4100 on the screen and pressed Restart. Coming back
+        // The registration handed it 5000 when the user installed. They have
+        // since asked for 4100 on the screen and pressed Restart. Restarting
         // on 5000 would land them on a dead address.
         assert_eq!(port_from_either(Some("5000".into()), Some("4100".into()), true), 4100);
     }

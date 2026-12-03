@@ -1,10 +1,11 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { command, processesOf } from './fixture-held';
+import { expect, test, type APIRequestContext } from '@playwright/test';
+
+import { command, processesOf } from './fixture-external';
 
 /**
  * The app outlives a chat that eats its memory (bw-jb5nf).
@@ -12,8 +13,8 @@ import { command, processesOf } from './fixture-held';
  * Every chat, and every build a chat runs, is charged to the app's own systemd
  * service. When that service runs short, the kernel stalls every process in it,
  * the server too, so screens say the app gave no answer; twenty seconds later
- * `systemd-oomd` kills the service and every chat with it. Now the chat holding
- * the most is stopped first and told why, and the rest carry on.
+ * `systemd-oomd` kills the service and every chat with it. Now the chat using
+ * the most memory is stopped first and told why, and the rest continue.
  *
  * It needs the stack in a small service of its own, so the squeeze is real and
  * nobody else's memory is touched:
@@ -29,13 +30,13 @@ test.skip(
   'needs the scripted ACP agent and a systemd service of its own; see the header',
 );
 
-const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
+const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
 const SHOTS = join(process.cwd(), 'tests', 'results');
 
 async function aProject(request: APIRequestContext) {
   const dir = join(OWN_PROJECT_DIR, `memory-${randomUUID().slice(0, 8)}`);
   mkdirSync(dir, { recursive: true });
-  const made = await request.post('/api/projects', { data: { name: 'held-memory', path: dir } });
+  const made = await request.post('/api/projects', { data: { name: 'memory-pressure', path: dir } });
   expect(made.status(), `could not make a project: ${await made.text()}`).toBe(201);
   const project = (await made.json()) as { id: string; path: string };
   return {
@@ -52,7 +53,7 @@ function growers(chat: string): number[] {
   return processesOf(chat).filter((pid) => {
     try {
       const args = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
-      return args[1] === '-e' && args[2]?.includes('held.push');
+      return args[1] === '-e' && args[2]?.includes('buffers.push');
     } catch {
       return false;
     }
@@ -77,7 +78,7 @@ test('a chat starving the app is stopped and the app keeps answering', async ({ 
   try {
     const start = async () => {
       const started = await command(request, {
-        type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+        type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
       });
       expect(started.ok, `could not start a chat: ${started.body}`).toBe(true);
       return started.said.id!;
@@ -113,7 +114,7 @@ test('a chat starving the app is stopped and the app keeps answering', async ({ 
     await expect.poll(() => growers(greedy).length, { timeout: 30_000 }).toBeGreaterThan(0);
     const startedAt = Date.now();
 
-    // The whole of it: what the greedy chat started is gone, well inside the
+    // The whole of it: what the greedy chat started has been removed, well inside the
     // twenty seconds `systemd-oomd` would have waited before killing it all.
     await expect
       .poll(() => growers(greedy).map(described).join('; '), { timeout: 60_000, intervals: [500] })
@@ -129,7 +130,7 @@ test('a chat starving the app is stopped and the app keeps answering', async ({ 
     await row.getByTestId('row-name').click();
     await expect(page.getByTestId('chat-loading')).toBeHidden({ timeout: 120_000 });
     await expect(page.getByText(/Your run was stopped because the computer was running out of memory/).first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText(/no answer from the app/)).toHaveCount(0);
+    await expect(page.getByText(/no response from the app/)).toHaveCount(0);
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: join(SHOTS, 'bw-jb5nf-stopped-for-the-app.png') });
 

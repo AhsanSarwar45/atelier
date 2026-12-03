@@ -35,7 +35,7 @@ const MODEL: &str = "workbench.commit-message.model";
 const EFFORT: &str = "workbench.commit-message.effort";
 
 /// The agents that can be run once from the command line with no chat.
-const BRANDS: &[&str] = &["claude", "codex"];
+const PROVIDERS: &[&str] = &["claude", "codex"];
 
 /// How much of the diff the agent is shown. A commit larger than this is
 /// summarised from its file list and the first part of its changes.
@@ -77,7 +77,7 @@ pub fn commit_message_settings(db: &crate::db::Database) -> Result<CommitMessage
 async fn read(State(db): State<AppState>) -> Result<Json<CommitMessageSettings>, Refusal> {
     commit_message_settings(&db)
         .map(Json)
-        .map_err(|why| unreadable("The commit message settings could not be read", why))
+        .map_err(|why| unreadable("The commit message settings could not be loaded", why))
 }
 
 async fn write(
@@ -86,7 +86,7 @@ async fn write(
 ) -> Result<Json<CommitMessageSettings>, Refusal> {
     let provider = trimmed(asked.provider.as_deref());
     if let Some(named) = provider {
-        if !BRANDS.contains(&named) {
+        if !PROVIDERS.contains(&named) {
             return Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("Commit messages cannot be generated with {named}."),
@@ -143,14 +143,14 @@ fn cut_to(text: &str, most: usize) -> &str {
 fn prompt_for(files: &str, recent: &str, diff: &str) -> String {
     let shown = cut_to(diff, MOST_DIFF_BYTES);
     let cut = if shown.len() < diff.len() {
-        "\n[The diff is cut short here. The file list above is complete.]\n"
+        "\n[The diff is truncated here. The file list above is complete.]\n"
     } else {
         ""
     };
     let recent = if recent.trim().is_empty() {
         String::new()
     } else {
-        format!("Recent commit subjects in this repository, for style:\n{recent}\n\n")
+        format!("Recent commit subjects in this repo, for style:\n{recent}\n\n")
     };
     format!(
         "Write a Git commit message for the staged changes below.\n\
@@ -222,25 +222,25 @@ pub async fn generate(
 /// Run the chosen agent once on `prompt` and hand back what it wrote.
 pub(crate) async fn ask_agent(settings: &CommitMessageSettings, prompt: &str) -> Result<String, Refused> {
     let unavailable = |said: String| Refused::new(StatusCode::UNPROCESSABLE_ENTITY, said);
-    let brand = match settings.provider.as_deref() {
-        Some(brand) if BRANDS.contains(&brand) => brand.to_string(),
+    let provider = match settings.provider.as_deref() {
+        Some(provider) if PROVIDERS.contains(&provider) => provider.to_string(),
         Some(_) => {
             return Err(unavailable(
                 "Commit messages are generated with Claude or Codex. Choose one in Settings."
                     .into(),
             ))
         }
-        None => BRANDS
+        None => PROVIDERS
             .iter()
-            .find(|brand| crate::routes::find_tool(brand, &[]).is_some())
+            .find(|provider| crate::routes::find_tool(provider, &[]).is_some())
             .ok_or_else(|| unavailable("Neither Claude nor Codex is installed.".into()))?
             .to_string(),
     };
-    let Some(program) = crate::routes::find_tool(&brand, &[]) else {
-        return Err(unavailable(format!("{brand} is not installed.")));
+    let Some(program) = crate::routes::find_tool(&provider, &[]) else {
+        return Err(unavailable(format!("{provider} is not installed.")));
     };
-    let system = crate::workbench::profiles::system_dir(&brand).unwrap_or_default();
-    let home = crate::workbench::profiles::chat_dir(&brand, settings.profile.as_deref(), &system);
+    let system = crate::workbench::profiles::system_dir(&provider).unwrap_or_default();
+    let home = crate::workbench::profiles::chat_dir(&provider, settings.profile.as_deref(), &system);
 
     // Run somewhere empty, so the agent reads no project instructions and
     // could touch nothing even if it tried to.
@@ -258,12 +258,12 @@ pub(crate) async fn ask_agent(settings: &CommitMessageSettings, prompt: &str) ->
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    if let Some(variable) = crate::workbench::profiles::variable(&brand) {
+    if let Some(variable) = crate::workbench::profiles::variable(&provider) {
         if !home.as_os_str().is_empty() {
             command.env(variable, &home);
         }
     }
-    if brand == "claude" {
+    if provider == "claude" {
         // No tool of any kind, no MCP server, and no record of the run, so it
         // is never listed as a chat. The prompt is read from stdin: a diff is
         // far longer than one argument is allowed to be.
@@ -320,14 +320,14 @@ pub(crate) async fn ask_agent(settings: &CommitMessageSettings, prompt: &str) ->
         Refused::new(
             StatusCode::BAD_GATEWAY,
             if said.is_empty() {
-                format!("{brand} could not write a message.")
+                format!("{provider} could not write a message.")
             } else {
                 cut_to(said, 2_000).to_string()
             },
         )
     };
 
-    let said = if brand == "claude" {
+    let said = if provider == "claude" {
         let envelope: serde_json::Value =
             serde_json::from_slice(&output.stdout).map_err(|_| failed(&output))?;
         if envelope["is_error"] == true || !output.status.success() {
@@ -350,7 +350,7 @@ pub(crate) async fn ask_agent(settings: &CommitMessageSettings, prompt: &str) ->
     if message.is_empty() {
         return Err(Refused::new(
             StatusCode::BAD_GATEWAY,
-            format!("{brand} returned an empty message."),
+            format!("{provider} returned an empty message."),
         ));
     }
     Ok(message)
@@ -398,7 +398,7 @@ mod tests {
     fn a_long_diff_is_cut_and_says_so() {
         let diff = "é".repeat(MOST_DIFF_BYTES);
         let prompt = prompt_for(" a.txt | 1 +\n", "", &diff);
-        assert!(prompt.contains("The diff is cut short here"));
+        assert!(prompt.contains("The diff is truncated here"));
         assert!(prompt.len() < diff.len());
     }
 
@@ -407,6 +407,6 @@ mod tests {
         let prompt = prompt_for(" a.txt | 1 +\n", "Add the panel\n", "+hello\n");
         assert!(prompt.contains("+hello"));
         assert!(prompt.contains("Add the panel"));
-        assert!(!prompt.contains("cut short"));
+        assert!(!prompt.contains("truncated"));
     }
 }

@@ -331,9 +331,9 @@ function callEnd(text: string, open: number): number {
   for (let i = open; i < text.length; i++) {
     const char = text.charAt(i);
     if (char === '"' || char === "'" || char === '`') {
-      const held = jsString(text, i);
-      if (!held) return -1;
-      i = held.end - 1;
+      const literal = jsString(text, i);
+      if (!literal) return -1;
+      i = literal.end - 1;
       continue;
     }
     if (char === '/' && text.charAt(i + 1) === '/') {
@@ -358,8 +358,8 @@ function property(call: string, names: readonly string[]): string | null {
   for (const name of names) {
     const found = new RegExp(`(?:\\b${name}|["']${name}["'])\\s*:\\s*`, 'g').exec(call);
     if (!found) continue;
-    const held = jsString(call, found.index + found[0].length);
-    if (held) return held.value;
+    const literal = jsString(call, found.index + found[0].length);
+    if (literal) return literal.value;
   }
   return null;
 }
@@ -377,9 +377,9 @@ export function commandsInCodeMode(text: string): string[] {
   for (let i = 0; i < text.length && commands.length < MOST_CALLS;) {
     const char = text.charAt(i);
     if (char === '"' || char === "'" || char === '`') {
-      const held = jsString(text, i);
-      if (!held) break;
-      i = held.end;
+      const literal = jsString(text, i);
+      if (!literal) break;
+      i = literal.end;
       continue;
     }
     if (char === '/' && text.charAt(i + 1) === '/') {

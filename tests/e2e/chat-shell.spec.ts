@@ -1,8 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * The chat screen, as the owner meets it: how long he waits, what a row tells
- * him, and whether any of it is coloured.
+ * The chat screen, as the user meets it: how long they wait, what a row tells
+ * them, and whether any of it is coloured.
  *
  * Needs an instance whose project has chats in it — the waiting only exists
  * when there is something to draw. Pick one with BEADS_E2E_PROJECT, or the
@@ -53,8 +53,8 @@ test.describe('the chat screen', () => {
   test('switching to it puts the chats on screen at once, and going back is immediate', async ({ page, request }) => {
     const id = await projectId(request);
     // Both tabs are visited once before the clock starts: against a dev server
-    // the first visit to a screen compiles it, which is not what the owner is
-    // waiting for when he switches.
+    // the first visit to a screen compiles it, which is not what the user is
+    // waiting for when they switch.
     await page.goto(`/project?id=${id}&tab=chat`);
     await page.getByTestId('restore-row').first().waitFor();
     await page.goto(`/project?id=${id}&tab=tasks`);
@@ -147,8 +147,8 @@ test.describe('the chat screen', () => {
     for (let i = 0; i < count; i++) {
       const tool = tools.nth(i);
       const name = (await tool.getAttribute('aria-label')) ?? '';
-      expect(name, `tool ${i} has no name for anyone who cannot see the picture`).not.toBe('');
-      expect(await tool.locator('svg').count(), `"${name}" is drawn as words, not a picture`).toBeGreaterThan(0);
+      expect(name, `tool ${i} has no name for anyone who cannot see the icon`).not.toBe('');
+      expect(await tool.locator('svg').count(), `"${name}" is drawn as words, not an icon`).toBeGreaterThan(0);
       expect((await tool.innerText()).trim(), `"${name}" still spells itself out on the bar`).toBe('');
     }
   });
@@ -176,9 +176,9 @@ test.describe('the chat screen', () => {
    * The manager, on the running copy 2026-08-23: "the time is not vertically
    * aligned with the text". The clock sat on the name's baseline, and being
    * three points smaller and in another typeface that put its middle visibly
-   * below the middle of the name beside it. Measured where he saw it — in the
+   * below the middle of the name beside it. Measured where they saw it — in the
    * browser, with the fonts actually loaded — because a shared baseline is a
-   * true statement about the markup and still the wrong picture.
+   * true statement about the markup and still the wrong screenshot.
    */
   test('the time sits on the name own line', async ({ page, request }) => {
     const id = await projectId(request);
@@ -193,7 +193,7 @@ test.describe('the chat screen', () => {
 
     const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
     const apart = Math.abs(middle(name!) - middle(clock!));
-    // Half a point of rounding is the whole allowance: on his screen the two
+    // Half a point of rounding is the whole usage limit: on their screen the two
     // middles stood several points apart, which is what reads as sitting low.
     expect(apart, `the time's middle is ${apart.toFixed(1)}px off the name's`).toBeLessThan(1);
 

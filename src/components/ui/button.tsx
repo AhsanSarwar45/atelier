@@ -30,8 +30,8 @@ const buttonVariants = cva(
         ghost:
           'text-foreground hover:bg-accent hover:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground',
         dim: 'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground',
-        // White on the dark bar laid over a picture, which is dark in every
-        // skin: the picture viewer's zoom and close.
+        // White on the dark bar laid over an image, which is dark in every
+        // skin: the image viewer's zoom and close.
         media: 'text-white hover:bg-white/10 hover:text-white data-[state=open]:bg-white/20',
         // A yes that moves work forward — approve, update — drawn in the
         // theme's success colour rather than filled, as sign-off and the update
@@ -65,7 +65,7 @@ const buttonVariants = cva(
         xs: 'h-7 px-2 gap-1 text-xs [&_svg:not([class*=size-])]:size-3.5',
         // The twenty-pixel button that lives in a pane's own toolbar — a file
         // viewer's Source / Preview, a terminal tab's close — which six screens
-        // were making by squashing `xs` with `h-5` by hand.
+        // were making by squashing `xs` with `h-5` manually.
         '2xs': 'h-5 px-2 gap-1 text-[11px] [&_svg:not([class*=size-])]:size-3',
         icon: 'size-9 [&_svg:not([class*=size-])]:size-4 shrink-0',
         // For a button another sized component has adopted, which is the case
@@ -358,7 +358,7 @@ const buttonVariants = cva(
         className: 'border-0 text-success hover:text-success/80',
       },
       // A link that is a word in a sentence: it sits inline and wraps the way
-      // the words around it do — normally in prose, keeping its spaces in a
+      // the words around it do — normally in prose, preserving its spaces in a
       // command — where a button's box would keep it on one line and push a
       // whole address past the edge of the card.
       {

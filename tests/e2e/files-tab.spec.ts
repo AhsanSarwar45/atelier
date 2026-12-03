@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -15,12 +16,12 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * snapshot, a tree read by address rather than by clicking. What none of them
  * could prove is the SEAMS: that the tree in the rail is what opens each kind of
  * file, that a reference copied out of the viewer that the Files tab actually
- * mounts reaches the writing box in the chat beside it, and that a file named in
+ * mounts reaches the message input in the chat beside it, and that a file named in
  * a conversation lands on the line it named. Those joints are what this file is
  * for, and it deliberately does not repeat what the cards below it already say.
  *
  * The project is a real one on the disk: a nested tree, a folder git ignores, a
- * file changed since the commit, and a picture, a video, an SVG and a Markdown
+ * file changed since the commit, and an image, a video, an SVG and a Markdown
  * file. Nothing here is mocked but the agent's own words, because there is no
  * agent — the chat is a fixture snapshot, and what "sent" means is asserted
  * against the exact command the app puts on the wire.
@@ -35,7 +36,7 @@ const CHAT = 'files-tab-round-trip';
 
 test.use({ deviceScaleFactor: 2, viewport: { width: 1440, height: 900 } });
 
-/** Ten numbered lines, so a line named in a message is readable in the picture. */
+/** Ten numbered lines, so a line named in a message is readable in the screenshot. */
 const DEEP = `${Array.from({ length: 10 }, (_, at) => `const line${at + 1} = ${at + 1};`).join('\n')}\n`;
 
 const MARKDOWN = `# The project, read in place
@@ -180,7 +181,7 @@ test('the tree walks a real project and opens each kind of file from the rail', 
     );
     expect(seconds, 'the browser never read the video header').toBeGreaterThan(0);
 
-    // Five files opened one after another, and the strip kept the reader's
+    // Five files opened one after another, and the strip kept the user's
     // place in each: only one slot is the replaceable preview.
     const strip = page.getByTestId('open-file');
     await expect(strip).toHaveCount(1);
@@ -206,7 +207,7 @@ test('a path in a message opens the file at its line, and lines copied there go 
   const said = `The constant you are after is on ${deep}:7 — read the four lines above it too.`;
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: said },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -237,8 +238,8 @@ test('a path in a message opens the file at its line, and lines copied there go 
   }, { chat: CHAT, view: foldAll(events) });
 
   await seeTestProjects(page);
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'The round trip', name: 'The round trip', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: fixture, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'The round trip', cwd: fixture } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'The round trip', name: 'The round trip', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: fixture, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'The round trip', cwd: fixture } }));
 
   // Every command the app sends the agent, so what "sent" means can be asserted
   // against the bytes rather than against the screen.
@@ -304,7 +305,7 @@ test('a path in a message opens the file at its line, and lines copied there go 
       })
       .toBe('@src/lib/deep.ts:4-7');
 
-    // ── Back to the chat, and pasted into the line he writes in ───────────
+    // ── Back to the chat, and pasted into the line they write in ───────────
     await page.getByTestId('tab-chat').click();
     const writing = page.getByTestId('composer-frame').locator('.cm-content');
     await writing.click();
@@ -328,7 +329,7 @@ test('a path in a message opens the file at its line, and lines copied there go 
     const sentId = (commands.find((command) => command.type === 'prompt.send') as { messageId?: string }).messageId ?? 'asked';
 
     // The agent's side of it, pushed back the way the server would have, so the
-    // last picture is the conversation the reader ends up looking at.
+    // last screenshot is the conversation the user ends up looking at.
     await page.evaluate((view) => {
       (window as unknown as { pushChatSnapshot: (data: unknown) => void }).pushChatSnapshot(view);
     }, foldAll([

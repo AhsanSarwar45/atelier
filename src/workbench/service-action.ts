@@ -74,7 +74,7 @@ export function normalizeServiceAction(
   // Some servers repeat their name in every method (codegraph_explore).
   if (methodWords[0]?.toLowerCase() === words(identity.server)[0]?.toLowerCase()) methodWords.shift();
   const lower = methodWords.map((word) => word.toLowerCase());
-  // Tool servers commonly namespace the operation (`issues_get`) or qualify
+  // MCP servers commonly namespace the operation (`issues_get`) or qualify
   // it (`batch_update_issues`). Prefer the most consequential capability the
   // method actually names instead of assuming its first word is the verb.
   const pick = (set: Set<string>): string => lower.find((word) => set.has(word)) ?? '';

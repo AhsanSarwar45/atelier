@@ -1,10 +1,10 @@
 //! Turning root access on without a terminal.
 //!
 //! Settings runs setup, and makes setup codes, through the desktop's own
-//! password prompt (pkexec), so the owner never types a command. Run that way,
+//! password prompt (pkexec), so the user never types a command. Run that way,
 //! setup is already root and must not call sudo, which would wait at a
 //! password prompt nobody sees. Where a command is still shown, it must be one
-//! sudo can find: sudo does not search the owner's own folders.
+//! sudo can find: sudo does not search the user's own folders.
 
 use atelier::root_grant::setup;
 

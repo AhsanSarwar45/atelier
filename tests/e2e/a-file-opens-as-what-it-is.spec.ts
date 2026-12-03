@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * A picture, a video, an SVG and a Markdown file, each opened in the Files tab
+ * An image, a video, an SVG and a Markdown file, each opened in the Files tab
  * and each drawn as the thing it is (bw-g3o3.14).
  *
- * Every one of these is a claim only a browser can settle. A picture "centred
+ * Every one of these is a claim only a browser can settle. An image "centred
  * on a checkerboard at its own pixel size" is a layout; a video that can be
  * seeked is the server's Range answer (bw-g3o3.2) and the browser's decoder
- * agreeing, which no mock reproduces; an SVG drawn as a picture and its own
+ * agreeing, which no mock reproduces; an SVG drawn as an image and its own
  * source are two views of one file that a unit test can only tell apart by
  * name. So the fixture is a real folder of real files, the app reads them off
  * the disk through its own routes, and each view is photographed.
@@ -47,7 +47,7 @@ const MARKDOWN = `# Reading a file in place
 
 The Files tab opens whatever it is handed **as the thing it is**.
 
-- a picture on a checkerboard, at its own pixel size
+- an image on a checkerboard, at its own pixel size
 - a video you can actually seek
 - this file, either as prose or as its own source
 
@@ -78,7 +78,7 @@ async function pin(page: Page, file: string): Promise<void> {
   await expect(tab).not.toHaveAttribute('data-preview', 'true');
 }
 
-test('a picture, a video, an SVG and a Markdown file each open as what they are', async ({ page, request }) => {
+test('an image, a video, an SVG and a Markdown file each open as what they are', async ({ page, request }) => {
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(join(FIXTURE, 'assets'), { recursive: true });
   git(FIXTURE, 'init', '-q', '-b', 'main', '.');
@@ -114,22 +114,22 @@ test('a picture, a video, an SVG and a Markdown file each open as what they are'
   try {
     mkdirSync(SHOTS, { recursive: true });
 
-    // ── A picture ────────────────────────────────────────────────────────
+    // ── An image ────────────────────────────────────────────────────────
     await openByAddress(page, project.id, png);
     await expect(page.getByTestId('file-preview')).toHaveAttribute('data-kind', 'image', { timeout: WAIT });
     await expect(page.getByTestId('file-preview-dimensions')).toHaveText('160 × 120', { timeout: WAIT });
     const own = (await page.getByTestId('file-preview-image').boundingBox())!;
-    expect(own.width, 'the picture is not drawn at its own pixel width').toBeCloseTo(160, 0);
+    expect(own.width, 'the image is not drawn at its own pixel width').toBeCloseTo(160, 0);
 
     // Centred on the checkerboard: equal air on both sides of the stage, and
     // the same again above and below. The second half of that is what catches
-    // a stage taller than the window, which centres the picture off the
+    // a stage taller than the window, which centres the image off the
     // bottom of it — on screen and centred are not the same claim.
     const stage = (await page.getByTestId('file-preview-image-stage').boundingBox())!;
     expect(own.x - stage.x).toBeCloseTo(stage.x + stage.width - (own.x + own.width), 0);
     expect(own.y - stage.y).toBeCloseTo(stage.y + stage.height - (own.y + own.height), 0);
     const window = page.viewportSize()!;
-    expect(own.y + own.height, 'the picture is centred below the fold').toBeLessThan(window.height);
+    expect(own.y + own.height, 'the image is centred below the fold').toBeLessThan(window.height);
 
     await page.screenshot({ path: `${SHOTS}/bw-g3o314-image.png`, animations: 'disabled' });
 
@@ -246,7 +246,7 @@ test('a picture, a video, an SVG and a Markdown file each open as what they are'
     await expect(page.getByTestId('file-preview')).toHaveAttribute('data-kind', 'image', { timeout: WAIT });
     await expect(page.getByTestId('files-viewer')).toHaveAttribute('data-file', png);
 
-    // And the × takes one away, leaving the reader on a neighbour rather than
+    // And the × takes one away, leaving the user on a neighbour rather than
     // on nothing.
     const closing = page.locator(`[data-testid=open-file][data-path="${md}"]`);
     await closing.hover();

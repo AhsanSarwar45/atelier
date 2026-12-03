@@ -6,7 +6,7 @@
 # good, so browsers applied a guess of their own and kept pages for as long as
 # they liked. After the binary was rebuilt with the report screen in it, a
 # report link opened the board tab: the tab did not exist in the code the
-# browser still held. A hard reload fixed it, which nobody should have to know
+# browser still had cached. A hard reload fixed it, which nobody should have to know
 # (bw-8um.3.11).
 #
 # The screens were the half that was fixed. The answers underneath them still
@@ -25,7 +25,7 @@
 # ATELIER_BINARY  a binary to check instead of building one
 #
 # The port is picked free rather than fixed at 3008: a check that asked 3008
-# would be answered by whatever copy the reader already has running there, and
+# would be answered by whatever copy the user already has running there, and
 # would pass without the binary under test ever starting.
 
 set -uo pipefail
@@ -41,10 +41,10 @@ say()  { printf '\n%s\n' "$*"; }
 free_port() {
   python3 - <<'PY'
 import socket
-held = socket.socket()
-held.bind(("127.0.0.1", 0))
-print(held.getsockname()[1])
-held.close()
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+print(sock.getsockname()[1])
+sock.close()
 PY
 }
 
@@ -83,7 +83,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Its own data folder and its own home: this must not touch the reader's
+# Its own data folder and its own home: this must not touch the user's
 # projects, their settings or their reports.
 env -i PATH="$PATH" \
   HOME="$WORK/home" \
@@ -134,7 +134,7 @@ done
 
 # ------------------------------------------------------------ the fault itself
 
-say "A browser holding the previous build"
+say "A browser with the previous build cached"
 
 HOME_HEAD="$(headers_of "http://127.0.0.1:$PORT/")"
 CURRENT_TAG="$(value_of "$HOME_HEAD" "etag")"
@@ -145,9 +145,9 @@ CURRENT_TAG="$(value_of "$HOME_HEAD" "etag")"
 STALE='"0000000000000000000000000000"'
 stale="$(headers_of -H "If-None-Match: $STALE" "http://127.0.0.1:$PORT/")"
 if [ "$(status_of "$stale")" = "200" ]; then
-  pass "a browser holding an older copy is sent the new one (200)"
+  pass "a browser with an older copy cached is sent the new one (200)"
 else
-  fail "a browser holding an older copy was told to keep it ($(status_of "$stale")) — this is the fault"
+  fail "a browser with an older copy cached was told to keep it ($(status_of "$stale")) — this is the fault"
 fi
 
 body="$(curl -sS -H "If-None-Match: $STALE" "http://127.0.0.1:$PORT/" 2>/dev/null | head -c 200)"
@@ -161,9 +161,9 @@ fi
 # The other half: asking must be cheap, or every visit pays for the whole page.
 current="$(headers_of -H "If-None-Match: $CURRENT_TAG" "http://127.0.0.1:$PORT/")"
 if [ "$(status_of "$current")" = "304" ]; then
-  pass "a browser holding this build is told to keep it (304, no page sent)"
+  pass "a browser with this build cached is told to keep it (304, no page sent)"
 else
-  fail "a browser holding the current page was sent it again ($(status_of "$current")) — asking costs a full page every visit"
+  fail "a browser with the current page cached was sent it again ($(status_of "$current")) — asking costs a full page every visit"
 fi
 
 # ------------------------------------------- what must not be kept at all

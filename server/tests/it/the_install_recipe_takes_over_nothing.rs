@@ -1,10 +1,10 @@
-//! The install recipe may not install anything that outranks what the reader
+//! The install recipe may not install anything that outranks what the user
 //! already runs.
 //!
 //! Homebrew links what a formula depends on into its own `bin`, which on most
 //! machines sits ahead of a version manager's shims. Asking it for `node` there
 //! swapped this machine's node 22 for node 26 the moment the app was installed,
-//! and turned a suite that had been green red — for a chat helper the program
+//! and turned a suite that had been green red — for a Node chat server the program
 //! already reports on in words when it cannot run.
 
 use std::fs;
@@ -26,7 +26,7 @@ fn the_recipe_asks_homebrew_for_nothing_that_shadows_the_readers_own_tools() {
     assert!(
         asked.is_empty(),
         "the recipe asks Homebrew to install {asked:?}, which it links ahead of \
-         whatever the reader already runs — the program is one downloaded file \
+         whatever the user already runs — the program is one downloaded file \
          and needs nothing else to start"
     );
 }

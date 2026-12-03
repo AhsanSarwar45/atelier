@@ -2,7 +2,7 @@
  * A chat at work changes state many times a second (thinking, running a tool,
  * writing), and nothing a list of chats or the tray shows can change with
  * those steps: a worker that is thinking is the same worker when it runs a
- * tool, and nothing is owed to the owner until a chat stops or asks. Both
+ * tool, and nothing is owed to the user until a chat stops or asks. Both
  * read the whole of something from the server, the project's chat list (and
  * git with it) or every chat's notifications, and both asked again on every
  * step, in every open window: about thirty list reads and eighty tray reads a
@@ -25,7 +25,7 @@ vi.mock('@/workbench/live', () => ({ useLiveSessions: () => live }));
 vi.mock('@/workbench/live-wire', () => ({ onWorkbench: () => () => undefined }));
 
 function aChat(id: string, state: string) {
-  return { id, state, brand: 'claude', projectId: 'project-1', projectPath: '/project', externalId: null, model: null };
+  return { id, state, provider: 'claude', projectId: 'project-1', projectPath: '/project', externalId: null, model: null };
 }
 
 const WORKING = ['thinking', 'running_tool', 'streaming'];

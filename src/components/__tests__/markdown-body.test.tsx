@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { MarkdownBody } from '@/components/markdown-body';
 
 const { openExternal } = vi.hoisted(() => ({ openExternal: vi.fn() }));
@@ -78,7 +78,7 @@ describe('Markdown file links', () => {
     expect(badge.querySelectorAll('svg')).toHaveLength(0);
   });
 
-  it('keeps the globe, and draws no broken picture, when a site has no mark', () => {
+  it('keeps the globe, and draws no broken image, when a site has no mark', () => {
     render(<MarkdownBody>{'[site](https://example.com)'}</MarkdownBody>);
     const badge = screen.getByTestId('markdown-web-badge');
     fireEvent.error(screen.getByTestId('external-favicon'));
@@ -141,7 +141,7 @@ describe('Markdown file links', () => {
     expect(screen.getByTestId('markdown-link')).toHaveAttribute('href', './notes.md');
   });
 
-  it('refuses a relative link that climbs out of the reader\'s home', () => {
+  it('refuses a relative link that climbs out of the user\'s home', () => {
     render(<MarkdownBody base="/home/me/project/docs">{'[secrets](../../../../etc/passwd)'}</MarkdownBody>);
     expect(screen.queryByTestId('markdown-file-link')).toBeNull();
     expect(screen.getByTestId('markdown-link')).toHaveAttribute('href', '../../../../etc/passwd');
@@ -179,7 +179,7 @@ describe('Markdown file links', () => {
     expect(screen.queryByTestId('markdown-file-link')).toBeNull();
   });
 
-  it('tells the reader when the system opener refuses the file', async () => {
+  it('tells the user when the system opener refuses the file', async () => {
     openExternal.mockRejectedValue(new Error('permission denied'));
     render(<MarkdownBody>{'[proof](</home/me/proof.webm>)'}</MarkdownBody>);
     fireEvent.click(screen.getByTestId('markdown-file-link'));
@@ -192,7 +192,7 @@ describe('Markdown file links', () => {
 });
 
 describe('Markdown images', () => {
-  it('serves an absolute local picture through the guarded media route', () => {
+  it('serves an absolute local image through the guarded media route', () => {
     render(<MarkdownBody>{'![Agent files desktop screen](</home/me/My Screenshot.png>)'}</MarkdownBody>);
 
     expect(screen.getByAltText('Agent files desktop screen')).toHaveAttribute(
@@ -201,13 +201,13 @@ describe('Markdown images', () => {
     );
   });
 
-  it('leaves a web picture at its original address', () => {
+  it('leaves a web image at its original address', () => {
     render(<MarkdownBody>{'![Remote proof](https://example.com/proof.png)'}</MarkdownBody>);
 
     expect(screen.getByAltText('Remote proof')).toHaveAttribute('src', 'https://example.com/proof.png');
   });
 
-  it('serves a picture named the way a markdown file names one, against its own folder', () => {
+  it('serves an image named the way a markdown file names one, against its own folder', () => {
     render(<MarkdownBody base="/home/me/project/docs">{'![Shot](./shot.png)'}</MarkdownBody>);
 
     expect(screen.getByAltText('Shot')).toHaveAttribute(
@@ -216,13 +216,13 @@ describe('Markdown images', () => {
     );
   });
 
-  it('leaves a relative picture where it was written when the words came from no folder', () => {
+  it('leaves a relative image where it was written when the words came from no folder', () => {
     render(<MarkdownBody>{'![Shot](./shot.png)'}</MarkdownBody>);
 
     expect(screen.getByAltText('Shot')).toHaveAttribute('src', './shot.png');
   });
 
-  it('routes a picture in the temp folder through local media', () => {
+  it('routes an image in the temp folder through local media', () => {
     render(<MarkdownBody>{'![Scratch](</tmp/private.png>)'}</MarkdownBody>);
 
     expect(screen.getByAltText('Scratch')).toHaveAttribute('src', `/api/fs/media?path=${encodeURIComponent('/tmp/private.png')}`);

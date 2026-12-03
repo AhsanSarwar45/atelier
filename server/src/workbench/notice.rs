@@ -18,7 +18,7 @@ use crate::workbench::actor::ChatDb;
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// A chat stopped for the owner: the front end's `waitsOnYou`, in Rust.
+/// A chat stopped for the user: the front end's `waitsOnYou`, in Rust.
 pub fn waits_on_you(state: &str) -> bool {
     matches!(state, "waiting_permission" | "errored")
 }
@@ -38,7 +38,7 @@ pub fn wording(state: &str) -> &'static str {
     match state {
         "waiting_permission" => "permission to use a tool",
         "errored" => "it stopped with an error",
-        _ => "Ready to read",
+        _ => "Response ready",
     }
 }
 
@@ -70,14 +70,14 @@ pub fn folder_of(path: &str) -> Option<String> {
 /// Six screens each wrote `?? 'Untitled chat'` for that case, and in the tray
 /// that row sat beside a project name saying nothing anybody could act on —
 /// half of what made the notifications read as noise (bw-altj). A chat knows
-/// two true things about itself before anything names it: the folder it is
-/// working in, which in this app is usually the worktree of the job, and the
-/// agent holding it. The folder is the one a reader recognises, and it is the
-/// one that tells two untitled chats apart, so it goes first.
+/// two facts about itself before it has a title: the folder it is working in,
+/// which in this app is usually the worktree of the job, and the provider
+/// running it. The folder is the one the user recognises, and it is the one
+/// that tells two untitled chats apart, so it goes first.
 ///
 /// Every list of chats asks this, wherever its rows were built, so the tray,
 /// the phone and the rail cannot call the same chat different things.
-pub fn naming(title: Option<&str>, folder: Option<&str>, brand: &str) -> String {
+pub fn naming(title: Option<&str>, folder: Option<&str>, provider: &str) -> String {
     let said = |what: Option<&str>| {
         what.map(str::trim)
             .filter(|what| !what.is_empty())
@@ -85,9 +85,9 @@ pub fn naming(title: Option<&str>, folder: Option<&str>, brand: &str) -> String 
     };
     said(title)
         .or_else(|| said(folder))
-        .or_else(|| said(Some(brand)).map(|brand| format!("{} chat", capitalised(&brand))))
+        .or_else(|| said(Some(provider)).map(|provider| format!("{} chat", capitalised(&provider))))
         // Not reachable through any row the app builds: a chat always has a
-        // brand. Still spelled, because "" in the rail would be worse than a
+        // provider. Still spelled, because "" in the rail would be worse than a
         // word that at least says what the row is.
         .unwrap_or_else(|| "Chat".to_string())
 }
@@ -115,7 +115,7 @@ pub struct Row {
     /// The chat this row opens.
     pub id: String,
     /// What this row is about: the chat's id for a chat's own state, the
-    /// item's key for something waiting on the owner (`waiting.rs`). One chat
+    /// item's key for something waiting on the user (`waiting.rs`). One chat
     /// can have both, so the tray keys its rows by this, not by `id`.
     pub key: String,
     /// The waiting item's key, when this row is one; clearing it is written
@@ -128,7 +128,7 @@ pub struct Row {
     /// not a row at all, which is why there is no "unknown" to spell here.
     pub project_name: String,
     pub state: String,
-    /// What this row says, in the owner's words rather than a state name.
+    /// What this row says, in the user's words rather than a state name.
     pub says: String,
     pub href: String,
     /// Whether this belongs under "needs action" rather than "other updates".
@@ -159,20 +159,20 @@ fn appeared(notice: Option<&crate::workbench::store::Notice>, state: &str, fallb
 /// Which projects can be named right now, by id.
 ///
 /// Archived and test projects are left out deliberately, and so — by never
-/// having a row — are deleted ones. Each is a project the owner has said he is
-/// not working in, and a chat of his that is still sitting in some state is not
+/// having a row — are deleted ones. Each is a project the user has said they are
+/// not working in, and a chat of theirs that is still sitting in some state is not
 /// news. This is the same filter the project list itself applies, so the tray
 /// can never name a project the rest of the app is hiding.
 fn nameable(projects: &Database, include_test: bool) -> Result<HashMap<String, String>, String> {
     Ok(projects
         .get_projects_filtered(false, include_test)
-        .map_err(|why| format!("the projects could not be read: {why}"))?
+        .map_err(|why| format!("the projects could not be loaded: {why}"))?
         .into_iter()
         .map(|project| (project.id, project.name))
         .collect())
 }
 
-/// Everything worth saying right now, with what the owner has already read
+/// Everything worth saying right now, with what the user has already read
 /// taken out.
 ///
 /// Ordered as the tray reads it: what needs an answer first, then what is
@@ -216,8 +216,8 @@ pub async fn worth_saying(
         })
         .collect();
 
-    // What waits on the owner besides the chats' own questions, newest first
-    // among the needs-action rows like everything else, minus what he cleared.
+    // What waits on the user besides the chats' own questions, newest first
+    // among the needs-action rows like everything else, minus what they cleared.
     let mut items = waiting_rows(chats, &names, &sessions, |noticed| !noticed.read).await?;
     items.reverse();
     rows.splice(0..0, items);
@@ -229,7 +229,7 @@ pub async fn worth_saying(
     Ok(rows)
 }
 
-/// The tray's row for each item waiting on the owner (`waiting.rs`) in a
+/// The tray's row for each item waiting on the user (`waiting.rs`) in a
 /// project that can be named, oldest first, keeping those `keep` lets through.
 ///
 /// The row opens the chat the answer goes back to, and is named by it; an item
@@ -289,7 +289,7 @@ async fn waiting_rows(
         .collect())
 }
 
-/// The items waiting on the owner that no device has been told about and he
+/// The items waiting on the user that no device has been told about and they
 /// has not already read, each as the row a push is made from.
 ///
 /// The watcher asks this whenever a task or grid changes. An item is said
@@ -307,14 +307,14 @@ pub async fn waiting_worth_pushing(chats: &ChatDb, projects: &Database) -> Resul
 ///
 /// The same three questions `worth_saying` asks of the whole board, asked of
 /// one chat, so a phone and the page can never disagree about what is news:
-/// is this state worth a word at all, has the owner already been told it, and
-/// is the chat in a project he is still working in.
+/// is this state worth a word at all, has the user already been told it, and
+/// is the chat in a project they are still working in.
 ///
 /// "Already told" is two separate facts, and they are kept apart on purpose.
-/// A chat the owner READ in this state needs no push — he has seen it. A chat
+/// A chat the user READ in this state needs no push — they have seen it. A chat
 /// a device was already TOLD about in this state needs no second push — and
 /// that is what makes a restart quiet, because it is written down rather than
-/// held in the watcher's memory.
+/// kept in the watcher's memory.
 pub async fn worth_pushing(
     chats: &ChatDb,
     projects: &Database,
@@ -385,7 +385,7 @@ mod tests {
     fn a_chat(id: &str, project_id: &str, state: &str) -> Session {
         Session {
             id: id.into(),
-            brand: "codex".into(),
+            provider: "codex".into(),
             external_id: None,
             project_id: project_id.into(),
             project_path: "/work/project".into(),
@@ -414,14 +414,14 @@ mod tests {
     /// The vocabulary itself, which the route cases cannot exercise.
     ///
     /// A chat waiting on permission is an ACTIVE state (`status::ACTIVE_STATES`),
-    /// so a fixture holding one is reconciled to `dormant` within five seconds
+    /// so a fixture containing one is reconciled to `dormant` within five seconds
     /// by a registry with no driver attached. That is right for the app and
     /// wrong for a test bed, so what each state means is settled here instead,
     /// where no clock can reach it.
     #[test]
     fn what_each_state_is_worth_saying_about() {
         for state in ["waiting_permission", "errored"] {
-            assert!(waits_on_you(state), "{state} did not read as waiting on the owner");
+            assert!(waits_on_you(state), "{state} did not read as waiting on the user");
             assert!(worth_announcing(state));
             assert!(!is_an_update(state));
         }
@@ -437,14 +437,14 @@ mod tests {
 
         assert_eq!(wording("waiting_permission"), "permission to use a tool");
         assert_eq!(wording("errored"), "it stopped with an error");
-        assert_eq!(wording("idle"), "Ready to read");
+        assert_eq!(wording("idle"), "Response ready");
     }
 
     /// What a chat is called when nothing has named it.
     ///
     /// One rule, asked by everything that draws a chat — the tray, the rail and
     /// the push that reaches a phone — so the same chat cannot be three
-    /// different things depending on which screen the owner is looking at.
+    /// different things depending on which screen the user is looking at.
     #[test]
     fn a_chat_is_named_by_whatever_is_known_about_it() {
         // A title, when there is one, and nothing else gets a say.
@@ -458,7 +458,7 @@ mod tests {
         // A title of spaces is not a title. This is what a chat renamed to
         // nothing used to leave on the rail.
         assert_eq!(naming(Some("   "), Some("bw-altj"), "claude"), "bw-altj");
-        // Otherwise who is holding it, which is the last true thing left.
+        // Otherwise the provider running it, the only fact left.
         assert_eq!(naming(None, None, "claude"), "Claude chat");
         assert_eq!(naming(None, Some(""), "codex"), "Codex chat");
         // And never nothing at all.
@@ -516,7 +516,7 @@ mod tests {
             "a restart announced a chat that had already been announced"
         );
 
-        // And the moment it goes on to do something else, it is news again:
+        // And the moment it moves on to other work, it is news again:
         // what is written down is a standing, not a silence.
         assert!(
             worth_pushing(&after, &projects, "chat-1", "idle")
@@ -527,7 +527,7 @@ mod tests {
         );
     }
 
-    /// A chat the owner has already read needs no push. He has seen it — on
+    /// A chat the user has already read needs no push. They have seen it — on
     /// the page, or on the phone that cleared the tray.
     #[tokio::test]
     async fn a_chat_already_read_in_this_state_is_not_pushed() {
@@ -547,11 +547,11 @@ mod tests {
                 .await
                 .unwrap()
                 .is_none(),
-            "a chat the owner had already read was pushed to his phone"
+            "a chat the user had already read was pushed to their phone"
         );
     }
 
-    /// The three ways a project stops being one the owner is working in. A
+    /// The three ways a project stops being one the user is working in. A
     /// chat left sitting in any of them is not news, and cannot be: there is
     /// no name to put on the notification.
     #[tokio::test]
@@ -574,7 +574,7 @@ mod tests {
                     .await
                     .unwrap()
                     .is_none(),
-                "{chat} was pushed to a phone although its project is not one being worked in"
+                "{chat} was pushed to a phone although its project is not active"
             );
         }
     }
@@ -672,17 +672,17 @@ mod tests {
         let row = worth_pushing(&board, &projects, "chat-1", "waiting_permission")
             .await
             .unwrap()
-            .expect("a chat waiting on the owner is worth a push");
+            .expect("a chat waiting on the user is worth a push");
         assert_eq!(row.says, "permission to use a tool");
         assert_eq!(row.project_name, "keystone");
         assert!(row.needs_action);
         assert_eq!(row.href, chat_href(&project, "chat-1"));
     }
 
-    /// Put one of each thing that waits on the owner into the board's task
-    /// and grid tables, as the task and grid commands leave them, all held by
+    /// Put one of each thing that waits on the user into the board's task
+    /// and grid tables, as the task and grid commands leave them, all assigned to
     /// `chat-1`: #1 in review, #2 with a plan change, and proposal 1. Grids
-    /// never wait on the owner.
+    /// never wait on the user.
     async fn one_of_each_waiting(board: &ChatDb, project: &str) {
         let project = project.to_string();
         board
@@ -704,7 +704,7 @@ mod tests {
             .unwrap();
     }
 
-    /// Each kind of thing waiting on the owner is a needs-action row in the
+    /// Each kind of thing waiting on the user is a needs-action row in the
     /// tray, saying what waits beside the chat it waits in, and opening it.
     #[tokio::test]
     async fn each_thing_waiting_on_the_owner_is_a_needs_action_row() {
@@ -766,7 +766,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let rows = worth_saying(&board, &projects, false).await.unwrap();
-        assert!(rows.iter().all(|row| row.key != review), "a review the owner cleared came back");
+        assert!(rows.iter().all(|row| row.key != review), "a review the user cleared came back");
         assert!(rows.iter().any(|row| row.key == "chat-1" && row.state == "errored"), "clearing an item cleared its chat");
 
         // Sent back and handed in again: a new review, so news again.
@@ -788,7 +788,7 @@ mod tests {
 
     /// Each waiting item is pushed once, like a permission question: after
     /// the watcher writes it down, it is not pushed again, and neither is an
-    /// item the owner already read.
+    /// item the user already read.
     #[tokio::test]
     async fn each_waiting_item_is_pushed_once() {
         let directory = tempfile::tempdir().unwrap();
@@ -806,7 +806,7 @@ mod tests {
         assert_eq!(note.body, "#1 ready for review");
         assert!(note.needs_action, "a review would not reach a phone that asked for needs-action alerts");
 
-        // The owner read one; the watcher announces the rest.
+        // The user read one; the watcher announces the rest.
         let read = first[1].key.clone();
         board
             .write_tasks(move |store| crate::workbench::waiting::mark_read(store.connection(), &[read], WHEN))
@@ -814,7 +814,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let second = waiting_worth_pushing(&board, &projects).await.unwrap();
-        assert_eq!(second.len(), 2, "an item the owner read was still pushed");
+        assert_eq!(second.len(), 2, "an item the user read was still pushed");
         for row in second {
             let key = row.key.clone();
             board
@@ -833,7 +833,7 @@ mod tests {
         );
     }
 
-    /// An item in a project the owner is not working in is neither a row nor
+    /// An item in a project the user is not working in is neither a row nor
     /// a push, like a chat in one.
     #[tokio::test]
     async fn a_waiting_item_in_an_archived_project_is_not_said() {

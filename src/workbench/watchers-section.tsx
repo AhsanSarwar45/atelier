@@ -39,14 +39,14 @@ import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList } from '@/workbench/agent-card';
 import { ChoiceSubmenu, PickedMark, accountOptions, modelAndEffortOptions, useAccounts, useOffered } from '@/workbench/agent-choice';
-import { BrandIcon } from '@/workbench/brand-icon';
 import { chatState, type ChatState } from '@/workbench/chat-state';
 import { forHowLong } from '@/workbench/elapsed';
 import { ModelIcon } from '@/workbench/model-icon';
-import { SYSTEM_PROFILE, type Brand, type ProfileChoice } from '@/workbench/protocol';
+import { modelName } from '@/workbench/model-mode-chips';
+import { SYSTEM_PROFILE, type Provider, type ProfileChoice } from '@/workbench/protocol';
+import { ProviderIcon } from '@/workbench/provider-icon';
 import { useProviders, type ProviderAvailability } from '@/workbench/providers';
-import { useNow } from '@/workbench/sent-away';
-import { modelName } from '@/workbench/what-it-runs';
+import { useNow } from '@/workbench/subagent-panel';
 
 export type WatcherRow = {
   id: string;
@@ -61,9 +61,8 @@ export type WatcherRow = {
   /** The chat it runs in, once it has run. */
   chat?: string | null;
   /** The account, model and effort its chat runs on: the watched chat's own unless changed. */
-  brand?: string | null;
-  profile?: string | null;
   provider?: string | null;
+  profile?: string | null;
   model?: string | null;
   effort?: string | null;
   /** The run in flight, while it is checking. */
@@ -94,13 +93,13 @@ function watcherState(row: WatcherRow): ChatState {
 }
 
 /** What changing a watcher's account and model saves. */
-export type RunsOn = { brand: Brand; profileId: string | null; model: string | null; effort: string | null };
+export type RunsOn = { provider: Provider; profileId: string | null; model: string | null; effort: string | null };
 
-type Choices = { accounts: Partial<Record<Brand, ProfileChoice[]>>; providers: ProviderAvailability[] };
+type Choices = { accounts: Partial<Record<Provider, ProfileChoice[]>>; providers: ProviderAvailability[] };
 
 /** The account's own name, when the provider has more than one. */
 function accountName(row: WatcherRow, accounts: Choices['accounts']): string | null {
-  const listed = row.brand ? accounts[row.brand as Brand] ?? [] : [];
+  const listed = row.provider ? accounts[row.provider as Provider] ?? [] : [];
   const profile = row.profile ?? SYSTEM_PROFILE;
   const found = listed.find((one) => one.id === profile);
   if (found) return listed.length > 1 ? found.name : null;
@@ -124,15 +123,15 @@ function RunsOnMenu({
 }) {
   const [open, setOpen] = useState(false);
   const current: RunsOn = {
-    brand: (row.brand ?? 'claude') as Brand,
+    provider: (row.provider ?? 'claude') as Provider,
     profileId: row.profile ?? null,
     model: row.model ?? null,
     effort: row.effort ?? null,
   };
-  const picked = `${current.brand}:${current.profileId ?? SYSTEM_PROFILE}`;
+  const picked = `${current.provider}:${current.profileId ?? SYSTEM_PROFILE}`;
   const options = accountOptions(choices.accounts, choices.providers);
   if (!options.some((o) => o.value === picked)) {
-    options.push({ value: picked, label: current.profileId ?? current.brand, brand: current.brand, profileId: current.profileId ?? SYSTEM_PROFILE });
+    options.push({ value: picked, label: current.profileId ?? current.provider, provider: current.provider, profileId: current.profileId ?? SYSTEM_PROFILE });
   }
   const save = (change: Partial<RunsOn>) => onConfigure(row.id, { ...current, ...change });
   return (
@@ -153,16 +152,16 @@ function RunsOnMenu({
             aria-checked={option.value === picked}
             onSelect={() =>
               save({
-                brand: option.brand,
+                provider: option.provider,
                 profileId: option.profileId,
                 // A model belongs to its provider: another provider starts on its default.
-                ...(option.brand === current.brand ? {} : { model: null, effort: null }),
+                ...(option.provider === current.provider ? {} : { model: null, effort: null }),
               })
             }
             className="gap-2"
           >
             <PickedMark picked={option.value === picked} testid="watcher-runs-on-account" />
-            <BrandIcon brand={option.brand} className="size-3.5" />
+            <ProviderIcon provider={option.provider} className="size-3.5" />
             <span className={cn('min-w-0 truncate', option.value === picked && 'font-semibold')}>{option.label}</span>
           </DropdownMenuItem>
         ))}
@@ -175,12 +174,12 @@ function RunsOnMenu({
 
 /** Model and Effort, from what the watcher's account offers; read while the menu is open. */
 function ModelRows({ sessionId, current, save }: { sessionId: string; current: RunsOn; save: (change: Partial<RunsOn>) => void }) {
-  const offered = useOffered(sessionId, current.brand, current.profileId);
+  const offered = useOffered(sessionId, current.provider, current.profileId);
   const { models, efforts } = modelAndEffortOptions(offered, current.model, current.effort);
   return (
     <>
       <ChoiceSubmenu
-        icon={<ModelIcon brand={current.brand} model={current.model} />}
+        icon={<ModelIcon provider={current.provider} model={current.model} />}
         label="Watcher model"
         name="Model"
         testid="watcher-runs-on-model-picker"
@@ -303,7 +302,7 @@ function WatcherCard({
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogTitle>Delete {row.name}?</AlertDialogTitle>
-          <AlertDialogDescription>It stops watching this chat, and its chat is deleted.</AlertDialogDescription>
+          <AlertDialogDescription>The watcher and its chat will be deleted.</AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={() => onDelete(row.id)}>Delete</AlertDialogAction>
@@ -320,9 +319,17 @@ export function WatchersList({
   accounts = {},
   providers = [],
   onAdd,
+  loading = false,
+  failed = false,
+  onRetry,
   ...actions
 }: WatcherActions & {
   watchers: WatcherRow[];
+  /** True until the first read arrives, so an empty list is not shown as "No watchers". */
+  loading?: boolean;
+  /** True when the first read failed, so there is nothing to show. */
+  failed?: boolean;
+  onRetry?: () => void;
   /** The watched chat, asked which models a watcher's account offers. */
   sessionId?: string;
   accounts?: Choices['accounts'];
@@ -330,6 +337,25 @@ export function WatchersList({
   onAdd?: () => void;
 }) {
   const now = useNow(watchers.some((row) => row.status === 'checking'));
+  if (loading) {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Loading…
+      </p>
+    );
+  }
+  if (failed) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span role="alert">{"Couldn't load watchers"}</span>
+        {onRetry && (
+          <Button variant="outline" size="xs" onClick={onRetry}>
+            Retry
+          </Button>
+        )}
+      </div>
+    );
+  }
   if (watchers.length === 0) {
     return (
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -378,6 +404,8 @@ async function ask<T>(body: Record<string, unknown>): Promise<T | null> {
 /** The watchers of chat `sessionId`, read every five seconds while shown, and faster while one checks. */
 export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; onOpenChat?: (id: string) => void }) {
   const [watchers, setWatchers] = useState<WatcherRow[]>([]);
+  // Whether the first read has arrived, so the list does not claim "No watchers" while it loads.
+  const [read, setRead] = useState<'loading' | 'failed' | 'ready'>('loading');
   const [presets, setPresets] = useState<{ id: string; name: string }[]>([]);
   const [menu, setMenu] = useState(false);
   const accounts = useAccounts();
@@ -394,6 +422,13 @@ export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; 
   const load = useCallback(async () => {
     const answer = await ask<{ watchers: WatcherRow[] }>({ action: 'list', session: sessionId });
     if (answer) setWatchers(answer.watchers ?? []);
+    // A failed refresh keeps what was read; only a failed first read is shown.
+    setRead((was) => (answer ? 'ready' : was === 'ready' ? 'ready' : 'failed'));
+  }, [sessionId]);
+
+  useEffect(() => {
+    setWatchers([]);
+    setRead('loading');
   }, [sessionId]);
 
   // Faster while one checks, so its chat and its result show as they come.
@@ -434,6 +469,12 @@ export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; 
     <div className="flex flex-col gap-1.5">
       <WatchersList
         watchers={watchers}
+        loading={read === 'loading'}
+        failed={read === 'failed'}
+        onRetry={() => {
+          setRead('loading');
+          void load();
+        }}
         onPause={(id) => void act('pause', id)}
         onResume={(id) => void act('resume', id)}
         onRun={(id) => void act('run', id)}
@@ -458,7 +499,7 @@ export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; 
           </DropdownMenuTrigger>
         )}
         <DropdownMenuContent align="start">
-          {offered.length === 0 && <DropdownMenuItem disabled>No more watchers</DropdownMenuItem>}
+          {offered.length === 0 && <DropdownMenuItem disabled>All presets added</DropdownMenuItem>}
           {offered.map((preset) => (
             <DropdownMenuItem key={preset.id} onSelect={() => void add(preset.id)}>
               {preset.name}

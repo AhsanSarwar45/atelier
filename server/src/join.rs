@@ -1,15 +1,15 @@
 //! Taking back what older versions wired into a project for the board.
 //!
 //! Atelier used to join a project to Beads: it ran `bd init`, wrote its board,
-//! landing and review gates into `.claude/settings.json` and
+//! landing and review hooks into `.claude/settings.json` and
 //! `.codex/hooks.json` as `atelier hook <name>`, put a Goose plugin carrying the
-//! same gates under its own Goose home, and installed a Git
-//! `reference-transaction` guard. Beads is gone, so all of that is taken out
+//! same hooks under its own Goose home, and installed a Git
+//! `reference-transaction` guard. Beads has been removed, so all of that is taken out
 //! again — and only that: an entry is removed only when it runs one of the
 //! names Atelier itself wrote, or Beads' own `bd` program, so the project's own hooks, and every other key
 //! in those files, are left exactly as they were.
 //!
-//! `doing` is the exception. It is not a board gate: it tells the screen a
+//! `doing` is the exception. It is not a board hook: it tells the screen a
 //! Claude chat this program does not drive is compacting or waiting on a
 //! permission prompt, and it still works, so a project that has it keeps it.
 //!
@@ -19,19 +19,12 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// Every hook name an Atelier version ever wrote into a project, except
-/// `doing`, which still runs.
-const RETIRED: &[&str] = &[
-    "workflow-gate", "board-actor", "board-merge-gate", "board-status-gate",
-    "wait-gate", "board-touch", "board-prime", "board-push", "completion-gate",
-    "board-gate", "landing-gate",
-    "workflow-gate.py", "board-actor.py", "board-merge-gate.py",
-    "board-status-gate.py", "wait-gate.py", "board-touch.py",
-    "board-prime.py", "board-push.py", "completion-gate.py", "board-gate.py",
-    "landing-gate.py",
-    "report-gate.py", "publish-gate.py", "plan-doc-lint.py", "picture-gate.py",
-    "agent-fence.py", "slice-gate.py", "helper-proof.py", "habit-reading.py",
-];
+use crate::workbench::store::legacy_names::RETIRED_HOOKS;
+
+/// The retired hook names, for tests outside this crate that run each one.
+pub fn retired_hooks() -> &'static [&'static str] {
+    RETIRED_HOOKS
+}
 
 /// Beads wrote hooks of its own (`bd prime`, `bd codex-hook …`). With Beads
 /// gone they go too: any hook whose program is `bd`.
@@ -48,7 +41,7 @@ pub fn goose_plugin_dir(path_root: &Path) -> PathBuf {
     path_root.join(".agents").join("plugins").join("atelier")
 }
 
-/// Take the retired gates out of a project: its Claude and Codex hook files,
+/// Take the retired hooks out of a project: its Claude and Codex hook files,
 /// and the Git guard. Nothing is written when nothing needs to change.
 pub fn tidy(root: &Path) -> Result<(), String> {
     let mut errors = Vec::new();
@@ -63,7 +56,7 @@ pub fn tidy(root: &Path) -> Result<(), String> {
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
 }
 
-/// Take the retired gates out of the Goose plugin under `path_root`, and the
+/// Take the retired hooks out of the Goose plugin under `path_root`, and the
 /// plugin itself when nothing else is left in it.
 pub fn tidy_goose_plugin(path_root: &Path) -> Result<(), String> {
     let plugin = goose_plugin_dir(path_root);
@@ -109,7 +102,7 @@ fn runs(command: &Value, name: &str) -> bool {
 }
 
 fn retired(hook: &Value) -> bool {
-    RETIRED.iter().any(|name| runs(&hook["command"], name))
+    RETIRED_HOOKS.iter().any(|name| runs(&hook["command"], name))
         || runs_bd(&hook["command"])
 }
 
@@ -195,12 +188,12 @@ pub fn tidy_registered(db: std::sync::Arc<crate::db::Database>) {
                 continue;
             }
             if let Err(error) = tidy(root) {
-                tracing::warn!(project = %project.name, %error, "could not take retired board hooks out");
+                tracing::warn!(project = %project.name, %error, "could not remove legacy board hooks");
             }
         }
         if let Some(goose) = crate::identity::data_dir().map(|dir| dir.join("goose")) {
             if let Err(error) = tidy_goose_plugin(&goose) {
-                tracing::warn!(%error, "could not take the retired Goose gate plugin out");
+                tracing::warn!(%error, "could not take the retired Goose hook plugin out");
             }
         }
     });
@@ -219,6 +212,11 @@ mod tests {
             .filter_map(|hook| hook["command"].as_str().map(str::to_string)).collect()
     }
 
+    /// `atelier hook <name>` for the retired hook at `index` in `RETIRED_HOOKS`.
+    fn retired_command(index: usize) -> String {
+        format!("atelier hook {}", RETIRED_HOOKS[index])
+    }
+
     /// What `atelier init` wrote into a Beads project, beside the project's own.
     fn old_settings() -> Value {
         json!({
@@ -227,15 +225,15 @@ mod tests {
             "hooks": {
                 "PreToolUse": [
                     {"matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit", "hooks": [
-                        {"type": "command", "command": "atelier hook workflow-gate"}]},
+                        {"type": "command", "command": retired_command(0)}]},
                     {"matcher": "Bash", "hooks": [
                         {"type": "command", "command": "my-project-hook"},
-                        {"type": "command", "command": "atelier hook board-actor"},
-                        {"type": "command", "command": "atelier hook board-merge-gate"},
-                        {"type": "command", "command": "python3 /old/machinery/hooks/board-status-gate.py"}]}
+                        {"type": "command", "command": retired_command(1)},
+                        {"type": "command", "command": retired_command(2)},
+                        {"type": "command", "command": format!("python3 /old/machinery/hooks/{}", RETIRED_HOOKS[14])}]}
                 ],
-                "SessionStart": [{"hooks": [{"type": "command", "command": "atelier hook board-prime"}]}],
-                "Stop": [{"hooks": [{"type": "command", "command": "atelier hook board-gate"}]}],
+                "SessionStart": [{"hooks": [{"type": "command", "command": retired_command(6)}]}],
+                "Stop": [{"hooks": [{"type": "command", "command": retired_command(9)}]}],
                 "PreCompact": [{"hooks": [{"type": "command", "command": "atelier hook doing"}]}],
                 "Notification": [{"hooks": [{"type": "command", "command": "atelier hook doing"}]}],
                 "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "bd codex-hook UserPromptSubmit"}]}],
@@ -246,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn tidying_takes_out_only_the_retired_gates() {
+    fn tidying_takes_out_only_the_retired_hooks() {
         let mut value = old_settings();
         strip_value(&mut value);
         let mut left = commands(&value);
@@ -282,7 +280,7 @@ mod tests {
             std::fs::write(&path, serde_json::to_string(&old_settings()).unwrap()).unwrap();
         }
         let guard = root.path().join(".git/hooks/reference-transaction");
-        std::fs::write(&guard, format!("#!/bin/sh\n{GUARD_MARK}\nexec atelier hook landing-gate \"$@\"\n")).unwrap();
+        std::fs::write(&guard, format!("#!/bin/sh\n{GUARD_MARK}\nexec {} \"$@\"\n", retired_command(10))).unwrap();
         tidy(root.path()).unwrap();
         for file in [".claude/settings.json", ".codex/hooks.json"] {
             let value: Value = serde_json::from_str(&std::fs::read_to_string(root.path().join(file)).unwrap()).unwrap();
@@ -312,14 +310,14 @@ mod tests {
     }
 
     #[test]
-    fn the_goose_plugin_goes_when_only_retired_gates_were_in_it() {
+    fn the_goose_plugin_goes_when_only_retired_hooks_were_in_it() {
         let root = tempfile::tempdir().unwrap();
         let plugin = goose_plugin_dir(root.path());
         std::fs::create_dir_all(plugin.join("hooks")).unwrap();
         std::fs::write(plugin.join("plugin.json"), r#"{"name":"atelier","version":"1"}"#).unwrap();
         std::fs::write(plugin.join("hooks/hooks.json"), serde_json::to_string(&json!({"hooks":{
-            "PreToolUse":[{"matcher":"developer__shell","hooks":[{"type":"command","command":"atelier hook workflow-gate"}]}],
-            "Stop":[{"hooks":[{"type":"command","command":"atelier hook board-gate"}]}]
+            "PreToolUse":[{"matcher":"developer__shell","hooks":[{"type":"command","command":retired_command(0)}]}],
+            "Stop":[{"hooks":[{"type":"command","command":retired_command(9)}]}]
         }})).unwrap()).unwrap();
         tidy_goose_plugin(root.path()).unwrap();
         assert!(!plugin.exists());

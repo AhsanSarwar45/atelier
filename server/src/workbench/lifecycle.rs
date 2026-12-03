@@ -69,15 +69,15 @@ impl AgentLifecycle {
 
 fn apply_totals(row: &mut AgentRow, event: &mut Value) -> bool {
     let before = (row.seconds, row.tokens, row.calls);
-    for (field, held) in [
+    for (field, stored) in [
         ("seconds", &mut row.seconds),
         ("tokens", &mut row.tokens),
         ("calls", &mut row.calls),
     ] {
         if let Some(value) = event[field].as_i64().filter(|value| *value >= 0) {
-            *held = (*held).max(value);
+            *stored = (*stored).max(value);
         }
-        event[field] = json!(*held);
+        event[field] = json!(*stored);
     }
     before != (row.seconds, row.tokens, row.calls)
 }
@@ -86,7 +86,7 @@ fn apply_totals(row: &mut AgentRow, event: &mut Value) -> bool {
 ///
 /// Not an option id: no agent offers one by this name, and the card reads it
 /// as "Stopped" precisely because it matches nothing the agent asked. Shared
-/// with the cancel path in `acp::client` so a card the owner never answered
+/// with the cancel path in `acp::client` so a card the user never answered
 /// says the same thing however the turn ended (bw-t26l.20).
 pub const NOBODY_ANSWERED: &str = "provider_stopped";
 
@@ -133,7 +133,7 @@ mod tests {
     fn agent_lifecycle_orders_once_keeps_tombstones_and_never_runs_backwards() {
         let mut lifecycle = AgentLifecycle::default();
         assert!(lifecycle.accept(vec![json!({"type":"agent.finished","agentId":"a","state":"done","seconds":12,"tokens":100,"calls":3,"model":null,"result":"ok"})]).is_empty());
-        let ordered=lifecycle.accept(vec![json!({"type":"agent.started","agentId":"a","toolCallId":"t","kind":"helper","what":"Inspect","agentType":null,"model":null})]);
+        let ordered=lifecycle.accept(vec![json!({"type":"agent.started","agentId":"a","toolCallId":"t","kind":"subagent","what":"Inspect","agentType":null,"model":null})]);
         assert_eq!(
             ordered
                 .iter()

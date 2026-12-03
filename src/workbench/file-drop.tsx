@@ -3,9 +3,9 @@
 /**
  * A pane a file can be dropped anywhere on.
  *
- * The writing box already took a drop, because CodeMirror answers `drop` on its
+ * The message input already took a drop, because CodeMirror answers `drop` on its
  * own content and puts the badge where the cursor landed. That is a target the
- * width of one line at the bottom of the screen: the owner dropped a file onto
+ * width of one line at the bottom of the screen: the user dropped a file onto
  * the conversation, where there is room to aim, and the browser did what a
  * browser does with a file nobody caught — it left the app and opened the file
  * (bw-p4r3.1). So the whole pane catches it, and the line keeps its own aim.
@@ -49,7 +49,7 @@ export function FileDropTarget({
   onFiles: (files: File[]) => void;
   /** What the veil says while a file is over the pane. */
   saying?: string;
-  /** A pane that cannot take one — a chat another program is holding. */
+  /** A pane that cannot accept files, e.g. a chat open in another program. */
   disabled?: boolean;
   className?: string;
   children: ReactNode;

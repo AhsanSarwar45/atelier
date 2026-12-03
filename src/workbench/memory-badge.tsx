@@ -12,9 +12,9 @@ import { cn } from '@/lib/utils';
 
 interface MemoryReport {
   totalBytes: number;
-  /** The part of totalBytes the kernel has paged out rather than holding in RAM. */
+  /** The part of totalBytes the kernel has paged out to swap rather than keeping in RAM. */
   swapBytes: number;
-  metric: 'heldPssWithSwap';
+  metric: 'usedPssWithSwap';
   processCount: number;
   chats: Array<{
     sessionId: string; title: string; bytes: number; processes: number;
@@ -46,7 +46,7 @@ function isMemoryReport(value: unknown): value is MemoryReport {
   if (!value || typeof value !== 'object') return false;
   const report = value as Partial<MemoryReport>;
   return typeof report.totalBytes === 'number' && typeof report.swapBytes === 'number'
-    && report.metric === 'heldPssWithSwap'
+    && report.metric === 'usedPssWithSwap'
     && typeof report.processCount === 'number' && Array.isArray(report.chats) && Array.isArray(report.processDetails);
 }
 type Process = MemoryReport['processDetails'][number];

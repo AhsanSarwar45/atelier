@@ -5,9 +5,9 @@
  * ## Files inside code
  *
  * A file named inside a command is where addresses live — `cd /home/dev/… &&
- * grep …` — and it is the one the reader most wants to open (bw-khe.13). So
+ * grep …` — and it is the one the user most wants to open (bw-khe.13). So
  * code and fenced blocks let files through and suppress references; what the
- * chip draws is still the reader's own words, so the command still copies as
+ * chip draws is still the user's own words, so the command still copies as
  * it was written.
  */
 import { askableIn, pathsIn, resolveEach, resolveReal, type OnDisk, type PathPiece, type Rooted } from '@/workbench/paths';
@@ -23,7 +23,7 @@ export type Piece =
 /**
  * Where an attachment sat in the sentence it was attached to.
  *
- * The writing box shows an attachment as a chip standing in the words; this is
+ * The message input shows an attachment as a chip standing in the words; this is
  * how that chip survives sending. The sender writes one of these markers into
  * the message text at the offset the attachment was dropped at, and the same
  * rewriting step that turns a reference into a chip turns this into the same
@@ -88,7 +88,7 @@ function files(text: string, where: Rooted, disk: OnDisk): Piece[] {
     out.push({
       kind: 'path',
       // Drawn in our own form, without the `@`: whatever shape it was written
-      // in, the reader is shown the one shape.
+      // in, the user is shown the one shape.
       raw: referenceLabel(found),
       absolute,
       line: found.line,
@@ -113,7 +113,7 @@ function pushAll(out: Piece[], text: string, where: Rooted, disk: OnDisk): void 
 /**
  * Every address a run of text might be naming — the bare ones and the ones
  * written as references — resolved, whether or not they are real. What to go
- * and ask disk about, so the answers are back before the reader looks.
+ * and ask disk about, so the answers are back before the user looks.
  */
 export function openableAsks(text: string, where: Rooted): string[] {
   const out = new Set<string>(askableIn(text, where));
@@ -144,7 +144,7 @@ const NOT_PROSE = new Set(['a']);
  * Where a reference is not a mention but a file still is: inside code, fenced
  * or inline. Chipping a reference inside a command would break the command as
  * something to copy, and a badge of any kind inside code breaks the code as
- * something to read across — the owner's rule is that nothing inside code is
+ * something to read across — the user's rule is that nothing inside code is
  * turned into a badge, anywhere (bw-lolf.1).
  */
 const ONLY_FILES = new Set(['pre', 'code']);

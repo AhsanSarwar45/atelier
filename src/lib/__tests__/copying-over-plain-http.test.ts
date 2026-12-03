@@ -39,7 +39,7 @@ describe('copying without the clipboard API', () => {
     expect(carried).toBe('@src/a.ts:12-40\n  second line');
   });
 
-  it('puts the reader’s own selection back', async () => {
+  it('puts the user’s own selection back', async () => {
     document.body.innerHTML = '<p id="mine">Selected words</p>';
     const range = document.createRange();
     range.selectNodeContents(document.getElementById('mine')!);
@@ -55,7 +55,7 @@ describe('copying without the clipboard API', () => {
   });
 });
 
-describe('every copy goes through the one helper', () => {
+describe('every copy goes through the one clipboard function', () => {
   it('writes to navigator.clipboard nowhere else', () => {
     const root = join(__dirname, '..', '..');
     const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
@@ -66,7 +66,7 @@ describe('every copy goes through the one helper', () => {
     });
     // The terminal's OSC 52 write is a program's, with no click behind it, so
     // the copy command could never carry it and it keeps the API alone.
-    const allowed = new Set(['lib/clipboard.ts', 'workbench/terminal-habits.ts']);
+    const allowed = new Set(['lib/clipboard.ts', 'workbench/terminal-shortcuts.ts']);
     const offenders = walk(root)
       .filter((path) => !allowed.has(relative(root, path)))
       .filter((path) => /navigator\.clipboard\??\.writeText/.test(readFileSync(path, 'utf8')))

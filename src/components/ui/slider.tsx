@@ -1,7 +1,7 @@
 /**
  * A number chosen by sliding.
  *
- * The app has exactly one of these — the reader's text size — and it was drawn
+ * The app has exactly one of these — the user's text size — and it was drawn
  * on the settings screen itself, which is the one place paint may not live. The
  * track and the thumb are the browser's, tinted with the theme's own strongest
  * text colour; the coarse-pointer floor in globals.css is what makes it big

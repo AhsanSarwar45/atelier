@@ -1,18 +1,18 @@
 /**
- * The writing box, now that it is a CodeMirror line rather than a textarea
+ * The message input, now that it is a CodeMirror line rather than a textarea
  * (bw-gr8y.6).
  *
  * Two promises are being kept at once and they pull against each other. The
  * reader sees a file reference as a badge — the same badge the transcript draws
- * for the same reference — and the agent receives the characters he typed, to
+ * for the same reference — and the agent receives the characters they typed, to
  * the byte. So every case below checks both halves of the same line: what is on
  * screen, and what the document underneath still says.
  *
  * The editor owns its own DOM and builds it outside React, so these ask the
  * document rather than the component, the way the file viewer's cases do.
  */
-import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { enterSubmits } from '@/workbench/chat-tab';
@@ -113,8 +113,8 @@ describe('the composer', () => {
     expect(phone.editor.state.doc.toString()).toBe('hello\n');
   });
 
-  it('is still a form control called `composer`, holding exactly the document', async () => {
-    // Every end-to-end case in this repository types into that name and reads a
+  it('is still a form control called `composer`, whose value is exactly the document', async () => {
+    // Every end-to-end case in this repo types into that name and reads a
     // value back off it; the drawn line has neither.
     const { getByTestId, editor } = await aComposer({ value: 'Read @src/a.ts:4' });
     const box = getByTestId('composer') as HTMLTextAreaElement;

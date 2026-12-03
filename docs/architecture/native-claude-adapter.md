@@ -13,7 +13,7 @@ resume its local conversations. The viable Claude Code wrapper crates were also
 audited. They either downloaded their own provider binary, buffered a complete
 turn rather than exposing the live stream, discarded unknown event variants, or
 omitted controls already exposed by Atelier (permissions, questions, plans,
-models, effort, compaction, and sent-off work).
+models, effort, compaction, and subagents).
 
 The adapter therefore keeps the small unstable boundary as raw newline-delimited
 JSON. The subprocess transport owns exactly one kill-on-drop child, correlates
@@ -46,11 +46,11 @@ later choice.
 The `native_claude` Rust tests use deterministic pretend provider processes.
 They cover command construction, initialization and control correlation,
 malformed and unknown frames, streaming and fallback messages, permissions,
-questions, plans, history and helper reconstruction, startup failure without an
+questions, plans, history and subagent reconstruction, startup failure without an
 orphan database row, resume identity, database reopen, and `/proc` confirmation
 that shutdown reaped only the owned child. Existing provider-conformance tests
 hold the browser-facing contract shared with the former TypeScript driver.
 
-Public Axum route cutover and deletion of the legacy Node helper belong to the
+Public Axum route cutover and deletion of the legacy Node server belong to the
 parent runtime-independence job, after both provider adapters and shared store
 were independently proven.

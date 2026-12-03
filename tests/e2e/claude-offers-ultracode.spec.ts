@@ -10,7 +10,7 @@
  *     scripts/workbench-e2e.sh tests/e2e/claude-offers-ultracode.spec.ts
  *
  * Against a bundle without the patch, ULTRACODE_BEFORE=1 records the menu
- * without the row, for the before picture.
+ * without the row, for the before screenshot.
  */
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -64,7 +64,7 @@ test.describe('a Claude chat offers Ultracode', () => {
     mkdirSync(SHOTS, { recursive: true });
   });
 
-  test('lists Ultracode for Opus, turns it on and off, and keeps it across a wake', async ({ page, request }) => {
+  test('lists Ultracode for Opus, enables it and off, and keeps it across a wake', async ({ page, request }) => {
     let project: Project | undefined;
     try {
       const path = join(ROOT, 'ultracode');
@@ -74,7 +74,7 @@ test.describe('a Claude chat offers Ultracode', () => {
       project = (await made.json()) as Project;
 
       const started = await request.post('/api/workbench/command', {
-        data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude', model: 'opus', permissionMode: 'bypassPermissions' },
+        data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude', model: 'opus', permissionMode: 'bypassPermissions' },
       });
       expect(started.ok(), await started.text()).toBe(true);
       const sessionId = ((await started.json()) as { id: string }).id;

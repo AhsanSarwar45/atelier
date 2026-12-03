@@ -12,7 +12,7 @@
  *     "uri": "a22f34ef-a523-4ad5-a87b-1db7aec91a41"
  *   }
  *
- * The manager, with a picture of it: "sometime i get this error. error should
+ * The manager, with a screenshot of it: "sometime i get this error. error should
  * be user understandable. but such an error shouldnt occur in firat place"
  * (bw-m15v).
  *
@@ -22,7 +22,7 @@
  *   BEADS_E2E_LIVE_PROVIDERS=1 scripts/workbench-e2e.sh tests/e2e/a-forgotten-session-sends-anyway.spec.ts
  *
  * The other half of the pair is the same run against the build before the fix
- * — THE_CHAT_DREW_THE_WIRES_REFUSAL=1 says which picture is being taken and
+ * — THE_CHAT_DREW_THE_WIRES_REFUSAL=1 says which screenshot is being taken and
  * what the screen is expected to say.
  */
 import { mkdirSync, rmSync } from 'node:fs';
@@ -55,7 +55,7 @@ test.describe('a chat whose provider forgot its session', () => {
     mkdirSync(ROOT, { recursive: true });
   });
 
-  test('sends the message it was holding instead of drawing the wire at the reader', async ({ page, request }) => {
+  test('sends the typed message instead of showing the user the raw provider error', async ({ page, request }) => {
     let project: Project | undefined;
     try {
       const path = join(ROOT, 'forgotten-session');
@@ -73,7 +73,7 @@ test.describe('a chat whose provider forgot its session', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });
@@ -118,7 +118,7 @@ test.describe('a chat whose provider forgot its session', () => {
       });
       await page.screenshot({ path: `${SHOTS}/${SHOT}.png` });
 
-      // Nothing of the wire reaches the reader: not the code's name, not the
+      // Nothing of the wire reaches the user: not the code's name, not the
       // id, not the object it was hung off.
       await expect(page.getByText('Resource not found')).toHaveCount(0);
       await expect(page.getByText('"uri"')).toHaveCount(0);

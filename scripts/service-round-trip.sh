@@ -12,7 +12,7 @@
 # So the check registers a copy for real, has the platform's own service
 # manager start it — not this script, which is the whole point — asks it for a
 # page, then takes it back off and proves both the definition and the running
-# copy are gone.
+# copy have been removed.
 #
 #   bash scripts/service-round-trip.sh
 #
@@ -84,12 +84,12 @@ mkdir -p "$WORK/data"
 cp "$BINARY" "$WORK/atelier"
 chmod +x "$WORK/atelier"
 
-# A folder of our own on the reader's list of places, put in front of it.
+# A folder of our own on the user's list of places, put in front of it.
 #
-# The chat helper is started with `node` and its kit fetched once with `npm`,
+# The chat server is started with `node` and its packages fetched once with `npm`,
 # and both are bare names looked up on that list. The login manager has a list
 # of its own, and on this machine it happens to hold node too — so a check that
-# only asked whether the chat came up would pass whether or not the reader's
+# only asked whether the chat came up would pass whether or not the user's
 # list travelled. These stand-ins are reachable ONLY through the folder below,
 # and each writes down that it was reached before handing on to the real one.
 # Their marks are therefore proof that the copy the machine started looked on
@@ -114,23 +114,23 @@ UNIT="$NAME.service"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 UNIT_FILE="$UNIT_DIR/$UNIT"
 
-read -r PORT HELPER_PORT <<<"$(python3 - <<'PY'
+read -r PORT WORKBENCH_PORT <<<"$(python3 - <<'PY'
 import socket
-held = [socket.socket() for _ in range(2)]
-for sock in held:
+socks = [socket.socket() for _ in range(2)]
+for sock in socks:
     sock.bind(("127.0.0.1", 0))
-print(*(sock.getsockname()[1] for sock in held))
-for sock in held:
+print(*(sock.getsockname()[1] for sock in socks))
+for sock in socks:
     sock.close()
 PY
 )"
-if [ -z "${HELPER_PORT:-}" ]; then
+if [ -z "${WORKBENCH_PORT:-}" ]; then
   fail "could not find free ports to serve on"
   echo; echo "$failures failure(s)"; exit 1
 fi
 
-# Whatever happens below, this machine must not be left holding a registration
-# nobody meant to make.
+# Whatever happens below, no systemd unit may be left registered
+# that nobody meant to create.
 cleanup() {
   systemctl --user disable --now "$UNIT" >/dev/null 2>&1
   rm -f "$UNIT_FILE"
@@ -150,7 +150,7 @@ registered() {
       ATELIER_DATA_DIR="$WORK/data" \
       ATELIER_CLAUDE_HOME="$WORK/claude" \
       ATELIER_CODEX_HOME="$WORK/codex" \
-      BEADS_WORKBENCH_PORT="$HELPER_PORT" \
+      BEADS_WORKBENCH_PORT="$WORKBENCH_PORT" \
       PATH="$PLACES" \
       "$WORK/atelier" service "$@" 2>&1
 }
@@ -183,11 +183,11 @@ else
   sed 's/^/      /' "$UNIT_FILE"
 fi
 
-# A service inherits no shell. Anything the reader had set when they registered
+# A service inherits no shell. Anything the user had set when they registered
 # it has to be written down here or it silently reverts at the next reboot.
 # The assignment is quoted, so a folder with a space in its name arrives as one
 # setting rather than two.
-for setting in "ATELIER_PORT=$PORT" "ATELIER_DATA_DIR=$WORK/data" "BEADS_WORKBENCH_PORT=$HELPER_PORT"; do
+for setting in "ATELIER_PORT=$PORT" "ATELIER_DATA_DIR=$WORK/data" "BEADS_WORKBENCH_PORT=$WORKBENCH_PORT"; do
   if grep -qF "Environment=\"$setting\"" "$UNIT_FILE"; then
     pass "it carried $setting into the definition"
   else
@@ -195,14 +195,14 @@ for setting in "ATELIER_PORT=$PORT" "ATELIER_DATA_DIR=$WORK/data" "BEADS_WORKBEN
   fi
 done
 
-# The list of places the reader's own tools were found on. Without it the
+# The list of places the user's own tools were found on. Without it the
 # machine starts Atelier with a dead chat, because
 # `node`, `npm` and `git` are all bare names looked up on a list a
 # service is handed none of (bw-w5zs).
 if grep -qF "Environment=\"PATH=$PLACES\"" "$UNIT_FILE"; then
-  pass "it carried the places the reader's own tools were found on"
+  pass "it carried the places the user's own tools were found on"
 else
-  fail "the reader's list of places was not carried into the definition:"
+  fail "the user's list of places was not carried into the definition:"
   grep -F 'Environment=' "$UNIT_FILE" | sed 's/^/      /'
 fi
 
@@ -215,7 +215,7 @@ fi
 if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" = "yes" ]; then
   pass "and it survives logging out, so a rebooted machine comes back with it"
 else
-  fail "lingering is off, so this stops the moment the reader logs out"
+  fail "lingering is off, so this stops the moment the user logs out"
 fi
 
 # ------------------------------------------- started by the machine, not us
@@ -267,19 +267,19 @@ else
 fi
 
 if [ -d "$WORK/data" ] && [ -n "$(ls -A "$WORK/data" 2>/dev/null)" ]; then
-  pass "and it is using the data folder it was registered with, not the reader's"
+  pass "and it is using the data folder it was registered with, not the user's"
 else
   fail "nothing was written to the data folder it was registered with"
 fi
 
-# ------------------------- the tools the reader has, found by what it started
+# ------------------------- the tools the user has, found by what it started
 
-say "Finding the reader's own tools"
+say "Finding the user's own tools"
 
 if [ -n "$MAIN_PID" ] && [ "$MAIN_PID" != "0" ] && [ -r "/proc/$MAIN_PID/environ" ]; then
   RUNNING_PLACES="$(tr '\0' '\n' < "/proc/$MAIN_PID/environ" | sed -n 's/^PATH=//p')"
   if [ "$RUNNING_PLACES" = "$PLACES" ]; then
-    pass "the copy the machine started is looking exactly where the reader's tools are"
+    pass "the copy the machine started is looking exactly where the user's tools are"
   else
     fail "the copy the machine started is looking somewhere else:"
     printf '      wanted: %s\n      got:    %s\n' "$PLACES" "$RUNNING_PLACES"
@@ -311,12 +311,12 @@ else
   journalctl --user -u "$UNIT" -n 30 --no-pager 2>&1 | sed 's/^/      /'
 fi
 
-# What the reader actually notices: a chat that answers after a reboot. The
-# kit it talks to Claude with is fetched once, over the network, so a machine
+# What the user notices: a chat that answers after a reboot. The SDK the
+# chat server uses for Claude is fetched once, over the network, so a machine
 # that is offline or slow is not a failure of the registration — but a tool
 # that could not be found at all is exactly the failure this job is about.
 #
-# Two tools are looked up here, and the kit's fetch comes first: `npm` is run
+# Two tools are looked up here, and the SDK fetch comes first: `npm` is run
 # before `node` is ever reached, so a copy handed no list dies on npm and the
 # line about node is never written. Watching for that line alone let this check
 # fall through to the note below on the very failure it exists to catch
@@ -341,7 +341,7 @@ done
 
 chat=0
 for _ in $(seq 1 120); do
-  curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$HELPER_PORT/" >/dev/null 2>&1
+  curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$WORKBENCH_PORT/" >/dev/null 2>&1
   if [ $? != 7 ]; then
     chat=1
     break
@@ -353,12 +353,12 @@ for _ in $(seq 1 120); do
 done
 
 if [ "$chat" = "1" ]; then
-  pass "chat helper responds without an interactive login"
+  pass "chat server responds without an interactive login"
 elif [ -n "$(lost_tool)" ]; then
-  fail "chat helper failed to start because a required tool was not found:"
+  fail "chat server failed to start because a required tool was not found:"
   lost_tool | sed 's/^/      /'
 else
-  echo "  · chat helper setup is still downloading"
+  echo "  · chat server setup is still downloading"
   echo "    service registration and tool lookup passed"
 fi
 
@@ -378,7 +378,7 @@ fi
 if [ -f "$UNIT_FILE" ]; then
   fail "the definition is still at $UNIT_FILE"
 else
-  pass "the definition is gone"
+  pass "the definition has been removed"
 fi
 
 if systemctl --user list-unit-files 2>/dev/null | grep -q "^$UNIT"; then
@@ -408,7 +408,7 @@ STATUS="$(registered status)"
 if printf '%s' "$STATUS" | grep -q 'not registered'; then
   pass "asking after it says it is not registered"
 else
-  fail "'service status' does not say it is gone:"
+  fail "'service status' does not say it has been removed:"
   printf '%s\n' "$STATUS" | sed 's/^/      /'
 fi
 

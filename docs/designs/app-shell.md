@@ -7,8 +7,8 @@ The window is two bars and one box of work. Card: `bw-9is`.
 ### 1.1 Two bars, then the work
 
 1. **The project bar** — back, the project's name, its menu, and on the right
-   what follows the owner everywhere: the strip of chats running now and the
-   tray of chats waiting on him. It is the same on every tab, so it is drawn
+   what follows the user everywhere: the strip of chats running now and the
+   tray of chats waiting on them. It is the same on every tab, so it is drawn
    once, above the tabs.
 2. **The tab bar** — the tab selector, and beside it a slot the open tab fills
    with its own tools.
@@ -59,7 +59,7 @@ Constraint: a part names a colour only through the theme variables in
 as a number and is mixed against the live theme; a finished colour inside a
 component is a defect.
 
-External reality: the kit these parts came from is written for Tailwind v4,
+External reality: the upstream component library these parts came from is written for Tailwind v4,
 whose colour names do not exist on the v3 this app builds with, and resolve to
 nothing rather than to an error (bw-ccm).
 
@@ -67,20 +67,20 @@ nothing rather than to an error (bw-ccm).
 
 Constraint: a tab that is not showing is not mounted, and a list that can outrun
 a screenful draws a screenful and grows as it is pulled. Day headings survive
-that because a group is cut from rows already drawn. Held by
+that because a group is cut from rows already drawn. Tested by
 `tests/e2e/chat-shell.spec.ts`; the numbers behind it are in §3.
 
 ### 1.7 The address is the state (bw-m8o)
 
 Constraint: everything a reader could arrive at is in the address, and every
-move he makes by hand is pushed onto the history. One shape, on one route:
+move they make manually is pushed onto the history. One shape, on one route:
 
 ```
 /project?id=<project>&tab=chat|board&chat=<sessionId>&card=<cardId>
 ```
 
 `tab` is which part is mounted, `chat` is the conversation drawn in it, and `card` is
-the card panel over the top of either. Nothing that a link could carry is held in
+the card panel over the top of either. Nothing that a link could carry is stored in
 a component's own state: a screen that keeps its own copy answers the address on
 the first paint and then quietly disagrees with it, which is what made Back do
 nothing and made an open chat unlinkable.
@@ -90,7 +90,7 @@ straight out of the app. A tab switch, an opened chat and an opened card are all
 pushes; only spending a one-shot parameter is a replace.
 
 External reality: this app ships as a static export embedded in the binary
-(`next.config.js` `output: 'export'`), so a path segment holding an id that only
+(`next.config.js` `output: 'export'`), so a path segment containing an id that only
 exists at runtime — `/project/<id>/chat/<sid>` — cannot be pre-rendered, and a
 cold open of such a link is a 404 until the Rust server learns to serve the shell
 for unknown paths. Search parameters need no such fallback and carry the same
@@ -102,7 +102,7 @@ pasted into cards and chats keep working.
 
 ### 1.8 One card panel, over whatever is showing
 
-Constraint: a card opens where the reader already is. The panel is mounted by the
+Constraint: a card opens where the user already is. The panel is mounted by the
 project screen, not by the board, and it is driven by `card` in the address —
 so a chip on a chat's line, a chip on a chat's row, and a card on the board all
 open the same panel over the tab that is showing. Closing it goes back.
@@ -122,7 +122,7 @@ Two consequences in the sidecar. A chat is opened with `session.open`, which
 gives a conversation begun in a terminal an id and reads its past into the event
 log without attaching a driver. And `prompt.send` to a chat with no driver
 attached wakes it first and then sends, so a link into a sleeping chat is a
-working chat the moment he types.
+working chat the moment they type.
 
 A row must not move for being read: `last_active_at` is stamped by every
 `updateSession`, so opening may write nothing to the session row. That stamp is
@@ -148,23 +148,23 @@ it. The chat's toolbar carries one control over all of it, opening a tree of
 switches: you and the agent at the top; the agent's replies, thinking, commands,
 status lines and questions beneath it; under commands one entry for
 every tool this conversation actually used, and under status lines one for every
-family of machine line it holds (bw-jkh2.14).
+family of system message it holds (bw-jkh2.14).
 
 Four rules make the tree behave the way a reader expects rather than the way a
 set of checkboxes does.
 
-**What is remembered is what he switched OFF** (`workbench.chat-filter`). A
+**What is remembered is what they switched OFF** (`workbench.chat-filter`). A
 switch nobody has touched is on, so a tool used here for the first time — and a
 kind the chat grows next month — arrives visible rather than silently missing
-from a conversation he thought he was reading whole. It is remembered for the
+from a conversation they thought they were reading whole. It is remembered for the
 browser, not for one chat.
 
 **A group off is one entry, and forgets what was off inside it**, so turning it
-back on hands him all of it rather than whatever remained of it last time. The
+back on hands them all of it rather than whatever remained of it last time. The
 cost is that a switch inside a group that is off has nothing of its own to
 remove, and clicking it would do nothing at all — so flipping one on opens each
 group above it and switches that group's other children off individually,
-leaving the one he asked for standing and the group reading half-on (bw-qdim.9).
+leaving the one they asked for standing and the group reading half-on (bw-qdim.9).
 That is why flipping a switch needs the whole tree and not just the switch.
 
 **A command run inside another command goes with its parent.** Hiding the row
@@ -175,11 +175,11 @@ at the top compared its number against a different set and came apart on any
 chat that dispatched a subagent (bw-qdim.12).
 
 **Every line carries its count for THIS conversation**, zero included: it is what
-lets him see the cost of turning something off before he turns it off, and what
-tells him a group is empty here without opening it. So the count is taken over
+lets them see the cost of turning something off before they disable it, and what
+tells them a group is empty here without opening it. So the count is taken over
 the rows as the page DRAWS them: a folded run of eight retries is one chip with
-an 8 on it and counts once, because one row is what turning it off would remove.
-There was once a second control holding the quiet lines back, and the count was
+an 8 on it and counts once, because one row is what disabling it would remove.
+There was once a second control hiding the quiet lines, and the count was
 taken over what it let through — so a chat carrying thirty-three status lines
 reported none and the panel said there was nothing there (bw-qdim.10,
 bw-jkh2.13). Switching everything off leaves
@@ -187,23 +187,23 @@ the window empty, which is indistinguishable from a broken chat, so the
 conversation says which it is and offers one click back (bw-qdim.6).
 
 Two things the panel has to look like. The toolbar button goes loud the moment
-anything is off, because a reader who has forgotten he filtered a conversation is
+anything is off, because a reader who has forgotten they filtered a conversation is
 reading one with holes in it and no way of knowing (bw-qdim.5). And a switch that
 is off draws its empty box in the edge the app gives a box you type into: the
 fainter edge is a shade off the panel behind it, which on a dark theme is no box
 at all, and a switch nobody can see is a switch nobody knows they can turn back
 on (bw-qdim.11).
 
-Held by `tests/e2e/chat-filter.spec.ts` against a real past conversation on the
-reader's own instance, and by `src/workbench/__tests__/`.
+Tested by `tests/e2e/chat-filter.spec.ts` against a real past conversation on the
+user's own instance, and by `src/workbench/__tests__/`.
 
 ## 2. Deliberate drops
 
-- The app-wide bar is gone. Its four pieces moved: the tray and the live strip
+- The app-wide bar has been removed. Its four pieces moved: the tray and the live strip
   into the project bar, "Search chats" and "What it cost" into the chat tab's
   tools — the manager's own description of the two bars, 2026-08-16.
 - The chat tab used to subtract a hardcoded bar height from the window height.
-  A measurement of the chrome, held in a place that could not see the chrome,
+  A measurement of the chrome, stored in a place that could not see the chrome,
   is wrong the moment a bar changes; the shell hands the tab its height instead.
 
 ## 3. Measured, so it is not guessed at
@@ -220,7 +220,7 @@ cards, installed build at 1600x1000, 2026-08-16 (bw-ccm.3):
 | The sidecar answering with all 320 chats | 0.15 s |
 | Four of those answers at once | under 1 ms each |
 
-The wait is drawing, not answering: the same list costs 1.2 s alone and 10.8 s
+The wait is drawing, not responding: the same list costs 1.2 s alone and 10.8 s
 with the board alive behind it. An earlier reading of 1.7 s for the list on its
 own (bw-9is.4) was taken with the board absent and is not a reading of this
 screen; the ruling it carried — a long list left undivided — is reversed by the

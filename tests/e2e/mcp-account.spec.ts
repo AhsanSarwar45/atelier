@@ -34,8 +34,8 @@ test('a server on one account is named on another, and one click puts it there',
   await page.setViewportSize({ width: 1280, height: 800 });
   // A second Claude account, made without the sign-in that follows adding one on screen.
   // A name no other case uses: every case runs against one instance, and the
-  // server refuses a second account of the same brand and name (bw-6ecp.18).
-  const made = await request.post('/api/workbench/command', { data: { type: 'profile.create', brand: 'claude', name: 'Elsewhere' } });
+  // server refuses a second account of the same provider and name (bw-6ecp.18).
+  const made = await request.post('/api/workbench/command', { data: { type: 'profile.create', provider: 'claude', name: 'Elsewhere' } });
   expect(made.ok(), await made.text()).toBeTruthy();
   const id = ((await made.json()) as { profile: { id: string } }).profile.id;
 
@@ -72,7 +72,7 @@ test('a server on one account is named on another, and one click puts it there',
   await expect(page.getByTestId('mcp-elsewhere-claude')).toHaveCount(0);
 
   // On the other account it is not in the list — and it is named, with the
-  // account holding it, under a heading that says why it is not available here.
+  // account it belongs to, under a heading that says why it is not available here.
   await page.goto(`/settings?section=claude&tab=mcp&account=${id}`);
   await expect(page.getByTestId('mcp-servers-claude')).toBeVisible();
   await expect(page.getByTestId('mcp-server-elsewhereProbe')).toHaveCount(0);

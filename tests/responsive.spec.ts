@@ -8,14 +8,14 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
  * The suite that was here before this one drove a 1440x900 window and nothing
  * else, so every screen was only ever judged at a width no phone has. This
  * walks the same screens at the three widths people actually hold — a modern
- * phone, a small one, and a tablet held upright — opens every panel and popup
+ * phone, a small one, and a tablet in portrait orientation — opens every panel and popup
  * on the way, and fails on four things a reader would call broken: the page
  * scrolls sideways, something is drawn past the edge of the screen, words are
  * cut off with no sign that they were, or a control is too small to hit with a
  * thumb.
  *
- * It also saves a picture of each screen under tests/results/responsive/,
- * because the manager signs this work off by looking at the pictures rather
+ * It also saves a screenshot of each screen under tests/results/responsive/,
+ * because the manager signs this work off by looking at the screenshots rather
  * than by reading a pass line (bw-81wt).
  *
  * Run it against the preview serving the copy of the code you are changing:
@@ -30,7 +30,7 @@ const NARROW = { width: 360, height: 740 };
 /** A tablet upright — wide enough for two columns, too narrow for a desktop. */
 const TABLET = { width: 768, height: 1024 };
 
-/** Where the pictures the manager looks at are written. */
+/** Where the screenshots the manager looks at are written. */
 const SHOTS = 'tests/results/responsive';
 
 /**
@@ -135,7 +135,7 @@ async function offscreen(page: Page): Promise<Offender[]> {
 /**
  * Words cut off with nothing to say they were cut.
  *
- * A name trimmed with an ellipsis is a decision somebody made and the reader
+ * A name trimmed with an ellipsis is a decision somebody made and the user
  * can see it happened. A name that simply stops at the edge of its box reads
  * as the whole name, and is the fault this looks for.
  */
@@ -181,7 +181,7 @@ async function tooSmall(page: Page, floor: number): Promise<string[]> {
       // question to ask it: a chip keeps its own height and grows an INVISIBLE
       // target around it, exactly as the amend tick does (globals.css, the
       // coarse-pointer block). Asked here it read 44px only while it was being
-      // painted 44px tall, which is the fault the owner reported and
+      // painted 44px tall, which is the fault the user reported and
       // bw-e3dw.16 fixed. The honest measurement — the painted pill and the
       // area a thumb actually lands on, probed with `elementFromPoint` — is
       // made in tests/e2e/a-chip-stays-a-chip.spec.ts.
@@ -189,7 +189,7 @@ async function tooSmall(page: Page, floor: number): Promise<string[]> {
       // A control the app has marked for reach is the same case as the chip
       // above, and marked so that a rule can find it: `data-reach` says the
       // painted box is deliberately the size of the thing it sits on — a line
-      // of text, a picture's corner — and that what a thumb lands on is an
+      // of text, an image's corner — and that what a thumb lands on is an
       // invisible box grown around it, or the larger target it is pinned to
       // (globals.css, the coarse-pointer block). The painted rectangle is
       // therefore the wrong question here for exactly the reason it is wrong
@@ -284,7 +284,7 @@ async function shoot(page: Page, name: string) {
 /**
  * Everything one screen is judged on, in one call.
  *
- * `where` names the picture and every failure, so a red run says which screen
+ * `where` names the screenshot and every failure, so a red run says which screen
  * at which width without anybody opening the test.
  */
 async function judge(page: Page, where: string, opts: { tap?: boolean } = {}) {
@@ -310,7 +310,7 @@ async function projectId(page: Page): Promise<string> {
   // from answers on its own port, which is what BEADS_E2E_BACKEND names.
   const server = process.env.BEADS_E2E_BACKEND ?? '';
   const res = await page.request.get(`${server}/api/projects`);
-  expect(res.ok(), 'the server did not answer /api/projects').toBeTruthy();
+  expect(res.ok(), 'the server did not respond /api/projects').toBeTruthy();
   const projects = (await res.json()) as Array<{ id: string; isTest?: boolean }>;
   const real = projects.find((p) => !p.isTest) ?? projects[0];
   expect(real, 'no project to drive the screens with').toBeTruthy();
@@ -330,7 +330,7 @@ const onAPhone = { viewport: PHONE, hasTouch: true, isMobile: true };
 const onASmallPhone = { viewport: NARROW, hasTouch: true, isMobile: true };
 const onATablet = { viewport: TABLET, hasTouch: true, isMobile: true };
 
-// ─── Which copy of the app answered ───
+// ─── Which copy of the app responded ───
 
 /**
  * The one question asked before any screen is judged.
@@ -448,7 +448,7 @@ test.describe('chat', () => {
     await page.setViewportSize(PHONE);
     await openProject(page, 'chat');
     // New Chat sat at x=423 on a 390 screen — off the side and unclickable —
-    // because the tool row held 155 pixels of a 289-pixel strip and did not
+    // because the tool row took up 155 pixels of a 289-pixel strip and did not
     // scroll. Search, the chats list and New Chat now live in the chat
     // sidebar; what is left on the bar is the two panel toggles.
     const sidebar = page.getByRole('button', { name: /chats|sessions/i }).first();
@@ -626,7 +626,7 @@ test.describe('chat', () => {
     expect(where.width, 'the label is drawn as a sliver').toBeGreaterThan(20);
   });
 
-  test('a button with a picture and words keeps them apart', async ({ page }) => {
+  test('a button with an icon and words keeps them apart', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await openProject(page, 'chat');
     await page.locator('[data-testid="chat-rail-toggle"]').first().click();
@@ -641,8 +641,8 @@ test.describe('chat', () => {
       return Math.round(range.getBoundingClientRect().left - icon.getBoundingClientRect().right);
     });
 
-    expect(gap, 'the New Chat button has no picture and words to keep apart').not.toBeNull();
-    expect(gap!, `the picture and the words are ${gap}px apart, which reads as one jammed-together lump`).toBeGreaterThanOrEqual(4);
+    expect(gap, 'the New Chat button has no icon and words to keep apart').not.toBeNull();
+    expect(gap!, `the icon and the words are ${gap}px apart, which reads as one jammed-together lump`).toBeGreaterThanOrEqual(4);
   });
 
   test('chat screen fits a phone', async ({ page }) => {
@@ -665,7 +665,7 @@ test.describe('chat', () => {
     }
   });
 
-  test('the what-it-cost button is gone', async ({ page }) => {
+  test('the what-it-cost button has been removed', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await openProject(page, 'chat');
     await expect(page.locator('[data-testid="open-spend"]'), 'the what-it-cost button is still on the bar').toHaveCount(0);
@@ -833,7 +833,7 @@ test.describe('overlays and dialogs', () => {
       // for it than it took, so on a phone — where the heading wraps and the
       // second line runs the full width — it sat on the version number. It
       // was inside the screen, inside its box and not cut off, so all four
-      // judgements above passed it and the owner had to report it by eye.
+      // judgements above passed it and the user had to report it by eye.
       //
       // On the project list rather than a chat, because the notice draws on
       // every screen and this asks nothing of the project behind it.

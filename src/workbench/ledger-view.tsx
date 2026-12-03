@@ -67,7 +67,16 @@ function chatHref(chat: string): string {
 }
 
 /** A ledger's entries, filtered by type, each linking to the chat it came from. */
-export function LedgerEntries({ entries, onOpenChat }: { entries: LedgerEntry[]; onOpenChat: (chat: string) => void }) {
+export function LedgerEntries({
+  entries,
+  onOpenChat,
+  loading = false,
+}: {
+  entries: LedgerEntry[];
+  onOpenChat: (chat: string) => void;
+  /** True until the first read arrives, so an empty list is not shown as "No entries". */
+  loading?: boolean;
+}) {
   const [type, setType] = useState<string>('all');
   const shown = useMemo(() => (type === 'all' ? entries : entries.filter((e) => e.type === type)), [entries, type]);
   return (
@@ -87,7 +96,11 @@ export function LedgerEntries({ entries, onOpenChat }: { entries: LedgerEntry[];
         ))}
       </ToggleGroup>
 
-      {shown.length === 0 ? (
+      {loading ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading…
+        </p>
+      ) : shown.length === 0 ? (
         <p className="text-sm text-muted-foreground">No entries</p>
       ) : (
         <ul aria-label="Entries" className="flex min-w-0 flex-col gap-1.5">
@@ -154,15 +167,37 @@ export function LedgerView({
   onOpenChat,
   suggestions = [],
   onAttach,
+  loading = false,
+  failed = false,
+  onRetry,
 }: {
   entries: LedgerEntry[];
   onOpenChat: (chat: string) => void;
   suggestions?: TopicSuggestion[];
   onAttach?: (slug: string) => void;
+  /** True until the first read arrives. */
+  loading?: boolean;
+  /** True when the first read failed, so there is nothing to show. */
+  failed?: boolean;
+  onRetry?: () => void;
 }) {
+  if (failed) {
+    return (
+      <div data-testid="ledger-view" className="flex min-w-0 flex-col items-start gap-2 px-3 py-2">
+        <p role="alert" className="text-sm text-muted-foreground">
+          {"Couldn't load the ledger"}
+        </p>
+        {onRetry && (
+          <Button variant="outline" size="xs" onClick={onRetry}>
+            Retry
+          </Button>
+        )}
+      </div>
+    );
+  }
   return (
     <div data-testid="ledger-view" className="flex min-w-0 flex-col gap-3 px-3 py-2">
-      <LedgerEntries entries={entries} onOpenChat={onOpenChat} />
+      <LedgerEntries entries={entries} onOpenChat={onOpenChat} loading={loading} />
 
       {suggestions.length > 0 && (
         <section aria-label="Related topics" className="flex min-w-0 flex-col gap-1">
@@ -206,14 +241,18 @@ async function ask<T>(body: Record<string, unknown>): Promise<T | null> {
 /** The ledger of chat `sessionId`, read every five seconds while shown. */
 export function LedgerPanel({ sessionId, onOpenChat }: { sessionId: string; onOpenChat: (chat: string) => void }) {
   const [view, setView] = useState<LedgerAnswer | null>(null);
+  // Only a failed first read is shown; a failed refresh keeps what was read.
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     const answer = await ask<LedgerAnswer>({ action: 'view', session: sessionId });
     if (answer) setView(answer);
+    setFailed(!answer);
   }, [sessionId]);
 
   useEffect(() => {
     setView(null);
+    setFailed(false);
     if (!sessionId) return;
     void load();
     const timer = setInterval(() => void load(), 5000);
@@ -234,6 +273,12 @@ export function LedgerPanel({ sessionId, onOpenChat }: { sessionId: string; onOp
       suggestions={view?.suggestions ?? []}
       onOpenChat={onOpenChat}
       onAttach={(slug) => void attach(slug)}
+      loading={!view && !failed}
+      failed={!view && failed}
+      onRetry={() => {
+        setFailed(false);
+        void load();
+      }}
     />
   );
 }

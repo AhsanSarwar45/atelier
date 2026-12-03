@@ -43,7 +43,7 @@ it('lists each topic with how many entries and chats it has', async () => {
   expect(row.textContent).toContain('24 entries · 1 chat');
 });
 
-it('creates a topic whose ID follows its name, as the owner', async () => {
+it('creates a topic whose ID follows its name, as the user', async () => {
   render(<TopicsSettings projectId="p1" />);
   fireEvent.click(await screen.findByRole('button', { name: /New topic/ }));
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Physics engine' } });

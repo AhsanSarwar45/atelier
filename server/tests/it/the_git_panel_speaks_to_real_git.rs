@@ -54,7 +54,7 @@ fn run_anyway(at: &Path, args: &[&str]) {
     let _ = Command::new("git").args(args).current_dir(at).output();
 }
 
-/// Pin down everything the person running the tests might have set globally,
+/// Pin down everything the user running the tests might have set globally,
 /// so what these cases assert comes from the repository and not from them.
 fn settle(at: &Path) {
     for (key, value) in [
@@ -495,7 +495,7 @@ async fn one_project_queues_while_another_carries_on() {
     put(free.path(), "kept.txt", "one\n");
 
     let turn = git::repo_lock(waiting.path());
-    let holding = turn.lock().await;
+    let guard = turn.lock().await;
 
     // The same project, spelled another way, finds the very same lock.
     let same = git::repo_lock(&waiting.path().join("."));
@@ -510,7 +510,7 @@ async fn one_project_queues_while_another_carries_on() {
         .expect("a pick in another project must not wait on this one");
     assert_eq!(elsewhere.0, StatusCode::OK);
 
-    drop(holding);
+    drop(guard);
 }
 
 // ============================================================================
@@ -755,7 +755,7 @@ async fn discarding_everything_clears_all_three_groups_and_keeps_what_is_ignored
     put(at, "kept.txt", "the words that were saved\n");
     save_all(at, "seed");
 
-    // One of each: changed and not picked, changed and picked, brand new, in a
+    // One of each: changed and not picked, changed and picked, new, in a
     // new folder, and two the project has told git to look away from.
     put(at, "kept.txt", "changed by an agent\n");
     put(at, "picked.txt", "picked up but never saved\n");
@@ -768,7 +768,7 @@ async fn discarding_everything_clears_all_three_groups_and_keeps_what_is_ignored
     let (code, body) = discard_all(&repo).await;
     assert_eq!(code, StatusCode::OK, "{body}");
 
-    // Everything tracked is back at HEAD, and everything new is gone.
+    // Everything tracked is back at HEAD, and everything new has been removed.
     assert_eq!(reads(at, "kept.txt"), "the words that were saved\n");
     assert!(!at.join("picked.txt").exists(), "a picked-up new file survived");
     assert!(!at.join("loose.txt").exists(), "an untracked file survived");
@@ -1200,7 +1200,7 @@ async fn words_typed_into_the_search_narrow_the_log_to_the_commits_that_hold_the
     assert_eq!(code, StatusCode::OK);
     assert_eq!(subjects(&found), vec!["second: a fix for toasts"]);
 
-    // Case is not something a person searching his own history should have to
+    // Case is not something a person searching their own history should have to
     // get right.
     let (_, shouting) = filtered_log(
         &repo,
@@ -1532,11 +1532,11 @@ async fn a_merge_is_marked_as_one_and_shows_what_it_brought_in() {
 }
 
 #[tokio::test]
-async fn a_commit_that_changed_a_picture_says_so_and_carries_no_lines() {
+async fn a_commit_that_changed_an_image_says_so_and_carries_no_lines() {
     let repo = a_repo();
     let at = repo.path();
-    fs::write(at.join("logo.png"), [0u8, 1, 2, 0, 3, 4, 0, 255]).expect("a picture is written");
-    let sha = save_all(at, "a picture");
+    fs::write(at.join("logo.png"), [0u8, 1, 2, 0, 3, 4, 0, 255]).expect("an image is written");
+    let sha = save_all(at, "an image");
 
     let (code, body) = shown(&repo, &sha).await;
     assert_eq!(code, StatusCode::OK);
@@ -1829,7 +1829,7 @@ async fn the_routes_answer_over_http_in_the_shape_the_contract_promises() {
 ///
 /// The panel reads `error` out of the body and only falls back to the status
 /// line when there is nothing there, so plain text from the framework showed
-/// the reader "Unprocessable Entity" and nothing about what was wrong.
+/// the user "Unprocessable Entity" and nothing about what was wrong.
 async fn a_reason_in_json(answer: reqwest::Response, about: &str) -> String {
     let code = answer.status();
     assert!(!code.is_success(), "{about} was accepted");
@@ -1854,7 +1854,7 @@ async fn a_reason_in_json(answer: reqwest::Response, about: &str) -> String {
         .to_string();
 
     assert!(!said.is_empty(), "{about} gave an empty reason");
-    // The whole point: what reaches the reader is the reason, not the bare
+    // The whole point: what reaches the user is the reason, not the bare
     // status line they were being shown instead of one.
     assert_ne!(
         said,
@@ -2073,7 +2073,7 @@ async fn the_older_route_says_a_line_of_work_that_is_not_there_is_not_there() {
     assert_eq!(missing["behind"], 0);
     assert_eq!(
         missing["dirty"], false,
-        "the very same changed project reads clean once the line of work is gone"
+        "the very same changed project reads clean once the line of work has been removed"
     );
 
     serving.abort();
@@ -2233,14 +2233,14 @@ async fn a_worktree_can_start_a_new_branch_off_a_base_that_is_not_the_current_on
     save_all(at, "a commit only the base carries");
     run(at, &["checkout", "-q", "main"]);
 
-    let (code, made) = make_tree(&repo, "fresh", "brand-new", true, Some("older")).await;
+    let (code, made) = make_tree(&repo, "fresh", "new-branch", true, Some("older")).await;
     assert_eq!(code, StatusCode::OK, "{made}");
-    assert_eq!(made["branch"], "brand-new");
+    assert_eq!(made["branch"], "new-branch");
 
     let where_it_went = repo.path().join("worktrees").join("fresh");
     assert_eq!(
         run(&where_it_went, &["rev-parse", "--abbrev-ref", "HEAD"]),
-        "brand-new"
+        "new-branch"
     );
     assert!(
         where_it_went.join("only-on-older.txt").exists(),
@@ -2284,7 +2284,7 @@ async fn a_name_that_names_nothing_at_all_is_refused() {
     }
 
     let (code, said) = drop_tree(&repo, "../escaped", false).await;
-    assert_eq!(code, StatusCode::BAD_REQUEST, "removing is held to a folder name: {said}");
+    assert_eq!(code, StatusCode::BAD_REQUEST, "removing is limited to a folder name: {said}");
 }
 
 #[tokio::test]
@@ -2499,7 +2499,7 @@ fn the_file<'a>(body: &'a Value, path: &str) -> &'a Value {
 }
 
 /// Every kind of change at once, against a real repository: what the route is
-/// for is the whole picture in one read, so it is asserted as one.
+/// for is everything in one read, so it is asserted as one.
 #[tokio::test]
 async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() {
     let repo = a_repo();
@@ -2507,14 +2507,14 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
     put(repo.path(), "gone.txt", "deleted line\n");
     put(repo.path(), "was-here.txt", "moved, unchanged\n");
     // Bytes no editor would show and git will not diff as text.
-    fs::write(repo.path().join("picture.bin"), [0u8, 1, 2, 0, 255, 0]).expect("the bytes");
+    fs::write(repo.path().join("photo.bin"), [0u8, 1, 2, 0, 255, 0]).expect("the bytes");
     save_all(repo.path(), "the starting point");
 
     // Modified, and left unstaged.
     put(repo.path(), "edited.txt", "one\nTWO\nthree\nfour\n");
     // Added: a new file that has been picked to be saved, which is not the
     // same thing as an untracked one and must not read as one.
-    put(repo.path(), "staged-new.txt", "brand new\n");
+    put(repo.path(), "staged-new.txt", "new file\n");
     run(repo.path(), &["add", "staged-new.txt"]);
     // Untracked: git has never been told about it.
     put(repo.path(), "never-told.txt", "nobody added me\nsecond line\n");
@@ -2523,7 +2523,7 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
     // Renamed, with the content left alone so git scores it a pure rename.
     run(repo.path(), &["mv", "was-here.txt", "now-here.txt"]);
     // Binary, changed.
-    fs::write(repo.path().join("picture.bin"), [0u8, 9, 9, 0, 7, 0]).expect("the bytes");
+    fs::write(repo.path().join("photo.bin"), [0u8, 9, 9, 0, 7, 0]).expect("the bytes");
 
     let (code, body) = diff_of(&repo).await;
     assert_eq!(code, StatusCode::OK, "{body}");
@@ -2541,7 +2541,7 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
             "gone.txt",
             "never-told.txt",
             "now-here.txt",
-            "picture.bin",
+            "photo.bin",
             "staged-new.txt",
         ]
     );
@@ -2590,7 +2590,7 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
     assert_eq!(staged_new["hunks"][0]["newStart"], 1);
     assert_eq!(staged_new["hunks"][0]["newLines"], 1);
     assert_eq!(staged_new["hunks"][0]["lines"][0]["kind"], "added");
-    assert_eq!(staged_new["hunks"][0]["lines"][0]["text"], "brand new");
+    assert_eq!(staged_new["hunks"][0]["lines"][0]["text"], "new file");
 
     // A file git has never been told about is not in `git diff HEAD` at all;
     // it is only here because it was diffed against nothing separately.
@@ -2623,7 +2623,7 @@ async fn every_kind_of_working_tree_change_is_answered_for_with_its_own_hunks() 
     assert_eq!(renamed["binary"], false);
     assert_eq!(renamed["hunks"].as_array().expect("hunks").len(), 0);
 
-    let binary = the_file(&body, "picture.bin");
+    let binary = the_file(&body, "photo.bin");
     assert_eq!(binary["status"], "modified");
     assert_eq!(binary["binary"], true);
     assert_eq!(binary["additions"], 0);
@@ -2733,7 +2733,7 @@ async fn a_directory_that_is_not_there_is_refused_the_way_every_other_read_is() 
 /// The panel now moves the checkout itself, so the one refusal that matters is
 /// the one that would cost somebody their afternoon: git will not carry an
 /// unsaved change onto a branch whose copy of that file is different, and what
-/// it says about it is what the reader has to be shown.
+/// it says about it is what the user has to be shown.
 #[tokio::test]
 async fn a_move_that_would_lose_unsaved_work_is_refused_in_gits_own_words() {
     let repo = a_repo();
@@ -2806,7 +2806,7 @@ async fn a_folder_with_no_repository_is_told_apart_from_every_other_refusal() {
 
 /// The new-chat dialog reads worktrees and branches of whatever folder the
 /// project is, and leaves the worktree choice out when this mark says there
-/// is no repository — rather than printing git's complaint at the reader.
+/// is no repository — rather than printing git's complaint at the user.
 #[tokio::test]
 async fn worktrees_and_branches_of_a_plain_folder_carry_the_mark() {
     let dir = a_plain_folder();

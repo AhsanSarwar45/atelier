@@ -8,7 +8,7 @@
  * work into a column of black rectangles, which is not what was asked for and
  * is not what the conversation is for.
  *
- * The sent-away panel files helpers, plans and commands under one word, and
+ * The subagent panel files subagents, plans and commands under one word, and
  * every one of them opened the same pane: a transcript, a "Message subagent"
  * box, and — for a command, which has never said a word to anybody — nothing
  * at all between them. "The UI for the shell has a chat in it" (the manager,
@@ -29,7 +29,7 @@ import { AgentView } from '@/workbench/agent-view';
 import { commandRun } from '@/workbench/command-run';
 import { EMPTY, foldAll, reduce, type SessionView } from '@/workbench/fold';
 import { isOver, type TerminalRun, type WbpEvent } from '@/workbench/protocol';
-import { SentAwayPanel } from '@/workbench/sent-away';
+import { SubagentPanel } from '@/workbench/subagent-panel';
 import { TranscriptRow } from '@/workbench/transcript-rows';
 
 const AT = '2026-09-04T09:00:00.000Z';
@@ -239,13 +239,13 @@ describe('the pane a command opens', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('opens a helper on its conversation, exactly as before', () => {
+  it('opens a subagent on its conversation, exactly as before', () => {
     const events = [
       said({
         type: 'agent.started',
         agentId: 'help-1',
         toolCallId: 'call-9',
-        kind: 'helper',
+        kind: 'subagent',
         what: 'find the callers',
         agentType: 'general-purpose',
         model: null,
@@ -272,18 +272,18 @@ describe('the pane a command opens', () => {
 });
 
 /**
- * What the reader is handed in the rail, before anything is opened.
+ * What the user is handed in the rail, before anything is opened.
  *
  * A command spends nothing — this machine runs it, not a model — so the coins
  * beside it always read `0`, and what it "answered" is the tail of its own
  * output, which is two lines torn out of the middle of a build. Both were
- * drawn because the row was written for a helper and a command borrowed it
+ * drawn because the row was written for a subagent and a command borrowed it
  * whole (bw-sb5g.2).
  */
 describe('the row a command gets in the rail', () => {
   const railFor = (events: WbpEvent[]) => {
     const { agents, items } = foldAll(events);
-    render(<SentAwayPanel agents={agents} items={items} sessionId="chat-1" controls={[]} />);
+    render(<SubagentPanel agents={agents} items={items} sessionId="chat-1" controls={[]} />);
     // Finished work sits behind the control that names how many there are.
     fireEvent.click(screen.getByTestId('toggle-stopped-agents'));
   };
@@ -291,21 +291,21 @@ describe('the row a command gets in the rail', () => {
   it('says SHELL, and neither what it cost nor what it answered', () => {
     railFor(ranACommand(ourTerminal()));
 
-    expect(screen.getByTestId('sent-away-row').getAttribute('data-kind')).toBe('command');
-    // The word on the row is the thing the reader is looking at. The CSS
+    expect(screen.getByTestId('subagent-row').getAttribute('data-kind')).toBe('command');
+    // The word on the row is the thing the user is looking at. The CSS
     // uppercases it; the word underneath is what is asserted.
-    expect(screen.getByTestId('sent-away-kind').textContent).toBe('shell');
-    expect(screen.queryByTestId('sent-away-spend')).toBeNull();
-    expect(screen.queryByTestId('sent-away-result')).toBeNull();
+    expect(screen.getByTestId('subagent-kind').textContent).toBe('shell');
+    expect(screen.queryByTestId('subagent-spend')).toBeNull();
+    expect(screen.queryByTestId('subagent-result')).toBeNull();
   });
 
-  it('leaves a helper’s row exactly as it was', () => {
+  it('leaves a subagent’s row exactly as it was', () => {
     railFor([
       said({
         type: 'agent.started',
         agentId: 'help-1',
         toolCallId: 'call-9',
-        kind: 'helper',
+        kind: 'subagent',
         what: 'find the callers',
         agentType: 'general-purpose',
         model: null,
@@ -322,9 +322,9 @@ describe('the row a command gets in the rail', () => {
       }),
     ]);
 
-    expect(screen.getByTestId('sent-away-kind').textContent).toBe('helper');
-    expect(screen.getByTestId('sent-away-spend')).toBeTruthy();
-    expect(screen.getByTestId('sent-away-result').textContent).toContain('Three callers');
+    expect(screen.getByTestId('subagent-kind').textContent).toBe('subagent');
+    expect(screen.getByTestId('subagent-spend')).toBeTruthy();
+    expect(screen.getByTestId('subagent-result').textContent).toContain('Three callers');
   });
 });
 

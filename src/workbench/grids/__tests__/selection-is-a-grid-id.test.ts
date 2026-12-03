@@ -4,9 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { findAtelierReferences } from '@/workbench/references';
-import { blocker, gridId, newTaskLine, parseGridId, rectangle, selectedCells, type Selection } from '@/workbench/grids/selection';
 import { makeDetail } from '@/workbench/grids/__tests__/fixtures';
+import { blocker, gridId, newTaskLine, parseGridId, rectangle, selectedCells, type Selection } from '@/workbench/grids/selection';
+import { findAtelierReferences } from '@/workbench/references';
 
 describe('a selection as an @grid: id', () => {
   const cases: Array<[Selection | null, string]> = [
@@ -22,7 +22,7 @@ describe('a selection as an @grid: id', () => {
     expect(parseGridId(id)).toEqual({ slug: 'camera', selection });
   });
 
-  it('reads nothing that is not one', () => {
+  it('reads nothing that is not a grid id', () => {
     for (const id of ['', 'Camera', 'camera.glare', 'camera.glare.gpu.x', 'camera..gpu', 'camera.glare+.gpu', 'camera.*+glare.gpu']) {
       expect(parseGridId(id)).toBeNull();
     }
@@ -67,6 +67,6 @@ describe('which selected cells can go in a task', () => {
   it('leaves a retired column out of reach', () => {
     const detail = makeDetail();
     const glare = detail.rows[0]!;
-    expect(blocker(detail.cells.find((c) => c.col === 'old'), glare, detail.columns[2])).toBe('Column retired');
+    expect(blocker(detail.cells.find((c) => c.col === 'old'), glare, detail.columns[2])).toBe('Column archived');
   });
 });

@@ -1,11 +1,11 @@
 //! A task type can name the skills an agent should read before it works a
-//! task of that type, like `ui-copy` for the UI types. The install sets them,
-//! a project can change them, the owner can undo the change, and creating a
+//! task of that type, like `standard-wording` for the UI types. The install sets them,
+//! a project can change them, the user can undo the change, and creating a
 //! task tells the agent which skills to read.
 
 use std::path::Path;
 
-use atelier::workbench::tasks::{self, catalog::{self, Catalog}, checks::Gate, Outcome, TaskError};
+use atelier::workbench::tasks::{self, catalog::{self, Catalog}, checks::CheckResults, Outcome, TaskError};
 use crate::gaps::*;
 use serde_json::{json, Value};
 
@@ -32,15 +32,15 @@ fn skills(catalog: &Catalog, name: &str) -> Vec<String> {
 #[test]
 fn a_type_names_skills_and_a_project_can_change_them() {
     let (_root, global, project) = folders();
-    change(&global, None, json!({"action": "edit", "scope": "install", "name": "ui_feature", "skills": ["ui-copy", "web-qa"]}));
-    assert_eq!(skills(&Catalog::load(&global, Some(&project)).unwrap(), "ui_feature"), ["ui-copy", "web-qa"], "the project inherits the install's skills");
+    change(&global, None, json!({"action": "edit", "scope": "install", "name": "ui_feature", "skills": ["standard-wording", "web-qa"]}));
+    assert_eq!(skills(&Catalog::load(&global, Some(&project)).unwrap(), "ui_feature"), ["standard-wording", "web-qa"], "the project inherits the install's skills");
 
-    change(&global, Some(&project), json!({"action": "edit", "scope": "project", "name": "ui_feature", "skills": ["ui-copy"]}));
-    assert_eq!(skills(&Catalog::load(&global, Some(&project)).unwrap(), "ui_feature"), ["ui-copy"], "the project's own list wins");
-    assert_eq!(skills(&Catalog::load(&global, None).unwrap(), "ui_feature"), ["ui-copy", "web-qa"], "the install keeps its list");
+    change(&global, Some(&project), json!({"action": "edit", "scope": "project", "name": "ui_feature", "skills": ["standard-wording"]}));
+    assert_eq!(skills(&Catalog::load(&global, Some(&project)).unwrap(), "ui_feature"), ["standard-wording"], "the project's own list wins");
+    assert_eq!(skills(&Catalog::load(&global, None).unwrap(), "ui_feature"), ["standard-wording", "web-qa"], "the install keeps its list");
 
     catalog::undo(&global, Some(&project), "project").unwrap();
-    assert_eq!(skills(&Catalog::load(&global, Some(&project)).unwrap(), "ui_feature"), ["ui-copy", "web-qa"], "undo puts the install's list back");
+    assert_eq!(skills(&Catalog::load(&global, Some(&project)).unwrap(), "ui_feature"), ["standard-wording", "web-qa"], "undo puts the install's list back");
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn create(store: &Db, types: &Catalog) -> Result<Outcome, TaskError> {
         payload: json!({"type": "bug", "title": "T", "why": "W", "decisions": decisions, "plan": {
             "symptom": "s", "repro_steps": ["r"], "expected": "e", "actual": "a",
             "checks": [shell_check("repro", "cargo test repro", "FAILED", &[])], "requirements": requirements}}),
-        gate: Some(Gate::default()),
+        check_results: Some(CheckResults::default()),
         types: types.clone(),
         now: 1,
         ..Default::default()

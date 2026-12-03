@@ -2,7 +2,7 @@
  * A hover label is the app's, not the browser's (bw-6wq6).
  *
  * There were three ways to say something on hover: `title`, which the browser
- * draws in its own box after its own wait; a Radix tooltip mounted by hand
+ * draws in its own box after its own wait; a Radix tooltip mounted manually
  * wherever somebody needed one; and a panel the status donut positioned for
  * itself. One gesture, three looks, three speeds, and no one place to change
  * any of it. They are one component now, and the way that came apart was one
@@ -95,7 +95,7 @@ describe('one hover label', () => {
     expect(hoverTitles('<Section title="Staged" />')).toEqual([]);
     // The one element HTML names this way.
     expect(hoverTitles('<iframe src={src} title="A preview" />')).toEqual([]);
-    // A picture names itself with an element, not an attribute.
+    // An SVG names itself with an element, not an attribute.
     expect(hoverTitles('<svg><title>A donut</title></svg>')).toEqual([]);
     // And neither a data attribute nor a value being read is one.
     expect(hoverTitles('<a data-title={x} href={href}>{definition.title}</a>')).toEqual([]);

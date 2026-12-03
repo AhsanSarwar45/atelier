@@ -55,7 +55,7 @@ fn number(ask: &Value) -> Result<i64, ApiError> {
 
 async fn chat(state: &WorkbenchState, id: &str) -> Result<Session, ApiError> {
     state.database().get_session(id.to_string()).await?
-        .ok_or_else(|| ApiError::from(format!("{id} is not a chat Atelier knows")))
+        .ok_or_else(|| ApiError::from(format!("@chat:{id}: chat not found.")))
 }
 
 /// The project a request is about, and its folder.
@@ -127,7 +127,7 @@ pub(super) async fn context_for(state: &WorkbenchState, session: &Session) -> St
     match sections(state, session).await {
         Ok(found) => ledger::context(&found),
         Err(error) => {
-            tracing::warn!(chat = session.id, error = error.message, "a chat's ledger could not be read");
+            tracing::warn!(chat = session.id, error = error.message, "a chat's ledger could not be loaded");
             String::new()
         }
     }
@@ -141,13 +141,19 @@ pub(super) fn block(context: &str) -> String {
 /// Tell chat `id` what its ledger holds, when it holds anything. It goes in
 /// now, into a running turn, since the chat needs it before it goes on (it
 /// has just attached, or a compaction may have dropped it); a summary still
-/// waiting from before is taken back, as this one is newer.
-pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str) {
+/// waiting from before is taken back, as this one is newer. With
+/// `running_only` it goes only into a running turn and never starts one, so
+/// a chat the user stopped stays stopped.
+pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str, running_only: bool) {
+    let running = || async { state.registry.mid_turn(id).await.unwrap_or(false) };
+    if running_only && !running().await {
+        return;
+    }
     let Ok(Some(session)) = state.database().get_session(id.to_string()).await else { return };
     let found = match sections(state, &session).await {
         Ok(found) => found,
         Err(error) => {
-            tracing::warn!(chat = id, error = error.message, "a chat's ledger could not be read");
+            tracing::warn!(chat = id, error = error.message, "a chat's ledger could not be loaded");
             return;
         }
     };
@@ -156,12 +162,16 @@ pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str) {
         return;
     }
     let line = ledger_line(&found);
-    take_back(state, id, |held| held["from"]["kind"] == "ledger").await;
+    take_back(state, id, |queued| queued["from"]["kind"] == "ledger").await;
+    // The turn may have been stopped while the ledger was read.
+    if running_only && !running().await {
+        return;
+    }
     let text = format!("{line}
 
 {}
 
-Carry on with what you were doing.", block(&context));
+Continue with what you were doing.", block(&context));
     tell_chat(state, id, text, from("ledger", line), When::Now).await;
 }
 
@@ -178,7 +188,7 @@ fn ledger_line(found: &[(Topic, Vec<Value>)]) -> String {
     format!("Ledger summary: {}", topics.join("; "))
 }
 
-/// Run the owner's background model once on `prompt`.
+/// Run the user's background model once on `prompt`.
 pub(super) async fn ask_model(state: &WorkbenchState, prompt: &str) -> Result<String, String> {
     let settings = match state.projects() {
         Some(projects) => crate::routes::commit_message::commit_message_settings(projects)?,
@@ -222,7 +232,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             Ok(Json(json!({"topics": topics})))
         }
         "topic.update" | "topic.merge" | "topic.delete" if !owner => {
-            Err("only the owner renames, merges or deletes a topic, in the project's settings".to_string().into())
+            Err("only the user renames, merges or deletes a topic, in the project's settings".to_string().into())
         }
         "topic.update" => {
             let project = place.project.clone();
@@ -254,7 +264,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let added = write(&state, move |db| ledger::attach(db, &asked, &project, &slug)).await?;
             if added {
                 let telling = state.clone();
-                tokio::spawn(async move { tell_ledger(&telling, &id).await });
+                tokio::spawn(async move { tell_ledger(&telling, &id, false).await });
             }
             Ok(Json(json!({"ok": true, "attached": added})))
         }
@@ -285,7 +295,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "contest" | "reopen" => {
             if action == "reopen" && !owner {
-                return Err("only the owner reopens an entry; an agent contests it with evidence".to_string().into());
+                return Err("only the user reopens an entry; an agent contests it with evidence".to_string().into());
             }
             let topic = topic_of(&state, &place, needed(&ask, "topic")?).await?;
             let entry = number(&ask)?;
@@ -308,7 +318,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let topic = topic_of(&state, &place, needed(&ask, "topic")?).await?;
             let entry = number(&ask)?;
             let mut outcome = ask.get("outcome").cloned().filter(Value::is_object)
-                .ok_or_else(|| ApiError::from("outcome is required: the tried entry the work became".to_string()))?;
+                .ok_or_else(|| ApiError::from("outcome is required: the resulting \"tried\" entry".to_string()))?;
             let folder = std::path::PathBuf::from(&topic.path);
             outcome = tokio::task::spawn_blocking(move || { ledger::resolve_commits(&folder, &mut outcome); outcome }).await.map_err(|e| failed(e.to_string()))?;
             let kept = topic.clone();
@@ -317,7 +327,8 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "context" => {
             let session = place.session.clone().ok_or_else(|| ApiError::from("session is required".to_string()))?;
-            Ok(Json(json!({"text": context_for(&state, &session).await})))
+            let found = sections(&state, &session).await?;
+            Ok(Json(json!({"text": ledger::context_full(&found)})))
         }
         "suggest" => {
             let session = place.session.clone().ok_or_else(|| ApiError::from("session is required".to_string()))?;
@@ -416,13 +427,13 @@ pub(super) async fn guard(state: &WorkbenchState, orchestrator: &Session, brief:
                 return Err(ApiError {
                     status: StatusCode::CONFLICT,
                     message: format!(
-                        "Not sent: this repeats #{entry} in {} ({}), which is settled. {text}\nIf it is worth repeating, say why: add --despite {entry} --reason \"WHY\".",
+                        "Couldn't send: this repeats #{entry} in {} ({}), which is settled. {text}\nTo retry it anyway, give a reason: add --despite {entry} --reason \"WHY\".",
                         topic.slug, cited["title"].as_str().unwrap_or("")
                     ),
                 });
             }
             "unexplained" | "weak" => notes.push(format!(
-                "#{entry} in {} was tried before and nobody found out why it turned out as it did. {text} Find out why before trying it again, and record the cause in the ledger.",
+                "#{entry} in {} was tried before and the cause of the result was never recorded. {text} Find the cause before trying it again, and record the cause in the ledger.",
                 topic.slug
             )),
             _ => notes.push(format!("#{entry} in {} ({status}): {text}", topic.slug)),

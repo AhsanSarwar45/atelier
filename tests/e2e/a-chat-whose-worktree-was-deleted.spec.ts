@@ -91,14 +91,14 @@ test('a chat whose worktree was deleted offers to recreate it or move the chat',
       type: 'session.open',
       sessionId,
       externalId: `${sessionId}-provider`,
-      brand: 'codex',
+      provider: 'codex',
       projectId: project.id,
       projectPath: project.path,
       cwd: tree,
       title: 'Gone chat',
       lastActiveAt: new Date().toISOString(),
     });
-    // Deleted by hand, so git still lists it.
+    // Deleted manually, so git still lists it.
     rmSync(tree, { recursive: true, force: true });
 
     await openChat(page, project.id, sessionId);
@@ -183,7 +183,7 @@ test('the deleted-worktree notice fits a phone and works from the keyboard', asy
       type: 'session.open',
       sessionId,
       externalId: `${sessionId}-provider`,
-      brand: 'codex',
+      provider: 'codex',
       projectId: project.id,
       projectPath: project.path,
       cwd: tree,
@@ -210,7 +210,7 @@ test('the deleted-worktree notice fits a phone and works from the keyboard', asy
     await expect(notice.getByRole('button', { name: 'Move chat' })).toBeInViewport();
     const overflows = await notice.evaluate((el) => el.scrollWidth > el.clientWidth);
     expect(overflows, 'the notice scrolls sideways').toBe(false);
-    // The panels slide shut; the picture is of where they come to rest.
+    // The panels slide shut; the screenshot is of where they come to rest.
     await page.waitForFunction(() => document.getAnimations().every((motion) => motion.playState !== 'running'));
     await page.screenshot({ path: join(SHOTS, 'phone.png') });
 

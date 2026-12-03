@@ -3,29 +3,29 @@
  *
  * Distinct from `context-window.ts`, which asks how full ONE conversation is.
  * This asks the other question a reader has while an agent works: how much of
- * the account's own allowance — the five-hour session window and the weekly
- * one — has already gone. The kit answers it in a terminal under `/usage` and
+ * the account's own usage limit — the five-hour session window and the weekly
+ * one — has already gone. The SDK answers it in a terminal under `/usage` and
  * nowhere else, so the app showed a chat's dollars while the thing that
  * actually stops work was invisible until it stopped it (bw-malh).
  *
  * The figure is the ACCOUNT'S, not this chat's: every chat on the machine
- * spends the same allowance, and so every chat shows the same number. It is
+ * spends the same usage limit, and so every chat shows the same number. It is
  * therefore read by the sidecar alone, on a beat of its own, and said down the
  * one stream every page already holds — as a `usage` frame that belongs to no
  * session, so a chat nobody is typing in shows what the account has spent
  * elsewhere (bw-dmoe).
  *
- * Shared: the sidecar normalises the kit's answer with this and the browser
+ * Shared: the sidecar normalises the SDK's answer with this and the browser
  * draws it with this. It therefore imports nothing — the sidecar runs it
  * through Node's strip-only TypeScript.
  */
 
 /* ------------------------------------------------------------------ *
- * What the kit hands back.
+ * What the SDK hands back.
  * ------------------------------------------------------------------ */
 
 /**
- * One allowance, as the kit's own `limits[]` spells it.
+ * One usage limit, as the SDK's own `limits[]` spells it.
  *
  * Read in preference to the named `five_hour` / `seven_day` fields beside it,
  * because only this form carries the server's own `severity` and the model a
@@ -71,11 +71,11 @@ interface RawBehaviours {
 }
 
 /**
- * As much of the kit's `/usage` answer as this reads.
+ * As much of the SDK's `/usage` answer as this reads.
  *
  * Deliberately loose. The answer carries more than its own published type
  * admits — windows under names no plan of ours has, dollar figures that are
- * null on a subscription — and a shape declared here that the kit does not
+ * null on a subscription — and a shape declared here that the SDK does not
  * promise would be a lie the compiler enforced.
  */
 export interface RawPlanUsage {
@@ -107,7 +107,7 @@ export interface RawPlanUsage {
 /** How much trouble a window is in. Drives one colour and nothing else. */
 export type Severity = 'normal' | 'warning' | 'critical';
 
-/** One allowance: how much of it is gone, and when it comes back. */
+/** One usage limit: how much of it has been removed, and when it comes back. */
 export interface PlanWindow {
   /** Stable across reads, so a list of them can be keyed. */
   key: string;
@@ -124,7 +124,7 @@ export interface PlanWindow {
 export interface PlanCredits {
   enabled: boolean;
   percent: number | null;
-  /** Both in whole currency units. The kit sends minor units (cents). */
+  /** Both in whole currency units. The SDK sends minor units (cents). */
   used: number | null;
   limit: number | null;
   currency: string | null;
@@ -145,7 +145,7 @@ export interface Driving {
 }
 
 /**
- * One usage reset: an allowance that refills the current limit windows early.
+ * One usage reset: a usage limit that resets the current limit windows early.
  *
  * Claude calls these grants and Codex calls them reset credits. The server
  * reads both into this one shape (server/src/workbench/usage.rs).
@@ -163,7 +163,7 @@ export interface PlanReset {
   usable: boolean;
   /** Uses left in this reset, when one reset can be used more than once. */
   left: number | null;
-  /** The windows it refills, as `PlanWindow.key` values. Empty when unknown. */
+  /** The windows it resets, as `PlanWindow.key` values. Empty when unknown. */
   clears: string[];
 }
 
@@ -182,7 +182,7 @@ export interface ResetOutcome {
   message: string;
 }
 
-/** The whole picture, as the app holds it. */
+/** All plan usage, as the app holds it. */
 export interface PlanUsage {
   /**
    * False on an API key, on Bedrock, on Vertex — anywhere a claude.ai plan is
@@ -190,7 +190,7 @@ export interface PlanUsage {
    * rather than a zero, because a zero there reads as "nothing spent".
    */
   available: boolean;
-  /** 'pro', 'max', 'team', 'enterprise' — the kit's own word. */
+  /** 'pro', 'max', 'team', 'enterprise' — the SDK's own word. */
   plan: string | null;
   /** The five-hour window: what `/usage` calls the current session. */
   session: PlanWindow | null;
@@ -220,10 +220,10 @@ export const NOTHING_KNOWN: PlanUsage = {
 };
 
 /* ------------------------------------------------------------------ *
- * Reading the kit's answer.
+ * Reading the SDK's answer.
  * ------------------------------------------------------------------ */
 
-/** The kit's own words for what is driving the spend, in ours. */
+/** The SDK's own words for what is driving the spend, in ours. */
 const TRAIT_LABELS: Record<string, string> = {
   cache_miss: 'Requests without cached context',
   long_context: 'Long context requests',
@@ -234,7 +234,7 @@ const TRAIT_LABELS: Record<string, string> = {
 
 const RANK: Record<Severity, number> = { normal: 0, warning: 1, critical: 2 };
 
-/** Past this much of a window, the reader is being warned; past the second, stopped soon. */
+/** Past this much of a window, the user is being warned; past the second, stopped soon. */
 export const WARN_AT = 80;
 export const CRITICAL_AT = 95;
 
@@ -253,7 +253,7 @@ function text(value: unknown): string | null {
  * The server ranks a window itself, and its ranking knows things this does not
  * (an account allowed to overspend is not in trouble at 100%). But a build that
  * sends no severity at all would otherwise draw a calm chip at 99%, so the
- * reading below is a floor, never a ceiling.
+ * reading below is a floor, never a limit.
  */
 export function severityOf(percent: number | null, said?: string | null): Severity {
   const fromServer: Severity =
@@ -293,7 +293,7 @@ function drivingFrom(span: 'day' | 'week', raw: RawBehaviours | null | undefined
 }
 
 /**
- * The kit's answer, as the app holds it.
+ * The SDK's answer, as the app holds it.
  *
  * `at` is passed in rather than taken from the clock, so the sidecar stamps it
  * once where it read it and every copy of the answer agrees.
@@ -376,10 +376,10 @@ export function moneyReads(amount: number, currency: string | null): string {
 }
 
 /**
- * The clock time a window comes back, in the reader's own zone: `14:50`.
+ * The clock time a window comes back, in the user's own zone: `14:50`.
  *
  * `timeZone` exists for the tests, which cannot assert a local time without
- * naming one. Left off everywhere else, so the reader sees his own clock.
+ * naming one. Left off everywhere else, so the user sees their own clock.
  */
 export function clockReads(iso: string | null, timeZone?: string): string | null {
   if (!iso) return null;
@@ -399,7 +399,7 @@ export function untilReads(iso: string | null, now: Date): string | null {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;
   const minutes = Math.floor((at.getTime() - now.getTime()) / 60_000);
-  if (minutes <= 0) return 'any moment';
+  if (minutes <= 0) return 'soon';
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
@@ -440,7 +440,7 @@ export function weekChipReads(w: PlanWindow): string {
 }
 
 /**
- * The limits a reset refills, in words: `session and weekly limits`.
+ * The limits a reset resets, in words: `session and weekly limits`.
  *
  * Just `limits` when the provider does not say which.
  */
@@ -450,7 +450,7 @@ export function clearsReads(clears: string[]): string {
 }
 
 /**
- * When a reset expires, as a date and time in the reader's own zone:
+ * When a reset expires, as a date and time in the user's own zone:
  * `22 Oct, 16:00`. Null when it never expires.
  */
 export function expiryReads(iso: string | null, timeZone?: string): string | null {

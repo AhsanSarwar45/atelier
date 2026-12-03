@@ -4,7 +4,7 @@
  * Where a file path opens, decided once for the whole app (bw-g3o3.9).
  *
  * This app is meant to be a complete coding environment, so a path named
- * anywhere in it opens in the Files tab and the reader stays where they are.
+ * anywhere in it opens in the Files tab and the user stays where they are.
  * Sending them out to a separate editor for every file was the app admitting it
  * could not show its own project. The two ways out — the editor, the file
  * manager — are one modifier or one right-click away, which is where an escape
@@ -144,7 +144,7 @@ export function PathsOpenProvider({ projectPath, children }: { projectPath: stri
   const open = useCallback<OpenPath>(
     (target, how) => {
       // The Files tab is a place in the address and nothing else, so opening a
-      // file there is a push onto the history: Back gives the reader the
+      // file there is a push onto the history: Back gives the user the
       // conversation they left, and what they are looking at is an address they
       // can paste to somebody else.
       if (how === 'files') {
@@ -166,7 +166,7 @@ export function PathsOpenProvider({ projectPath, children }: { projectPath: stri
     [router, params, checkouts],
   );
 
-  // The quick view's own "Open in Files" is the reader asking for the tab on
+  // The quick view's own "Open in Files" is the user asking for the tab on
   // purpose, so it goes there whether or not the file is in a checkout.
   const goFrom = useCallback(
     (target: PathTarget, how: PathHow) => {

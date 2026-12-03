@@ -1,6 +1,6 @@
 //! One account's provider settings, read and written key by key.
 //!
-//! Claude keeps `settings.json`; Codex keeps `config.toml`. Each brand layers
+//! Claude keeps `settings.json`; Codex keeps `config.toml`. Each provider layers
 //! a few of these files, and the browser wants to show a value and say which
 //! file it came from. So a read answers every layer's whole document rather
 //! than a merged view, and a write names the one layer it changes. Everything
@@ -33,7 +33,7 @@ pub enum Scope {
     },
 }
 
-/// Which file inside a scope a value is in.
+/// The file inside a scope that a value is in.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Layer {
@@ -64,19 +64,19 @@ pub struct LayerFile {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderSettingsView {
-    pub brand: String,
+    pub provider: String,
     pub files: Vec<LayerFile>,
 }
 
-/// The files one scope of one brand is made of, lowest precedence first.
+/// The files one scope of one provider is made of, lowest precedence first.
 /// `account_dir` is the account's own config directory and is only consulted
 /// for the account scope.
 pub fn layers(
-    brand: &str,
+    provider: &str,
     scope: &Scope,
     account_dir: &Path,
 ) -> Result<Vec<(Layer, PathBuf, bool)>, String> {
-    Ok(match (brand, scope) {
+    Ok(match (provider, scope) {
         ("claude", Scope::Account { .. }) => vec![
             (Layer::User, account_dir.join("settings.json"), true),
             (Layer::Managed, managed_claude_settings(), false),
@@ -91,14 +91,14 @@ pub fn layers(
         ("codex", Scope::Project { path }) => {
             vec![(Layer::Project, path.join(".codex/config.toml"), true)]
         }
-        _ => return Err("brand must be claude or codex".into()),
+        _ => return Err("provider must be claude or codex".into()),
     })
 }
 
 /// Every layer's whole document, so the browser can work out the effective
 /// value and say which file it came from.
 pub fn read(
-    brand: &str,
+    provider: &str,
     scope: &Scope,
     account_dir: &Path,
 ) -> Result<ProviderSettingsView, String> {
@@ -107,14 +107,14 @@ pub fn read(
             return Err("projectPath must be absolute".into());
         }
     }
-    let files = layers(brand, scope, account_dir)?
+    let files = layers(provider, scope, account_dir)?
         .into_iter()
         .map(|(layer, path, writable)| {
             let exists = path.is_file();
             let (value, error) = if !exists {
                 (Value::Object(Map::new()), None)
             } else {
-                match load(brand, &path) {
+                match load(provider, &path) {
                     Ok(value) => (value, None),
                     Err(error) => (Value::Null, Some(error)),
                 }
@@ -130,7 +130,7 @@ pub fn read(
         })
         .collect();
     Ok(ProviderSettingsView {
-        brand: brand.to_string(),
+        provider: provider.to_string(),
         files,
     })
 }
@@ -141,7 +141,7 @@ pub fn read(
 /// parent object or table the deletion leaves empty. A file that is there but
 /// does not parse is refused and left as it is.
 pub fn write(
-    brand: &str,
+    provider: &str,
     scope: &Scope,
     account_dir: &Path,
     layer: Layer,
@@ -150,13 +150,13 @@ pub fn write(
     if patch.len() > MAX_PATCH_KEYS {
         return Err(format!("a patch names at most {MAX_PATCH_KEYS} keys"));
     }
-    let (_, path, writable) = layers(brand, scope, account_dir)?
+    let (_, path, writable) = layers(provider, scope, account_dir)?
         .into_iter()
         .find(|(candidate, _, _)| *candidate == layer)
-        .ok_or_else(|| format!("{brand} has no {} layer in this scope", layer_name(layer)))?;
+        .ok_or_else(|| format!("{provider} has no {} layer in this scope", layer_name(layer)))?;
     if !writable {
         return Err(format!(
-            "{} is managed by this machine and cannot be edited here",
+            "{} is set by system policy and can't be edited here",
             path.display()
         ));
     }
@@ -174,19 +174,19 @@ pub fn write(
     let existing = match fs::read_to_string(&path) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("{} could not be read: {error}", path.display())),
+        Err(error) => return Err(format!("{} could not be loaded: {error}", path.display())),
     };
-    let bytes = match brand {
+    let bytes = match provider {
         "claude" => patch_json(&path, existing.as_deref(), &paths, patch)?,
         "codex" => patch_toml(&path, existing.as_deref(), &paths, patch)?,
-        _ => return Err("brand must be claude or codex".into()),
+        _ => return Err("provider must be claude or codex".into()),
     };
     if existing.is_some() {
         fs::copy(&path, backup_of(&path))
             .map_err(|error| format!("{} could not be backed up: {error}", path.display()))?;
     }
     atomic_write(&path, &bytes)?;
-    read(brand, scope, account_dir)
+    read(provider, scope, account_dir)
 }
 
 /// Change one JSON object file in place, with the same backup and atomic
@@ -247,7 +247,7 @@ fn read_existing(path: &Path) -> Result<Option<String>, String> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("{} could not be read: {error}", path.display())),
+        Err(error) => Err(format!("{} could not be loaded: {error}", path.display())),
     }
 }
 
@@ -276,10 +276,10 @@ fn layer_name(layer: Layer) -> &'static str {
     }
 }
 
-fn load(brand: &str, path: &Path) -> Result<Value, String> {
+fn load(provider: &str, path: &Path) -> Result<Value, String> {
     let text = fs::read_to_string(path)
-        .map_err(|error| format!("{} could not be read: {error}", path.display()))?;
-    match brand {
+        .map_err(|error| format!("{} could not be loaded: {error}", path.display()))?;
+    match provider {
         "claude" => parse_json(path, &text).map(Value::Object),
         _ => Ok(document_to_json(&parse_toml(path, &text)?)),
     }
@@ -292,11 +292,11 @@ fn parse_json(path: &Path, text: &str) -> Result<Map<String, Value>, String> {
     match serde_json::from_str::<Value>(text) {
         Ok(Value::Object(map)) => Ok(map),
         Ok(_) => Err(format!(
-            "{} does not hold a settings object, so it was left alone",
+            "{} is not a settings object; skipped",
             path.display()
         )),
         Err(_) => Err(format!(
-            "{} is not valid JSON, so it was left alone",
+            "{} is not valid JSON; skipped",
             path.display()
         )),
     }
@@ -304,7 +304,7 @@ fn parse_json(path: &Path, text: &str) -> Result<Map<String, Value>, String> {
 
 fn parse_toml(path: &Path, text: &str) -> Result<DocumentMut, String> {
     text.parse::<DocumentMut>()
-        .map_err(|_| format!("{} is not valid TOML, so it was left alone", path.display()))
+        .map_err(|_| format!("{} is not valid TOML; skipped", path.display()))
 }
 
 // ----- Claude: settings.json -----
@@ -529,7 +529,7 @@ mod tests {
     #[test]
     fn native_workbench_services_provider_settings_scope_reads_the_wire_shape() {
         let scope: Scope =
-            serde_json::from_value(json!({"scope":"account","profileId":"azeem","brand":"codex"}))
+            serde_json::from_value(json!({"scope":"account","profileId":"azeem","provider":"codex"}))
                 .unwrap();
         assert_eq!(
             scope,
@@ -816,7 +816,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             error,
-            format!("{} is not valid JSON, so it was left alone", json.display())
+            format!("{} is not valid JSON; skipped", json.display())
         );
         assert_eq!(fs::read_to_string(&json).unwrap(), "{ not json");
         assert!(!backup_of(&json).exists());
@@ -832,7 +832,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             error,
-            format!("{} is not valid TOML, so it was left alone", toml.display())
+            format!("{} is not valid TOML; skipped", toml.display())
         );
         assert_eq!(fs::read_to_string(&toml).unwrap(), "model = \n");
         let view = read("codex", &account(), home.path()).unwrap();

@@ -1,7 +1,7 @@
 /**
  * The transcript is two independent windows: storage retains every loaded
  * forty-item page, while the DOM contains only what is on screen plus
- * overscan. History moves only when the reader moves upward near its head.
+ * overscan. History moves only when the user moves upward near its head.
  */
 import { createRef } from 'react';
 
@@ -10,8 +10,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Mentions } from '@/components/markdown-body';
 import { DrawnTranscript, OVERSCAN, SCREENFUL } from '@/workbench/drawn-transcript';
-import type { DrawnRow } from '@/workbench/machine-lines';
 import type { LookableImage } from '@/workbench/protocol';
+import type { DrawnRow } from '@/workbench/system-messages';
 
 const MENTIONS: Mentions = { split: (text) => [{ kind: 'text', text }] };
 const LOOK = (_image: LookableImage) => {};
@@ -74,7 +74,7 @@ function chat(given: {
 /**
  * Gives the pane the scroll height the browser would give it: the height of the
  * one box inside it, which React writes at the moment it commits the added rows
- * and not a moment before. A height a test moves by hand ahead of the render is
+ * and not a moment before. A height a test moves manually ahead of the render is
  * a height the pane could never have had at that point, and code that reads it
  * before the commit — which is the only place the growth can be measured from —
  * reads the answer to a question nobody had asked yet.
@@ -256,20 +256,20 @@ describe('the virtual transcript window', () => {
       finish({ added: SCREENFUL, hasOlder: true });
     });
 
-    // Down by exactly what was put above him, which is what leaves the words
-    // he was reading where they were.
+    // Down by exactly what was put above them, which is what leaves the words
+    // they were reading where they were.
     expect(pane.current!.scrollTop).toBe(500 + (pane.current!.scrollHeight - before));
   });
 
   /**
-   * The reader does not stop scrolling while he waits.
+   * The user does not stop scrolling while they wait.
    *
    * A page takes a while to come back, and the wheel goes on turning the whole
-   * time. What is put back afterwards has to be measured from where he is by
-   * then — measured from where he was when he asked, it throws away every pixel
-   * he travelled in between, and that is the jump he sees (bw-cdav.1).
+   * time. What is put back afterwards has to be measured from where they are by
+   * then — measured from where they were when they asked, it throws away every pixel
+   * they travelled in between, and that is the jump they see (bw-cdav.1).
    */
-  it('keeps the scrolling the reader did while the page was on its way', async () => {
+  it('keeps the scrolling the user did while the page was on its way', async () => {
     let finish!: (page: { added: number; hasOlder: boolean }) => void;
     const older = vi.fn(() => new Promise<{ added: number; hasOlder: boolean }>((resolve) => { finish = resolve; }));
     const initial = rows(80, 'new');
@@ -288,7 +288,7 @@ describe('the virtual transcript window', () => {
       finish({ added: SCREENFUL, hasOlder: true });
     });
 
-    // From 300, where he had got to — not from the 500 he was at when he asked.
+    // From 300, where they had got to — not from the 500 they were at when they asked.
     expect(pane.current!.scrollTop).toBe(300 + (pane.current!.scrollHeight - before));
   });
 

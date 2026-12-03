@@ -45,7 +45,7 @@ describe("state colours reach the stylesheet", () => {
     expect(missing).toEqual([]);
   }, 60_000);
 
-  it("goes red when the source holding them is out of reach", async () => {
+  it("goes red when the source containing them is out of reach", async () => {
     // The fault this test exists for: the config naming folders rather than all
     // of src, with the colours living outside them.
     const narrowed = {

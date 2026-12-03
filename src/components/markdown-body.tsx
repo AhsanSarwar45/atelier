@@ -43,7 +43,7 @@ export interface Mentions {
   /** The text, split into plain words and the things in it that open. */
   split: (text: string) => Piece[];
   /**
-   * A file named in the words, drawn as the reader wrote it (bw-khe.13).
+   * A file named in the words, drawn as the user wrote it (bw-khe.13).
    *
    * Everything a message names is a file the same way, fenced blocks and inline
    * code included (bw-1e2e.1) — but one named inside code is told so, because
@@ -59,7 +59,7 @@ export interface Mentions {
     inCode: boolean,
   ) => ReactNode;
   /**
-   * The nth file attached to this message, drawn as the chip the writing box
+   * The nth file attached to this message, drawn as the chip the message input
    * gave it, in the place it was attached. Nothing, and the marker the sender
    * wrote is simply not there to be seen (bw-oamr.4).
    */
@@ -158,14 +158,14 @@ const PROSE_CLASSES =
   // "tables arr too cramped cureently on mobile ... the columns should be
   // horizontally scrollable inside the table". Making the table a block gives
   // it a scroll box of its own; keeping cells on one line puts the columns at
-  // the width they were written at and lets the reader push them along
+  // the width they were written at and lets the user push them along
   // sideways. The scrolling stays INSIDE the table, so the message around it
   // and the page behind it do not move (bw-343e.2).
   "[&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto " +
   "[&_th]:whitespace-nowrap [&_td]:whitespace-nowrap";
 
 /**
- * The words inside a marked span — what the reader actually wrote, which is
+ * The words inside a marked span — what the user actually wrote, which is
  * what a chip draws and what a copied command must still contain.
  */
 function textOf(children: ReactNode): string {
@@ -371,13 +371,13 @@ function SiteIcon({ target }: { target: WebTarget }) {
 
 /**
  * The globe stands in for a site's own mark until the mark itself arrives, and
- * is then REPLACED by it — one icon on the badge at any moment, always in the
+ * is then REPLACED by it — one icon on the badge at a time, always in the
  * same place.
  *
  * The two used to be stacked: a globe and the mark both absolutely placed in a
  * box of their own, so a site that had a mark drew it over the globe rather
  * than in place of it — and drew it a whole line away. An absolutely placed box
- * is still moved by its own margins, and a picture inside a message is written
+ * is still moved by its own margins, and an image inside a message is written
  * by the typography preset with `2em` of margin above and below (`.prose
  * :where(img)`), which at this text size is about the height of a line: the
  * mark landed off the top-left corner of the pill BELOW its own, over a globe
@@ -398,6 +398,7 @@ function SiteMark({ favicon }: { favicon: string }) {
     <>
       {mark === 'drawn' ? null : <Globe2 className="mr-0.5 h-3 w-3 shrink-0" aria-hidden="true" />}
       {mark === 'missing' ? null : (
+        // eslint-disable-next-line @next/next/no-img-element -- a favicon from another site, drawn as is
         <img
           src={favicon}
           alt=""
@@ -494,7 +495,7 @@ function localTarget(href: string, base?: string): LocalTarget | null {
 
 /**
  * A browser cannot read an agent's absolute filesystem path directly. Send
- * local pictures through the backend's origin-checked, path-checked media
+ * local images through the backend's origin-checked, path-checked media
  * route; the route returns 403/404 for anything the app is not allowed to
  * expose, leaving the image's alt text as the safe failure state.
  */
@@ -532,7 +533,7 @@ function rehypeHighlightOnce() {
 /** Anything that reaches across a blank line to text outside its own block. */
 const SPANS_BLANK_LINES = /^ {0,3}\[[^\]]+\]:|<!--|<(pre|script|style|textarea)[\s>]/im;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-/** A line that may carry on the block above it even after a blank line. */
+/** A line that may continue the block above it even after a blank line. */
 const CARRIES_ON = /^(\s|[-*+](\s|$)|\d{1,9}[.)](\s|$)|>)/;
 
 /**
@@ -543,7 +544,7 @@ const CARRIES_ON = /^(\s|[-*+](\s|$)|\d{1,9}[.)](\s|$)|>)/;
  * is still changing; the rest are drawn once and kept. A cut is made only
  * before a line that starts a new block by itself: after a blank line, outside
  * a fence, and not an item, an indented line or a quote that could belong to
- * the block above. Words holding anything that reaches across blank lines — a
+ * the block above. Text containing anything that reaches across blank lines — a
  * reference definition, a comment, raw preformatted HTML — stay whole.
  */
 export function markdownBlocks(text: string): string[] {
@@ -629,10 +630,11 @@ export function MarkdownBody({
     pre: ({ node, ...props }) => (
       <CodeBlock code={writtenCode(node)} {...props} />
     ),
-    img: ({ node, ...props }) => {
+    img: ({ node: _node, ...props }) => {
       const src = String(props.src ?? '');
       const local = localImageSource(src, base);
       return (
+        // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- the alt text comes from the markdown through props
         <img
           {...props}
           src={local ?? src}
@@ -642,7 +644,7 @@ export function MarkdownBody({
       );
     },
     // A link leaves for its own tab and cannot reach back into this one.
-    a: ({ node, ...props }) => {
+    a: ({ node: _node, ...props }) => {
       const href = String(props.href ?? '');
       const local = localTarget(href, base);
       if (local) return (
@@ -656,7 +658,7 @@ export function MarkdownBody({
     },
     // A name the rewriting step marked. Everything else drawn as a span
     // stays a span, so nothing about ordinary text changes.
-    span: ({ node, ...props }) => {
+    span: ({ node: _node, ...props }) => {
       const marks = props as Record<string, string | undefined>;
       const chip = chipFor(marks, props.children, mentions);
       // What it stands for rides on a box that draws nothing (`copyWritten`).

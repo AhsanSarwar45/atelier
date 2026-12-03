@@ -1,6 +1,6 @@
 //! Every chat's words, kept where a search can find them.
 //!
-//! The chat database only ever held the words of chats this app had replayed,
+//! The chat database only ever contained the words of chats this app had replayed,
 //! so a search answered for 233 of 1,952 chats: a chat begun in a terminal and
 //! never opened here had its words only in the provider's own record, and a
 //! `LIKE` over the `message` table could not see them (bw-21a2.1).
@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// The account directories of one brand, `claude` or `codex`, asked again on
+/// The account directories of one provider, `claude` or `codex`, asked again on
 /// every pass so an account added while the app runs is read too.
 pub type AccountDirs = Arc<dyn Fn(&str) -> Vec<PathBuf> + Send + Sync>;
 
@@ -82,7 +82,7 @@ const RECORDS_EVERY: Duration = Duration::from_secs(600);
 /// How often every chat is compared with what is stored for it whether or
 /// not anything seems to have changed, as a net under the cheap passes.
 const EVERYTHING_EVERY: Duration = Duration::from_secs(24 * 3600);
-/// How often upkeep asks whether there is anything to index.
+/// How often maintenance asks whether there is anything to index.
 const LOOKS_EVERY: Duration = Duration::from_secs(30);
 /// Under this name the index keeps when every chat was last compared, in
 /// seconds since 1970.
@@ -93,7 +93,7 @@ const EVERYTHING_AT: &str = "everything_at";
 const TITLE: &str = "title";
 
 /// A tool call's words are the arguments that name what it did, capped: an
-/// agent's brief to a helper can run to pages, and a row that long buries the
+/// agent's brief to a subagent can run to pages, and a row that long buries the
 /// line that matched.
 const TOOL_WORDS: usize = 4_000;
 
@@ -157,7 +157,7 @@ pub struct Refreshed {
 
 struct SessionRow {
     id: String,
-    brand: String,
+    provider: String,
     external_id: Option<String>,
     title: Option<String>,
     project_path: String,
@@ -196,7 +196,7 @@ impl SessionRow {
     fn hashed(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (&self.brand, &self.external_id, &self.title, &self.project_path, &self.cwd, self.named_by_owner)
+        (&self.provider, &self.external_id, &self.title, &self.project_path, &self.cwd, self.named_by_owner)
             .hash(&mut hasher);
         hasher.finish()
     }
@@ -244,12 +244,12 @@ impl SearchIndex {
         })
     }
 
-    /// The upkeep job that keeps the index current for as long as the
+    /// The maintenance job that keeps the index current for as long as the
     /// process runs. A turn that finds nothing committed to the chat database
     /// since the last one, and the records looked at lately, reads nothing.
-    pub fn job(&self) -> crate::upkeep::Job {
+    pub fn job(&self) -> crate::maintenance::Job {
         let inner = self.inner.clone();
-        crate::upkeep::Job::new("search index", LOOKS_EVERY, move |pace| {
+        crate::maintenance::Job::new("search index", LOOKS_EVERY, move |pace| {
             let began = std::time::Instant::now();
             match inner.turn(pace) {
                 Ok(done) if done != Refreshed::default() => tracing::info!(
@@ -262,20 +262,20 @@ impl SearchIndex {
                 Ok(_) => {}
                 Err(error) => tracing::warn!(%error, "search index pass failed"),
             }
-            crate::upkeep::Turn::Done
+            crate::maintenance::Turn::Done
         })
     }
 
     /// One pass now over every chat and every record, on the caller's thread.
     pub fn refresh(&self) -> Result<Refreshed, String> {
-        self.inner.pass(Look { everything: true, records: true }, &crate::upkeep::Pace::unlimited())
+        self.inner.pass(Look { everything: true, records: true }, &crate::maintenance::Pace::unlimited())
     }
 
     /// One turn of the background job, for a test of what it reads.
     #[cfg(test)]
     fn turn(&self) -> Result<Refreshed, String> {
         self.inner.kept.lock().unwrap().asked = 0;
-        self.inner.turn(&crate::upkeep::Pace::unlimited())
+        self.inner.turn(&crate::maintenance::Pace::unlimited())
     }
 
     /// How many chats the last turn asked about.
@@ -376,10 +376,10 @@ pub struct ChatMatch {
     pub title_segments: Option<Vec<Segment>>,
     pub project_id: String,
     pub project_path: String,
-    pub brand: String,
+    pub provider: String,
     pub origin: String,
     pub last_active_at: String,
-    /// Where the chat works, and whether the owner named it by hand: what
+    /// Where the chat works, and whether the user named it manually: what
     /// its project's name template needs (workbench::chat_name).
     pub cwd: String,
     pub named_by_owner: bool,
@@ -399,7 +399,7 @@ pub struct ChatPage {
 /// The places shown under each chat.
 const SNIPPETS: usize = 3;
 
-/// A title match counts for more than a word in passing, and what the person
+/// A title match counts for more than a word in passing, and what the user
 /// said for a little more than what the agent said: people search for what
 /// they asked. bm25 is negative, better when lower, so a weight above one
 /// raises a match.
@@ -478,7 +478,7 @@ fn chat_conditions(args: &mut Vec<Sql>, query: &Query, project_ids: &[String]) -
         }
         conditions += &format!(" AND ({})", any.join(" OR "));
     }
-    for (column, values) in [("s.brand", &query.providers), ("s.origin", &query.origins)] {
+    for (column, values) in [("s.provider", &query.providers), ("s.origin", &query.origins)] {
         if !values.is_empty() {
             let listed = values
                 .iter()
@@ -564,7 +564,7 @@ impl SearchIndex {
             }
             let conditions = chat_conditions(&mut args, query, project_ids);
             format!(
-                "SELECT s.id, s.title, s.project_id, s.project_path, s.brand, s.origin, s.last_active_at, 0.0, s.cwd, s.named_by_owner \
+                "SELECT s.id, s.title, s.project_id, s.project_path, s.provider, s.origin, s.last_active_at, 0.0, s.cwd, s.named_by_owner \
                  FROM chats.session s WHERE 1=1{dates}{conditions} \
                  ORDER BY s.last_active_at DESC LIMIT {} OFFSET {}",
                 bind(&mut args, (limit + 1) as i64),
@@ -595,7 +595,7 @@ impl SearchIndex {
                 Sort::Newest => "s.last_active_at DESC",
             };
             format!(
-                "WITH {} SELECT s.id, s.title, s.project_id, s.project_path, s.brand, s.origin, s.last_active_at, {score} AS score, s.cwd, s.named_by_owner \
+                "WITH {} SELECT s.id, s.title, s.project_id, s.project_path, s.provider, s.origin, s.last_active_at, {score} AS score, s.cwd, s.named_by_owner \
                  FROM g0{joins} JOIN chats.session s ON s.id = g0.session_id \
                  WHERE 1=1{conditions} ORDER BY {order} LIMIT {} OFFSET {}",
                 groups.join(", "),
@@ -614,7 +614,7 @@ impl SearchIndex {
                             title_segments: None,
                             project_id: row.get(2)?,
                             project_path: row.get(3)?,
-                            brand: row.get(4)?,
+                            provider: row.get(4)?,
                             origin: row.get(5)?,
                             last_active_at: row.get(6)?,
                             cwd: row.get(8)?,
@@ -806,7 +806,7 @@ pub struct ChatWords {
     pub title: Option<String>,
     pub project_id: String,
     pub project_path: String,
-    pub brand: String,
+    pub provider: String,
     pub last_active_at: String,
     pub cwd: String,
     pub named_by_owner: bool,
@@ -845,7 +845,7 @@ impl SearchIndex {
         let chat = connection
             .query_row(
                 "SELECT s.id, COALESCE(s.title, (SELECT d.text FROM doc d WHERE d.session_id = s.id AND d.part = 'title')), \
-                        s.project_id, s.project_path, s.brand, s.last_active_at, s.cwd, s.named_by_owner \
+                        s.project_id, s.project_path, s.provider, s.last_active_at, s.cwd, s.named_by_owner \
                  FROM chats.session s WHERE s.id = ?1",
                 [session_id],
                 |row| {
@@ -854,7 +854,7 @@ impl SearchIndex {
                         title: row.get(1)?,
                         project_id: row.get(2)?,
                         project_path: row.get(3)?,
-                        brand: row.get(4)?,
+                        provider: row.get(4)?,
                         last_active_at: row.get(5)?,
                         cwd: row.get(6)?,
                         named_by_owner: row.get::<_, Option<i64>>(7)?.unwrap_or(0) != 0,
@@ -924,7 +924,7 @@ impl Inner {
     /// One turn of the background job: nothing at all unless something was
     /// committed to the chat database since the last turn or the records are
     /// due a look.
-    fn turn(&self, pace: &crate::upkeep::Pace) -> Result<Refreshed, String> {
+    fn turn(&self, pace: &crate::maintenance::Pace) -> Result<Refreshed, String> {
         let look = {
             let mut kept = self.kept.lock().unwrap();
             let version = self.chats_version(&mut kept)?;
@@ -971,7 +971,7 @@ impl Inner {
             .map_err(text)
     }
 
-    fn pass(&self, look: Look, pace: &crate::upkeep::Pace) -> Result<Refreshed, String> {
+    fn pass(&self, look: Look, pace: &crate::maintenance::Pace) -> Result<Refreshed, String> {
         let _writing = self.writing.lock().unwrap();
         let mut kept = self.kept.lock().unwrap();
         // Asked before anything is read: what is committed during the pass
@@ -993,18 +993,18 @@ impl Inner {
         index: &mut Connection,
         chats: &Connection,
         look: Look,
-        pace: &crate::upkeep::Pace,
+        pace: &crate::maintenance::Pace,
     ) -> Result<Refreshed, String> {
         let sessions = chats
             .prepare_cached(
-                "SELECT id, brand, external_id, title, project_path, cwd, named_by_owner FROM session",
+                "SELECT id, provider, external_id, title, project_path, cwd, named_by_owner FROM session",
             )
             .and_then(|mut statement| {
                 statement
                     .query_map([], |row| {
                         Ok(SessionRow {
                             id: row.get(0)?,
-                            brand: row.get(1)?,
+                            provider: row.get(1)?,
                             external_id: row.get(2)?,
                             title: row.get(3)?,
                             project_path: row.get(4)?,
@@ -1169,7 +1169,7 @@ fn index_session(
                 "SELECT 1 FROM transcript_item WHERE session_id=?1 AND item_key >= 'message:' AND item_key < 'message;'
                    AND json_extract(json,'$.text') <> ''
                  UNION ALL
-                 SELECT 1 FROM held_piece WHERE session_id=?1 AND item_key >= 'message:' AND item_key < 'message;'
+                 SELECT 1 FROM pending_delta WHERE session_id=?1 AND item_key >= 'message:' AND item_key < 'message;'
                  LIMIT 1",
             )
             .and_then(|mut statement| statement.exists([&session.id]))
@@ -1185,15 +1185,15 @@ fn index_session(
     } else if spoken {
         let seq: i64 = chats
             .prepare_cached(
-                // A reply still arriving is held aside until it is folded in
-                // (`held_piece`); its words count as said.
+                // A reply still arriving is buffered until it is folded in
+                // (`pending_delta`); its words count as said.
                 "SELECT MAX(COALESCE((SELECT projected_seq FROM transcript_projection WHERE session_id=?1), 0),
-                            COALESCE((SELECT MAX(seq) FROM held_piece WHERE session_id=?1), 0))",
+                            COALESCE((SELECT MAX(seq) FROM pending_delta WHERE session_id=?1), 0))",
             )
             .and_then(|mut statement| statement.query_row([&session.id], |row| row.get(0)))
             .map_err(text)?;
         (Some(Kind::Events), seq.to_string(), None)
-    } else if let Some(path) = records.path_for(&session.brand, session.external_id.as_deref()) {
+    } else if let Some(path) = records.path_for(&session.provider, session.external_id.as_deref()) {
         (Some(Kind::Record), stamp(path), Some(path))
     } else {
         (None, String::new(), None)
@@ -1213,7 +1213,7 @@ fn index_session(
     if !words_current
         && same_kind
         && kind == Some(Kind::Record)
-        && session.brand != "codex"
+        && session.provider != "codex"
         && record.is_some_and(|path| still_being_written(path, RECORD_SETTLES))
     {
         words_current = true;
@@ -1272,25 +1272,33 @@ fn index_session(
                            LEFT JOIN message ON message.session_id = item.session_id
                                 AND message.message_id = substr(item.item_key, 9)
                                 AND item.item_key >= 'message:' AND item.item_key < 'message;'
-                          WHERE item.session_id=?1 AND item.parent_id IS NULL
-                            AND (item.updated_seq>?2 OR item.item_key IN
-                                  (SELECT item_key FROM held_piece WHERE session_id=?1))
+                          WHERE item.rowid IN (
+                                  -- The changed items, through `transcript_item_changed`,
+                                  -- and those a reply still arriving adds to.
+                                  SELECT rowid FROM transcript_item INDEXED BY transcript_item_changed
+                                   WHERE session_id=?1 AND updated_seq>?2
+                                  UNION
+                                  SELECT changed.rowid FROM pending_delta AS piece
+                                    JOIN transcript_item AS changed
+                                      ON changed.session_id=piece.session_id AND changed.item_key=piece.item_key
+                                   WHERE piece.session_id=?1)
+                            AND item.parent_id IS NULL
                             AND item.visible = 1
                             AND ((item.item_key >= 'message:' AND item.item_key < 'message;')
                               OR (item.item_key >= 'tool:' AND item.item_key < 'tool;'))
                           ORDER BY item.position",
                     )
                     .map_err(text)?;
-                let mut held: HashMap<String, String> = HashMap::new();
+                let mut pending: HashMap<String, String> = HashMap::new();
                 {
                     let mut pieces = chats
-                        .prepare_cached("SELECT item_key, text FROM held_piece WHERE session_id=?1 ORDER BY seq")
+                        .prepare_cached("SELECT item_key, text FROM pending_delta WHERE session_id=?1 ORDER BY seq")
                         .map_err(text)?;
                     let mut rows = pieces.query([&session.id]).map_err(text)?;
                     while let Some(row) = rows.next().map_err(text)? {
                         let key: String = row.get(0).map_err(text)?;
                         let piece: String = row.get(1).map_err(text)?;
-                        held.entry(key).or_default().push_str(&piece);
+                        pending.entry(key).or_default().push_str(&piece);
                     }
                 }
                 let mut rows = statement.query(params![session.id, after.unwrap_or(0)]).map_err(text)?;
@@ -1299,7 +1307,7 @@ fn index_session(
                     let at: String = row.get(1).map_err(text)?;
                     let key: String = row.get(2).map_err(text)?;
                     if let Ok(mut item) = serde_json::from_str::<Value>(&json) {
-                        if let Some(piece) = held.get(&key) {
+                        if let Some(piece) = pending.get(&key) {
                             let said = item["text"].as_str().unwrap_or_default().to_string() + piece;
                             item["text"] = json!(said);
                         }
@@ -1327,7 +1335,7 @@ fn index_session(
             }
             Some(Kind::Record) => {
                 let path = record.expect("a record kind has its path");
-                let events = if session.brand == "codex" {
+                let events = if session.provider == "codex" {
                     // A rollout is only ever appended to, so one that grew is
                     // read from where the last pass stopped. One that shrank
                     // was rewritten and is read whole (bw-69sa.3).
@@ -1411,7 +1419,7 @@ struct Part {
 /// The words of one chat as events add to them, written once at the end.
 ///
 /// A message arrives as many deltas and may have begun in an earlier pass, so
-/// a message not yet held is read back from the index before it is grown.
+/// a message not yet in `parts` is read back from the index before it is grown.
 struct Words<'a> {
     connection: &'a Connection,
     session_id: &'a str,
@@ -1420,7 +1428,7 @@ struct Words<'a> {
     /// are written in: lines of one time are read back in this order.
     order: Vec<String>,
     gone: HashSet<String>,
-    helpers: HashSet<String>,
+    subagents: HashSet<String>,
     reset: bool,
 }
 
@@ -1432,7 +1440,7 @@ impl<'a> Words<'a> {
             parts: HashMap::new(),
             order: Vec::new(),
             gone: HashSet::new(),
-            helpers: HashSet::new(),
+            subagents: HashSet::new(),
             reset: false,
         }
     }
@@ -1444,7 +1452,7 @@ impl<'a> Words<'a> {
         self.reset = true;
     }
 
-    fn held(&mut self, id: &str, field: &'static str, at: &str) -> Result<&mut Part, String> {
+    fn part(&mut self, id: &str, field: &'static str, at: &str) -> Result<&mut Part, String> {
         if !self.parts.contains_key(id) {
             let stored = if self.reset {
                 None
@@ -1498,7 +1506,7 @@ impl<'a> Words<'a> {
         match item["kind"].as_str() {
             Some("message") => {
                 let field = if item["role"] == "user" { "me" } else { "agent" };
-                let part = self.held(id, field, at)?;
+                let part = self.part(id, field, at)?;
                 part.field = field;
                 if part.at.is_empty() {
                     part.at = at.to_string();
@@ -1508,7 +1516,7 @@ impl<'a> Words<'a> {
             Some("tool") => {
                 let words = tool_words(item);
                 if !words.is_empty() {
-                    self.held(&format!("tool:{id}"), "tool", at)?.text = words;
+                    self.part(&format!("tool:{id}"), "tool", at)?.text = words;
                 }
             }
             _ => {}
@@ -1518,9 +1526,9 @@ impl<'a> Words<'a> {
 
     fn apply(&mut self, event: &Value) -> Result<(), String> {
         let at = event["at"].as_str().unwrap_or_default();
-        // A helper's words belong to the helper's own conversation, which a
+        // A subagent's words belong to the subagent's own conversation, which a
         // search for this chat did not ask for.
-        let from_helper = event["parentToolCallId"]
+        let from_subagent = event["parentToolCallId"]
             .as_str()
             .is_some_and(|parent| !parent.is_empty());
         match event["type"].as_str().unwrap_or_default() {
@@ -1529,8 +1537,8 @@ impl<'a> Words<'a> {
                 let Some(id) = event["messageId"].as_str() else {
                     return Ok(());
                 };
-                if from_helper {
-                    self.helpers.insert(id.to_string());
+                if from_subagent {
+                    self.subagents.insert(id.to_string());
                     return Ok(());
                 }
                 let field = if event["role"] == "user" {
@@ -1538,7 +1546,7 @@ impl<'a> Words<'a> {
                 } else {
                     "agent"
                 };
-                let part = self.held(id, field, at)?;
+                let part = self.part(id, field, at)?;
                 part.field = field;
                 if part.at.is_empty() {
                     part.at = at.to_string();
@@ -1549,10 +1557,10 @@ impl<'a> Words<'a> {
                 else {
                     return Ok(());
                 };
-                if from_helper || self.helpers.contains(id) {
+                if from_subagent || self.subagents.contains(id) {
                     return Ok(());
                 }
-                self.held(id, "agent", at)?.text.push_str(words);
+                self.part(id, "agent", at)?.text.push_str(words);
             }
             "message.retracted" => {
                 if let Some(id) = event["messageId"].as_str() {
@@ -1564,12 +1572,12 @@ impl<'a> Words<'a> {
                 let Some(call) = event["toolCallId"].as_str() else {
                     return Ok(());
                 };
-                if from_helper {
+                if from_subagent {
                     return Ok(());
                 }
                 let words = tool_words(event);
                 if !words.is_empty() {
-                    let part = self.held(&format!("tool:{call}"), "tool", at)?;
+                    let part = self.part(&format!("tool:{call}"), "tool", at)?;
                     part.text = words;
                 }
             }
@@ -1684,9 +1692,9 @@ impl RecordFiles {
         Self { claude, codex }
     }
 
-    fn path_for(&self, brand: &str, external_id: Option<&str>) -> Option<&Path> {
+    fn path_for(&self, provider: &str, external_id: Option<&str>) -> Option<&Path> {
         let id = external_id?.to_lowercase();
-        match brand {
+        match provider {
             "claude" => self.claude.get(&id),
             "codex" => self.codex.get(&id),
             _ => None,
@@ -1833,10 +1841,10 @@ mod tests {
     const CLAUDE_CHAT: &str = "11111111-1111-4111-8111-111111111111";
     const CODEX_CHAT: &str = "22222222-2222-4222-8222-222222222222";
 
-    fn session(id: &str, brand: &str, external_id: Option<&str>, title: Option<&str>) -> Session {
+    fn session(id: &str, provider: &str, external_id: Option<&str>, title: Option<&str>) -> Session {
         Session {
             id: id.to_string(),
-            brand: brand.to_string(),
+            provider: provider.to_string(),
             external_id: external_id.map(str::to_string),
             project_id: "project".to_string(),
             project_path: "/tmp/project".to_string(),
@@ -1895,7 +1903,7 @@ mod tests {
         SearchIndex::open(
             &place.root.join("search.db"),
             &place.chats,
-            Arc::new(move |brand: &str| vec![root.join(brand)]),
+            Arc::new(move |provider: &str| vec![root.join(provider)]),
         )
         .unwrap()
     }
@@ -2163,7 +2171,7 @@ mod tests {
         say(
             &store,
             "text.delta",
-            json!({"messageId":"h1","text":"a helper said apricot"}),
+            json!({"messageId":"h1","text":"a subagent said apricot"}),
         );
 
         let index = index(&place);
@@ -2176,7 +2184,7 @@ mod tests {
         );
         assert!(
             found(&index, "apricot").is_empty(),
-            "a helper's words are its own chat's"
+            "a subagent's words are its own chat's"
         );
 
         say(
@@ -2200,7 +2208,7 @@ mod tests {
     }
 
     /// The chat database's writer is every live chat's writer. A search that
-    /// waited for it would stall while a chat streams; one that held it would
+    /// waited for it would stall while a chat streams; one that locked it would
     /// stall the chat.
     #[test]
     fn a_search_does_not_wait_for_the_chat_database_writer() {
@@ -2275,8 +2283,8 @@ mod tests {
                 "2026-09-05T10:00:00.000Z",
             ),
         ];
-        for (id, brand, path, origin, title, at) in chats {
-            let mut row = session(id, brand, None, title);
+        for (id, provider, path, origin, title, at) in chats {
+            let mut row = session(id, provider, None, title);
             row.project_path = path.to_string();
             row.project_id = path.rsplit('/').next().unwrap().to_string();
             row.origin = origin.to_string();
@@ -2417,7 +2425,7 @@ mod tests {
             row.cwd = worktree.to_string_lossy().into_owned();
             store.create_session(&row).unwrap();
         }
-        // A name the owner typed is shown as typed, so it is searched as typed.
+        // A name the user typed is shown as typed, so it is searched as typed.
         Connection::open(&place.chats)
             .unwrap()
             .execute("UPDATE session SET named_by_owner = 1 WHERE id = 'renamed'", [])
@@ -2537,8 +2545,8 @@ mod tests {
         let index = SearchIndex::open(
             &out.join("search.db"),
             &PathBuf::from(data).join("workbench.db"),
-            Arc::new(move |brand: &str| {
-                vec![home.join(if brand == "claude" {
+            Arc::new(move |provider: &str| {
+                vec![home.join(if provider == "claude" {
                     ".claude"
                 } else {
                     ".codex"

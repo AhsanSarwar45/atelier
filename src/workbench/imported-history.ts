@@ -10,12 +10,13 @@
  */
 
 /**
- * A picture read out of a record is an `ImagePayload` and nothing else: the very
- * shape a picture just pasted into the writing box has, so both reach the
+ * An image read out of a record is an `ImagePayload` and nothing else: the very
+ * shape an image just pasted into the message input has, so both reach the
  * transcript as the same thing and are drawn by the same rule, with no second
  * shape to keep in step (bw-uu9x.1, bw-uu9x.8).
  */
 import { changeOf, type EditChange } from './line-diff';
+
 import type { ImagePayload } from './protocol';
 
 /** How much of a chat's past is drawn when it is opened. */
@@ -29,15 +30,15 @@ export const IMPORTED_MESSAGES = 200;
  * change each edit made, so a chat begun in a terminal draws its edits as
  * red-and-green rather than as the new text alone (bw-4wcd.1). 4 adds how full
  * the conversation stands, which a chat begun in a terminal has no driver here
- * to say (bw-4wcd.4). 5 takes the window off what the kit states in the record
- * rather than off a marker in the model's name that the kit never writes
- * (bw-4wcd.15). 6 carries the pictures a message held, which every reading
+ * to say (bw-4wcd.4). 5 takes the window off what the SDK states in the record
+ * rather than off a marker in the model's name that the SDK never writes
+ * (bw-4wcd.15). 6 carries the images a message contained, which every reading
  * before it dropped on the floor — leaving the bare marker the harness writes
- * in their place and nothing to click (bw-uu9x.1). 7 reads the agents the chat
- * sent off, whose turns the kit files beside the record rather than in it, so a
+ * in their place and nothing to click (bw-uu9x.1). 7 reads the subagents the chat
+ * started, whose turns Claude Code files beside the record rather than in it, so a
  * chat read back has the rows and the conversations a chat watched live has
  * (bw-7ks.22.7). 8 says what the chat spent, counting its own turns and the
- * whole of every agent it sent off — a chat nothing here is driving reported no
+ * whole of every subagent it started — a chat nothing here is driving reported no
  * spend at all before it (bw-7ks.22.8). 9 reads Codex replies recorded in the
  * rollout's message rows, which reading 8 left out while still drawing the
  * commands around them (bw-mohs.5). Raise it whenever the reading would produce
@@ -57,7 +58,7 @@ export type ReadingChoice =
   | 'leave-it'
   /**
    * Read once by an older reading AND spoken to here since. Those live turns
-   * exist nowhere but the log, so reading the record again would throw away the
+   * exist nowhere but the log, so reading the record again would discard the
    * only copy; the chat keeps its older drawing and is written off as current.
    */
   | 'keep-what-it-has';
@@ -84,7 +85,7 @@ export interface ReadSoFarState {
 /**
  * What to do with a chat's past when it is opened.
  *
- * A chat read in under an older reading has to be read again, or the reader
+ * A chat read in under an older reading has to be read again, or the user
  * goes on seeing the transcript the old rules made — harness lines and all —
  * with no way to ask for the new one short of deleting the chat. But a chat
  * that was ALSO driven here holds turns that exist in no record, and reading
@@ -98,7 +99,7 @@ export function howToRead(was: ReadSoFarState): ReadingChoice {
   return 'read-it';
 }
 
-/** Where a chat's record had been read up to when the reader last looked away. */
+/** Where a chat's record had been read up to when the user last looked away. */
 export interface ReadUpTo {
   /** A line boundary in the record. */
   at: number;
@@ -123,10 +124,10 @@ export interface ReadUpToState {
  * through every "already read" test and was read from its first byte on every
  * single click — the whole record parsed, the drawing thrown away, the
  * conversation published again. That is the several seconds the manager waits
- * on exactly the chats he watches most (bw-uiyz.19).
+ * on exactly the chats they watch most (bw-uiyz.19).
  *
  * Three things have to hold to skip it: this build's own reading is what drew
- * what is on the screen, its follower left a mark before the reader looked
+ * what is on the screen, its follower left a mark before the user looked
  * away, and the record is still at least that long — one that came back SHORTER
  * has been compacted under us, and the byte means nothing in the new one.
  */
@@ -158,16 +159,16 @@ export function textOf(message: unknown): string {
 }
 
 /**
- * How much encoded picture a message may carry back out of the record.
+ * How much encoded image a message may carry back out of the record.
  *
- * A picture is carried whole, because that is what makes it clickable, and the
+ * An image is carried whole, because that is what makes it clickable, and the
  * whole of it then lives in the chat's stored history as well. One screenshot
  * is a couple of hundred kilobytes and costs nothing; a chat somebody pasted a
  * hundred of into would be read into memory and written to disk entire. Past
- * this, the picture is named and measured in the words instead — the reader
+ * this, the image is named and measured in the words instead — the user
  * still learns it was there, and the record on disk still holds it (bw-uu9x.3).
  */
-export const PICTURE_KEPT = 1_000_000;
+export const IMAGE_KEPT = 1_000_000;
 
 /** How big a base64 payload is, in the terms a reader judges big or small by. */
 function measured(data: unknown): string {
@@ -178,26 +179,26 @@ function measured(data: unknown): string {
 }
 
 /**
- * A run of markers the harness wrote where pictures were pasted, with whatever
+ * A run of markers the harness wrote where images were pasted, with whatever
  * spacing sits around them — the space belongs to the markers, and goes with
  * them.
  *
- * A run rather than one at a time, because pasting two pictures in a row writes
+ * A run rather than one at a time, because pasting two images in a row writes
  * `[Image #1][Image #2]` with nothing between: lifted separately they leave a
  * space each, side by side, and the sentence closes up on a double space
  * (bw-uu9x.9).
  */
-const PICTURE_MARKER = /[^\S\n]*(?:\[Image #\d+\][^\S\n]*)+/g;
+const IMAGE_MARKER = /[^\S\n]*(?:\[Image #\d+\][^\S\n]*)+/g;
 
 /**
- * The words with the harness's picture markers lifted out of them.
+ * The words with the harness's image markers lifted out of them.
  *
- * The number in `[Image #2]` counts the pictures of the whole conversation, not
+ * The number in `[Image #2]` counts the images of the whole conversation, not
  * the blocks of the one message: a real record of this project's own holds a
- * message whose two pictures are a png then a jpeg while its words read
+ * message whose two images are a png then a jpeg while its words read
  * `…[Image #2]…[Image #1]` — the png being the one called #2. So no marker is
- * matched to a picture, because that match would be wrong; every marker goes,
- * since every picture it could name is already drawn above the words, and the
+ * matched to an image, because that match would be wrong; every marker goes,
+ * since every image it could name is already drawn above the words, and the
  * ones that could not be drawn are named after them instead (bw-uu9x.6).
  *
  * Only the lines a marker stood on are touched: the space either side of a
@@ -214,7 +215,7 @@ function withoutMarkers(said: string): string {
       kept.push(line);
       continue;
     }
-    const stripped = line.replace(PICTURE_MARKER, (marker, at: number) =>
+    const stripped = line.replace(IMAGE_MARKER, (marker, at: number) =>
       at === 0 || at + marker.length === line.length ? '' : ' ',
     );
     if (stripped.trim() !== '') kept.push(stripped);
@@ -223,23 +224,23 @@ function withoutMarkers(said: string): string {
 }
 
 /**
- * What one message holds: its words, and the pictures pasted into it.
+ * What one message holds: its words, and the images pasted into it.
  *
- * The harness does not put a picture in the words — it puts `[Image #1]` there
+ * The harness does not put an image in the words — it puts `[Image #1]` there
  * and the bytes in a block of their own. Reading the words alone left that
  * marker standing over nothing, which is exactly what the manager was looking
- * at (bw-uu9x). So the two are read together: each picture is carried and drawn
+ * at (bw-uu9x). So the two are read together: each image is carried and drawn
  * where the message begins, and the markers come out of the words because the
- * pictures themselves now stand there. A picture too big to carry is named and
- * measured under the words instead, so the reader is never quietly short of one.
+ * images themselves now stand there. An image too big to carry is named and
+ * measured under the words instead, so the user is never quietly short of one.
  */
-export function saidWithPictures(message: unknown): { text: string; images: ImagePayload[] } {
+export function saidWithImages(message: unknown): { text: string; images: ImagePayload[] } {
   const said = textOf(message);
   const content = (message as { content?: unknown } | null)?.content;
   if (!Array.isArray(content)) return { text: said, images: [] };
 
   const images: ImagePayload[] = [];
-  /** A line for each picture that could not be carried, in the order held. */
+  /** A line for each image that could not be carried, in the original order. */
   const undrawn: string[] = [];
   let nth = 0;
 
@@ -255,9 +256,9 @@ export function saidWithPictures(message: unknown): { text: string; images: Imag
     // Only base64 is carried: a block naming a file or an address holds no
     // bytes here to turn into something the browser can draw.
     const whole =
-      b.source?.type === 'base64' && typeof data === 'string' && data.length <= PICTURE_KEPT;
+      b.source?.type === 'base64' && typeof data === 'string' && data.length <= IMAGE_KEPT;
     if (whole) {
-      images.push({ mime, dataUrl: `data:${mime};base64,${data as string}`, alt: `Picture ${nth}` });
+      images.push({ mime, dataUrl: `data:${mime};base64,${data as string}`, alt: `Image ${nth}` });
     } else {
       undrawn.push(`[${mime}, ${measured(data)}]`);
     }
@@ -385,10 +386,10 @@ export const COMMAND_KEPT = 20_000;
 /**
  * Cut to `KEPT`, saying how much was left out rather than trailing off.
  *
- * Nothing is kept as nothing. A helper stopped before it answered leaves a
+ * Nothing is kept as nothing. A subagent stopped before it answered leaves a
  * finished line with no result at all, and asking that for its length threw
- * inside the loop reading the kit's messages — which killed the whole chat over
- * one cancelled helper (bw-sxzv.1). What comes back is what went in: a body
+ * inside the loop reading the SDK's messages — which killed the whole chat over
+ * one cancelled subagent (bw-sxzv.1). What comes back is what went in: a body
  * still absent, never an empty string a row would draw as an answer.
  */
 export function cut(text: string, kept?: number): string;
@@ -419,12 +420,12 @@ export function trimInput(input: Record<string, unknown>, depth = 4): Record<str
 }
 
 /**
- * What a command printed, in a form a reader can read.
+ * A command's output, in readable form.
  *
- * A result comes back as a string or as the kit's blocks, and a block that is
- * not text — a screenshot, a picture the agent read — carries its bytes encoded
+ * A result comes back as a string or as the SDK's blocks, and a block that is
+ * not text — a screenshot, an image the agent read — carries its bytes encoded
  * as base64. Turning the lot into raw JSON put thousands of characters of that
- * encoding where the picture belongs, which nobody saw while the browser was
+ * encoding where the image belongs, which nobody saw while the browser was
  * throwing command output away and everybody saw the moment it stopped
  * (bw-1u1.30). Such a block is named and measured instead.
  */
@@ -469,7 +470,7 @@ function resultsByCall(messages: RecordedMessage[]): Map<string, { output: strin
  *
  * The commands are here because an earlier build imported the words alone, and
  * the manager photographed the result — the same session showing every command
- * and its output in his terminal, and sentences only here
+ * and its output in their terminal, and sentences only here
  * (docs/agent-workbench.md §6.3.2).
  */
 export function pastTranscript(messages: RecordedMessage[]): PastEntry[] {
@@ -478,9 +479,9 @@ export function pastTranscript(messages: RecordedMessage[]): PastEntry[] {
 
   for (const m of messages) {
     if (m.type !== 'user' && m.type !== 'assistant') continue;
-    const { text, images } = saidWithPictures(m.message);
-    // A message that is a picture and nothing else has no words to judge, and
-    // it is still something he said — so a picture is reason enough to draw the
+    const { text, images } = saidWithImages(m.message);
+    // A message that is an image and nothing else has no words to judge, and
+    // it is still something the user said — so an image is reason enough to draw the
     // row (bw-uu9x.1).
     if (saidByAnyone(text) || images.length > 0) entries.push({ kind: 'said', role: m.type, text, images });
 
@@ -518,7 +519,7 @@ export function pastTranscript(messages: RecordedMessage[]): PastEntry[] {
  * draws it finished and empty — a row nothing revisits, because the log is the
  * transcript and what is written there stays written (§4).
  *
- * The tail is therefore held back until something follows it. A command that
+ * The tail is therefore deferred until something follows it. A command that
  * genuinely printed nothing waits for the chat's next word, which is a delay
  * nobody sees rather than a wrong row that stays wrong (bw-dmxj.6).
  *
@@ -537,7 +538,7 @@ export function settledUpTo(entries: PastEntry[]): number {
 }
 
 /**
- * A message the reader should not be shown, judged from the event that opened
+ * A message the user should not be shown, judged from the event that opened
  * it. Applied where the log is read rather than where it is written, so a chat
  * read in by an older build stops showing harness lines without being read
  * again — reading it again would say everything twice (§4).
@@ -578,7 +579,7 @@ export interface ToolDiff extends Partial<EditChange> {
  * The change a tool call carries, or null when it changed no file.
  *
  * One rule for both halves of the app: the live watcher reads it off the call as
- * it happens, and a chat read back out of the kit's own record reads it off the
+ * it happens, and a chat read back out of the SDK's own record reads it off the
  * same arguments. Without the second, a conversation begun in a terminal drew
  * every edit as bare text and never as a change — which is the whole of what the
  * manager was looking at (bw-4wcd.1).

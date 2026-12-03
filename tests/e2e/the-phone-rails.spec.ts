@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -135,7 +136,7 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'A short answer, read on a phone.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -172,10 +173,10 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat read on a phone',
         cwd: fixture,
       },
@@ -370,7 +371,7 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
       };
     });
     note(
-      `Files tab, a text file at 390px: the tree ${afterPick.railLeft < 0 ? 'is gone' : `sits at x=${afterPick.railLeft}`}; ` +
+      `Files tab, a text file at 390px: the tree ${afterPick.railLeft < 0 ? 'has been removed' : `sits at x=${afterPick.railLeft}`}; ` +
         `the code pane shows ${afterPick.code?.shown ?? -1}px of a ${afterPick.code?.scroll ?? -1}px line; ` +
         `[file-viewer-header] holds ${afterPick.header?.scroll ?? -1}px in ${afterPick.header?.shown ?? -1}px`,
     );
@@ -400,7 +401,7 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
     expect(heading!.height, 'the Markdown heading is still being broken up').toBeLessThan(120);
     await shoot(page, '08-files-markdown');
 
-    // And a picture, which had a 102px stage to fit 160px into.
+    // And an image, which had a 102px stage to fit 160px into.
     await tree(page, 'open');
     await named('assets').click();
     await page.waitForTimeout(500);
@@ -412,11 +413,11 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
       const img = document.querySelector('[data-testid="file-preview-image-stage"] img') as HTMLElement | null;
       return {
         stage: el ? Math.round(el.getBoundingClientRect().width) : -1,
-        picture: img ? Math.round(img.getBoundingClientRect().width) : -1,
+        image: img ? Math.round(img.getBoundingClientRect().width) : -1,
       };
     });
-    note(`Files tab, a picture at 390px: the stage is ${stage.stage}px and the picture ${stage.picture}px`);
-    expect(stage.stage, 'the picture has nowhere to be shown').toBeGreaterThanOrEqual(stage.picture);
+    note(`Files tab, an image at 390px: the stage is ${stage.stage}px and the image ${stage.image}px`);
+    expect(stage.stage, 'the image has nowhere to be shown').toBeGreaterThanOrEqual(stage.image);
     await shoot(page, '09-files-image');
 
     // And the same tab on a wide screen, which must be exactly what it was: a

@@ -10,7 +10,7 @@ each area's skill (`atelier-workflows`, `-chats`, `-projects`, `-settings`,
 `-workers`, `-library`, `-memory`, `-ledger`, `-browser`, `-grids`) teaches its own.
 Read the skill before that work.
 
-`atelier app find TEXT` finds how the app does something; hand the person a
+`atelier app find TEXT` finds how the app does something; hand the user a
 sign-in or setting with `atelier app show CONTROL K=V`, not a terminal.
 
 ## Agent guidance and memory
@@ -36,7 +36,7 @@ a dropped attempt failed. Read `atelier-ledger` first.
 
 Use a widget, image, diagram or video when it makes a relationship, change
 or comparison faster to grasp; do not use one for one fact or
-a short list. First state the reader's question and the
+a short list. First state the user's question and the
 takeaway, then pick by that comparison, not by what animates (see
 `atelier-reference`). It must make sense paused.
 
@@ -59,7 +59,7 @@ provider-specific filesystem permission.
 
 All Chrome work goes through Atelier's `chrome` MCP server, connected only
 to this worktree's private Chrome. Chrome starts headless on first use.
-To let the person watch, run `atelier tool chrome up` first.
+To let the user watch, run `atelier tool chrome up` first.
 
 - Give each simulated user one `isolatedContext` name in `new_page`,
   reused for all their pages.

@@ -1,10 +1,11 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { backend, command, openChatTab, processesOf } from './fixture-held';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+import { backend, command, openChatTab, processesOf } from './fixture-external';
 
 /**
  * Closing a chat, on a real stack.
@@ -19,13 +20,13 @@ import { backend, command, openChatTab, processesOf } from './fixture-held';
  *
  * What only a real stack can prove, and the unit suites cannot: that the row
  * survives a reload, which means it came back that way from the server rather
- * than from a screen holding its own opinion; that the sidecar has really let
- * the agent go, which is a live process being torn down; and how wide the name
+ * than from stale client state; that the sidecar has really stopped
+ * the agent, which is a live process being torn down; and how wide the name
  * on a row actually is, which is a measurement and needs a browser that lays
  * things out.
  *
  * Every case works in a project of its own and takes it away again, so it never
- * closes a chat of the owner's.
+ * closes a chat of the user's.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/chat-close.spec.ts
  */
@@ -34,7 +35,7 @@ import { backend, command, openChatTab, processesOf } from './fixture-held';
 const HELLO_MS = 120_000;
 
 /** Where a run that has to make its own project puts it, same as the fixture's. */
-const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
+const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
 
 /**
  * A project of this case's own, and how to take it away again.
@@ -43,7 +44,7 @@ const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
  * land on the same list, so a case that borrowed the project next door would be
  * asserting about rows another case is at that moment ending.
  *
- * Made here rather than by the fixture's own helper, which marks its project
+ * Made here rather than by the fixture's own test helper, which marks its project
  * `isTest`: such a project is invisible to `GET /api/projects`, which is the
  * only list the project screen reads, so the screen draws "This project could
  * not be read" and no case that navigates to one can do anything at all
@@ -54,7 +55,7 @@ const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
 async function aProjectToWorkIn(request: APIRequestContext, what: string) {
   const dir = join(OWN_PROJECT_DIR, `${what}-${randomUUID().slice(0, 8)}`);
   mkdirSync(dir, { recursive: true });
-  const made = await request.post(`${backend()}/api/projects`, { data: { name: `held-${what}`, path: dir } });
+  const made = await request.post(`${backend()}/api/projects`, { data: { name: `chat-close-${what}`, path: dir } });
   expect(made.status(), `could not make a project: ${await made.text()}`).toBe(201);
   const project = (await made.json()) as { id: string; path: string };
   return {
@@ -83,7 +84,7 @@ async function aChatToClose(request: APIRequestContext, page: Page, project: { i
     type: 'session.start',
     projectId: project.id,
     projectPath: project.path,
-    brand: 'claude',
+    provider: 'claude',
   });
   expect(ok, `could not start a chat: ${body}`).toBe(true);
   const id = said.id!;
@@ -125,7 +126,7 @@ test.describe('closing a chat', () => {
       const id = await aChatToClose(request, page, project);
 
       const row = await theRowFor(page, project, id);
-      // Kept off the rail until the reader is on the row, the same as the pill.
+      // Kept off the rail until the user is on the row, the same as the pill.
       await row.hover();
       await row.getByTestId('row-close').click();
       await page.getByTestId('close-chat-confirm').click();
@@ -147,8 +148,8 @@ test.describe('closing a chat', () => {
 
   test('and the control costs the name none of its line', async ({ page, request }) => {
     // The manager sent the first build back for this, 2026-08-26: the control
-    // stood in the row's own line, so it held a width and a gap whether the
-    // pointer was there or not, and every name in the list was cut short to
+    // stood in the row's own line, so it took up a width and a gap whether the
+    // pointer was there or not, and every name in the list was truncated to
     // reserve room for a button nobody could see.
     //
     // Measured against the row next door, which has no control at all — that is
@@ -177,7 +178,7 @@ test.describe('closing a chat', () => {
       await page.mouse.move(0, 0);
       const withControl = await widthOf(row);
       const without = await widthOf(plainRow);
-      expect(withControl, 'the name is cut short to reserve room for a hidden control').toBeCloseTo(without, 0);
+      expect(withControl, 'the name is truncated to reserve room for a hidden control').toBeCloseTo(without, 0);
 
       // And nothing moves when the pointer arrives, which is the other half of
       // drawing it over the clock rather than beside it.
@@ -204,7 +205,7 @@ test.describe('closing a chat', () => {
       await page.getByTestId('close-chat-confirm').click();
       await expect.poll(async () => row.getAttribute('data-state'), { timeout: 60_000 }).toBe('dormant');
 
-      // And now there is nothing of ours left holding it. This is the whole
+      // And now no process of ours is still running for it. This is the whole
       // difference between the two controls, and it is a real process. Asked
       // of the processes themselves: Stop answers yes to a chat with no agent.
       await expect.poll(() => processesOf(id), { timeout: 30_000 }).toEqual([]);
@@ -229,7 +230,7 @@ test.describe('closing a chat', () => {
       // did the closing.
       await openChatTab(page, project);
       const again = page.locator(`[data-testid="restore-row"][data-row-key="${id}"]`);
-      await expect(again, 'the chat was gone from the list after a reload').toHaveCount(1, { timeout: 60_000 });
+      await expect(again, 'the chat had been removed from the list after a reload').toHaveCount(1, { timeout: 60_000 });
       await expect(again).toHaveAttribute('data-state', 'dormant');
 
       // Readable, which is what keeping it was for: it opens on a click like
@@ -263,7 +264,7 @@ test.describe('closing a chat with things still running', () => {
 
   test('lists them as a tree and stops only what stays ticked', async ({ page, request }) => {
     const { spawn, execFileSync } = await import('node:child_process');
-    const project = await aProjectToWorkIn(request, 'leftovers');
+    const project = await aProjectToWorkIn(request, 'orphaned-processes');
     const planted: number[] = [];
     let container: string | null = null;
     // A run started from inside an Atelier chat has that chat's Docker

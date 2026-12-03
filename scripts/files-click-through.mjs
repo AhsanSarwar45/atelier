@@ -87,7 +87,7 @@ for (const gap of (process.env.GAPS ?? '50,200,400,700').split(',').map(Number))
 
 // 3. The five-second look at the open file, and a click that lands during it.
 console.log('');
-for (let go = 0; go < 3; go += 1) {
+for (let attempt = 0; attempt < 3; attempt += 1) {
   await rows.filter({ hasText: c }).first().click();
   await waitForText(c);
   await rows.filter({ hasText: a }).first().click();

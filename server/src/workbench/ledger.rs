@@ -224,7 +224,7 @@ fn topic_from(row: &rusqlite::Row) -> rusqlite::Result<Topic> {
 pub fn create_topic(db: &Connection, project: &str, slug: &str, name: &str, summary: &str, path: &str) -> Result<(), String> {
     valid_slug(slug)?;
     if name.trim().is_empty() {
-        return Err("give the topic a name".into());
+        return Err("topic name is required".into());
     }
     let made = db.execute(
         "INSERT OR IGNORE INTO ledger_topic (project, slug, name, summary, path, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -239,7 +239,7 @@ pub fn create_topic(db: &Connection, project: &str, slug: &str, name: &str, summ
 pub fn topic(db: &Connection, project: &str, slug: &str) -> Result<Topic, String> {
     db.query_row("SELECT project, slug, name, summary, path FROM ledger_topic WHERE project = ?1 AND slug = ?2", params![project, slug], topic_from)
         .optional().map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("{slug} is not a topic in this project; attach to the topic of your area from: atelier tool ledger topic list"))
+        .ok_or_else(|| format!("topic {slug} not found in this project; list topics with: atelier tool ledger topic list"))
 }
 
 pub fn topics(db: &Connection, project: &str) -> Result<Vec<Topic>, String> {
@@ -262,7 +262,7 @@ pub fn update_topic(db: &Connection, project: &str, slug: &str, new_slug: &str, 
     topic(db, project, slug)?;
     valid_slug(new_slug)?;
     if name.trim().is_empty() {
-        return Err("give the topic a name".into());
+        return Err("topic name is required".into());
     }
     if new_slug != slug && topic(db, project, new_slug).is_ok() {
         return Err(format!("topic {new_slug} already exists; merge into it instead"));
@@ -558,17 +558,17 @@ fn argued(row: &Row) -> Value {
 }
 
 /// Dispute an entry with evidence. An attempt goes back to unexplained; any
-/// other entry is contested. Only the owner reopens the owner's decision.
+/// other entry is contested. Only the user reopens the user's decision.
 pub fn contest(db: &Connection, topic: &Topic, number: i64, by: &str, owner: bool, reason: &str, evidence: &str) -> Result<Row, String> {
     if reason.trim().is_empty() {
-        return Err("say why the entry is wrong".into());
+        return Err("reason is required: why the entry is wrong".into());
     }
     if evidence.trim().is_empty() && !owner {
         return Err("a contest needs evidence: a measurement, profile, log, test or source that shows the entry is wrong".into());
     }
     let mut row = stored(db, topic, number)?;
     if row.kind == "decided" && text(&row.data, "decided_by") == "owner" && !owner {
-        return Err("this decision is the owner's; only the owner can reopen it. Ask the owner".into());
+        return Err("this decision is the user's; only the user can reopen it. Ask the user".into());
     }
     let before = argued(&row);
     row.status = if row.kind == "tried" && !owner { "unexplained".into() } else { "contested".into() };
@@ -580,7 +580,7 @@ pub fn contest(db: &Connection, topic: &Topic, number: i64, by: &str, owner: boo
 /// Give an attempt the explanation it lacked, with its evidence.
 pub fn explain(db: &Connection, topic: &Topic, number: i64, by: &str, explanation: &str, evidence: &str) -> Result<Row, String> {
     if explanation.trim().is_empty() {
-        return Err("give the technical cause: why the outcome differed from what was expected".into());
+        return Err("cause is required: why the outcome differed from what was expected".into());
     }
     let mut row = stored(db, topic, number)?;
     if row.kind != "tried" {
@@ -603,14 +603,14 @@ pub fn explain(db: &Connection, topic: &Topic, number: i64, by: &str, explanatio
 /// Record why an agent repeats a settled entry anyway.
 pub fn repeat_despite(db: &Connection, topic: &Topic, number: i64, by: &str, reason: &str) -> Result<(), String> {
     if reason.trim().is_empty() {
-        return Err(format!("say why #{number} is worth repeating"));
+        return Err(format!("reason is required: why #{number} should be retried"));
     }
     let mut row = stored(db, topic, number)?;
     push_history(&mut row, json!({"kind": "repeat", "at": now(), "by": by, "reason": reason}));
     write_row(db, topic, &row)
 }
 
-/// Turn work in progress into the attempt it became. The caller resolves
+/// Record the outcome of an in-progress entry. The caller resolves
 /// the outcome's commit first.
 pub fn finish(db: &Connection, topic: &Topic, number: i64, by: &str, mut outcome: Value) -> Result<Row, String> {
     let mut row = stored(db, topic, number)?;
@@ -618,7 +618,7 @@ pub fn finish(db: &Connection, topic: &Topic, number: i64, by: &str, mut outcome
         return Err(format!("#{number} is not in progress"));
     }
     if !outcome.is_object() {
-        return Err("give the outcome as a tried entry".into());
+        return Err("outcome must be a tried entry".into());
     }
     if outcome.get("type").is_none() {
         outcome["type"] = json!("tried");
@@ -691,9 +691,53 @@ pub fn summary_line(entry: &Value) -> String {
     line
 }
 
+/// How many of a topic's latest entries the short summary names.
+const SHORT_MOST: usize = 8;
+/// How long one entry's title may be in the short summary.
+const SHORT_TITLE: usize = 100;
+/// How much the short summary's entry lines may hold, across all topics.
+const SHORT_BUDGET: usize = 2000;
+
 /// The text a chat is told about its topics' entries, or empty when none
-/// has any.
+/// has any. It is short: each topic's counts and its latest titles, with
+/// the commands that read the rest. A chat gets it on attach, after every
+/// compaction and with a worker's brief, so a full dump would fill its
+/// context with entries it may never need.
 pub fn context(sections: &[(Topic, Vec<Value>)]) -> String {
+    let mut parts = Vec::new();
+    let mut spent = 0;
+    for (topic, listed) in sections {
+        if listed.is_empty() {
+            continue;
+        }
+        let mut part = format!("## Ledger: {} ({}): {}", topic.name, topic.slug, counts(listed));
+        let mut named = 0;
+        for entry in listed.iter().rev().take(SHORT_MOST) {
+            let line = short_line(entry);
+            if spent + line.len() > SHORT_BUDGET {
+                break;
+            }
+            spent += line.len();
+            named += 1;
+            part.push('\n');
+            part.push_str(&line);
+        }
+        if listed.len() > named {
+            part.push_str(&format!("\n… {} more: atelier tool ledger search {} WORDS", listed.len() - named, topic.slug));
+        }
+        parts.push(part);
+    }
+    if parts.is_empty() {
+        return String::new();
+    }
+    format!(
+        "What this work's ledger holds. Before trying, measuring or deciding something, search it with `atelier tool ledger search SLUG WORDS`; `atelier tool ledger context` prints every entry in full. Do not repeat a settled entry without a reason; retry an unexplained one only to find out why. Record what you try, measure, decide and find with `atelier tool ledger add`.\n\n{}",
+        parts.join("\n\n")
+    )
+}
+
+/// Every entry of each topic in full, for a chat that asks for it.
+pub fn context_full(sections: &[(Topic, Vec<Value>)]) -> String {
     let mut parts = Vec::new();
     for (topic, listed) in sections {
         if listed.is_empty() {
@@ -706,18 +750,60 @@ pub fn context(sections: &[(Topic, Vec<Value>)]) -> String {
         }
         parts.push(part);
     }
-    if parts.is_empty() {
-        return String::new();
+    parts.join("\n\n")
+}
+
+/// How many entries a topic holds, by type: "37 entries: 20 tried, 9 decided".
+fn counts(listed: &[Value]) -> String {
+    let mut kinds: Vec<(String, usize)> = Vec::new();
+    for entry in listed {
+        let kind = entry["type"].as_str().unwrap_or("other").to_string();
+        match kinds.iter_mut().find(|(seen, _)| *seen == kind) {
+            Some((_, n)) => *n += 1,
+            None => kinds.push((kind, 1)),
+        }
     }
-    format!(
-        "What this work's ledger already holds. Do not repeat a settled entry without a reason; retry an unexplained one only to find out why. Record what you try, measure, decide and find with `atelier tool ledger add`.\n\n{}",
-        parts.join("\n\n")
-    )
+    kinds.sort_by(|a, b| b.1.cmp(&a.1));
+    let each: Vec<String> = kinds.iter().map(|(kind, n)| format!("{n} {kind}")).collect();
+    let total = if listed.len() == 1 { "1 entry".to_string() } else { format!("{} entries", listed.len()) };
+    format!("{total}: {}", each.join(", "))
+}
+
+/// One entry as its number, type, status and clipped title.
+fn short_line(entry: &Value) -> String {
+    let title = entry["title"].as_str().unwrap_or("");
+    let title = match title.char_indices().nth(SHORT_TITLE) {
+        Some((cut, _)) => format!("{}…", &title[..cut]),
+        None => title.to_string(),
+    };
+    let mut line = format!("#{} {} [{}] {}", entry["id"], entry["type"].as_str().unwrap_or(""), entry["status"].as_str().unwrap_or(""), title);
+    if entry["review"] == true {
+        line.push_str(" (needs review)");
+    }
+    line
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_summary_a_chat_is_told_stays_short_however_long_the_ledger_is() {
+        let topic = Topic { project: "p".into(), slug: "scale".into(), name: "Path tracer scale".into(), summary: String::new(), path: String::new() };
+        let long = "word ".repeat(400);
+        let entries: Vec<Value> = (1..=40)
+            .map(|n| json!({"id": n, "type": if n % 3 == 0 { "decided" } else { "tried" }, "status": "settled", "title": format!("Entry {n} {long}"), "reason": long, "actual": long, "explanation": long}))
+            .collect();
+        let sections = vec![(topic, entries)];
+        let short = context(&sections);
+        assert!(short.len() < 3000, "the summary is {} characters long", short.len());
+        assert!(short.contains("40 entries: 27 tried, 13 decided"), "{short}");
+        assert!(short.contains("#40 tried [settled] Entry 40"), "{short}");
+        assert!(short.contains("atelier tool ledger search scale WORDS"), "{short}");
+        assert!(!short.contains("#30 "), "an older entry was listed: {short}");
+        let full = context_full(&sections);
+        assert!(full.contains("; why: word"), "the full read lost an entry's detail");
+    }
 
     #[test]
     fn related_needs_two_shared_words_unless_the_topic_has_one() {

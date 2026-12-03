@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 const CHAT = 'visual-explainer-fixture';
@@ -31,7 +32,7 @@ test('an explainer is readable, animated, and directly steerable', async ({ page
   const source = `A visual explanation is easier to scan than another paragraph.\n\n\`\`\`atelier-widget\n${JSON.stringify(shown)}\n\`\`\``;
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'codex', externalId: 'fixture', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'codex', externalId: 'fixture', model: 'gpt-5', cwd: process.cwd(), permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: source },
     { ...base, seq: 4, type: 'widget', messageId: 'answer', widget: explainer },
@@ -62,8 +63,8 @@ test('an explainer is readable, animated, and directly steerable', async ({ page
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'codex', projectId: 'fixture', title: 'Visual explainer', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'codex', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Visual explainer', cwd: process.cwd() } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'codex', projectId: 'fixture', title: 'Visual explainer', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: process.cwd(), runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'codex', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Visual explainer', cwd: process.cwd() } }));
 
   let project: { id: string } | null = null;
   try {

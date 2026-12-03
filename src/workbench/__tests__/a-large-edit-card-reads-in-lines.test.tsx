@@ -10,8 +10,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { ToolRow } from '@/workbench/transcript-rows';
 import { changeOf } from '@/workbench/line-diff';
+import { ToolRow } from '@/workbench/transcript-rows';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 const path = '/home/me/project/src/git-view.tsx';
@@ -61,7 +61,7 @@ describe('a large edit card', () => {
     expect(table).toHaveTextContent('const line1401 = 1401;');
     // Six lines of context each side, so the change is read in its place.
     expect(table).toHaveTextContent('const line1394 = 1394;');
-    // And not the first line of the file, which is what the cut text held.
+    // And not the first line of the file, which is what the truncated text contained.
     expect(table).not.toHaveTextContent('const line1 = 1;');
   });
 
@@ -96,7 +96,7 @@ describe('a large edit card', () => {
 
 /**
  * A diff worth scrolling is worth putting away. It opens on its first lines
- * and the rest are asked for, rather than a fixed window the reader scrolls
+ * and the rest are asked for, rather than a fixed window the user scrolls
  * inside without ever being told how much is in there (bw-vl3q.4).
  */
 describe('a long diff opens and closes', () => {

@@ -14,7 +14,7 @@ vi.mock('@/lib/api', () => ({ request: (...args: unknown[]) => request(...args) 
 
 beforeEach(() => {
   request.mockResolvedValue({ ok: true, json: async () => ({
-    totalBytes: 200 * 1024 ** 2, swapBytes: 0, metric: 'heldPssWithSwap', processCount: 1, chats: [],
+    totalBytes: 200 * 1024 ** 2, swapBytes: 0, metric: 'usedPssWithSwap', processCount: 1, chats: [],
     processDetails: [
       { pid: 10, parentPid: null, name: 'atelier', bytes: 100, swapBytes: 0, sessionId: null, chatTitle: null, role: 'app', killable: false, startTime: 1 },
     ],
@@ -31,11 +31,11 @@ describe('chip panels', () => {
     await waitFor(() => expect(screen.queryByTestId('memory-popup')).toBeNull());
   });
 
-  it('opens Active guidance in the full panel, closed by its Close button', async () => {
+  it('opens Loaded context in the full panel, closed by its Close button', async () => {
     render(<ActiveGuidance snapshot={{ revision: 'r1', items: [
       { id: 'rules', name: 'Team rules', kind: 'instruction', source: 'global', state: 'available' },
     ] }} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Active guidance' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Loaded context' }));
     const panel = await screen.findByTestId('guidance-popover');
     fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('guidance-popover')).toBeNull());

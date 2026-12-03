@@ -18,8 +18,8 @@
 //! enough to be worth the risk of pretending.
 //!
 //! Where two locks are taken at once, the register's is always the outer one.
-//! Sweeping asks each session whether its shell has ended, which reaches for the
-//! shell's lock while the register's is held; nothing anywhere goes the other
+//! Sweeping asks each session whether its shell has ended, which takes the
+//! shell's lock inside the register's lock guard; nothing anywhere goes the other
 //! way, and nothing should start.
 //!
 //! The pump needs no lock of its own — everything it holds is already behind
@@ -30,7 +30,7 @@
 //!
 //! ## What becomes of a shell that has ended
 //!
-//! Someone types `exit` and the shell is gone, but the session is not finished
+//! Someone types `exit` and the shell has exited, but the session is not finished
 //! being useful: the browser watching it still has the last of what it printed
 //! to draw, and a page reloaded a second later still wants the tab back so it
 //! can show that and close it. So an ended shell is kept a few minutes and then
@@ -41,10 +41,10 @@
 //! calls that sweep it — nothing opens a shell without asking this type to, and
 //! this type answers nothing without first dropping the long dead — so a
 //! register nobody is touching cannot be a register that is filling up. The
-//! price is that the last few ended shells of a sitting are held until something
-//! asks again, which is one file descriptor and up to a quarter of a megabyte of
+//! cost is that the last few ended shells of a session stay in memory until the
+//! next call, which is one file descriptor and up to a quarter of a megabyte of
 //! remembered output each. A thread that woke every minute to find nothing to do
-//! would cost more than that and buy a bound that is already there.
+//! would cost more than that and buy a bound that already exists.
 
 use crate::terminal::pump::Pump;
 use crate::terminal::shell::Shell;
@@ -156,7 +156,7 @@ impl Register {
     /// the route's question, asked there because the answer to a bad one is an
     /// HTTP refusal and not an error out of a pty.
     ///
-    /// `chosen` is the shell the person picked on the settings screen, carried
+    /// `chosen` is the shell the user picked on the settings screen, carried
     /// through rather than read here: the register knows nothing about where
     /// settings live, and a shell already open is never restarted, so a choice
     /// changed today reaches only the tabs opened after it.
@@ -233,7 +233,7 @@ impl Register {
         // Killed outright rather than left to whatever drops the session last.
         // A socket still streaming this shell holds a share of it, and without
         // this the shell would go on running — and go on printing — behind a
-        // tab the person has already closed.
+        // tab the user has already closed.
         let _ = session
             .shell
             .lock()
@@ -245,7 +245,7 @@ impl Register {
 
 /// Drops every session whose shell ended longer ago than `after`.
 ///
-/// Letting go of the last share of a session is what kills the child, waits for
+/// Releasing the last share of a session is what kills the child, waits for
 /// it, and closes the master, which is in turn what ends the pump's thread. So
 /// this is the whole of the cleaning up, and there is nothing else to remember
 /// to do.

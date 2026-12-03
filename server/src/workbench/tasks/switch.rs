@@ -1,4 +1,4 @@
-//! The owner's "Use tasks" switch (docs/tasks.md, "Turning tasks off").
+//! The user's "Use tasks" switch (docs/tasks.md, "Turning tasks off").
 //!
 //! The install's choice lives in `tasks.json` in the data folder, a project's
 //! in `tasks.json` beside its task types (`catalog::project_dir`). A project's
@@ -6,9 +6,9 @@
 //! is told nothing of tasks or grids and `atelier task` and `atelier grid`
 //! refuse.
 //!
-//! The same file keeps the owner's "Require approval" choice under
+//! The same file keeps the user's "Require approval" choice under
 //! `approval`, scoped the same way: with it off, an agent creates the task it
-//! needs itself, with no `@task` and no proposal waiting on the owner.
+//! needs itself, with no `@task` and no proposal waiting on the user.
 
 use serde_json::json;
 use std::{fs, path::{Path, PathBuf}};
@@ -16,11 +16,11 @@ use std::{fs, path::{Path, PathBuf}};
 const FILE: &str = "tasks.json";
 
 /// What `atelier task` and `atelier grid` print where tasks are off, naming
-/// the switch that turned them off: the project's own, or the app's.
+/// the switch that disabled them: the project's own, or the app's.
 pub fn off_message(data: &Path, root: Option<&Path>) -> String {
     let project = root.and_then(|root| project_folder(data, root)).and_then(|folder| read(&folder));
     let scope = if project == Some(false) { "this project" } else { "this app" };
-    format!("Tasks are turned off for {scope}. The owner can turn them on in Settings → Tasks.")
+    format!("Tasks are disabled for {scope}. The user can enable them in Settings → Tasks.")
 }
 
 /// The Use tasks choice saved in `folder`, if one is.
@@ -80,7 +80,7 @@ pub fn enabled(data: &Path, root: Option<&Path>) -> bool {
     applies(data, root, ENABLED)
 }
 
-/// Whether an agent must ask the owner before it creates a task, for the
+/// Whether an agent must ask the user before it creates a task, for the
 /// project in `root` (or the install alone).
 pub fn approval(data: &Path, root: Option<&Path>) -> bool {
     applies(data, root, APPROVAL)

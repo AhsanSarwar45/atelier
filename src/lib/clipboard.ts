@@ -7,8 +7,8 @@
  * clipboard API is tried where it exists, and otherwise the older copy command
  * carries the text, which every browser still honours inside a click.
  *
- * The command route selects nothing the reader can see and never takes focus,
- * so a dialog's focus trap cannot undo it and the reader's own selection is
+ * The command route selects nothing the user can see and never takes focus,
+ * so a dialog's focus trap cannot undo it and the user's own selection is
  * put back afterwards.
  */
 
@@ -18,7 +18,7 @@ import { toast } from '@/hooks/use-toast';
 export async function copyText(text: string): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   // Where the API is missing the command runs before any await, while the
-  // click that asked for it still counts as the reader's gesture.
+  // click that asked for it still counts as the user's gesture.
   if (!navigator.clipboard?.writeText) return copyByCommand(text);
   try {
     await navigator.clipboard.writeText(text);
@@ -57,10 +57,10 @@ export async function copyRich(text: string, html: string): Promise<boolean> {
 }
 
 function copyByCommand(text: string, html?: string): boolean {
-  const holder = document.createElement('span');
-  holder.textContent = text;
-  holder.setAttribute('aria-hidden', 'true');
-  Object.assign(holder.style, {
+  const wrapper = document.createElement('span');
+  wrapper.textContent = text;
+  wrapper.setAttribute('aria-hidden', 'true');
+  Object.assign(wrapper.style, {
     position: 'fixed',
     top: '0',
     left: '0',
@@ -79,12 +79,12 @@ function copyByCommand(text: string, html?: string): boolean {
   };
   const selection = document.getSelection();
   const kept = selection ? Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i)) : [];
-  document.body.appendChild(holder);
+  document.body.appendChild(wrapper);
   document.addEventListener('copy', fill, true);
   let copied = false;
   try {
     const range = document.createRange();
-    range.selectNodeContents(holder);
+    range.selectNodeContents(wrapper);
     selection?.removeAllRanges();
     selection?.addRange(range);
     copied = document.execCommand('copy');
@@ -92,7 +92,7 @@ function copyByCommand(text: string, html?: string): boolean {
     copied = false;
   } finally {
     document.removeEventListener('copy', fill, true);
-    holder.remove();
+    wrapper.remove();
     if (selection) {
       selection.removeAllRanges();
       for (const range of kept) selection.addRange(range);

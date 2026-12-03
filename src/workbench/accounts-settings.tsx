@@ -3,7 +3,7 @@
  *
  * A person with a work account and a personal one used to have to sign out of
  * one and into the other, because the whole app ran on whichever account the
- * provider's own directory held. An account here is that directory, named:
+ * provider's own directory contained. An account here is that directory, named:
  * the chat is started with the provider's program pointed at it, so two chats
  * can run on two accounts at the same time (server/src/workbench/profiles.rs).
  *
@@ -37,17 +37,17 @@ import {
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { ReadFailed } from '@/components/ui/read-failed';
-import { BrandIcon, brandName } from '@/workbench/brand-icon';
 import { NO_DEFAULTS, readNewChatDefaults, saveNewChatProfile, type NewChatDefaults } from '@/workbench/new-chat-defaults';
-import type { Brand, ProfileChoice, ProfileStanding } from '@/workbench/protocol';
+import type { Provider, ProfileChoice, ProfileStanding } from '@/workbench/protocol';
+import { ProviderIcon, providerName } from '@/workbench/provider-icon';
 import { useSignIn } from '@/workbench/sign-in-dialog';
 import { sendCommand } from '@/workbench/use-session';
 
-/** The brands that sign in. `local` runs on this computer and has no account. */
-const ACCOUNTED: readonly Brand[] = ['claude', 'codex'];
+/** The providers that sign in. `local` runs on this computer and has no account. */
+const ACCOUNTED: readonly Provider[] = ['claude', 'codex'];
 
-/** Everything known about one brand's accounts. */
-interface Held {
+/** Everything known about one provider's accounts. */
+interface ProviderAccounts {
   profiles: ProfileChoice[];
   standing: Record<string, ProfileStanding>;
 }
@@ -57,43 +57,43 @@ function said(e: unknown): string {
 }
 
 export function AccountsSettings() {
-  const [held, setHeld] = useState<Record<string, Held> | null>(null);
+  const [accounts, setAccounts] = useState<Record<string, ProviderAccounts> | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  /** The brand an account is being named for, if one is. */
-  const [naming, setNaming] = useState<Brand | null>(null);
+  /** The provider an account is being named for, if one is. */
+  const [naming, setNaming] = useState<Provider | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [defaults, setDefaults] = useState<NewChatDefaults>(NO_DEFAULTS);
   /** The account being renamed, and the name typed so far. */
-  const [renaming, setRenaming] = useState<{ brand: Brand; id: string; name: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ provider: Provider; id: string; name: string } | null>(null);
 
   useEffect(() => {
     readNewChatDefaults().then(setDefaults).catch(() => setDefaults(NO_DEFAULTS));
   }, []);
 
-  const star = useCallback(async (brand: Brand, profileId: string) => {
+  const star = useCallback(async (provider: Provider, profileId: string) => {
     setRefused(null);
     try {
-      setDefaults(await saveNewChatProfile(brand, profileId));
+      setDefaults(await saveNewChatProfile(provider, profileId));
     } catch (e: unknown) {
       setRefused(said(e));
     }
   }, []);
 
   const read = useCallback(async () => {
-    const next: Record<string, Held> = {};
-    for (const brand of ACCOUNTED) {
+    const next: Record<string, ProviderAccounts> = {};
+    for (const provider of ACCOUNTED) {
       const { profiles } = await sendCommand<{ profiles: ProfileChoice[] }>({
         type: 'profiles.list',
-        brand,
+        provider,
       });
       const { standing } = await sendCommand<{ standing: Record<string, ProfileStanding> }>({
         type: 'profiles.standing',
-        brand,
+        provider,
       });
-      next[brand] = { profiles, standing };
+      next[provider] = { profiles, standing };
     }
     return next;
   }, []);
@@ -102,7 +102,7 @@ export function AccountsSettings() {
     let gone = false;
     setUnread(null);
     read()
-      .then((next) => !gone && setHeld(next))
+      .then((next) => !gone && setAccounts(next))
       .catch((e: unknown) => !gone && setUnread(said(e)));
     return () => {
       gone = true;
@@ -111,7 +111,7 @@ export function AccountsSettings() {
 
   const refresh = useCallback(() => {
     read()
-      .then(setHeld)
+      .then(setAccounts)
       .catch((e: unknown) => setRefused(said(e)));
   }, [read]);
 
@@ -120,15 +120,15 @@ export function AccountsSettings() {
   const signIn = signing.start;
 
   const add = useCallback(
-    async (brand: Brand) => {
+    async (provider: Provider) => {
       const called = name.trim();
       if (!called) return;
       setRefused(null);
-      setBusy(`add-${brand}`);
+      setBusy(`add-${provider}`);
       try {
         const { profile } = await sendCommand<{ profile: ProfileChoice }>({
           type: 'profile.create',
-          brand,
+          provider,
           name: called,
         });
         setName('');
@@ -136,7 +136,7 @@ export function AccountsSettings() {
         refresh();
         // An account with nothing signed into it is of no use, so the sign-in
         // follows straight on rather than waiting to be asked for.
-        await signIn(brand, profile);
+        await signIn(provider, profile);
       } catch (e: unknown) {
         setRefused(said(e));
       } finally {
@@ -147,11 +147,11 @@ export function AccountsSettings() {
   );
 
   const remove = useCallback(
-    async (brand: Brand, profile: ProfileChoice) => {
+    async (provider: Provider, profile: ProfileChoice) => {
       setRefused(null);
       setBusy(profile.id);
       try {
-        await sendCommand({ type: 'profile.delete', brand, profileId: profile.id });
+        await sendCommand({ type: 'profile.delete', provider, profileId: profile.id });
         refresh();
       } catch (e: unknown) {
         setRefused(said(e));
@@ -172,7 +172,7 @@ export function AccountsSettings() {
     setRefused(null);
     setBusy(renaming.id);
     try {
-      await sendCommand({ type: 'profile.rename', brand: renaming.brand, profileId: renaming.id, name: called });
+      await sendCommand({ type: 'profile.rename', provider: renaming.provider, profileId: renaming.id, name: called });
       setRenaming(null);
       refresh();
     } catch (e: unknown) {
@@ -191,20 +191,20 @@ export function AccountsSettings() {
       />
     );
   }
-  if (!held) {
+  if (!accounts) {
     return <p className="text-sm text-t-muted">Loading accounts…</p>;
   }
 
   return (
     <div data-testid="accounts-settings">
-      {ACCOUNTED.map((brand) => {
-        const group = held[brand];
+      {ACCOUNTED.map((provider) => {
+        const group = accounts[provider];
         if (!group) return null;
         return (
-          <div key={brand} className="mb-6 last:mb-0" data-testid={`accounts-${brand}`}>
+          <div key={provider} className="mb-6 last:mb-0" data-testid={`accounts-${provider}`}>
             <div className="mb-2 flex items-center gap-2">
-              <BrandIcon brand={brand} className="h-4 w-4" />
-              <h3 className="text-sm font-medium text-t-primary">{brandName(brand)}</h3>
+              <ProviderIcon provider={provider} className="h-4 w-4" />
+              <h3 className="text-sm font-medium text-t-primary">{providerName(provider)}</h3>
               {/* Beside the name it belongs to, rather than under the list:
                   the name it needs is asked for when it is clicked, so the
                   resting screen is the accounts and nothing else. */}
@@ -215,9 +215,9 @@ export function AccountsSettings() {
                 disabled={busy !== null}
                 onClick={() => {
                   setName('');
-                  setNaming(brand);
+                  setNaming(provider);
                 }}
-                data-testid={`account-add-${brand}`}
+                data-testid={`account-add-${provider}`}
               >
                 <Plus className="mr-1 h-3.5 w-3.5" />
                 Add account
@@ -229,21 +229,21 @@ export function AccountsSettings() {
                   <li
                     key={profile.id}
                     className="flex items-center gap-3 px-3 py-2"
-                    data-testid={`account-${brand}-${profile.id}`}
+                    data-testid={`account-${provider}-${profile.id}`}
                   >
                     <Button
                       variant="ghost"
                       size="sm"
-                      aria-label={`Open new chats on ${profile.name}`}
-                      aria-pressed={(defaults.profiles[brand] ?? 'system') === profile.id}
+                      aria-label={`Use ${profile.name} for new chats`}
+                      aria-pressed={(defaults.profiles[provider] ?? 'system') === profile.id}
                       disabled={busy !== null}
-                      onClick={() => void star(brand, profile.id)}
-                      data-testid={`account-default-${brand}-${profile.id}`}
+                      onClick={() => void star(provider, profile.id)}
+                      data-testid={`account-default-${provider}-${profile.id}`}
                     >
-                      <Star className={(defaults.profiles[brand] ?? 'system') === profile.id ? 'h-3.5 w-3.5 fill-current text-warning' : 'h-3.5 w-3.5 text-t-muted'} />
+                      <Star className={(defaults.profiles[provider] ?? 'system') === profile.id ? 'h-3.5 w-3.5 fill-current text-warning' : 'h-3.5 w-3.5 text-t-muted'} />
                     </Button>
                     <div className="min-w-0 flex-1">
-                      {renaming?.brand === brand && renaming.id === profile.id ? (
+                      {renaming?.provider === provider && renaming.id === profile.id ? (
                         <Input
                           value={renaming.name}
                           autoFocus
@@ -255,7 +255,7 @@ export function AccountsSettings() {
                             if (e.key === 'Escape') setRenaming(null);
                           }}
                           onBlur={() => void rename()}
-                          data-testid={`account-rename-input-${brand}-${profile.id}`}
+                          data-testid={`account-rename-input-${provider}-${profile.id}`}
                         />
                       ) : (
                         <p className="flex items-center gap-1 truncate text-sm text-t-primary">
@@ -267,15 +267,15 @@ export function AccountsSettings() {
                               mode="icon"
                               aria-label={`Rename ${profile.name}`}
                               className="text-t-muted"
-                              onClick={() => setRenaming({ brand, id: profile.id, name: profile.name })}
-                              data-testid={`account-rename-${brand}-${profile.id}`}
+                              onClick={() => setRenaming({ provider, id: profile.id, name: profile.name })}
+                              data-testid={`account-rename-${provider}-${profile.id}`}
                             >
                               <Pencil className="h-3 w-3" />
                             </Button>
                           )}
                         </p>
                       )}
-                      <p className="truncate text-xs text-t-muted" data-testid={`account-standing-${brand}-${profile.id}`}>
+                      <p className="truncate text-xs text-t-muted" data-testid={`account-standing-${provider}-${profile.id}`}>
                         {standingWords(group.standing[profile.id])}
                       </p>
                     </div>
@@ -283,8 +283,8 @@ export function AccountsSettings() {
                       variant="outline"
                       size="sm"
                       disabled={busy !== null || signing.busy}
-                      onClick={() => void signIn(brand, profile)}
-                      data-testid={`account-signin-${brand}-${profile.id}`}
+                      onClick={() => void signIn(provider, profile)}
+                      data-testid={`account-signin-${provider}-${profile.id}`}
                     >
                       <LogIn className="mr-1 h-3.5 w-3.5" />
                       {group.standing[profile.id]?.signedIn ? 'Sign in again' : 'Sign in'}
@@ -292,15 +292,15 @@ export function AccountsSettings() {
                     {/* The system account is the directory the server booted
                         with. Removing it would delete the login somebody made in
                         a terminal, which this screen did not make and does not
-                        get to throw away. */}
+                        get to discard. */}
                     {!profile.system && (
                       <Button
                         variant="ghost"
                         size="sm"
                         disabled={busy !== null}
                         aria-label={`Remove ${profile.name}`}
-                        onClick={() => void remove(brand, profile)}
-                        data-testid={`account-remove-${brand}-${profile.id}`}
+                        onClick={() => void remove(provider, profile)}
+                        data-testid={`account-remove-${provider}-${profile.id}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -322,9 +322,9 @@ export function AccountsSettings() {
       <Dialog open={naming !== null} onOpenChange={(open) => !open && setNaming(null)}>
         <DialogContent data-testid="account-new-dialog">
           <DialogHeader>
-            <DialogTitle>{naming ? `Add a ${brandName(naming)} account` : 'Add an account'}</DialogTitle>
+            <DialogTitle>{naming ? `Add a ${providerName(naming)} account` : 'Add an account'}</DialogTitle>
             <DialogDescription className="sr-only">
-              Name the account. Signing in to it follows.
+              Enter a name for this account. You&apos;ll sign in next.
             </DialogDescription>
           </DialogHeader>
           <Input
@@ -360,7 +360,7 @@ export function AccountsSettings() {
 
 /** What is known about an account, in one line. */
 function standingWords(standing: ProfileStanding | undefined): string {
-  if (!standing) return 'Not asked yet.';
+  if (!standing) return 'Not checked.';
   if (standing.unknown) return standing.unknown;
   if (!standing.signedIn) return 'Not signed in.';
   // Claude names the account; Codex will only say what it was signed in with,

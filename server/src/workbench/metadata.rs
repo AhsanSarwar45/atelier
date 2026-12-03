@@ -56,7 +56,7 @@ pub const COMMAND: &str = "atelier_command";
 /// (`references.rs`, bw-mi3s.2).
 pub const REFERENCES: &str = "atelier_references";
 /// What a worker chat did in the turn that just ended, sent to its
-/// orchestrator after the short line the owner sees
+/// orchestrator after the short line the user sees
 /// (docs/designs/orchestrator-workers.md).
 pub const WORKER_REPORT: &str = "atelier_worker_report";
 /// What a chat's topic ledgers hold, and a watcher's warning, sent to the
@@ -78,12 +78,12 @@ pub fn added_by_atelier(tag: &str, body: &str) -> String {
     format!("<{tag}>\n{body}\n</{tag}>")
 }
 
-/// A message as the person wrote it: every block Atelier added taken out.
+/// A message as the user wrote it: every block Atelier added taken out.
 pub fn persons_words(message: &str) -> String {
     let mut rest = message.to_string();
-    // A command's instructions are added after what the person typed, and
+    // A command's instructions are added after what the user typed, and
     // their own tags inside it are escaped, so the last opening is Atelier's;
-    // one the person typed in front of it is theirs (bw-zldt.1).
+    // one the user typed in front of it is theirs (bw-zldt.1).
     for tag in [REFERENCES, COMMAND, WORKER_REPORT, LEDGER] {
         let (opening, closing) = (format!("<{tag}>"), format!("</{tag}>"));
         if let Some(start) = rest.rfind(&opening) {
@@ -106,7 +106,7 @@ pub fn persons_words(message: &str) -> String {
 
 /// A short subject while a provider works out its own conversation name.
 ///
-/// Named from the person's words alone: a title made from the guidance
+/// Named from the user's words alone: a title made from the guidance
 /// Atelier put in front of them names every chat the same (bw-8yln.1).
 pub fn conversation_title(prompt: &str) -> Option<String> {
     // `/skill:standup` is named `/standup`: the prefix says where the command
@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(conversation_title(&sent), conversation_title("Reply with the single word: ping"));
         // A message that is nothing but what Atelier added has no name in it.
         assert_eq!(conversation_title(&guidance), None);
-        // One cut off before its end still says nothing of the person's.
+        // One cut off before its end still says nothing of the user's.
         assert_eq!(persons_words("<account_handoff>\nhalf a hand"), "");
     }
 }

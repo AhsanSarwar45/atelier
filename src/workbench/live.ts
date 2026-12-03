@@ -8,24 +8,24 @@
  * `useSyncExternalStore` over a listener set, as in `use-theme.ts`.
  *
  * The connection under that store is not this file's any more. It is the one
- * connection the whole window holds, and this reads the helper's frames off it
+ * connection the whole window holds, and this reads the server's frames off it
  * by tag (live-wire.ts, bw-zkh4).
  */
 'use client';
 
 import { useMemo, useSyncExternalStore } from 'react';
 
-import { chatState, counting, type ChatState, type HeldChat } from '@/workbench/chat-state';
+import { chatState, counting, type ChatState, type ExternalSession } from '@/workbench/chat-state';
 import { onWorkbench } from '@/workbench/live-wire';
-import { cacheSessionEvent } from '@/workbench/use-session';
 import { NOTHING_KNOWN, type PlanUsage } from '@/workbench/plan-usage';
 import { SYSTEM_PROFILE } from '@/workbench/protocol';
-import type { Brand, RanCall, SessionState, SessionSummary, WatchFrame } from '@/workbench/protocol';
+import type { Provider, RanCall, SessionState, SessionSummary, WatchFrame } from '@/workbench/protocol';
+import { cacheSessionEvent } from '@/workbench/use-session';
 
 /** What one chat is doing, as every global view needs it. */
 export interface LiveSession {
   id: string;
-  brand: Brand;
+  provider: Provider;
   model: string | null;
   /**
    * The tool's own id for the conversation, which is the name the running set
@@ -56,7 +56,7 @@ export interface LiveSession {
   activityDetail?: string;
   /** The call in flight, for the row to say in the words its card says it. */
   activityCall?: RanCall | null;
-  /** What it is waiting for, when it is waiting on the owner. */
+  /** What it is waiting for, when it is waiting on the user. */
   waitingFor: string | null;
   lastActiveAt: string;
   /**
@@ -71,10 +71,10 @@ export interface LiveSession {
    */
   busySince: string | null;
   /**
-   * When the person himself last spoke in this chat, or `null` if nothing here
-   * has ever heard him.
+   * When the user themselves last spoke in this chat, or `null` if nothing here
+   * has ever heard them.
    *
-   * The clock the chat list is ordered by, so it moves on his own message and
+   * The clock the chat list is ordered by, so it moves on their own message and
    * on nothing the agent then does — that is the whole of what keeps a row
    * still while an agent writes in it (protocol.ts, whenHeSpoke; bw-zhs9).
    */
@@ -85,9 +85,9 @@ export interface LiveSession {
 /**
  * The one reading (chat-state.ts) for a chat in this store.
  *
- * No holder is passed: every view over this store lists chats an agent of ours
- * is attached to, and a held chat is by definition one where ours is not
- * (heldElsewhere). The chat's own screen is where the two meet.
+ * No external session is passed: every view over this store lists chats an
+ * agent of ours is attached to, and a chat open elsewhere is by definition one
+ * where ours is not (openElsewhere). The chat's own screen is where the two meet.
  */
 export function liveState(s: LiveSession): ChatState {
   return chatState({
@@ -111,15 +111,15 @@ export function waitsOnYou(s: LiveSession): boolean {
 /** Working right now, as opposed to stopped for an answer or asleep. */
 export function isRunning(s: LiveSession): boolean {
   return s.state === 'thinking' || s.state === 'streaming' || s.state === 'waiting_for_agents' || s.state === 'running_tool'
-    // Folding itself up is work, and the longest of them: a chat mid-fold that
+    // Compacting counts as running, and is the longest state: a compacting chat that
     // read as not running dropped off the list of what is being worked on for
     // the two minutes it takes (bw-ryh3.1).
-    || s.state === 'summarising';
+    || s.state === 'compacting';
 }
 
 /**
  * Attached and alive — working, or stopped mid-turn waiting for you. What a
- * board card means by "being worked on": a chat holding a permission card is
+ * board card means by "being worked on": a chat showing a permission prompt is
  * the most alive thing on the board, not the least.
  */
 export function isLive(s: LiveSession): boolean {
@@ -128,12 +128,12 @@ export function isLive(s: LiveSession): boolean {
 
 const listeners = new Set<() => void>();
 let sessions: LiveSession[] = [];
-/** How to stop reading the helper's feed off the window's one connection. */
+/** How to stop reading the server's feed off the window's one connection. */
 let stop: (() => void) | null = null;
 /** Rebuilt on every change so `useSyncExternalStore` sees a new reference. */
 let snapshot: LiveSession[] = sessions;
 /**
- * The conversations a live process is holding, by the tool's own id.
+ * The conversations open in a live external process, by the tool's own id.
  *
  * `null` until the stream has said — which is not the same as "none", and the
  * difference matters: the list arrives from a fetch already marked, and an
@@ -144,45 +144,44 @@ let running: Set<string> | null = null;
  * What each of those conversations is doing, by the same id, `null` until the
  * stream has said for the same reason as above.
  *
- * Held apart from the set because the set is what the writing box turns on —
- * one question, answered the same way it always was — while this is what the
- * screen draws, and a screen that cannot say what a chat is doing must still
- * be able to say that somebody is in there (bw-96is).
+ * Kept separate from the set because the composer depends only on the set,
+ * while this is what the screen renders, and a screen that cannot say what a
+ * chat is doing must still be able to say that it is open elsewhere (bw-96is).
  */
-let holds: Map<string, HeldChat> | null = null;
+let externalSessions: Map<string, ExternalSession> | null = null;
 /**
- * The stream has said who is holding chats at least once since this page was
- * loaded, which is a different question from whether it is speaking now.
+ * The stream has reported external sessions at least once since this page was
+ * loaded, which is a different question from whether it is connected now.
  *
- * The two together are what a screen needs to be honest after a drop. `holds`
+ * The two together are what a screen needs to be accurate after a disconnect. `externalSessions`
  * goes back to null when the connection dies, and null means "nobody has said"
  * — so every screen falls back to the answer it was handed when it was built:
  * the open chat to the facts it fetched when the chat was opened, a row to the
  * list it fetched when the list was drawn. Before the stream has ever spoken
  * those are the freshest thing there is. After it has spoken and gone away
- * they are older than what was just thrown out, and a held chat would start
+ * they are older than what was just discarded, and an external session would start
  * spinning again and count its seconds from a moment long gone (bw-96is.22).
  */
-let saidWhoHolds = false;
-/** When the stream last said who holds what, ms since the epoch, or null. */
+let externalSessionsReported = false;
+/** When the stream last reported external sessions, ms since the epoch, or null. */
 let runningAt: number | null = null;
 /**
- * The helper on the other end of the stream is not saying what this page reads.
+ * The server on the other end of the stream is not sending what this page reads.
  *
  * It is one process, started once, and nothing restarts it when its own code
- * changes (bw-kr4m) — so a page served after an update talks to a helper from
- * before it. The morning this was written the helper had been up since 10:51
- * and the page since 13:48, and the word for who is holding a chat had changed
- * cargo in between: the page read a field the old helper does not send, threw
- * inside its own message handler, and from that moment said NOTHING about any
- * held chat — no moving mark, no badge — for as long as the tab stayed open.
+ * changes (bw-kr4m) — so a page served after an update talks to a server from
+ * before it. The morning this was written the server had been up since 10:51
+ * and the page since 13:48, and the external session frame had changed shape
+ * in between: the page read a field the old server does not send, threw
+ * inside its own message handler, and from then on showed NOTHING about any
+ * external session (no spinner, no badge) for as long as the tab stayed open.
  * Every other fact went on arriving, so the screen looked healthy and was
  * simply, permanently wrong about the one thing this job is about (bw-96is.24).
  *
- * So a frame this page cannot read is a fact about the helper rather than a
+ * So a frame this page cannot read is a fact about the server rather than a
  * crash: it is said out loud on the screen, the rest of the stream is left
  * working, and it clears itself the moment a frame arrives that does read —
- * which is what a restarted helper sends, so the tab heals without a reload.
+ * which is what a restarted server sends, so the tab heals without a reload.
  */
 let mismatched = false;
 /**
@@ -226,23 +225,23 @@ const usage = new Map<string, PlanUsage>([
 ]);
 
 /**
- * One account's figure, under the brand it belongs to.
+ * One account's figure, under the provider it belongs to.
  *
- * An allowance belongs to a login, not to a brand: the work account and the
- * personal one have their own hours, and one figure per brand drew whichever
+ * A usage limit belongs to a login, not to a provider: the work account and the
+ * personal one have their own hours, and one figure per provider drew whichever
  * arrived last over both (bw-5ihw.8). `null` is the account the computer
  * itself is signed in with, which is what every chat meant before accounts
  * existed.
  */
-export function usageKey(brand: Brand, profile: string | null | undefined): string {
-  return `${brand}/${profile ?? SYSTEM_PROFILE}`;
+export function usageKey(provider: Provider, profile: string | null | undefined): string {
+  return `${provider}/${profile ?? SYSTEM_PROFILE}`;
 }
 
 /**
  * How long a figure stands on screen without being said again.
  *
  * The sidecar says it every thirty seconds whether it moved or not, so silence
- * is not a number holding still — it is nobody left to say one. Three beats,
+ * does not mean the number is unchanged; it means nothing is sending it. Three beats,
  * because one missed read is ordinary and the chip should not blink over it.
  *
  * A closed connection is not the only way the figure stops arriving, and it is
@@ -280,8 +279,8 @@ function everyFigureGoes(): boolean {
   figureTimers.forEach((t) => clearTimeout(t));
   figureTimers.clear();
   let letGo = false;
-  usage.forEach((held, key) => {
-    if (held === NOTHING_KNOWN) return;
+  usage.forEach((figure, key) => {
+    if (figure === NOTHING_KNOWN) return;
     usage.set(key, NOTHING_KNOWN);
     letGo = true;
   });
@@ -329,7 +328,7 @@ function fromSummary(
 ): LiveSession {
   return {
     id: s.id,
-    brand: s.brand,
+    provider: s.provider,
     model: s.model,
     externalId: s.externalId,
     projectId: s.projectId,
@@ -389,10 +388,10 @@ function moves(id: string, next?: SessionState): boolean {
  * both read it from here, so what a chat has been at for forty seconds says
  * forty on either of them.
  *
- * The rule is the piece of work, not the event: two reads in a row are both
+ * The rule is the task, not the event: two reads in a row are both
  * `running_tool` with the same words, and restarting on the second would show a
  * forty-second turn as one. The same state carrying the same label is the same
- * piece of work, so the count carries on; anything else is a new one and starts
+ * task, so the count continues; anything else is a new one and starts
  * where it arrived (bw-f1q.17).
  *
  * Pulled out of the switch it lives in and made pure, because a mistake in it
@@ -403,7 +402,7 @@ export function countingFrom(
   had: { state: SessionState; activity: string; busySince: string | null } | undefined,
   now: { state: SessionState; label: string; at: string },
 ): string | null {
-  // Not working, so nothing to count; a chat waiting on the reader counts too,
+  // Not working, so nothing to count; a chat waiting on the user counts too,
   // which is what `counting` decides.
   if (!counting(now.state)) return null;
   const same = had && had.state === now.state && had.activity === now.label;
@@ -411,10 +410,10 @@ export function countingFrom(
 }
 
 /**
- * Say, or stop saying, that the helper is not speaking this page's words.
+ * Say, or stop saying, that the server's frames do not match this page's code.
  *
  * Only on a change, because it is read through the same subscription every
- * other fact on this stream is and a helper that is out of step is out of step
+ * other fact on this stream is, and a server that is out of step is out of step
  * on every frame it sends.
  */
 function noteMismatch(now: boolean): void {
@@ -427,41 +426,41 @@ function absorb(frame: WatchFrame): void {
   // Tasks, task types and grids changing (docs/tasks.md) are about no chat, so
   // this store has nothing to do with them; their hooks read them off the same
   // feed. Read as an event they threw, and the throw was taken for an old
-  // helper: the list said "Chat status is unavailable" after every task or grid
-  // change until the next holds frame cleared it.
+  // server: the list said "Chat status is unavailable" after every task or grid
+  // change until the next running frame cleared it.
   const named = frame as { kind?: unknown; type?: unknown };
   if (typeof named.kind === 'string' && named.kind.endsWith('.changed')) return;
   if (typeof named.type === 'string' && named.type.endsWith('.changed')) return;
   if (frame.kind === 'usage') {
-    const key = usageKey(frame.brand ?? 'claude', frame.profile);
+    const key = usageKey(frame.provider ?? 'claude', frame.profile);
     usage.set(key, frame.usage);
     figureSaid(key);
     listeners.forEach((fn) => fn());
     return;
   }
   if (frame.kind === 'running') {
-    // An older helper sends this same word carrying the old cargo — a list of
+    // An older server sends this same word carrying the old cargo — a list of
     // bare ids where this reads a list of chats and what each is doing. Read
     // blind it threw, and a throw here is invisible: the page went on drawing
-    // everything else and never said another word about a held chat.
+    // everything else and never showed another external session.
     //
     // What is known is then nothing, and `null` is how this file spells that
     // everywhere else — the same answer a dropped stream gives, and for the
-    // same reason. Keeping a memory would let the writing box open on a chat
+    // same reason. Keeping a memory would let the message input open on a chat
     // somebody is in (bw-dmxj.12).
-    if (!Array.isArray(frame.holds)) {
+    if (!Array.isArray(frame.sessions)) {
       running = null;
-      holds = null;
+      externalSessions = null;
       runningAt = null;
       mismatched = true;
       announce();
       return;
     }
     noteMismatch(false);
-    running = new Set(frame.holds.map((h) => h.id));
-    holds = new Map(frame.holds.map((h) => [h.id, h]));
+    running = new Set(frame.sessions.map((h) => h.id));
+    externalSessions = new Map(frame.sessions.map((h) => [h.id, h]));
     runningAt = Date.now();
-    saidWhoHolds = true;
+    externalSessionsReported = true;
     announce();
     return;
   }
@@ -494,8 +493,8 @@ function absorb(frame: WatchFrame): void {
     // profile switch keeps the chat and replaces the conversation under it
     // (registry.rs, `switch_profile`) — so what it is and where it works are
     // taken from here; what it is doing still comes from its own events.
-    const { id, brand, externalId, projectId, projectPath, cwd } = fromSummary(frame.session);
-    if (sessions.some((s) => s.id === id)) patch(id, { brand, externalId, projectId, projectPath, cwd });
+    const { id, provider, externalId, projectId, projectPath, cwd } = fromSummary(frame.session);
+    if (sessions.some((s) => s.id === id)) patch(id, { provider, externalId, projectId, projectPath, cwd });
     else sessions = [...sessions, fromSummary(frame.session)];
     announce();
     return;
@@ -509,7 +508,7 @@ function absorb(frame: WatchFrame): void {
       ...sessions,
       {
         id: e.sessionId,
-        brand: e.brand,
+        provider: e.provider,
         model: null,
         // The event says a chat exists, not what the tool calls it; the
         // snapshot that follows carries that.
@@ -523,7 +522,7 @@ function absorb(frame: WatchFrame): void {
         waitingFor: null,
         busySince: e.at,
         // A chat that has just come into being has not been spoken in yet; the
-        // message he sends it arrives on its own event, below.
+        // message they send it arrives on its own event, below.
         lastSpokeAt: null,
         startedAt: e.at,
         lastActiveAt: e.at,
@@ -538,7 +537,7 @@ function absorb(frame: WatchFrame): void {
     // the order the manager is reading (bw-zhs9).
     case 'message.started':
       if (e.role !== 'user') return;
-      // A chat being read replays his old messages onto this stream, each one
+      // A chat being read replays their old messages onto this stream, each one
       // stamped with the moment it was read. A sleeping chat did nothing,
       // whatever is coming down its log (movesTheClock, bw-4wcd.9).
       if (!moves(e.sessionId)) return;
@@ -588,7 +587,7 @@ function absorb(frame: WatchFrame): void {
 }
 
 /**
- * The stream has been away, so what happened outside this app while it was gone
+ * The stream has been away, so what happened outside this app while it had been removed
  * was said to nobody. Cleared by the snapshot that comes back.
  */
 let missedSomething = false;
@@ -600,23 +599,23 @@ let missedSomething = false;
  * Back to `null`, which every reader of it treats as "not yet said" and answers
  * from the chat's own facts instead. Keeping the last set would be worse than
  * knowing nothing: a chat that started being worked in after the drop would be
- * drawn as free, and the writing box would let a reader wake a second agent on
+ * drawn as free, and the message input would let a reader wake a second agent on
  * somebody else's conversation (bw-dmxj.12). The server refuses that outright,
  * which is what actually holds the door; this is the screen telling the truth
  * about what it knows.
  */
 function dropped(): void {
   missedSomething = true;
-  // Both, together. What each held chat is DOING is the half that goes stale
+  // Both, together. What each external session is DOING is the half that goes stale
   // visibly: the mark keeps spinning and its seconds keep climbing on the last
   // thing a dead connection said, for up to half a minute of retrying, and
   // nothing on screen tells the two apart from a live one. Whether a chat is
-  // held at all is dropped for the older reason — the writing box reads it, and
+  // open elsewhere at all is dropped for the older reason: the composer reads it, and
   // a chat somebody started working in after this would be missing from it
   // (bw-dmxj.12). Neither is an answer once nobody is speaking (bw-96is.22).
-  if (running !== null || holds !== null) {
+  if (running !== null || externalSessions !== null) {
     running = null;
-    holds = null;
+    externalSessions = null;
     runningAt = null;
     announce();
   }
@@ -638,9 +637,9 @@ function subscribe(fn: () => void): () => void {
       try {
         absorb(JSON.parse(data) as WatchFrame);
       } catch {
-        // Whatever else a helper of another age can send that this cannot read,
-        // it gets the same answer as the frame checked by hand above: the page
-        // says the helper does not match and goes on reading the frames it does
+        // Whatever else an older server can send that this cannot read,
+        // it gets the same answer as the frame checked manually above: the page
+        // says the server does not match and goes on reading the frames it does
         // understand, rather than dying inside a handler nobody is watching
         // (bw-96is.24).
         noteMismatch(true);
@@ -671,7 +670,7 @@ export function useLiveSessions(): LiveSession[] {
 /** What a chat is called and who runs it: all a reference badge draws. */
 export interface ChatNameEntry {
   name: string | null;
-  brand: Brand;
+  provider: Provider;
   projectId: string;
 }
 
@@ -684,10 +683,10 @@ function chatNames(): ReadonlyMap<string, ChatNameEntry> {
   namesFrom = snapshot;
   // Rebuilt only when a name, a provider or a project moved: a chat saying
   // another word of its answer is not news to a badge (bw-4slk).
-  const key = snapshot.map((s) => `${s.id}\u0000${s.name ?? ''}\u0000${s.title ?? ''}\u0000${s.brand}\u0000${s.projectId}`).join('\u0001');
+  const key = snapshot.map((s) => `${s.id}\u0000${s.name ?? ''}\u0000${s.title ?? ''}\u0000${s.provider}\u0000${s.projectId}`).join('\u0001');
   if (key === namesKey) return names;
   namesKey = key;
-  names = new Map(snapshot.map((s) => [s.id, { name: s.name || s.title || null, brand: s.brand, projectId: s.projectId }]));
+  names = new Map(snapshot.map((s) => [s.id, { name: s.name || s.title || null, provider: s.provider, projectId: s.projectId }]));
   return names;
 }
 
@@ -722,13 +721,13 @@ export function useLiveSessionWhere(which: (s: LiveSession) => boolean): LiveSes
 /**
  * What the account has spent of its plan, kept fresh by the sidecar.
  *
- * Every page holding this stream is told the same figure at the same moment, so
+ * Every page connected to this stream gets the same figure at the same moment, so
  * two chats side by side — one being worked in, one silent for an hour — read
  * the same number, and the silent one moves while the other spends. No screen
  * asks for it and no chat's traffic decides how fresh it is (bw-dmoe).
  */
-export function usePlanUsage(brand: Brand = 'claude', profile?: string | null): PlanUsage {
-  const key = usageKey(brand, profile);
+export function usePlanUsage(provider: Provider = 'claude', profile?: string | null): PlanUsage {
+  const key = usageKey(provider, profile);
   return useSyncExternalStore(
     subscribe,
     () => usage.get(key) ?? NOTHING_KNOWN,
@@ -737,7 +736,7 @@ export function usePlanUsage(brand: Brand = 'claude', profile?: string | null): 
 }
 
 /**
- * Whether the helper feeding this stream is out of step with the page reading
+ * Whether the server feeding this stream is out of step with the page reading
  * it — almost always because it is still running the code it started with while
  * the page has been served since (bw-kr4m).
  *
@@ -746,7 +745,7 @@ export function usePlanUsage(brand: Brand = 'claude', profile?: string | null): 
  * is working in ever says so. A reader with no line to read concludes the
  * feature does not work (bw-96is.24).
  */
-export function useHelperMismatch(): boolean {
+export function useServerMismatch(): boolean {
   return useSyncExternalStore(
     subscribe,
     () => mismatched,
@@ -793,16 +792,16 @@ export function useRunningSaidAt(): number | null {
  * drives: it has no session of ours to carry an event and no driver to publish
  * a state (§6.3.4).
  */
-export function useHolds(): Map<string, HeldChat> | null {
+export function useExternalSessionMap(): Map<string, ExternalSession> | null {
   return useSyncExternalStore(
     subscribe,
-    () => holds,
+    () => externalSessions,
     () => null,
   );
 }
 
 /**
- * What this page still holds about who is in a chat is out of date: the stream
+ * What this page knows about external sessions is out of date: the stream
  * has spoken about it before, and is not speaking now.
  *
  * The screens keep their own older answer for the moment the stream has not
@@ -815,10 +814,10 @@ export function useHolds(): Map<string, HeldChat> | null {
  * moment minutes gone, is indistinguishable on screen from a chat somebody is
  * really working in (bw-96is.22).
  */
-export function useHeldFactsAreOld(): boolean {
+export function useExternalSessionsStale(): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => saidWhoHolds && holds === null,
+    () => externalSessionsReported && externalSessions === null,
     () => false,
   );
 }
@@ -828,7 +827,7 @@ export function useHeldFactsAreOld(): boolean {
  * app — in Zed, in a terminal, by anything that writes the tools' own session
  * folders.
  *
- * The number itself says nothing; a change in it says "the list you are holding
+ * The number itself means nothing; a change in it means "the list you have
  * is out of date, ask for it again". A view watches it exactly as the working
  * mark above is watched, and for the same reason: nobody is going to reload a
  * tab to find out that a chat was started somewhere else (bw-uivp).
@@ -836,7 +835,7 @@ export function useHeldFactsAreOld(): boolean {
  * Counted for the project asked about and no other, so agents working in the
  * rest of the machine cost this screen nothing (bw-uivp.4). A stream that has
  * been away and come back counts once for every project, because nothing was
- * heard while it was gone (bw-uivp.5).
+ * heard while it had been removed (bw-uivp.5).
  */
 export function useHeardFromOutside(
   project: string,

@@ -5,7 +5,7 @@
 //! provider's own program against that directory — this never sees a password,
 //! never holds a token, and never copies one between directories. What it does
 //! is start the official command with the profile's directory named in the
-//! environment, read what the command prints, and show the person the link and
+//! environment, read what the command prints, and show the user the link and
 //! the code it printed.
 //!
 //! ## Why a terminal and not a pipe
@@ -30,7 +30,7 @@
 //! Whether a sign-in worked is not a thing to read out of the words that
 //! scrolled past. Both programs answer the question directly — `claude auth
 //! status --json` and `codex login status` — so when the command ends, that is
-//! what decides, and the output is only ever shown to the person.
+//! what decides, and the output is only ever shown to the user.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -47,8 +47,8 @@ use serde::Serialize;
 const ANSWER_WITHIN: Duration = Duration::from_secs(30);
 
 /// How long a sign-in nobody finished is kept. Codex says its code expires in
-/// fifteen minutes, and a link left open past that is not worth holding a
-/// process for.
+/// fifteen minutes, and a link left open past that is not worth keeping a
+/// process running for.
 const ABANDONED_AFTER: Duration = Duration::from_secs(20 * 60);
 
 /// The last of the output kept for the screen. Enough to show what went wrong
@@ -95,24 +95,24 @@ pub struct Progress {
     pub url: Option<String>,
     /// The one-time code to type into that page, for the flow that uses one.
     pub code: Option<String>,
-    /// The last of what the program printed, plainly, for the person to read
+    /// The last of what the program printed, plainly, for the user to read
     /// when the state above is not enough to explain itself.
     pub said: String,
     /// What the provider says about the account, once the sign-in has ended.
     pub standing: Option<Standing>,
 }
 
-/// Where a brand keeps its identity, and what it is called on the command line.
-fn program(brand: &str) -> Option<PathBuf> {
-    match brand {
-        "claude" | "codex" => crate::routes::find_tool(brand, &[]),
+/// Where a provider keeps its identity, and what it is called on the command line.
+fn program(provider: &str) -> Option<PathBuf> {
+    match provider {
+        "claude" | "codex" => crate::routes::find_tool(provider, &[]),
         _ => None,
     }
 }
 
-/// The command that signs `brand` in, after the program itself.
-fn signing_in(brand: &str) -> &'static [&'static str] {
-    match brand {
+/// The command that signs `provider` in, after the program itself.
+fn signing_in(provider: &str) -> &'static [&'static str] {
+    match provider {
         "claude" => &["auth", "login"],
         // See the module note: a fixed port cannot be shared, a device code
         // can.
@@ -120,9 +120,9 @@ fn signing_in(brand: &str) -> &'static [&'static str] {
     }
 }
 
-/// The command that asks `brand` who it is signed in as.
-fn asking(brand: &str) -> &'static [&'static str] {
-    match brand {
+/// The command that asks `provider` who it is signed in as.
+fn asking(provider: &str) -> &'static [&'static str] {
+    match provider {
         "claude" => &["auth", "status", "--json"],
         _ => &["login", "status"],
     }
@@ -135,35 +135,35 @@ fn asking(brand: &str) -> &'static [&'static str] {
 /// status` typed into a terminal, and the same as `adapter.rs` does when it
 /// starts a chat on that profile. Naming the directory instead would be a
 /// different question: Claude keeps the account's address beside the config
-/// directory rather than inside it, so pointing at `~/.claude` by hand made it
+/// directory rather than inside it, so pointing at `~/.claude` manually made it
 /// look for `~/.claude/.claude.json`, find nothing, and answer with a `null`
-/// where the owner's own email belongs.
-pub async fn standing(brand: &str, directory: Option<&Path>) -> Standing {
-    let Some(variable) = super::profiles::variable(brand) else {
-        return Standing::unknown(format!("{brand} does not sign in."));
+/// where the user's own email belongs.
+pub async fn standing(provider: &str, directory: Option<&Path>) -> Standing {
+    let Some(variable) = super::profiles::variable(provider) else {
+        return Standing::unknown(format!("{provider} doesn't use accounts."));
     };
-    let Some(program) = program(brand) else {
-        return Standing::unknown(format!("{brand} is not installed on this computer."));
+    let Some(program) = program(provider) else {
+        return Standing::unknown(format!("{provider} is not installed on this computer."));
     };
 
     // Claude is asked on a terminal and Codex through a pipe, because that is
     // what each of them answers on. See `asked_on_a_terminal`.
-    if brand == "claude" {
-        return match asked_on_a_terminal(&program, asking(brand), variable, directory).await {
+    if provider == "claude" {
+        return match asked_on_a_terminal(&program, asking(provider), variable, directory).await {
             Err(why) => Standing::unknown(why),
             Ok(said) => read_claude_status(&said),
         };
     }
 
     let mut command = crate::launch::command(crate::launch::Purpose::Agent, program);
-    command.args(asking(brand));
+    command.args(asking(provider));
     if let Some(directory) = directory {
         command.env(variable, directory);
     }
     command.stdin(std::process::Stdio::null());
 
     let finished = match tokio::time::timeout(ANSWER_WITHIN, command.output()).await {
-        Err(_) => return Standing::unknown(format!("{brand} did not answer in time.")),
+        Err(_) => return Standing::unknown(format!("{provider} did not respond in time.")),
         Ok(Err(why)) => return Standing::unknown(why),
         Ok(Ok(finished)) => finished,
     };
@@ -200,7 +200,7 @@ async fn asked_on_a_terminal(
             pixel_width: 0,
             pixel_height: 0,
         })
-        .map_err(|why| format!("A terminal could not be opened to ask on: {why}"))?;
+        .map_err(|why| format!("Couldn't open a terminal: {why}"))?;
 
     let mut command = crate::launch::in_a_terminal(crate::launch::Purpose::Agent, program);
     for word in words {
@@ -225,10 +225,10 @@ async fn asked_on_a_terminal(
     let mut reader = pair
         .master
         .try_clone_reader()
-        .map_err(|why| format!("The answer could not be read: {why}"))?;
+        .map_err(|why| format!("The answer could not be loaded: {why}"))?;
 
     let reading = tokio::task::spawn_blocking(move || {
-        // The master is held for as long as the reading, so the last handle on
+        // The master is kept open for as long as the reading, so the last handle on
         // the terminal is the child's own and the read ends when it exits.
         let _terminal = pair.master;
         let mut raw = Vec::new();
@@ -241,11 +241,11 @@ async fn asked_on_a_terminal(
         Err(_) => {
             let _ = killer.kill();
             Err(format!(
-                "{} did not answer in time.",
+                "{} did not respond in time.",
                 program.display()
             ))
         }
-        Ok(Err(why)) => Err(format!("The answer could not be read: {why}")),
+        Ok(Err(why)) => Err(format!("The answer could not be loaded: {why}")),
         Ok(Ok(raw)) => Ok(plain(&raw)),
     }
 }
@@ -259,10 +259,10 @@ async fn asked_on_a_terminal(
 fn read_claude_status(said: &str) -> Standing {
     let object = match (said.find('{'), said.rfind('}')) {
         (Some(open), Some(close)) if close > open => &said[open..=close],
-        _ => return Standing::unknown("Claude did not answer in the form it says it does."),
+        _ => return Standing::unknown("Claude did not respond in the form it says it does."),
     };
     let Ok(answer) = serde_json::from_str::<serde_json::Value>(object) else {
-        return Standing::unknown("Claude did not answer in the form it says it does.");
+        return Standing::unknown("Claude did not respond in the form it says it does.");
     };
     let text = |name: &str| {
         answer
@@ -316,7 +316,7 @@ fn read_codex_status(said: &str) -> Standing {
 
 /// One sign-in, running.
 struct Attempt {
-    brand: String,
+    provider: String,
     /// The account's directory, or `None` for the system profile, which signs
     /// in with the environment left alone. See `standing`.
     directory: Option<PathBuf>,
@@ -328,7 +328,7 @@ struct Attempt {
     child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
     /// What the provider said when the program ended, read once and kept.
     ended: Mutex<Option<Standing>>,
-    /// Held so the reader and the writer above stay attached to something.
+    /// Kept so the user and the writer above stay attached to a terminal.
     /// Behind a lock because a terminal is `Send` and not `Sync`, and this
     /// whole registry is shared across tasks.
     _terminal: Mutex<Box<dyn MasterPty + Send>>,
@@ -342,25 +342,25 @@ pub struct SignIns {
 
 /// One account, named the one way, so a Claude profile and a Codex profile of
 /// the same name are two sign-ins and not one.
-fn key(brand: &str, profile: &str) -> String {
-    format!("{brand}/{profile}")
+fn key(provider: &str, profile: &str) -> String {
+    format!("{provider}/{profile}")
 }
 
 impl SignIns {
     /// Start signing `profile` in, replacing any attempt already running for
-    /// it. Replacing rather than refusing: a person who closed the dialog and
-    /// opened it again is asking to start over, and the old process is holding
-    /// a code that has already scrolled off their screen.
+    /// it. Replacing rather than refusing: a user who closed the dialog and
+    /// opened it again is asking to start over, and the old process is waiting
+    /// on a code that has already scrolled off their screen.
     pub async fn start(
         &self,
-        brand: &str,
+        provider: &str,
         profile: &str,
         directory: Option<&Path>,
     ) -> Result<Progress, String> {
-        let variable = super::profiles::variable(brand)
-            .ok_or_else(|| format!("{brand} does not sign in."))?;
-        let program = program(brand)
-            .ok_or_else(|| format!("{brand} is not installed on this computer."))?;
+        let variable = super::profiles::variable(provider)
+            .ok_or_else(|| format!("{provider} doesn't use accounts."))?;
+        let program = program(provider)
+            .ok_or_else(|| format!("{provider} is not installed on this computer."))?;
 
         // The directory has to be there before the program is told to keep an
         // identity in it, or the first thing it does is fail to write. The
@@ -368,7 +368,7 @@ impl SignIns {
         if let Some(directory) = directory {
             std::fs::create_dir_all(directory).map_err(|why| {
                 format!(
-                    "The account's folder could not be made at {}: {why}",
+                    "The account's folder could not be created at {}: {why}",
                     directory.display()
                 )
             })?;
@@ -384,7 +384,7 @@ impl SignIns {
             .map_err(|why| format!("A terminal could not be opened to sign in with: {why}"))?;
 
         let mut command = crate::launch::in_a_terminal(crate::launch::Purpose::Agent, &program);
-        for word in signing_in(brand) {
+        for word in signing_in(provider) {
             command.arg(word);
         }
         if let Some(directory) = directory {
@@ -404,17 +404,17 @@ impl SignIns {
         let reader = pair
             .master
             .try_clone_reader()
-            .map_err(|why| format!("The sign-in's output could not be read: {why}"))?;
+            .map_err(|why| format!("The sign-in's output could not be loaded: {why}"))?;
         let typing = pair
             .master
             .take_writer()
-            .map_err(|why| format!("The sign-in could not be typed into: {why}"))?;
+            .map_err(|why| format!("The sign-in could not be entered into: {why}"))?;
 
         let said = Arc::new(Mutex::new(String::new()));
         drain(reader, Arc::clone(&said));
 
         let attempt = Arc::new(Attempt {
-            brand: brand.to_string(),
+            provider: provider.to_string(),
             directory: directory.map(Path::to_path_buf),
             started: Instant::now(),
             said,
@@ -426,7 +426,7 @@ impl SignIns {
 
         if let Ok(mut running) = self.running.lock() {
             self.forget_the_abandoned(&mut running);
-            if let Some(before) = running.insert(key(brand, profile), Arc::clone(&attempt)) {
+            if let Some(before) = running.insert(key(provider, profile), Arc::clone(&attempt)) {
                 stop(&before);
             }
         }
@@ -435,54 +435,54 @@ impl SignIns {
     }
 
     /// How far along the sign-in is now.
-    pub async fn read(&self, brand: &str, profile: &str) -> Result<Progress, String> {
-        let attempt = self.held(brand, profile)?;
+    pub async fn read(&self, provider: &str, profile: &str) -> Result<Progress, String> {
+        let attempt = self.attempt(provider, profile)?;
         Ok(look(&attempt).await)
     }
 
     /// Type the code the browser handed back. Claude's flow asks for one;
     /// Codex's does not, and there is nothing waiting to read it.
-    pub async fn paste(&self, brand: &str, profile: &str, code: &str) -> Result<Progress, String> {
-        let attempt = self.held(brand, profile)?;
+    pub async fn paste(&self, provider: &str, profile: &str, code: &str) -> Result<Progress, String> {
+        let attempt = self.attempt(provider, profile)?;
         let line = format!("{}\r", code.trim());
         {
             let mut typing = attempt
                 .typing
                 .lock()
-                .map_err(|_| "The sign-in cannot be typed into.".to_string())?;
+                .map_err(|_| "Couldn't send input to the sign-in process.".to_string())?;
             typing
                 .write_all(line.as_bytes())
                 .and_then(|()| typing.flush())
-                .map_err(|why| format!("The code could not be handed over: {why}"))?;
+                .map_err(|why| format!("The code could not be passed over: {why}"))?;
         }
         Ok(look(&attempt).await)
     }
 
     /// Stop a sign-in nobody is going to finish.
-    pub fn cancel(&self, brand: &str, profile: &str) -> Result<(), String> {
+    pub fn cancel(&self, provider: &str, profile: &str) -> Result<(), String> {
         let mut running = self
             .running
             .lock()
-            .map_err(|_| "The sign-ins cannot be reached.".to_string())?;
-        if let Some(attempt) = running.remove(&key(brand, profile)) {
+            .map_err(|_| "Sign-in is unavailable. Try again.".to_string())?;
+        if let Some(attempt) = running.remove(&key(provider, profile)) {
             stop(&attempt);
         }
         Ok(())
     }
 
-    fn held(&self, brand: &str, profile: &str) -> Result<Arc<Attempt>, String> {
+    fn attempt(&self, provider: &str, profile: &str) -> Result<Arc<Attempt>, String> {
         let running = self
             .running
             .lock()
-            .map_err(|_| "The sign-ins cannot be reached.".to_string())?;
+            .map_err(|_| "Sign-in is unavailable. Try again.".to_string())?;
         running
-            .get(&key(brand, profile))
+            .get(&key(provider, profile))
             .cloned()
-            .ok_or_else(|| "That sign-in is not running.".to_string())
+            .ok_or_else(|| "No sign-in is in progress.".to_string())
     }
 
     /// Drop the sign-ins that were opened and walked away from. Their codes
-    /// have expired, and each one is a process and a terminal held open.
+    /// have expired, and each one keeps a process and a terminal open.
     fn forget_the_abandoned(&self, running: &mut HashMap<String, Arc<Attempt>>) {
         let stale: Vec<String> = running
             .iter()
@@ -516,16 +516,16 @@ fn drain(mut reader: Box<dyn Read + Send>, said: Arc<Mutex<String>>) {
             match reader.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    let Ok(mut held) = said.lock() else { break };
-                    held.push_str(&plain(&String::from_utf8_lossy(&buffer[..n])));
-                    if held.len() > KEEP_LAST {
+                    let Ok(mut text) = said.lock() else { break };
+                    text.push_str(&plain(&String::from_utf8_lossy(&buffer[..n])));
+                    if text.len() > KEEP_LAST {
                         // Kept from a character boundary, or the next read
                         // appends to a string cut through the middle of one.
-                        let from = held.len() - KEEP_LAST;
-                        let from = (from..held.len())
-                            .find(|at| held.is_char_boundary(*at))
-                            .unwrap_or(held.len());
-                        *held = held[from..].to_string();
+                        let from = text.len() - KEEP_LAST;
+                        let from = (from..text.len())
+                            .find(|at| text.is_char_boundary(*at))
+                            .unwrap_or(text.len());
+                        *text = text[from..].to_string();
                     }
                 }
             }
@@ -612,7 +612,7 @@ async fn look(attempt: &Attempt) -> Progress {
     let said = attempt
         .said
         .lock()
-        .map(|held| held.clone())
+        .map(|text| text.clone())
         .unwrap_or_default();
 
     let over = attempt
@@ -626,13 +626,13 @@ async fn look(attempt: &Attempt) -> Progress {
     // without somebody starting another sign-in, and asking on every poll
     // would start a process a second.
     let ended = if over {
-        let already = attempt.ended.lock().ok().and_then(|held| held.clone());
+        let already = attempt.ended.lock().ok().and_then(|ended| ended.clone());
         match already {
             Some(standing) => Some(standing),
             None => {
-                let standing = standing(&attempt.brand, attempt.directory.as_deref()).await;
-                if let Ok(mut held) = attempt.ended.lock() {
-                    *held = Some(standing.clone());
+                let standing = standing(&attempt.provider, attempt.directory.as_deref()).await;
+                if let Ok(mut ended) = attempt.ended.lock() {
+                    *ended = Some(standing.clone());
                 }
                 Some(standing)
             }
@@ -680,7 +680,7 @@ mod tests {
         assert_eq!(
             address_in(&said).as_deref(),
             Some("https://claude.com/cai/oauth/authorize?code=true"),
-            "the address the person has to open was lost, and what is left is {said:?}"
+            "the address the user has to open was lost, and what is left is {said:?}"
         );
     }
 

@@ -1,10 +1,10 @@
-//! What Codex keeps of a thread after the thread is gone.
+//! What Codex keeps of a thread after the thread has been removed.
 //!
 //! Codex keeps every thread in three places inside its home: a row in
 //! `state_5.sqlite` (`threads`), its items in `thread_history_1.sqlite`
 //! (`thread_items`, `thread_turns`, `thread_history_projection_state`,
 //! `thread_realtime_items`) and its files on disk (the rollout under
-//! `sessions/YYYY/MM/DD/` and the pictures under `generated_images/<id>/`).
+//! `sessions/YYYY/MM/DD/` and the images under `generated_images/<id>/`).
 //! Codex never removes any of it by itself, and the adapter's delete only
 //! archives the thread.
 //!
@@ -89,14 +89,14 @@ pub async fn sweep_every_home(registry: &WorkbenchRegistry, older_than: Duration
 }
 
 /// Remove one deleted chat's thread from a Codex home: its rows in both
-/// databases, its rollout file(s) and its generated pictures.
+/// databases, its rollout file(s) and its generated images.
 pub fn forget_thread(codex_home: &Path, thread_id: &str) -> Result<(), String> {
     forget_thread_in(codex_home, Path::new("/proc"), thread_id)
 }
 
 /// `forget_thread` with the process list read from `proc_root`. A rollout a
 /// process still holds open is kept, and kept too when the list cannot be
-/// read; the rows and pictures go either way, since the chat is deleted.
+/// read; the rows and images go either way, since the chat is deleted.
 fn forget_thread_in(codex_home: &Path, proc_root: &Path, thread_id: &str) -> Result<(), String> {
     if !is_thread_id(thread_id) {
         return Err(format!("{thread_id} is not a Codex thread id"));
@@ -259,7 +259,7 @@ fn has_table(connection: &Connection, table: &str) -> Result<bool, String> {
         .map_err(text)
 }
 
-/// Delete a thread's rollouts and pictures, and answer the bytes they took.
+/// Delete a thread's rollouts and images, and answer the bytes they took.
 /// A rollout is only deleted inside this home and only when its name carries
 /// the thread's id, whatever path a row names; one already gone is skipped.
 fn remove_files(codex_home: &Path, id: &str, rollouts: &[PathBuf]) -> u64 {
@@ -275,9 +275,9 @@ fn remove_files(codex_home: &Path, id: &str, rollouts: &[PathBuf]) -> u64 {
             bytes += size;
         }
     }
-    let pictures = codex_home.join("generated_images").join(id);
-    let size = super::disk_usage::size_of(&pictures);
-    if std::fs::remove_dir_all(&pictures).is_ok() {
+    let images = codex_home.join("generated_images").join(id);
+    let size = super::disk_usage::size_of(&images);
+    if std::fs::remove_dir_all(&images).is_ok() {
         bytes += size;
     }
     bytes
@@ -504,20 +504,20 @@ mod tests {
         source: &'static str,
         thread_source: Option<&'static str>,
         days_idle: i64,
-        /// Picture-generation items, each about 100 KB of base64.
-        pictures: usize,
+        /// Image-generation items, each about 100 KB of base64.
+        images: usize,
         rollout: bool,
     }
 
     fn threads() -> Vec<Thread> {
         let guardian = r#"{"subagent":{"other":"guardian"}}"#;
         let spawn = r#"{"subagent":{"thread_spawn":{"parent_thread_id":"01a17798-fc25-77a0-8e2a-affddbe09c6f","depth":1,"agent_path":"/root/grass_review","agent_nickname":"Lagrange","agent_role":null}}}"#;
-        let t = |id, source, thread_source, days_idle, pictures, rollout| Thread {
+        let t = |id, source, thread_source, days_idle, images, rollout| Thread {
             id,
             source,
             thread_source,
             days_idle,
-            pictures,
+            images,
             rollout,
         };
         vec![
@@ -532,7 +532,7 @@ mod tests {
         ]
     }
 
-    fn picture_json(id: &str, n: usize) -> String {
+    fn image_json(id: &str, n: usize) -> String {
         // Distinct per row so nothing compresses it away.
         let mut data = String::with_capacity(100_000);
         let seed = format!("{id}{n}");
@@ -607,7 +607,7 @@ mod tests {
             .unwrap();
             tx.execute(
                 "INSERT INTO thread_history_projection_state VALUES (?1, 100, ?2)",
-                params![thread.id, thread.pictures as i64 + 1],
+                params![thread.id, thread.images as i64 + 1],
             )
             .unwrap();
             tx.execute(
@@ -615,18 +615,18 @@ mod tests {
                 params![thread.id, at.timestamp_millis()],
             )
             .unwrap();
-            for n in 0..thread.pictures {
+            for n in 0..thread.images {
                 tx.execute(
                     "INSERT INTO thread_items (thread_id, turn_id, item_id, rollout_ordinal, created_at_ms, item_json, item_type, updated_at_ordinal)
                      VALUES (?1, 'turn-1', ?2, ?3, ?4, ?5, 'imageGeneration', ?3)",
-                    params![thread.id, format!("item-{n}"), n as i64, at.timestamp_millis(), picture_json(thread.id, n)],
+                    params![thread.id, format!("item-{n}"), n as i64, at.timestamp_millis(), image_json(thread.id, n)],
                 )
                 .unwrap();
             }
             tx.commit().unwrap();
-            let pictures = home.join("generated_images").join(thread.id);
-            std::fs::create_dir_all(&pictures).unwrap();
-            std::fs::write(pictures.join(format!("exec-{}.png", thread.id)), [7u8; 4096]).unwrap();
+            let images = home.join("generated_images").join(thread.id);
+            std::fs::create_dir_all(&images).unwrap();
+            std::fs::write(images.join(format!("exec-{}.png", thread.id)), [7u8; 4096]).unwrap();
         }
         // Closing the last connection folds the log into the file.
         drop(state);
@@ -667,7 +667,7 @@ mod tests {
         found
     }
 
-    fn pictures(home: &Path, id: &str) -> bool {
+    fn images(home: &Path, id: &str) -> bool {
         home.join("generated_images").join(id).exists()
     }
 
@@ -693,7 +693,7 @@ mod tests {
             assert_eq!(history_rows(&home, id), 0, "SWEPT_THREAD_KEPT: old agent thread {id} still has history rows");
             assert_eq!(state_rows(&home, id), 0, "SWEPT_THREAD_KEPT: old agent thread {id} still has state rows");
             assert_eq!(rollouts(&home, id), 0, "SWEPT_THREAD_KEPT: old agent thread {id} still has a rollout");
-            assert!(!pictures(&home, id), "SWEPT_THREAD_KEPT: old agent thread {id} still has generated images");
+            assert!(!images(&home, id), "SWEPT_THREAD_KEPT: old agent thread {id} still has generated images");
         }
         assert_eq!(
             rows(&home, STATE, "thread_spawn_edges", "child_thread_id", SPAWN_OLD),
@@ -707,7 +707,7 @@ mod tests {
             assert!(history_rows(&home, id) > 0, "kept thread {id} lost its history rows");
             assert_eq!(state_rows(&home, id), 2, "kept thread {id} lost its state rows");
             assert_eq!(rollouts(&home, id), 1, "kept thread {id} lost its rollout");
-            assert!(pictures(&home, id), "kept thread {id} lost its generated images");
+            assert!(images(&home, id), "kept thread {id} lost its generated images");
         }
     }
 
@@ -751,7 +751,7 @@ mod tests {
         assert!(history_rows(&home, EXEC_OLD) > 0, "the open thread lost its history rows");
         assert_eq!(state_rows(&home, EXEC_OLD), 2, "the open thread lost its state rows");
         assert_eq!(rollouts(&home, EXEC_OLD), 1, "the open thread lost its rollout");
-        assert!(pictures(&home, EXEC_OLD), "the open thread lost its generated images");
+        assert!(images(&home, EXEC_OLD), "the open thread lost its generated images");
         for id in [EXEC_GONE, GUARDIAN_OLD, SPAWN_OLD] {
             assert_eq!(history_rows(&home, id), 0, "old agent thread {id} still has history rows");
             assert_eq!(state_rows(&home, id), 0, "old agent thread {id} still has state rows");
@@ -774,12 +774,12 @@ mod tests {
         assert_eq!(history_rows(&home, APP_YOUNG), 0, "FORGOTTEN_THREAD_KEPT: deleted chat still has history rows");
         assert_eq!(state_rows(&home, APP_YOUNG), 0, "FORGOTTEN_THREAD_KEPT: deleted chat still has state rows");
         assert_eq!(rollouts(&home, APP_YOUNG), 0, "FORGOTTEN_THREAD_KEPT: deleted chat still has a rollout");
-        assert!(!pictures(&home, APP_YOUNG), "FORGOTTEN_THREAD_KEPT: deleted chat still has generated images");
+        assert!(!images(&home, APP_YOUNG), "FORGOTTEN_THREAD_KEPT: deleted chat still has generated images");
         for id in [APP_OLD, EXEC_YOUNG, EXEC_OLD] {
             assert!(history_rows(&home, id) > 0, "thread {id} lost its history rows");
             assert_eq!(state_rows(&home, id), 2, "thread {id} lost its state rows");
             assert_eq!(rollouts(&home, id), 1, "thread {id} lost its rollout");
-            assert!(pictures(&home, id), "thread {id} lost its generated images");
+            assert!(images(&home, id), "thread {id} lost its generated images");
         }
     }
 }

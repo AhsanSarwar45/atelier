@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 /**
  * The Largest chats list leaves room for each chat's name.
  *
- * The manager's report, with a picture of names cut to one or two letters:
+ * The manager's report, with a screenshot of names cut to one or two letters:
  * "the name column needs to be much bigger its not visible at all and the
  * 'open card' badge decreases that space even more" (bw-4j9pr).
  *

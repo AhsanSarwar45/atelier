@@ -1,11 +1,13 @@
-import { expect, test } from '@playwright/test';
-
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { WbpEvent } from '../../src/workbench/protocol';
+import { expect, test } from '@playwright/test';
+
+
 import { discardFixture, makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * Typing `@` in the composer offers the files of the checkout (bw-gr8y.7).
@@ -14,7 +16,7 @@ import { discardFixture, makeFixtureProject } from './fixture-project';
  * the right characters. Only a browser can say that a reader who types `@git-v`
  * SEES a menu — with the file's own icon, its name, and the folder it lives in
  * written dimly beside it — and that picking the top line leaves a badge in the
- * writing box rather than a path he has to read.
+ * message input rather than a path they have to read.
  *
  * The tree is real: a fixture project with real files on disk and a real
  * `.gitignore`, searched through the real `/api/workbench/mention`. Only the chat is a
@@ -47,7 +49,7 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'Tell me which files to look at.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -77,8 +79,8 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'Composer at menu', name: 'Composer at menu', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Composer at menu', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Composer at menu', name: 'Composer at menu', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Composer at menu', cwd: projectPath } }));
 
   let project: { id: string } | null = null;
   try {
@@ -107,12 +109,12 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
       await settled;
       // And then past CodeMirror's `interactionDelay` (75 ms), which ignores
       // Enter on a menu that has only just appeared so that a fast typist
-      // cannot accept a suggestion he has not had time to read. A reader clears
+      // cannot accept a suggestion they have not had time to read. A reader clears
       // it without noticing; a test that types at machine speed does not.
       await page.waitForTimeout(200);
     };
 
-    // Typed the way he types it, into the line he sees.
+    // Typed the way they type it, into the line they see.
     const writing = page.getByTestId('composer-frame').locator('.cm-content');
     await writing.click();
     await typeAndSettle('Look at @git-v', 'git-v');
@@ -129,7 +131,7 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
     // Nothing that has nothing to do with it, and nothing git ignores.
     await expect(menu).not.toContainText('agent-view.tsx');
     await expect(menu).not.toContainText('git-v.js');
-    // The picture is the file tree's picture, not a letter in a circle.
+    // The icon is the file tree's icon, not a letter in a circle.
     await expect(lines.first().locator('img')).toHaveAttribute('data-icon', 'react_ts');
 
     await page.getByTestId('composer-frame').screenshot({
@@ -142,7 +144,7 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
     await page.keyboard.press('Enter');
     await expect(menu).toBeHidden();
     await expect(page.getByTestId('composer')).toHaveValue('Look at @src/workbench/git-view.tsx ');
-    // And what he is left looking at is a badge, not a path (bw-gr8y.6).
+    // And what they are left looking at is a badge, not a path (bw-gr8y.6).
     const badge = page.getByTestId('composer-reference');
     await expect(badge).toHaveCount(1);
     await expect(badge).toHaveAttribute('data-reference', 'src/workbench/git-view.tsx');
@@ -172,7 +174,7 @@ test('typing @ offers the checkout’s files and picking one leaves a badge', as
     await narrowed;
     await expect(menu).toBeVisible();
     await expect(menu).toContainText('designs/');
-    // Every row has a picture, folders included: a row without one sits out of
+    // Every row has an icon, folders included: a row without one sits out of
     // line with the rest of the list.
     await expect(lines.locator('img')).toHaveCount(await lines.count());
 

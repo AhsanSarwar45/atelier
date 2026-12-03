@@ -2,11 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Mentions } from '@/components/markdown-body';
+import { ImageViewer } from '@/workbench/chat-tab';
 import type { TranscriptMessage } from '@/workbench/fold';
+import { INLINE_MEDIA_BOUNDS } from '@/workbench/media-bounds';
 import type { ImageComparison, ImagePayload } from '@/workbench/protocol';
 import { TranscriptRow } from '@/workbench/transcript-rows';
-import { PictureViewer } from '@/workbench/chat-tab';
-import { INLINE_MEDIA_BOUNDS } from '@/workbench/media-bounds';
 
 const mentions: Mentions = { split: (text) => [{ kind: 'text', text }] };
 const image = (alt: string): ImagePayload => ({ mime: 'image/png', dataUrl: `data:image/png;base64,${alt}`, alt });
@@ -65,10 +65,10 @@ describe('structured image comparisons in chat', () => {
     expect(screen.getByText(/missing-before\.png/)).toBeVisible();
   });
 
-  it('opens a comparison as two large pictures held side by side', () => {
-    render(<PictureViewer image={{ mode: 'side_by_side', before: image('Large before'), after: image('Large after') }} onClose={vi.fn()} />);
+  it('opens a comparison as two large images side by side', () => {
+    render(<ImageViewer image={{ mode: 'side_by_side', before: image('Large before'), after: image('Large after') }} onClose={vi.fn()} />);
 
-    expect(screen.getByTestId('picture-viewer-comparison')).toBeVisible();
+    expect(screen.getByTestId('image-viewer-comparison')).toBeVisible();
     expect(screen.getByAltText('Large before')).toBeVisible();
     expect(screen.getByAltText('Large after')).toBeVisible();
   });

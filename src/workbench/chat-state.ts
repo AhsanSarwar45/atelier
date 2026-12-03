@@ -5,8 +5,8 @@
  * answered all of it. The chat's own line drew one word that was either the
  * driver's label or the word "working"; a row in the list drew a pill that was
  * either "ready" or "working"; a board card drew an activity; and the word
- * "working" — the loudest of them — meant only that a live process was holding
- * the conversation, which a terminal sitting at an empty prompt does all night.
+ * "working" — the loudest of them — meant only that a live process had the
+ * conversation open, which a terminal sitting at an empty prompt does all night.
  * The manager's reading of it, 2026-08-21: "just make sure everything about the
  * state of chat is intuitive. currently its awful."
  *
@@ -19,34 +19,34 @@
  * - **where it stands when it is not working** — Ready, Asleep, Stopped,
  *   Failed. One word, and never at the same time as the mark, because a chat
  *   that is working is not also asleep.
- * - **who holds it** — nobody, or another program. This never stands in place
- *   of the other two: it is a badge beside them, so a held chat that is
- *   working says both (bw-96is).
+ * - **where it is open** — only here, or in another program (an external
+ *   session). This never stands in place of the other two: it is a badge beside
+ *   them, so an external session that is working shows both (bw-96is).
  *
  * Pure, and here rather than in a component, because four screens draw it and
  * the whole point is that they cannot disagree.
  */
-import type { SentAway, TranscriptItem } from '@/workbench/fold';
+import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import type { AgentState, RanCall, SessionState } from '@/workbench/protocol';
-import { whatItRan, whileItRuns } from '@/workbench/said-what-it-ran';
+import { whatItRan, whileItRuns } from '@/workbench/tool-call-summary';
 
 // Spelled the long way on purpose: this file is one the chat's own server
 // reads, and Node has no aliases (bw-jaoz.5). A type import beside it may keep
 // the short spelling — it is erased before Node ever sees it.
 import { isOver } from './protocol.ts';
 
-/** Which kind of program is holding a conversation of somebody else's. */
-export type Holder = 'terminal' | 'program';
+/** Which kind of program has an external session open. */
+export type ExternalClient = 'terminal' | 'program';
 
 /**
- * What a held conversation is doing, as far as the machine can tell.
+ * What an external session is doing, as far as the machine can tell.
  *
  * The same vocabulary a chat of ours is drawn from, and not a shorter one:
- * a terminal summarising itself is doing the same thing ours does, and the
+ * a terminal compacting itself is doing the same thing ours does, and the
  * reader is owed the same word for it. What differs between the two is only
  * how much of it the machine can see, which {@link ChatState.told} carries.
  */
-export type HeldDoing = Doing;
+export type ExternalDoing = Doing;
 
 /**
  * A conversation another program holds, as the sidecar reports it.
@@ -56,60 +56,58 @@ export type HeldDoing = Doing;
  * honest answer is that we do not know, not that it is idle. The badge says
  * somebody is in there; nothing pretends to know what they are up to.
  */
-export interface HeldChat {
+export interface ExternalSession {
   /** The tool's own id for the conversation — the id the running set is keyed by. */
   id: string;
-  holder: Holder;
-  doing: HeldDoing;
+  client: ExternalClient;
+  doing: ExternalDoing;
   /** When it started doing THAT — the current step — or null when unknown. */
   since: number | null;
   /**
    * When the turn it is part of began, ms since the epoch, or null when
-   * unknown. Absent reads as unknown, which is what every holder said before
-   * anything counted two clocks.
+   * unknown. Absent reads as unknown, which is what every client reported
+   * before the turn clock was added.
    */
   turnSince?: number | null;
   /**
    * What it is doing, in its own words — the command in flight, the reason a
-   * retry is waiting, how many helpers are out. Absent when the state carries
+   * retry is waiting, how many subagents are running. Absent when the state carries
    * nothing beyond itself.
    */
   detail?: string | null;
   /**
-   * Whether the holder said this itself or we worked it out from its record.
-   * Absent reads as worked out, which is what every reading of a held chat was
-   * before anything told us anything.
+   * Whether the client reported this itself or it was inferred from the
+   * transcript. Absent means inferred, which is how every external session was
+   * read before clients reported their status.
    */
   told?: boolean;
   /**
-   * How long a summarising run usually takes in THIS project, measured from the
+   * How long a compacting run usually takes in THIS project, measured from the
    * runs the app has watched begin and end — or null until it has watched
-   * enough of them, and on every state that is not summarising, which has
+   * enough of them, and on every state that is not compacting, which has
    * nothing to fill a bar with (bw-jaoz.14.9).
    */
   typicalMs?: number | null;
 }
 
 /**
- * The same held chat with what it was doing taken out of it.
+ * The same external session with its activity cleared.
  *
- * For the moment a screen is holding an answer it can no longer stand behind:
- * the stream that keeps this current has dropped, and what it said last is a
- * memory. Who is in there survives that — a terminal does not walk away
- * because a browser lost its connection — and what they were doing does not,
- * because that is the half that was changing second by second. The reading
- * then draws the badge and no mark at all, which is the screen saying it does
- * not know rather than drawing a clock that is still ticking on a dead fact
+ * Used when the live stream that keeps this current has disconnected, so the
+ * last reported activity is stale. The client is kept — a terminal does not
+ * close the chat because the browser lost its connection — but the activity
+ * is dropped, because it changes second by second. The state then shows the
+ * badge and no mark, rather than a timer still counting on stale data
  * (bw-96is.22).
  */
-export function holderOnly(held: HeldChat | null | undefined): HeldChat | null {
-  return held ? { ...held, doing: 'unknown', since: null, turnSince: null, detail: null, told: false } : null;
+export function withoutActivity(session: ExternalSession | null | undefined): ExternalSession | null {
+  return session ? { ...session, doing: 'unknown', since: null, turnSince: null, detail: null, told: false } : null;
 }
 
 /**
  * Which mark stands beside the word.
  *
- * A chat that is doing something and one waiting on the reader each had one;
+ * A chat that is doing something and one waiting on the user each had one;
  * every other standing had a bare word, on a line where every neighbour is a
  * chip with a mark of its own (bw-ja9l.12). The kind is decided here, with the
  * word, because it is the same reading — the chip only knows how to draw it.
@@ -118,7 +116,7 @@ export type StateMark =
   | 'thinking'
   | 'answering'
   | 'running'
-  | 'summarising'
+  | 'compacting'
   | 'retrying'
   | 'helping'
   | 'working'
@@ -132,11 +130,11 @@ export type StateMark =
  * The whole vocabulary for what a chat is doing this second, and the only list
  * any screen draws from.
  *
- * There used to be one word for all of it. A chat summarising itself, one
+ * There used to be one word for all of it. A chat compacting itself, one
  * thinking, one stopped dead on a permission prompt, one retrying after the
- * model refused and one whose helper is doing the work all drew "Working",
+ * model refused and one whose subagent is doing the work all drew "Working",
  * because the only signal read off a running session was a single yes-or-no.
- * The manager's screenshot, 2026-08-22: a two-minute summarising run drawn as
+ * The manager's screenshot, 2026-08-22: a two-minute compacting run drawn as
  * `Working 1h 38m` beside a command card that had already finished.
  *
  * `working` survives as its own member and is not a failure of this list: it is
@@ -149,7 +147,7 @@ export type Doing =
   | 'answering'
   | 'running'
   | 'waiting'
-  | 'summarising'
+  | 'compacting'
   | 'retrying'
   | 'helping'
   | 'working'
@@ -164,10 +162,10 @@ export const DOING_WORD: Record<Doing, string> = {
   thinking: 'Thinking',
   answering: 'Answering',
   running: 'Running',
-  waiting: 'Waiting for you',
-  summarising: 'Summarising',
+  waiting: 'Needs input',
+  compacting: 'Compacting',
   retrying: 'Retrying',
-  helping: 'Background working',
+  helping: 'Running in background',
   working: 'Working',
   idle: 'Idle',
   unknown: '',
@@ -179,7 +177,7 @@ export const DOING_MARK: Record<Doing, StateMark> = {
   answering: 'answering',
   running: 'running',
   waiting: 'waiting',
-  summarising: 'summarising',
+  compacting: 'compacting',
   retrying: 'retrying',
   helping: 'helping',
   working: 'working',
@@ -190,7 +188,7 @@ export const DOING_MARK: Record<Doing, StateMark> = {
 /**
  * Whether seconds are counted beside the word.
  *
- * Everything happening counts, including the wait on the reader — a permission
+ * Everything happening counts, including the wait on the user — a permission
  * prompt that has been up for four minutes is the one number that says so.
  * Nothing at rest counts: a clock ticking beside "Idle" is a claim that
  * something is going on.
@@ -200,7 +198,7 @@ export const DOING_COUNTS: Record<Doing, boolean> = {
   answering: true,
   running: true,
   waiting: true,
-  summarising: true,
+  compacting: true,
   retrying: true,
   helping: true,
   working: true,
@@ -211,14 +209,14 @@ export const DOING_COUNTS: Record<Doing, boolean> = {
 /**
  * Which of them mean the chat owes an answer.
  *
- * The wait on the reader is deliberately not one: it is the chat asking rather
+ * The wait on the user is deliberately not one: it is the chat asking rather
  * than working, and it has always drawn its own mark for exactly that reason.
  */
 const DOING_WORKING: ReadonlySet<Doing> = new Set<Doing>([
   'thinking',
   'answering',
   'running',
-  'summarising',
+  'compacting',
   'retrying',
   'helping',
   'working',
@@ -233,7 +231,7 @@ export function isWorking(doing: Doing): boolean {
 export interface ChatState {
   /** Draw the moving mark: something is happening and the screen must not look still. */
   working: boolean;
-  /** It is not working because it is waiting on the reader — a different mark. */
+  /** It is not working because it is waiting on the user — a different mark. */
   waiting: boolean;
   /** Which of the vocabulary this is, for a screen that draws more than a word. */
   doing: Doing;
@@ -241,7 +239,7 @@ export interface ChatState {
   word: string;
   /**
    * What this particular one is doing, in its own words — the command being
-   * run, the reason a retry is waiting, how many helpers are out. Null when
+   * run, the reason a retry is waiting, how many subagents are running. Null when
    * the state carries nothing beyond itself.
    */
   detail: string | null;
@@ -258,7 +256,7 @@ export interface ChatState {
    * epoch, or null for no count.
    *
    * The step and not the turn. One clock counted the whole answer, so the
-   * manager's screenshot said `1h 38m` beside a summarising run forty seconds
+   * manager's screenshot said `1h 38m` beside a compacting run forty seconds
    * old: a number that cannot say whether anything is stuck, which is the one
    * question it is watched for (bw-jaoz.14.4).
    */
@@ -269,12 +267,12 @@ export interface ChatState {
    * Null when there is nothing more to say than the step already says, which
    * {@link turnWorthSaying} decides. The turn total is not deleted, only moved
    * off the loud number: how long this has been going on overall is worth
-   * knowing, and it is not what the reader is asking when they look at a
+   * knowing, and it is not what the user is asking when they look at a
    * spinner.
    */
   turnSince: number | null;
   /** Set only when another program holds it. */
-  external: { holder: Holder } | null;
+  external: { client: ExternalClient } | null;
 }
 
 /**
@@ -310,17 +308,17 @@ export function turnWorthSaying(step: number | null, turn: number | null): numbe
 const OWN_WORD: Record<SessionState, string> = {
   // Read only for a chat that has something to come back to; one nobody has
   // spoken in yet never reaches this row ({@link standing}).
-  starting: 'Coming back',
+  starting: 'Resuming',
   idle: 'Ready',
   thinking: 'Thinking',
   streaming: 'Answering',
   running_tool: 'Running',
-  waiting_for_agents: 'Background working',
-  waiting_permission: 'Waiting for you',
+  waiting_for_agents: 'Running in background',
+  waiting_permission: 'Needs input',
   // The same word a chat somebody else holds has always drawn for this, and
   // deliberately not the adapter's own ("Compacting"): one event, one word,
   // whoever is driving (bw-ryh3).
-  summarising: 'Summarising',
+  compacting: 'Compacting',
   stopped: 'Stopped',
   errored: 'Failed',
   dormant: 'Asleep',
@@ -335,7 +333,7 @@ const OWN_MARK: Record<SessionState, StateMark> = {
   running_tool: 'running',
   waiting_for_agents: 'helping',
   waiting_permission: 'waiting',
-  summarising: 'summarising',
+  compacting: 'compacting',
   stopped: 'stopped',
   errored: 'failed',
   dormant: 'asleep',
@@ -359,7 +357,7 @@ const OWN_DOING: Record<SessionState, Doing> = {
   running_tool: 'running',
   waiting_for_agents: 'helping',
   waiting_permission: 'waiting',
-  summarising: 'summarising',
+  compacting: 'compacting',
   stopped: 'idle',
   errored: 'idle',
   dormant: 'idle',
@@ -372,13 +370,13 @@ const OWN_WORKING: ReadonlySet<SessionState> = new Set<SessionState>([
   'streaming',
   'running_tool',
   'waiting_for_agents',
-  'summarising',
+  'compacting',
 ]);
 
 /**
  * Whether one of our own states counts seconds beside its word.
  *
- * Working, or waiting on him — the two things that are still going on while he
+ * Working, or waiting on them — the two things that are still going on while they
  * reads them. Exported because the live store stamps the moment they begin and
  * needs the same list the reading uses (live.ts).
  */
@@ -391,7 +389,7 @@ export function counting(state: SessionState): boolean {
  *
  * A chat at work moves between thinking, writing and running a tool many times
  * a second, and nothing read from the server about a chat (its row in a list,
- * what it owes the owner) changes between those steps. Anything that asks the
+ * what it owes the user) changes between those steps. Anything that asks the
  * server again when a chat's state changes keys on this, not on the state, or
  * it asks on every step, in every open window.
  */
@@ -420,8 +418,8 @@ export interface ChatStateInput {
    * it a step clock and this the only place the whole answer's length lives.
    */
   turnSince?: number | null;
-  /** What the sidecar says about the program holding it, when one does. */
-  held?: HeldChat | null;
+  /** The external session the sidecar reports for this chat, if it is open in another program. */
+  externalSession?: ExternalSession | null;
   /**
    * What this one is doing, in its own words — the command being run, why a
    * retry is waiting. Drawn beside the word, never in place of it.
@@ -432,7 +430,7 @@ export interface ChatStateInput {
    * words rather than the wire's.
    *
    * The transcript draws every call as a card, and the card's sentence comes
-   * from one classifier (`said-what-it-ran.ts`): "Running Python: import time;
+   * from one classifier (`tool-call-summary.ts`): "Running Python: import time;
    * time.sleep(45)". The status under that card was drawn from the command
    * itself, so the two said the same call in two vocabularies an inch apart —
    * the manager: "the status message doesn't use the same classifer that the
@@ -459,7 +457,7 @@ function saidOfCall(input: ChatStateInput): [string, string | null] | null {
   // Where the card's own sentence already breaks: "Running Python: import
   // time; time.sleep(45)" is a name and then the thing it was given, and the
   // chip is built out of exactly those two halves — a head that never gives
-  // way and a clause that is cut short on a narrow rail. Split anywhere else
+  // way and a clause that is truncated on a narrow rail. Split anywhere else
   // and the head is a path; not split at all and the rail loses its counter to
   // a sentence that cannot shrink (chat-state-chip.tsx).
   const at = now.indexOf(': ');
@@ -474,7 +472,7 @@ function saidOfCall(input: ChatStateInput): [string, string | null] | null {
  * made and never asked anything. Only the first is coming back from somewhere.
  * The second has no turn to watch, so its clock counted from the moment it was
  * created — a spinner reading `Starting 0s` over a blank chat, and a row beside
- * it saying `Coming back 6s` from a chat that had never been anywhere.
+ * it saying `Resuming 6s` from a chat that had never been anywhere.
  *
  * So a chat nothing has been said in stands where it is, and the word, the
  * mark, whether the mark moves and both clocks all follow from that. Decided
@@ -488,37 +486,35 @@ function standing(input: ChatStateInput): SessionState {
 /**
  * The one reading. Every screen draws this and nothing else.
  *
- * A held chat is read from what the holder says about itself, not from our own
+ * An external session is read from what its client reports, not from our own
  * last state: our state for such a chat is `dormant` — no agent of ours is
- * attached — and drawing "Asleep" over a terminal in the middle of a turn is
- * the exact lie this replaces. The reverse holds too: a chat of ours that is
- * answering is never held, because the server removes provider processes owned
- * by our driver before publishing the outside-owner set. A read-only follower
- * may itself be awake while it tails a held external transcript.
+ * attached — and showing "Asleep" for a terminal in the middle of a turn would
+ * be wrong. The reverse also applies: a chat of ours that is responding is
+ * never an external session, because the server removes provider processes
+ * owned by our driver before publishing the external session set. A read-only
+ * follower may itself be awake while it tails an external transcript.
  */
 export function chatState(input: ChatStateInput): ChatState {
-  const held = input.held ?? null;
-  if (held) {
-    const doing = held.doing;
+  const session = input.externalSession ?? null;
+  if (session) {
+    const doing = session.doing;
     return {
       working: isWorking(doing),
-      // A held chat can be stopped on a permission prompt too, and it draws the
-      // same warning mark ours does. This used to be flatly `false` on the
-      // grounds that a held chat asks its holder rather than this reader — true
-      // of who answers it, and beside the point on a screen whose whole job is
-      // to show that something has stopped and is waiting on a person
-      // (bw-jaoz.14.3).
+      // An external session can be stopped on a permission prompt too, and it
+      // shows the same warning mark ours does. This used to be `false` because
+      // the prompt is answered in the other program, not here; but the screen
+      // still has to show that the chat is waiting for input (bw-jaoz.14.3).
       waiting: doing === 'waiting',
       doing,
       word: DOING_WORD[doing],
-      detail: held.detail ?? null,
-      told: held.told ?? false,
-      // A held chat that is doing nothing is standing there, which is what
-      // "Idle" says; the badge beside it is who is holding it.
+      detail: session.detail ?? null,
+      told: session.told ?? false,
+      // An external session that is doing nothing is "Idle"; the badge beside
+      // it shows which program has it open.
       mark: DOING_MARK[doing],
-      since: DOING_COUNTS[doing] ? held.since : null,
-      turnSince: DOING_COUNTS[doing] ? turnWorthSaying(held.since, held.turnSince ?? null) : null,
-      external: { holder: held.holder },
+      since: DOING_COUNTS[doing] ? session.since : null,
+      turnSince: DOING_COUNTS[doing] ? turnWorthSaying(session.since, session.turnSince ?? null) : null,
+      external: { client: session.client },
     };
   }
 
@@ -553,18 +549,18 @@ export function chatState(input: ChatStateInput): ChatState {
 }
 
 /**
- * Where a helper stands, said in the chat's own words.
+ * Where a subagent stands, in the chat's own state words.
  *
- * A helper has a vocabulary of its own — running, waiting, parked, done,
- * failed, stopped — and the reader is not owed a second one. Each is spoken
- * here as one of ours, so the mark on a helper's card is the mark he already
+ * A subagent has states of its own — running, waiting, parked, done,
+ * failed, stopped — and the user should not have to learn a second set. Each is mapped
+ * here to a chat state, so the mark on a subagent's card is the mark the user already
  * knows from the chat's own line and from the row in the list.
  *
  * `parked` is the only one that needs a word of its own: it is still running,
  * so it wears the running mark, and "Working" would not say the thing that is
  * true about it.
  */
-const HELPER_STANDS: Record<AgentState, { state: SessionState; label: string | null }> = {
+const SUBAGENT_STATES: Record<AgentState, { state: SessionState; label: string | null }> = {
   running: { state: 'running_tool', label: null },
   waiting: { state: 'waiting_permission', label: null },
   parked: { state: 'running_tool', label: 'In background' },
@@ -573,9 +569,9 @@ const HELPER_STANDS: Record<AgentState, { state: SessionState; label: string | n
   stopped: { state: 'stopped', label: null },
 };
 
-/** The last thing this helper produced, or null before it has produced one. */
-function itsLastRow(row: SentAway, items: readonly TranscriptItem[]): TranscriptItem | null {
-  // The call that sent it off is the join key everywhere, not the id the kit
+/** The last thing this subagent produced, or null before it has produced one. */
+function itsLastRow(row: SubagentRow, items: readonly TranscriptItem[]): TranscriptItem | null {
+  // The call that started it is the join key everywhere, not the id the SDK
   // gave the agent: that is what its rows carry (fold.ts, `parentId`).
   const key = row.toolCallId ?? row.id;
   for (let i = items.length - 1; i >= 0; i--) {
@@ -586,11 +582,11 @@ function itsLastRow(row: SentAway, items: readonly TranscriptItem[]): Transcript
 }
 
 /**
- * What one helper is doing this second, for the card that stands in for it.
+ * What one subagent is doing this second, for the card that stands in for it.
  *
- * Read from the helper's own rows rather than from the progress the kit sends
- * about it. The kit reports about twice a minute, so a card drawn from
- * {@link SentAway.doing} alone goes on saying "Reading the router" for half a
+ * Read from the subagent's own rows rather than from the progress the SDK sends
+ * about it. The SDK reports about twice a minute, so a card drawn from
+ * {@link SubagentRow.doing} alone goes on saying "Reading the router" for half a
  * minute after the router was read. Its rows arrive as they happen, and now
  * that they are no longer drawn in the manager's transcript they are exactly
  * what the card is for.
@@ -599,20 +595,20 @@ function itsLastRow(row: SentAway, items: readonly TranscriptItem[]): Transcript
  * clock beside this, and two counts of one thing that disagree by a second is
  * a fault this app has already fixed once (bw-jaoz.6).
  *
- * A helper that has finished settles rather than going blank — Done, Failed,
+ * A subagent that has finished settles rather than going blank — Done, Failed,
  * Stopped — because a card whose line empties reads as a card that has lost
  * track of its own work.
  */
-export function helperState(row: SentAway, items: readonly TranscriptItem[]): ChatState {
-  const { state, label } = HELPER_STANDS[row.state];
-  // Over is over, and waiting is his turn: neither reading is improved by
+export function subagentState(row: SubagentRow, items: readonly TranscriptItem[]): ChatState {
+  const { state, label } = SUBAGENT_STATES[row.state];
+  // Over is over, and waiting is the user's turn: neither reading is improved by
   // whatever row happened to arrive last.
   if (isOver(row.state)) return chatState({ state, label, since: null });
   if (row.state === 'waiting') return chatState({ state, label, since: null, detail: row.doing });
 
   const last = itsLastRow(row, items);
   if (last?.kind === 'tool' && last.status === 'running') {
-    // Its own present-tense line where the kit has sent one for this call, the
+    // Its own present-tense line where the SDK has sent one for this call, the
     // call's own title otherwise. Never the bare name of the tool: the title is
     // what the transcript would have drawn, and this card stands in for it.
     return chatState({ state: 'running_tool', label, since: null, detail: last.summary ?? last.title });
@@ -621,7 +617,7 @@ export function helperState(row: SentAway, items: readonly TranscriptItem[]): Ch
   if (last?.kind === 'message' && last.role === 'assistant' && !last.done) {
     return chatState({ state: 'streaming', label, since: null });
   }
-  // Nothing of its own to read yet, or a moment between rows: the kit's last word.
+  // Nothing of its own to read yet, or a moment between rows: the SDK's last word.
   return chatState({ state, label, since: null, detail: row.doing });
 }
 
@@ -629,7 +625,7 @@ export function helperState(row: SentAway, items: readonly TranscriptItem[]): Ch
  * The two tiers of truth, in the one order they are ever combined.
  *
  * **Told** is a signal the session emitted about itself — our own driver's
- * published state, or a hook the session fired as it began summarising or put a
+ * published state, or a hook the session fired as it began compacting or put a
  * permission prompt up. It is exact.
  *
  * **Read** is what we worked out from the tail of its record. It is a good
@@ -637,7 +633,7 @@ export function helperState(row: SentAway, items: readonly TranscriptItem[]): Ch
  *
  * The order is a rule rather than a preference, because the failure it prevents
  * is one-sided: a read that overrides a told signal draws a confident wrong
- * word (a summarising chat, silent for two minutes, reads as a chat somebody
+ * word (a compacting chat, silent for two minutes, reads as a chat somebody
  * walked away from), while a told signal that overrides a read one is only ever
  * more specific than what it replaced.
  *
@@ -667,14 +663,14 @@ export function whatItIsDoing(now: {
  * own record growing. Ten seconds is long enough to cover the gap between two
  * lines of one answer — a tool call that takes a while writes nothing while it
  * runs — and short enough that a chat somebody walked away from stops claiming
- * to be working while the reader watches it.
+ * to be working while the user watches it.
  */
 export const RECORD_QUIET_MS = 10_000;
 
 /**
- * What a held conversation is doing, from the two signals there are.
+ * What an external session is doing, from the two available signals.
  *
- * The holder's own word wins whenever it gives one: it is the tool saying what
+ * The client's own status wins whenever it reports one: it is the tool saying what
  * it is doing rather than us inferring it from a file. Failing that, the record
  * moving is the only evidence on the machine — measured wrong for liveness
  * (a working chat was silent for 488 seconds, §6.3.4) but right for this, which
@@ -683,9 +679,9 @@ export const RECORD_QUIET_MS = 10_000;
  *
  * Two of the vocabulary's words are not answers to "is anything happening" at
  * all, and neither the status bit nor a modified time will ever reach them: a
- * chat held back by a usage limit, and one whose work is being done by helpers.
+ * chat blocked by a usage limit, and one whose work is being done by subagents.
  * Both are read off the record instead — the words on its last line, and the
- * files of the agents it sent off ({@link tailState}) — and both are preferred
+ * files of the subagents it started ({@link tailState}) — and both are preferred
  * to the timers, which cannot contradict them because they are answering a
  * narrower question.
  *
@@ -694,7 +690,7 @@ export const RECORD_QUIET_MS = 10_000;
  * beat's. It comes back as `turnSince`, the quiet number; `since` is the start
  * of the step, which for a record we are only reading is its last write.
  */
-export function heldDoing(args: {
+export function externalDoing(args: {
   status: string | null;
   statusAt: number | null;
   recordMovedAt: number | null;
@@ -709,16 +705,16 @@ export function heldDoing(args: {
    */
   tail?: TailState | null;
   /**
-   * How many helpers this chat has out and still working, and when the oldest
-   * went off — asked as a question rather than passed as a number, because the
+   * How many subagents this chat has started that are still working, and when the oldest
+   * started — asked as a question rather than passed as a number, because the
    * answer is a directory listing and it is wanted in one case only: a turn of
    * its own that is over while theirs are not. Every other reading below is
    * settled without touching the disk again, and this is not asked at all.
    */
-  helpersOut?: () => { out: number; since: number | null };
+  subagentsOut?: () => { out: number; since: number | null };
   burstAt: number | null;
   now: number;
-}): { doing: HeldDoing; since: number | null; turnSince: number | null; detail?: string | null } {
+}): { doing: ExternalDoing; since: number | null; turnSince: number | null; detail?: string | null } {
   // The status bit says busy and nothing about steps: one clock, and no second
   // number to draw beside it.
   if (args.status === 'busy') return { doing: 'working', since: args.statusAt, turnSince: null };
@@ -727,7 +723,7 @@ export function heldDoing(args: {
   //
   // The last line written is where the current step began: a command is issued,
   // the record moves, and then it runs silently for as long as it runs. That is
-  // the number the reader is watching. The burst's own start is the turn behind
+  // the number the user is watching. The burst's own start is the turn behind
   // it, and it goes in the quiet second place rather than over the top of the
   // step (bw-jaoz.14.4).
   // What the last line SAID, before what its date implies. The two readings are
@@ -747,21 +743,21 @@ export function heldDoing(args: {
   if (args.recordMovedAt === null) return { doing: 'unknown', since: null, turnSince: null };
   const moving = args.now - args.recordMovedAt < RECORD_QUIET_MS;
   if (!moving) {
-    // Its own turn is over and somebody else's is not. A helper's turns are in
+    // Its own turn is over and a subagent's is not. A subagent's turns are in
     // a file of its own and the chat's record says nothing more about it once
-    // it has been sent off, so a chat with three agents mid-flight drew Idle —
+    // it has been started, so a chat with three subagents mid-flight drew Idle —
     // and it is the ordinary way they run: of the 1,445 dispatches on this
-    // machine, 1,344 were answered within two seconds and left the helper
+    // machine, 1,344 were answered within two seconds and left the subagent
     // working detached behind them (2026-08-22).
-    const helpers = args.helpersOut?.() ?? { out: 0, since: null };
-    if (helpers.out > 0) {
+    const subagents = args.subagentsOut?.() ?? { out: 0, since: null };
+    if (subagents.out > 0) {
       return {
         doing: 'helping',
-        since: helpers.since,
+        since: subagents.since,
         // The chat's own turn ended, so there is no turn of its own left to
-        // count: the helpers' own start is the only clock this state has.
+        // count: the subagents' own start is the only clock this state has.
         turnSince: null,
-        detail: helperCount(helpers.out),
+        detail: subagentCount(subagents.out),
       };
     }
     return { doing: 'idle', since: null, turnSince: null };
@@ -778,42 +774,42 @@ export function heldDoing(args: {
  * on it went out and came back with every command it ran: the manager's "the
  * working chip only shows when its running some commands" (bw-jaoz.4).
  *
- * The last thing written says it — but only once the kit's own lines are told
- * from the person's. The kit writes into the person's half of a record: the
+ * The last thing written says it — but only once the SDK's own lines are told
+ * from the user's. The SDK writes into the user's half of a record: the
  * marker it leaves when a turn is stopped, and the echo of every slash command
  * typed. Read as prompts, those left a chat drawing Working for ever, because
  * no answer is ever coming for them. Measured over every record on this machine
  * (2,775 of them, 2026-08-21): 182 that nothing had touched for an hour still
  * read as a turn in flight, and 152 of those were one of those two lines.
  *
- * So the rules, each one measured and each one the kit's own where it has one
+ * So the rules, each one measured and each one the SDK's own where it has one
  * (docs/agent-workbench.md §6.3.5):
  *
- * - The person's own words leave an answer owed. So does a tool's result coming
+ * - The user's own words leave an answer owed. So does a tool's result coming
  *   back, and so does an assistant line that asked for a tool.
  * - An assistant line that only thought leaves the turn in flight: nothing ends
  *   on a thought. No record on this machine ends on one, so this costs nothing
  *   and it is the whole of what a long think looks like from outside.
- * - The line the kit writes when the person stops a turn owes nothing, and
- *   neither does the echo of a slash command. Both are matched with the kit's
+ * - The line the SDK writes when the user stops a turn owes nothing, and
+ *   neither does the echo of a slash command. Both are matched with the SDK's
  *   own patterns, lifted from its reader rather than guessed at.
- * - A compaction's summary owes nothing by itself; the kit does not count it as
- *   something the person said either.
+ * - A compaction's summary owes nothing by itself; the SDK does not count it as
+ *   something the user said either.
  *
  * False, not true, when nothing could be read: a record that is not there
  * cannot say a turn is in flight. What it cannot say is left to the quiet timer
  * above.
  */
 export function answerOwed(
-  // Open, because the kit's own declaration of a stored line is open: three
+  // Open, because the SDK's own declaration of a stored line is open: three
   // named keys and `[k: string]: unknown` for everything else it writes there.
   said: { type?: string; message?: unknown; isCompactSummary?: boolean; [k: string]: unknown } | null,
 ): boolean {
   if (!said) return false;
   if (said.type === 'assistant') return assistantOwes(said.message);
   if (said.type !== 'user') return false;
-  // Not the person talking, per the kit's own reader, which skips it when it
-  // looks for the last thing he said.
+  // Not the user talking, per the SDK's own reader, which skips it when it
+  // looks for the last thing the user said.
   if (said.isCompactSummary === true) return false;
 
   const content = (said.message as { content?: unknown } | null | undefined)?.content;
@@ -825,27 +821,27 @@ export function answerOwed(
       const part = block as { type?: string; text?: unknown } | null;
       if (!part) continue;
       // A tool answering back is the middle of a turn, whatever else is on the
-      // line — the kit stops reading a line the moment it sees one, for the
-      // same reason: it is not the person.
+      // line — the SDK stops reading a line the moment it sees one, for the
+      // same reason: it is not the user.
       if (part.type === 'tool_result') return true;
       if (part.type === 'text' && typeof part.text === 'string') spoken.push(part.text);
     }
   }
   // A line with nothing readable on it — an image, a shape nothing here knows —
-  // is the person putting something there.
+  // is the user putting something there.
   if (spoken.length === 0) return true;
   return spoken.some((line) => {
     const words = line.replaceAll('\n', ' ').trim();
     if (!words) return false;
-    return !STOPPED_BY_HAND.test(words) && !KIT_WROTE_IT.test(words);
+    return !STOPPED_BY_HAND.test(words) && !SDK_WROTE_IT.test(words);
   });
 }
 
 /**
- * The kit's own marker for a turn the person stopped.
+ * The SDK's own marker for a turn the user stopped.
  *
- * Its literal, from the kit's reader (`sdk.mjs`, the pattern it tests a user
- * line against before calling it something he said): a stopped turn and a
+ * Its literal, from the SDK's reader (`sdk.mjs`, the pattern it tests a user
+ * line against before calling it something the user said): a stopped turn and a
  * stopped tool call both write it, differing only inside the brackets.
  */
 const STOPPED_BY_HAND = /^\[Request interrupted by user[^\]]*\]/;
@@ -853,21 +849,21 @@ const STOPPED_BY_HAND = /^\[Request interrupted by user[^\]]*\]/;
 /**
  * A slash command's own echo, and the output it printed.
  *
- * The kit writes both into the person's half of the record. Its own reader
+ * The SDK writes both into the user's half of the record. Its own reader
  * skips any line opening with a tag of this shape; this list is the narrower
- * one — the tags that are the kit talking to itself — because two others of
- * that shape, a helper's finish notice and a reminder pushed into a turn, ARE
+ * one — the tags that are the SDK talking to itself — because two others of
+ * that shape, a subagent's finish notice and a reminder pushed into a turn, ARE
  * things an agent is expected to answer, and calling those settled would put a
  * chat back to sleep in the middle of the turn they started.
  */
-const KIT_WROTE_IT =
+const SDK_WROTE_IT =
   /^<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr)[\s>]/;
 
 /**
  * Whether an assistant's last line leaves its own turn unfinished.
  *
  * Asking for a tool does. Thinking with nothing said does — a turn never ends
- * on a thought, and the kit writes a thought as its own line, so this is what
+ * on a thought, and the SDK writes a thought as its own line, so this is what
  * the middle of a long think looks like from outside (43,814 such lines on this
  * machine, and not one record that ends on one). Anything it actually said is
  * the turn over.
@@ -888,7 +884,7 @@ function assistantOwes(message: unknown): boolean {
   return thought && !spoke;
 }
 
-/** The shape the kit stores a line in, as open as its own declaration of one. */
+/** The shape the SDK stores a line in, as open as its own declaration of one. */
 type StoredLine = { type?: string; message?: unknown; [k: string]: unknown };
 
 /**
@@ -908,16 +904,16 @@ export interface TailState {
 /**
  * What the end of a record names outright, where it names one of those two.
  *
- * A chat held back by a usage limit is doing nothing at all and is not idle: it
- * is waiting on a clock it will not miss, and the reader wants the time it comes
- * round. A chat blocked on a helper is working, but not at anything of its own,
+ * A chat blocked by a usage limit is doing nothing at all and is not idle: it
+ * is waiting on a clock it will not miss, and the user wants the time it comes
+ * round. A chat blocked on a subagent is working, but not at anything of its own,
  * and six minutes of "Working" with no hint that the six minutes belong to
  * somebody else is the reading the manager complained about in its other form.
  *
  * Both are written down, and both were being thrown away. Measured over every
  * record on this machine (1,116 of them, 2026-08-22): 234 lines saying a limit
  * was hit, and 77 records whose last line is one — every one of those chats
- * drawing Idle while it sat waiting for the reset. And 1,445 helper dispatches,
+ * drawing Idle while it sat waiting for the reset. And 1,445 subagent dispatches,
  * of which 101 were still unanswered two seconds later, the longest for 616
  * seconds: ten minutes of a chat claiming to be working at something of its own.
  *
@@ -926,15 +922,15 @@ export interface TailState {
  */
 export function tailState(said: StoredLine | null): TailState | null {
   if (!said || said.type !== 'assistant') return null;
-  // The kit's own flag for a line it wrote in place of an answer. Asked first
-  // because such a line carries text and nothing else, so the helper read below
+  // The SDK's own flag for a line it wrote in place of an answer. Asked first
+  // because such a line carries text and nothing else, so the subagent check below
   // could never match it anyway — but the order says which is meant.
   if (said.isApiErrorMessage === true) return heldByALimit(said.message);
-  return helpersAskedFor(said.message);
+  return subagentsStarted(said.message);
 }
 
 /**
- * The kit's own words for a limit, and the time it lifts.
+ * The SDK's own words for a limit, and the time it lifts.
  *
  * Its literal, over the 234 real lines above: `You've hit your session limit ·
  * resets 4:40pm (Asia/Karachi)` — weekly in place of session on the long ones,
@@ -942,11 +938,11 @@ export function tailState(said: StoredLine | null): TailState | null {
  * and ` · progress saved` after it when the turn was kept.
  *
  * Only the reset survives into the detail. Which limit was hit does not change
- * what the reader does about it, and the time is the whole of what they want.
- * The zone in brackets is dropped: the kit prints this machine's own, and the
+ * what the user does about it, and the time is the whole of what they want.
+ * The zone in brackets is dropped: the SDK prints this machine's own, and the
  * app is read on this machine.
  *
- * Every other thing the kit files as an API error is deliberately left to the
+ * Every other thing the SDK files as an API error is deliberately left to the
  * timers — a server overloaded, a connection lost mid-answer, credits run out,
  * a login gone stale (all four are on this disk). Not one of them names a
  * moment when anything resumes, and drawing Retrying over them would promise
@@ -957,7 +953,7 @@ const A_LIMIT_LIFTING = /\blimit\b[^·]*·\s*(resets\b[^·(]+)/i;
 /**
  * Everything a stored line said in words.
  *
- * The kit's own notices are text blocks like any other, and one of them is
+ * The SDK's own notices are text blocks like any other, and one of them is
  * written in several — so the blocks are joined rather than the first one taken.
  */
 function wordsOn(message: unknown): string {
@@ -978,46 +974,46 @@ function heldByALimit(message: unknown): TailState | null {
   return { doing: 'retrying', detail: lifting[1]!.trim() };
 }
 
-/** The kit's name for sending a helper off, and the name it used before. */
-const A_HELPER_CALL: ReadonlySet<string> = new Set(['Agent', 'Task']);
+/** The SDK's name for the call that starts a subagent, and the name it used before. */
+const SUBAGENT_CALLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
 
-/** How much of a brief fits beside a word, before it is cut short. */
+/** How much of a brief fits beside a word, before it is truncated. */
 const BRIEF_ROOM = 48;
 
 /**
- * The helpers a line sent off and is still waiting on.
+ * The subagents a line started and is still waiting on.
  *
  * A record is written by appending, so a dispatch standing at the END of one is
  * a dispatch nothing has answered yet: the chat is blocked on somebody else's
  * work. Both names are accepted — `Agent` is the call now, `Task` was the call
- * before, and records written by the older kit are still on the disk.
+ * before, and records written by the older SDK are still on the disk.
  *
- * One helper names itself: the brief its sender wrote is on the call, and it
+ * One subagent names itself: the brief its sender wrote is on the call, and it
  * says vastly more than the number 1. Several are a count, because eight briefs
  * do not fit beside a word.
  */
-function helpersAskedFor(message: unknown): TailState | null {
+function subagentsStarted(message: unknown): TailState | null {
   const content = (message as { content?: unknown } | null | undefined)?.content;
   if (!Array.isArray(content)) return null;
   const sent: { description?: unknown; subagent_type?: unknown }[] = [];
   for (const block of content) {
     const part = block as { type?: string; name?: unknown; input?: unknown } | null;
     if (part?.type !== 'tool_use') continue;
-    if (typeof part.name !== 'string' || !A_HELPER_CALL.has(part.name)) continue;
+    if (typeof part.name !== 'string' || !SUBAGENT_CALLS.has(part.name)) continue;
     sent.push((part.input ?? {}) as { description?: unknown; subagent_type?: unknown });
   }
   if (sent.length === 0) return null;
-  return { doing: 'helping', detail: sent.length === 1 ? oneBrief(sent[0]!) : helperCount(sent.length) };
+  return { doing: 'helping', detail: sent.length === 1 ? oneBrief(sent[0]!) : subagentCount(sent.length) };
 }
 
-/** What one helper was sent to do, in as much of the sender's own words as fits. */
+/** What one subagent was started to do, in as much of the sender's own words as fits. */
 function oneBrief(input: { description?: unknown; subagent_type?: unknown }): string {
   const said = typeof input.description === 'string' ? input.description.trim().split('\n')[0]!.trim() : '';
   if (said) return said.length > BRIEF_ROOM ? cutShort(said) : said;
-  // No brief on the call: the kind of helper is the next most useful thing, and
+  // No brief on the call: the subagent type is the next most useful thing, and
   // the count is what is left when the call says neither.
   const kind = typeof input.subagent_type === 'string' ? input.subagent_type.trim() : '';
-  return kind || helperCount(1);
+  return kind || subagentCount(1);
 }
 
 /**
@@ -1025,7 +1021,7 @@ function oneBrief(input: { description?: unknown; subagent_type?: unknown }): st
  *
  * Cut on the character alone it reads as broken rather than shortened — "holds
  * at the e…" — so the last part-word goes with it, unless dropping it would
- * throw away most of what there was room for.
+ * discard most of what there was room for.
  */
 function cutShort(said: string): string {
   const room = said.slice(0, BRIEF_ROOM - 1);
@@ -1034,18 +1030,18 @@ function cutShort(said: string): string {
 }
 
 /** The count, said the way a reader says it. */
-export function helperCount(out: number): string {
-  return out === 1 ? '1 helper' : `${out} helpers`;
+export function subagentCount(out: number): string {
+  return out === 1 ? '1 subagent' : `${out} subagents`;
 }
 
 /**
- * Who has the chat, in words, one per kind of holder — and the only place they
- * are written.
+ * Where the chat is open, one label per kind of external client — and the only
+ * place they are written.
  *
- * Two screens say this: the badge's tooltip on a row, and the line standing
- * where a held chat's writing box would be. They were typed out separately, so
+ * Two places show this: the badge's tooltip on a row, and the line shown in
+ * place of an external session's message input. They were typed out separately, so
  * a wording change had to be made twice and could drift apart between two
- * things the reader sees within a second of each other (bw-96is.13).
+ * things the user sees within a second of each other (bw-96is.13).
  *
  * Who has it, never what they are doing. The mark beside it is the only thing
  * that speaks for that, and a sentence claiming somebody was working
@@ -1054,26 +1050,26 @@ export function helperCount(out: number): string {
  * No full stop: the callers punctuate, because one of them continues the
  * sentence.
  */
-export const HOLDER_WORD: Record<Holder, string> = {
-  terminal: 'Somebody has this chat open in a terminal',
-  program: 'Another program has this chat open',
+export const CLIENT_LABEL: Record<ExternalClient, string> = {
+  terminal: 'This chat is open in a terminal',
+  program: 'This chat is open in another app',
 };
 
 /**
- * The line drawn where a held chat's writing box would be.
+ * The line shown in place of an external session's message input.
  *
  * Here rather than in the component because it has to agree with the mark
  * beside it, and the mark is read here. It said "Somebody is working in this
- * chat" whatever the holder was doing, so a chat whose terminal had gone quiet
+ * chat" whatever the client was doing, so a chat whose terminal had gone quiet
  * drew Idle and a line claiming somebody was working in it, a foot apart
  * (bw-96is.9). What is always true is that they have it open; the working half
  * is added only when the mark says so.
  *
- * "Let go", not "stop": the box comes back when the holder releases the
- * conversation, and a terminal that has merely stopped working still holds it.
+ * It says the input returns when the other session closes the conversation, not
+ * when it stops working: a terminal that has stopped working still has it open.
  */
-export function heldLine(state: ChatState): string {
-  const open = HOLDER_WORD[state.external?.holder ?? 'program'];
+export function externalSessionLine(state: ChatState): string {
+  const open = CLIENT_LABEL[state.external?.client ?? 'program'];
   const now = state.working ? ', and is working in it now' : '';
-  return `${open}${now}. It draws here as it goes; the writing box comes back when they let go of it.`;
+  return `${open}${now}. Output appears here live. The message input returns when the other session closes the chat.`;
 }

@@ -8,9 +8,9 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 /**
  * The chat draws everything the agent does.
  *
- * The manager's fault, 2026-08-17: `/compact` answered and he saw nothing, the
+ * The manager's fault, 2026-08-17: `/compact` answered and they saw nothing, the
  * commands the agent ran had no output on them, and picking bypass in the mode
- * menu came back as a 500. What must hold now is that nothing the kit sends is
+ * menu came back as a 500. What must hold now is that nothing the SDK sends is
  * dropped, that a command opens onto what it ran and printed, and that one
  * control opens the lot (docs/agent-workbench.md §8.2.4).
  *
@@ -47,12 +47,12 @@ interface PastChat {
 }
 
 /**
- * Which of these past chats ran something, by the kit's own record.
+ * Which of these past chats ran something, by the SDK's own record.
  *
- * Asked of the agent kit rather than guessed from the fact that a chat has
+ * Asked of the agent SDK rather than guessed from the fact that a chat has
  * words in it: a conversation that only ever talked owes the screen no command
  * rows, and demanding some of it failed a build that was behaving perfectly
- * (bw-1u1.25). The kit is the sidecar's dependency, not the app's, so it is
+ * (bw-1u1.25). The SDK is the sidecar's dependency, not the app's, so it is
  * resolved from where it actually lives.
  */
 async function thoseThatRanSomething(chats: PastChat[], dir: string): Promise<PastChat[]> {
@@ -106,7 +106,7 @@ async function freshChat(request: APIRequestContext, page: Page): Promise<{ proj
 
   const started = (await (
     await request.post(`${api}/api/workbench/command`, {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
     })
   ).json()) as { id: string };
 
@@ -122,7 +122,7 @@ async function freshChat(request: APIRequestContext, page: Page): Promise<{ proj
  * Sends one turn and waits for it to be on the page.
  *
  * Escape first, because a line starting with `/` opens the command menu and
- * Enter would pick an entry out of it rather than send anything (§7). What each
+ * Enter would extract an entry from it rather than send anything (§7). What each
  * case then waits for is its OWN evidence: waiting to SEE the chat busy races a
  * local command, which answers before a screen can be sampled.
  */
@@ -130,7 +130,7 @@ async function freshChat(request: APIRequestContext, page: Page): Promise<{ proj
  * Lets this chat run a command without stopping to ask.
  *
  * Through the picker, because that is the path the manager uses and the mode
- * the kit refused outright before this job (§3.1) — a case that needs a command
+ * the SDK refused outright before this job (§3.1) — a case that needs a command
  * to have run is also the case that proves the switch took.
  */
 async function letItRun(page: Page): Promise<void> {
@@ -155,12 +155,12 @@ test.describe('the chat draws everything the agent does', () => {
     await freshChat(request, page);
 
     let releaseResponse = () => {};
-    const held = new Promise<void>((resolve) => { releaseResponse = resolve; });
+    const released = new Promise<void>((resolve) => { releaseResponse = resolve; });
     await page.route('**/api/workbench/command', async (route) => {
       const command = route.request().postDataJSON() as { type?: string } | null;
       if (command?.type !== 'prompt.send') return route.continue();
       const response = await route.fetch();
-      await held;
+      await released;
       await route.fulfill({ response });
     });
 
@@ -186,9 +186,9 @@ test.describe('the chat draws everything the agent does', () => {
   /**
    * The line is on the page before the server has heard of it.
    *
-   * The send is held at the door — the request never reaches the sidecar — so
-   * nothing can have been recorded and no echo can be on its way. Anything
-   * drawn under that hold was drawn by this page. Before bw-2c0x nothing was:
+   * The send request is blocked in the browser and never reaches the sidecar,
+   * so nothing can have been recorded and no echo can be on its way. Anything
+   * rendered while it is blocked was rendered by this page. Before bw-2c0x nothing was:
    * the composer emptied and the transcript stayed as it was for a whole round
    * trip, which is what made sending feel like it had not happened.
    */
@@ -197,11 +197,11 @@ test.describe('the chat draws everything the agent does', () => {
     await freshChat(request, page);
 
     let releaseRequest = () => {};
-    const held = new Promise<void>((resolve) => { releaseRequest = resolve; });
+    const released = new Promise<void>((resolve) => { releaseRequest = resolve; });
     await page.route('**/api/workbench/command', async (route) => {
       const command = route.request().postDataJSON() as { type?: string } | null;
       if (command?.type !== 'prompt.send') return route.continue();
-      await held;
+      await released;
       await route.continue();
     });
 
@@ -221,7 +221,7 @@ test.describe('the chat draws everything the agent does', () => {
     releaseRequest();
     await expect(page.getByTestId('user-message').filter({ hasText: text }))
       .toHaveCount(1, { timeout: 60_000 });
-    // Held for a moment against the echo arriving late and doubling the line.
+    // Wait a moment in case a late echo duplicates the line.
     await page.waitForTimeout(3_000);
     await expect(echo).toHaveCount(1);
     await page.screenshot({ path: 'tests/results/sent-line-once-after-echo.png', fullPage: false });
@@ -241,7 +241,7 @@ test.describe('the chat draws everything the agent does', () => {
     await ensureProject(request, 'no-blink');
     await freshChat(request, page);
 
-    // Every mutation anywhere in the chat, as the list of what the reader's own
+    // Every mutation anywhere in the chat, as the list of what the user's own
     // rows said at that moment.
     await page.evaluate(() => {
       const seen: string[][] = [];
@@ -285,7 +285,7 @@ test.describe('the chat draws everything the agent does', () => {
     await bypass.waitFor({ timeout: 30_000 });
     await bypass.click();
 
-    // The mode the kit refused outright until the session was launched with
+    // The mode the SDK refused outright until the session was launched with
     // permission to switch (bw-1u1, §3.1).
     await expect.poll(async () => picker.getAttribute('data-current'), { timeout: 60_000 }).toBe('bypassPermissions');
     await expect(page.getByTestId('steer-error')).toBeHidden();
@@ -308,7 +308,7 @@ test.describe('the chat draws everything the agent does', () => {
     // "prompts for dangerous operations", and measured 2026-08-17 an `echo` is
     // waved straight through — so a case built on one would pass whether the
     // cards worked or not.
-    await say(page, 'Create a file called ask-me-first.txt here holding the word hello. Say nothing else.');
+    await say(page, 'Create a file called ask-me-first.txt here containing the word hello. Say nothing else.');
 
     const card = page.locator('[data-testid="permission-card"][data-ask-state="open"]').first();
     await card.waitFor({ timeout: TURN_MS });
@@ -346,7 +346,7 @@ test.describe('the chat draws everything the agent does', () => {
     // `echo` is waved straight through, so a case built on one would pass
     // whether any of this worked or not (bw-1u1.17).
     await expect(page.getByTestId('mode-picker')).toHaveAttribute('data-current', 'default');
-    await say(page, 'Create a file called ask-me-first.txt here holding the word hello. Say nothing else.');
+    await say(page, 'Create a file called ask-me-first.txt here containing the word hello. Say nothing else.');
     const waiting = page.locator('[data-testid="permission-card"][data-ask-state="open"]').first();
     await waiting.waitFor({ timeout: TURN_MS });
     await waiting.screenshot({ path: 'tests/results/permission-card-waiting.png' });
@@ -358,7 +358,7 @@ test.describe('the chat draws everything the agent does', () => {
       timeout: 60_000,
     });
 
-    // Auto-approve is its own setting, beside the mode. Turned on while the
+    // Auto-approve is its own setting, beside the mode. Enabled while the
     // chat is in plan mode, it leaves the chat in plan mode — the reason it
     // stopped being a mode of its own (bw-q8ehk.1).
     const modes = page.getByTestId('mode-picker');
@@ -388,16 +388,16 @@ test.describe('the chat draws everything the agent does', () => {
     await expect.poll(async () => modes.getAttribute('data-current'), { timeout: 60_000 }).toBe('default');
     await expect(picker).toHaveAttribute('data-current', 'on');
 
-    await say(page, `Create a file called ${written} here holding the word hello. Say nothing else.`);
+    await say(page, `Create a file called ${written} here containing the word hello. Say nothing else.`);
 
     // The card is answered, and marked as answered by the app rather than by
-    // him. Waiting on the resolved card first: an open card that is answered a
+    // them. Waiting on the resolved card first: an open card that is answered a
     // moment later would still satisfy an assertion made the other way round.
     const answered = page.locator('[data-testid="permission-card"][data-answered-by="atelier"]').first();
     await answered.waitFor({ timeout: TURN_MS });
     await expect(answered).toContainText('Approved automatically');
     await answered.screenshot({ path: 'tests/results/auto-approve-card-answered.png' });
-    // And nothing was ever put to him.
+    // And nothing was ever put to them.
     await expect(page.locator('[data-testid="permission-card"][data-ask-state="open"]')).toHaveCount(0);
 
     // The tool actually ran. A card that says "Approved automatically" over a
@@ -405,11 +405,11 @@ test.describe('the chat draws everything the agent does', () => {
     await expect(page.getByTestId('tool-toggle').filter({ hasText: written }).first()).toBeVisible({
       timeout: TURN_MS,
     });
-    // And it still says the app answered it after the chat is closed and
+    // And it still says the app responded it after the chat is closed and
     // opened again. A reopened chat is not replayed in the browser: the server
     // folds the record and sends the finished transcript, and that fold was
     // dropping the mark — the same card came back reading "Allowed", which is
-    // what it says when he pressed it himself (bw-0z25.1).
+    // what it says when they pressed it themselves (bw-0z25.1).
     await page.reload();
     const reopened = page.locator('[data-testid="permission-card"][data-answered-by="atelier"]').first();
     await reopened.waitFor({ timeout: 60_000 });
@@ -426,7 +426,7 @@ test.describe('the chat draws everything the agent does', () => {
     await freshChat(request, page);
     await say(page, '/compact');
 
-    // The answer the kit sent twice and the chat drew neither time. A chat this
+    // The answer the SDK sent twice and the chat drew neither time. A chat this
     // short cannot be compacted, so what must appear is the reason.
     await expect(page.getByTestId('note-row').filter({ hasText: /compact/i }).first()).toBeVisible({
       timeout: TURN_MS,
@@ -439,7 +439,7 @@ test.describe('the chat draws everything the agent does', () => {
     const answer = page.getByTestId('note-row').filter({ hasText: /not enough messages to compact/i });
     await answer.first().waitFor({ timeout: TURN_MS });
 
-    // The kit reports this in two shapes — a status carrying the reason, and a
+    // The SDK reports this in two shapes — a status carrying the reason, and a
     // message it wrote itself with the same sentence in it. Both are kept in
     // the log; exactly one is drawn (§8.2.4). It used to assert "at most one",
     // which zero satisfies, on a machine where the answer may never come at all
@@ -449,7 +449,7 @@ test.describe('the chat draws everything the agent does', () => {
       .evaluate((el) => (el.textContent ?? '').match(/not enough messages to compact/gi)?.length ?? 0);
     expect(drawn, 'the compact answer was not drawn exactly once').toBe(1);
 
-    // And it is the machine speaking, not an echo of what he typed.
+    // And it is the machine speaking, not an echo of what they typed.
     await expect(answer).toHaveCount(1);
     await expect(page.getByTestId('user-message').filter({ hasText: '/compact' })).toHaveCount(1);
   });
@@ -467,7 +467,7 @@ test.describe('the chat draws everything the agent does', () => {
     await row.getByTestId('tool-toggle').click();
     await expect(row).toHaveAttribute('data-open', 'true');
     // What it was asked to do, and what came back — the half the browser used
-    // to throw away (bw-1u1).
+    // to discard (bw-1u1).
     await expect(row.getByTestId('tool-input')).toContainText('echo atelier-was-here');
     await expect(row.getByTestId('tool-output')).toContainText('atelier-was-here');
   });
@@ -481,7 +481,7 @@ test.describe('the chat draws everything the agent does', () => {
     await row.waitFor({ timeout: TURN_MS });
     await expect(row).toHaveAttribute('data-open', 'false');
 
-    // Ctrl+O, because that is the key that does it in his terminal.
+    // Ctrl+O, because that is the key that does it in their terminal.
     await page.keyboard.press('Control+o');
     await expect(row).toHaveAttribute('data-open', 'true');
     await expect(page.getByTestId('toggle-open-all')).toHaveAttribute('data-open-all', 'true');
@@ -497,7 +497,7 @@ test.describe('the chat draws everything the agent does', () => {
     await expect(page.getByTestId('toggle-open-all')).toHaveAttribute('data-open-all', 'false');
   });
 
-  test('the one control shuts a command the reader opened by hand', async ({ page, request }) => {
+  test('the one control shuts a command the user opened manually', async ({ page, request }) => {
     await freshChat(request, page);
     await letItRun(page);
     await say(page, 'Run exactly this in the shell and say nothing else: echo shut-by-one-key');
@@ -513,7 +513,7 @@ test.describe('the chat draws everything the agent does', () => {
     await row.getByTestId('tool-toggle').click();
     await expect(row).toHaveAttribute('data-open', 'true');
 
-    // A row touched by hand used to pin itself for good, so the control that
+    // A row touched manually used to pin itself for good, so the control that
     // opens and shuts every row at once stopped reaching it — and the button
     // reading "show less" did not show less (bw-1u1.24).
     await page.keyboard.press('Control+o');
@@ -523,7 +523,7 @@ test.describe('the chat draws everything the agent does', () => {
     await expect(row).toHaveAttribute('data-open', 'false');
   });
 
-  test('putting the command list away keeps what he typed', async ({ page, request }) => {
+  test('putting the command list away keeps what they typed', async ({ page, request }) => {
     await freshChat(request, page);
 
     await page.getByTestId('composer').fill('/compact');
@@ -531,7 +531,7 @@ test.describe('the chat draws everything the agent does', () => {
     await page.getByTestId('composer').press('Escape');
 
     // The list goes; the line stays. Escape used to empty the box, so a command
-    // he meant to send exactly as typed could not be sent at all (bw-1u1.14).
+    // they meant to send exactly as typed could not be sent at all (bw-1u1.14).
     await expect(page.getByTestId('command-menu')).toBeHidden();
     await expect(page.getByTestId('composer')).toHaveValue('/compact');
   });
@@ -563,7 +563,7 @@ test.describe('the chat draws everything the agent does', () => {
     const project = pickProject(projects);
     const q = new URLSearchParams({ project: project.id, path: project.path });
     const rows = (await (await request.get(`${api}/api/workbench/restore?${q}`)).json()) as PastChat[];
-    // Every past chat of his the KIT's own record says ran something, rather
+    // Every past chat whose SDK record shows a tool call, rather
     // than whichever came first: a conversation that only ever talked owes the
     // screen no command rows (bw-1u1.25).
     const candidates = rows.filter((r) => r.origin === 'terminal' && r.externalId).slice(0, 8);
@@ -583,7 +583,7 @@ test.describe('the chat draws everything the agent does', () => {
             type: 'session.open',
             sessionId: past.sessionId ?? undefined,
             externalId: past.externalId,
-            brand: 'claude',
+            provider: 'claude',
             projectId: project.id,
             projectPath: project.path,
           },
@@ -593,7 +593,7 @@ test.describe('the chat draws everything the agent does', () => {
       await page.goto(`/project?id=${project.id}&tab=chat&chat=${opened.id}`);
       await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
 
-      // The manager's screenshot: the same chat drawn in his terminal showed
+      // The manager's screenshot: the same chat drawn in their terminal showed
       // every command and its output, and drawn here showed sentences alone
       // (§6.3.2).
       const found = await page

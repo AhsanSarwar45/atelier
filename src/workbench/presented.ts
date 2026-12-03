@@ -4,14 +4,14 @@
  * `atelier tool present` prints a widget block, and the chat used to draw it
  * only if the agent then copied that block into its reply. A quarter of the
  * blocks agents presented never reached a reply: the agent presented a
- * screenshot mid-task, wrote "Committing, moving on", and the reader never saw
+ * screenshot mid-task, wrote "Committing, moving on", and the user never saw
  * it (bw-yh4nu). So the call's own output is the widget's source now. The
  * server reads the blocks out of the output before cutting it to size, and
  * keeps them on the call's row as `presented`. Here each presenter call gets
- * a reply row of its own right after it, holding those widgets.
+ * a reply row of its own right after it, containing those widgets.
  *
  * It is a reply rather than part of the command's row so that switching
- * commands off in the chat filter keeps the pictures. A block the agent did
+ * commands off in the chat filter keeps the images. A block the agent did
  * paste into a later reply is drawn there instead, once.
  *
  * An `atelier task` or `atelier grid` call that drew its card is not drawn as
@@ -26,8 +26,8 @@ import type { TranscriptItem, TranscriptMessage, TranscriptTool } from '@/workbe
  * `atelier tool grid`), whose every change prints its card the same way
  * (docs/tasks.md, docs/grids.md), and the app's control commands (`app`,
  * `mcp`, `plugin`, `settings`), which print the control for an action that
- * needs the person instead of taking it, and `atelier sudo`, whose request
- * and extend print the root access card the owner approves.
+ * needs the user instead of taking it, and `atelier sudo`, whose request
+ * and extend print the root access card the user approves.
  */
 const PRESENTER = /\batelier\s+(?:tool\s+present|(?:tool\s+)?(?:task|grid|app|mcp|plugin|settings)|sudo)\b/;
 

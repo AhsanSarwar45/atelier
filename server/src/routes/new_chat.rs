@@ -29,7 +29,7 @@
 //! this being read, and the registry that knows which profiles exist is not
 //! this database. Rather than have the two disagree, the id is stored as
 //! written and the dialog reconciles it against the list it has just fetched:
-//! a default naming a profile that is gone simply is not among the profiles
+//! a default naming a profile that has been removed simply is not among the profiles
 //! offered, and the dialog opens on the system account. The alternative —
 //! checking here — would refuse a save for a profile that was deleted a moment
 //! later anyway, and would still have to be reconciled on the way out.
@@ -47,18 +47,18 @@ use std::collections::BTreeMap;
 use crate::routes::projects::AppState;
 use crate::workbench::profiles;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
 /// Which agent the dialog opens on.
 const PROVIDER: &str = "workbench.new-chat.provider";
 
 /// That the browser's old value has already been carried across, so a second
-/// browser still holding a copy of it cannot undo a choice made since.
+/// browser that still has a copy of it cannot undo a choice made since.
 const MIGRATED: &str = "workbench.new-chat.migrated";
 
 /// The workers choice the dialog opens on, as JSON, or nothing for workers off.
-const WORKERS: &str = "workbench.new-chat.workers";
+pub(crate) const WORKERS: &str = "workbench.new-chat.workers";
 
 /// Whether a new chat starts with the app approving its tool requests, `on`
 /// or `off`. Auto-approve is the app's own setting, so its default is kept
@@ -66,15 +66,15 @@ const WORKERS: &str = "workbench.new-chat.workers";
 /// and account, and never in a provider's folder.
 const AUTO_APPROVE: &str = "workbench.new-chat.auto-approve";
 
-/// Which account of `brand` the dialog opens on.
-fn profile_key(brand: &str) -> String {
-    format!("workbench.new-chat.profile.{brand}")
+/// Which account of `provider` the dialog opens on.
+fn profile_key(provider: &str) -> String {
+    format!("workbench.new-chat.profile.{provider}")
 }
 
 /// The agents a chat can be started with. Spelled here rather than taken from
 /// whatever the caller sent, so a typo cannot become a stored default that no
 /// dialog can ever clear by pressing the star it does not draw.
-const BRANDS: &[&str] = &["claude", "codex", "local"];
+const PROVIDERS: &[&str] = &["claude", "codex", "local"];
 
 /// What a new chat starts as, as the server holds it.
 #[derive(Serialize)]
@@ -84,11 +84,11 @@ struct NewChatDefaults {
     /// as none available, and leaves the dialog on the first agent it can use.
     provider: Option<String>,
     /// The account to open on, per agent, for the agents that have accounts.
-    /// Only brands with a choice stored appear.
+    /// Only providers with a choice stored appear.
     profiles: BTreeMap<String, String>,
     /// Whether the browser's old value has already been carried across.
     migrated: bool,
-    /// The workers choice last used: `{brand, profileId?, model?}`, or `null`
+    /// The workers choice last used: `{provider, profileId?, model?}`, or `null`
     /// for a chat without workers (docs/designs/orchestrator-workers.md).
     workers: Option<serde_json::Value>,
     /// Whether new chats start with auto-approve on.
@@ -105,10 +105,10 @@ struct NewChatDefaults {
 #[serde(tag = "set", rename_all = "camelCase")]
 enum Choosing {
     /// The agent to open on. `null` clears the choice.
-    Provider { brand: Option<String> },
-    /// The account to open `brand` on. `null` clears the choice.
+    Provider { provider: Option<String> },
+    /// The account to open `provider` on. `null` clears the choice.
     Profile {
-        brand: String,
+        provider: String,
         profile: Option<String>,
     },
     /// Where a new chat's workers run. `null` turns workers off.
@@ -120,7 +120,7 @@ enum Choosing {
 /// What the browser sends once, carrying `workbench.new-chat-default` across.
 #[derive(Deserialize)]
 struct Carrying {
-    /// The old value verbatim: a brand, or `ask` for the person having said
+    /// The old value verbatim: a provider, or `ask` for the user having said
     /// they wanted to be asked every time.
     provider: String,
 }
@@ -139,35 +139,35 @@ async fn write(
     Json(asked): Json<Choosing>,
 ) -> Result<Json<NewChatDefaults>, Refusal> {
     match asked {
-        Choosing::Provider { brand } => {
-            let chosen = trimmed(brand.as_deref());
+        Choosing::Provider { provider } => {
+            let chosen = trimmed(provider.as_deref());
             if let Some(named) = chosen {
-                if !BRANDS.contains(&named) {
-                    return Err(unknown_brand(named));
+                if !PROVIDERS.contains(&named) {
+                    return Err(unknown_provider(named));
                 }
             }
             save(&db, PROVIDER, chosen)?;
         }
-        Choosing::Profile { brand, profile } => {
-            let brand = brand.trim();
-            // The brands with accounts are the brands with a directory to point
+        Choosing::Profile { provider, profile } => {
+            let provider = provider.trim();
+            // The providers with accounts are the providers with a directory to point
             // at, which is one list and it lives in `profiles`. `local` runs
             // nothing that signs in, so a default account for it would be a
             // setting no screen could ever show.
-            if profiles::variable(brand).is_none() {
+            if profiles::variable(provider).is_none() {
                 return Err((
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    format!("{brand} does not sign in, so there is no account to start it on."),
+                    format!("{provider} doesn't use accounts."),
                 ));
             }
-            save(&db, &profile_key(brand), trimmed(profile.as_deref()))?;
+            save(&db, &profile_key(provider), trimmed(profile.as_deref()))?;
         }
         Choosing::Workers { workers } => {
             let workers = workers.filter(|choice| !choice.is_null());
             if let Some(choice) = &workers {
-                let brand = choice["brand"].as_str().unwrap_or_default();
-                if !BRANDS.contains(&brand) {
-                    return Err(unknown_brand(brand));
+                let provider = choice["provider"].as_str().unwrap_or_default();
+                if !PROVIDERS.contains(&provider) {
+                    return Err(unknown_provider(provider));
                 }
             }
             save(&db, WORKERS, workers.map(|choice| choice.to_string()).as_deref())?;
@@ -192,7 +192,7 @@ async fn migrate(
 ) -> Result<Json<NewChatDefaults>, Refusal> {
     let already = db
         .setting(MIGRATED)
-        .map_err(|why| unreadable("The new-chat defaults could not be read", why))?
+        .map_err(|why| unreadable("The new-chat defaults could not be loaded", why))?
         .is_some();
 
     if !already {
@@ -201,8 +201,8 @@ async fn migrate(
         // is what it always meant.
         let chosen = trimmed(Some(carried.provider.as_str())).filter(|named| *named != "ask");
         if let Some(named) = chosen {
-            if !BRANDS.contains(&named) {
-                return Err(unknown_brand(named));
+            if !PROVIDERS.contains(&named) {
+                return Err(unknown_provider(named));
             }
         }
         save(&db, PROVIDER, chosen)?;
@@ -216,16 +216,16 @@ async fn migrate(
 fn as_it_stands(db: &AppState) -> Result<NewChatDefaults, Refusal> {
     let read = |key: &str| {
         db.setting(key)
-            .map_err(|why| unreadable("The new-chat defaults could not be read", why))
+            .map_err(|why| unreadable("The new-chat defaults could not be loaded", why))
     };
 
     let mut profiles_chosen = BTreeMap::new();
-    for brand in BRANDS {
-        if profiles::variable(brand).is_none() {
+    for provider in PROVIDERS {
+        if profiles::variable(provider).is_none() {
             continue;
         }
-        if let Some(chosen) = read(&profile_key(brand))? {
-            profiles_chosen.insert((*brand).to_string(), chosen);
+        if let Some(chosen) = read(&profile_key(provider))? {
+            profiles_chosen.insert((*provider).to_string(), chosen);
         }
     }
 
@@ -252,9 +252,9 @@ fn auto_approve_on(db: &crate::db::Database, accounts: Option<&profiles::Profile
     match db.setting(AUTO_APPROVE) {
         Ok(Some(stored)) => stored == "on",
         Ok(None) => accounts.is_some_and(|accounts| {
-            ["claude", "codex"].iter().any(|brand| {
+            ["claude", "codex"].iter().any(|provider| {
                 accounts
-                    .everywhere(brand)
+                    .everywhere(provider)
                     .iter()
                     .any(|(_, directory)| crate::workbench::provider_defaults::legacy_auto_approve(directory))
             })
@@ -273,14 +273,14 @@ fn save(db: &AppState, key: &str, value: Option<&str>) -> Result<(), Refusal> {
         .map_err(|why| unreadable("The new-chat defaults could not be saved", why))
 }
 
-fn unknown_brand(named: &str) -> Refusal {
+fn unknown_provider(named: &str) -> Refusal {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
         format!("There is no agent called {named} to start a chat with."),
     )
 }
 
-/// The database refusing to answer, which is not the person's doing and is not
+/// The database refusing to answer, which is not the user's doing and is not
 /// written as though it were.
 fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
     (StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))
@@ -412,7 +412,7 @@ mod tests {
             &app,
             Method::PUT,
             WHERE,
-            Some(json!({ "set": "provider", "brand": "codex" })),
+            Some(json!({ "set": "provider", "provider": "codex" })),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{said}");
@@ -421,7 +421,7 @@ mod tests {
             &app,
             Method::PUT,
             WHERE,
-            Some(json!({ "set": "profile", "brand": "codex", "profile": "work" })),
+            Some(json!({ "set": "profile", "provider": "codex", "profile": "work" })),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{said}");
@@ -438,12 +438,12 @@ mod tests {
     #[tokio::test]
     async fn a_star_pressed_again_clears_the_choice() {
         let (_db, app) = served();
-        ask(&app, Method::PUT, WHERE, Some(json!({ "set": "provider", "brand": "claude" }))).await;
+        ask(&app, Method::PUT, WHERE, Some(json!({ "set": "provider", "provider": "claude" }))).await;
         let (status, said) = ask(
             &app,
             Method::PUT,
             WHERE,
-            Some(json!({ "set": "provider", "brand": Value::Null })),
+            Some(json!({ "set": "provider", "provider": Value::Null })),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{said}");
@@ -460,7 +460,7 @@ mod tests {
             &app,
             Method::PUT,
             WHERE,
-            Some(json!({ "set": "provider", "brand": "gemini" })),
+            Some(json!({ "set": "provider", "provider": "gemini" })),
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
@@ -475,7 +475,7 @@ mod tests {
             &app,
             Method::PUT,
             WHERE,
-            Some(json!({ "set": "profile", "brand": "local", "profile": "work" })),
+            Some(json!({ "set": "profile", "provider": "local", "profile": "work" })),
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
@@ -494,8 +494,8 @@ mod tests {
         assert_eq!(as_json(&said)["migrated"], json!(true), "{said}");
 
         // The choice changes here, and then a second browser turns up still
-        // holding the value it stored before this setting moved.
-        ask(&app, Method::PUT, WHERE, Some(json!({ "set": "provider", "brand": "codex" }))).await;
+        // with the value it stored before this setting moved.
+        ask(&app, Method::PUT, WHERE, Some(json!({ "set": "provider", "provider": "codex" }))).await;
         let (status, said) = ask(
             &another_browser(&db),
             Method::POST,

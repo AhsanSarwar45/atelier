@@ -39,7 +39,7 @@ pub const EARLIER: (&str, &str, &str) = ("com", "beads", "kanban-ui");
 /// a normal state; the callers then do nothing rather than fall back to a
 /// relative path resolved against wherever the program happened to start.
 /// `ATELIER_DATA_DIR` overrides it, for a person who keeps their data on
-/// another disk and for a check that must not touch the reader's own.
+/// another disk and for a check that must not touch the user's own.
 pub fn data_dir() -> Option<PathBuf> {
     #[cfg(test)]
     if let Some(dir) = TEST_DATA_DIR.with(|dir| dir.borrow().clone()) {
@@ -57,7 +57,7 @@ thread_local! {
 /// changes an app-wide setting the tests beside it would otherwise read.
 #[cfg(test)]
 pub fn use_test_data_dir(dir: &std::path::Path) {
-    TEST_DATA_DIR.with(|held| *held.borrow_mut() = Some(dir.to_path_buf()));
+    TEST_DATA_DIR.with(|cell| *cell.borrow_mut() = Some(dir.to_path_buf()));
 }
 
 /// The rule behind it, kept apart from the environment so it can be tested
@@ -66,7 +66,7 @@ fn resolve_data_dir(override_dir: Option<String>) -> Option<PathBuf> {
     match override_dir.filter(|d| !d.trim().is_empty()) {
         Some(dir) => Some(PathBuf::from(dir)),
         // A test that saves a setting without naming a folder would change
-        // the owner's own: under test the default is a throwaway folder.
+        // the user's own: under test the default is a throwaway folder.
         None if cfg!(test) => Some(std::env::temp_dir().join(format!("atelier-test-data-{}", std::process::id()))),
         None => directories::ProjectDirs::from(QUALIFIER, ORGANISATION, APPLICATION)
             .map(|dirs| dirs.data_dir().to_path_buf()),
@@ -125,26 +125,32 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The file holding this machine's settings and its list of projects.
+/// Give cache files that older builds wrote to `data_dir` under another name
+/// their current names. Called once at startup, before they are read.
+pub fn rename_old_data_files(data_dir: &Path) {
+    crate::workbench::store::legacy_names::rename_data_files(data_dir);
+}
+
+/// The file that stores this machine's settings and its list of projects.
 pub fn settings_db() -> Option<PathBuf> {
     data_dir().map(|dir| dir.join("settings.db"))
 }
 
-/// Where the working rules live — the board tools, the session gates, and the
+/// Where the working rules live: the board tools, the session hooks, and the
 /// workers and skills a session reads.
 ///
 /// The product carries them and lays them down here, so setting a project up
-/// works on a computer that has never held this repository. `RULES_DIR`
+/// works on a computer that has never had a clone of this repository. `RULES_DIR`
 /// overrides it, for tests.
 pub fn rules_dir() -> Option<PathBuf> {
     resolve_dir(std::env::var("RULES_DIR").ok(), data_dir(), "rules")
 }
 
-/// Content-addressed pictures and artifacts imported by the presentation
+/// Content-addressed images and artifacts imported by the presentation
 /// command.
 ///
 /// This one does not follow `ATELIER_DATA_DIR`, and that is the point. A
-/// presented picture is not this copy's own data: it is evidence that some
+/// presented image is not this copy's own data: it is evidence that some
 /// other copy has to draw, because the fence naming it is pasted into a
 /// transcript read somewhere else. Every agent working in a worktree is told
 /// to run a throwaway copy of the app on a port of its own, so a store that
@@ -154,11 +160,11 @@ pub fn rules_dir() -> Option<PathBuf> {
 ///
 /// Sharing one store between every copy on the computer is safe because the
 /// names are the contents' own digests: two copies that store the same
-/// picture write the same bytes to the same name, and nothing here is ever
-/// rewritten. A file is removed only by a cleanup rule the owner set, once no
+/// image write the same bytes to the same name, and nothing here is ever
+/// rewritten. A file is removed only by a cleanup rule the user set, once no
 /// chat of any copy that has written down what it shows still shows it
-/// (`storage_index::Holders`). `ATELIER_PRESENTATION_MEDIA_DIR` overrides it, for a
-/// check that must not write into the reader's store.
+/// (`storage_index::AssetReferences`). `ATELIER_PRESENTATION_MEDIA_DIR` overrides it, for a
+/// check that must not write into the user's store.
 pub fn presentation_media_dir() -> Option<PathBuf> {
     resolve_presentation_media_dir(
         std::env::var("ATELIER_PRESENTATION_MEDIA_DIR").ok(),
@@ -167,7 +173,7 @@ pub fn presentation_media_dir() -> Option<PathBuf> {
 }
 
 /// The chat record of the copy installed for this user: the one copy whose
-/// chats a cleanup in any other copy must never take pictures from unseen.
+/// chats a cleanup in any other copy must never take images from unseen.
 pub fn owner_chats_db() -> Option<PathBuf> {
     shared_presentation_data_dir().map(|dir| dir.join("workbench.db"))
 }
@@ -189,7 +195,7 @@ fn resolve_durable_presentation_media_dir(shared: Option<PathBuf>) -> Option<Pat
 /// `ProjectDirs::data_dir()` is right for a process's own data, but on Linux
 /// it follows `XDG_DATA_HOME`. Using it here let a throwaway presenter report
 /// success after writing the bytes into its throwaway data root; its cleanup
-/// then deleted them and the reader could only draw the image's alt text
+/// then deleted them and the user could only draw the image's alt text
 /// (bw-agw3.1). The home directory itself does not follow XDG data overrides.
 fn shared_presentation_data_dir() -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
@@ -234,14 +240,14 @@ mod tests {
     use super::*;
 
     /// A test that changes settings without naming a folder of its own
-    /// must not change the owner's: under test, the data folder is a
+    /// must not change the user's: under test, the data folder is a
     /// throwaway one in the temp folder.
     #[test]
     fn a_test_never_resolves_the_owners_data_folder() {
         let owners = directories::ProjectDirs::from(QUALIFIER, ORGANISATION, APPLICATION).map(|dirs| dirs.data_dir().to_path_buf());
         let resolved = resolve_data_dir(None).expect("a data folder");
-        assert_ne!(Some(resolved.clone()), owners, "tests resolve the owner's data folder");
-        assert!(resolved.starts_with(std::env::temp_dir()), "tests resolve the owner's data folder: {}", resolved.display());
+        assert_ne!(Some(resolved.clone()), owners, "tests resolve the user's data folder");
+        assert!(resolved.starts_with(std::env::temp_dir()), "tests resolve the user's data folder: {}", resolved.display());
     }
 
     #[test]
@@ -265,7 +271,7 @@ mod tests {
     #[test]
     fn a_copy_with_its_own_data_directory_still_presents_into_the_shared_store() {
         // The bug this is here for: an agent is told to run a throwaway copy of
-        // the app in its worktree, that copy stored the picture under its own
+        // the app in its worktree, that copy stored the image under its own
         // data directory, the presenter printed a fence and exit 0, and the
         // manager's copy — the one actually drawing the transcript — answered
         // the fence with "could not be loaded (404)".
@@ -301,13 +307,13 @@ mod tests {
     }
 
     #[test]
-    fn a_check_can_be_told_to_keep_its_pictures_out_of_the_readers_store() {
+    fn a_check_can_be_told_to_keep_its_images_out_of_the_readers_store() {
         assert_eq!(
             resolve_presentation_media_dir(Some("/tmp/case/media".into()), None),
             Some(PathBuf::from("/tmp/case/media"))
         );
         // A variable set to nothing is not an answer, or a run that exported it
-        // empty would write its pictures to a relative path.
+        // empty would write its images to a relative path.
         assert_eq!(
             resolve_presentation_media_dir(Some("   ".into()), Some("/shared".into())),
             Some(PathBuf::from("/shared/presentation-media"))
@@ -339,7 +345,7 @@ mod tests {
         );
         assert!(
             !start_up.contains("data_dir.join(\"presentation-media\")"),
-            "start-up puts presented pictures back under this copy's own data"
+            "start-up puts presented images back under this copy's own data"
         );
     }
 

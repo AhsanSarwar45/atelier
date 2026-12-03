@@ -1,7 +1,7 @@
 /**
  * A picker you can type into (bw-ov7a.7).
  *
- * What matters here is that a name the reader already knows is reachable by
+ * What matters here is that a name the user already knows is reachable by
  * typing it: the filter narrows on every word, the arrow keys walk what is
  * left, and Enter takes the row they are on.
  */
@@ -15,7 +15,7 @@ const BRANCHES: PickerChoice[] = [
   { value: 'main', label: 'main' },
   { value: 'ours', label: 'ours' },
   { value: 'bw-ov7a.7', label: 'bw-ov7a.7', hint: 'a searchable picker' },
-  { value: 'bw-kl4k.1', label: 'bw-kl4k.1', hint: 'a sent-away card' },
+  { value: 'bw-kl4k.1', label: 'bw-kl4k.1', hint: 'a subagent card' },
 ];
 
 describe('what typing leaves', () => {
@@ -33,7 +33,7 @@ describe('what typing leaves', () => {
   });
 
   it('matches the hint and the hidden keywords too', () => {
-    expect(matchingChoices(BRANCHES, 'sent-away').map((choice) => choice.value)).toEqual([
+    expect(matchingChoices(BRANCHES, 'subagent').map((choice) => choice.value)).toEqual([
       'bw-kl4k.1',
     ]);
     const trees = [{ value: '/home/dev/app/worktrees/bw-1', label: 'bw-1', keywords: '/home/dev/app/worktrees/bw-1' }];
@@ -42,7 +42,7 @@ describe('what typing leaves', () => {
 
   it('needs every word, in whatever order they were typed', () => {
     expect(matchingChoices(BRANCHES, 'picker searchable').map((c) => c.value)).toEqual(['bw-ov7a.7']);
-    expect(matchingChoices(BRANCHES, 'picker sent-away')).toEqual([]);
+    expect(matchingChoices(BRANCHES, 'picker subagent')).toEqual([]);
   });
 
   it('keeps the order it was given', () => {
@@ -75,7 +75,7 @@ describe('the picker on a screen', () => {
     expect(screen.queryByTestId('branch-search')).toBeNull();
   });
 
-  it('narrows the list as the reader types', () => {
+  it('narrows the list as the user types', () => {
     draw();
     fireEvent.click(screen.getByTestId('branch'));
     expect(screen.getAllByRole('option')).toHaveLength(4);
@@ -128,7 +128,7 @@ describe('the picker on a screen', () => {
     expect(onChange).toHaveBeenCalledWith('ours');
   });
 
-  it('marks the chosen row so the reader can see which one it is', () => {
+  it('marks the chosen row so the user can see which one it is', () => {
     draw('ours');
     fireEvent.click(screen.getByTestId('branch'));
     const chosen = screen.getAllByRole('option').filter((row) => row.getAttribute('aria-selected') === 'true');

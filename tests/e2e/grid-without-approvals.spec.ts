@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 /**
- * A grid asks the owner for nothing, in the real app: an agent's draft is a
+ * A grid asks the user for nothing, in the real app: an agent's draft is a
  * live grid at once, its checks change at once, and N/A is set at once. The
  * Grids screen and the waiting bar show no Approve, Discard or N/A buttons.
  *
@@ -67,7 +67,7 @@ test('a grid is live, changed and marked N/A with no owner step', async ({ page,
   const session = 'grid-no-approvals-chat';
   const at = '2026-11-18T08:00:00.000Z';
   execFileSync('sqlite3', [DATABASE, `BEGIN IMMEDIATE;
-    INSERT INTO session (id, brand, external_id, project_id, project_path, cwd, model, permission_mode, effort, title, state, origin, created_at, last_active_at)
+    INSERT INTO session (id, provider, external_id, project_id, project_path, cwd, model, permission_mode, effort, title, state, origin, created_at, last_active_at)
       VALUES (${sql(session)}, 'claude', NULL, ${sql(project.id)}, ${sql(path)}, ${sql(path)}, 'claude-opus-5', 'default', NULL, 'Camera grid', 'dormant', 'app', ${sql(at)}, ${sql(at)});
     INSERT INTO message (session_id, message_id, role, text, at) VALUES (${sql(session)}, 'm0', 'user', 'map the camera area', ${sql(at)});
     COMMIT;`]);
@@ -95,7 +95,7 @@ test('a grid is live, changed and marked N/A with no owner step', async ({ page,
     await act(request, { action: 'na', actor: 'agent', session, slug: 'camera', row: 'sunstar', col: 'perf', payload: { reason: 'sunstar has no frame cost' } });
     expect(query(`SELECT state FROM grid_cell WHERE slug = 'camera' AND row = 'sunstar' AND col = 'perf'`)).toBe('na');
 
-    // The screens ask the owner for nothing.
+    // The screens ask the user for nothing.
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/project?id=${project.id}&tab=tasks&view=grids`);
     await page.getByTestId('grid-list-row').first().waitFor({ timeout: 60_000 });

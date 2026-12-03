@@ -13,10 +13,10 @@ import {
   KEPT,
   type PastEntry,
   pastTranscript,
-  PICTURE_KEPT,
+  IMAGE_KEPT,
   resultText,
   saidByAnyone,
-  saidWithPictures,
+  saidWithImages,
   settledUpTo,
   textOf,
   trimInput,
@@ -49,7 +49,7 @@ describe('reading a chat’s past', () => {
     expect(
       textOf({
         content: [
-          { type: 'thinking', thinking: 'not for the reader' },
+          { type: 'thinking', thinking: 'not for the user' },
           { type: 'text', text: 'the answer' },
         ],
       }),
@@ -61,7 +61,7 @@ describe('reading a chat’s past', () => {
 
 /**
  * The rule the manager photographed: the same chat showed every command and its
- * output in his terminal, and sentences alone here (bw-1u1, §6.3.2).
+ * output in their terminal, and sentences alone here (bw-1u1, §6.3.2).
  */
 describe('a chat’s past comes back with its commands', () => {
   const record = [
@@ -112,13 +112,13 @@ describe('a chat’s past comes back with its commands', () => {
 });
 
 /**
- * A picture pasted into a chat, read back out of that chat's own record.
+ * An image pasted into a chat, read back out of that chat's own record.
  *
  * What the manager saw on 2026-08-20 was the bare words `[Image #1]` sitting in
- * his own message with nothing to click: the record kept the picture in a block
+ * the user's own message with nothing to click: the record kept the image in a block
  * of its own, and reading the words alone threw it away (bw-uu9x).
  */
-describe('a picture in a message comes back with it', () => {
+describe('an image in a message comes back with it', () => {
   /** A one-pixel PNG, small enough to write out here in full. */
   const PIXEL =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -127,8 +127,8 @@ describe('a picture in a message comes back with it', () => {
     source: { type: 'base64', media_type: mime, data },
   });
 
-  it('carries the picture and lifts the harness’s marker out of the words', () => {
-    const said = saidWithPictures({
+  it('carries the image and lifts the harness’s marker out of the words', () => {
+    const said = saidWithImages({
       content: [{ type: 'text', text: 'look at this [Image #1] and tell me why' }, pasted()],
     });
     expect(said.images).toHaveLength(1);
@@ -137,7 +137,7 @@ describe('a picture in a message comes back with it', () => {
     expect(said.text).not.toContain('[Image #');
   });
 
-  it('gives a whole message back as one row, its picture beside its words', () => {
+  it('gives a whole message back as one row, its image beside its words', () => {
     const rows = pastTranscript([
       {
         type: 'user',
@@ -149,8 +149,8 @@ describe('a picture in a message comes back with it', () => {
     expect(rows[0]!.kind === 'said' && rows[0]!.images).toHaveLength(1);
   });
 
-  it('carries every picture a message holds, in the order it holds them', () => {
-    const said = saidWithPictures({
+  it('carries every image a message holds, in the order it holds them', () => {
+    const said = saidWithImages({
       content: [
         { type: 'text', text: 'before [Image #1] after [Image #2] end' },
         pasted(),
@@ -162,14 +162,14 @@ describe('a picture in a message comes back with it', () => {
   });
 
   /**
-   * The number in a marker counts the pictures of the whole conversation, not
+   * The number in a marker counts the images of the whole conversation, not
    * the blocks of the one message. A record of this project's own holds a
    * message whose blocks run png then jpeg while its words read
    * '…[Image #2]…[Image #1]', with the png being the one the prose calls #2. So
    * nothing may be decided from that number (bw-uu9x.6).
    */
-  it('does not read the marker’s number as the picture’s place in the message', () => {
-    const said = saidWithPictures({
+  it('does not read the marker’s number as the image’s place in the message', () => {
+    const said = saidWithImages({
       content: [
         { type: 'text', text: 'the error [Image #2] and the settings [Image #1]' },
         pasted(),
@@ -180,9 +180,9 @@ describe('a picture in a message comes back with it', () => {
     expect(said.text).toBe('the error and the settings');
   });
 
-  it('accounts for an uncarried picture even where the numbers run backwards', () => {
-    const huge = 'A'.repeat(PICTURE_KEPT + 4);
-    const said = saidWithPictures({
+  it('accounts for an uncarried image even where the numbers run backwards', () => {
+    const huge = 'A'.repeat(IMAGE_KEPT + 4);
+    const said = saidWithImages({
       content: [
         { type: 'text', text: 'the error [Image #2] and the settings [Image #1]' },
         pasted(huge),
@@ -201,7 +201,7 @@ describe('a picture in a message comes back with it', () => {
    * touched by lifting one out (bw-uu9x.7).
    */
   it('closes a sentence up once where two markers were pasted back to back', () => {
-    const said = saidWithPictures({
+    const said = saidWithImages({
       content: [
         { type: 'text', text: 'compare [Image #1][Image #2] these' },
         pasted(),
@@ -212,7 +212,7 @@ describe('a picture in a message comes back with it', () => {
   });
 
   it('leaves the spacing of every line the marker was not on alone', () => {
-    const said = saidWithPictures({
+    const said = saidWithImages({
       content: [
         { type: 'text', text: 'see [Image #1]\nname     count\nbuild        4\n' },
         pasted(),
@@ -221,24 +221,24 @@ describe('a picture in a message comes back with it', () => {
     expect(said.text).toBe('see\nname     count\nbuild        4');
   });
 
-  it('draws a message that is a picture and nothing else', () => {
+  it('draws a message that is an image and nothing else', () => {
     const rows = pastTranscript([{ type: 'user', message: { content: [pasted()] } }]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: 'said', text: '' });
     expect(rows[0]!.kind === 'said' && rows[0]!.images).toHaveLength(1);
   });
 
-  it('names and measures a picture too big to carry instead of carrying it', () => {
-    const huge = 'A'.repeat(PICTURE_KEPT + 4);
-    const said = saidWithPictures({
+  it('names and measures an image too big to carry instead of carrying it', () => {
+    const huge = 'A'.repeat(IMAGE_KEPT + 4);
+    const said = saidWithImages({
       content: [{ type: 'text', text: 'this one [Image #1] please' }, pasted(huge)],
     });
     expect(said.images).toHaveLength(0);
     expect(said.text).toBe('this one please\n[image/png, 732 KB]');
   });
 
-  it('names a picture the record holds somewhere else rather than as bytes', () => {
-    const said = saidWithPictures({
+  it('names an image the record holds somewhere else rather than as bytes', () => {
+    const said = saidWithImages({
       content: [
         { type: 'text', text: 'here [Image #1]' },
         { type: 'image', source: { type: 'url', media_type: 'image/png', url: 'https://x/y.png' } },
@@ -248,25 +248,25 @@ describe('a picture in a message comes back with it', () => {
     expect(said.text).toBe('here\n[image/png, 0 bytes]');
   });
 
-  it('leaves a message with no picture in it exactly as it was', () => {
-    const said = saidWithPictures({ content: [{ type: 'text', text: 'nothing pasted here' }] });
+  it('leaves a message with no image in it exactly as it was', () => {
+    const said = saidWithImages({ content: [{ type: 'text', text: 'nothing pasted here' }] });
     expect(said).toEqual({ text: 'nothing pasted here', images: [] });
-    expect(saidWithPictures({ content: 'plain words' })).toEqual({ text: 'plain words', images: [] });
+    expect(saidWithImages({ content: 'plain words' })).toEqual({ text: 'plain words', images: [] });
   });
 
-  it('reads every chat again, because one read before this drew no pictures', () => {
-    // A floor rather than a number: the pictures went in at 6, and a later
+  it('reads every chat again, because one read before this drew no images', () => {
+    // A floor rather than a number: the images went in at 6, and a later
     // reading that raises it again re-reads these chats too. Pinning the
-    // number would fail the next honest bump and say nothing about pictures.
+    // number would fail the next honest bump and say nothing about images.
     expect(IMPORT_RECIPE).toBeGreaterThanOrEqual(6);
   });
 });
 
 /**
  * What an opened command row prints. The browser used to throw command output
- * away, so a result carrying a picture was never read by anyone; the moment the
+ * away, so a result carrying an image was never read by anyone; the moment the
  * row started opening onto it, a screenshot became a wall of base64 where the
- * picture belongs (bw-1u1.30).
+ * image belongs (bw-1u1.30).
  */
 describe('what a command printed', () => {
   it('gives back plain output as it stands', () => {
@@ -282,7 +282,7 @@ describe('what a command printed', () => {
     ).toBe('first\nsecond');
   });
 
-  it('names and measures a picture instead of printing its bytes', () => {
+  it('names and measures an image instead of printing its bytes', () => {
     const printed = resultText([
       { type: 'text', text: 'Here is the screen:' },
       { type: 'image', source: { media_type: 'image/png', data: 'A'.repeat(40_000) } },

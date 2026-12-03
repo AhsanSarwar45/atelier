@@ -98,9 +98,9 @@ pub struct WorkbenchState {
     watch_poll_subscribers: Arc<AtomicUsize>,
     watch_poll_wake: Arc<tokio::sync::Notify>,
     /// The hold set as the browsers last heard it, so a reading taken outside
-    /// the beat — see `publish_holds` — is measured against the same last word
+    /// the beat — see `publish_external_sessions` — is measured against the same last word
     /// the beat measures its own against.
-    published_holds: Arc<tokio::sync::Mutex<Value>>,
+    published_external_sessions: Arc<tokio::sync::Mutex<Value>>,
     /// The watchers engine's mailbox (docs/designs/ledgers-and-watchers.md).
     watchers: watchers::Handle,
     chat_followers: Arc<tokio::sync::Mutex<HashMap<String, Arc<ChatFollowControl>>>>,
@@ -112,11 +112,11 @@ pub struct WorkbenchState {
     /// and it is the first thing a reader sees on every reload and project
     /// switch. The hold beat already takes this reading every two seconds, so
     /// the fast path can have the last one for free (bw-t26l.22).
-    last_holds: Arc<
+    last_external_sessions: Arc<
         tokio::sync::RwLock<
             Option<(
                 std::time::Instant,
-                Vec<crate::workbench::external::ProviderHold>,
+                Vec<crate::workbench::external::ExternalSession>,
             )>,
         >,
     >,
@@ -189,11 +189,11 @@ impl WorkbenchState {
             claude_reader: Arc::new(std::sync::Mutex::new(None)),
             codex_records: Arc::new(std::sync::Mutex::new(HashMap::new())),
             watch_polls,
-            last_holds: Arc::new(tokio::sync::RwLock::new(None)),
+            last_external_sessions: Arc::new(tokio::sync::RwLock::new(None)),
             watch_pollers: Arc::new(tokio::sync::Mutex::new(None)),
             watch_poll_subscribers: Arc::new(AtomicUsize::new(0)),
             watch_poll_wake: Arc::new(tokio::sync::Notify::new()),
-            published_holds: Arc::new(tokio::sync::Mutex::new(Value::Null)),
+            published_external_sessions: Arc::new(tokio::sync::Mutex::new(Value::Null)),
             watchers: watchers::Handle::new(),
             chat_followers: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             search: None,
@@ -265,17 +265,17 @@ impl WorkbenchState {
     pub(crate) fn codex_home_directory(&self) -> &std::path::Path {
         self.registry.codex_home_directory()
     }
-    /// Every directory one brand's accounts keep their records in, for the
+    /// Every directory one provider's accounts keep their records in, for the
     /// scans that read files rather than spawn a CLI.
-    fn account_directories(&self, brand: &str) -> Vec<std::path::PathBuf> {
+    fn account_directories(&self, provider: &str) -> Vec<std::path::PathBuf> {
         let known: Vec<std::path::PathBuf> = self
             .registry
-            .every_account(brand)
+            .every_account(provider)
             .into_iter()
             .map(|(_, directory)| directory)
             .collect();
         if known.is_empty() {
-            vec![match brand {
+            vec![match provider {
                 "claude" => self.claude_config_directory().to_path_buf(),
                 _ => self.codex_home_directory().to_path_buf(),
             }]
@@ -285,7 +285,7 @@ impl WorkbenchState {
     }
 
     /// Every Codex account's folder, the system one as the folder the server
-    /// was started with. Never the person's own `~/.codex` behind its back: a
+    /// was started with. Never the user's own `~/.codex` behind its back: a
     /// server started on another folder, a test's above all, would read every
     /// conversation kept there.
     fn codex_account_homes(&self) -> Vec<Option<std::path::PathBuf>> {
@@ -353,11 +353,11 @@ impl WorkbenchState {
             })
     }
 
-    fn enrich_unknown_codex_hold(&self, hold: &mut crate::workbench::external::ProviderHold) {
-        if hold.doing != crate::workbench::external::HeldDoing::Unknown {
+    fn enrich_unknown_codex_hold(&self, hold: &mut crate::workbench::external::ExternalSession) {
+        if hold.doing != crate::workbench::external::ExternalDoing::Unknown {
             return;
         }
-        // Under whichever account keeps it. A chat held open in a terminal on
+        // Under whichever account stores it. A chat open in a terminal on
         // the work account has its rollout there and nowhere else, and looking
         // only under the system account left it reading "Unknown" (bw-5ihw.8).
         let found = self
@@ -390,10 +390,10 @@ impl WorkbenchState {
             .clone()
     }
 
-    async fn usage_refresh(&self, brand: &str) -> Arc<tokio::sync::Mutex<()>> {
+    async fn usage_refresh(&self, provider: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut refreshes = self.usage_refreshes.lock().await;
         refreshes
-            .entry(brand.to_string())
+            .entry(provider.to_string())
             .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
             .clone()
     }
@@ -561,10 +561,10 @@ impl WorkbenchState {
         }
     }
 
-    /// Read every account of every brand, each on its own task, and send each
+    /// Read every account of every provider, each on its own task, and send each
     /// reading the moment it lands.
     ///
-    /// An allowance belongs to a login, and the browser keeps them apart by
+    /// A usage limit belongs to a login, and the browser keeps them apart by
     /// the profile named here (bw-5ihw.8). The readings used to be taken one
     /// after another and sent together, so Codex waited behind every Claude
     /// account's native request, and a wake of the poller in the middle threw
@@ -572,13 +572,13 @@ impl WorkbenchState {
     /// the per-account refresh lock keeps two rounds from asking twice
     /// (bw-kde0.1).
     fn spread_usage(&self) {
-        for brand in ["claude", "codex"] {
-            for (profile, _) in self.registry.every_account(brand) {
+        for provider in ["claude", "codex"] {
+            for (profile, _) in self.registry.every_account(provider) {
                 let state = self.clone();
                 tokio::spawn(async move {
-                    if let Ok(usage) = state.account_usage(brand, Some(&profile)).await {
+                    if let Ok(usage) = state.account_usage(provider, Some(&profile)).await {
                         let _ = state.watch_polls.send(
-                            json!({"kind":"usage","brand":brand,"profile":profile,"usage":usage}),
+                            json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage}),
                         );
                     }
                 });
@@ -667,8 +667,8 @@ impl WorkbenchState {
     async fn run_watch_poller(self) {
         // The snapshot every subscriber is sent on joining carries this same
         // reading, so it is the last word without being sent again here.
-        *self.published_holds.lock().await =
-            serde_json::to_value(self.provider_holds().await).unwrap_or_default();
+        *self.published_external_sessions.lock().await =
+            serde_json::to_value(self.external_sessions().await).unwrap_or_default();
         let mut hold_tick = tokio::time::interval_at(
             tokio::time::Instant::now() + Duration::from_secs(2),
             Duration::from_secs(2),
@@ -710,7 +710,7 @@ impl WorkbenchState {
         let mut driven_ids: HashMap<String, String> = HashMap::new();
         let mut outside_sent: Option<tokio::time::Instant> = None;
         // The chats being worked in elsewhere that this task is keeping read.
-        // Held here rather than in the state: the leases must be dropped when
+        // Stored here rather than in the state: the leases must be dropped when
         // this task ends, and its ending is what says nobody has the app open.
         let mut followed: HashMap<String, ChatFollowLease> = HashMap::new();
         loop {
@@ -771,7 +771,7 @@ impl WorkbenchState {
                     }
                 },
                 _ = hold_tick.tick() => {
-                    let holds = self.publish_holds().await;
+                    let holds = self.publish_external_sessions().await;
                     self.keep_following_the_worked_in(&holds, &mut followed).await;
                 },
                 _ = usage_tick.tick() => self.spread_usage(),
@@ -788,7 +788,7 @@ impl WorkbenchState {
      * working while this app knew nothing about it, and switching to it paid
      * for all of it at once: the byte cursor is remembered, so the whole
      * silent stretch arrived as one import — the "stops streaming, then
-     * streams massive amounts of messages at once" the owner reported, and
+     * streams massive amounts of messages at once" the user reported, and
      * the reason switching was never instant (bw-t26l.20).
      *
      * The set is the holds, not the list: a chat nobody is working in is not
@@ -798,7 +798,7 @@ impl WorkbenchState {
      */
     async fn keep_following_the_worked_in(
         &self,
-        holds: &[crate::workbench::external::ProviderHold],
+        holds: &[crate::workbench::external::ExternalSession],
         followed: &mut HashMap<String, ChatFollowLease>,
     ) {
         let mut worked_in = HashSet::new();
@@ -824,29 +824,30 @@ impl WorkbenchState {
             }
             followed.insert(session.id, lease);
         }
-        // A chat nobody is working in any more is let go. The reader may still
+        // A chat nobody is working in any more is released. The user may still
         // have it open; that lease is their own and is not this one.
         followed.retain(|id, _| worked_in.contains(id));
     }
 
-    pub(crate) async fn provider_holds(&self) -> Vec<crate::workbench::external::ProviderHold> {
+    pub(crate) async fn external_sessions(&self,
+    ) -> Vec<crate::workbench::external::ExternalSession> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as i64;
         let mut holds = self
             .registry
-            .provider_holds(std::path::Path::new("/proc"), now);
+            .external_sessions(std::path::Path::new("/proc"), now);
         // `codex resume` usually has neither the thread id in argv nor its
-        // rollout held open. Its process log supplies ownership, and the
+        // rollout file open. Its process log supplies ownership, and the
         // indexed rollout path supplies the rich activity word. Keep the path
         // after the first lookup so the two-second hold beat stays a bounded
         // tail read rather than a repeated history scan.
         for hold in &mut holds {
             self.enrich_unknown_codex_hold(hold);
         }
-        // Only a hold needs its chat looked up, and on most beats nothing is
-        // held; reading every chat ever kept every two seconds to match none
+        // Only a hold needs its chat looked up, and on most beats no chat is
+        // open in another program; reading every chat ever kept every two seconds to match none
         // was most of what an idle server did (bw-fbzd.5).
         let sessions = if holds.is_empty() {
             Vec::new()
@@ -868,8 +869,8 @@ impl WorkbenchState {
             present.insert(hold.id.to_lowercase());
             let busy = !matches!(
                 hold.doing,
-                crate::workbench::external::HeldDoing::Idle
-                    | crate::workbench::external::HeldDoing::Unknown
+                crate::workbench::external::ExternalDoing::Idle
+                    | crate::workbench::external::ExternalDoing::Unknown
             );
             let key = hold.id.to_lowercase();
             if busy {
@@ -888,10 +889,10 @@ impl WorkbenchState {
             beats.push(crate::workbench::summary::Beat {
                 id: hold.id.clone(),
                 project: project.clone(),
-                summarising: hold.doing == crate::workbench::external::HeldDoing::Summarising,
+                compacting: hold.doing == crate::workbench::external::ExternalDoing::Compacting,
                 since: hold.since,
             });
-            if hold.doing == crate::workbench::external::HeldDoing::Summarising
+            if hold.doing == crate::workbench::external::ExternalDoing::Compacting
                 && !project.is_empty()
             {
                 let runs = self
@@ -921,7 +922,7 @@ impl WorkbenchState {
                     .await;
             }
         }
-        *self.last_holds.write().await = Some((std::time::Instant::now(), holds.clone()));
+        *self.last_external_sessions.write().await = Some((std::time::Instant::now(), holds.clone()));
         holds
     }
 
@@ -932,20 +933,21 @@ impl WorkbenchState {
     /// marker as it starts, and a beat that lands before its driver is
     /// registered and its id is written down publishes it as a chat somebody
     /// ELSE is in. The browser then opens the new chat, learns its id, and
-    /// draws the held-elsewhere line over it until the next beat — a blue
-    /// flash where the writing box should be, on every chat started from the
+    /// draws the open-elsewhere line over it until the next beat — a blue
+    /// flash where the message input should be, on every chat started from the
     /// app (bw-cwap). So the command that attaches a driver takes the reading
     /// itself before it replies, and the reading that says the chat is ours
     /// is on the stream before the browser has a chat to draw.
-    pub(crate) async fn publish_holds(&self) -> Vec<crate::workbench::external::ProviderHold> {
-        let holds = self.provider_holds().await;
+    pub(crate) async fn publish_external_sessions(&self,
+    ) -> Vec<crate::workbench::external::ExternalSession> {
+        let holds = self.external_sessions().await;
         let current = serde_json::to_value(&holds).unwrap_or_default();
-        let mut published = self.published_holds.lock().await;
+        let mut published = self.published_external_sessions.lock().await;
         if current != *published {
             *published = current.clone();
             let _ = self
                 .watch_polls
-                .send(json!({"kind":"running","holds":current}));
+                .send(json!({"kind":"running","sessions":current}));
         }
         holds
     }
@@ -956,8 +958,8 @@ impl WorkbenchState {
     /// cache since the poller stopped would draw "somebody is working in it"
     /// over a chat nobody has touched for an hour, and that word has to mean
     /// something. Nothing older than three beats.
-    async fn holds_lately(&self) -> Vec<crate::workbench::external::ProviderHold> {
-        match self.last_holds.read().await.as_ref() {
+    async fn holds_lately(&self) -> Vec<crate::workbench::external::ExternalSession> {
+        match self.last_external_sessions.read().await.as_ref() {
             Some((taken, holds)) if taken.elapsed() < Duration::from_secs(6) => holds.clone(),
             _ => Vec::new(),
         }
@@ -965,16 +967,16 @@ impl WorkbenchState {
 
     /// What one account has left of its plan.
     ///
-    /// Keyed by brand and account, everywhere: the cache, the in-flight
-    /// refresh, and the connection it is read over. An allowance belongs to a
-    /// login, so a single reading per brand meant a chat on the work account
-    /// drew the owner's own remaining hours (bw-5ihw.8).
+    /// Keyed by provider and account, everywhere: the cache, the in-flight
+    /// refresh, and the connection it is read over. A usage limit belongs to a
+    /// login, so a single reading per provider meant a chat on the work account
+    /// drew the user's own remaining hours (bw-5ihw.8).
     pub(crate) async fn account_usage(
         &self,
-        brand: &str,
+        provider: &str,
         profile: Option<&str>,
     ) -> Result<Value, String> {
-        self.account_usage_with(brand, profile, false).await
+        self.account_usage_with(provider, profile, false).await
     }
 
     /// The same reading, with `breakdown` also asking what is driving the
@@ -983,14 +985,14 @@ impl WorkbenchState {
     /// only the open Plan usage view asks for it (bw-xeeqg.17).
     pub(crate) async fn account_usage_with(
         &self,
-        brand: &str,
+        provider: &str,
         profile: Option<&str>,
         breakdown: bool,
     ) -> Result<Value, String> {
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
-        let key = usage_key(brand, profile);
+        let key = usage_key(provider, profile);
         let wants_scan = |breakdowns: &HashMap<String, (std::time::Instant, Value)>| {
-            breakdown && brand == "claude" && !breakdown_fresh(breakdowns, &key)
+            breakdown && provider == "claude" && !breakdown_fresh(breakdowns, &key)
         };
         if !wants_scan(&*self.usage_breakdowns.lock().await) {
             if let Some(value) = fresh_usage(&self.usage_cache, &key).await {
@@ -999,7 +1001,7 @@ impl WorkbenchState {
         }
         // Only callers for this account share an in-flight refresh. Claude and
         // Codex must never wait behind each other's fifteen-second native
-        // allowance request, and neither must two accounts of one brand.
+        // usage limit request, and neither must two accounts of one provider.
         let refresh = self.usage_refresh(&key).await;
         let _refresh = refresh.lock().await;
         let scan = wants_scan(&*self.usage_breakdowns.lock().await);
@@ -1013,12 +1015,12 @@ impl WorkbenchState {
         // already has, which is the one thing that cannot be spelled out; see
         // `read_claude_once`.
         let named = (profile != crate::workbench::profiles::SYSTEM)
-            .then(|| self.registry.profile_directory(brand, profile));
+            .then(|| self.registry.profile_directory(provider, profile));
         let at = chrono::Utc::now().to_rfc3339();
-        let value = if brand == "codex" {
+        let value = if provider == "codex" {
             serde_json::to_value(self.codex_reading(profile, named.as_deref(), at).await?)
                 .map_err(|e| e.to_string())?
-        } else if brand == "claude" {
+        } else if provider == "claude" {
             let mut value = self
                 .claude_reading(&key, profile, named.as_deref(), scan, at)
                 .await?;
@@ -1030,7 +1032,7 @@ impl WorkbenchState {
             }
             value
         } else {
-            return Err(format!("unknown usage provider {brand}"));
+            return Err(format!("unknown usage provider {provider}"));
         };
         let mut cache = self.usage_cache.lock().await;
         cache.insert(key, (std::time::Instant::now(), value.clone()));
@@ -1039,9 +1041,9 @@ impl WorkbenchState {
     /// An account has just been signed in: forget everything read on its old
     /// login and read it again now, so the plan chip comes back at once rather
     /// than on some later beat.
-    pub(crate) async fn account_signed_in(&self, brand: &str, profile: &str) {
-        self.registry.retire_idle_on_account(brand, profile).await;
-        let key = usage_key(brand, profile);
+    pub(crate) async fn account_signed_in(&self, provider: &str, profile: &str) {
+        self.registry.retire_idle_on_account(provider, profile).await;
+        let key = usage_key(provider, profile);
         let refresh = self.usage_refresh(&key).await;
         {
             let _refresh = refresh.lock().await;
@@ -1057,12 +1059,12 @@ impl WorkbenchState {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 self.usage_cache.lock().await.remove(&key);
             }
-            let Ok(usage) = self.account_usage(brand, Some(profile)).await else {
+            let Ok(usage) = self.account_usage(provider, Some(profile)).await else {
                 continue;
             };
             let known = usage["available"] == true;
             let _ = self.watch_polls.send(
-                json!({"kind":"usage","brand":brand,"profile":profile,"usage":usage}),
+                json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage}),
             );
             if known {
                 break;
@@ -1074,38 +1076,38 @@ impl WorkbenchState {
     /// the refilled windows at once.
     pub(crate) async fn use_usage_reset(
         &self,
-        brand: &str,
+        provider: &str,
         profile: Option<&str>,
         id: &str,
         attempt: &str,
     ) -> Result<crate::workbench::usage::ResetOutcome, String> {
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
-        let key = usage_key(brand, profile);
-        // Held for the whole attempt, so a beat of the poller cannot cache a
+        let key = usage_key(provider, profile);
+        // Locked for the whole attempt, so a beat of the poller cannot cache a
         // reading taken half-way through it.
         let refresh = self.usage_refresh(&key).await;
         let outcome = {
             let _refresh = refresh.lock().await;
-            let outcome = if brand == "codex" {
+            let outcome = if provider == "codex" {
                 let named = (profile != crate::workbench::profiles::SYSTEM)
-                    .then(|| self.registry.profile_directory(brand, profile));
+                    .then(|| self.registry.profile_directory(provider, profile));
                 // Started for this one use and closed, like a login renewal.
                 let transport = start_codex_app_server(named.as_deref()).await?;
                 let outcome = crate::workbench::usage::use_codex_reset(&transport, id, attempt).await;
                 transport.close().await;
                 outcome
-            } else if brand == "claude" {
-                let directory = self.registry.profile_directory(brand, profile);
+            } else if provider == "claude" {
+                let directory = self.registry.profile_directory(provider, profile);
                 crate::workbench::usage::use_claude_reset(&directory, id, attempt).await
             } else {
-                return Err(format!("unknown usage provider {brand}"));
+                return Err(format!("unknown usage provider {provider}"));
             };
             self.usage_cache.lock().await.remove(&key);
             outcome
         };
-        if let Ok(usage) = self.account_usage(brand, Some(profile)).await {
+        if let Ok(usage) = self.account_usage(provider, Some(profile)).await {
             let _ = self.watch_polls.send(
-                json!({"kind":"usage","brand":brand,"profile":profile,"usage":usage}),
+                json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage}),
             );
         }
         Ok(outcome)
@@ -1115,12 +1117,12 @@ impl WorkbenchState {
     }
 }
 
-/// One account's allowance, under the brand it belongs to.
+/// One account's usage limit, under the provider it belongs to.
 ///
 /// Exercised on its own so that the shape the cache and the refresh lock share
 /// cannot drift apart (bw-5ihw.8).
-pub(crate) fn usage_key(brand: &str, profile: &str) -> String {
-    format!("{brand}/{profile}")
+pub(crate) fn usage_key(provider: &str, profile: &str) -> String {
+    format!("{provider}/{profile}")
 }
 
 /// How long one account's reading stands before a beat reads it again.
@@ -1215,8 +1217,8 @@ pub fn router(state: WorkbenchState) -> Router {
         .route("/workflow-runs", get(workflow_runs::list).post(workflow_runs::act))
         .route("/workflow-stages", get(workflow_runs::stages))
         .route("/workflow-run", post(workflow_runs::report))
-        // A prompt carries its pictures inline, as base64 inside the JSON, and
-        // there is no ceiling on how many a person may attach to one message.
+        // A prompt carries its images inline, as base64 inside the JSON, and
+        // there is no limit on how many a person may attach to one message.
         // Axum otherwise buffers every body under a 2 MiB default nobody here
         // chose, which refuses the request in the extractor before any handler
         // sees it and hands the page a bare `413 Failed to buffer the request
@@ -1249,15 +1251,15 @@ async fn terminate_memory_process(
 
 /// What a chat has running, for the window that closes it (bw-fbtyy.1).
 async fn session_running(Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
-    let running = crate::workbench::leftover_tree::running(&id).await?;
+    let running = crate::workbench::chat_processes::running(&id).await?;
     Ok(Json(serde_json::to_value(running).map_err(|error| error.to_string())?))
 }
 
 async fn stop_session_running(
     Path(id): Path<String>,
-    Json(request): Json<crate::workbench::leftover_tree::StopRequest>,
+    Json(request): Json<crate::workbench::chat_processes::StopRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let stopped = crate::workbench::leftover_tree::stop(&id, request).await?;
+    let stopped = crate::workbench::chat_processes::stop(&id, request).await?;
     Ok(Json(serde_json::to_value(stopped).map_err(|error| error.to_string())?))
 }
 
@@ -1349,7 +1351,7 @@ fn name_the_chats(chats: Option<&mut Vec<Value>>) {
             cwd: chat["cwd"].as_str(),
             project_path: chat["projectPath"].as_str().unwrap_or_default(),
             folder: folder.as_deref(),
-            brand: chat["brand"].as_str().unwrap_or_default(),
+            provider: chat["provider"].as_str().unwrap_or_default(),
         });
         chat["name"] = json!(name);
     }
@@ -1406,7 +1408,7 @@ async fn spend(State(state): State<WorkbenchState>) -> Result<Json<Value>, ApiEr
 
 #[derive(Deserialize)]
 struct UsageQuery {
-    brand: Option<String>,
+    provider: Option<String>,
     /// Which account to ask. Absent means the one the computer is signed in
     /// with, which is what every caller meant before accounts existed.
     profile: Option<String>,
@@ -1419,9 +1421,9 @@ async fn usage(
     State(state): State<WorkbenchState>,
     Query(query): Query<UsageQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let brand = query.brand.as_deref().unwrap_or("claude");
+    let provider = query.provider.as_deref().unwrap_or("claude");
     let usage = state
-        .account_usage_with(brand, query.profile.as_deref(), query.breakdown)
+        .account_usage_with(provider, query.profile.as_deref(), query.breakdown)
         .await?;
     if query.breakdown {
         // The view draws from the stream, as every chip does.
@@ -1430,7 +1432,7 @@ async fn usage(
             .as_deref()
             .unwrap_or(crate::workbench::profiles::SYSTEM);
         let _ = state.watch_polls.send(
-            json!({"kind":"usage","brand":brand,"profile":profile,"usage":usage.clone()}),
+            json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage.clone()}),
         );
     }
     Ok(Json(usage))
@@ -1439,12 +1441,12 @@ async fn usage(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UsageResetBody {
-    brand: String,
+    provider: String,
     profile: Option<String>,
     /// The reset's own id, as the usage reading gave it.
     #[serde(default)]
     id: String,
-    /// One per attempt the reader confirmed. A retry sends the same one, so
+    /// One per attempt the user confirmed. A retry sends the same one, so
     /// the provider uses at most one reset for it.
     attempt: String,
 }
@@ -1458,7 +1460,7 @@ async fn usage_reset(
     }
     Ok(Json(
         state
-            .use_usage_reset(&body.brand, body.profile.as_deref(), &body.id, &body.attempt)
+            .use_usage_reset(&body.provider, body.profile.as_deref(), &body.id, &body.attempt)
             .await?,
     ))
 }
@@ -1480,7 +1482,7 @@ async fn tokens(
     let record = session
         .external_id
         .as_deref()
-        .filter(|_| session.brand == "claude")
+        .filter(|_| session.provider == "claude")
         .and_then(|id| {
             let config = crate::workbench::profiles::chat_dir(
                 "claude",
@@ -1491,8 +1493,8 @@ async fn tokens(
         });
     let spent = record.as_deref().and_then(crate::workbench::claude::history::token_spend).or_else(||stats.cost.as_ref().map(|cost| {
         let own = json!({"input":cost["input"],"cacheWrite":0,"cacheRead":0,"output":cost["output"],"thinking":0,"total":cost["total"]});
-        json!({"own":own,"helpers":{"input":0,"cacheWrite":0,"cacheRead":0,"output":0,"thinking":0,"total":0},"total":own,
-            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"helperCount":stats.helper_count,"models":[{"model":session.model.unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
+        json!({"own":own,"subagents":{"input":0,"cacheWrite":0,"cacheRead":0,"output":0,"thinking":0,"total":0},"total":own,
+            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
     }));
     let (window, window_note) = match state.window_now(&session.id).await {
         None => (
@@ -1512,7 +1514,7 @@ async fn tokens(
         ),
     };
     Ok(Json(json!({"window":window,"windowNote":window_note,
-        "spent":spent,"spentNote":if spent.is_some(){Value::Null}else if record.is_none(){json!("This chat has no record on disk yet.")}else{json!("This chat's record could not be read.")}})))
+        "spent":spent,"spentNote":if spent.is_some(){Value::Null}else if record.is_none(){json!("This chat has no record on disk yet.")}else{json!("This chat's record could not be loaded.")}})))
 }
 
 #[derive(Deserialize)]
@@ -1558,7 +1560,7 @@ async fn notifications(
     ))
 }
 
-/// One chat the owner says he has read, in the state he read it in.
+/// One chat the user says they have read, in the state they read it in.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReadChat {
@@ -1576,12 +1578,12 @@ struct ReadRequest {
     chats: Vec<ReadChat>,
 }
 
-/// The owner has read these, in the states they were in when he read them.
+/// The user has read these, in the states they were in when they read them.
 ///
 /// The state travels with each chat rather than being looked up here, so that
-/// what gets written down is what he actually saw. A chat that moved on between
-/// the tray drawing it and his thumb landing is then still unread — which is
-/// the safe way to be wrong, because the alternative silences something he was
+/// what gets written down is what they actually saw. A chat that moved on between
+/// the tray drawing it and their thumb landing is then still unread — which is
+/// the safe way to be wrong, because the alternative silences something they were
 /// never shown.
 async fn notifications_read(
     State(state): State<WorkbenchState>,
@@ -1611,7 +1613,7 @@ struct WaitingQuery {
     project: Option<String>,
 }
 
-/// Everything waiting on the owner besides a chat's own question, in one
+/// Everything waiting on the user besides a chat's own question, in one
 /// project or all of them (`workbench::waiting`): what the composer bar, the
 /// rail, the Tasks tab and the project list draw.
 async fn waiting(
@@ -1622,7 +1624,7 @@ async fn waiting(
         .database()
         .read_tasks(move |store| crate::workbench::waiting::list(store.connection(), query.project.as_deref()))
         .await?;
-    // A project with tasks turned off has nothing waiting on the owner here.
+    // A project with tasks disabled has nothing waiting on the user here.
     let data = crate::workbench::library::data_dir()?;
     let mut on = HashMap::new();
     let items = items
@@ -1748,7 +1750,7 @@ fn folder_of(path: &str) -> Option<String> {
 ///
 /// Last, because a row's folder is corrected after it is built — by git, which
 /// knows a worktree from a directory — and the name is drawn from the folder
-/// the reader will actually see. One pass rather than one per builder: there
+/// the user will actually see. One pass rather than one per builder: there
 /// are four places above that make a restore row, and a name missing from any
 /// of them would put "Untitled chat" back on the rail for exactly those chats.
 ///
@@ -1762,7 +1764,7 @@ fn name_the_rows(rows: &mut [Value], project_path: Option<&str>) {
             cwd: row["cwdHint"].as_str(),
             project_path: row["projectPath"].as_str().or(project_path).unwrap_or_default(),
             folder: row["folder"].as_str(),
-            brand: row["brand"].as_str().unwrap_or_default(),
+            provider: row["provider"].as_str().unwrap_or_default(),
         });
         row["name"] = json!(name);
     }
@@ -1794,7 +1796,7 @@ async fn checkouts_of<'a>(
 
 fn restore_row(
     session: Session,
-    holds: &[crate::workbench::external::ProviderHold],
+    holds: &[crate::workbench::external::ExternalSession],
     checkouts: &HashMap<String, crate::routes::git::Checkout>,
 ) -> Value {
     let checkout = checkouts.get(&session.cwd);
@@ -1802,18 +1804,18 @@ fn restore_row(
         .map(|it| it.folder.clone())
         .or_else(|| folder_of(&session.cwd));
     let branch = checkout.and_then(|it| it.branch.clone());
-    let held = session
+    let external = session
         .external_id
         .as_deref()
         .and_then(|id| holds.iter().find(|hold| hold.id.eq_ignore_ascii_case(id)));
     json!({
-        "sessionId": session.id, "externalId": session.external_id, "brand": session.brand, "model":session.model,
+        "sessionId": session.id, "externalId": session.external_id, "provider": session.provider, "model":session.model,
         "title": session.title, "lastActiveAt": session.last_active_at,
         "lastSpokeAt": session.last_spoke_at, "state": session.state, "origin": session.origin,
         "begunBy": session.begun_by,
         "projectId": session.project_id, "projectPath": session.project_path,
         "namedByOwner": session.named_by_owner, "cwdHint": session.cwd, "folder": folder,
-        "branch": branch, "runningElsewhere": held.is_some(), "held": held,
+        "branch": branch, "runningElsewhere": external.is_some(), "externalSession": external,
         "parentSessionId": session.parent_session_id, "workers": session.workers,
     })
 }
@@ -1830,7 +1832,7 @@ fn restore_clock(row: &Value) -> &str {
 /// provider, waits out its handshake, pages `session/list`, and reads the
 /// provider's own record beside it. The sidebar asks on open, on focus and on
 /// every project switch, so the answers overlapped — each one paying that price
-/// again, and each one holding a connection open while the others did.
+/// again, and each one keeping a connection open while the others did.
 const DISCOVERY_FRESH: Duration = Duration::from_secs(5);
 
 /// Every saved chat a provider knows about, asked once for everyone.
@@ -1866,10 +1868,10 @@ async fn provider_sessions_shared(state: &WorkbenchState, project: Option<&str>)
 /// A chat's own facts are asked for the moment it is opened, and everything in
 /// them except the branch is already in this app's own records. Waiting for
 /// both providers to list every saved chat before saying any of it put the
-/// whole discovery on the reader's path: measured against the owner's data,
+/// whole discovery on the user's path: measured against the user's data,
 /// the chat-facts request was the slowest thing on a chat open, and a provider
 /// that has to start an adapter to answer can hold it for the whole eight
-/// seconds discovery is allowed. So the reader is given what is known and the
+/// seconds discovery is allowed. So the user is given what is known and the
 /// listing is fetched behind them, for whoever opens next. The folder and the
 /// provider's own name for the chat correct themselves on the next open, which
 /// is within the same page load: the sidebar's own restore asks for the very
@@ -1939,20 +1941,20 @@ type Listings = Arc<
 /// answered.
 async fn ask_provider_to_list(
     state: &WorkbenchState,
-    brand: &str,
+    provider: &str,
     filter: Option<&std::path::Path>,
 ) -> Result<Vec<crate::workbench::acp::client::ListedSession>, String> {
-    if let Some(refused) = state.listing_refused.lock().await.get(brand) {
+    if let Some(refused) = state.listing_refused.lock().await.get(provider) {
         if refused.elapsed() < LISTING_REFUSED_FOR {
-            return Err(format!("{brand} refused session/list a moment ago"));
+            return Err(format!("{provider} refused session/list a moment ago"));
         }
     }
-    if let Some(slow) = state.listing_slow.lock().await.get(brand) {
+    if let Some(slow) = state.listing_slow.lock().await.get(provider) {
         if slow.elapsed() < LISTING_SLOW_FOR {
-            return Err(format!("{brand} was too slow to answer session/list a moment ago"));
+            return Err(format!("{provider} was too slow to answer session/list a moment ago"));
         }
     }
-    let key = (brand.to_string(), filter.map(std::path::Path::to_path_buf));
+    let key = (provider.to_string(), filter.map(std::path::Path::to_path_buf));
     if let Some((at, sessions)) = state.listings.lock().await.get(&key) {
         if at.elapsed() < LISTING_FRESH {
             return Ok(sessions.clone());
@@ -1963,16 +1965,16 @@ async fn ask_provider_to_list(
     // an account that is signed out refuses while the signed-in one answers,
     // and the list is only refused when nothing answered (bw-5ihw.8).
     let mut listed: Result<Vec<crate::workbench::acp::client::ListedSession>, String> =
-        Err(format!("no {brand} account answered session/list"));
-    // A brand with no relocatable account — the local one — has no accounts to
+        Err(format!("no {provider} account answered session/list"));
+    // A provider with no relocatable account — the local one — has no accounts to
     // walk and is asked once, the way it always was.
-    let accounts = match state.registry.every_account(brand) {
+    let accounts = match state.registry.every_account(provider) {
         empty if empty.is_empty() => vec![crate::workbench::profiles::SYSTEM.to_string()],
         known => known.into_iter().map(|(id, _)| id).collect(),
     };
     for profile in accounts {
         let named = (profile != crate::workbench::profiles::SYSTEM).then_some(profile.as_str());
-        let answer = crate::workbench::acp::client::list_sessions(brand, filter, named).await;
+        let answer = crate::workbench::acp::client::list_sessions(provider, filter, named).await;
         match (answer, &mut listed) {
             (Ok(sessions), Ok(known)) => known.extend(sessions),
             (Ok(sessions), slot) => *slot = Ok(sessions),
@@ -1983,10 +1985,10 @@ async fn ask_provider_to_list(
     let mut refusals = state.listing_refused.lock().await;
     match &listed {
         Err(_) => {
-            refusals.insert(brand.to_string(), std::time::Instant::now());
+            refusals.insert(provider.to_string(), std::time::Instant::now());
         }
         Ok(sessions) => {
-            refusals.remove(brand);
+            refusals.remove(provider);
             state
                 .listings
                 .lock()
@@ -1996,7 +1998,7 @@ async fn ask_provider_to_list(
     }
     // What the list learned is worth telling the transcript, which opens next
     // and would otherwise start the same adapter to hear the same refusal.
-    crate::workbench::acp::client::note_adapter_answer(brand, listed.is_err()).await;
+    crate::workbench::acp::client::note_adapter_answer(provider, listed.is_err()).await;
     listed
 }
 
@@ -2016,19 +2018,19 @@ async fn ask_provider_to_list(
 /// records: a second when the machine is quiet, half a minute or more when the
 /// file cache is cold. The chat list asks every time a record moves on disk
 /// and every opened chat asks again, so an adapter that has not answered in
-/// eight seconds is let go for the record scan that already stands in when
+/// eight seconds is released for the record scan that already stands in when
 /// there is no adapter at all (bw-uxoe). The local list is drawn before any of
 /// this, and a chat begun elsewhere still arrives on the live feed.
 async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec<Value> {
     const ANSWER_WITHIN: Duration = Duration::from_secs(8);
     let project_path = project.map(std::path::Path::new);
     // The folder is not what the switch widens. The switch adds the agents'
-    // own chats to the kinds offered; it has never meant chats held somewhere
+    // own chats to the kinds offered; it has never meant chats located somewhere
     // else on the machine, and the record scan beside this one has always kept
     // the folder whichever way the switch was set (bw-t9no.1).
     let filter = project_path;
     // Every checkout of the project, not only its own folder: git may keep a
-    // worktree anywhere, and a chat held in one is this project's (bw-ggbj.1).
+    // worktree anywhere, and a chat located in one is this project's (bw-ggbj.1).
     let folders = match project {
         Some(project) => {
             let named = std::path::PathBuf::from(project);
@@ -2041,8 +2043,8 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
         }
         None => None,
     };
-    let ask = |brand: &'static str| async move {
-        match tokio::time::timeout(ANSWER_WITHIN, ask_provider_to_list(state, brand, filter)).await
+    let ask = |provider: &'static str| async move {
+        match tokio::time::timeout(ANSWER_WITHIN, ask_provider_to_list(state, provider, filter)).await
         {
             Ok(answer) => answer,
             Err(_) => {
@@ -2050,7 +2052,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
                     .listing_slow
                     .lock()
                     .await
-                    .insert(brand.to_string(), std::time::Instant::now());
+                    .insert(provider.to_string(), std::time::Instant::now());
                 Err(format!(
                     "no session/list answer within {}s",
                     ANSWER_WITHIN.as_secs()
@@ -2063,8 +2065,8 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
     // database, and adds nothing the listing uses (bw-xeeqg.19).
     let mut rows = recorded_sessions(state, "codex").await;
     {
-        let (brand, result) = ("claude", ask("claude").await);
-        let recorded = recorded_sessions(state, brand).await;
+        let (provider, result) = ("claude", ask("claude").await);
+        let recorded = recorded_sessions(state, provider).await;
         match result {
             Ok(sessions) => {
                 let mut recorded: std::collections::HashMap<String, Value> = recorded
@@ -2074,7 +2076,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
                 for session in sessions {
                     let known = recorded.remove(&session.session_id.to_lowercase());
                     let mut row = json!({
-                        "brand":brand,
+                        "provider":provider,
                         "externalId":session.session_id,
                         "lastActiveAt":session.updated_at,
                         "lastSpokeAt":Value::Null,
@@ -2115,7 +2117,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
                 rows.extend(recorded.into_values());
             }
             Err(error) => {
-                tracing::warn!(provider = brand, %error, "ACP session/list unavailable; using compatibility discovery");
+                tracing::warn!(provider = provider, %error, "ACP session/list unavailable; using compatibility discovery");
                 rows.extend(recorded);
             }
         }
@@ -2123,7 +2125,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
     // `session/list` is asked for one folder, but the answer is the adapter's
     // to scope and neither provider's honours the ask: measured against the
     // owner's own machine, 455 of the 643 chats filed under one project were
-    // held in other checkouts, in /tmp and in the home folder, and each one
+    // located in other checkouts, in /tmp and in the home folder, and each one
     // was adopted into that project on sight. The folder a chat says it is in
     // is the only thing that decides which project lists it (bw-t9no.1).
     // The record's folder is the one a chat was begun in, and every saved row
@@ -2134,7 +2136,7 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
         .iter()
         .filter_map(|row| {
             Some((
-                row["brand"].as_str()?.to_string(),
+                row["provider"].as_str()?.to_string(),
                 row["externalId"].as_str()?.to_string(),
                 row["cwd"].as_str().filter(|cwd| !cwd.is_empty())?.to_string(),
             ))
@@ -2152,10 +2154,10 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
     rows
 }
 
-/// Drop every listed chat that is not held in one of this project's checkouts.
+/// Drop every listed chat that is not located in one of this project's checkouts.
 ///
 /// A chat placed nowhere at all is dropped with them: an unplaceable chat
-/// belongs to no project, and the reader asked for one. So is a chat inside a
+/// belongs to no project, and the user asked for one. So is a chat inside a
 /// project nested in this one — one of `others`, or a folder with its own
 /// `.atelier` — which that project lists instead (bw-6twt.1).
 fn only_in_this_folder(
@@ -2168,7 +2170,8 @@ fn only_in_this_folder(
     };
     rows.retain(|row| {
         row["cwd"].as_str().is_some_and(|cwd| {
-            crate::workbench::provider::held_in(std::path::Path::new(cwd), folders, others)
+            crate::workbench::provider::belongs_to_project(std::path::Path::new(cwd), folders, others,
+            )
         })
     });
 }
@@ -2191,9 +2194,9 @@ fn registered_roots(state: &WorkbenchState) -> Vec<std::path::PathBuf> {
 ///
 /// Neither scan is narrowed to the project's folder here. A worktree outside
 /// that folder is still the project's, and `provider_sessions` drops what is
-/// held in none of its checkouts once, for every source (bw-ggbj.1).
-async fn recorded_sessions(state: &WorkbenchState, brand: &str) -> Vec<Value> {
-    if brand == "claude" {
+/// located in none of its checkouts once, for every source (bw-ggbj.1).
+async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value> {
+    if provider == "claude" {
         // Every account's record directory. A chat saved on the work account
         // lives under the work account and was simply missing from this list
         // before (bw-5ihw.8).
@@ -2216,7 +2219,7 @@ async fn recorded_sessions(state: &WorkbenchState, brand: &str) -> Vec<Value> {
                 )
             })
             .map(|session| json!({
-                "brand":"claude", "externalId":session.session_id, "lastActiveAt":session.last_modified,
+                "provider":"claude", "externalId":session.session_id, "lastActiveAt":session.last_modified,
                 "name":session.name, "cwd":session.cwd, "branch":session.git_branch,
                 "lastSpokeAt":session.last_spoke_at,
                 "begunBy": if session.programmatic { "agent" } else { "person" },
@@ -2261,7 +2264,7 @@ async fn recorded_sessions(state: &WorkbenchState, brand: &str) -> Vec<Value> {
         .into_iter()
         .filter_map(|thread| {
             let id = thread["id"].as_str()?;
-            // The record's own last word first, and the reader's index only
+            // The record's own last word first, and the user's index only
             // for a thread whose file we cannot read. The index dates a thread
             // by when its file was written, which is not when anything
             // happened in the chat (bw-t26l.22).
@@ -2276,7 +2279,7 @@ async fn recorded_sessions(state: &WorkbenchState, brand: &str) -> Vec<Value> {
                     })
                 });
             let begun_by = crate::workbench::codex::history::begun_by(&thread);
-            Some(json!({"brand":"codex","externalId":id,"lastActiveAt":updated,"begunBy":begun_by,
+            Some(json!({"provider":"codex","externalId":id,"lastActiveAt":updated,"begunBy":begun_by,
                 "name":thread.get("name").filter(|v|!v.is_null()).cloned().unwrap_or_else(||thread["title"].clone()),
                 "cwd":thread["cwd"],"branch":thread["gitInfo"]["branch"],"lastSpokeAt":thread["path"].as_str().and_then(|path|crate::workbench::codex::history::last_spoke_at(std::path::Path::new(path)))}))
         })
@@ -2387,16 +2390,16 @@ async fn restore(
         return Ok(Json(rows));
     }
 
-    let holds = state.provider_holds().await;
+    let holds = state.external_sessions().await;
     let checkouts = checkouts_of(sessions.iter().map(|session| session.cwd.as_str())).await;
     let mut rows: Vec<Value> = sessions
         .into_iter()
         .map(|session| restore_row(session, &holds, &checkouts))
         .collect();
-    // Archived chats stay out until restored (store/upkeep.rs, `shelf`).
+    // Archived chats stay out until restored (store/maintenance.rs, `shelf`).
     let shelved: HashSet<String> = state
         .database()
-        .upkeep(|store| store.shelved_chats().map(|keys| json!(keys)).map_err(|e| e.to_string()))
+        .maintenance(|store| store.shelved_chats().map(|keys| json!(keys)).map_err(|e| e.to_string()))
         .await
         .ok()
         .and_then(|keys| serde_json::from_value(keys).ok())
@@ -2404,16 +2407,16 @@ async fn restore(
     for known in known_sessions {
         let key = format!(
             "{}:{}",
-            known["brand"].as_str().unwrap_or_default(),
+            known["provider"].as_str().unwrap_or_default(),
             known["externalId"].as_str().unwrap_or_default()
         );
-        let held = known["externalId"]
+        let external = known["externalId"]
             .as_str()
             .and_then(|id| holds.iter().find(|hold| hold.id.eq_ignore_ascii_case(id)));
         if let Some(row) = rows.iter_mut().find(|row| {
             format!(
                 "{}:{}",
-                row["brand"].as_str().unwrap_or_default(),
+                row["provider"].as_str().unwrap_or_default(),
                 row["externalId"].as_str().unwrap_or_default()
             ) == key
         }) {
@@ -2485,15 +2488,15 @@ async fn restore(
                 }
             }
             // The saved row says where the chat runs. Discovery has already
-            // put each row the owner did not move back where its record
+            // put each row the user did not move back where its record
             // says it began (`correct_folders`); a moved chat's record still
             // names the folder it left, and reading it here drew the chat
             // there whenever the record was in hand.
             if row["branch"].is_null() && row["cwdHint"] == known["cwd"] {
                 row["branch"] = known["branch"].clone();
             }
-            row["runningElsewhere"] = json!(held.is_some());
-            row["held"] = json!(held);
+            row["runningElsewhere"] = json!(external.is_some());
+            row["externalSession"] = json!(external);
             // The record has just said who began this chat. The local answer
             // is drawn from the database alone and cannot read records, so
             // keep it — this is what corrects the rows adopted before there
@@ -2514,12 +2517,12 @@ async fn restore(
             }
             continue;
         }
-        // A chat nobody is known to have begun by hand is not offered until
+        // A chat nobody is known to have begun manually is not offered until
         // the switch asks for it, and is not adopted into the saved rows
         // either. Each discovery path used to apply the switch for itself and
         // the adapter's never did, so every review and guardian chat was
         // adopted on every load, titled, and drawn with the switch off for
-        // good — 501 of them in the owner's own database by 2026-09-13. A chat
+        // good — 501 of them in the user's own database by 2026-09-13. A chat
         // only the adapter names, with no record to say who began it, is not
         // a person's on a guess (bw-p61.17).
         if !everything && known["begunBy"] != "person" {
@@ -2532,7 +2535,7 @@ async fn restore(
         // session/list after this chat has continued on a replacement thread.
         // Its durable alias resolves to the already-drawn local row; never
         // adopt that abandoned provider ID as a second dead conversation.
-        // The chat may since have moved to another provider, so its brand is
+        // The chat may since have moved to another provider, so its provider is
         // not the record's (registry.rs, `switch_profile`).
         if let Some(external_id) = known["externalId"].as_str() {
             if let Some(cached) = state
@@ -2548,10 +2551,10 @@ async fn restore(
                 }
             }
         }
-        let durable_id = if let (Some(project_id), Some(external_id), Some(brand), Some(cwd)) = (
+        let durable_id = if let (Some(project_id), Some(external_id), Some(provider), Some(cwd)) = (
             query.project.as_deref(),
             known["externalId"].as_str(),
-            known["brand"].as_str(),
+            known["provider"].as_str(),
             known["cwd"].as_str(),
         ) {
             let at = known["lastActiveAt"]
@@ -2560,13 +2563,13 @@ async fn restore(
                 .unwrap_or_else(|| chrono::Utc::now().to_rfc3339());
             let session = Session {
                 id: uuid::Uuid::new_v4().to_string(),
-                brand: brand.to_string(),
+                provider: provider.to_string(),
                 external_id: Some(external_id.to_string()),
                 project_id: project_id.to_string(),
                 project_path: query.path.clone().unwrap_or_else(|| cwd.to_string()),
                 cwd: cwd.to_string(),
                 model: None,
-                permission_mode: if brand == "claude" {
+                permission_mode: if provider == "claude" {
                     "default"
                 } else {
                     "on-request"
@@ -2623,12 +2626,12 @@ async fn restore(
         } else {
             None
         };
-        rows.push(json!({"sessionId":durable_id,"externalId":known["externalId"],"brand":known["brand"],
+        rows.push(json!({"sessionId":durable_id,"externalId":known["externalId"],"provider":known["provider"],
             "title":known["name"],"lastActiveAt":known["lastActiveAt"],"lastSpokeAt":known["lastSpokeAt"],
             "begunBy":known["begunBy"],
             "state":"dormant","origin":"terminal","projectId":query.project,"cwdHint":known["cwd"],
             "folder":known["cwd"].as_str().and_then(folder_of),"branch":known["branch"],
-            "runningElsewhere":held.is_some(),"held":held}));
+            "runningElsewhere":external.is_some(),"externalSession":external}));
     }
     // Whatever a row's directory came from — our own record or the provider's
     // — the worktree it is in is git's answer, not the folder's own name
@@ -2644,7 +2647,7 @@ async fn restore(
     }
     // A saved Codex chat the index no longer lists is still a chat with a
     // rollout on disk, and the rollout's first line says who began it: five
-    // of the owner's 144 guardian chats were placed this way and no other.
+    // of the user's 144 guardian chats were placed this way and no other.
     // Bounded, because a row with no rollout anywhere is looked for on every
     // load (bw-p61.17).
     //
@@ -2659,7 +2662,7 @@ async fn restore(
     let tried = UNPLACEABLE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let unplaced: Vec<(String, String)> = rows
         .iter()
-        .filter(|row| row["brand"] == "codex" && row["begunBy"].is_null())
+        .filter(|row| row["provider"] == "codex" && row["begunBy"].is_null())
         .filter(|row| {
             row["sessionId"].as_str().is_none_or(|id| {
                 tried.get(id).is_none_or(|at| at.elapsed() >= UNPLACED_FOR)
@@ -2728,12 +2731,12 @@ async fn session(
         .ok_or_else(|| ApiError::not_found(format!("no session {id}")))?;
     // Asked on every open, and it used to start an adapter per provider each
     // time: the shared answer is the one the sidebar just drew from, and it is
-    // only taken if it is already there (bw-550g.1).
+    // only used if it already exists (bw-550g.1).
     let known = provider_sessions_in_hand(&state, Some(&found.project_path))
         .await
         .into_iter()
         .find(|known| {
-            known["brand"] == found.brand
+            known["provider"] == found.provider
                 && found.external_id.as_ref().is_some_and(|id| {
                     known["externalId"]
                         .as_str()
@@ -2768,14 +2771,14 @@ async fn session(
     } else {
         None
     };
-    let holds = state.provider_holds().await;
-    let held = found
+    let holds = state.external_sessions().await;
+    let external = found
         .external_id
         .as_deref()
         .and_then(|id| holds.iter().find(|hold| hold.id.eq_ignore_ascii_case(id)));
     Ok(Json(json!({
-        "sessionId": found.id, "origin": found.origin, "brand": found.brand,
-        "externalId": found.external_id, "runningElsewhere": held.is_some(), "held": held,
+        "sessionId": found.id, "origin": found.origin, "provider": found.provider,
+        "externalId": found.external_id, "runningElsewhere": external.is_some(), "externalSession": external,
         "title": known.as_ref().and_then(|row|row["name"].as_str()).map(str::to_string).or(found.title),
         "cwd": cwd, "folder": folder,
         "branch": checkout.as_ref().and_then(|it| it.branch.clone()).map(Value::from)
@@ -3039,13 +3042,13 @@ async fn chat_text(
     let session = database
         .get_session(query.session.clone())
         .await?
-        .ok_or_else(|| ApiError::from(format!("{} is not a chat Atelier knows", query.session)))?;
+        .ok_or_else(|| ApiError::from(format!("@chat:{}: chat not found.", query.session)))?;
     let name = crate::workbench::chat_name::name_session(&session);
     let text = database.chat_text(query.session.clone()).await?;
     Ok(format!(
         "Chat {} — \"{name}\" ({}), in {}\n\n{}\n",
         session.id,
-        session.brand,
+        session.provider,
         session.cwd,
         if text.is_empty() { "(no messages yet)" } else { &text }
     ))
@@ -3156,7 +3159,7 @@ async fn events(
     };
     // The compatibility endpoint follows the multiplexed feed's latency
     // contract too: publish the bounded stored page first, then reconcile the
-    // provider record without holding the HTTP response open.
+    // provider record without keeping the HTTP response open.
     if since == 0 {
         let reconcile = state.clone();
         let session_id = query.session.clone();
@@ -3202,10 +3205,10 @@ pub(crate) async fn snapshot(state: &WorkbenchState, session_id: &str) -> Result
     view["lastSeq"] = json!(snapshot.page.newest_seq);
     view["historyCursor"] = json!(snapshot.page.cursor);
     view["hasOlder"] = json!(snapshot.page.has_older);
-    // What the chat is holding is read from where it is kept rather than
-    // folded out of the history, so a chat whose oldest events have scrolled
-    // out of the loaded window still opens on every waiting message.
-    view["held"] = json!(database.held_messages(session_id.to_string()).await?);
+    // Queued messages are read from the queued_message table rather than
+    // folded out of the history, so a chat whose oldest events are outside
+    // the loaded page still shows every queued message.
+    view["queued"] = json!(database.queued_messages(session_id.to_string()).await?);
     // Auto-approve is read from the saved chat. A chat that was in the old
     // `atelierAuto` mode was switched on when the column was added, and no
     // event says so, so its history alone would show the switch off while
@@ -3284,7 +3287,7 @@ fn with_library(menu: &mut Value, mut native: Vec<Value>, shared: Vec<Value>) {
 /// True while the provider is being asked for this chat.
 fn ask_provider_for_menu(database: &ChatDb, session: &crate::workbench::store::Session) -> bool {
     static ASKS: std::sync::LazyLock<std::sync::Mutex<CommandAsks>> = std::sync::LazyLock::new(Default::default);
-    if !matches!(session.brand.as_str(), "claude" | "codex") {
+    if !matches!(session.provider.as_str(), "claude" | "codex") {
         return false;
     }
     let key = ask_key(session);
@@ -3340,7 +3343,7 @@ fn ask_provider_for_menu(database: &ChatDb, session: &crate::workbench::store::S
 /// provider reads its project commands, and Atelier its library, from there,
 /// so every chat waiting on one answer is in the folder it was asked from.
 fn ask_key(session: &crate::workbench::store::Session) -> String {
-    [session.brand.as_str(), session.profile.as_deref().unwrap_or_default(), &session.project_path, &session.cwd]
+    [session.provider.as_str(), session.profile.as_deref().unwrap_or_default(), &session.project_path, &session.cwd]
         .join("\u{0}")
 }
 
@@ -3411,7 +3414,7 @@ mod command_asks_tests {
     #[test]
     fn chats_in_other_folders_of_one_project_are_asked_for_apart() {
         let chat = |cwd: &str| crate::workbench::store::Session {
-            id: cwd.into(), brand: "claude".into(), external_id: None,
+            id: cwd.into(), provider: "claude".into(), external_id: None,
             project_id: "p".into(), project_path: "/repo".into(), cwd: cwd.into(),
             model: None, permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
@@ -3470,7 +3473,7 @@ mod command_asks_tests {
                     let tries = counted.clone();
                     async move {
                         match tries.fetch_add(1, Ordering::SeqCst) {
-                            0 | 1 => Err("adapter did not answer"),
+                            0 | 1 => Err("adapter did not respond"),
                             _ => Ok("menu"),
                         }
                     }
@@ -3527,13 +3530,13 @@ async fn command(
         CommandKind::ProfileSignInStart | CommandKind::ProfileSignInRead | CommandKind::ProfileSignInPaste
     ) && reply["state"] == "signed-in"
     {
-        let brand = command.fields.get("brand").and_then(Value::as_str);
+        let provider = command.fields.get("provider").and_then(Value::as_str);
         let profile = command.fields.get("profileId").and_then(Value::as_str);
-        if let (Some(brand), Some(profile)) = (brand.map(str::to_owned), profile.map(str::to_owned)) {
+        if let (Some(provider), Some(profile)) = (provider.map(str::to_owned), profile.map(str::to_owned)) {
             // Not awaited: a fresh reading can take fifteen seconds, and the
             // dialog waiting on this reply should say "Signed in" now.
             let state = state.clone();
-            tokio::spawn(async move { state.account_signed_in(&brand, &profile).await });
+            tokio::spawn(async move { state.account_signed_in(&provider, &profile).await });
         }
     }
     // A chat moved to another provider has none of that provider's choices
@@ -3549,7 +3552,7 @@ async fn command(
     if attaches {
         // Before the reply: the browser opens the chat on the reply, and the
         // hold set it opens it against must already say the chat is ours.
-        state.publish_holds().await;
+        state.publish_external_sessions().await;
     }
     Ok(Json(reply))
 }
@@ -3590,7 +3593,7 @@ fn decoded(files: BTreeMap<String, String>) -> Result<BTreeMap<String, Vec<u8>>,
         .collect()
 }
 
-/// One file the owner attached, on its way to being a name instead of bytes.
+/// One file the user attached, on its way to being a name instead of bytes.
 #[derive(Deserialize)]
 struct AttachmentRequest {
     /// What the file is called, which is all the extension is read off.
@@ -3838,7 +3841,7 @@ mod tests {
             state: state.into(),
             title: Some(format!("Chat {id}")),
             // One chat per row, each its own: the saved fixture carries a
-            // provider id, and a brand may only claim one of those once.
+            // provider id, and a provider may only claim one of those once.
             external_id: None,
             ..saved_session()
         }
@@ -3909,7 +3912,7 @@ mod tests {
         for chat in [
             a_chat("finished", &project, "idle"),
             a_chat("asking", &project, "errored"),
-            // Working is not news: nothing is waiting on the owner yet.
+            // Working is not news: nothing is waiting on the user yet.
             a_chat("busy", &project, "streaming"),
         ] {
             state.database().create_session(chat).await.unwrap();
@@ -3923,18 +3926,18 @@ mod tests {
         assert_eq!(rows[0]["says"], "it stopped with an error");
         assert_eq!(rows[0]["projectName"], "Keystone");
         assert_eq!(rows[1]["needsAction"], false);
-        assert_eq!(rows[1]["says"], "Ready to read");
+        assert_eq!(rows[1]["says"], "Response ready");
         assert_eq!(rows[1]["projectName"], "Keystone");
     }
 
-    /// The rows the owner complained about: chats pointing at a project that
+    /// The rows the user complained about: chats pointing at a project that
     /// is not there any more.
     ///
     /// They drew as "Unknown project" and never went away, because nothing
     /// deletes a chat when its project goes and the page had no way to tell the
     /// difference between a name it had not fetched yet and a name that does
-    /// not exist (bw-altj). A project the owner has archived counts the same:
-    /// he has said he is not working there.
+    /// not exist (bw-altj). A project the user has archived counts the same:
+    /// they have said they are not working there.
     #[tokio::test]
     async fn a_chat_whose_project_is_gone_or_put_away_is_never_announced() {
         let (_directory, state, projects) = fixture_with_projects();
@@ -3962,7 +3965,7 @@ mod tests {
         );
     }
 
-    /// What the owner has already read is not said to him again — but only for
+    /// What the user has already read is not said to them again — but only for
     /// as long as the chat has nothing new to say.
     ///
     /// The comparison is against the state the chat was READ in, never the id
@@ -3994,7 +3997,7 @@ mod tests {
             )
             .await
             .unwrap();
-        // Telling a phone about a chat is not the owner having read it.
+        // Telling a phone about a chat is not the user having read it.
         state
             .database()
             .mark_announced(
@@ -4034,7 +4037,7 @@ mod tests {
     /// Clearing the tray goes to the server, and sticks.
     ///
     /// The whole round trip the browser used to do by itself in its own
-    /// storage: press clear, and the rows are gone from what the server offers
+    /// storage: press clear, and the rows have been removed from what the server offers
     /// — to this browser and to every other one, and to the next tab this
     /// phone builds after it throws the current one away (bw-altj).
     #[tokio::test]
@@ -4095,7 +4098,7 @@ mod tests {
     /// `?? 'Untitled chat'` was written into six screens separately, so what a
     /// nameless chat was called was whatever the screen drawing it happened to
     /// say. In the tray it was the whole row: "Untitled chat", a project, and a
-    /// line about an error, naming nothing the owner could act on (bw-altj.7).
+    /// line about an error, naming nothing the user could act on (bw-altj.7).
     /// Both lists are the server's answers now, so this takes one chat with no
     /// title and holds the two answers against each other.
     #[tokio::test]
@@ -4136,7 +4139,7 @@ mod tests {
         );
     }
 
-    /// A test project's chats are not the owner's news either, on the same
+    /// A test project's chats are not the user's news either, on the same
     /// terms the project list itself hides them.
     #[tokio::test]
     async fn a_test_projects_chats_are_announced_only_when_asked_for() {
@@ -4158,7 +4161,7 @@ mod tests {
 
         assert!(
             asked_for_notifications(state.clone(), "").await.is_empty(),
-            "a test fixture's chat reached the owner's tray"
+            "a test fixture's chat reached the user's tray"
         );
         assert_eq!(
             asked_for_notifications(state, "?include_test=true").await.len(),
@@ -4244,7 +4247,7 @@ mod tests {
     fn saved_session() -> Session {
         Session {
             id: "chat-1".into(),
-            brand: "codex".into(),
+            provider: "codex".into(),
             external_id: Some("thread-1".into()),
             project_id: "project-1".into(),
             project_path: "/work/project".into(),
@@ -4272,7 +4275,7 @@ mod tests {
      * A chat somebody else is working in is read whether or not it is open.
      *
      * The lease is what is asserted, because the lease is the decision: while
-     * this task holds one the follower cannot retire, and the reader's own
+     * this task holds one the follower cannot retire, and the user's own
      * lease on the same chat is counted separately from it (bw-t26l.20).
      */
     #[tokio::test]
@@ -4283,10 +4286,10 @@ mod tests {
             .create_session(saved_session())
             .await
             .unwrap();
-        let working = crate::workbench::external::ProviderHold {
+        let working = crate::workbench::external::ExternalSession {
             id: "thread-1".into(),
-            holder: crate::workbench::external::Holder::Terminal,
-            doing: crate::workbench::external::HeldDoing::Working,
+            client: crate::workbench::external::ExternalClient::Terminal,
+            doing: crate::workbench::external::ExternalDoing::Working,
             detail: None,
             told: false,
             since: None,
@@ -4307,16 +4310,16 @@ mod tests {
             .await;
         assert_eq!(followed.len(), 1);
 
-        // And a chat nobody is working in any more is let go.
+        // And a chat nobody is working in any more is released.
         state.keep_following_the_worked_in(&[], &mut followed).await;
         assert!(followed.is_empty());
 
         // A chat with no row of ours is not followed: there is nowhere to put
         // what it says.
-        let stranger = crate::workbench::external::ProviderHold {
+        let stranger = crate::workbench::external::ExternalSession {
             id: "thread-nobody-knows".into(),
-            holder: crate::workbench::external::Holder::Terminal,
-            doing: crate::workbench::external::HeldDoing::Working,
+            client: crate::workbench::external::ExternalClient::Terminal,
+            doing: crate::workbench::external::ExternalDoing::Working,
             detail: None,
             told: false,
             since: None,
@@ -4330,11 +4333,11 @@ mod tests {
         assert!(followed.is_empty());
     }
 
-    /// An allowance belongs to a login, so both the cache and the in-flight
-    /// refresh are keyed by the account and not only by the brand.
+    /// A usage limit belongs to a login, so both the cache and the in-flight
+    /// refresh are keyed by the account and not only by the provider.
     ///
-    /// Before this, one reading per brand was taken and handed to every chat:
-    /// a chat on the work account drew the owner's own remaining hours, and
+    /// Before this, one reading per provider was taken and handed to every chat:
+    /// a chat on the work account drew the user's own remaining hours, and
     /// the first reading taken kept the second from ever being asked for
     /// thirty seconds (bw-5ihw.8).
     #[test]
@@ -4343,12 +4346,12 @@ mod tests {
         assert_ne!(
             usage_key("claude", "system"),
             usage_key("claude", "work"),
-            "two accounts of one brand must not share a reading"
+            "two accounts of one provider must not share a reading"
         );
         assert_ne!(
             usage_key("claude", "work"),
             usage_key("codex", "work"),
-            "two brands must not share a reading"
+            "two providers must not share a reading"
         );
     }
 
@@ -4358,7 +4361,7 @@ mod tests {
         let claude = state.usage_refresh(&usage_key("claude", "system")).await;
         let same_claude = state.usage_refresh(&usage_key("claude", "system")).await;
         let codex = state.usage_refresh(&usage_key("codex", "system")).await;
-        // And one account of a brand never waits behind another's.
+        // And one account of a provider never waits behind another's.
         let work = state.usage_refresh(&usage_key("claude", "work")).await;
         assert!(!Arc::ptr_eq(&claude, &work));
 
@@ -4386,10 +4389,10 @@ mod tests {
         let two_minutes_ago = std::time::Instant::now() - Duration::from_secs(120);
         let six_minutes_ago = std::time::Instant::now() - Duration::from_secs(360);
         {
-            let mut held = cache.lock().await;
-            held.insert(usage_key("claude", "work"), (two_minutes_ago, json!({"at":"then"})));
-            held.insert(usage_key("claude", "old"), (six_minutes_ago, json!({"at":"then"})));
-            held.insert(usage_key("codex", "work"), (two_minutes_ago, json!({"at":"then"})));
+            let mut cached = cache.lock().await;
+            cached.insert(usage_key("claude", "work"), (two_minutes_ago, json!({"at":"then"})));
+            cached.insert(usage_key("claude", "old"), (six_minutes_ago, json!({"at":"then"})));
+            cached.insert(usage_key("codex", "work"), (two_minutes_ago, json!({"at":"then"})));
         }
         assert!(fresh_usage(&cache, &usage_key("claude", "work")).await.is_some());
         assert!(fresh_usage(&cache, &usage_key("claude", "old")).await.is_none());
@@ -4493,9 +4496,9 @@ mod tests {
         let (_directory, state) = fixture();
         {
             let mut cache = state.usage_cache.lock().await;
-            for brand in ["claude", "codex"] {
+            for provider in ["claude", "codex"] {
                 cache.insert(
-                    usage_key(brand, crate::workbench::profiles::SYSTEM),
+                    usage_key(provider, crate::workbench::profiles::SYSTEM),
                     (std::time::Instant::now(), json!({"at":"now"})),
                 );
             }
@@ -4534,7 +4537,7 @@ mod tests {
         let (_directory, state) = fixture();
         state.usage_cache.lock().await.insert(
             usage_key("codex", crate::workbench::profiles::SYSTEM),
-            (std::time::Instant::now(), json!({"brand":"codex"})),
+            (std::time::Instant::now(), json!({"provider":"codex"})),
         );
         // Claude's reading is stuck mid-request: nothing cached, lock held.
         let claude = state
@@ -4545,7 +4548,7 @@ mod tests {
         async fn codex(receiver: &mut broadcast::Receiver<Value>) -> Value {
             loop {
                 let frame = receiver.recv().await.unwrap();
-                if frame["kind"] == "usage" && frame["brand"] == "codex" {
+                if frame["kind"] == "usage" && frame["provider"] == "codex" {
                     return frame;
                 }
             }
@@ -4561,7 +4564,7 @@ mod tests {
             .await
             .expect("a joining page heard nothing until the next beat");
         assert_eq!(frame["profile"], crate::workbench::profiles::SYSTEM);
-        assert_eq!(frame["usage"]["brand"], "codex");
+        assert_eq!(frame["usage"]["provider"], "codex");
     }
 
     #[tokio::test]
@@ -4591,10 +4594,10 @@ mod tests {
         std::fs::create_dir_all(directory.path().join("codex/sessions")).unwrap();
         {
             let mut cache = state.usage_cache.lock().await;
-            for brand in ["claude", "codex"] {
+            for provider in ["claude", "codex"] {
                 cache.insert(
-                    usage_key(brand, crate::workbench::profiles::SYSTEM),
-                    (std::time::Instant::now(), json!({"brand":brand})),
+                    usage_key(provider, crate::workbench::profiles::SYSTEM),
+                    (std::time::Instant::now(), json!({"provider":provider})),
                 );
             }
         }
@@ -4651,10 +4654,10 @@ mod tests {
             "{\"payload\":{\"type\":\"task_started\"}}\n{\"payload\":{\"type\":\"reasoning\"}}\n",
         )
         .unwrap();
-        let mut hold = crate::workbench::external::ProviderHold {
+        let mut hold = crate::workbench::external::ExternalSession {
             id: id.into(),
-            holder: crate::workbench::external::Holder::Terminal,
-            doing: crate::workbench::external::HeldDoing::Unknown,
+            client: crate::workbench::external::ExternalClient::Terminal,
+            doing: crate::workbench::external::ExternalDoing::Unknown,
             detail: None,
             told: false,
             since: None,
@@ -4665,7 +4668,7 @@ mod tests {
 
         state.enrich_unknown_codex_hold(&mut hold);
 
-        assert_eq!(hold.doing, crate::workbench::external::HeldDoing::Thinking);
+        assert_eq!(hold.doing, crate::workbench::external::ExternalDoing::Thinking);
         assert_eq!(
             state.codex_record(id, None).as_deref(),
             Some(rollout.as_path())
@@ -4683,8 +4686,8 @@ mod tests {
         state.database().append(notice()).await.unwrap();
         let mut catalog = saved_session();
         catalog.id = "catalog-chat".into();
-        // Another chat is another thread. One row per chat another program is
-        // holding is what the store enforces now (bw-t26l.20).
+        // Another chat is another thread. One row per chat open in another program
+        // is what the store enforces now (bw-t26l.20).
         catalog.external_id = Some("thread-2".into());
         catalog.project_id = "another-project".into();
         state.database().create_session(catalog).await.unwrap();
@@ -4749,7 +4752,7 @@ mod tests {
             .unwrap();
         let started: Event = serde_json::from_value(json!({
             "type":"session.started","sessionId":session.id,"seq":0,"at":session.created_at,
-            "brand":session.brand,"externalId":session.external_id,"model":session.model,
+            "provider":session.provider,"externalId":session.external_id,"model":session.model,
             "cwd":session.cwd,"permissionMode":session.permission_mode,"effort":session.effort,
             "collaborationMode":session.collaboration_mode
         }))
@@ -4788,7 +4791,7 @@ mod tests {
             .unwrap();
         let started: Event = serde_json::from_value(json!({
             "type":"session.started","sessionId":session.id,"seq":0,"at":session.created_at,
-            "brand":session.brand,"externalId":session.external_id,"model":session.model,
+            "provider":session.provider,"externalId":session.external_id,"model":session.model,
             "cwd":session.cwd,"permissionMode":"atelierAuto"
         }))
         .unwrap();
@@ -4842,11 +4845,11 @@ mod tests {
     }
 
     /**
-     * A chat held in another checkout is not this project's to list.
+     * A chat located in another checkout is not this project's to list.
      *
      * `session/list` is asked for one folder, but scoping the answer is the
-     * adapter's to do and neither provider's does it: on the owner's own
-     * machine 455 of the 643 chats filed under one project were held in other
+     * adapter's to do and neither provider's does it: on the user's own
+     * machine 455 of the 643 chats filed under one project were located in other
      * checkouts, in /tmp and in the home folder, each adopted on sight. The
      * switch for the agents' own chats widens the kinds listed, never the
      * folder (bw-t9no.1).
@@ -4889,12 +4892,12 @@ mod tests {
     async fn an_archived_provider_chat_is_not_taken_in_again() {
         let (directory, state) = fixture();
         let listed = vec![json!({
-            "brand": "claude", "externalId": "thread-1", "cwd": "/work/project",
+            "provider": "claude", "externalId": "thread-1", "cwd": "/work/project",
             "begunBy": "person", "lastActiveAt": "2026-01-02T00:00:00.000Z",
         })];
         let session = Session {
             id: "c".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: Some("thread-1".into()),
             project_id: "p".into(),
             project_path: "/work/project".into(),
@@ -4920,7 +4923,7 @@ mod tests {
         let archives = directory.path().join("chat-archive");
         state
             .database()
-            .upkeep(move |store| {
+            .maintenance(move |store| {
                 store.archive_session("c", &archives, "2026-02-01T00:00:00.000Z").map(|_| Value::Null).map_err(|e| e.to_string())
             })
             .await
@@ -4941,7 +4944,7 @@ mod tests {
         };
         assert!(load().await.is_none(), "an archived chat came back as a new one");
 
-        state.database().upkeep(|store| store.unshelve("c").map(|()| Value::Null).map_err(|e| e.to_string())).await.unwrap();
+        state.database().maintenance(|store| store.unshelve("c").map(|()| Value::Null).map_err(|e| e.to_string())).await.unwrap();
         assert!(load().await.is_some(), "with the archive gone the chat is taken in");
     }
 
@@ -4950,7 +4953,7 @@ mod tests {
      *
      * The sidebar asks on open, on focus and on every project switch, and each
      * ask used to start an ACP adapter per provider and read the provider's
-     * whole record beside it. What is asserted here is the gate that stops
+     * whole record beside it. This tests the cache that prevents
      * that: an answer inside its window is handed back as it stands, and one
      * past it is not (bw-t26l.20).
      */
@@ -4958,7 +4961,7 @@ mod tests {
     async fn native_workbench_shares_one_discovery_between_overlapping_asks() {
         let (_directory, state) = fixture();
         let key = "/work/project".to_string();
-        let listed = vec![json!({"brand":"claude","externalId":"thread-1"})];
+        let listed = vec![json!({"provider":"claude","externalId":"thread-1"})];
         state
             .discovery_cache
             .lock()
@@ -4989,11 +4992,11 @@ mod tests {
     }
 
     /**
-     * Opening a chat is not held up by a listing that has not come back.
+     * Opening a chat is not blocked by a listing that has not come back.
      *
      * Everything a chat is opened with is this app's own record of it, save
      * for the branch, and waiting on two adapters to say what they have saved
-     * put the whole discovery in front of the reader. Held here by taking the
+     * put the whole discovery in front of the user. Enforced here by taking the
      * lock the discovery itself takes: what is in hand is used, and what is
      * still on its way is not waited for (bw-550g.1).
      */
@@ -5001,7 +5004,7 @@ mod tests {
     async fn native_workbench_chat_facts_do_not_wait_for_a_listing_still_on_its_way() {
         let (_directory, state) = fixture();
         let key = "/work/project".to_string();
-        let listed = vec![json!({"brand":"codex","externalId":"thread-1"})];
+        let listed = vec![json!({"provider":"codex","externalId":"thread-1"})];
         state
             .discovery_cache
             .lock()
@@ -5014,7 +5017,7 @@ mod tests {
         );
 
         // Past its window, and with the discovery that would refresh it
-        // already running: the reader must not join that queue.
+        // already running: the user must not join that queue.
         state.discovery_cache.lock().await.insert(
             key.clone(),
             (
@@ -5195,7 +5198,7 @@ mod tests {
         let chat = |id: &str, cwd: &std::path::Path| {
             let mut session = saved_session();
             session.id = id.into();
-            session.brand = "claude".into();
+            session.provider = "claude".into();
             session.external_id = None;
             session.project_path = project_path.clone();
             session.cwd = cwd.to_str().unwrap().into();
@@ -5206,7 +5209,7 @@ mod tests {
         };
         // Begun a moment ago and not yet spoken in.
         state.database().create_session(chat("new", &project)).await.unwrap();
-        // Its profile switched: asleep, and the old conversation let go.
+        // Its profile switched: asleep, and the old conversation release.
         let mut switched = chat("switched", &project);
         switched.external_id = Some("old-conversation".into());
         state.database().create_session(switched).await.unwrap();
@@ -5247,7 +5250,7 @@ mod tests {
         ids.sort();
         assert_eq!(ids, ["in-a-worktree", "new", "switched"]);
         let switched = rows.iter().find(|row| row["sessionId"] == "switched").unwrap();
-        assert!(switched["externalId"].is_null(), "the row kept the conversation the switch let go");
+        assert!(switched["externalId"].is_null(), "the row kept the conversation the switch released");
         let tree = rows.iter().find(|row| row["sessionId"] == "in-a-worktree").unwrap();
         assert_eq!(tree["branch"], "fix-a-thing");
     }
@@ -5291,7 +5294,7 @@ mod tests {
         let (directory, state) = fixture();
         let external_id = "c0704045-2fd3-4e88-bbe2-b7361ebf6a32";
         let mut session = saved_session();
-        session.brand = "claude".into();
+        session.provider = "claude".into();
         session.external_id = Some(external_id.into());
         session.title = Some("Temporary stored label".into());
         state.database().create_session(session).await.unwrap();
@@ -5362,7 +5365,7 @@ mod tests {
         let gone = format!("{project}/worktrees/gone");
         let external_id = "9b4bf675-388c-4acd-a982-54c7d926078f";
         let mut session = saved_session();
-        session.brand = "claude".into();
+        session.provider = "claude".into();
         session.external_id = Some(external_id.into());
         session.begun_by = Some("person".into());
         session.project_path = project.clone();
@@ -5418,7 +5421,7 @@ mod tests {
         let (directory, state) = fixture();
         let left = "5b0e1c52-8a51-4d0c-9f43-2c1f7a0b6e11";
         let mut session = saved_session();
-        session.brand = "claude".into();
+        session.provider = "claude".into();
         session.external_id = Some(left.into());
         session.begun_by = Some("person".into());
         state.database().create_session(session).await.unwrap();
@@ -5438,7 +5441,7 @@ mod tests {
         )
         .unwrap();
         // What a profile switch writes: asleep, on the new profile, and the
-        // old conversation let go for the next account to replace.
+        // old conversation release for the next account to replace.
         state
             .database()
             .update_session(
@@ -5485,7 +5488,7 @@ mod tests {
                     .uri("/command")
                     .header("content-type", "application/json")
                     .body(Body::from(
-                        r#"{"type":"provider-defaults.read","brand":"codex"}"#,
+                        r#"{"type":"provider-defaults.read","provider":"codex"}"#,
                     ))
                     .unwrap(),
             )

@@ -1,20 +1,21 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { backend, command, openChatTab } from './fixture-held';
+import { expect, test, type APIRequestContext } from '@playwright/test';
+
+import { backend, command, openChatTab } from './fixture-external';
 
 /**
- * The two pictures for the manager's page — a chat list with the pointer on a
+ * The two screenshots for the manager's page — a chat list with the pointer on a
  * row, and the same list after that chat is closed — taken on the running app
  * (bw-cnxh, decision D4: the proof of this one is the running app, not a
  * passing test).
  *
- * A case like any other, and it runs with the rest: the pictures are its
+ * A case like any other, and it runs with the rest: the screenshots are its
  * by-product, so the page can be given new ones by re-running it rather than by
- * somebody driving the app by hand. Two chats, so the reader can see the one
+ * somebody driving the app manually. Two chats, so the user can see the one
  * being closed against a living one beside it — and can see that the control
  * appears over the clock on the row under the pointer, taking nothing from the
  * name on any of them.
@@ -22,14 +23,14 @@ import { backend, command, openChatTab } from './fixture-held';
  *   scripts/workbench-e2e.sh tests/e2e/chat-close-shots.spec.ts
  */
 const SHOTS = join(__dirname, '..', 'results');
-const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
+const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
 
 async function aChat(request: APIRequestContext, project: { id: string; path: string }, say: string) {
   const started = await command(request, {
     type: 'session.start',
     projectId: project.id,
     projectPath: project.path,
-    brand: 'claude',
+    provider: 'claude',
   });
   expect(started.ok, started.body).toBe(true);
   const id = started.said.id!;

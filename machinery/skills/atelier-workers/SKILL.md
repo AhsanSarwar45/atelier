@@ -6,13 +6,13 @@ description: Read before starting, messaging, reading or stopping worker chats f
 # Atelier workers
 
 An orchestrator chat hands work to worker chats in the same project. Each
-worker is a full chat the owner can open. Give one worker one clear job.
+worker is a full chat the user can open. Give one worker one clear job.
 
 | Do | Run |
 |---|---|
 | Start a worker | `atelier tool worker start --title TITLE [--brief FILE \| --text TEXT] [--despite N --reason TEXT]` |
 | Send a worker a message | `atelier tool worker send ID [--queue] [--message FILE \| --text TEXT]` |
-| Take back a queued message | `atelier tool worker cancel ID [MESSAGE_ID]` |
+| Cancel a queued message | `atelier tool worker cancel ID [MESSAGE_ID]` |
 | List this chat's workers | `atelier tool worker list` |
 | Read a worker's latest turn, or all of it | `atelier tool worker read ID [--all]` |
 | Stop a worker's turn | `atelier tool worker stop ID` |
@@ -23,9 +23,9 @@ worker is a full chat the owner can open. Give one worker one clear job.
 - A message to a busy worker interrupts its turn, and the worker reads it
   next. `--queue` makes it wait for the end of the turn instead, and the
   reply gives the message's ID. `cancel` takes back your queued messages,
-  never the owner's.
+  never the user's.
 - When a worker stops to wait for an answer, Atelier tells you what it asks.
-  Only the owner can answer it. Send a message to change course, or stop it.
+  Only the user can answer it. Send a message to change course, or stop it.
 - `list` shows each worker's ID, state and title. Read a worker after it
   finishes rather than polling it.
 - Attach this chat to the work's ledger topic (`atelier-ledger` skill), so

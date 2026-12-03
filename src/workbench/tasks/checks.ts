@@ -2,7 +2,7 @@
  * A plan's checks and what the server measured of them (docs/tasks.md,
  * "Checks").
  *
- * Each plan item may carry `checks`: commands the owner approves with the
+ * Each plan item may carry `checks`: commands the user approves with the
  * plan, run by the server and never by the agent's word. `bug`, `plan` and
  * `review` keep theirs in the plan's own `checks`, recorded under the item id
  * `plan`. The task carries what the server ran (`checkRuns`), which items its
@@ -54,7 +54,7 @@ export interface CheckRun {
 
 export type CheckFlagKind = 'weak' | 'proves-nothing' | 'skip-added' | 'exit-in-test' | 'test-deleted' | 'hash-changed' | 'check-file-changed' | string;
 
-/** Something about a check worth the owner's eye. It informs and never refuses. */
+/** Something about a check worth the user's eye. It informs and never refuses. */
 export interface CheckFlag { kind: CheckFlagKind; text: string; item?: string; check?: string; path?: string }
 
 export type CheckRuns = Record<string, Record<string, CheckRun>>;
@@ -214,7 +214,7 @@ export function flagsFor(flags: readonly CheckFlag[], itemId: string | undefined
 
 const FLAG_LABEL: Record<string, string> = {
   'weak': 'Weak check',
-  'proves-nothing': 'Proves nothing',
+  'proves-nothing': 'Trivial assertion',
   'skip-added': 'Skip added',
   'exit-in-test': 'Exit call in a test',
   'test-deleted': 'Test deleted',
@@ -222,7 +222,7 @@ const FLAG_LABEL: Record<string, string> = {
   'check-file-changed': 'Check file changed',
 };
 
-/** A flag's short name: "Proves nothing: export/b", "Skip added". */
+/** A flag's short name: "Trivial assertion: export/b", "Skip added". */
 export function flagTitle(flag: CheckFlag): string {
   const label = FLAG_LABEL[flag.kind] ?? (flag.kind || 'Flag');
   const where = flagWhere(flag);
@@ -295,7 +295,7 @@ export interface ItemCheckDiff {
 }
 
 const FIELD_NAME: Record<string, string> = {
-  command: 'command', kind: 'kind', given: 'given', when: 'when', then: 'then', red: 'red pattern',
+  command: 'command', kind: 'kind', given: 'given', when: 'when', then: 'then', red: 'expected failure pattern',
   files: 'files', timeout_s: 'timeout', bench: 'benchmark',
 };
 

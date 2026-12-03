@@ -138,7 +138,7 @@ fn parse_file(id: &str, text: &str) -> Result<Memory, String> {
         match key.trim() {
             "description" => description = Some(value),
             "type" => kind = Some(value),
-            // Headers written by hand may carry a name or other notes; the
+            // Headers written manually may carry a name or other notes; the
             // file name is the ID, so they are kept on disk but not read.
             _ => {}
         }
@@ -396,7 +396,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                 "global": global_dir(&data),
                 "project": root.map(|root| project_dir(&data, root)),
                 "project_root": root,
-                "format": "One Markdown file per memory, <id>.md, starting with a --- header holding description and type. Prefer atelier tool memory over editing files by hand.",
+                "format": "One Markdown file per memory, <id>.md, starting with YAML front matter (between --- lines) containing description and type. Prefer atelier tool memory over editing files manually.",
             })).map_err(|e| e.to_string())?);
         }
         "list" => {

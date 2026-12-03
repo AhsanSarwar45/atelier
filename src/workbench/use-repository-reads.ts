@@ -45,7 +45,7 @@ import { useSerialReads } from '@/workbench/use-serial-reads';
  *
  * Five seconds is slow enough to cost nothing (one git run on a local
  * repository, and only while something is drawn and the window is being looked
- * at) and quick enough that a file an agent writes shows up while the reader is
+ * at) and quick enough that a file an agent writes shows up while the user is
  * still looking.
  */
 export const WORKING_TREE_MS = 5_000;
@@ -56,14 +56,14 @@ export const WORKING_TREE_MS = 5_000;
  * One interval for the whole window rather than one per caller, so that every
  * caller's slow look falls on the same tick. The Files tab draws the tree and
  * the Git rail from one `git status`, and they share the run only if they ask
- * within a moment of each other (`repository-status.ts`). Intervals of their
+ * within a moment of each other (`repository-status.ts`). Intervals of theirs
  * own would put them wherever their mounts happened to fall — the rail can be
  * opened halfway through a cycle — and two readers two and a half seconds
  * apart are two readers running git twice, which is the thing this exists to
  * stop. A shared beat has no offset to drift by.
  *
  * The clock runs only while something is waiting on it, and stops when the
- * last caller lets go.
+ * last caller releases.
  */
 const waiting = new Set<() => void>();
 let beat: ReturnType<typeof setInterval> | null = null;
@@ -71,7 +71,7 @@ let beat: ReturnType<typeof setInterval> | null = null;
 function onTheSlowLook(look: () => void): () => void {
   waiting.add(look);
   beat ??= setInterval(() => {
-    // Copied first: a caller that lets go while the beat is being served must
+    // Copied first: a caller that releases while the beat is being served must
     // not change the set being walked.
     for (const each of [...waiting]) each();
   }, WORKING_TREE_MS);
@@ -100,32 +100,31 @@ export function useRepositoryReads(path: string | null, read: () => Promise<void
   const wholeThing = useCallback(() => read(), [read]);
   const readAgain = useSerialReads<never>(wholeThing);
 
-  // The git directory moving, told to us over the window's one connection.
-  // Held only while the caller is on screen and only for the path it is
-  // pointed at.
+  // Changes to the git directory, reported over the window's one connection.
+  // Subscribed only while the caller is mounted and only for its path.
   useEffect(() => {
     if (!path) return;
     return git.watch(path, () => {
-      // The held status is about a repository that has just moved, so it is
-      // thrown away before the caller reads — every reader of this repository
-      // does this before any of them reads, so they still share the one run
-      // that follows rather than each running git over the news (bw-o5i3.4).
+      // The cached status is for a repository that has just changed, so it is
+      // invalidated before the caller reads. Every reader of this repository
+      // does this before any of them reads, so they still share the one git
+      // run that follows rather than each running git (bw-o5i3.4).
       repositoryMayHaveMoved(path);
       void readAgain();
     });
   }, [path, readAgain]);
 
-  // Coming back to the window, and the slow look while it is here.
+  // Returning to the window, and the slow look while it is here.
   useEffect(() => {
     if (!path) return;
     const lookAgain = () => {
       if (document.visibilityState === 'hidden') return;
       void readAgain();
     };
-    // Coming back is the one moment a reader is owed a fresh answer rather
-    // than a shared one: they have been away, possibly in a terminal doing the
-    // very thing they are coming back to look at. So what is held about this
-    // repository goes, and the readers share the run that replaces it.
+    // Regaining focus is the one moment the user needs a fresh result rather
+    // than a shared one: they may have been in a terminal changing this very
+    // repository. So the cached status is invalidated, and the readers share
+    // the git run that replaces it.
     const backAgain = () => {
       repositoryMayHaveMoved(path, { askAnew: true });
       lookAgain();

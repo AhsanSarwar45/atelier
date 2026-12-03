@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -16,18 +17,18 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * The epic's acceptance is one sentence, "every screen is usable at a 390px
  * viewport, with no horizontal scrolling and no control out of reach", so every
  * screen the app has is driven here with touch and asked exactly that, and a
- * picture is kept of each.
+ * screenshot is kept of each.
  *
  * It does not restate the nine cases under the epic. Each of those proves one
  * card in depth — that the diff breaks no word (the-git-diff-on-a-phone), that
  * a chip keeps its painted height (a-chip-stays-a-chip), that the zoom floor is
- * derived (a-picture-of-any-size-fits-the-view). What this one owns is the
+ * derived (an-image-of-any-size-fits-the-view). What this one owns is the
  * property that belongs to no single card: that the whole app, screen by
- * screen, fits the hand it is held in.
+ * screen, fits a phone screen.
  *
  * Two lists sit at the top of this file and they mean opposite things. EXEMPT
  * is what the survey found to be the design and not a fault — a fenced code
- * block, a picture at its own pixel size — each
+ * block, an image at its own pixel size — each
  * written by name with its reason and each proved to still be what it claims.
  * KNOWN is what this walk found to be a real fault and could not fix here, with
  * the card it was filed under. Neither is a loosened assertion: anything not on
@@ -72,7 +73,7 @@ const EXEMPT: { what: string; because: string }[] = [
   {
     what: 'file-preview-image-stage',
     because:
-      'a picture opens at its real pixel size and may be larger than the phone: the stage clips it and the zoom moves it, so the picture never moves the page (bw-e3dw.17)',
+      'an image opens at its real pixel size and may be larger than the phone: the stage clips it and the zoom moves it, so the image never moves the page (bw-e3dw.17)',
   },
   {
     what: 'pre',
@@ -92,7 +93,7 @@ const EXEMPT: { what: string; because: string }[] = [
  * so the card that fixes one comes here and deletes its line rather than
  * leaving a note about a fault nobody has.
  *
- * Empty is the healthy state. It held two rows this walk
+ * Empty is the healthy state. It contained two rows this walk
  * found — the name of a chat in the restore list at 32px and the diff's file
  * disclosure at 36px — which were filed as bw-e3dw.18; that card gave every
  * row of that kind a reach band and deleted both lines from here.
@@ -253,10 +254,10 @@ async function wideness(page: Page, exempt: { what: string; because: string }[])
     /**
      * Is this element only wide because something above it clips or scrolls?
      * A pane drawn shut with a transform, or one that pages under a thumb,
-     * holds children far to the right on purpose; what widens the PAGE is the
-     * outermost box that is not held by anything.
+     * contains children far to the right on purpose; what widens the PAGE is the
+     * outermost box that is not clipped by any ancestor.
      */
-    const held = (el: HTMLElement): boolean => {
+    const clipped = (el: HTMLElement): boolean => {
       for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
         const style = getComputedStyle(up);
         if (style.overflowX !== 'visible' || style.overflow !== 'visible') return true;
@@ -308,11 +309,11 @@ async function wideness(page: Page, exempt: { what: string; because: string }[])
       if (box.width < 4 || box.height === 0) continue;
       if (box.right <= window_ + 1) continue;
       if (el.parentElement && el.parentElement.getBoundingClientRect().right > window_ + 1) continue;
-      if (held(el)) continue;
+      if (clipped(el)) continue;
       over.push({ what: name(el), width: Math.round(box.width), right: Math.round(box.right), exempt: excused(el) });
     }
 
-    // A pane the reader has to SWIPE to finish reading. A box that merely
+    // A pane the user has to SWIPE to finish reading. A box that merely
     // clips — a name with an ellipsis, a path cut off at the end of its line —
     // is not one of these: it holds more than it shows on purpose and the
     // reader loses nothing they can act on. What the epic is looking for is a
@@ -445,21 +446,21 @@ async function outOfReach(page: Page, floor: number, inlineChips: string, rowsDi
           if (how.overflowY === 'auto' || how.overflowY === 'scroll') break;
           pane = pane.parentElement;
         }
-        const held = (way: { stoppedBy: Element | null }): boolean => {
+        const stoppedByNeighbour = (way: { stoppedBy: Element | null }): boolean => {
           const on = way.stoppedBy;
           if (!on || el.contains(on)) return false;
           if (on.closest('[data-reach="row"]')) return true;
           return Boolean(pane && pane !== document.body && !pane.contains(on));
         };
         const short = Object.values(ways).filter((way) => way.far < want / 2);
-        const heldByItsNeighbours =
-          el.matches('[data-reach="row"]') && short.length > 0 && short.every(held) && wide >= 24 && tall >= 24;
+        const boundedByNeighbours =
+          el.matches('[data-reach="row"]') && short.length > 0 && short.every(stoppedByNeighbour) && wide >= 24 && tall >= 24;
 
         seen.push({
           what,
           reach: `${wide}x${tall}`,
           painted: `${Math.round(box.width)}x${Math.round(box.height)}`,
-          exempt: inASentence ? prose : heldByItsNeighbours ? divided : null,
+          exempt: inASentence ? prose : boundedByNeighbours ? divided : null,
         });
       }
       return seen;
@@ -526,7 +527,7 @@ async function tree(page: Page, want: 'open' | 'shut'): Promise<void> {
  * Every row that was given a reach band answers for its own middle.
  *
  * A target grown bigger is worth nothing if it grew over its neighbour: the
- * press that used to open the row below now opens this one, and the reader
+ * press that used to open the row below now opens this one, and the user
  * has no way of knowing why. So each marked row is asked what a press at the
  * exact centre of its own painted box would land on (bw-e3dw.18).
  */
@@ -601,8 +602,8 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
   // most are the transcript's own disclosure lines, and a transcript of one
   // paragraph would walk past all of them (bw-e3dw.18).
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
-    { ...base, seq: 2, type: 'thinking.delta', messageId: 'thought', text: 'Reading the file the reader asked about, and then the change beside it.' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 2, type: 'thinking.delta', messageId: 'thought', text: 'Reading the file the user asked about, and then the change beside it.' },
     { ...base, seq: 3, type: 'message.completed', messageId: 'thought' },
     { ...base, seq: 4, type: 'tool.started', toolCallId: 'ran', name: 'Bash', input: { command: `sed -n 7p ${deep}` }, title: `Read a file in ${fixture}`, parentToolCallId: null },
     { ...base, seq: 5, type: 'tool.completed', toolCallId: 'ran', ok: true, output: 'const aRatherLongIdentifierOnLine7 = 7;' },
@@ -643,7 +644,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
         {
           sessionId: CHAT,
           externalId: 'fixture',
-          brand: 'claude',
+          provider: 'claude',
           title: 'A chat read on a phone',
           // The rail reads the server's name for a chat, not its title (bw-mv45.1).
           name: 'A chat read on a phone',
@@ -651,7 +652,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
           lastActiveAt: new Date(0).toISOString(),
           cwdHint: fixture,
           runningElsewhere: false,
-          held: null,
+          externalSession: null,
         },
       ],
     }),
@@ -661,10 +662,10 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat read on a phone',
         name: 'A chat read on a phone',
         cwd: fixture,
@@ -874,19 +875,19 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
     expect(fenced!.right, 'and the block itself stays inside the screen').toBeLessThanOrEqual(fenced!.window + 1);
 
     await open('assets/drawing.svg', '16-preview-svg', 'the Files tab, an SVG preview');
-    await open('assets/shot.png', '17-preview-image', 'the Files tab, a picture');
+    await open('assets/shot.png', '17-preview-image', 'the Files tab, an image');
 
-    // The exemption above says a picture opens at its real size and may be
+    // The exemption above says an image opens at its real size and may be
     // clipped. Prove the stage is what clips it, and that the Fit button is
-    // there to bring the whole picture back (bw-e3dw.17).
+    // there to bring the whole image back (bw-e3dw.17).
     const stage = await page.getByTestId('file-preview-image-stage').evaluate((el) => ({
       overflowX: getComputedStyle(el).overflowX,
       scale: el.getAttribute('data-scale'),
       right: Math.round(el.getBoundingClientRect().right),
       window: window.innerWidth,
     }));
-    note(`   the picture's stage clips with overflow-x: ${stage.overflowX} at scale ${stage.scale}`);
-    expect(stage.overflowX, 'the stage keeps an oversized picture to itself').not.toBe('visible');
+    note(`   the image's stage clips with overflow-x: ${stage.overflowX} at scale ${stage.scale}`);
+    expect(stage.overflowX, 'the stage keeps an oversized image to itself').not.toBe('visible');
     expect(stage.right, 'and the stage itself stays inside the screen').toBeLessThanOrEqual(stage.window + 1);
     await page.getByTestId('file-preview-fit').click();
     await page.waitForTimeout(800);
@@ -894,9 +895,9 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
       const box = el.getBoundingClientRect();
       return { width: Math.round(box.width), window: window.innerWidth };
     });
-    note(`   pressing Fit brings the picture to ${fitted.width}px in a ${fitted.window}px window`);
-    expect(fitted.width, 'Fit means the whole picture is on the screen').toBeLessThanOrEqual(fitted.window + 1);
-    await judge(page, 'the Files tab, a picture fitted to the screen', '18-preview-image-fitted');
+    note(`   pressing Fit brings the image to ${fitted.width}px in a ${fitted.window}px window`);
+    expect(fitted.width, 'Fit means the whole image is on the screen').toBeLessThanOrEqual(fitted.window + 1);
+    await judge(page, 'the Files tab, an image fitted to the screen', '18-preview-image-fitted');
 
     await open('assets/clip.mp4', '19-preview-video', 'the Files tab, a video');
 
@@ -926,7 +927,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
     note(`   ${stripShape.tabs} kept files: the strip shows ${stripShape.shown}px of ${stripShape.scroll}px (overflow-x: ${stripShape.overflowX})`);
     expect(stripShape.tabs, 'the strip is judged crowded, which is the case it has to be right in').toBeGreaterThan(4);
     expect(stripShape.overflowX, 'the strip of kept files swipes under a thumb').toMatch(/auto|scroll/);
-    expect(stripShape.scroll, 'and it really is holding more than it shows, which is what the exemption is for').toBeGreaterThan(stripShape.shown);
+    expect(stripShape.scroll, 'and it really contains more than it shows, which is what the exemption is for').toBeGreaterThan(stripShape.shown);
     await judge(page, 'the Files tab, the strip of kept files', '20-files-strip');
 
     // ---- And the verdict. ------------------------------------------------
@@ -959,7 +960,7 @@ test('every screen at a phone width, judged', async ({ page, request }) => {
       faults.length ? `${faults.length} fault(s):` : 'No faults.',
       ...faults.map((one) => `   ${one.screen}: ${one.what}`),
       '',
-      'Pictures:',
+      'Screenshots:',
       ...shots.map((one) => `   ${one}`),
       '',
     ];

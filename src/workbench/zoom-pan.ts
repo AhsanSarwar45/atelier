@@ -1,11 +1,11 @@
 'use client';
 
 /**
- * The one answer to "what does a picture do under the wheel and the hand".
+ * The one answer to "what does an image do under the wheel and the hand".
  *
- * Every picture surface in the app used to answer that differently — the chat's
+ * Every image surface in the app used to answer that differently — the chat's
  * viewer zoomed in half steps about the middle of the box, the Files tab had a
- * −/%/+ trio and no way to move a zoomed picture at all — so a reader met a new
+ * −/%/+ trio and no way to move a zoomed image at all — so a reader met a new
  * set of rules on every screen and none of them were the rules every image
  * viewer already uses (bw-gy6z). The maths lives here once and the surfaces
  * import it, because four copies of a wheel handler is four things that drift.
@@ -16,10 +16,10 @@
  *   cursor as the scale changes. Zooming about the centre is the version that
  *   feels broken the moment somebody is looking at a detail near an edge,
  *   because the detail they are looking at is the one that runs away.
- * - The wheel listener is added by hand, not through React's `onWheel`. React
+ * - The wheel listener is added manually, not through React's `onWheel`. React
  *   attaches its wheel listener passively at the root, and a passive listener
  *   is forbidden to call `preventDefault`, so an `onWheel` handler zooms the
- *   picture AND scrolls the page behind it. `{ passive: false }` on the
+ *   image AND scrolls the page behind it. `{ passive: false }` on the
  *   element itself is the only way to have one without the other.
  *
  * A trackpad pinch arrives as a wheel event with `ctrlKey` set — the browser
@@ -33,7 +33,7 @@
  * pointers are down. Two things the surfaces owe it: `touch-action: none`, or
  * the browser takes the gesture and scrolls the page instead of letting the app
  * see the second finger at all; and nothing that swallows `pointerdown` for a
- * picture that already fits, because a picture that cannot be dragged yet can
+ * image that already fits, because an image that cannot be dragged yet can
  * still be pinched open (bw-e3dw.4).
  */
 
@@ -55,20 +55,20 @@ export function clampScale(scale: number, min: number, max: number): number {
 }
 
 /**
- * The scale at which a picture of `content` exactly fills a box of `box` — the
+ * The scale at which an image of `content` exactly fills a box of `box` — the
  * smaller of the two ratios, so the long side decides and nothing is cropped.
  *
  * This is the number a zoom floor has to be made of. A floor written as a
  * constant is an ABSOLUTE answer to a RELATIVE question: whether 25% is far
- * enough out depends entirely on the picture's own size against the stage it is
- * drawn on. A 1200px picture on a 390px phone stage needs 0.325 and 25% happens
+ * enough out depends entirely on the image's own size against the stage it is
+ * drawn on. A 1200px image on a 390px phone stage needs 0.325 and 25% happens
  * to clear it; a 4000px one needs 0.0975 and a 12000px one 0.0325, so with a
- * fixed floor those two simply cannot be made to fit, however far the reader
+ * fixed floor those two simply cannot be made to fit, however far the user
  * zooms out (bw-e3dw.17).
  *
- * A box or a picture that has not been measured yet answers 1 rather than 0, so
+ * A box or an image that has not been measured yet answers 1 rather than 0, so
  * a floor built on this is the fixed one until the numbers are real — never a
- * floor of zero, which would let a first wheel notch shrink a picture to
+ * floor of zero, which would let a first wheel notch shrink an image to
  * nothing.
  */
 export function fitScale(box: Size | null | undefined, content: Size | null | undefined): number {
@@ -77,10 +77,10 @@ export function fitScale(box: Size | null | undefined, content: Size | null | un
 }
 
 /**
- * How far the picture may be dragged: exactly to its own edges and no further.
+ * How far the image may be dragged: exactly to its own edges and no further.
  *
  * The limit is the overflow, halved, because the layer is centred — so a
- * picture that already fits cannot be moved at all (there is nothing off screen
+ * image that already fits cannot be moved at all (there is nothing off screen
  * to go and look at) and a zoomed one can be walked to any corner but never
  * pushed out of the room. A box we cannot measure yet — before layout, or under
  * a test renderer that reports zeros — has no limit rather than a limit of
@@ -106,7 +106,7 @@ export function clampPan(transform: ImageTransform, limit: Size | null): ImageTr
  *
  * `at` is the anchor measured from the centre of the viewport, which is where
  * a CSS transform's origin sits by default. On screen the anchor is drawn at
- * `pan + scale * p` for some point `p` of the picture; solving for `p` at the
+ * `pan + scale * p` for some point `p` of the image; solving for `p` at the
  * old scale and putting it back at the new one gives the line below. Everything
  * else about the gesture — how big a step, where the pointer is — is somebody
  * else's problem, which is what keeps this testable.
@@ -144,7 +144,7 @@ export interface Point { x: number; y: number }
  *
  * The gap is the whole of the zoom — a pinch is a ratio of gaps, the way a
  * wheel notch is a ratio from a delta — and the midpoint is the anchor, which
- * is what makes a pinch feel like the picture is being pulled open under the
+ * is what makes a pinch feel like the image is being pulled open under the
  * fingers rather than swelling out of the middle of the box.
  */
 export function spread(a: Point, b: Point): { gap: number; mid: Point } {
@@ -163,9 +163,9 @@ export function spread(a: Point, b: Point): { gap: number; mid: Point } {
  * began — that is `zoomedAbout`, unchanged, with the fingers' midpoint standing
  * in for the pointer. Then the whole thing is carried by however far the
  * midpoint itself has travelled, so two fingers sliding across without changing
- * their gap move the picture exactly as one finger would. Without that second
- * half a pinch pins the picture in place while the hand moves, which reads as
- * the picture being stuck.
+ * their gap move the image exactly as one finger would. Without that second
+ * half a pinch pins the image in place while the hand moves, which reads as
+ * the image being stuck.
  *
  * Measured from the START of the gesture rather than frame by frame, and that
  * is not a detail. A pinch arrives as two `pointermove` events per frame, one
@@ -196,9 +196,9 @@ export interface ZoomPanOptions {
   minScale: number;
   maxScale: number;
   /**
-   * The picture's own unscaled size, when it is not simply the size of the
-   * viewport. The chat's viewer fits its picture to the box with
-   * `object-contain`, so the box IS the content; the Files tab draws a picture
+   * The image's own unscaled size, when it is not simply the size of the
+   * viewport. The chat's viewer fits its image to the box with
+   * `object-contain`, so the box IS the content; the Files tab draws an image
    * at its real pixel size, which may be far larger.
    */
   content?: Size | null;
@@ -216,9 +216,9 @@ export interface ZoomPan {
     onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
     onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void;
   };
-  /** `grab`, `grabbing`, or nothing at all when the picture cannot move. */
+  /** `grab`, `grabbing`, or nothing at all when the image cannot move. */
   cursor: string | undefined;
-  /** Scale to a value, keeping a point of the picture under a point of the box. */
+  /** Scale to a value, keeping a point of the image under a point of the box. */
   zoomTo: (scale: number, at?: { x: number; y: number } | null) => void;
 }
 
@@ -228,10 +228,10 @@ function fromCentre(box: DOMRect, clientX: number, clientY: number) {
 }
 
 /**
- * Whether a press belongs to a control rather than to the picture.
+ * Whether a press belongs to a control rather than to the image.
  *
  * A pan handler that takes every pointerdown is the usual way a change like
- * this breaks the buttons sitting on top of the picture — the press is
+ * this breaks the buttons sitting on top of the image — the press is
  * captured, the pointerup lands on the viewport instead of the button, and the
  * click never happens. Anything focusable keeps its own press.
  */
@@ -242,16 +242,16 @@ function isControl(target: EventTarget | null): boolean {
 export function useZoomPan({ transform, onChange, minScale, maxScale, content }: ZoomPanOptions): ZoomPan {
   const viewportRef = useRef<HTMLDivElement>(null);
   /**
-   * Every pointer currently down on the picture, in the order they arrived.
+   * Every pointer currently down on the image, in the order they arrived.
    *
-   * A pointer is recorded whether or not the picture can be dragged, because a
-   * picture that fits its box cannot be dragged and can still be pinched open.
-   * Gating this on `pannable` — which is what gates the drag below — would mean
-   * the second finger of a pinch on a fitted picture was never seen at all.
+   * A pointer is recorded whether or not the image can be dragged, because a
+   * image that fits its box cannot be dragged and can still be pinched open.
+   * Conditioning this on `pannable`, as the drag below is, would mean
+   * the second finger of a pinch on a fitted image was never seen at all.
    */
   const down = useRef(new Map<number, Point>());
   const drag = useRef<{ pointerId: number; x: number; y: number; startX: number; startY: number } | null>(null);
-  /** Where the fingers went down and what the picture looked like then. */
+  /** Where the fingers went down and what the image looked like then. */
   const fingers = useRef<{ gap: number; mid: Point; transform: ImageTransform } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [pannable, setPannable] = useState(false);
@@ -286,7 +286,7 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
     if (!node) return;
     const onWheel = (event: WheelEvent) => {
       // Not passive, so this is allowed — and it is the whole point: without it
-      // the page behind the picture scrolls away while the picture zooms.
+      // the page behind the image scrolls away while the image zooms.
       event.preventDefault();
       const { transform: was, minScale: min, maxScale: max } = latest.current;
       const next = clampScale(was.scale * wheelFactor(event.deltaY, event.deltaMode, event.ctrlKey), min, max);
@@ -298,14 +298,14 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
 
   /** The two fingers, oldest first, or nothing when there are not two. */
   const twoFingers = useCallback((): [Point, Point] | null => {
-    const held = Array.from(down.current.values());
-    return held.length >= 2 ? [held[0], held[1]] : null;
+    const pointers = Array.from(down.current.values());
+    return pointers.length >= 2 ? [pointers[0], pointers[1]] : null;
   }, []);
 
   const stop = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     down.current.delete(event.pointerId);
     // A pinch needs both fingers. Lifting one ends it rather than handing the
-    // gesture to the finger still down, which would jump the picture by
+    // gesture to the finger still down, which would jump the image by
     // whatever the gap between them was.
     if (down.current.size < 2) fingers.current = null;
     if (drag.current?.pointerId !== event.pointerId) return;
@@ -327,7 +327,7 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
 
         // The second finger turns whatever was happening into a pinch. The
         // drag it interrupts is abandoned rather than run alongside: one hand
-        // asking for two things at once is how a picture ends up somewhere
+        // asking for two things at once is how an image ends up somewhere
         // nobody asked for.
         const both = twoFingers();
         if (both) {
@@ -365,12 +365,12 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
           return;
         }
 
-        const held = drag.current;
-        if (!held || held.pointerId !== event.pointerId) return;
+        const active = drag.current;
+        if (!active || active.pointerId !== event.pointerId) return;
         onChange(clampPan({
           ...transform,
-          x: held.startX + event.clientX - held.x,
-          y: held.startY + event.clientY - held.y,
+          x: active.startX + event.clientX - active.x,
+          y: active.startY + event.clientY - active.y,
         }, limitNow(transform.scale)));
       },
       onPointerUp: stop,

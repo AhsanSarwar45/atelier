@@ -9,7 +9,7 @@
  * answered must never be asked twice (bw-khe.13).
  *
  * Every answer is remembered, including "no": a name that is not a file does
- * not become one while the reader is reading, and re-asking would put one
+ * not become one while the user is reading, and re-asking would put one
  * request on the wire per redraw for every `and/or` in the transcript.
  */
 'use client';
@@ -33,7 +33,7 @@ const AT_A_TIME = 2;
  */
 const GATHER_MS = 80;
 
-/** Answers, and the reader's home, live as long as the tab does. */
+/** Answers, and the user's home, live as long as the tab does. */
 const answers = new Map<string, boolean>();
 const inFlight = new Set<string>();
 
@@ -41,7 +41,7 @@ let home: string | null = null;
 let askingHome: Promise<string> | null = null;
 
 /**
- * The reader's home folder, so an address written with `~` means something.
+ * The user's home folder, so an address written with `~` means something.
  * Asked once; a failure leaves it unknown and those addresses stay plain text.
  */
 export function homeFolder(): Promise<string> {
@@ -63,7 +63,7 @@ export function homeFolder(): Promise<string> {
 export interface Disk {
   /** Whether that address is a real thing. Unknown counts as no. */
   real(absolute: string): boolean;
-  /** The reader's home, or empty until it is known. */
+  /** The user's home, or empty until it is known. */
   home: string;
   /** Put these addresses in the queue, if they are not already answered. */
   ask(absolute: string[]): void;

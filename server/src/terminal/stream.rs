@@ -49,15 +49,15 @@
 //! `pump.rs` deliberately does not drop anything for a viewer that falls
 //! behind, because a terminal that quietly loses a run of bytes is worse than
 //! one that stops. It waits instead — which means a viewer that never reads
-//! again would hold up the pump, and a held-up pump eventually blocks the
+//! again would block the pump, and a blocked pump eventually blocks the
 //! shell's own writes. A half-open socket, a phone that went into a tunnel, a
 //! tab closed with no close frame: none of those may cost the other people
 //! watching that shell, or the shell.
 //!
 //! So the waiting is bounded here rather than there. A send that has not moved
-//! at all for `WEDGED_AFTER` is taken as a viewer that is gone, and the socket
+//! at all for `WEDGED_AFTER` is taken as a viewer that has disconnected, and the socket
 //! is dropped. Dropping it drops the receiver, which fails the pump's pending
-//! send immediately and lets every other viewer carry on.
+//! send immediately and lets every other viewer continue.
 //!
 //! The bound is on one send, so what one send carries has to be small enough
 //! that a viewer still moving finishes it — otherwise the bound is about the
@@ -72,7 +72,7 @@
 //! and it is what asking about progress costs when the only thing that can
 //! actually be measured is whether a send finished.
 //!
-//! That the cut is cheap is what makes it the right answer. A viewer let go of
+//! That the cut is cheap is what makes it the right answer. A viewer release
 //! reconnects and is handed a replay, so the cost of being wrong about a slow
 //! link is a reload, while the cost of being wrong the other way is everybody
 //! else's terminal freezing. The bill is real and worth saying out loud: what
@@ -102,7 +102,7 @@ use uuid::Uuid;
 /// viewer moving at all gets to the end of it: a replay goes in pieces of
 /// `MOST_IN_ONE_REPLAY_FRAME`, and a live message is whatever `pump.rs`
 /// gathered, which is bounded there. Five seconds of a socket that will not
-/// take a piece that size is already a long time to be holding up a shell.
+/// take a piece that size is already a long time to be blocking a shell.
 const WEDGED_AFTER: Duration = Duration::from_secs(5);
 
 /// How much of a replay one frame carries.
@@ -166,10 +166,10 @@ pub async fn watch(
     upgrade.on_upgrade(move |socket| carry(socket, session))
 }
 
-/// Everything the shell prints, out; everything the person does, in.
+/// Everything the shell prints, out; everything the user does, in.
 ///
 /// Both halves are one task on purpose. The socket is dropped when this
-/// returns, and the receiver with it, so there is no way for the thing holding
+/// returns, and the receiver with it, so there is no way for the user of
 /// a share of the pump to outlive the thing it was feeding.
 async fn carry(socket: WebSocket, session: Arc<Session>) {
     let (mut to_browser, mut from_browser) = socket.split();
@@ -210,7 +210,7 @@ async fn carry(socket: WebSocket, session: Arc<Session>) {
                 }
                 Some(Ok(Message::Text(said))) => reshape(&session, &said).await,
                 // A close frame, a broken socket and a stream that simply ended
-                // are the same news: this viewer is gone.
+                // are the same news: this viewer has disconnected.
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
                 // Ping and pong are answered under us and are not ours to read.
                 Some(Ok(_)) => {}
@@ -240,7 +240,7 @@ async fn hand_on(to_browser: &mut ToBrowser, run: Vec<u8>) -> bool {
 /// with a frame of its own instead of being counted.
 ///
 /// False the moment a piece or the marker stops moving, which is the same news
-/// as any other send that stopped: this viewer is gone.
+/// as any other send that stopped: this viewer has disconnected.
 async fn hand_over_the_replay(to_browser: &mut ToBrowser, missed: Vec<u8>) -> bool {
     for piece in missed.chunks(MOST_IN_ONE_REPLAY_FRAME) {
         if !hand_on(to_browser, piece.to_vec()).await {
@@ -281,11 +281,11 @@ async fn reshape(session: &Arc<Session>, said: &str) {
 /// while a person pastes into it — can hold a write there for as long as it
 /// likes. That is a blocking call and does not belong on a thread that other
 /// tabs are sharing. Waiting for the shell's lock is the same call once
-/// removed, since whoever holds it may be holding it for exactly that reason,
+/// removed, since whoever has locked it may have done so for exactly that reason,
 /// so reshaping goes the same way even though the ioctl itself returns at once.
 ///
 /// `None` when the work could not be done at all, which is only ever a panic
-/// under it, and is a reason to let the socket go rather than to carry on
+/// under it, and is a reason to let the socket go rather than to continue
 /// pretending the keystrokes landed.
 async fn to_the_shell<T: Send + 'static>(
     session: &Arc<Session>,
@@ -353,7 +353,7 @@ mod tests {
     ///
     /// Sixteen kilobytes every half second is thirty-two a second, which is a
     /// poor mobile link and is well under the fifty a quarter megabyte in one
-    /// send would demand. The pace is the whole of what one case turns on, so
+    /// send would demand. The pace is the whole of what one case enables, so
     /// it is worked out here rather than left to be inferred: a quarter of a
     /// megabyte at this rate takes eight seconds, which is longer than
     /// `WEDGED_AFTER` by enough that it could be nothing else, while each
@@ -591,7 +591,7 @@ mod tests {
     }
 
     /// Everything the shell prints from now until it ends, taken off the pump
-    /// itself so that what a socket was sent can be held against it.
+    /// itself so that what a socket was sent can be compared with it.
     fn printed_in_full(session: &Arc<Session>) -> tokio::task::JoinHandle<Vec<u8>> {
         let (missed, mut viewer) = session.pump.attach();
         tokio::spawn(async move {
@@ -663,7 +663,7 @@ mod tests {
         let session = the_shell(&shells);
 
         // A second viewer, straight off the pump. What the socket is handed has
-        // to be held against what the shell printed, and the only way to know
+        // to be compared with what the shell printed, and the only way to know
         // that independently of the socket is to watch the same shell from the
         // other side.
         let (missed, mut watching_too) = session.pump.attach();
@@ -1047,7 +1047,7 @@ mod tests {
             replay.len(),
             kept.len(),
             "a viewer that never stopped reading was handed {} of the {} bytes kept for it, so \
-             how much there was to send is what decided it was gone",
+             how much there was to send is what decided it had disconnected",
             replay.len(),
             kept.len()
         );

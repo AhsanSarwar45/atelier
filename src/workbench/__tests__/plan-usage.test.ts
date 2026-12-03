@@ -1,8 +1,8 @@
 /**
- * Reading the kit's own `/usage` answer.
+ * Reading the SDK's own `/usage` answer.
  *
- * The fixture beside this file is not written by hand: it is the answer this
- * machine's kit actually gave on 2026-08-20, saved verbatim. That matters,
+ * The fixture beside this file is not written manually: it is the answer this
+ * machine's SDK actually gave on 2026-08-20, saved verbatim. That matters,
  * because the published type for that answer is not what comes back — the
  * windows arrive twice (named fields AND a `limits[]` array), there are
  * codenamed windows no plan of ours has, and the dollar figures are null on a
@@ -32,7 +32,7 @@ import answer from './fixtures/usage-answer.json';
 const AT = '2026-08-20T08:00:00.000Z';
 const REAL = answer as RawPlanUsage;
 
-describe('the answer the kit actually gives', () => {
+describe('the answer the SDK actually gives', () => {
   const usage = readUsage(REAL, AT);
 
   it('finds the five-hour window the terminal calls the session', () => {
@@ -70,7 +70,7 @@ describe('the answer the kit actually gives', () => {
   });
 
   it('reads overage amounts as money, not as cents', () => {
-    // The kit sends cents: 2433 of 10000 is $24.33 of $100.00.
+    // The SDK sends cents: 2433 of 10000 is $24.33 of $100.00.
     const on = readUsage(
       {
         ...REAL,
@@ -241,7 +241,7 @@ describe('how long until it comes back', () => {
   });
 
   it('never says 0m, which reads as a stuck clock', () => {
-    expect(untilReads('2026-08-20T08:00:30Z', now)).toBe('any moment');
-    expect(untilReads('2026-08-20T07:00:00Z', now)).toBe('any moment');
+    expect(untilReads('2026-08-20T08:00:30Z', now)).toBe('soon');
+    expect(untilReads('2026-08-20T07:00:00Z', now)).toBe('soon');
   });
 });

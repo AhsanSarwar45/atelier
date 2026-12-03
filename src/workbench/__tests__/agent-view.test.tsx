@@ -1,12 +1,12 @@
 /**
- * One sent-off agent's own conversation, opened from its row (bw-7ks.22.4).
+ * One subagent's own conversation, opened from its row (bw-7ks.22.4).
  *
  * An agent's conversation is the chat's canonical rows read by who said them.
  * The live tail and independently paged durable history are both exercised,
  * because "the same after a restart" is exactly the difference between them.
  *
  * The main agent's own words are in the fixture on purpose. A pane that showed
- * everything would look right on a chat with one helper and be useless on a
+ * everything would look right on a chat with one subagent and be useless on a
  * chat with four.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -16,7 +16,7 @@ import type { Mentions } from '@/components/markdown-body';
 import { AgentView, saidBy } from '@/workbench/agent-view';
 import { EMPTY, foldAll, reduce, type SessionView, type TranscriptItem } from '@/workbench/fold';
 import type { WbpEvent } from '@/workbench/protocol';
-import { SentAwayPanel } from '@/workbench/sent-away';
+import { SubagentPanel } from '@/workbench/subagent-panel';
 
 /** When all of this happened. */
 const OFF = '2026-08-20T09:00:00.000Z';
@@ -42,21 +42,21 @@ afterEach(() => {
 });
 
 /**
- * A chat that says something itself, sends two helpers away, and hears from
+ * A chat that says something itself, starts two subagents, and hears from
  * both of them.
  */
-function aChatWithTwoHelpers(): WbpEvent[] {
+function aChatWithTwoSubagents(): WbpEvent[] {
   stamped = 0;
   return [
     said({ type: 'message.started', messageId: 'm1', role: 'assistant' }),
-    said({ type: 'text.delta', messageId: 'm1', text: 'Sending two helpers off.' }),
+    said({ type: 'text.delta', messageId: 'm1', text: 'Starting two subagents.' }),
     said({ type: 'message.completed', messageId: 'm1' }),
 
     said({
       type: 'agent.started',
       agentId: 'task-1',
       toolCallId: 'call-1',
-      kind: 'helper',
+      kind: 'subagent',
       what: 'find the callers',
       agentType: 'general-purpose',
       model: 'claude-opus-4-5-20251101',
@@ -66,13 +66,13 @@ function aChatWithTwoHelpers(): WbpEvent[] {
       type: 'agent.started',
       agentId: 'task-2',
       toolCallId: 'call-2',
-      kind: 'helper',
+      kind: 'subagent',
       what: 'read the tests',
       agentType: 'general-purpose',
       model: 'claude-sonnet-4-5-20250929',
     }),
 
-    // The first helper: its reasoning, its words, and a command of its own.
+    // The first subagent: its reasoning, its words, and a command of its own.
     said({ type: 'thinking.delta', messageId: 't1', text: 'Where would a caller live', parentToolCallId: 'call-1' }),
     said({ type: 'message.completed', messageId: 't1' }),
     said({ type: 'message.started', messageId: 'h1', role: 'assistant', parentToolCallId: 'call-1' }),
@@ -92,7 +92,7 @@ function aChatWithTwoHelpers(): WbpEvent[] {
     }),
     said({ type: 'tool.completed', toolCallId: 'cmd-1', ok: true, output: 'four callers' }),
 
-    // The second helper, so the pane has something to leave out.
+    // The second subagent, so the pane has something to leave out.
     said({ type: 'message.started', messageId: 'h2', role: 'assistant', parentToolCallId: 'call-2' }),
     said({ type: 'text.delta', messageId: 'h2', text: 'The tests are green.' }),
     said({ type: 'message.completed', messageId: 'h2' }),
@@ -122,10 +122,10 @@ const bothWays: [string, (events: WbpEvent[]) => SessionView][] = [
 ];
 
 describe.each(bothWays)('a chat %s', (_name, fold) => {
-  const view = fold(aChatWithTwoHelpers());
+  const view = fold(aChatWithTwoSubagents());
 
-  it('gives each helper its own conversation, and neither of them the chat’s', () => {
-    // Asked by the ROW, which is what the pane has: the kit gives a helper an
+  it('gives each subagent its own conversation, and neither of them the chat’s', () => {
+    // Asked by the ROW, which is what the pane has: the SDK gives a subagent an
     // id of its own and stamps its words with the call that sent it instead.
     const first = saidBy(view.items, view.agents.find((a) => a.id === 'task-1')!);
     const second = saidBy(view.items, view.agents.find((a) => a.id === 'task-2')!);
@@ -138,10 +138,10 @@ describe.each(bothWays)('a chat %s', (_name, fold) => {
       items.flatMap((i) => (i.kind === 'message' || i.kind === 'thinking' ? [i.text] : []));
     expect(words(first).join(' ')).toContain('Reading the router');
     expect(words(first).join(' ')).not.toContain('The tests are green');
-    expect(words(second).join(' ')).not.toContain('Sending two helpers off');
+    expect(words(second).join(' ')).not.toContain('Starting two subagents');
   });
 
-  it('does not confuse a helper’s own id with the call that sent it', () => {
+  it('does not confuse a subagent’s own id with the call that sent it', () => {
     const row = view.agents.find((a) => a.id === 'task-1')!;
     expect(row.toolCallId, 'the fixture no longer tells the two apart').not.toBe(row.id);
     // Read by the agent's own id — the mistake — the pane is empty.
@@ -151,7 +151,7 @@ describe.each(bothWays)('a chat %s', (_name, fold) => {
 
   it('leaves the chat’s own words to the chat', () => {
     const mine = view.items.filter((i) => !('parentId' in i) || i.parentId === null);
-    expect(mine.some((i) => i.kind === 'message' && i.text.includes('Sending two helpers off'))).toBe(true);
+    expect(mine.some((i) => i.kind === 'message' && i.text.includes('Starting two subagents'))).toBe(true);
   });
 
   it('draws that agent’s conversation, its numbers and its answer', () => {
@@ -166,12 +166,12 @@ describe.each(bothWays)('a chat %s', (_name, fold) => {
     expect(screen.getByTestId('agent-view-state')).toHaveTextContent('done');
     expect(screen.getByTestId('agent-view-result')).toHaveTextContent('Four callers');
 
-    // Its own words are there, the other helper's are not, and neither are the
+    // Its own words are there, the other subagent's are not, and neither are the
     // chat's — which is the whole difference between this and the transcript.
     const said = screen.getByTestId('agent-view-said');
     expect(said.textContent).toContain('Reading the router first.');
     expect(said.textContent).not.toContain('The tests are green.');
-    expect(said.textContent).not.toContain('Sending two helpers off.');
+    expect(said.textContent).not.toContain('Starting two subagents.');
     expect(screen.getByTestId('agent-view').getAttribute('data-said')).toBe('3');
     expect(screen.getByTestId('subagent-tool-row')).toHaveAttribute('data-actor-id', 'task-1');
     expect(screen.getByTestId('subagent-tool-row')).toHaveAttribute('data-conversation-id', 'task-1');
@@ -179,7 +179,7 @@ describe.each(bothWays)('a chat %s', (_name, fold) => {
 });
 
 describe('the pane itself', () => {
-  const view = live(aChatWithTwoHelpers());
+  const view = live(aChatWithTwoSubagents());
 
   it('loads its own newest page and automatically prepends older words at the top', async () => {
     const calls: string[] = [];
@@ -193,15 +193,15 @@ describe('the pane itself', () => {
       return {
         ok: true,
         json: async () => older
-          ? { items: [message('older', 'old helper words')], cursor: null, hasOlder: false }
-          : { items: [message('newer', 'new helper words')], cursor: -41, hasOlder: true },
+          ? { items: [message('older', 'older subagent words')], cursor: null, hasOlder: false }
+          : { items: [message('newer', 'newer subagent words')], cursor: -41, hasOlder: true },
       } as Response;
     }));
     const row = view.agents.find((agent) => agent.id === 'task-1')!;
     const baseline = message('baseline', 'old snapshot fragment');
     const { rerender } = render(<AgentView row={row} items={[baseline]} sessionId="chat-1" controls={[]} mentions={PLAINLY} onClose={() => {}} />);
 
-    expect(await screen.findByText('new helper words')).toBeInTheDocument();
+    expect(await screen.findByText('newer subagent words')).toBeInTheDocument();
     expect(screen.queryByText('old snapshot fragment')).not.toBeInTheDocument();
     rerender(<AgentView row={row} items={[baseline, message('live', 'arrived while open')]} sessionId="chat-1" controls={[]} mentions={PLAINLY} onClose={() => {}} />);
     expect(screen.getByText('arrived while open')).toBeInTheDocument();
@@ -210,8 +210,8 @@ describe('the pane itself', () => {
       fireEvent.scroll(screen.getByTestId('agent-view-said'), { target: { scrollTop: 0 } });
     });
 
-    expect(await screen.findByText('old helper words')).toBeInTheDocument();
-    expect(screen.getByText('new helper words')).toBeInTheDocument();
+    expect(await screen.findByText('older subagent words')).toBeInTheDocument();
+    expect(screen.getByText('newer subagent words')).toBeInTheDocument();
     expect(screen.getByTestId('agent-view-said')).toHaveAttribute('data-can-load-older', 'false');
     expect(calls).toHaveLength(2);
     expect(calls[0]).toContain('parent=call-1');
@@ -238,7 +238,7 @@ describe('the pane itself', () => {
   });
 
   it('counts a running agent off the same clock as the row that was clicked', () => {
-    // The kit reports about twice a minute, so between reports its own count is
+    // The SDK reports about twice a minute, so between reports its own count is
     // stale and the row counts on by itself. A pane reading the raw count said
     // `0s` beside a row reading `2s` — one agent, two accounts of it.
     const row = {
@@ -247,8 +247,8 @@ describe('the pane itself', () => {
       seconds: 2,
       startedAt: Date.now() - 30_000,
     };
-    const { unmount } = render(<SentAwayPanel items={[]} agents={[row]} sessionId="chat-1" controls={[]} />);
-    const onTheRow = screen.getByTestId('sent-away-for').textContent;
+    const { unmount } = render(<SubagentPanel items={[]} agents={[row]} sessionId="chat-1" controls={[]} />);
+    const onTheRow = screen.getByTestId('subagent-for').textContent;
     unmount();
 
     render(<AgentView row={row} items={view.items} sessionId="chat-1" controls={[]} mentions={PLAINLY} onClose={() => {}} />);
@@ -268,13 +268,13 @@ describe('the pane itself', () => {
         seconds: 2,
         startedAt: Date.now() - 30_000,
       };
-      render(<SentAwayPanel items={[]} agents={[row]} sessionId="chat-1" controls={[]} />);
+      render(<SubagentPanel items={[]} agents={[row]} sessionId="chat-1" controls={[]} />);
       act(() => {
         vi.advanceTimersByTime(500);
       });
       render(<AgentView row={row} items={view.items} sessionId="chat-1" controls={[]} mentions={PLAINLY} onClose={() => {}} />);
 
-      expect(screen.getByTestId('agent-view-for').textContent).toBe(screen.getByTestId('sent-away-for').textContent);
+      expect(screen.getByTestId('agent-view-for').textContent).toBe(screen.getByTestId('subagent-for').textContent);
     } finally {
       vi.useRealTimers();
     }

@@ -149,7 +149,7 @@ test.describe('a file named in a chat', () => {
     await openFirstChat(page, id);
     await page.getByTestId('tool-row').first().waitFor({ timeout: 60_000 });
 
-    // The collapsed line: what the reader sees before clicking anything, and
+    // The collapsed line: what the user sees before clicking anything, and
     // where a command's folder is written — the manager's own case (bw-khe.13).
     await expect
       .poll(
@@ -186,7 +186,7 @@ test.describe('a file named in a chat', () => {
       .first();
     const before = await row.getAttribute('data-open');
 
-    // Alt-click, so the reader is still looking at the row afterwards: a plain
+    // Alt-click, so the user is still looking at the row afterwards: a plain
     // click now leaves for the Files tab, which would take the row off the
     // screen and leave nothing to ask about (bw-g3o3.9). Which button was
     // pressed does not change the rule under test — the click is answered by

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test as base, chromium, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 const test = base.extend({
@@ -98,7 +99,7 @@ test('the tree menu and the chat menu offer the same list for the same file', as
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'codex', externalId: 'fixture', model: 'gpt-5', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'codex', externalId: 'fixture', model: 'gpt-5', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: `I changed ${edited}:12 for you.` },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -140,8 +141,8 @@ test('the tree menu and the chat menu offer the same list for the same file', as
     await route.fulfill({ json: { id: 'fixture-shell' } });
   });
   await seeTestProjects(page);
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'codex', name: 'One menu vocabulary', title: 'One menu vocabulary', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: fixture, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'codex', externalId: 'fixture', runningElsewhere: false, held: null, name: 'One menu vocabulary', title: 'One menu vocabulary', cwd: fixture } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'codex', name: 'One menu vocabulary', title: 'One menu vocabulary', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: fixture, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'codex', externalId: 'fixture', runningElsewhere: false, externalSession: null, name: 'One menu vocabulary', title: 'One menu vocabulary', cwd: fixture } }));
 
   let project: { id: string } | null = null;
   try {
@@ -157,7 +158,7 @@ test('the tree menu and the chat menu offer the same list for the same file', as
     await chip.click({ button: 'right' });
     const chatMenu = page.getByTestId('path-menu');
     await expect(chatMenu).toBeVisible({ timeout: WAIT });
-    // The menu fades in; a picture taken mid-slide is a picture of the animation.
+    // The menu fades in; a screenshot taken mid-slide is a screenshot of the animation.
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${SHOTS}/bw-wk5u2-after-chat-menu.png` });
     await page.screenshot({ path: `${SHOTS}/after.png` });

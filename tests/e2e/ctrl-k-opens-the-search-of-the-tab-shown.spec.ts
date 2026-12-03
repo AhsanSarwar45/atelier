@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { backend } from './fixture-held';
+import { backend } from './fixture-external';
 
 /**
  * Ctrl+K, and each tab's own search button, open the search for the tab being
@@ -14,7 +14,7 @@ import { backend } from './fixture-held';
  */
 test("Ctrl+K and each tab's search button open that tab's search", async ({ page, request }) => {
   test.setTimeout(300_000);
-  const dir = join(__dirname, '..', '.held-run', `tabs-${randomUUID().slice(0, 8)}`);
+  const dir = join(__dirname, '..', '.e2e-run', `tabs-${randomUUID().slice(0, 8)}`);
   mkdirSync(dir, { recursive: true });
   let projectId: string | null = null;
 
@@ -33,7 +33,7 @@ test("Ctrl+K and each tab's search button open that tab's search", async ({ page
       join(dir, '.atelier', 'project.toml'),
       ['schema_version = 1', '', '[project]', `display_name = "${basename(dir)}"`, 'summary = ""', ''].join('\n'),
     );
-    const made = await request.post(`${backend()}/api/projects`, { data: { name: 'held-tabs', path: dir, isTest: true } });
+    const made = await request.post(`${backend()}/api/projects`, { data: { name: 'search-tabs', path: dir, isTest: true } });
     expect(made.status(), await made.text()).toBe(201);
     const project = (await made.json()) as { id: string };
     projectId = project.id;
@@ -59,8 +59,8 @@ test("Ctrl+K and each tab's search button open that tab's search", async ({ page
     const box = page.getByTestId('search-panel').getByTestId('search-input');
     await expect(box).toHaveAttribute('aria-label', 'Search chats');
     // The project is in the box, and the Project menu is reading that same word.
-    await expect(box).toHaveValue('project:held-tabs ');
-    await expect(page.getByTestId('search-filter-project')).toContainText('held-tabs');
+    await expect(box).toHaveValue('project:search-tabs ');
+    await expect(page.getByTestId('search-filter-project')).toContainText('search-tabs');
     await page.screenshot({ path: 'tests/results/ctrl-k-chat-tab.png' });
     // Deleting the word searches every project again.
     await box.fill('');

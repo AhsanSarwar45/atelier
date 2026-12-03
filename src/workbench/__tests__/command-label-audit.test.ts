@@ -49,7 +49,7 @@ describe('command label evidence', () => {
       said: 'Started the app', kind: 'build', grave: false,
     }).status).toBe('contradiction');
     expect(auditCommandLabel('awk "{print $1}" private.tsv', {
-      said: 'Picked fields out of a file', kind: 'edit', grave: false,
+      said: 'Extracted fields from a file', kind: 'edit', grave: false,
     }).status).toBe('contradiction');
   });
 

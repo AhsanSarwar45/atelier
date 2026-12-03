@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * One CodeMirror 6 view, held by React and reconfigured rather than rebuilt.
+ * One CodeMirror 6 view, owned by React and reconfigured rather than rebuilt.
  *
  * Hand-rolled on purpose. The wrapper packages all tear the view down and put a
  * new one up whenever a prop moves, which loses the scroll position, the fold
@@ -22,7 +22,6 @@ import { LanguageDescription, bracketMatching, foldGutter, foldKeymap, indentOnI
 import { languages } from '@codemirror/language-data';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { Annotation, Compartment, EditorState, Prec, StateEffect, StateField } from '@codemirror/state';
-import type { Extension } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
@@ -34,13 +33,16 @@ import {
   lineNumbers,
   rectangularSelection,
 } from '@codemirror/view';
-import type { DecorationSet } from '@codemirror/view';
+
 
 import { cn } from '@/lib/utils';
 import { HIGHLIGHTED_LINE_CLASS, codeTheme } from '@/workbench/code-theme';
 
+import type { Extension } from '@codemirror/state';
+import type { DecorationSet } from '@codemirror/view';
+
 /**
- * Marks a change the reader did not make, so the update listener can tell a
+ * Marks a change the user did not make, so the update listener can tell a
  * fresh file apart from a keystroke and not report the reload as an edit.
  */
 export const ExternalChange = Annotation.define<boolean>();
@@ -51,7 +53,7 @@ const highlightedLineMark = Decoration.line({ class: HIGHLIGHTED_LINE_CLASS });
 
 /**
  * The one line `?line=` named, kept as a decoration rather than a class on the
- * DOM: CodeMirror only builds the lines in view, so a line touched by hand is
+ * DOM: CodeMirror only builds the lines in view, so a line touched manually is
  * gone the moment it scrolls out and comes back undressed.
  */
 const highlightedLineField = StateField.define<DecorationSet>({
@@ -89,12 +91,12 @@ export interface CodeEditorProps {
   editable?: boolean;
   /** One-based line to scroll to and mark, or nothing. */
   line?: number | null;
-  /** Called for every edit the reader makes; never for a reload. */
+  /** Called for every edit the user makes; never for a reload. */
   onChange?: (text: string) => void;
   /**
    * Called when somebody types into a file that is not editable yet. The
-   * keystroke is held rather than lost: turn `editable` on in response and it
-   * is applied on the next render, so the flip costs the reader nothing
+   * keystroke is buffered rather than lost: turn `editable` on in response and it
+   * is applied on the next render, so the user loses nothing
    * (bw-g3o3.8).
    */
   onEditIntent?: () => void;
@@ -168,7 +170,7 @@ const lineAt = (state: EditorState, position: number) => state.doc.lineAt(positi
  * The last line is the last one a reader would say they selected, which is not
  * always the line the end position sits on: dragging to the end of line 14
  * lands on the start of line 15, and answering `12-15` for three selected lines
- * would name a line the reader never touched.
+ * would name a line the user never touched.
  */
 export function copiedSelection(state: EditorState, range: { from: number; to: number }): CopiedSelection {
   const end = state.doc.lineAt(range.to);
@@ -231,7 +233,7 @@ export function CodeEditor({
 
   // The character that opened the file for editing, waiting for the render
   // that turns `editable` on so it can be applied where the cursor is.
-  const held = useRef<string | null>(null);
+  const pendingChar = useRef<string | null>(null);
 
   // Built once. The props at that moment are the starting state; every later
   // move is an effect below, and none of them may recreate the view.
@@ -346,10 +348,10 @@ export function CodeEditor({
     if (!editor) return;
     editor.dispatch({ effects: writing.current.reconfigure(editable ? writable : readOnly) });
     // The keystroke that asked for this, applied now that it can be. Same tick
-    // as the flip, so what the reader sees is a character appearing where they
+    // as the flip, so what the user sees is a character appearing where they
     // typed it rather than one being swallowed.
-    const character = held.current;
-    held.current = null;
+    const character = pendingChar.current;
+    pendingChar.current = null;
     if (!editable || character == null) return;
     editor.focus();
     editor.dispatch(editor.state.replaceSelection(character));
@@ -400,7 +402,7 @@ export function CodeEditor({
     const character = typedCharacter(event);
     if (character == null) return;
     event.preventDefault();
-    held.current = character;
+    pendingChar.current = character;
     asked.current();
   };
 

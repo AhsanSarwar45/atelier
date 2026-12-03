@@ -13,7 +13,7 @@ import { APP_CONTROLS } from '@/workbench/controls.generated';
 import { LimitSettings } from '@/workbench/limit-settings';
 import { MemorySettings } from '@/workbench/memory-settings';
 import { NewChatSettings } from '@/workbench/new-chat-settings';
-import type { Brand } from '@/workbench/protocol';
+import type { Provider } from '@/workbench/protocol';
 import { SearchSettings } from '@/workbench/search-settings';
 
 /** The settings page's own form for each group a `setting` control names. */
@@ -44,8 +44,8 @@ export function controlLink(widget: ControlWidget): string {
 
 function Body({ widget }: { widget: ControlWidget }) {
   const params = widget.params ?? {};
-  if (widget.control === 'mcp.server') return <McpServerControl brand={params.brand as Brand} id={params.id} />;
-  if (widget.control === 'plugin') return <PluginControl brand={params.brand as Brand} id={params.id} />;
+  if (widget.control === 'mcp.server') return <McpServerControl provider={params.provider as Provider} id={params.id} />;
+  if (widget.control === 'plugin') return <PluginControl provider={params.provider as Provider} id={params.id} />;
   if (widget.control === 'account') return <AccountsSettings />;
   if (widget.control === 'setting') {
     const group = GROUPS[params.group];

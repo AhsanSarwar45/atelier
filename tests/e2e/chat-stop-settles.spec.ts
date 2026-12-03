@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+import { expect, test } from '@playwright/test';
 
 // Run only against the disposable stack with fixture-chat-lifecycle.py as its
 // ACP adapter. This exercises real transport/storage/streams; no browser mocks.
@@ -8,15 +9,15 @@ const run = process.env.WORKBENCH_E2E_RUN;
 test.skip(!run || process.env.CHAT_LIFECYCLE_FIXTURE !== '1', 'requires the isolated lifecycle fixture');
 test.describe.configure({ mode: 'serial', timeout: 60_000 });
 
-for (const brand of ['codex', 'claude']) {
-  test(`${brand}: Stop settles a silent provider, survives reload, and resumes immediately`, async ({ page, request }) => {
-    const projectPath = resolve(run!, `project-${brand}`);
+for (const provider of ['codex', 'claude']) {
+  test(`${provider}: Stop settles a silent provider, survives reload, and resumes immediately`, async ({ page, request }) => {
+    const projectPath = resolve(run!, `project-${provider}`);
     mkdirSync(projectPath, { recursive: true });
     const existing = await (await request.get('/api/projects')).json();
     for (const project of existing.filter((p: { path: string }) => p.path === projectPath)) {
       await request.delete(`/api/projects/${project.id}`);
     }
-    const created = await request.post('/api/projects', { data: { name: `Stop regression ${brand}`, path: projectPath } });
+    const created = await request.post('/api/projects', { data: { name: `Stop regression ${provider}`, path: projectPath } });
     expect(created.ok(), await created.text()).toBe(true);
     const project = await created.json();
     const command = async (data: Record<string, unknown>) => {
@@ -24,7 +25,7 @@ for (const brand of ['codex', 'claude']) {
       expect(response.ok(), await response.text()).toBe(true);
       return response.json();
     };
-    const session = await command({ type: 'session.start', brand, projectId: project.id, projectPath, title: 'Skip tests during release' });
+    const session = await command({ type: 'session.start', provider, projectId: project.id, projectPath, title: 'Skip tests during release' });
     const send = (text: string) => command({ type: 'prompt.send', sessionId: session.id, text });
     const row = page.locator(`[data-testid="restore-row"][data-row-key="${session.id}"]`);
     await send('Run the claim command, then wait.');
@@ -55,7 +56,7 @@ for (const brand of ['codex', 'claude']) {
     await expect(row).toContainText('Stopped');
     await page.reload();
     await expect(row).toContainText('Stopped');
-    if (brand === 'codex') {
+    if (provider === 'codex') {
       await send('native-idle without a prompt response');
       await expect(row).toHaveAttribute('data-state', 'idle');
       await expect(page.getByTestId('stop-button')).toHaveCount(0);

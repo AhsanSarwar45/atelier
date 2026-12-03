@@ -88,7 +88,7 @@ because the route is the obvious thing to reach for and is wrong.)
 
 **Real bytes, without rewriting the download.**
 `server/src/published.rs` already streams the body chunk by chunk through
-`hash_into`, hashing as it goes so nothing larger than one chunk is held in
+`hash_into`, hashing as it goes so nothing larger than one chunk is stored in
 memory. Progress is therefore a callback, not a rewrite: `download` gains a
 sibling that takes `on_progress: impl Fn(u64, Option<u64>)`, passes it through
 `write_if_it_matches` into `hash_into`, and calls it per chunk with the running
@@ -103,7 +103,7 @@ every existing refusal message is untouched.
 pub enum InstallMethod { Homebrew, Standalone }
 ```
 
-A path with a `Cellar` ancestor holding `atelier`, with a usable `brew` on the
+A path with a `Cellar` ancestor containing `atelier`, with a usable `brew` on the
 system, is a Homebrew install; anything else is standalone. The check is split
 from the filesystem so a table of paths can be tested directly.
 

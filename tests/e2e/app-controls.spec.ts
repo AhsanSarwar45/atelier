@@ -11,7 +11,7 @@ import type { ChatWidget } from '../../src/workbench/chat-widgets';
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
- * An agent hands the person one of the app's own controls in the chat, rather
+ * An agent hands the user one of the app's own controls in the chat, rather
  * than telling them to go find it or to run a command in a terminal. The
  * control is live: it reads the real state from the app, its buttons do what
  * the settings page's do, and it links to that page.
@@ -36,7 +36,7 @@ test.beforeAll(() => {
 });
 
 const controls: ChatWidget[] = [
-  { type: 'control', control: 'mcp.server', params: { brand: 'claude', id: SERVER } },
+  { type: 'control', control: 'mcp.server', params: { provider: 'claude', id: SERVER } },
   { type: 'control', control: 'setting', params: { group: 'new-chat' } },
   { type: 'control', control: 'section.appearance' },
 ];
@@ -47,7 +47,7 @@ const controls: ChatWidget[] = [
  */
 async function chatWith(page: Page, widgets: ChatWidget[], printedBy?: string) {
   const common = { sessionId: CHAT, at: new Date(0).toISOString() };
-  const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', brand: 'claude', externalId: CHAT, model: 'opus', cwd: folder!, permissionMode: 'default' }];
+  const events: WbpEvent[] = [{ ...common, seq: 1, type: 'session.started', provider: 'claude', externalId: CHAT, model: 'opus', cwd: folder!, permissionMode: 'default' }];
   let seq = 2;
   if (printedBy) {
     // What the server keeps of a command's output: the widgets it printed.
@@ -85,7 +85,7 @@ async function chatWith(page: Page, widgets: ChatWidget[], printedBy?: string) {
       setTimeout(() => ws.send(JSON.stringify({ tag: 'chat.snapshot', scope: CHAT, data: JSON.stringify(view) })), 200);
     }
   });
-  const row = { sessionId: CHAT, externalId: CHAT, brand: 'claude', title: 'App controls', name: 'App controls', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, held: null };
+  const row = { sessionId: CHAT, externalId: CHAT, provider: 'claude', title: 'App controls', name: 'App controls', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, externalSession: null };
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const url = new URL(route.request().url());
@@ -109,7 +109,7 @@ test.beforeEach(async ({ request }) => {
   expect(made.status(), await made.text()).toBe(201);
   project = await made.json();
   const added = await request.post('/api/workbench/command', {
-    data: { type: 'mcp.add', brand: 'claude', scope: 'account', source: 'user', id: SERVER, config: { type: 'http', url: 'https://mcp.example.test/mcp' } },
+    data: { type: 'mcp.add', provider: 'claude', scope: 'account', source: 'user', id: SERVER, config: { type: 'http', url: 'https://mcp.example.test/mcp' } },
   });
   expect(added.ok(), await added.text()).toBeTruthy();
 });
@@ -125,7 +125,7 @@ test.afterEach(async ({ request }) => {
     if (stored.mcpOAuth) delete stored.mcpOAuth[`${SERVER}|e2e`];
     writeFileSync(credentials, JSON.stringify(stored));
   }
-  await request.post('/api/workbench/command', { data: { type: 'mcp.remove', brand: 'claude', scope: 'account', source: 'user', id: SERVER } });
+  await request.post('/api/workbench/command', { data: { type: 'mcp.remove', provider: 'claude', scope: 'account', source: 'user', id: SERVER } });
 });
 
 test('an MCP server that needs sign-in is signed in from the chat, and the control follows', async ({ page, context }) => {
@@ -139,7 +139,7 @@ test('an MCP server that needs sign-in is signed in from the chat, and the contr
   await mcp.getByRole('button', { name: 'Sign in' }).click();
   // The app's own sign-in ran: either the provider's page opened, or the app said why it could not.
   const popup = await opened;
-  if (!popup) await expect(page.getByText(/Sign-in opened in the browser|Not done/)).toBeVisible();
+  if (!popup) await expect(page.getByText(/Sign-in opened in the browser|Couldn't finish/)).toBeVisible();
   await popup?.close();
 
   // The provider finishes the sign-in by writing its token; the control reads it back.
@@ -153,7 +153,7 @@ test('an MCP server that needs sign-in is signed in from the chat, and the contr
 
 test('the control an agent\'s command prints is drawn in the chat without being pasted', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await chatWith(page, [controls[0]!], `atelier mcp login ${SERVER} --brand claude`);
+  await chatWith(page, [controls[0]!], `atelier mcp login ${SERVER} --provider claude`);
   const mcp = control(page, 'mcp.server');
   await expect(mcp.getByText('Not signed in')).toBeVisible();
   await expect(mcp.getByRole('button', { name: 'Sign in' })).toBeVisible();

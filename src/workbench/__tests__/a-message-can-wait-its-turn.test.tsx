@@ -7,21 +7,21 @@
  * reader who wanted to add a thought had no way to see either choice, and a
  * reader on a phone had no way to make the second one at all.
  *
- * So the row now says what can be done: stop it, hold what was written, or
+ * So the row now says what can be done: stop it, queue the message, or
  * push it through now. Enter is the safe one and Cmd/Ctrl+Enter is the
  * deliberate one, and neither is needed, because both are buttons.
  *
  * The chat around them is stood in for down to what this is about: that the
- * chat is working, what it is holding, and what the server was asked for.
+ * chat is working, what it has queued, and what the server was asked for.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { HeldMessage, SessionState } from '@/workbench/protocol';
+import type { QueuedMessage, SessionState } from '@/workbench/protocol';
 
-const { answering, held, chatState } = vi.hoisted(() => ({
+const { answering, queued, chatState } = vi.hoisted(() => ({
   answering: vi.fn(),
-  held: { current: [] as HeldMessage[] },
+  queued: { current: [] as QueuedMessage[] },
   chatState: { current: 'thinking' as SessionState },
 }));
 
@@ -30,7 +30,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-/** A chat mid-answer, holding whatever the case put in front of it. */
+/** A chat mid-reply, with the queued messages each test sets. */
 vi.mock('@/workbench/use-session', async (real) => {
   const actual = await real<typeof import('@/workbench/use-session')>();
   const { EMPTY } = await import('@/workbench/fold');
@@ -41,7 +41,7 @@ vi.mock('@/workbench/use-session', async (real) => {
       ...EMPTY,
       state: chatState.current,
       stateLabel: chatState.current === 'thinking' ? 'Thinking' : null,
-      held: held.current,
+      queued: queued.current,
       loadOlder: null,
     }),
     useSessionFacts: () => null,
@@ -52,8 +52,8 @@ vi.mock('@/workbench/use-session', async (real) => {
 vi.mock('@/workbench/live', () => ({
   useChatNames: () => new Map(),
   useHeardFromOutside: () => 0,
-  useHeldFactsAreOld: () => false,
-  useHolds: () => new Map(),
+  useExternalSessionsStale: () => false,
+  useExternalSessionMap: () => new Map(),
   useLiveSessions: () => [],
   useLiveSessionWhere: () => undefined,
   usePlanUsage: () => ({ available: false, plan: null, session: null, week: null, opus: null, at: null }),
@@ -82,8 +82,8 @@ const { default: ChatTab } = await import('@/workbench/chat-tab');
 const PROJECT = 'p1';
 const PATH = '/home/me/project';
 
-function aWaitingMessage(text: string, id = 'held-1'): HeldMessage {
-  return { id, sessionId: 's1', text, images: [], parts: null, heldAt: '2026-09-19T00:00:00.000Z' };
+function aWaitingMessage(text: string, id = 'queued-1'): QueuedMessage {
+  return { id, sessionId: 's1', text, images: [], parts: null, queuedAt: '2026-09-19T00:00:00.000Z' };
 }
 
 /** The working chat on screen, with whatever was typed into its box. */
@@ -103,10 +103,10 @@ function asked(type: string): Record<string, unknown>[] {
 }
 
 beforeEach(() => {
-  // An unsent line is kept for the reader between visits, which would carry
+  // An unsent line is kept for the user between visits, which would carry
   // one case's typing into the next one's empty box.
   localStorage.clear();
-  held.current = [];
+  queued.current = [];
   chatState.current = 'thinking';
   answering.mockReset();
   answering.mockImplementation(async () => ({ model: null, effort: null }));
@@ -145,8 +145,8 @@ describe('a chat that is working, with something written in the box', () => {
     fireEvent.click(screen.getByTestId('queue-button'));
     await act(async () => {});
 
-    expect(asked('prompt.hold')).toEqual([
-      { type: 'prompt.hold', sessionId: 's1', messageId: expect.any(String), text: 'one more thing', images: [] },
+    expect(asked('prompt.queue')).toEqual([
+      { type: 'prompt.queue', sessionId: 's1', messageId: expect.any(String), text: 'one more thing', images: [] },
     ]);
     expect(asked('prompt.send')).toEqual([]);
     expect(box.value).toBe('');
@@ -159,7 +159,7 @@ describe('a chat that is working, with something written in the box', () => {
     await act(async () => {});
 
     expect(asked('prompt.send')).toHaveLength(1);
-    expect(asked('prompt.hold')).toEqual([]);
+    expect(asked('prompt.queue')).toEqual([]);
   });
 
   it('holds on Enter and pushes on Cmd or Ctrl with Enter', async () => {
@@ -167,61 +167,61 @@ describe('a chat that is working, with something written in the box', () => {
 
     fireEvent.keyDown(box, { key: 'Enter' });
     await act(async () => {});
-    expect(asked('prompt.hold')).toHaveLength(1);
+    expect(asked('prompt.queue')).toHaveLength(1);
     expect(asked('prompt.send')).toEqual([]);
 
     fireEvent.change(box, { target: { value: 'and this one now' } });
     fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
     await act(async () => {});
     expect(asked('prompt.send')).toHaveLength(1);
-    expect(asked('prompt.hold')).toHaveLength(1);
+    expect(asked('prompt.queue')).toHaveLength(1);
   });
 });
 
 describe('a message that is waiting', () => {
   it('is drawn, in the order it will go, with what can be done to it', async () => {
-    held.current = [aWaitingMessage('first thing'), aWaitingMessage('second thing', 'held-2')];
+    queued.current = [aWaitingMessage('first thing'), aWaitingMessage('second thing', 'queued-2')];
 
     await aWorkingChat();
 
-    const waiting = screen.getAllByTestId('held-message');
+    const waiting = screen.getAllByTestId('queued-message');
     expect(waiting).toHaveLength(2);
     expect(waiting[0]).toHaveTextContent('first thing');
-    expect(waiting[0]).toHaveTextContent('Next, when this turn ends');
-    expect(waiting[1]).toHaveTextContent('Waiting, 2 in line');
-    expect(screen.getAllByTestId('held-message-push')).toHaveLength(2);
+    expect(waiting[0]).toHaveTextContent('Up next');
+    expect(waiting[1]).toHaveTextContent('Queued · #2');
+    expect(screen.getAllByTestId('queued-message-push')).toHaveLength(2);
   });
 
   it('goes through now when pushed', async () => {
-    held.current = [aWaitingMessage('first thing')];
+    queued.current = [aWaitingMessage('first thing')];
     await aWorkingChat();
 
-    fireEvent.click(screen.getAllByTestId('held-message-push')[0]!);
+    fireEvent.click(screen.getAllByTestId('queued-message-push')[0]!);
     await act(async () => {});
 
     expect(asked('prompt.push')).toEqual([
-      { type: 'prompt.push', sessionId: 's1', heldId: 'held-1', takeover: false },
+      { type: 'prompt.push', sessionId: 's1', queuedId: 'queued-1', takeover: false },
     ]);
   });
 
   it('is dropped when dropped', async () => {
-    held.current = [aWaitingMessage('first thing')];
+    queued.current = [aWaitingMessage('first thing')];
     await aWorkingChat();
 
-    fireEvent.click(screen.getAllByTestId('held-message-drop')[0]!);
+    fireEvent.click(screen.getAllByTestId('queued-message-drop')[0]!);
     await act(async () => {});
 
-    expect(asked('prompt.drop')).toEqual([{ type: 'prompt.drop', sessionId: 's1', heldId: 'held-1' }]);
+    expect(asked('prompt.drop')).toEqual([{ type: 'prompt.drop', sessionId: 's1', queuedId: 'queued-1' }]);
   });
 
-  it('comes back into the writing box to be edited, and leaves the queue doing it', async () => {
-    held.current = [aWaitingMessage('first thing')];
+  it('comes back into the message input to be edited, and leaves the queue doing it', async () => {
+    queued.current = [aWaitingMessage('first thing')];
     const box = await aWorkingChat();
 
-    fireEvent.click(screen.getAllByTestId('held-message-edit')[0]!);
+    fireEvent.click(screen.getAllByTestId('queued-message-edit')[0]!);
     await act(async () => {});
 
-    expect(asked('prompt.drop')).toEqual([{ type: 'prompt.drop', sessionId: 's1', heldId: 'held-1' }]);
+    expect(asked('prompt.drop')).toEqual([{ type: 'prompt.drop', sessionId: 's1', queuedId: 'queued-1' }]);
     expect(box.value).toBe('first thing');
   });
 });
@@ -229,40 +229,40 @@ describe('a message that is waiting', () => {
 describe('the queue a chat is opened on', () => {
   it('comes back from the server, and follows what happens to it after', async () => {
     const { asView, reduce } = await import('@/workbench/fold');
-    // Opened on a chat that was already holding something: the queue is in the
+    // Opened on a chat that already had a queued message: the queue is in the
     // snapshot, not folded out of the history, so a reload finds it.
-    const opened = asView({ held: [aWaitingMessage('written before the reload')] });
-    expect(opened.held).toHaveLength(1);
+    const opened = asView({ queued: [aWaitingMessage('written before the reload')] });
+    expect(opened.queued).toHaveLength(1);
 
     const withAnother = reduce(opened, {
-      type: 'prompt.held',
+      type: 'prompt.queued',
       seq: 2,
       sessionId: 's1',
       at: '2026-09-19T00:00:01.000Z',
-      held: aWaitingMessage('written just now', 'held-2'),
+      message: aWaitingMessage('written just now', 'queued-2'),
     });
-    expect(withAnother.held.map((message) => message.id)).toEqual(['held-1', 'held-2']);
+    expect(withAnother.queued.map((message) => message.id)).toEqual(['queued-1', 'queued-2']);
 
-    // The same message arriving twice — a live event behind a snapshot that
-    // already had it — is one waiting message, not two.
+    // The same message arriving twice (a live event behind a snapshot that
+    // already had it) is one queued message, not two.
     const again = reduce(withAnother, {
-      type: 'prompt.held',
+      type: 'prompt.queued',
       seq: 3,
       sessionId: 's1',
       at: '2026-09-19T00:00:02.000Z',
-      held: aWaitingMessage('written just now', 'held-2'),
+      message: aWaitingMessage('written just now', 'queued-2'),
     });
-    expect(again.held).toHaveLength(2);
+    expect(again.queued).toHaveLength(2);
 
     const sent = reduce(again, {
       type: 'prompt.released',
       seq: 4,
       sessionId: 's1',
       at: '2026-09-19T00:00:03.000Z',
-      heldId: 'held-1',
+      queuedId: 'queued-1',
       reason: 'sent',
     });
-    expect(sent.held.map((message) => message.id)).toEqual(['held-2']);
+    expect(sent.queued.map((message) => message.id)).toEqual(['queued-2']);
   });
 });
 
@@ -275,21 +275,21 @@ describe('the queue a chat is opened on', () => {
 describe('a message sent now while the chat works', () => {
   it('leads the queue until the turn it ended is over', async () => {
     const { asView, reduce } = await import('@/workbench/fold');
-    const opened = asView({ held: [aWaitingMessage('written first'), aWaitingMessage('sent now', 'held-2')] });
+    const opened = asView({ queued: [aWaitingMessage('written first'), aWaitingMessage('sent now', 'queued-2')] });
     const pushed = reduce(opened, {
-      type: 'prompt.held',
+      type: 'prompt.queued',
       seq: 2,
       sessionId: 's1',
       at: '2026-09-19T00:00:01.000Z',
-      held: aWaitingMessage('sent now', 'held-2'),
+      message: aWaitingMessage('sent now', 'queued-2'),
       first: true,
     });
-    expect(pushed.held.map((message) => message.id)).toEqual(['held-2', 'held-1']);
+    expect(pushed.queued.map((message) => message.id)).toEqual(['queued-2', 'queued-1']);
   });
 });
 
 /**
- * The reply is over and only a task the agent sent away is still going
+ * The reply is over and only a background task the agent started is still going
  * (bw-ekpt.1).
  *
  * The chat is not mid-turn here, so there is nothing for a message to be
@@ -310,7 +310,7 @@ describe('a chat whose reply is done, with a task of its own still running', () 
     expect(screen.queryByTestId('send-now-button')).toBeNull();
   });
 
-  it('sends on Enter instead of holding', async () => {
+  it('sends on Enter instead of queueing', async () => {
     chatState.current = 'waiting_for_agents';
 
     const box = await aWorkingChat('one more thing');
@@ -318,28 +318,28 @@ describe('a chat whose reply is done, with a task of its own still running', () 
     await act(async () => {});
 
     expect(asked('prompt.send')).toHaveLength(1);
-    expect(asked('prompt.hold')).toEqual([]);
+    expect(asked('prompt.queue')).toEqual([]);
   });
 
   it('tells a message already waiting that it is going now, not when the turn ends', async () => {
     chatState.current = 'waiting_for_agents';
-    held.current = [aWaitingMessage('first thing')];
+    queued.current = [aWaitingMessage('first thing')];
 
     await aWorkingChat();
 
-    expect(screen.getAllByTestId('held-message')[0]).toHaveTextContent('Sending now');
+    expect(screen.getAllByTestId('queued-message')[0]).toHaveTextContent('Sending…');
   });
 });
 
 describe('a stopped chat with a message still waiting', () => {
-  it('says the message is kept, not that it is going', async () => {
+  it('says the message is queued, not that it is sending', async () => {
     chatState.current = 'stopped';
-    held.current = [aWaitingMessage('first thing')];
+    queued.current = [aWaitingMessage('first thing')];
 
     await aWorkingChat();
 
-    const row = screen.getAllByTestId('held-message')[0];
-    expect(row).toHaveTextContent('Kept while the chat is stopped');
-    expect(row).not.toHaveTextContent('Sending now');
+    const row = screen.getAllByTestId('queued-message')[0];
+    expect(row).toHaveTextContent('Queued (chat stopped)');
+    expect(row).not.toHaveTextContent('Sending…');
   });
 });

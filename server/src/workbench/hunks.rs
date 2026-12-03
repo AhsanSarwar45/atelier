@@ -9,7 +9,7 @@
 //! So the diff is taken here, on the full text, and what is kept is the change
 //! rather than a prefix of the file. A one-line edit to a large file now costs
 //! a few hundred characters instead of eight thousand, and the few hundred are
-//! the ones the reader wanted. The shape written out is the one the app
+//! the ones the user wanted. The shape written out is the one the app
 //! already reads from `/api/git/diff`, so both ends of the app draw a diff
 //! through the same table.
 
@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use serde_json::{json, Map, Value};
 
 /// Unchanged lines kept either side of a changed run. Wider than git's three,
-/// because there is nowhere to ask for more: the full text is gone after this.
+/// because there is nowhere to ask for more: the full text has been removed after this.
 const CONTEXT: usize = 6;
 /// The most hunks one edit carries. A change spread over more places than this
 /// is read as a rewrite, and the rest are counted rather than drawn.
@@ -51,7 +51,7 @@ impl Kind {
 
 /// One line of the change, carrying where it sits on both sides.
 ///
-/// Both numbers are held whatever the kind, because a hunk that opens on a
+/// Both numbers are stored whatever the kind, because a hunk that opens on a
 /// removed line still has to say which new line it starts at.
 struct Op<'a> {
     kind: Kind,
@@ -162,7 +162,7 @@ fn replaced<'a>(a: &[&'a str], b: &[&'a str], old_from: usize, new_from: usize, 
 /// rewritten.
 fn exactly<'a>(a: &[&'a str], b: &[&'a str], old_from: usize, new_from: usize, ops: &mut Vec<Op<'a>>) {
     // table[i][j] is the length of the longest common subsequence of a[i..]
-    // and b[j..], held as one flat row-major buffer.
+    // and b[j..], stored as one flat row-major buffer.
     let width = b.len() + 1;
     let mut table = vec![0u32; (a.len() + 1) * width];
     for i in (0..a.len()).rev() {
@@ -283,7 +283,7 @@ fn hunk(ops: &[Op]) -> Value {
 /// and the card can say so rather than imply it showed everything.
 /// `start` is the line both sides begin at in the file they were cut from — a
 /// provider hands over the changed fragment and says where it sits, and a hunk
-/// numbered from one would point the reader at the top of the file instead.
+/// numbered from one would point the user at the top of the file instead.
 pub fn summarize(before: &str, after: &str, start: usize) -> Map<String, Value> {
     let a = split_lines(before);
     let b = split_lines(after);
@@ -317,7 +317,7 @@ pub fn summarize(before: &str, after: &str, start: usize) -> Map<String, Value> 
     let removed = ops.iter().filter(|o| o.kind == Kind::Removed).count();
 
     // Hunks are kept until the budget runs out, and the one that runs it out
-    // is kept as far as it goes. Taking whole hunks only would mean a brand
+    // is kept as far as it goes. Taking whole hunks only would mean a provider
     // new file arrived as one hunk of every line it has, which is the bound
     // this module was written to respect.
     let mut hunks: Vec<Value> = Vec::new();
@@ -517,7 +517,7 @@ mod tests {
         assert_eq!(change["hunks"][0]["oldStart"], json!(494));
     }
 
-    /// A file with no trailing newline is not one line shorter than it looks,
+    /// A file with no trailing newline is not a line shorter than it looks,
     /// and neither is one with a trailing newline one line longer.
     #[test]
     fn the_last_newline_is_not_a_line_of_its_own() {

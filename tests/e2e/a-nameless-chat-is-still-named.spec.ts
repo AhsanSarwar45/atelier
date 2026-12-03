@@ -11,7 +11,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * Unknown project · it stopped with an error". The project half is fixed
  * (bw-altj.4); this is the other half. "Untitled chat" was written into six
  * screens separately, so it was not one decision anywhere — and in a tray it is
- * a row naming nothing the owner can act on.
+ * a row naming nothing the user can act on.
  *
  * A chat gets its title from its first prompt, so the chats this happens to are
  * the ones that never got that far: started and left, or stopped before they
@@ -98,7 +98,7 @@ test.describe('a chat with no title of its own', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });

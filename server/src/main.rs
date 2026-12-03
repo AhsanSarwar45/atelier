@@ -47,16 +47,16 @@ fn env_flag(name: &str) -> bool {
 /// Serves embedded static files, with fallback to index.html for SPA routing.
 ///
 /// Every answer says how long it may be kept and what it is, so a browser
-/// holding the previous build is told to come and get the new one rather than
-/// drawing what it already has (bw-8um.3.11).
+/// with the previous build cached fetches the new one instead of rendering the
+/// cached copy (bw-8um.3.11).
 async fn serve_static(req: Request<Body>) -> impl IntoResponse {
     let path = req.uri().path().trim_start_matches('/').to_string();
-    let held = req
+    let if_none_match = req
         .headers()
         .get(header::IF_NONE_MATCH)
         .and_then(|offered| offered.to_str().ok())
         .map(str::to_owned);
-    let held = held.as_deref();
+    let if_none_match = if_none_match.as_deref();
     let gzip = serving::accepts_gzip(
         req.headers()
             .get(header::ACCEPT_ENCODING)
@@ -72,7 +72,7 @@ async fn serve_static(req: Request<Body>) -> impl IntoResponse {
     };
     for name in [path.clone(), format!("{path}.html"), index_path, "index.html".into()] {
         if let Some(found) = carried(&name) {
-            return served(&name, found, held, gzip);
+            return served(&name, found, if_none_match, gzip);
         }
     }
 
@@ -106,7 +106,8 @@ async fn said_not_to_keep(req: Request<Body>, next: Next) -> Response<Body> {
 
 /// One embedded file, answered the same way whichever of the four routes above
 /// found it — which is what stops a rule being added to three of them.
-fn served(path: &str, (file, packed): (EmbeddedFile, bool), held: Option<&str>, gzip: bool) -> Response<Body> {
+fn served(path: &str, (file, packed): (EmbeddedFile, bool),
+    if_none_match: Option<&str>, gzip: bool) -> Response<Body> {
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     let mut tag = serving::tag_for(&file.metadata.sha256_hash());
     // The unpacked answer is different bytes, so it answers to its own tag.
@@ -124,7 +125,7 @@ fn served(path: &str, (file, packed): (EmbeddedFile, bool), held: Option<&str>, 
 
     // The browser already has this exact file. Saying so costs a few bytes
     // instead of the whole file, which is what makes asking every time cheap.
-    if serving::already_held(held, &tag) {
+    if serving::etag_matches(if_none_match, &tag) {
         return answer.status(StatusCode::NOT_MODIFIED).body(Body::empty()).unwrap();
     }
 
@@ -137,7 +138,7 @@ fn served(path: &str, (file, packed): (EmbeddedFile, bool), held: Option<&str>, 
     let body = if unpack {
         let mut plain = Vec::new();
         if let Err(e) = std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&bytes[..]), &mut plain) {
-            tracing::error!("carried screen {path} could not be unpacked: {e}");
+            tracing::error!("embedded asset {path} could not be decompressed: {e}");
             return Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR).body(Body::empty()).unwrap();
         }
         Body::from(plain)
@@ -170,7 +171,7 @@ fn compressible(
     )
 }
 
-/// One carried screen file by the name it is asked for, and whether it is
+/// One embedded asset by the name it is asked for, and whether it is
 /// stored gzipped.
 fn carried(name: &str) -> Option<(EmbeddedFile, bool)> {
     Assets::get(&format!("{name}.gz"))
@@ -180,6 +181,8 @@ fn carried(name: &str) -> Option<(EmbeddedFile, bool)> {
 
 fn main() {
     atelier::allocator::settle();
+    // Before any database is opened, so every connection is counted.
+    atelier::io_count::install();
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -191,13 +194,13 @@ async fn run() {
     // Every command is in one list (commands.rs). Help, the list itself and
     // anything not in it are answered there, before a command runs.
     let args: Vec<String> = env::args().skip(1).collect();
-    let args = match atelier::commands::gate(&args) {
-        atelier::commands::Gate::Pass(args) => args,
-        atelier::commands::Gate::Done(code) => std::process::exit(code),
+    let args = match atelier::commands::check_command(&args) {
+        atelier::commands::CommandCheck::Pass(args) => args,
+        atelier::commands::CommandCheck::Done(code) => std::process::exit(code),
     };
     let asked = command_line::asked(args);
     // Root access answers before anything else is read or carried across: the
-    // helper runs as root, and must not make or move the owner's files.
+    // root helper runs as root, and must not make or move the user's files.
     if let command_line::Ask::Sudo(rest) = &asked {
         match atelier::root_grant::cli(rest) {
             Ok(code) => std::process::exit(code),
@@ -226,7 +229,7 @@ async fn run() {
         command_line::Ask::Run { open_browser } => serve(open_browser).await,
         command_line::Ask::Help => print!("{}", command_line::help()),
         // Having the computer start it is one command, and taking that back
-        // off is one command, so nobody edits a service file by hand
+        // off is one command, so nobody edits a service file manually
         // (bw-8um.3.13).
         command_line::Ask::Service(action) => {
             if let Err(e) = service::run(action) {
@@ -250,8 +253,8 @@ async fn run() {
                 std::process::exit(1);
             }
         },
-        // Not typed by a person. A joined project's settings name this, so the
-        // gates it runs are a word rather than one machine's folder.
+        // Run by a provider, not typed by the user. A project's settings name
+        // the hook as `atelier hook <name>` rather than a path on one machine.
         command_line::Ask::Hook { name, rest } => match rules::hook(&name, &rest) {
             Ok(code) => std::process::exit(code),
             Err(e) => {
@@ -287,7 +290,7 @@ async fn run() {
         command_line::Ask::Sudo(_) => unreachable!("answered above"),
         command_line::Ask::Where => print!("{}", whereabouts()),
         // Where this computer keeps this program's data, printed and nothing
-        // else. External helpers can ask the program instead of duplicating
+        // else. Other programs can ask for it instead of duplicating
         // the platform-specific path rules.
         command_line::Ask::DataDir => match identity::data_dir() {
             Some(dir) => println!("{}", dir.display()),
@@ -327,7 +330,7 @@ fn bind_port() -> u16 {
 ///
 /// The same lines the running copy prints, worked out the same way from the
 /// same settings — because the copy that printed them may have been started by
-/// the computer itself, hours ago, into a log the reader never sees. Nothing
+/// the computer itself, hours ago, into a log the user never sees. Nothing
 /// is started to answer this.
 fn whereabouts() -> String {
     let port = bind_port();
@@ -384,7 +387,7 @@ async fn serve(open_browser: bool) {
             service::running_at(host.clone(), port);
             listener
         }
-        // A port the reader saved on the screen is checked when they save it,
+        // A port the user saved on the screen is checked when they save it,
         // but something else can take it between then and here. Exiting would
         // leave them with no board and no screen to correct it on, so the
         // stored answer is dropped and the start carries on where it can be
@@ -437,10 +440,11 @@ async fn serve(open_browser: bool) {
     // request: reading the program's own bytes is the only honest way to tell
     // two builds of one version apart, and nobody should wait on it.
     //
-    // The bytes are read once per build, by upkeep, and remembered beside the
+    // The bytes are read once per build, by maintenance, and remembered beside the
     // app's data; a start reads none of them (`handover::learn_the_programs`).
     if let Some(data_dir) = identity::data_dir() {
-        handover::remember_looks_in(data_dir.join("program-looks.json"));
+        identity::rename_old_data_files(&data_dir);
+        handover::remember_fingerprints_in(data_dir.join("binary-fingerprints.json"));
     }
     let ours = handover::program().map(|p| p.display().to_string());
     info!(
@@ -454,7 +458,7 @@ async fn serve(open_browser: bool) {
     // A registration names one exact file and nothing that installs a program
     // afterwards knows it exists, so the copy this computer starts at login
     // can quietly be one nobody has updated in months. Saying so is the whole
-    // of the fix — the reader can then point it at this one (bw-8um.3.10.4).
+    // of the fix — the user can then point it at this one (bw-8um.3.10.4).
     let registered = service::registered_program();
     if let Some(note) = handover::a_different_copy(registered.as_deref(), ours.as_deref()) {
         print!("{note}");
@@ -468,8 +472,8 @@ async fn serve(open_browser: bool) {
         handover::stand_down_for_a_newer_build(registered);
     }
     // Everything the server does that nobody asked for is a job in this list
-    // and runs on the one upkeep thread, started below (`upkeep`).
-    let mut upkeep_jobs = vec![handover::learn_the_programs(registered)];
+    // and runs on the one maintenance thread, started below (`maintenance`).
+    let mut maintenance_jobs = vec![handover::learn_the_programs(registered)];
 
     // Configure CORS for development
     let cors = CorsLayer::new()
@@ -504,9 +508,9 @@ async fn serve(open_browser: bool) {
         .expect("Failed to resolve the Claude config directory");
     let codex_home = workbench::profiles::system_dir("codex")
         .expect("Failed to resolve the Codex home directory");
-    // Pictures leave every conversation as names in the same store, so a
-    // snapshot carries words and a phone fetches each picture once.
-    workbench::wire::keep_pictures_in(
+    // Images leave every conversation as names in the same store, so a
+    // snapshot carries words and a phone fetches each image once.
+    workbench::wire::keep_images_in(
         identity::presentation_media_dir()
             .expect("Failed to resolve the presentation media directory"),
     );
@@ -537,11 +541,11 @@ async fn serve(open_browser: bool) {
     .with_settings(database.clone());
     // Every chat's words, the ones only a provider's record holds included,
     // indexed in a file of their own by a thread of their own (bw-21a2.1).
-    let search_accounts: workbench::search_index::AccountDirs = Arc::new(|brand: &str| {
+    let search_accounts: workbench::search_index::AccountDirs = Arc::new(|provider: &str| {
         let mut directories: Vec<std::path::PathBuf> =
-            workbench::profiles::system_dir(brand).into_iter().collect();
+            workbench::profiles::system_dir(provider).into_iter().collect();
         if let Some(profiles) = workbench::profiles::ambient() {
-            directories.extend(profiles.everywhere(brand).into_iter().map(|(_, dir)| dir));
+            directories.extend(profiles.everywhere(provider).into_iter().map(|(_, dir)| dir));
         }
         directories
     });
@@ -549,10 +553,10 @@ async fn serve(open_browser: bool) {
     // does not read every record again (bw-69sa.3).
     workbench::claude::history::keep_summaries_in(data_dir.join("claude-summaries.json"));
     workbench::codex::history::keep_answers_in(data_dir.join("codex-rollouts.json"));
-    // What a pass over a chat's record found, so opening the chat again
-    // reads only what was written since (workbench/claude/record_scan.rs).
-    workbench::claude::record_scan::keep_in(data_dir.join("record-passes.json"));
-    upkeep_jobs.push(workbench::claude::record_scan::job());
+    // The transcript scan results, so opening a chat again reads only the
+    // lines written since (workbench/claude/record_scan.rs).
+    workbench::claude::record_scan::keep_in(data_dir.join("transcript-scans.json"));
+    maintenance_jobs.push(workbench::claude::record_scan::job());
     let mut workbench_state =
         routes::workbench::WorkbenchState::new(registry).with_projects(database.clone());
     match workbench::search_index::SearchIndex::open(
@@ -561,23 +565,23 @@ async fn serve(open_browser: bool) {
         search_accounts,
     ) {
         Ok(index) => {
-            upkeep_jobs.push(index.job());
+            maintenance_jobs.push(index.job());
             workbench_state = workbench_state.with_search(index);
         }
         Err(error) => tracing::warn!(%error, "search index unavailable; searching messages only"),
     }
 
-    // Tool events stored before pictures were kept out of them still hold
+    // Tool events stored before images were kept out of them still hold
     // their base64; clean them a batch at a time, so the cleaning is never
     // the heavy read it removes (bw-xeeqg.14).
 
-    // Records of chats an agent ran keep every picture the provider saw or
-    // made, as base64, for good; a picture generator's runs filled 31 GB in a
-    // week. Once a run has been left alone for an hour its pictures go
+    // Records of chats an agent ran keep every image the provider saw or
+    // made, as base64, for good; an image generator's runs filled 31 GB in a
+    // week. Once a run has been left alone for an hour its images go
     // (bw-zubih.1).
-    upkeep_jobs.push(workbench::transcript_pictures::job(
+    maintenance_jobs.push(workbench::transcript_images::job(
         data_dir.join("profiles"),
-        data_dir.join("records-without-pictures.json"),
+        data_dir.join("transcripts-without-images.json"),
     ));
 
     // What tells a phone whose app is closed that a chat is waiting. The page
@@ -603,7 +607,7 @@ async fn serve(open_browser: bool) {
     // (workbench/limit_resume.rs).
     workbench::limit_resume::watch(database.clone(), workbench_state.registry().clone());
 
-    // What clears old chats by the owner's rules, about once a day. Does
+    // What clears old chats by the user's rules, about once a day. Does
     // nothing at all while no rule is on (workbench/cleanup.rs).
     let storage_state = {
         let index = Arc::new(workbench::storage_index::StorageIndex::new(
@@ -617,7 +621,7 @@ async fn serve(open_browser: bool) {
             data_dir.join("workbench.db"),
             data_dir.join("chat-archive"),
         ));
-        upkeep_jobs.push(workbench::cleanup::job(
+        maintenance_jobs.push(workbench::cleanup::job(
             cleaner.clone(),
             workbench_state.registry().clone(),
             tokio::runtime::Handle::current(),
@@ -625,7 +629,7 @@ async fn serve(open_browser: bool) {
         routes::storage::StorageState::new(cleaner, workbench_state.registry().clone(), data_dir.clone())
     };
 
-    atelier::upkeep::start(upkeep_jobs);
+    atelier::maintenance::start(maintenance_jobs);
 
     // A chat whose driver died with the last run of the server still has its
     // driven stretch ahead of its cursor; hand it back once, before a follower
@@ -654,6 +658,9 @@ async fn serve(open_browser: bool) {
     // Build the router
     let app = Router::new()
         .route("/api/health", get(routes::health))
+        // What each job and thread has read and written through SQLite
+        // (io_count.rs).
+        .route("/api/workbench/io", get(routes::io))
         // Where an AI search's agent searches, whatever it is searching; the
         // run's own token says which (search/agent.rs, bw-21a2.6).
         .route(
@@ -683,8 +690,8 @@ async fn serve(open_browser: bool) {
             "/api",
             routes::new_chat::new_chat_routes().with_state(database.clone()),
         )
-        // Whether the board is reachable from away, and what it binds and
-        // calls itself. Same table, same guard (routes/remote_access.rs).
+        // Remote access settings: whether it is on, and what the server binds
+        // and calls itself. Same table, same guard (routes/remote_access.rs).
         .nest(
             "/api",
             routes::remote_access::remote_access_routes().with_state(database.clone()),
@@ -794,7 +801,7 @@ async fn serve(open_browser: bool) {
         // What the app takes on disk, and the rules that clear old chats
         // (routes/storage.rs).
         .nest("/api", routes::storage::storage_routes(storage_state))
-        // The shells are held by this process and not by any socket, so a page
+        // The shells are owned by this process and not by any socket, so a page
         // that reloads finds what it left running (terminal/register.rs). The
         // guard that asks whether the caller is really talking to this machine
         // is fixed to these routes inside `terminal::routes::router`, where
@@ -830,12 +837,12 @@ async fn serve(open_browser: bool) {
     // that work is what leaves a reader typing the wrong one (bw-hkai.1).
     info!("{} is listening on {}", identity::DISPLAY, addr);
 
-    // One command, and the reader is looking at the board — not reading a port
+    // One command, and the user is looking at the board — not reading a port
     // number out of a log line and typing it into a browser themselves. Both
     // addresses, because the one a phone needs is not the one this computer
     // needs, and it has always answered on both without saying so (bw-hkai.1).
     // The name goes ahead of the number, because the number is a lease the
-    // router can take back and the name is not (bw-sxdg.1).
+    // router can undo and the name is not (bw-sxdg.1).
     println!("{} is running.", identity::DISPLAY);
     let network = reachable::on_this_network();
     let name = reachable::name_on_this_network(network);
@@ -845,8 +852,8 @@ async fn serve(open_browser: bool) {
     }
     println!("Ready.");
 
-    // What a chat says it is doing is wired up by `atelier init`, in the
-    // project's own settings, beside every other gate this program registers.
+    // The chat status hook is registered by `atelier init`, in the project's
+    // own settings, beside every other hook this program registers.
     // Starting the app writes nothing to anybody's configuration (bw-t26l.20).
 
     if open_browser || env_flag("ATELIER_OPEN_BROWSER") || env_flag("BEADS_WEB_OPEN_BROWSER") {
@@ -855,8 +862,8 @@ async fn serve(open_browser: bool) {
         }
     }
 
-    // Reaching this from away was switched on once, on the settings screen,
-    // and is expected to still be on after a reboot. Nothing here waits on it:
+    // Remote access is enabled once, in settings, and is expected to still
+    // be on after a reboot. Nothing here waits on it:
     // the app coming up is not conditional on a mesh network answering
     // (bw-hdor.4).
     remote::follow_the_app_up(port);
@@ -890,7 +897,7 @@ async fn serve(open_browser: bool) {
     // requests already in flight finishing — takes far less than this.
     match tokio::time::timeout(STOPPING_PATIENCE, served).await {
         Ok(it) => it
-            .expect("the server stopped without saying why")
+            .expect("the server exited unexpectedly")
             .expect("Server failed to start"),
         Err(_) => info!("{} stopped with connections still open.", identity::DISPLAY),
     }
@@ -898,7 +905,7 @@ async fn serve(open_browser: bool) {
     // Every chat's provider, and every command one was running, stops with
     // the server rather than running on with nothing to report to — even one
     // its provider started outside the adapter's process group (bw-s78t.1).
-    let stopped = tokio::task::spawn_blocking(workbench::leftovers::stop_what_this_server_started)
+    let stopped = tokio::task::spawn_blocking(workbench::orphaned_processes::stop_what_this_server_started)
         .await
         .unwrap_or(0);
     if stopped > 0 {
@@ -933,7 +940,7 @@ async fn asked_to_stop() {
             // Nothing to be done about it, and it is not a reason to refuse to
             // serve: the other half of this still answers Ctrl-C.
             Err(e) => {
-                tracing::warn!("this program cannot be told to stop by signal: {e}");
+                tracing::warn!("could not install the signal handler: {e}");
                 std::future::pending::<()>().await;
             }
         }

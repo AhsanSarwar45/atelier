@@ -75,7 +75,7 @@ export default function ProjectsPage() {
 
   return (
     // One bar here too, and only the list beneath it scrolls: what is waiting
-    // on the owner has to be on the screen he starts from as well.
+    // on the user has to be on the screen they start from as well.
     <Shell bar={<><span className="font-heading text-sm font-semibold">{PRODUCT_NAME}</span><WorkbenchStatus /></>}>
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-base">
       {/* Hero Section - pushed down with padding. The padding and heading

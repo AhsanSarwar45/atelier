@@ -12,7 +12,7 @@
  * that it listens while it is on screen, reads git again on being told, does
  * not run two of those reads over each other, comes back to a window the
  * reader returns to, looks slowly for a working-tree edit the watcher cannot
- * see, and lets go of all of it when it goes away. That the watcher really
+ * see, and releases all of it when it goes away. That the watcher really
  * fires on a real commit is the server's half, proved against the real `git`
  * binary in `server/src/routes/git_watch.rs`.
  */
@@ -188,7 +188,7 @@ describe('the Git panel follows a repository that changes outside it', () => {
     expect(calls.status.mock.calls.length).toBeGreaterThan(readsBefore);
   });
 
-  it('lets go of the watch when the panel goes away', async () => {
+  it('releases the watch when the panel goes away', async () => {
     const drawn = await openPanel();
     expect(stopped).toBe(false);
 

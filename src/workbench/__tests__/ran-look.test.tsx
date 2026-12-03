@@ -7,7 +7,7 @@
  * built, which is how the board's own state colours went grey (bw-ufso.2). And
  * a skin can quietly give two of the eight bands the same value — `--status-open`
  * already IS `--info` in all ten of them, and `--blocked-accent` IS `--danger`
- * in three — which would leave two bands the reader cannot tell apart while
+ * in three — which would leave two bands the user cannot tell apart while
  * every other check stayed green.
  */
 import { readFileSync } from 'node:fs';
@@ -19,7 +19,7 @@ import tailwind from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
 import { colourOfBand, lookOfRan, markOfRan, RAN_BANDS, type RanBand } from '@/workbench/ran-look';
-import { RAN_KINDS } from '@/workbench/said-what-it-ran';
+import { RAN_KINDS } from '@/workbench/tool-call-summary';
 
 import config from '../../../tailwind.config';
 
@@ -52,10 +52,10 @@ describe('every kind is drawn', () => {
     expect(colours.size).toBe(RAN_BANDS.length);
   });
 
-  it('puts a delete, a gate and a look in three colours that are not the same', () => {
+  it('puts a delete, a test and a read in three colours that are not the same', () => {
     // The whole point. These were one grey row each and read as the same event.
     expect(lookOfRan('grave').band).toBe('deleting');
-    expect(lookOfRan('test').band).toBe('gates');
+    expect(lookOfRan('test').band).toBe('checks');
     expect(lookOfRan('read').band).toBe('looking');
     const three = new Set([lookOfRan('grave').mark, lookOfRan('test').mark, lookOfRan('read').mark]);
     expect(three.size).toBe(3);

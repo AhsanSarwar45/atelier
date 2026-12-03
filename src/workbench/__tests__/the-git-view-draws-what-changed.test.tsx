@@ -40,7 +40,7 @@ const calls = vi.hoisted(() => ({
   checkout: vi.fn(),
   // The panel watches the repository for changes made outside it while it is
   // on screen (bw-8nwh.2). Nothing here moves the repository behind its back,
-  // so this only has to be a watch it can let go of.
+  // so this only has to be a watch it can release.
   watch: vi.fn(() => () => {}),
 }));
 
@@ -61,7 +61,7 @@ const CHANGED: GitStatus = {
   detached: false,
   staged: [{ path: 'already-picked.ts', status: 'added', origPath: null }],
   unstaged: [{ path: 'src/changed.ts', status: 'modified', origPath: null }],
-  untracked: [{ path: 'brand-new.ts' }],
+  untracked: [{ path: 'new-file.ts' }],
   conflicted: [],
 };
 
@@ -136,7 +136,7 @@ describe('the Git view', () => {
     );
     expect(within(screen.getByTestId('git-untracked')).getByTestId('git-file')).toHaveAttribute(
       'data-path',
-      'brand-new.ts',
+      'new-file.ts',
     );
     // And the name is still the part a reader sees whole.
     expect(within(screen.getByTestId('git-unstaged')).getByText('changed.ts')).toBeInTheDocument();
@@ -196,11 +196,11 @@ describe('the Git view', () => {
 
     const said = await screen.findByTestId('git-error');
     expect(said).toHaveTextContent('gpg failed to sign the data');
-    // The app's own status number is not git's sentence and is not the reader's
+    // The app's own status number is not git's sentence and is not the user's
     // business.
     expect(said).not.toHaveTextContent('API error');
     // A box emptied on the way out loses what the writer typed the moment git
-    // refuses, and he has to write it again to find out if it was the message.
+    // refuses, and they have to write it again to find out if it was the message.
     expect(box).toHaveValue('what I did');
   });
 
@@ -287,7 +287,7 @@ describe('moving to another line of work', () => {
 
     const said = await screen.findByTestId('git-error');
     expect(said).toHaveTextContent('would be overwritten by checkout');
-    // The app's own status number is not the reader's business.
+    // The app's own status number is not the user's business.
     expect(said).not.toHaveTextContent('API error');
   });
 });

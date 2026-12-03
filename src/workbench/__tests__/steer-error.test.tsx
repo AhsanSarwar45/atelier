@@ -1,9 +1,9 @@
 /**
- * A complaint about a chat he has already left (bw-o83v).
+ * A complaint about a chat they have already left (bw-o83v).
  *
- * One tab serves every chat in a project, and it is never remounted when he
+ * One tab serves every chat in a project, and it is never remounted when they
  * opens a different one — only told which chat is open now. The two lines that
- * report a refusal were held on that tab rather than on the chat, and nothing
+ * report a refusal were stored on that tab rather than on the chat, and nothing
  * cleared them when the open chat changed. So a pick refused in one chat stayed
  * drawn under the composer of the next, and the next, until some later pick in
  * some other chat happened to clear it.
@@ -43,8 +43,8 @@ vi.mock('@/workbench/use-session', async (real) => {
 vi.mock('@/workbench/live', () => ({
   useChatNames: () => new Map(),
   useHeardFromOutside: () => 0,
-  useHeldFactsAreOld: () => false,
-  useHolds: () => new Map(),
+  useExternalSessionsStale: () => false,
+  useExternalSessionMap: () => new Map(),
   useLiveSessions: () => [],
   useLiveSessionWhere: () => undefined,
   usePlanUsage: () => ({ available: false, plan: null, session: null, week: null, opus: null, at: null }),
@@ -114,20 +114,20 @@ async function pickAnEffort(): Promise<void> {
 }
 
 describe('the line a refused pick draws', () => {
-  it('goes when he opens another chat, so it cannot complain about that one', async () => {
+  it('goes when they open another chat, so it cannot complain about that one', async () => {
     const { rerender } = await aChatOn('s1');
     await pickAnEffort();
     expect(await screen.findByTestId('steer-error')).toHaveTextContent('That chat would not take the effort.');
 
     // The same tab, told a different chat is open — which is all that happens
-    // when he clicks one in the list.
+    // when they click one in the list.
     rerender(<ChatTab projectId={PROJECT} projectPath={PATH} openSessionId="s2" />);
     await act(async () => {});
 
     expect(screen.queryByTestId('steer-error')).toBeNull();
   });
 
-  it('stays while he is still in the chat that raised it', async () => {
+  it('stays while they are still in the chat that raised it', async () => {
     // The clearing is the chat changing, not the screen drawing again: a line
     // that vanished on the next render would be no line at all.
     const { rerender } = await aChatOn('s1');
@@ -142,7 +142,7 @@ describe('the line a refused pick draws', () => {
 });
 
 describe('the line a refused message draws', () => {
-  it('goes the same way when he opens another chat', async () => {
+  it('goes the same way when they open another chat', async () => {
     const { rerender } = await aChatOn('s1');
     fireEvent.click(screen.getByTestId('stop-button'));
     expect(await screen.findByTestId('send-error')).toHaveTextContent('That chat is no longer running.');

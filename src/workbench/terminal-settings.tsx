@@ -11,7 +11,7 @@
  * The server is what spawns the shell, and the app is opened from more than
  * one machine on the house network - a laptop, a phone. A choice kept in this
  * browser's storage would be a choice the server never hears about, and one
- * that stopped applying the moment the person picked up a different device. So
+ * that stopped applying the moment the user picked up a different device. So
  * it is read and written over the API, and the server holds it.
  *
  * ## Why a path is typed rather than picked from a menu
@@ -42,7 +42,7 @@ import { saveTerminalSettings, terminalSettings, type TerminalShell } from '@/li
 const SUGGESTIONS = 'terminal-shells';
 
 export function TerminalSettings() {
-  const [held, setHeld] = useState<TerminalShell | null>(null);
+  const [shell, setShell] = useState<TerminalShell | null>(null);
   const [typed, setTyped] = useState('');
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -55,7 +55,7 @@ export function TerminalSettings() {
     terminalSettings()
       .then((it) => {
         if (gone) return;
-        setHeld(it);
+        setShell(it);
         setTyped(it.shell ?? '');
       })
       .catch((e) => {
@@ -70,7 +70,7 @@ export function TerminalSettings() {
   /**
    * Sends the choice and redraws from what came back, so what is on the screen
    * is what the server has rather than what this screen hoped it would take.
-   * A refusal leaves the field alone: the person is about to correct what they
+   * A refusal leaves the field alone: the user is about to correct what they
    * typed, and having it vanish under them would mean typing it again.
    */
   const choose = useCallback(async (shell: string | null) => {
@@ -78,7 +78,7 @@ export function TerminalSettings() {
     setRefused(null);
     try {
       const it = await saveTerminalSettings(shell);
-      setHeld(it);
+      setShell(it);
       setTyped(it.shell ?? '');
     } catch (e) {
       setRefused(e instanceof Error ? e.message : String(e));
@@ -91,14 +91,14 @@ export function TerminalSettings() {
     return (
       <ReadFailed
         data-testid="terminal-shell-error"
-        what="The terminal's shell setting could not be read."
+        what="The terminal's shell setting could not be loaded."
         why={unread}
         onRetry={() => setAttempt((n) => n + 1)}
       />
     );
   }
 
-  if (!held) {
+  if (!shell) {
     return <p className="text-sm text-t-tertiary">Loading the shell setting…</p>;
   }
 
@@ -124,7 +124,7 @@ export function TerminalSettings() {
           onKeyDown={(e) => {
             if (e.key === 'Enter') void choose(wanted);
           }}
-          placeholder={`System default (${held.default})`}
+          placeholder={`System default (${shell.default})`}
           aria-describedby={refused ? 'terminal-shell-refused' : 'terminal-shell-hint'}
           aria-invalid={refused ? true : undefined}
           autoComplete="off"
@@ -136,7 +136,7 @@ export function TerminalSettings() {
         </Button>
       </div>
       <datalist id={SUGGESTIONS} data-testid="terminal-shells">
-        {held.available.map((path) => (
+        {shell.available.map((path) => (
           <option key={path} value={path} />
         ))}
       </datalist>
@@ -152,7 +152,7 @@ export function TerminalSettings() {
       )}
       <div className="mt-3 flex items-center justify-between gap-3">
         <p id="terminal-shell-hint" className="text-xs text-t-muted">
-          Tabs already open keep the shell they started with. The next tab you open uses this one.
+          Applies to new terminal tabs.
         </p>
         <Button variant="outline" size="sm" disabled={saving} onClick={() => void choose(null)}>
           Use system default

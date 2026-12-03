@@ -40,7 +40,7 @@ pub async fn run(rest: &[String]) -> Result<i32, String> {
     }
     let refused = || USAGE.trim_end().to_string();
     let mut cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    // A chat's browser opens no window unless the person asked to watch.
+    // A chat's browser opens no window unless the user asked to watch.
     let mut headless = command == "mcp";
     let mut wipe = false;
     let mut at = 0;
@@ -195,12 +195,12 @@ fn claim(port: u16, dir: &Path) -> bool {
                 return file.write_all(dir.to_string_lossy().as_bytes()).is_ok();
             }
             Err(_) => {
-                let holder = std::fs::read_to_string(&path).unwrap_or_default();
-                let held = !holder.is_empty()
-                    && std::fs::read_to_string(Path::new(&holder).join("port"))
+                let owner = std::fs::read_to_string(&path).unwrap_or_default();
+                let in_use = !owner.is_empty()
+                    && std::fs::read_to_string(Path::new(&owner).join("port"))
                         .is_ok_and(|p| p.trim() == port.to_string());
-                if held || holder == dir.to_string_lossy() {
-                    return holder == dir.to_string_lossy();
+                if in_use || owner == dir.to_string_lossy() {
+                    return owner == dir.to_string_lossy();
                 }
                 let _ = std::fs::remove_file(&path);
             }
@@ -211,7 +211,7 @@ fn claim(port: u16, dir: &Path) -> bool {
 
 fn release(port: u16, dir: &Path) {
     if let Some(path) = claims().map(|c| c.join(port.to_string())) {
-        if std::fs::read_to_string(&path).is_ok_and(|holder| holder == dir.to_string_lossy()) {
+        if std::fs::read_to_string(&path).is_ok_and(|owner| owner == dir.to_string_lossy()) {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -276,7 +276,7 @@ async fn ensure_up(state: &State, headless: bool) -> Result<(i32, u16, bool), St
     }
     if !port_free(port) {
         return Err(format!(
-            "chrome: port {port} is held by a process this worktree did not start; it is left alone. Run `atelier tool chrome down --wipe`, then `up` to take a new port."
+            "chrome: port {port} is in use by a process this worktree did not start; it is left alone. Run `atelier tool chrome down --wipe`, then `up` to take a new port."
         ));
     }
     let executable = super::browser::browser_executable().ok_or("chrome: no Chrome or Chromium found")?;
@@ -343,7 +343,7 @@ async fn ensure_up(state: &State, headless: bool) -> Result<(i32, u16, bool), St
     ))
 }
 
-/// A headed browser needs the person's display even when the agent's shell
+/// A headed browser needs the user's display even when the agent's shell
 /// was started without one.
 fn headed_display(command: &mut std::process::Command) {
     if !cfg!(target_os = "linux") {
@@ -644,12 +644,12 @@ mod tests {
             "`background: true`",
             "Close each page with `close_page`",
             "Chrome starts headless on the first browser tool call",
-            "When the person asks to watch, run `atelier tool chrome up` first",
+            "When the user asks to watch, run `atelier tool chrome up` first",
             "run `atelier tool chrome down` when the browser work is finished",
         ] {
             assert!(text.contains(want), "guidance lacks {want:?}");
         }
-        // Managing Chrome by hand is read only when the server is missing.
+        // Managing Chrome manually is read only when the server is missing.
         let reference = flat(include_str!("../../../machinery/skills/atelier-browser/SKILL.md"));
         for want in ["atelier tool chrome up --headless", "atelier tool chrome down --wipe"] {
             assert!(reference.contains(want), "reference lacks {want:?}");

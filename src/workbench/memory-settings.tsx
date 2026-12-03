@@ -14,15 +14,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
-import { memorySettings, saveMemorySettings, type MemorySettings as Held } from '@/lib/api';
+import { memorySettings, saveMemorySettings, type MemorySettings as Settings } from '@/lib/api';
 
 /** What the field shows for a limit, so a reload redraws what was typed. */
-function typed(held: Held | null): string {
-  return held?.limitGb == null ? '' : String(held.limitGb);
+function typed(settings: Settings | null): string {
+  return settings?.limitGb == null ? '' : String(settings.limitGb);
 }
 
 export function MemorySettings() {
-  const [held, setHeld] = useState<Held | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -35,7 +35,7 @@ export function MemorySettings() {
     memorySettings()
       .then((it) => {
         if (gone) return;
-        setHeld(it);
+        setSettings(it);
         setDraft(typed(it));
       })
       .catch((e) => !gone && setUnread(e instanceof Error ? e.message : String(e)));
@@ -48,24 +48,24 @@ export function MemorySettings() {
     const trimmed = draft.trim();
     const limitGb = trimmed === '' ? null : Number(trimmed);
     if (limitGb !== null && !Number.isFinite(limitGb)) {
-      setRefused('A memory limit has to be a number of gigabytes.');
+      setRefused('Enter a number in GB.');
       return;
     }
-    if (limitGb === held?.limitGb) {
+    if (limitGb === settings?.limitGb) {
       setRefused(null);
       return;
     }
     setRefused(null);
     try {
       const it = await saveMemorySettings({ limitGb });
-      setHeld(it);
+      setSettings(it);
       setDraft(typed(it));
     } catch (e) {
       setRefused(e instanceof Error ? e.message : String(e));
       // What the server still holds is what the field should show.
-      setDraft(typed(held));
+      setDraft(typed(settings));
     }
-  }, [draft, held]);
+  }, [draft, settings]);
 
   if (unread) {
     return (
@@ -77,13 +77,13 @@ export function MemorySettings() {
       />
     );
   }
-  if (!held) return null;
+  if (!settings) return null;
 
   return (
     <SettingsGroup data-testid="memory-settings">
       <SettingRow
         label="Chat memory limit"
-        description="A chat over this is stopped and restarted. Empty is no limit."
+        description="Chats that exceed this limit are restarted. Leave empty for no limit."
         htmlFor="memory-limit"
       >
         <div className="flex items-center gap-2">

@@ -4,8 +4,9 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import type { Brand, WbpEvent } from '../../src/workbench/protocol';
 import { restartInstance } from './restart';
+
+import type { Provider, WbpEvent } from '../../src/workbench/protocol';
 
 type Project = { id: string; path: string };
 
@@ -17,114 +18,114 @@ function sql(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
-function execution(brand: Brand, operationId: string | null, parentOperationId: string | null = null) {
+function execution(provider: Provider, operationId: string | null, parentOperationId: string | null = null) {
   return {
-    conversationId: `${brand}-thread`,
-    actorId: operationId === null ? `${brand}-root` : `${brand}-helper`,
-    actorName: operationId === null ? brand : `${brand} reviewer`,
-    parentActorId: operationId === null ? null : `${brand}-root`,
+    conversationId: `${provider}-thread`,
+    actorId: operationId === null ? `${provider}-root` : `${provider}-subagent`,
+    actorName: operationId === null ? provider : `${provider} reviewer`,
+    parentActorId: operationId === null ? null : `${provider}-root`,
     operationId,
     parentOperationId,
   };
 }
 
-function providerEvent(brand: Brand, eventId: string) {
-  return { provider: brand, threadId: `${brand}-thread`, eventId, delivery: 'live' as const };
+function providerEvent(provider: Provider, eventId: string) {
+  return { provider: provider, threadId: `${provider}-thread`, eventId, delivery: 'live' as const };
 }
 
-function event(brand: Brand, sessionId: string, seq: number, body: object): WbpEvent {
+function event(provider: Provider, sessionId: string, seq: number, body: object): WbpEvent {
   return {
     ...body,
     seq,
     sessionId,
     at: new Date(Date.UTC(2026, 7, 28, 8, 0, seq)).toISOString(),
-    providerEvent: providerEvent(brand, `native-${seq}`),
+    providerEvent: providerEvent(provider, `native-${seq}`),
   } as WbpEvent;
 }
 
-function providerTimeline(brand: Brand, sessionId: string): WbpEvent[] {
-  const helper = `${brand}-helper`;
-  const spawn = `${brand}-spawn`;
-  const root = execution(brand, null);
-  const child = execution(brand, spawn, spawn);
-  const command = brand === 'claude' ? 'Agent' : 'spawn_agent';
+function providerTimeline(provider: Provider, sessionId: string): WbpEvent[] {
+  const subagent = `${provider}-subagent`;
+  const spawn = `${provider}-spawn`;
+  const root = execution(provider, null);
+  const child = execution(provider, spawn, spawn);
+  const command = provider === 'claude' ? 'Agent' : 'spawn_agent';
   const events = [
-    event(brand, sessionId, 1, {
-      type: 'session.started', brand, externalId: `${brand}-thread`, model: `${brand}-model`,
+    event(provider, sessionId, 1, {
+      type: 'session.started', provider, externalId: `${provider}-thread`, model: `${provider}-model`,
       cwd: RUN, permissionMode: 'never', execution: root,
     }),
-    event(brand, sessionId, 2, { type: 'session.state', state: 'dormant', label: 'Asleep', execution: root }),
-    event(brand, sessionId, 3, { type: 'message.started', messageId: `${brand}-user`, role: 'user', execution: root }),
-    event(brand, sessionId, 4, { type: 'text.delta', messageId: `${brand}-user`, text: `Start the ${brand} reviewer.`, execution: root }),
-    event(brand, sessionId, 5, { type: 'message.completed', messageId: `${brand}-user`, execution: root }),
-    event(brand, sessionId, 6, {
+    event(provider, sessionId, 2, { type: 'session.state', state: 'dormant', label: 'Asleep', execution: root }),
+    event(provider, sessionId, 3, { type: 'message.started', messageId: `${provider}-user`, role: 'user', execution: root }),
+    event(provider, sessionId, 4, { type: 'text.delta', messageId: `${provider}-user`, text: `Start the ${provider} reviewer.`, execution: root }),
+    event(provider, sessionId, 5, { type: 'message.completed', messageId: `${provider}-user`, execution: root }),
+    event(provider, sessionId, 6, {
       type: 'tool.started', toolCallId: spawn, name: command,
-      input: { prompt: `Inspect the ${brand} session` }, title: `Sent off ${brand} reviewer`,
+      input: { prompt: `Inspect the ${provider} session` }, title: `Started ${provider} reviewer`,
       parentToolCallId: null, execution: { ...root, operationId: spawn },
     }),
-    event(brand, sessionId, 7, {
-      type: 'agent.started', agentId: helper, toolCallId: spawn, kind: 'helper',
-      what: `Inspect the ${brand} session`, agentType: 'reviewer', model: `${brand}-model`, execution: child,
+    event(provider, sessionId, 7, {
+      type: 'agent.started', agentId: subagent, toolCallId: spawn, kind: 'subagent',
+      what: `Inspect the ${provider} session`, agentType: 'reviewer', model: `${provider}-model`, execution: child,
     }),
-    event(brand, sessionId, 8, {
-      type: 'message.started', messageId: `${brand}-child-answer`, role: 'assistant',
+    event(provider, sessionId, 8, {
+      type: 'message.started', messageId: `${provider}-child-answer`, role: 'assistant',
       parentToolCallId: spawn, execution: child,
     }),
-    event(brand, sessionId, 9, {
-      type: 'text.delta', messageId: `${brand}-child-answer`, text: `${brand.toUpperCase()} CHILD DONE`, execution: child,
+    event(provider, sessionId, 9, {
+      type: 'text.delta', messageId: `${provider}-child-answer`, text: `${provider.toUpperCase()} CHILD DONE`, execution: child,
     }),
-    event(brand, sessionId, 10, { type: 'message.completed', messageId: `${brand}-child-answer`, execution: child }),
-    event(brand, sessionId, 11, {
-      type: 'agent.finished', agentId: helper, state: 'done', seconds: 4, tokens: 21, calls: 0,
-      model: `${brand}-model`, result: `${brand.toUpperCase()} CHILD DONE`, execution: child,
+    event(provider, sessionId, 10, { type: 'message.completed', messageId: `${provider}-child-answer`, execution: child }),
+    event(provider, sessionId, 11, {
+      type: 'agent.finished', agentId: subagent, state: 'done', seconds: 4, tokens: 21, calls: 0,
+      model: `${provider}-model`, result: `${provider.toUpperCase()} CHILD DONE`, execution: child,
     }),
-    event(brand, sessionId, 12, {
-      type: 'tool.completed', toolCallId: spawn, ok: true, output: `${brand.toUpperCase()} CHILD DONE`,
-      title: `${brand} reviewer finished`, execution: { ...root, operationId: spawn },
+    event(provider, sessionId, 12, {
+      type: 'tool.completed', toolCallId: spawn, ok: true, output: `${provider.toUpperCase()} CHILD DONE`,
+      title: `${provider} reviewer finished`, execution: { ...root, operationId: spawn },
     }),
   ];
-  if (brand === 'codex') {
+  if (provider === 'codex') {
     events.push(
-      event(brand, sessionId, 13, {
-        type: 'tool.started', toolCallId: 'codex-wait', name: 'wait_agent', input: { ids: [helper] },
+      event(provider, sessionId, 13, {
+        type: 'tool.started', toolCallId: 'codex-wait', name: 'wait_agent', input: { ids: [subagent] },
         title: 'Waited for codex reviewer', parentToolCallId: null,
         execution: { ...root, operationId: 'codex-wait' },
       }),
-      event(brand, sessionId, 14, {
-        type: 'tool.completed', toolCallId: 'codex-wait', ok: true, output: `${helper}: done`,
+      event(provider, sessionId, 14, {
+        type: 'tool.completed', toolCallId: 'codex-wait', ok: true, output: `${subagent}: done`,
         title: 'Waited for codex reviewer to finish', execution: { ...root, operationId: 'codex-wait' },
       }),
     );
   }
   let next = events.length + 1;
   events.push(
-    event(brand, sessionId, next++, {
-      type: 'message.started', messageId: `${brand}-answer`, role: 'assistant', execution: root,
+    event(provider, sessionId, next++, {
+      type: 'message.started', messageId: `${provider}-answer`, role: 'assistant', execution: root,
     }),
-    event(brand, sessionId, next++, {
-      type: 'text.delta', messageId: `${brand}-answer`, text: `${brand.toUpperCase()} PARENT DONE`, execution: root,
+    event(provider, sessionId, next++, {
+      type: 'text.delta', messageId: `${provider}-answer`, text: `${provider.toUpperCase()} PARENT DONE`, execution: root,
     }),
-    event(brand, sessionId, next, {
-      type: 'message.completed', messageId: `${brand}-answer`, execution: root,
+    event(provider, sessionId, next, {
+      type: 'message.completed', messageId: `${provider}-answer`, execution: root,
     }),
   );
   return events;
 }
 
-function seedSession(project: Project, brand: Brand): string {
-  const sessionId = `${brand}-canonical-session`;
+function seedSession(project: Project, provider: Provider): string {
+  const sessionId = `${provider}-canonical-session`;
   const now = '2026-08-28T08:00:00.000Z';
-  const events = providerTimeline(brand, sessionId);
+  const events = providerTimeline(provider, sessionId);
   const statements = [
     `INSERT INTO session
-      (id, brand, external_id, project_id, project_path, cwd, model, permission_mode, title, state, origin, created_at, last_active_at)
-      VALUES (${sql(sessionId)}, ${sql(brand)}, ${sql(`${brand}-thread`)}, ${sql(project.id)}, ${sql(project.path)},
-        ${sql(project.path)}, ${sql(`${brand}-model`)}, 'never', ${sql(`${brand} native reconciliation`)},
+      (id, provider, external_id, project_id, project_path, cwd, model, permission_mode, title, state, origin, created_at, last_active_at)
+      VALUES (${sql(sessionId)}, ${sql(provider)}, ${sql(`${provider}-thread`)}, ${sql(project.id)}, ${sql(project.path)},
+        ${sql(project.path)}, ${sql(`${provider}-model`)}, 'never', ${sql(`${provider} native reconciliation`)},
         'dormant', 'app', ${sql(now)}, ${sql(now)});`,
     ...events.map((row) => `INSERT INTO event
       (session_id, seq, at, type, json, provider, provider_thread_id, provider_event_id)
       VALUES (${sql(sessionId)}, ${row.seq}, ${sql(row.at)}, ${sql(row.type)}, ${sql(JSON.stringify(row))},
-        ${sql(brand)}, ${sql(`${brand}-thread`)}, ${sql(row.providerEvent!.eventId)});`),
+        ${sql(provider)}, ${sql(`${provider}-thread`)}, ${sql(row.providerEvent!.eventId)});`),
   ];
   execFileSync('sqlite3', [DATABASE, `BEGIN IMMEDIATE;\n${statements.join('\n')}\nCOMMIT;`]);
   return sessionId;
@@ -151,42 +152,42 @@ async function restart(): Promise<void> {
   });
 }
 
-async function assertCanonical(page: Page, project: Project, brand: Brand, sessionId: string): Promise<void> {
+async function assertCanonical(page: Page, project: Project, provider: Provider, sessionId: string): Promise<void> {
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${sessionId}`);
   await page.getByTestId('chat-tab').waitFor({ timeout: 60_000 });
 
-  await expect(page.getByTestId('user-message').filter({ hasText: `Start the ${brand} reviewer.` })).toHaveCount(1);
-  const parent = page.getByTestId('assistant-message').filter({ hasText: `${brand.toUpperCase()} PARENT DONE` });
+  await expect(page.getByTestId('user-message').filter({ hasText: `Start the ${provider} reviewer.` })).toHaveCount(1);
+  const parent = page.getByTestId('assistant-message').filter({ hasText: `${provider.toUpperCase()} PARENT DONE` });
   await expect(parent).toHaveCount(1);
-  await expect(parent).toHaveAttribute('data-actor-id', `${brand}-root`);
-  await expect(parent).toHaveAttribute('data-conversation-id', `${brand}-thread`);
+  await expect(parent).toHaveAttribute('data-actor-id', `${provider}-root`);
+  await expect(parent).toHaveAttribute('data-conversation-id', `${provider}-thread`);
 
-  // The helper's native answer belongs to its child conversation, never to the
+  // The subagent's native answer belongs to its child conversation, never to the
   // parent transcript as an ordinary root-agent message.
-  await expect(page.getByTestId('assistant-message').filter({ hasText: `${brand.toUpperCase()} CHILD DONE` }))
+  await expect(page.getByTestId('assistant-message').filter({ hasText: `${provider.toUpperCase()} CHILD DONE` }))
     .toHaveCount(0);
 
-  const command = brand === 'claude' ? 'Agent' : 'spawn_agent';
+  const command = provider === 'claude' ? 'Agent' : 'spawn_agent';
   const spawn = page.locator(`[data-testid="tool-row"][data-tool-name="${command}"]`);
   await expect(spawn).toHaveCount(1);
   await expect(spawn).toHaveAttribute('data-ran-kind', 'agent');
   await expect(spawn.getByTestId('tool-mark')).toBeVisible();
-  await expect(spawn).toContainText(`${brand} reviewer finished`);
+  await expect(spawn).toContainText(`${provider} reviewer finished`);
 
-  const helper = page.locator(`[data-testid="sent-away-row"][data-agent="${brand}-helper"]`);
-  await expect(helper).toHaveCount(1);
-  await expect(helper).toHaveAttribute('data-state', 'done');
-  await expect(helper.getByTestId('sent-away-what')).toHaveText(`Inspect the ${brand} session`);
-  if (!(await helper.isVisible())) await page.getByTestId('toggle-stopped-agents').click();
-  await helper.click();
+  const subagent = page.locator(`[data-testid="subagent-row"][data-agent="${provider}-subagent"]`);
+  await expect(subagent).toHaveCount(1);
+  await expect(subagent).toHaveAttribute('data-state', 'done');
+  await expect(subagent.getByTestId('subagent-what')).toHaveText(`Inspect the ${provider} session`);
+  if (!(await subagent.isVisible())) await page.getByTestId('toggle-stopped-agents').click();
+  await subagent.click();
   const child = page.getByTestId('agent-view').getByTestId('assistant-message')
-    .filter({ hasText: `${brand.toUpperCase()} CHILD DONE` });
+    .filter({ hasText: `${provider.toUpperCase()} CHILD DONE` });
   await expect(child).toHaveCount(1);
-  await expect(child).toHaveAttribute('data-actor-id', `${brand}-helper`);
-  await expect(child).toHaveAttribute('data-parent-agent-id', `${brand}-root`);
+  await expect(child).toHaveAttribute('data-actor-id', `${provider}-subagent`);
+  await expect(child).toHaveAttribute('data-parent-agent-id', `${provider}-root`);
   await page.getByTestId('agent-view-close').click();
 
-  if (brand === 'codex') {
+  if (provider === 'codex') {
     const waited = page.locator('[data-testid="tool-row"][data-tool-name="wait_agent"]');
     await expect(waited).toHaveCount(1);
     await expect(waited).toContainText('Waited for codex reviewer to finish');

@@ -23,10 +23,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
-import { Tooltip } from '@/components/ui/tooltip';
 import { Spinner } from '@/components/ui/spinner';
+import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Brand, ExtensionKindList, OfferedPlugin, PluginCatalogue as Catalogue, SettingsScope } from '@/workbench/protocol';
+import type { Provider, ExtensionKindList, OfferedPlugin, PluginCatalogue as Catalogue, SettingsScope } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 /** The same wiring the panels do; spelled here so the two do not import each other. */
@@ -38,7 +38,7 @@ function said(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** `code-review` is a directory name; the reader is shown a shelf. */
+/** `code-review` is a directory name; the user is shown a shelf. */
 export function shelfName(id: string): string {
   return id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ');
 }
@@ -103,7 +103,7 @@ const Row = memo(function Row({
   );
 });
 
-export function PluginCatalogue({ brand, scope, onInstalled }: { brand: Brand; scope: Scope; onInstalled: (kinds: ExtensionKindList[]) => void }) {
+export function PluginCatalogue({ provider, scope, onInstalled }: { provider: Provider; scope: Scope; onInstalled: (kinds: ExtensionKindList[]) => void }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [shelf, setShelf] = useState<string | null>(null);
@@ -125,14 +125,14 @@ export function PluginCatalogue({ brand, scope, onInstalled }: { brand: Brand; s
     let live = true;
     setUnread(null);
     setCatalogue(null);
-    sendCommand<Catalogue>({ type: 'plugin.catalogue', brand, ...wireScope(scope) })
+    sendCommand<Catalogue>({ type: 'plugin.catalogue', provider, ...wireScope(scope) })
       .then((r) => live && setCatalogue(r))
       .catch((e: unknown) => live && setUnread(said(e)));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, brand, scopeKey, attempt]);
+  }, [open, provider, scopeKey, attempt]);
 
   const install = useCallback(
     async (entry: OfferedPlugin) => {
@@ -140,7 +140,7 @@ export function PluginCatalogue({ brand, scope, onInstalled }: { brand: Brand; s
       try {
         const answer = await sendCommand<{ kinds: ExtensionKindList[]; ok?: boolean; output?: string }>({
           type: 'plugin.install-from-catalogue',
-          brand,
+          provider,
           ...wireScope(scope),
           id: entry.id,
           origin: entry.origin,
@@ -148,18 +148,18 @@ export function PluginCatalogue({ brand, scope, onInstalled }: { brand: Brand; s
         });
         onInstalled(answer.kinds);
         if (answer.ok === false) {
-          toast({ title: 'Not installed', description: answer.output, variant: 'destructive' });
+          toast({ title: "Couldn't install", description: answer.output, variant: 'destructive' });
           return;
         }
         toast({ title: `${entry.title} installed` });
         setOpen(false);
       } catch (e) {
-        toast({ title: 'Not installed', description: said(e), variant: 'destructive' });
+        toast({ title: "Couldn't install", description: said(e), variant: 'destructive' });
       } finally {
         setBusy(null);
       }
     },
-    [brand, scope, onInstalled, toast],
+    [provider, scope, onInstalled, toast],
   );
 
   // Each entry's search text is built once per catalogue, not once per keystroke.
@@ -188,7 +188,7 @@ export function PluginCatalogue({ brand, scope, onInstalled }: { brand: Brand; s
           </DialogHeader>
           {viewing && (
             <PluginPage
-              brand={brand}
+              provider={provider}
               scope={scope}
               summary={viewing}
               backLabel="All plugins"
@@ -239,7 +239,7 @@ export function PluginCatalogue({ brand, scope, onInstalled }: { brand: Brand; s
             <ReadFailed what="Plugins unavailable" why={unread} onRetry={() => setAttempt((n) => n + 1)} />
           ) : !catalogue ? (
             <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary">
-              <Spinner /> Reading…
+              <Spinner /> Loading…
             </p>
           ) : shown.length === 0 ? (
             <p className="p-3 text-sm text-t-tertiary" data-testid="plugin-catalogue-none">

@@ -7,7 +7,7 @@ vi.stubGlobal('fetch', mockFetch);
 // Import after mocking fetch — must come after vi.stubGlobal
 import * as api from '../api'; // eslint-disable-line import/first
 
-// Helper to create a mock Response
+// A mock Response
 function mockResponse(data: unknown, status = 200) {
   return {
     ok: status >= 200 && status < 300,

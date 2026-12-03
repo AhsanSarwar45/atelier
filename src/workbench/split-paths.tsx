@@ -9,7 +9,7 @@
  * they need it (bw-khe.13).
  *
  * It lives in its own file because both ends need it: the chat provides it, and
- * the rows — held apart from the chat so each redraws alone (bw-uiyz.5) —
+ * the rows (separate from the chat so each re-renders on its own; bw-uiyz.5)
  * consume it.
  */
 'use client';
@@ -18,8 +18,8 @@ import { createContext, useContext } from 'react';
 
 import { paint } from '@/workbench/colouring';
 import { PathChip } from '@/workbench/path-chip';
-import { chipsInHtml } from '@/workbench/paths-in-html';
 import type { PathPiece } from '@/workbench/paths';
+import { chipsInHtml } from '@/workbench/paths-in-html';
 
 /** Outside a chat there is nothing to open, and the default finds nothing. */
 export const SplitPaths = createContext<(text: string) => PathPiece[]>((text) => [{ kind: 'text', text }]);

@@ -178,7 +178,7 @@ describe('the code colours', () => {
     expect(declared(globals, '.light')).toEqual(roles);
   });
 
-  it('leaves no skin holding half a palette', () => {
+  it('leaves no theme defining only part of a palette', () => {
     // A skin either names all twelve or names none and takes the block for its
     // mode. Naming some is the failure: the rest come from whichever mode block
     // is in force, and a Catppuccin keyword beside a One Dark string is a bug

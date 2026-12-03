@@ -6,7 +6,7 @@ import type { TranscriptItem, TranscriptMessage, TranscriptTool } from '@/workbe
 import { withPresented } from '@/workbench/presented';
 
 /**
- * An action that needs the person does not act: its command prints the
+ * An action that needs the user does not act: its command prints the
  * control, and the chat draws it under the call. The agent need not paste it.
  */
 
@@ -28,7 +28,7 @@ const handedOver = APP_CONTROLS.flatMap((control) =>
 );
 
 describe('a control command draws the control it prints', () => {
-  it('has actions that need the person', () => {
+  it('has actions that need the user', () => {
     expect(handedOver.length).toBeGreaterThan(0);
   });
 
@@ -37,7 +37,7 @@ describe('a control command draws the control it prints', () => {
   });
 
   it('draws a control shown through atelier tool', () => {
-    const widget: ChatWidget = { type: 'control', control: 'plugin', params: { brand: 'claude', id: 'skilltap@market' } };
-    expect(drawn(withPresented([tool('atelier tool app show plugin brand=claude id=skilltap@market', [widget])]))).toEqual([widget]);
+    const widget: ChatWidget = { type: 'control', control: 'plugin', params: { provider: 'claude', id: 'skilltap@market' } };
+    expect(drawn(withPresented([tool('atelier tool app show plugin provider=claude id=skilltap@market', [widget])]))).toEqual([widget]);
   });
 });

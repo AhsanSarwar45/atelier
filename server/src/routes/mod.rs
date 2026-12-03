@@ -42,9 +42,9 @@ use tokio::process::Command;
 ///
 /// It used to answer `ok` and nothing else, which is true of any copy of any
 /// build and so cannot settle the one question that actually gets asked: which
-/// copy is this? A reader with two builds installed had no way to tell which
+/// copy is this? A user with two builds installed had no way to tell which
 /// of them was serving, and the program starting up beside it had no way to
-/// name the copy already holding the port (bw-8um.3.10.3).
+/// name the copy already bound to the port (bw-8um.3.10.3).
 #[derive(Serialize)]
 pub struct HealthResponse {
     pub status: &'static str,
@@ -62,6 +62,12 @@ pub struct HealthResponse {
 ///
 /// Returns a JSON response indicating the server is running, and which copy of
 /// it is doing the running.
+/// GET /api/workbench/io: each job's and thread's reads and writes through
+/// SQLite since the app started, and which went over budget in the last minute.
+pub async fn io() -> impl IntoResponse {
+    Json(serde_json::json!({"jobs": crate::io_count::report(), "budgetPerMinute": crate::io_count::BUDGET}))
+}
+
 pub async fn health() -> impl IntoResponse {
     Json(HealthResponse {
         status: "ok",
@@ -75,8 +81,8 @@ pub async fn health() -> impl IntoResponse {
 
 /// Every answer the search has given, one to a tool name.
 ///
-/// This was a single `OnceLock` holding one answer, so the first "not on this
-/// computer" outlived the install that fixed it: a reader who installed the
+/// This was a single `OnceLock` storing one answer, so the first "not on this
+/// computer" outlived the install that fixed it: a user who installed the
 /// tool while Atelier was up had to restart it (bw-oxrg). An answer kept here
 /// can be dropped.
 static TOOLS: OnceLock<Mutex<HashMap<String, Option<PathBuf>>>> = OnceLock::new();
@@ -97,7 +103,7 @@ pub fn set_tool_override(name: &str, path: Option<PathBuf>) {
 /// afresh.
 ///
 /// This is what makes a tool installed after startup findable without one:
-/// the reader is told what to install, and the attempt after they have done it
+/// the user is told what to install, and the attempt after they have done it
 /// must go and look rather than repeat what we knew before.
 pub fn forget_tools() {
     if let Some(tools) = TOOLS.get() {
@@ -123,7 +129,7 @@ pub fn forget_tool(name: &str) {
 
 /// The remembered answer about a tool, or the one a fresh search gives.
 ///
-/// The lock is not held while the search runs: it starts programs and reads
+/// The lock is released while the search runs: it starts programs and reads
 /// the disk, and two callers asking at once should wait on each other for
 /// neither.
 fn remembered(name: &str, look: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
@@ -143,7 +149,7 @@ fn remembered(name: &str, look: impl FnOnce() -> Option<PathBuf>) -> Option<Path
 /// The endings a name may be worn with here, as this computer's PATHEXT gives
 /// them.
 ///
-/// Windows keeps what counts as runnable in that one variable and the reader
+/// Windows keeps what counts as runnable in that one variable and the user
 /// never types the ending: `npm` means `npm.cmd`, `node` means `node.exe`.
 /// The text is handed in rather than read here so the rule can be put to a
 /// list of our own, and a computer that hands us no PATHEXT at all — which is
@@ -193,10 +199,10 @@ fn here_endings() -> Vec<String> {
     }
 }
 
-/// The places the reader's own list names, as the PATH text spells them.
+/// The places the user's own list names, as the PATH text spells them.
 ///
 /// This used to be a `which`/`where` we started, which is the one thing a
-/// search on a computer with no list of places cannot do: the helper is itself
+/// search on a computer with no list of places cannot do: `which` is itself
 /// only findable through that list, so with PATH emptied it could not be
 /// started and this step silently found nothing — for every tool, on every
 /// call (bw-oxrg.6). The text is handed in so the walk can be put to an
@@ -214,7 +220,7 @@ fn places_on(path: Option<&OsStr>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The places a tool is looked for beyond the reader's own PATH.
+/// The places a tool is looked for beyond the user's own PATH.
 ///
 /// Two kinds sit here. The first is where an installer puts a program without
 /// asking anybody to touch a shell profile, which is the case a service
@@ -235,7 +241,7 @@ fn tool_dirs() -> Vec<PathBuf> {
 
 /// The places a tool is looked for on Windows.
 ///
-/// The reader's home and the environment are handed in rather than read here,
+/// The user's home and the environment are handed in rather than read here,
 /// because none of this had ever been run: every folder below was written from
 /// documentation on a Linux machine, and a rule only Windows reaches is a rule
 /// nobody has read back (bw-dwxw). `told` is what the computer says a variable
@@ -347,10 +353,10 @@ fn search_in(endings: &[String], dirs: &[PathBuf], spellings: &[&str]) -> Option
     None
 }
 
-/// Every place a tool is held in, given the reader's own list as text: their
+/// Every folder a tool may be installed in, given the user's own list as text: their
 /// places first, the usual install and system folders after them.
 ///
-/// The text is handed in so the whole list can be built with the reader's
+/// The text is handed in so the whole list can be built with the user's
 /// places emptied — the case this search exists for — without emptying the
 /// PATH that every other test in this process shares.
 fn places_from(path: Option<&OsStr>) -> Vec<PathBuf> {
@@ -367,7 +373,7 @@ fn every_place() -> Vec<PathBuf> {
 /// Where a named tool is on this computer, if it is here at all.
 ///
 /// `name` is what we call the tool and what its answer is remembered under;
-/// `others` are the other spellings the same tool wears. The reader's own list
+/// `others` are the other spellings the same tool wears. The user's own list
 /// of places is walked first, then the usual install and system folders — one
 /// walk over one list, so that nothing in the search needs a tool to find a
 /// tool.
@@ -679,7 +685,7 @@ mod tests {
         );
     }
 
-    /// The scripting tool answers to two names, and a computer holding only
+    /// The scripting tool answers to two names, and a computer with only
     /// the shorter one still has python on it.
     #[test]
     fn the_scripting_tool_is_found_under_either_spelling() {
@@ -747,7 +753,7 @@ mod tests {
     ///
     /// This is the case the whole search exists for: a copy the machine starts
     /// at login inherits no list. Until bw-oxrg.6 that step asked `which` —
-    /// a helper itself only findable through the list it was standing in for —
+    /// a program itself only findable through the list it was standing in for —
     /// so with the list emptied nothing was found, for any tool, and the app
     /// called every dependency missing while all of them were installed.
     #[test]
@@ -766,7 +772,7 @@ mod tests {
                 .map(|dir| dir.display().to_string())
                 .collect::<Vec<_>>()
                 .join(", ");
-            panic!("every computer has {shell} on it, and none of {looked} held it")
+            panic!("every computer has {shell} on it, and none of {looked} contained it")
         });
         assert!(
             found.is_absolute() && found.is_file(),
@@ -796,7 +802,7 @@ mod tests {
         assert_eq!(
             endings(Some(OsStr::new(".COM;.EXE;.CMD"))),
             vec![".com", ".exe", ".cmd"],
-            "the reader's own answer, spelt the way a file name is"
+            "the user's own answer, spelt the way a file name is"
         );
         for silent in [None, Some(OsStr::new("")), Some(OsStr::new("   "))] {
             let shipped = endings(silent);
@@ -807,8 +813,8 @@ mod tests {
         }
     }
 
-    /// The endings a Windows computer wears names with, for a test standing on
-    /// a computer that is not one.
+    /// The endings a Windows computer wears names with, for a test running on
+    /// another OS.
     fn windows_endings() -> Vec<String> {
         endings(Some(OsStr::new(".COM;.EXE;.BAT;.CMD")))
     }
@@ -855,7 +861,7 @@ mod tests {
         assert!(
             dirs.iter().position(|d| d.starts_with(&home))
                 < dirs.iter().position(|d| d == &windows.join("System32")),
-            "the reader's own folders are looked in before the system's"
+            "the user's own folders are looked in before the system's"
         );
     }
 
@@ -874,7 +880,7 @@ mod tests {
     }
 
     /// Asking for `git` on a Windows computer has to find the file `git.exe`,
-    /// in the folder Git for Windows installs into. The reader never types the
+    /// in the folder Git for Windows installs into. The user never types the
     /// ending, and no minimal PATH names that folder.
     #[test]
     fn git_is_found_as_an_exe_in_the_folder_git_installs_into() {
@@ -913,8 +919,8 @@ mod tests {
     }
 
     /// Homebrew's own folder on an Apple Silicon machine, which no test on a
-    /// Linux computer would otherwise reach, and which is not invented for a
-    /// computer that is not one.
+    /// Linux computer would otherwise reach, and which is not invented for
+    /// another OS.
     #[test]
     fn an_apple_silicon_computer_is_looked_at_in_homebrews_folder() {
         let apple = unix_dirs(None, true);
@@ -922,7 +928,7 @@ mod tests {
         assert!(
             apple.iter().position(|d| d == &PathBuf::from("/opt/homebrew/bin"))
                 < apple.iter().position(|d| d == &PathBuf::from("/usr/bin")),
-            "what the reader installed is preferred to what the system shipped"
+            "what the user installed is preferred to what the system shipped"
         );
 
         let other = unix_dirs(None, false);

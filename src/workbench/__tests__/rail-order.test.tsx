@@ -1,14 +1,14 @@
 /**
  * The order of the chat's right-hand column, pinned (bw-pl2v.1).
  *
- * The agents it sent off, and nothing in their place when there are none
+ * The subagents it started, and nothing in their place when there are none
  * (docs/agent-workbench.md §8.2.6); the chat's watchers always come last.
  */
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ChatRightRail } from '@/workbench/chat-right-rail';
-import { foldAll, type SentAway } from '@/workbench/fold';
+import { foldAll, type SubagentRow } from '@/workbench/fold';
 import type { WbpEvent } from '@/workbench/protocol';
 
 // The chips inside two of the sections navigate; nothing here clicks one, and a
@@ -19,14 +19,14 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-/** One helper still running, so the rail has an agents section to draw. */
-function oneAgent(): SentAway[] {
+/** One subagent still running, so the rail has an agents section to draw. */
+function oneAgent(): SubagentRow[] {
   return foldAll([
     {
       type: 'agent.started',
       agentId: 'task-1',
       toolCallId: 'call-1',
-      kind: 'helper',
+      kind: 'subagent',
       what: 'count the rows',
       agentType: 'general-purpose',
       model: 'claude-fable-5',
@@ -45,7 +45,7 @@ function sections(): string[] {
     .map((h) => h.textContent ?? '');
 }
 
-const rail = (agents: SentAway[]) =>
+const rail = (agents: SubagentRow[]) =>
   render(
     <ChatRightRail
       items={[]}
@@ -61,7 +61,7 @@ const rail = (agents: SentAway[]) =>
   );
 
 describe('what the rail holds, in order', () => {
-  it('draws the agents it sent off', () => {
+  it('draws the subagents it started', () => {
     rail(oneAgent());
     expect(sections()).toEqual(['Subagents', 'Watchers']);
   });

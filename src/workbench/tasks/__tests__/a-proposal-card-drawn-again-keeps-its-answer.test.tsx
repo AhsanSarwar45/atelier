@@ -2,7 +2,7 @@
  * A long chat keeps only the rows near the screen mounted, so a proposal card
  * is unmounted and drawn again as it scrolls. One that was read once must
  * draw its last known answer at once, not the stored waiting copy with its
- * buttons, which changes its height and makes a chat held at the end jump.
+ * buttons, which changes its height and makes a chat pinned to the bottom jump.
  */
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

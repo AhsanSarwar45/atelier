@@ -4,7 +4,7 @@
  * Opening a conversation replays the whole of it onto the app's one live
  * stream, every message stamped with the moment it was read. The list took each
  * of those for activity, so reading a chat from March carried it to the top
- * under today's time — and the manager lost his place in the list every time he
+ * under today's time — and the manager lost their place in the list every time they
  * looked at anything (bw-4wcd.9).
  */
 import { act, renderHook } from '@testing-library/react';
@@ -79,7 +79,7 @@ function turn(n: number): WbpEvent[] {
 /** Everything a conversation can hold, with a re-read of its past in the middle. */
 function aWholeChat(turns: number): WbpEvent[] {
   const log: WbpEvent[] = [
-    said({ type: 'session.started', brand: 'codex', externalId: null, model: 'opus', permissionMode: 'default', collaborationMode: 'default', cwd: '/w' }),
+    said({ type: 'session.started', provider: 'codex', externalId: null, model: 'opus', permissionMode: 'default', collaborationMode: 'default', cwd: '/w' }),
     said({ type: 'session.menu', commands: [], skills: ['x'], models: [], permissionModes: ['default'], collaborationModes: [{ value: 'default', displayName: 'Default' }, { value: 'plan', displayName: 'Plan' }], agentControls: ['stop', 'park', 'say'] }),
     ...turn(0),
     said({ type: 'note', noteId: 'n1', rank: 'note', kind: 'compact', text: 'compacted', body: null }),
@@ -166,7 +166,7 @@ describe('building a conversation out of its log', () => {
 
   it('keeps nothing from before the record was read again', () => {
     const view = foldAll(aWholeChat(2));
-    // The turn published before the reset is gone.
+    // The turn published before the reset has been removed.
     expect(view.items.filter((it) => it.kind === 'note')).toHaveLength(0);
   });
 
@@ -297,7 +297,7 @@ describe('a chat opened, and opened again after the stream drops', () => {
     expect(result.current.items.at(-1)).toMatchObject({ kind: 'notice', text: 'arrived early' });
   });
 
-  it('leaves older history unread until the reader reaches the transcript head', () => {
+  it('leaves older history unread until the user reaches the transcript head', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     renderHook(() => useSession('chat-1'));
@@ -409,8 +409,9 @@ describe('a conversation handed over by an older sidecar', () => {
     vi.unstubAllGlobals();
   });
 
-  /** The conversation as a sidecar that has never heard of sent-off work sends it. */
+  /** The conversation as a sidecar that has never heard of subagents sends it. */
   function anOlderChat(): Record<string, unknown> {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the fields are left out on purpose
     const { agents, todos, menu, ...rest } = foldAll(aWholeChat(2));
     return { ...rest, menu: { commands: [], skills: [] } };
   }
@@ -446,7 +447,7 @@ describe('a conversation handed over by an older sidecar', () => {
         at: '2026-08-20T00:00:01.000Z',
         agentId: 'a1',
         toolCallId: null,
-        kind: 'helper',
+        kind: 'subagent',
         what: 'check the login code',
         agentType: null,
         model: null,

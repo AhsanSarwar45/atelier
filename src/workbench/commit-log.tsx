@@ -102,20 +102,19 @@ export function CommitLog({ path, shown = true, openSha, onOpen, onLeave }: Comm
   /**
    * Read the history from the top.
    *
-   * `held` keeps whatever has already been paged in: a repository that moved
-   * while the reader was twenty commits down should not throw him back to the
-   * first page to tell him so.
+   * `limit` keeps every commit already paged in: a repository change while the
+   * user is twenty commits down should not reset the list to the first page.
    */
   const read = React.useCallback(
     async (signal?: AbortSignal, quietly?: boolean) => {
       if (!path || !shown) return;
-      const held = Math.max(PAGE, commitsHeld.current);
+      const limit = Math.max(PAGE, commitsLoaded.current);
       if (!quietly) setReading(true);
       try {
-        const answer = await git.log(path, asLogQuery(query, held), signal);
+        const answer = await git.log(path, asLogQuery(query, limit), signal);
         if (signal?.aborted) return;
         setCommits(answer.commits);
-        setEnded(answer.commits.length < held);
+        setEnded(answer.commits.length < limit);
         setFault(null);
       } catch (trouble) {
         if (signal?.aborted) return;
@@ -127,16 +126,16 @@ export function CommitLog({ path, shown = true, openSha, onOpen, onLeave }: Comm
     [path, query, shown],
   );
 
-  // How many are being held, kept out of `read`'s dependencies: it is what the
-  // next read should ask for, not a reason to read again.
-  const commitsHeld = React.useRef(PAGE);
+  // How many commits are loaded, stored in a ref and kept out of `read`'s
+  // dependencies: it is the next request's limit, not a reason to refetch.
+  const commitsLoaded = React.useRef(PAGE);
   React.useEffect(() => {
-    commitsHeld.current = Math.max(PAGE, commits.length);
+    commitsLoaded.current = Math.max(PAGE, commits.length);
   }, [commits.length]);
 
   // A new search starts at the top, however far down the last one was read.
   React.useEffect(() => {
-    commitsHeld.current = PAGE;
+    commitsLoaded.current = PAGE;
     setEnded(false);
   }, [query.text, query.author, query.sha, query.path, query.since, query.until, query.ref]);
 
@@ -163,7 +162,7 @@ export function CommitLog({ path, shown = true, openSha, onOpen, onLeave }: Comm
       const answer = await git.log(path, asLogQuery(query, wanted));
       setCommits(answer.commits);
       setEnded(answer.commits.length < wanted);
-      commitsHeld.current = Math.max(PAGE, answer.commits.length);
+      commitsLoaded.current = Math.max(PAGE, answer.commits.length);
     } catch (trouble) {
       setFault(trouble instanceof Error ? trouble.message : String(trouble));
     } finally {

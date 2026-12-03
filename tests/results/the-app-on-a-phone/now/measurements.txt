@@ -44,11 +44,11 @@
    the fenced code block holds 342px in 342px (overflow-x: auto)
 -- the Files tab, an SVG preview
    the document is 390px in a 390px window (body 390px)
--- the Files tab, a picture
+-- the Files tab, an image
    the document is 390px in a 390px window (body 390px)
-   the picture's stage clips with overflow-x: hidden at scale 1
-   pressing Fit brings the picture to 160px in a 390px window
--- the Files tab, a picture fitted to the screen
+   the image's stage clips with overflow-x: hidden at scale 1
+   pressing Fit brings the image to 160px in a 390px window
+-- the Files tab, an image fitted to the screen
    the document is 390px in a 390px window (body 390px)
 -- the Files tab, a video
    the document is 390px in a 390px window (body 390px)
@@ -63,13 +63,13 @@ Exemptions, and why each is not a fault:
    board-scroll: the board is a stack of full-width columns a thumb swipes between: snap-x snap-mandatory with --column-min set to the window, so one column at a time is the whole point (kanban-board.tsx)
    column-tabs: the row of column names pages sideways with the columns it names, and every name can be brought into view by the same swipe
    open-files-strip: the kept files scroll under a thumb inside their own strip, which is how a tab strip works on a phone and does not move the page (bw-e3dw.5)
-   file-preview-image-stage: a picture opens at its real pixel size and may be larger than the phone: the stage clips it and the zoom moves it, so the picture never moves the page (bw-e3dw.17)
+   file-preview-image-stage: an image opens at its real pixel size and may be larger than the phone: the stage clips it and the zoom moves it, so the image never moves the page (bw-e3dw.17)
    pre: a fenced code block in Markdown keeps a line of code on one line on purpose and carries its own sideways scroll, the way every Markdown reader draws one
    a chip in a sentence: WCAG 2.2 2.5.8's inline exception: a chip laid into a line of prose takes its size from the line, and a-chip-stays-a-chip.spec.ts owns that measurement
 
 No faults.
 
-Pictures:
+Images:
    tests/results/the-app-on-a-phone/now/01-project-list.png
    tests/results/the-app-on-a-phone/now/02-board.png
    tests/results/the-app-on-a-phone/now/02b-board-columns-swiped.png

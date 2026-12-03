@@ -16,7 +16,7 @@ import { expect, test } from '@playwright/test';
 const FIXTURE = join(__dirname, '..', '.workbench-run-missing-rollout');
 const THREAD = 'acp-session-missing-rollout';
 
-test('a Codex chat whose rollout is gone continues in a new provider thread', async ({ page, request }) => {
+test('a Codex chat whose rollout has been removed continues in a new provider thread', async ({ page, request }) => {
   test.setTimeout(120_000);
   test.skip(
     process.env.BEADS_E2E_ACP_MISSING_ROLLOUT !== '1',
@@ -43,7 +43,7 @@ test('a Codex chat whose rollout is gone continues in a new provider thread', as
     await page.getByRole('button', { name: 'Show the agents\' own chats' }).click();
 
     const row = page.locator(
-      `[data-testid="restore-row"][data-brand="codex"][data-external-id="${THREAD}"]`,
+      `[data-testid="restore-row"][data-provider="codex"][data-external-id="${THREAD}"]`,
     );
     await expect(row).toBeVisible({ timeout: 30_000 });
     await row.getByTestId('row-name').click();
@@ -53,7 +53,7 @@ test('a Codex chat whose rollout is gone continues in a new provider thread', as
     const sessionId = await row.getAttribute('data-row-key');
     expect(sessionId).toBeTruthy();
     const sent = await request.post('/api/workbench/command', {
-      data: { type: 'prompt.send', sessionId, text: 'Please keep going.' },
+      data: { type: 'prompt.send', sessionId, text: 'Please continue.' },
     });
     expect(sent.ok(), await sent.text()).toBe(true);
 
@@ -76,7 +76,7 @@ test('a Codex chat whose rollout is gone continues in a new provider thread', as
     if (await showAgents.isVisible()) await showAgents.click();
     await expect(page.locator(`[data-testid="restore-row"][data-row-key="${sessionId}"]`)).toHaveCount(1);
     await expect(page.locator(
-      `[data-testid="restore-row"][data-brand="codex"][data-external-id="${THREAD}"]`,
+      `[data-testid="restore-row"][data-provider="codex"][data-external-id="${THREAD}"]`,
     )).toHaveCount(0);
     await page.locator(`[data-testid="restore-row"][data-row-key="${sessionId}"]`).getByTestId('row-name').click();
     await expect(page.getByText('The replacement Codex thread answered.', { exact: true })).toBeVisible();

@@ -3,15 +3,15 @@
 //! Off unless `workbench.limits.auto-resume` is on. While it is off this
 //! watcher reads that one setting every few seconds and does nothing else.
 //!
-//! The chats it looks at are the ones the transcript itself says are still
-//! held by a usage limit: the newest usage-limit notice stands, and the agent
+//! It checks the chats whose transcript shows they are still blocked by a
+//! usage limit: the newest usage-limit notice stands, and the agent
 //! has not replied since (`Store::standing_usage_limits`). When the reset the
 //! notice names has passed by a minute, the chat is sent `continue`, the same
 //! word a person would type. A chat with no driver is started by that message
 //! the way a person's own message starts it.
 //!
-//! The reset comes from the notice: a real instant in `retryAt` when the kit
-//! sent one, otherwise the provider's own words in `resets` — `resets 9pm
+//! The reset comes from the notice: a timestamp in `retryAt` when the SDK
+//! sent one, otherwise the provider's text in `resets` — `resets 9pm
 //! (Asia/Karachi)` from Claude, `try again at Oct 5th, 2026 10:28 AM` from
 //! Codex. A bare time is the next one after the notice was written. Words
 //! that name no time this can read leave the chat alone: resuming at a guessed
@@ -34,7 +34,7 @@ use super::store::StandingLimit;
 const EVERY: Duration = Duration::from_secs(15);
 
 /// How long after the reset the chat is sent on, so a provider whose clock
-/// runs a little behind has let go of the limit by then.
+/// runs a little behind has release the limit by then.
 const GRACE: chrono::Duration = chrono::Duration::minutes(1);
 
 /// What the chat is sent.
@@ -80,7 +80,7 @@ pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry
     });
 }
 
-/// Say in the chat when it will resume. The reader's to know, so drawn by
+/// Say in the chat when it will resume. The user's to know, so drawn by
 /// default: an aside with no audience is the app talking about itself and
 /// starts hidden.
 async fn announce(registry: &WorkbenchRegistry, session_id: &str, at: DateTime<Utc>) {
@@ -94,7 +94,7 @@ async fn announce(registry: &WorkbenchRegistry, session_id: &str, at: DateTime<U
         Err(error) => Err(error.to_string()),
     };
     if let Err(error) = appended {
-        tracing::warn!(chat = session_id, %error, "a planned resume could not be recorded");
+        tracing::warn!(chat = session_id, %error, "failed to schedule resume");
     }
 }
 
@@ -125,7 +125,7 @@ enum Step {
 
 /// Which resumes have been announced, by chat and time, and which notices
 /// acted on, by chat and seq. A notice is resumed from once. A time is
-/// announced once, however many notices name it: a chat held by its limit is
+/// announced once, however many notices name it: a chat blocked by its limit is
 /// refused again each time its own background work wakes it, and each refusal
 /// is a new notice naming the same reset (bw-uic5z).
 #[derive(Default)]
@@ -135,7 +135,7 @@ struct Plan {
 }
 
 impl Plan {
-    /// `since` is when resuming was turned on; a limit that reset before then
+    /// `since` is when resuming was enabled; a limit that reset before then
     /// is left as it is.
     fn next(&mut self, standing: &[StandingLimit], since: DateTime<Utc>, now: DateTime<Utc>) -> Vec<Step> {
         let present: HashSet<(String, i64)> =
@@ -191,7 +191,7 @@ static DAY: LazyLock<Regex> = LazyLock::new(|| {
 
 /// When the limit a notice names lifts, if it says so in a way that can be
 /// read. `local` is the zone of a time that names none, which is this
-/// machine's: the zone the kit wrote it in.
+/// machine's: the zone the SDK wrote it in.
 fn lifts_at(signal: &Value, noticed: DateTime<Utc>, local: &impl TimeZone) -> Option<DateTime<Utc>> {
     if let Some(at) = signal["retryAt"].as_str().and_then(|at| DateTime::parse_from_rfc3339(at).ok()) {
         return Some(at.to_utc());
@@ -314,13 +314,13 @@ mod tests {
         assert_eq!(lifts_at(&resets("try again at Sep 3rd, 2020 9:25 PM"), noticed, &Utc), None);
     }
 
-    /// When resuming was turned on, before every limit below resets.
+    /// When resuming was enabled, before every limit below resets.
     const ON: DateTime<Utc> = DateTime::from_timestamp_nanos(1_791_504_000_000_000_000);
 
     fn standing(session_id: &str, seq: i64, retry_at: &str) -> StandingLimit {
         StandingLimit {
             session_id: session_id.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             seq,
             at: "2026-10-09T10:00:00Z".into(),
             signal: json!({"kind":"usage_limit","retryAt":retry_at}),

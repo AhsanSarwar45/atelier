@@ -1,6 +1,6 @@
 /**
- * The one thing about agents that follows the owner around every screen: what
- * is waiting on him.
+ * The one thing about agents that follows the user around every screen: what
+ * is waiting on them.
  *
  * It rides in the shell's first bar, which is on every screen, so it is on the
  * project list, the board and the chat alike. It reads the one live store
@@ -53,7 +53,7 @@ function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void 
     [sessions],
   );
 
-  // Which kinds the owner wants to hear about is still his own browser's
+  // Which kinds the user wants to hear about is still their own browser's
   // business — it is a setting, not a fact about the chats.
   const waiting = preferences.needsAction ? rows.filter((row) => row.needsAction) : [];
   const updates = preferences.updates ? rows.filter((row) => !row.needsAction) : [];
@@ -62,7 +62,7 @@ function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void 
 
   return (
     /*
-      Radix owns when this is up and when it is gone. It used to be a bare
+      Radix owns when this is up and when it has been removed. It used to be a bare
       `open` flag over an absolutely placed box, which is the one anchored panel
       in the app that was not a popover — and it showed: the only way out was to
       find the bell again, because a press on the page behind it went to the
@@ -76,7 +76,7 @@ function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void 
         {/*
           A bell with a count on it, the same on every width. It used to be the
           words "Waiting on you" on an outlined button, which is a sentence in a
-          bar of pictures — and on a phone that sentence took the room the bar
+          bar of icons — and on a phone that sentence took the room the bar
           needed for the project's own name (bw-rpgh.2). The words are not lost:
           they are the button's label, so the tooltip says them and a screen
           reader hears them along with the count.
@@ -137,7 +137,7 @@ function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void 
 
           It clears everything, which is what the one button in a tray of read
           notifications should do. A row cleared here is not gone for good — see
-          {@link stillCleared} — it is gone until its chat does something else.
+          {@link stillCleared} — it has been removed until its chat does something else.
         */}
         <div className="flex items-center justify-between gap-2 border-b border-border/40 px-3 py-2">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-t-muted">Notifications</span>
@@ -212,13 +212,13 @@ function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void 
 }
 
 /**
- * What follows the owner, drawn inline in the shell's first bar: the tray of
- * chats waiting on him. It takes no room at all when there is nothing to say.
+ * What follows the user, drawn inline in the shell's first bar: the tray of
+ * chats waiting on them. It takes no room at all when there is nothing to say.
  *
  * Everything it draws comes from the server, which is also what decides there
  * is nothing to say. Nothing about what has been read is kept in this browser
  * any more: it was kept in two places here, in two storages, and neither
- * outlived the tab a phone threw away (bw-altj).
+ * outlived the tab a phone discarded (bw-altj).
  */
 export function WorkbenchStatus() {
   const { notifications, loaded, clear } = useNotifications();
@@ -250,7 +250,7 @@ export function WorkbenchStatus() {
   return (
     // Never narrower than the bell it holds. With `min-w-0` it shrank to
     // nothing on a phone and the bell, pushed to its end, spilled left over the
-    // project menu's dots; the project's name is what gives way now, cut short
+    // project menu's dots; the project's name is what gives way now, truncated
     // by its own `truncate` (bw-weih.10).
     <div data-testid="workbench-globals" className="flex flex-1 items-center justify-end gap-3">
       {notifications.length > 0 && <WaitingTray rows={notifications} clear={() => void clear()} />}

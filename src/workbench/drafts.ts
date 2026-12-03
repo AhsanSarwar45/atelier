@@ -1,19 +1,19 @@
 /**
- * What he typed and has not sent, kept against the chat he typed it in.
+ * Unsent drafts (text and attachments), stored per chat.
  *
- * The writing box used to hold both of these itself, and lost them twice over.
- * Leaving the chat tab for the board takes the whole chat screen down —
- * deliberately, so a board behind the chat costs nothing (app/project/page.tsx)
- * — and everything the screen was holding went down with it. And which chat is
- * open is not the screen's state but the address (chat-tab.tsx), so switching
- * chats does NOT take it down: one box served every chat, and an unsent line
- * followed him into the next one, where he had never written it (bw-33qh).
+ * The message input used to store both in its own state and lost them in two
+ * ways. Leaving the chat tab for the board unmounts the whole chat screen
+ * (deliberately, so a board behind the chat costs nothing; app/project/page.tsx),
+ * and all of its state went with it. And the open chat is part of the URL, not
+ * the screen's state (chat-tab.tsx), so switching chats does NOT unmount it: one
+ * input served every chat, and an unsent draft followed the user into the next
+ * chat (bw-33qh).
  *
- * So both are held out here, against the chat's own id, where the screen coming
- * and going cannot touch them.
+ * So both are stored here, keyed by the chat's id, outside the component
+ * lifecycle.
  *
- * The line and the pictures are kept in different browser stores on purpose.
- * A line fits in localStorage. Pictures arrive as their own bytes spelled out
+ * The line and the images are kept in different browser stores on purpose.
+ * A line fits in localStorage. Images arrive as their own bytes spelled out
  * in text and one screenshot runs to megabytes, so they live in IndexedDB,
  * whose quota is meant for blobs and records of that size.
  */
@@ -26,7 +26,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 
-import type { DraftPicture } from '@/workbench/composer-attachments';
+import type { DraftImage } from '@/workbench/composer-attachments';
+import { OLD_UNSENT_IMAGES_DATABASE } from '@/workbench/legacy-names';
 
 /** Where one chat's unsent line is kept, under its own id. */
 const LINE = 'workbench.unsent-line.';
@@ -37,60 +38,100 @@ const ORDER = 'workbench.unsent-order';
 /**
  * How many chats' lines are kept at once, the oldest written thrown out first.
  *
- * A line he abandoned in a chat he later deleted would otherwise sit in the
+ * A line they abandoned in a chat they later deleted would otherwise sit in the
  * browser for the life of the machine. Bounded rather than swept against the
  * chats that still exist, and both halves of that are worth writing down. The
  * only list this app is ever handed is one project's, and it leaves out the
- * chats an agent started unless he has asked for them — so a sweep by that list
- * would read every one of those as a chat that is gone and throw away what he
- * wrote in it. And a fuller list means asking the helper a second time on every
+ * chats an agent started unless they have asked for them — so a sweep by that list
+ * would read every one of those as a chat that has been removed and discard what they
+ * wrote in it. And a fuller list means asking the server a second time on every
  * visit to the chat tab, which is the cost `chats-from-outside` pins at one.
  *
  * Fifty is far past the number of conversations anybody has half-written lines
- * in at once, and the line he is typing is by definition the newest, so the cap
- * can never reach the one in front of him.
+ * in at once, and the line they are typing is by definition the newest, so the cap
+ * can never reach the one in front of them.
  */
 const KEEP = 50;
 
-const PICTURES = 'workbench-unsent-pictures';
-const TRAYS = new Map<string, DraftPicture[]>();
+const IMAGES = 'workbench-unsent-images';
+const TRAYS = new Map<string, DraftImage[]>();
 
-/** One empty tray, so a chat with no pictures draws the same value every pass. */
-const NO_PICTURES: DraftPicture[] = [];
+/** One empty tray, so a chat with no images draws the same value every pass. */
+const NO_IMAGES: DraftImage[] = [];
 
-function pictureStore(): Promise<IDBDatabase | null> {
+function imageStore(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
-    const request = indexedDB.open(PICTURES, 1);
+    const request = indexedDB.open(IMAGES, 1);
     request.onupgradeneeded = () => request.result.createObjectStore('drafts');
     request.onerror = () => resolve(null);
     request.onsuccess = () => resolve(request.result);
   });
 }
 
-async function readPictures(sessionId: string): Promise<DraftPicture[]> {
-  const database = await pictureStore();
-  if (!database) return TRAYS.get(sessionId) ?? NO_PICTURES;
+function readFrom(database: IDBDatabase, sessionId: string): Promise<DraftImage[]> {
   return new Promise((resolve) => {
     const request = database.transaction('drafts').objectStore('drafts').get(sessionId);
-    request.onerror = () => resolve(NO_PICTURES);
-    request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : NO_PICTURES);
+    request.onerror = () => resolve(NO_IMAGES);
+    request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : NO_IMAGES);
   });
 }
 
-async function writePictures(sessionId: string, pictures: DraftPicture[]): Promise<void> {
-  const database = await pictureStore();
+/**
+ * The database an older build kept unsent images in, or null when there is
+ * none. Opening it never creates it: the upgrade that would create it is
+ * aborted.
+ */
+function oldImageStore(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const request = indexedDB.open(OLD_UNSENT_IMAGES_DATABASE);
+    request.onupgradeneeded = () => request.transaction?.abort();
+    request.onerror = () => resolve(null);
+    request.onsuccess = () => {
+      const database = request.result;
+      if (database.objectStoreNames.contains('drafts')) resolve(database);
+      else {
+        database.close();
+        resolve(null);
+      }
+    };
+  });
+}
+
+/** A chat's unsent images from the older build's database, moved into the current one. */
+async function moveOldImages(sessionId: string): Promise<DraftImage[]> {
+  const old = await oldImageStore();
+  if (!old) return NO_IMAGES;
+  const images = await readFrom(old, sessionId);
+  if (images.length) {
+    await writeImages(sessionId, images);
+    old.transaction('drafts', 'readwrite').objectStore('drafts').delete(sessionId);
+  }
+  old.close();
+  return images;
+}
+
+async function readImages(sessionId: string): Promise<DraftImage[]> {
+  const database = await imageStore();
+  if (!database) return TRAYS.get(sessionId) ?? NO_IMAGES;
+  const images = await readFrom(database, sessionId);
+  return images.length ? images : moveOldImages(sessionId);
+}
+
+async function writeImages(sessionId: string, images: DraftImage[]): Promise<void> {
+  const database = await imageStore();
   if (!database) return;
   const draftStore = database.transaction('drafts', 'readwrite').objectStore('drafts');
-  if (pictures.length) draftStore.put(pictures, sessionId);
+  if (images.length) draftStore.put(images, sessionId);
   else draftStore.delete(sessionId);
 }
 
-/** The browser's store, or nothing where there is not one to have. */
+/** The browser's storage, or null where none is available. */
 function store(): Storage | null {
   try {
     // No browser at all while the page is being built into a file, and a
-    // browser told to allow no storage throws on the getter itself. A line he
+    // browser told to allow no storage throws on the getter itself. A line they
     // cannot keep is worth less than a chat that will not draw.
     return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {
@@ -153,16 +194,16 @@ const WATCHERS = new Map<string, Set<() => void>>();
 const OURS = new Map<string, string>();
 
 /**
- * The line this chat is holding.
+ * The draft text stored for this chat.
  *
  * Two windows can be open on the same conversation, and each is a person
  * writing. So what this window typed is what this window gets back, and the
  * other one's line — written to the same key a moment ago — does not appear
  * under the cursor mid-sentence.
  *
- * But only while the browser is still holding something under that key. The
+ * But only while the browser still has something stored under that key. The
  * cap above throws the oldest lines out from under everybody, and a store that
- * has been emptied has been emptied; either way the key is gone, and so is what
+ * has been emptied has been emptied; either way the key has been removed, and so is what
  * this window remembers about it. That is the difference between "somebody else
  * wrote here" and "this is no longer kept", and it is the only question asked.
  */
@@ -194,7 +235,7 @@ export function writeUnsentLine(sessionId: string, next: SetStateAction<string>)
   // Written where it CHANGES, never mirrored back from an effect: an effect
   // that writes the state out runs once with the value the screen opened on,
   // and overwrites what was remembered before the effect that reads it has
-  // run. That is the fault that lost the reader's kind filter on every reload
+  // run. That is the fault that lost the user's kind filter on every reload
   // (bw-qdim, chat-right-rail.tsx).
   rememberUnsentLine(sessionId, now);
   for (const told of WATCHERS.get(sessionId) ?? []) told();
@@ -211,7 +252,7 @@ function watchUnsentLine(sessionId: string, told: () => void): () => void {
 }
 
 /**
- * The line he has typed into this chat and not sent.
+ * The line they have typed into this chat and not sent.
  *
  * Whoever calls this follows every character. Anything that only needs to know
  * whether there is a line at all should ask `useTypedSomething` instead, which
@@ -246,39 +287,39 @@ export function useUnsentLine(sessionId: string): [string, Dispatch<SetStateActi
 }
 
 /**
- * The pictures he has attached to this chat and not sent, and the way to change
+ * The images the user has attached to this chat and not sent, and the way to change
  * them. Gone when the window closes; see the note at the top for why.
  */
-export function useUnsentPictures(
+export function useUnsentImages(
   sessionId: string,
-): [DraftPicture[], Dispatch<SetStateAction<DraftPicture[]>>] {
-  const [tray, setTray] = useState<DraftPicture[]>(() => TRAYS.get(sessionId) ?? NO_PICTURES);
+): [DraftImage[], Dispatch<SetStateAction<DraftImage[]>>] {
+  const [tray, setTray] = useState<DraftImage[]>(() => TRAYS.get(sessionId) ?? NO_IMAGES);
 
   useEffect(() => {
     if (TRAYS.has(sessionId)) {
-      setTray(TRAYS.get(sessionId) ?? NO_PICTURES);
+      setTray(TRAYS.get(sessionId) ?? NO_IMAGES);
       return;
     }
-    setTray(NO_PICTURES);
+    setTray(NO_IMAGES);
     let current = true;
-    void readPictures(sessionId).then((pictures) => {
+    void readImages(sessionId).then((images) => {
       if (!current) return;
       const currentTray = TRAYS.get(sessionId);
       if (currentTray) setTray(currentTray);
       else {
-        TRAYS.set(sessionId, pictures);
-        setTray(pictures);
+        TRAYS.set(sessionId, images);
+        setTray(images);
       }
     });
     return () => { current = false; };
   }, [sessionId]);
 
-  const write = useCallback<Dispatch<SetStateAction<DraftPicture[]>>>(
+  const write = useCallback<Dispatch<SetStateAction<DraftImage[]>>>(
     (next) => {
       setTray((was) => {
         const now = typeof next === 'function' ? next(was) : next;
         TRAYS.set(sessionId, now);
-        void writePictures(sessionId, now);
+        void writeImages(sessionId, now);
         return now;
       });
     },
@@ -288,12 +329,15 @@ export function useUnsentPictures(
   return [tray, write];
 }
 
-/** Everything this module is holding, dropped. Only a test wants this. */
+/** Clear everything this module stores. Only used by tests. */
 export function forgetEveryDraft(): void {
   TRAYS.clear();
   OURS.clear();
   for (const watching of WATCHERS.values()) for (const told of watching) told();
-  if (typeof indexedDB !== 'undefined') indexedDB.deleteDatabase(PICTURES);
+  if (typeof indexedDB !== 'undefined') {
+    indexedDB.deleteDatabase(IMAGES);
+    indexedDB.deleteDatabase(OLD_UNSENT_IMAGES_DATABASE);
+  }
   const kept = store();
   if (!kept) return;
   const gone: string[] = [ORDER];

@@ -5,10 +5,10 @@
 //! itself, and the tools' endpoint, are shared with every search
 //! (search/agent.rs); this says what the tools are and checks every chat named.
 //!
-//! An ask made from inside a project stays in it (bw-c1ti.2). It is held here
-//! rather than suggested to the agent, because an agent handed a suggestion
-//! drops it: whatever project its own query names, the search is made in the
-//! project the panel was opened on.
+//! A search started from inside a project is scoped to it (bw-c1ti.2). The
+//! scope is enforced here rather than suggested to the agent, because agents
+//! ignore suggestions: whatever project the agent's query names, the search
+//! runs in the project the panel was opened on.
 
 use super::{projects_named, ApiError, WorkbenchState};
 use crate::routes::search_settings::{search_settings, SearchSettings, DEFAULT_TIME_LIMIT};
@@ -32,12 +32,12 @@ struct Chats {
     projects: Option<Arc<crate::db::Database>>,
     /// The project the panel was opened on: its id, and its name for the agent.
     here: Option<(String, String)>,
-    /// The filters the person set, added to every search the agent makes.
+    /// The filters the user set, added to every search the agent makes.
     fixed: String,
 }
 
-/// Where a search is made: the project it is held in, or the ones its own words
-/// named. A held search cannot be talked out of where it is.
+/// Where a search runs: the project it is scoped to, or the projects its query
+/// names. The agent cannot move a scoped search to another project.
 fn searched_in(here: Option<&(String, String)>, named: Vec<String>) -> Vec<String> {
     match here {
         Some((id, _)) => vec![id.clone()],
@@ -77,7 +77,7 @@ impl Source for Chats {
             },
             {
                 "name": "read_chat",
-                "description": "Read one chat by id: its title and project, then what was said in order, a page at a time. Pass the returned next as offset for more.",
+                "description": "Read one chat by id: its title and project, then its messages in order, one page at a time. Pass the returned next as offset for more.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -101,7 +101,7 @@ impl Source for Chats {
                     return Ok(tool_error("query is required"));
                 };
                 let _ = steps.send(format!("Searched {}", query.trim()));
-                let query = words::held(&query, &self.fixed, search_query::widens);
+                let query = words::restrict_to_filters(&query, &self.fixed, search_query::widens);
                 let sort = match arguments["sort"].as_str() {
                     Some("newest") => Sort::Newest,
                     _ => Sort::Relevance,
@@ -125,7 +125,7 @@ impl Source for Chats {
                             "id": chat.session_id,
                             "title": chat.title,
                             "project": chat.project_path,
-                            "provider": chat.brand,
+                            "provider": chat.provider,
                             "lastActiveAt": chat.last_active_at,
                             "matches": chat.matches,
                             "snippets": chat.snippets.iter().map(|snippet| json!({
@@ -179,12 +179,12 @@ impl Source for Chats {
                                     project_path: &chat.project_path,
                                     folder: crate::workbench::notice::folder_of(&chat.project_path)
                                         .as_deref(),
-                                    brand: &chat.brand,
+                                    provider: &chat.provider,
                                 },
                             ),
                             "projectId": chat.project_id,
                             "projectPath": chat.project_path,
-                            "brand": chat.brand,
+                            "provider": chat.provider,
                             "lastActiveAt": chat.last_active_at,
                         }))
                     })
@@ -203,7 +203,7 @@ pub(super) struct Asking {
     /// The project the panel was opened on, if it was opened on one.
     #[serde(default)]
     project: Option<String>,
-    /// The filters the person set in the box: `project:web after:7d`.
+    /// The filters the user set in the box: `project:web after:7d`.
     #[serde(default)]
     filters: String,
 }
@@ -215,7 +215,7 @@ pub(super) async fn ask(
     if asking.question.trim().is_empty() {
         return Err(ApiError {
             status: StatusCode::UNPROCESSABLE_ENTITY,
-            message: "Say what the chat was about.".into(),
+            message: "Enter a search query.".into(),
         });
     }
     let Some(index) = state.search.clone() else {
@@ -250,8 +250,8 @@ pub(super) async fn ask(
         fixed: asking.filters.clone(),
     });
     let registry = &state.registry;
-    agent::start(source, &asking.question, &asking.filters, settings, |brand| {
-        if brand == "claude" {
+    agent::start(source, &asking.question, &asking.filters, settings, |provider| {
+        if provider == "claude" {
             registry.claude_config_directory().to_path_buf()
         } else {
             registry.codex_home_directory().to_path_buf()

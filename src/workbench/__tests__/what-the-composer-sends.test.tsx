@@ -1,18 +1,18 @@
 /**
- * What the agent is handed, once the composer draws badges over what he wrote
+ * What the agent is handed, once the composer draws badges over what they wrote
  * (bw-gr8y.6).
  *
  * A badge is a drawing. `@src/workbench/paths.ts:12-40` is replaced on screen
  * by a pill that says `src/workbench/paths.ts:12-40`, and a reference pasted in
  * from another editor is drawn in our own form rather than the one it arrived
  * in. None of that may reach the agent: `prompt.send` has to carry the
- * characters he typed, byte for byte, or the reference the agent is asked to
- * open is not the one the reader pointed at.
+ * characters they typed, byte for byte, or the reference the agent is asked to
+ * open is not the one the user pointed at.
  *
  * The chat around the box is stood in for down to the one command it sends.
  */
-import { act, fireEvent, render, screen } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { answering } = vi.hoisted(() => ({ answering: vi.fn() }));
@@ -37,8 +37,8 @@ vi.mock('@/workbench/use-session', async (real) => {
 vi.mock('@/workbench/live', () => ({
   useChatNames: () => new Map(),
   useHeardFromOutside: () => 0,
-  useHeldFactsAreOld: () => false,
-  useHolds: () => new Map(),
+  useExternalSessionsStale: () => false,
+  useExternalSessionMap: () => new Map(),
   useLiveSessions: () => [],
   useLiveSessionWhere: () => undefined,
   usePlanUsage: () => ({ available: false, plan: null, session: null, week: null, opus: null, at: null }),
@@ -78,7 +78,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => [] }) as unknown as Response));
 });
 
-/** The line he wrote, as the server was told it. */
+/** The line they wrote, as the server was told it. */
 function whatWasSent(): string {
   const send = answering.mock.calls.map(([c]) => c).find((c: { type: string }) => c.type === 'prompt.send');
   expect(send, 'the chat sent a prompt').toBeTruthy();
@@ -86,7 +86,7 @@ function whatWasSent(): string {
 }
 
 describe('a line with references in it', () => {
-  it('reaches the agent as the characters he typed, not as the badges he saw', async () => {
+  it('reaches the agent as the characters they typed, not as the badges they saw', async () => {
     // Three shapes at once: ours, the one a JetBrains plugin pastes, and a
     // folder. All three are drawn differently from how they are written.
     const line = 'Compare @src/workbench/paths.ts:12-40 with @src/a.ts#L3-L9 under @docs/designs/';

@@ -100,8 +100,8 @@ permissions or configure provider runtimes.
 
 Each connection receives a content-addressed copy of the complete folder.
 Reading the skill returns its absolute pinned directory; agents read assets and
-execute helpers there through their normal filesystem/shell tools and permissions.
-Atelier does not execute helpers during discovery or install their dependencies.
+execute the folder's scripts there through their normal filesystem/shell tools and permissions.
+Atelier does not execute those scripts during discovery or install their dependencies.
 Keep generated output outside the pinned directory. Source edits apply on reconnect;
 old sessions retain their original supporting files. Parameters apply to the skill
 body, not arbitrary script or binary bytes. Internal symlinks are copied as files;

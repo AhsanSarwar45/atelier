@@ -8,7 +8,7 @@ anywhere that is not your house.
 ## Read this part first
 
 **Atelier has no password.** There is no sign-in, no session, no token, no
-account. Whoever can reach the port is the owner of this computer as far as the
+account. Whoever can reach the port is the user of this computer as far as the
 program is concerned. That is a deliberate shape for something answering your
 own network, and it is the whole of the danger the moment the port is not on
 your own network.
@@ -25,7 +25,7 @@ What a caller who reaches it can do, with no credential of any kind:
   any binary on the machine — `/api/environment/:tool`. That one is arbitrary
   code execution wearing a settings screen.
 
-A shell is the one thing held back: `/api/terminal` is guarded by a host
+A shell is the one thing withheld: `/api/terminal` is guarded by a host
 allowlist (`server/src/local_host.rs`), and that guard is laid over the
 terminal routes and nothing else. Everything in the list above is open.
 
@@ -125,7 +125,7 @@ something you would not put on a postcard.
 it is a thing that can be off, and when it is off Atelier is not there.
 
 **Certificates last 90 days.** `tailscale serve` renews its own. A certificate
-you fetched by hand with `tailscale cert` does not renew itself.
+you fetched manually with `tailscale cert` does not renew itself.
 
 **On your own Wi-Fi it stays fast.** Tailscale connects your phone and this
 computer directly over your own network whenever it can, so the traffic does

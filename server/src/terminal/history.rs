@@ -26,7 +26,7 @@
 //! `HISTTIMEFORMAT` is set. `zsh` writes `: <seconds>:<elapsed>;<command>` when
 //! extended history is on and a plain line when it is not, and continues a
 //! command over a newline with a trailing backslash. `fish` writes a small
-//! subset of YAML. Each is read by the reader for the shell that wrote it, and
+//! subset of YAML. Each is read by the user for the shell that wrote it, and
 //! a shell nothing here recognises is answered with an empty list rather than
 //! with a guess: a wrong parse puts half a command on somebody's prompt, and
 //! half a command is worse than none.
@@ -48,7 +48,7 @@ pub struct Ran {
     /// The command, exactly as it was typed.
     pub command: String,
     /// When it was run, in seconds since the epoch, when the file says. `bash`
-    /// only records it if the person asked for it, so this is absent far more
+    /// only records it if the user asked for it, so this is absent far more
     /// often than it is present and the panel must read without it.
     pub at: Option<i64>,
 }
@@ -181,7 +181,7 @@ fn read_zsh(text: &str) -> Vec<Ran> {
 /// Only `cmd` and `when` are wanted, and fish writes them in that order, one
 /// entry to a `- cmd:` line. The escapes are fish's own — it writes `\n` for a
 /// newline and `\\` for a backslash — and they are undone here so that a
-/// command is the command and not a picture of one.
+/// command is the command and not an escaped copy of it.
 fn read_fish(text: &str) -> Vec<Ran> {
     let mut out: Vec<Ran> = Vec::new();
     for line in text.lines() {
@@ -225,7 +225,7 @@ fn unescape_fish(written: &str) -> String {
 ///
 /// Asked separately from `recent` so that the panel can tell the two empty
 /// lists apart: a shell nothing here parses, and a shell whose file is simply
-/// empty. They look the same in a list and they are not the same to the reader
+/// empty. They look the same in a list and they are not the same to the user
 /// — one is worth a sentence explaining itself, the other is worth nothing.
 pub fn readable(path: &Path) -> bool {
     family(path).is_some()
@@ -378,10 +378,10 @@ mod tests {
     /// set would otherwise send these two cases off to the developer's own
     /// history instead of to the temporary home they built.
     fn temporarily_without_histfile<T>(run: impl FnOnce() -> T) -> T {
-        // The lock outlives the whole swap, and a case that panicked holding it
+        // The lock outlives the whole swap, and a case that panicked while locked
         // must not make every case after it panic too — the environment it left
         // behind is the one this function is about to overwrite anyway.
-        let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|held| held.into_inner());
+        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let was = std::env::var_os("HISTFILE");
         std::env::remove_var("HISTFILE");
         let out = run();

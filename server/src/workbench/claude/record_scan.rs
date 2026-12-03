@@ -2,8 +2,8 @@
 //! again.
 //!
 //! Two questions are put to a record's bytes whenever its chat is opened:
-//! whether the chat ever sent work to a helper, and how the calls that
-//! started its helpers ended. Each was answered by reading the record from
+//! whether the chat ever sent work to a subagent, and how the calls that
+//! started its subagents ended. Each was answered by reading the record from
 //! its first line to its last, every time; a long chat's record is hundreds
 //! of megabytes, and opening it, switching back to it or a window
 //! reconnecting each read all of it again.
@@ -34,7 +34,7 @@ const SAVED_EVERY: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Scan {
-    /// Which file this was (its inode), and the byte just past the last
+    /// The file's identity (its inode), and the byte just past the last
     /// whole line read.
     file: u64,
     to: u64,
@@ -56,7 +56,7 @@ struct Scans {
 static STORE: OnceLock<PathBuf> = OnceLock::new();
 static SCANS: OnceLock<Mutex<Scans>> = OnceLock::new();
 
-/// Keep what the passes find in `store`, read back at the next start.
+/// Save the transcript scan results to `store`, loaded again at the next start.
 pub fn keep_in(store: PathBuf) {
     let _ = STORE.set(store);
 }
@@ -77,7 +77,7 @@ fn scans() -> std::sync::MutexGuard<'static, Scans> {
 }
 
 /// Write what is known if anything is new and the last write is not recent.
-/// Called after a pass and by upkeep, so the last pass of a quiet spell is
+/// Called after a pass and by maintenance, so the last pass of a quiet spell is
 /// written too.
 pub fn save() {
     let Some(store) = STORE.get() else {
@@ -100,19 +100,19 @@ pub fn save() {
         .and_then(|bytes| fs::write(&beside, bytes))
         .and_then(|()| fs::rename(&beside, store));
     if let Err(error) = written {
-        tracing::warn!(%error, "could not keep what the record passes found");
+        tracing::warn!(%error, "couldn't save the transcript scan results");
     }
 }
 
-/// The upkeep job that writes down what the last passes found.
-pub fn job() -> crate::upkeep::Job {
-    crate::upkeep::Job::new("record passes", Duration::from_secs(60), |_| {
+/// The maintenance job that saves the latest transcript scan results.
+pub fn job() -> crate::maintenance::Job {
+    crate::maintenance::Job::new("transcript scan", Duration::from_secs(60), |_| {
         save();
-        crate::upkeep::Turn::Done
+        crate::maintenance::Turn::Done
     })
 }
 
-/// Whether the record holds a call that sends work to a helper.
+/// Whether the record holds a call that sends work to a subagent.
 pub fn delegated(record: &Path) -> bool {
     caught_up(record, &HashSet::new()).delegated
 }
@@ -197,7 +197,7 @@ fn caught_up(record: &Path, calls: &HashSet<String>) -> Scan {
 
 /// Read the lines from byte `from` to `until` (the end when `None`), noting
 /// in `found` the results of `calls` and, unless `delegated` is known
-/// already, whether work was sent to a helper. Returns the byte just past the
+/// already, whether work was sent to a subagent. Returns the byte just past the
 /// last whole line: a line still being written is looked at, since what it
 /// holds already counts, and read again by the next pass.
 fn pass(

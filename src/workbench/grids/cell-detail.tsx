@@ -3,7 +3,7 @@
 /**
  * One cell in full (docs/grids.md, "Cell detail panel"): its state, why it is
  * open, the proof behind it and what became of each check, its history, and
- * the owner's buttons.
+ * the user's buttons.
  */
 import { useEffect, useState, type ReactNode } from 'react';
 
@@ -20,12 +20,12 @@ import { cn } from '@/lib/utils';
 import { CreateTaskButton } from '@/workbench/grids/create-task';
 import { CellSquare } from '@/workbench/grids/grid-heatmap';
 import { blocker } from '@/workbench/grids/selection';
-import { CheckList } from '@/workbench/tasks/check-views';
-import { readCheck } from '@/workbench/tasks/checks';
 import { cellLook, LOOK_LABEL, NEEDS_CHECK_LABEL, needsACheck, type Benchmark, type CellDetail, type CellFull, type GridEvent, type GridOwnerAction } from '@/workbench/grids/types';
 import { gridsChangedFor } from '@/workbench/grids/use-grids';
 import { onWorkbench } from '@/workbench/live-wire';
 import { NotesView } from '@/workbench/notes';
+import { CheckList } from '@/workbench/tasks/check-views';
+import { readCheck } from '@/workbench/tasks/checks';
 import { shotUrl } from '@/workbench/tasks/task-card';
 import { ZoomableImage } from '@/workbench/zoomable-image';
 
@@ -57,7 +57,7 @@ export function withinBudget(b: Pick<Benchmark, 'value' | 'budget' | 'lower_is_b
 }
 
 /**
- * The owner's buttons for one cell: Reopen (with a reason) for a proved or N/A
+ * The user's buttons for one cell: Reopen (with a reason) for a proved or N/A
  * cell, and Re-check for a cell with proof.
  */
 export function CellOwnerActions({ projectId, slug, row, col, cell, recheck = true, onDone, extra }: {
@@ -147,7 +147,7 @@ const EVENT_LABEL: Record<string, string> = {
   proved: 'Proved', check_passed: 'Re-check passed', check_failed: 'Re-check failed', gap: 'Left open',
   na_asked: 'N/A asked', na_approved: 'N/A approved', na_rejected: 'N/A rejected',
   audit_passed: 'Audit passed', reopened: 'Reopened', row_missing: 'Row missing', row_back: 'Row back',
-  column_retired: 'Column retired', na_set: 'Marked N/A', checks_changed: 'Checks changed',
+  column_retired: 'Column archived', na_set: 'Marked N/A', checks_changed: 'Checks changed',
 };
 
 /** The words an event carries worth showing. */

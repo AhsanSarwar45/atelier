@@ -4,18 +4,18 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * The line above a conversation, on a screen with both columns open.
  *
  * It carries what the chat is, where it is running, how full it is, what it has
- * spent and how much of the account's allowance is left — and it must carry all
+ * spent and how much of the account's usage limit is left — and it must carry all
  * of that in one line's height without anything drawing over anything else.
  *
  * It is measured rather than looked at, because the way this line failed leaves
  * every box in the right place: a chip squeezed under its own text keeps its
- * position and spills the words sideways over its neighbour, so a picture shows
+ * position and spills the words sideways over its neighbour, so a screenshot shows
  * two names on top of each other while the rectangles are all still in a row
  * (bw-7ks.22.15). Hence both readings — where the boxes are, and whether each
  * one still holds its own words.
@@ -42,7 +42,7 @@ const FIXTURE = join(__dirname, '..', '.workbench-run-header');
 /**
  * And a second one for the chat this app never ran. It is a folder of its own
  * so the record written into it is the only chat that project offers, and the
- * row this case clicks cannot be some other run's leftover. Its name is short
+ * row this case clicks cannot be a chat left over from some other run. Its name is short
  * on purpose: the folder chip is capped at ten rem and truncates a longer one
  * whatever room the line has, which would say nothing about who gave way.
  */
@@ -51,7 +51,7 @@ const OUTSIDE = join(__dirname, '..', '.workbench-outside');
 /**
  * And a third, for the chat nobody clicks. It has to be a folder of its own for
  * the same reason: the case reloads the page onto one chat's address, and a
- * project offering two would let a leftover answer for it.
+ * project offering two would let a stale chat answer for it.
  */
 const ADDRESSED = join(__dirname, '..', '.workbench-addressed');
 
@@ -59,7 +59,7 @@ const ADDRESSED = join(__dirname, '..', '.workbench-addressed');
 const FIRST_MODE = 'acceptEdits';
 
 /** And the picker's own words for it. */
-const FIRST_SAID = 'Edit freely';
+const FIRST_SAID = 'Accept edits';
 
 /**
  * The mode that record is left in. It is the loud one on purpose: the whole
@@ -69,7 +69,7 @@ const FIRST_SAID = 'Edit freely';
 const RUNNING_MODE = 'bypassPermissions';
 
 /** What a reader must see instead — the picker's own words for that setting. */
-const RUNNING_SAID = 'Skip all checks';
+const RUNNING_SAID = 'Bypass permissions';
 
 /**
  * The model on that record's own replies, and the name a reader is shown for it.
@@ -77,8 +77,8 @@ const RUNNING_SAID = 'Skip all checks';
  * Nothing is driving that chat, so no list of display names was ever announced
  * for it — but the name is not the list's to give. It is the one every place
  * that prints a model reads out of `modelName`, spelled the way the terminal
- * spells it, so the tag here and the picker under the writing box cannot say
- * two different things about one setting (what-it-runs.tsx, bw-ja9l.11).
+ * spells it, so the tag here and the picker under the message input cannot say
+ * two different things about one setting (model-mode-chips.tsx, bw-ja9l.11).
  */
 const RUNNING_MODEL = 'claude-opus-5';
 const RUNNING_MODEL_SAID = 'Opus 5';
@@ -107,7 +107,7 @@ type Piece = { name: string; left: number; right: number; wants: number; has: nu
 
 /**
  * A project of this run's own, marked as a test project so it stays off the
- * owner's dashboard and is swept up rather than living on his machine.
+ * owner's dashboard and is swept up rather than living on their machine.
  */
 async function fixtureProject(
   request: APIRequestContext,
@@ -129,7 +129,7 @@ async function fixtureProject(
 
 /**
  * What the browser makes of one piece of the line, live: where it sits, whether
- * it is holding all of its own words, and whether the row it is in is allowed
+ * it shows all of its own text, and whether the row it is in is allowed
  * to squeeze it. `flex-shrink` is read off the rendered page rather than off a
  * class list, because the class list is what was asked for and this is what the
  * browser did with it.
@@ -185,7 +185,7 @@ test.describe('the line above a conversation', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       })
@@ -259,30 +259,30 @@ test.describe('the line above a conversation', () => {
    *
    * Two faults met on it. It printed the tool's own spelling — `permission
    * mode: bypassPermissions` as a run of grey text — an inch from a picker
-   * calling that setting "Skip all checks" (bw-ja9l.1); and above a chat begun
+   * calling that setting "Bypass permissions" (bw-ja9l.1); and above a chat begun
    * in a terminal it printed neither the mode nor the model at all, because
    * both reach the screen only where this app is driving the agent
    * (bw-ja9l.2).
    *
-   * So this writes a record of the kind the kit writes, opens it for reading,
+   * So this writes a record of the kind the SDK writes, opens it for reading,
    * and asks the line what that chat is running. Nothing here starts an agent,
    * which is the point: every word on the line has to have come off the file.
    *
    * The model is the proof that it did. The row this app stores for such a
-   * chat holds no model at all and a mode copied from the owner's own settings
+   * chat holds no model at all and a mode copied from the user's own settings
    * — a guess about this machine, not about the terminal that chat ran in — and
    * nothing publishes either. A model on the line can only have been read.
    */
   test('says what a chat begun in a terminal is running, in the same words', async ({ page, request }) => {
     const project = await fixtureProject(request, 'workbench-header-outside', OUTSIDE);
-    const written = writeChatWithHelper({
+    const written = writeChatWithSubagent({
       cwd: OUTSIDE,
       sessionId: randomUUID(),
       card: 'bw-ja9l',
     });
 
-    // The line the kit writes every time somebody changes the mode, appended
-    // the way the kit appends it. Two of them, because the answer is the LAST
+    // The line the SDK writes every time somebody changes the mode, appended
+    // the way the SDK appends it. Two of them, because the answer is the LAST
     // one and a reader who is shown the first is being told the wrong thing.
     for (const mode of ['acceptEdits', RUNNING_MODE]) {
       appendFileSync(
@@ -305,7 +305,7 @@ test.describe('the line above a conversation', () => {
       const mode = page.getByTestId('chat-mode-chip');
       await expect(mode).toHaveText(RUNNING_SAID, { timeout: HELLO_MS });
       // Read off that record and no other: the mode it was last put in, not
-      // the one it opened in, and not the owner's own setting.
+      // the one it opened in, and not the user's own setting.
       await expect(mode).toHaveAttribute('data-mode', RUNNING_MODE);
       // And said loudly, because this is the mode that stops asking.
       await expect(mode).toHaveAttribute('data-tone', 'destructive');
@@ -335,7 +335,7 @@ test.describe('the line above a conversation', () => {
       // ---- the width -------------------------------------------------------
       // This pair is the one thing on the line allowed to give way, and the
       // folder chip beside it is the one thing that must not: both are named
-      // again on the writing box below, while a half-drawn folder name is a
+      // again on the message input below, while a half-drawn folder name is a
       // lie about which copy of a project this is (bw-7ks.22.15).
       const wideGroup = (await measure(page, 'session-meta'))!;
       const wideFolder = (await measure(page, 'chat-folder-chip'))!;
@@ -405,7 +405,7 @@ test.describe('the line above a conversation', () => {
    */
   test('reads the record for a chat opened by its address alone', async ({ page, request }) => {
     const project = await fixtureProject(request, 'workbench-header-addressed', ADDRESSED);
-    const written = writeChatWithHelper({
+    const written = writeChatWithSubagent({
       cwd: ADDRESSED,
       sessionId: randomUUID(),
       card: 'bw-ja9l',

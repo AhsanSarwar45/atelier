@@ -156,7 +156,7 @@ describe('the diff draws every file the worktree has changed', () => {
     ).toHaveAttribute('data-open', 'true');
   });
 
-  it('still leaves for the editor when the reader holds Alt', async () => {
+  it('still leaves for the editor when the user holds Alt', async () => {
     draw([changed('src/one.ts', 3)]);
     await waitFor(() => expect(screen.getByTestId('path-chip')).toBeInTheDocument());
 
@@ -224,7 +224,7 @@ describe('the diff draws every file the worktree has changed', () => {
     expect(section('src/short.ts')).toHaveAttribute('data-open', 'true');
     expect(section('src/enormous.ts')).toHaveAttribute('data-open', 'false');
     expect(within(section('src/enormous.ts')).getByTestId('git-diff-long')).toHaveTextContent(
-      'long, click to read',
+      'long, click to expand',
     );
 
     // And it opens on being asked, which is the whole point of not drawing it.

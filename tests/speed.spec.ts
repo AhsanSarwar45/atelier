@@ -10,11 +10,11 @@ import { expect, test, type APIRequestContext, type Page, type Request } from '@
  *
  * Two numbers, one per screen the manager waits on: the list of projects and
  * a chat. Every case prints its number and goes red when it is over budget, so a change that
- * makes a screen slower is caught here rather than in his afternoon.
+ * makes a screen slower is caught here rather than in their afternoon.
  *
  * Run it against a BUILT instance, never `next dev`: the development server
  * compiles a route the first time it is asked for and ships the screen
- * unminified, which is a different product from the one he runs.
+ * unminified, which is a different product from the one they run.
  *
  *   npm run build                                    # the static screen
  *   BEADS_E2E_URL=http://127.0.0.1:3018 \
@@ -33,13 +33,13 @@ const LIST_BYTES = 300 * 1024;
 /**
  * The app's own code, which every screen downloads before it can draw.
  *
- * Held at what it costs today so it cannot quietly grow; bringing it down is
+ * Capped at what it costs today so it cannot quietly grow; bringing it down is
  * its own job, because it is the same weight on every screen.
  */
 const APP_BYTES = 1_100 * 1024;
 /** A long screen can take a while to settle the first time. */
 const WAY_IN_MS = 120_000;
-/** How many chats are opened before the longest of them is held to the budget. */
+/** How many chats are opened before the longest of them is checked against the budget. */
 const CHATS_TRIED = 4;
 
 interface Project {
@@ -124,13 +124,13 @@ async function projectUnderTest(request: APIRequestContext): Promise<Project> {
 function saidBytes(externalId: string | null): number {
   if (!externalId) return 0;
   const root = join(homedir(), '.claude', 'projects');
-  let held: string[];
+  let dirs: string[];
   try {
-    held = readdirSync(root);
+    dirs = readdirSync(root);
   } catch {
     return 0;
   }
-  for (const dir of held) {
+  for (const dir of dirs) {
     try {
       return statSync(join(root, dir, `${externalId}.jsonl`)).size;
     } catch {
@@ -223,7 +223,7 @@ test.describe('how long the app takes to appear', () => {
 
     // The budget is about the chat that is slow, which is the one with the most
     // in it — opening whichever happens to be first measures a chat nobody waits
-    // on. So several are opened and the longest is the one held to the number.
+    // on. So several are opened and the longest is the one checked against the number.
     const said = page.locator('[data-testid="assistant-message"],[data-testid="user-message"]');
     const opened: { messages: number; ms: number; kb: number }[] = [];
     for (const { row, said: bytes } of asleep.slice(0, CHATS_TRIED)) {
@@ -241,7 +241,7 @@ test.describe('how long the app takes to appear', () => {
     }
     expect(opened.length, 'no chat in the list could be opened').toBeGreaterThan(0);
 
-    // Held to the slowest of the four, not the longest transcript: what the app
+    // Checked against the slowest of the four, not the longest transcript: what the app
     // redraws is its own record of the conversation, and a fat file on disk is
     // only a hint at which chats are worth trying.
     const longest = opened.reduce((worst, one) => (one.ms > worst.ms ? one : worst));

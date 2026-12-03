@@ -2,7 +2,7 @@
  * The two menus over a path say the same things (bw-wk5u.3).
  *
  * The app has two of them — the Files tree's right-click, and the one behind a
- * path named in a chat, a card field or a comment. They were written by hand,
+ * path named in a chat, a card field or a comment. They were written manually,
  * separately, and each ended up with half the vocabulary: the tree could rename
  * and delete but offered no way out of the app, the chip could leave for an
  * editor but could not create anything. Nothing failed. A reader learned one
@@ -127,7 +127,7 @@ async function chipMenu(): Promise<(string | null)[]> {
     </PathsOpenProvider>,
   );
   // The checkouts are read before the menu can know the file is in one of them,
-  // and which items are offered turns on that.
+  // and which items are offered enables that.
   await act(async () => {
     await Promise.resolve();
     await Promise.resolve();

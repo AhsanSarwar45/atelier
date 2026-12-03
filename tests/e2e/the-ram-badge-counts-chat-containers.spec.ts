@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { PARENT_CARD, discardFixture, makeFixtureProject } from './fixture-project';
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * The RAM badge counts the Docker containers a chat started (bw-meh1.2).
@@ -36,11 +36,11 @@ const OPEN_MS = 60_000;
 const MB = 1024 ** 2;
 const GB = 1024 ** 3;
 
-/** A chat holding 1 GB in processes and 5 GB in two containers it started. */
+/** A chat using 1 GB in processes and 5 GB in two containers it started. */
 const WITH_CONTAINERS = {
   totalBytes: 1.5 * GB,
   swapBytes: 0,
-  metric: 'heldPssWithSwap',
+  metric: 'usedPssWithSwap',
   processCount: 3,
   chats: [{ sessionId: 'chat-1', title: 'Grade the essays', bytes: 1 * GB, processes: 2, containerBytes: 5 * GB, containers: 2 }],
   processDetails: [
@@ -72,7 +72,7 @@ async function aChatOnScreen(page: Page, request: APIRequestContext): Promise<st
   await page.setViewportSize({ width: 1440, height: 900 });
   makeFixtureProject(path, join(run, 'reports'));
   const project = await projectAt(request, `workbench-ram-containers-${randomUUID().slice(0, 8)}`, path);
-  const written = writeChatWithHelper({ cwd: path, sessionId: randomUUID(), card: PARENT_CARD });
+  const written = writeChatWithSubagent({ cwd: path, sessionId: randomUUID(), card: PARENT_CARD });
 
   await page.goto(`/project?id=${project.id}&tab=chat`);
   const row = page.locator(`[data-testid="restore-row"][data-external-id="${written.sessionId}"]`);

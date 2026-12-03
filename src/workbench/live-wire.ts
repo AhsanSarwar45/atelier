@@ -5,7 +5,7 @@
  *
  * A browser allows six connections to one address ACROSS EVERY WINDOW it has,
  * and an event stream never gives its slot back. The app used to open one per
- * feed — the helper's own stream from the top bar, the open chat — so two or
+ * feed — the server's all-chats stream for the top bar, the open chat — so two or
  * three windows spent the whole budget, and every ordinary read then queued behind streams
  * that would never end. That is what a screen stuck on loading was, and why
  * reloading it worked: a reload frees that window's streams, and the reads go
@@ -22,7 +22,7 @@
  * one of the six, so six windows brought the whole fault back; a socket costs
  * the reads nothing, so any number of windows can be open (bw-zkh4.10).
  *
- * What is watched changes as the reader moves — a project is opened, a chat is
+ * What is watched changes as the user moves — a project is opened, a chat is
  * clicked — and the connection is asked again with the new shape. Never two at
  * once: the old one is closed before the new one is opened, so the count this
  * window costs is one whatever is on screen. The chat carries the number of the
@@ -44,13 +44,13 @@ type RepositoryListener = () => void;
  * absolute paths, whoever wrote them. Unlike the repository above this one does
  * carry names: a tree is a drawing of thousands of directories and re-reading
  * all of them because one file was saved would be the whole tab's work for
- * nothing, so the reader is told which directories to ask about (bw-g3o3.3).
+ * nothing, so the user is told which directories to ask about (bw-g3o3.3).
  */
 type FolderListener = (paths: string[]) => void;
 
-/** Told what the helper says about every chat at once. */
+/** Told what the server says about every chat at once. */
 interface WorkbenchListener {
-  /** One frame, still as text: the reader of it decides what it can read. */
+  /** One frame, still as text: the user of it decides what it can read. */
   frame: (data: string) => void;
   /** The connection went away, so what was said about live chats is a memory. */
   dropped: () => void;
@@ -87,9 +87,9 @@ let reshaping = false;
 
 /**
  * How long after a dropped connection before it is opened again, and the
- * ceiling that wait climbs to.
+ * limit that wait climbs to.
  *
- * The same numbers the helper's own stream used before this file existed: the
+ * The same numbers the server's own stream used before this file existed: the
  * app may be stopped, or restarting after an update, so this backs off rather
  * than hammering a door nobody is behind — and never stops trying, because a
  * server that comes back is the ordinary case.
@@ -101,7 +101,7 @@ let again: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * A folder watch was live on the connection that went away, so whatever moved
- * in that folder while it was gone was said to nobody.
+ * in that folder while it had been removed was said to nobody.
  *
  * A watch coming back is not the same as a watch that never stopped: the tree
  * or the file drawn behind it is describing a moment that has passed, and only
@@ -175,9 +175,9 @@ function furthestSeen(chat: string): number {
 
 function close(): void {
   const going = source;
-  // Emptied first, so this window hanging up is not read as the connection
-  // failing: a socket tells its owner when it closes however it closed, and
-  // the two are told apart by whether it is still the one being held.
+  // Cleared first, so a deliberate close is not treated as a connection
+  // failure: a socket fires onclose however it closed, and the two cases are
+  // distinguished by whether it is still the current `source`.
   source = null;
   asked = '';
   going?.close();
@@ -261,7 +261,7 @@ function heard(raw: string): void {
       }
       if (moved.kind === 'watching') {
         // The watch is armed again after the connection went away. Nothing
-        // told the tree what moved while it was gone, so it is asked to read
+        // told the tree what moved while it had been removed, so it is asked to read
         // what it draws — an empty list, which is what the slow look and the
         // window being come back to say too (use-folder-reads.ts).
         if (missed) {
@@ -351,7 +351,7 @@ function open(): void {
   // is still counting — and `reshape` hands the shape to whatever wait is
   // running rather than re-asking, so every watch that opened in the meantime
   // would be left off the connection until the wait ran out, up to the whole
-  // thirty seconds of the ceiling. That is a reconnection that comes back
+  // thirty seconds of the limit. That is a reconnection that comes back
   // without its subscriptions: the socket is up and the folder behind the
   // Files tab is not being watched (bw-d35r.1). The count itself is left
   // where it is — this connection has not said anything yet, and only a feed
@@ -381,9 +381,9 @@ function open(): void {
       });
     inOrder = next;
   };
-  // A socket that fails reports both of these, one after the other; a socket
-  // this window closed itself is no longer the one being held, so its close
-  // says nothing.
+  // A failing socket fires both of these, one after the other; a socket this
+  // window closed itself is no longer the current `source`, so its close is
+  // ignored.
   const gone = () => {
     if (source === socket) dropped();
   };
@@ -406,7 +406,7 @@ function spoke(): void {
  * remove.
  */
 function reshape(): void {
-  // Let go of it the moment nothing on screen is watching, rather than a turn
+  // Release of it the moment nothing on screen is watching, rather than a turn
   // later: a connection nobody is reading is a slot somebody else's read wants.
   if (nothingWanted()) {
     close();
@@ -504,7 +504,7 @@ export function onFolder(root: string, tell: FolderListener): () => void {
   };
 }
 
-/** Watch what the helper says about every chat at once. */
+/** Watch what the server says about every chat at once. */
 export function onWorkbench(listener: WorkbenchListener): () => void {
   workbenchers.add(listener);
   reshape();
@@ -553,7 +553,7 @@ export function onChat(chat: string, listener: ChatListener): () => void {
 }
 
 /**
- * How many connections this window is holding. One, or none — which is the
+ * How many connections this window has open. One, or none — which is the
  * whole point, and what the test of it asserts.
  */
 export function streamsOpen(): number {

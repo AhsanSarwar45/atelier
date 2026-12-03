@@ -6,10 +6,9 @@ show it, and never refuses anything.
 
 ## Retired hooks
 
-Earlier versions wired workflow gates into every project —
-`workflow-gate`, `board-actor`, `board-status-gate`, `board-merge-gate`,
-`landing-gate`, `board-gate`, `board-touch`, `board-prime`, `board-push`,
-`wait-gate` and `completion-gate` — plus a git landing guard. They are gone.
+Earlier versions wired board and workflow hooks into every project, plus a git
+landing guard. They have been removed. Their names are listed in `RETIRED_HOOKS`
+in `server/src/workbench/store/legacy_names.rs`.
 
 - `atelier hook <any other name>` still runs: it reads its input and exits 0
   with no output, so a provider that still has an old entry carries on as if
@@ -25,4 +24,4 @@ Earlier versions wired workflow gates into every project —
 
 Change the decision in `server/src/doing.rs` and its regression test together,
 and check the binary actually on the provider's PATH, not just the source.
-Never test against the owner's app or data.
+Never test against the user's app or data.

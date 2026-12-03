@@ -2,7 +2,7 @@
  * The project screen's address, in one place.
  *
  * Everything a reader could arrive at is in the address and nothing that a link
- * could carry is held in a component's own state:
+ * could carry is stored in a component's own state:
  *
  *   /project?id=<project>&tab=chat|tasks|files&chat=<sessionId>
  *   …&file=<absolute path>&line=<1-based line>
@@ -136,7 +136,7 @@ export function whereFrom(params: URLSearchParams): Where {
 export function addressWith(params: URLSearchParams, patch: Partial<Omit<Where, 'retired' | 'view'>> & { view?: Where['view'] | null }): string {
   const q = new URLSearchParams(params.toString());
   // The retired board's parts are dropped on the way out, so one address shape
-  // leaves this screen however the reader arrived at it.
+  // leaves this screen however the user arrived at it.
   for (const key of RETIRED) q.delete(key);
   if (q.get('tab') === 'board') q.set('tab', 'tasks');
   // `line` is a number where every other part is a string; both are written as
@@ -172,11 +172,11 @@ export function somewhereBehind(): boolean {
 /**
  * How many entries back the nearest one that `leaves` says is outside a
  * screen is — the arrow that closes a screen drawn over the address steps over
- * every section and tab it pushed, wherever the reader has since stepped to.
+ * every section and tab it pushed, wherever the user has since stepped to.
  *
- * The Navigation API is asked first: it knows every entry of ours and their
+ * The Navigation API is asked first: it knows every entry of ours and theirs
  * addresses. Without it the caller's own count is used, which is right until
- * the reader presses Back inside the screen and then the arrow.
+ * the user presses Back inside the screen and then the arrow.
  */
 export function stepsOut(leaves: (url: URL) => boolean, counted: number): number {
   if (typeof window === 'undefined') return counted;

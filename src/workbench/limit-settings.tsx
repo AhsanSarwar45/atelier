@@ -1,7 +1,7 @@
 /**
  * Whether a chat stopped by a usage limit resumes on its own.
  *
- * One switch, held by the server, which is what watches for the reset and
+ * One switch, stored by the server, which is what watches for the reset and
  * sends the chat `continue` a minute after it (server/src/workbench/limit_resume.rs).
  */
 'use client';
@@ -11,10 +11,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Switch } from '@/components/ui/switch';
-import { limitSettings, saveLimitSettings, type LimitSettings as Held } from '@/lib/api';
+import { limitSettings, saveLimitSettings, type LimitSettings as Settings } from '@/lib/api';
 
 export function LimitSettings() {
-  const [held, setHeld] = useState<Held | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -24,7 +24,7 @@ export function LimitSettings() {
     let gone = false;
     setUnread(null);
     limitSettings()
-      .then((it) => !gone && setHeld(it))
+      .then((it) => !gone && setSettings(it))
       .catch((e) => !gone && setUnread(e instanceof Error ? e.message : String(e)));
     return () => {
       gone = true;
@@ -35,7 +35,7 @@ export function LimitSettings() {
     setRefused(null);
     setSaving(true);
     try {
-      setHeld(await saveLimitSettings({ autoResume }));
+      setSettings(await saveLimitSettings({ autoResume }));
     } catch (e) {
       setRefused(e instanceof Error ? e.message : String(e));
     } finally {
@@ -53,7 +53,7 @@ export function LimitSettings() {
       />
     );
   }
-  if (!held) return null;
+  if (!settings) return null;
 
   return (
     <SettingsGroup data-testid="limit-settings">
@@ -65,7 +65,7 @@ export function LimitSettings() {
         <Switch
           id="limit-auto-resume"
           data-testid="limit-auto-resume"
-          checked={held.autoResume}
+          checked={settings.autoResume}
           disabled={saving}
           onCheckedChange={(on) => void save(on)}
         />

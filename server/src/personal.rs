@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 /// The craft a past release linked one item at a time from the rules' `.claude/`
 /// into the Claude home, and the SHA-256 of each source when it was retired.
 /// A broken symlink to one of these is Atelier's; a byte-identical copy of one
-/// is Atelier's; anything else at the same name is the reader's own. Mirrors
+/// is Atelier's; anything else at the same name is the user's own. Mirrors
 /// `LEGACY_SHARED`/`LEGACY_FILE_HASHES` in `machinery/join`.
 const LEGACY_SHARED: &[(&str, &str, &str)] = &[
     ("agents", "general-purpose.md", "d63abf84950747f2a2b1365a9c95d1a53ac847d836b88371d1a47d7f502dbb27"),
@@ -90,7 +90,7 @@ pub fn install(rules_dir: &Path, homes: &Homes) -> Result<(), String> {
 
 /// The `for kind, names in LEGACY_SHARED` loop: a symlink back to the retired
 /// craft is removed; a byte-identical copy of it is removed (and an emptied
-/// skill folder taken away with it); anything else at the name is the reader's.
+/// skill folder taken away with it); anything else at the name is the user's.
 fn remove_legacy_shared(craft: &Path, claude: &Path) -> Result<(), String> {
     for &(kind, name, hash) in LEGACY_SHARED {
         let where_ = claude.join(kind);
@@ -141,7 +141,7 @@ fn remove_provider_skills(machinery: &Path, homes: &Homes) -> Result<(), String>
     Ok(())
 }
 
-/// Take back the external-review runner from the personal bin, if the link there
+/// Remove the external-review runner from the personal bin, if the link there
 /// still resolves to the machinery's own script.
 fn remove_external_review(machinery: &Path, homes: &Homes) -> Result<(), String> {
     let link = homes.personal_bin.join("external-review");
@@ -199,7 +199,7 @@ fn strip_session_file(where_: &Path, machinery: &Path, word: &str) -> Result<(),
             return Ok(());
         }
     };
-    let mut held: Value = match serde_json::from_str(&text) {
+    let mut settings: Value = match serde_json::from_str(&text) {
         Ok(value) => value,
         Err(why) => {
             eprintln!(
@@ -210,11 +210,11 @@ fn strip_session_file(where_: &Path, machinery: &Path, word: &str) -> Result<(),
         }
     };
 
-    if !strip_in_place(&mut held, where_, machinery, word) {
+    if !strip_in_place(&mut settings, where_, machinery, word) {
         return Ok(());
     }
 
-    let mut out = serde_json::to_string_pretty(&held)
+    let mut out = serde_json::to_string_pretty(&settings)
         .map_err(|e| format!("could not serialise {}: {e}", where_.display()))?;
     out.push('\n');
     let mut tmp = where_.as_os_str().to_owned();
@@ -230,14 +230,14 @@ fn strip_session_file(where_: &Path, machinery: &Path, word: &str) -> Result<(),
 /// away from — not a settings object, no `SessionStart`, its blocks not a list —
 /// is a `false` here, leaving the file exactly as it was found.
 fn strip_in_place(
-    held: &mut serde_json::Value,
+    settings: &mut serde_json::Value,
     where_: &Path,
     machinery: &Path,
     word: &str,
 ) -> bool {
     use serde_json::Value;
 
-    let Some(obj) = held.as_object_mut() else {
+    let Some(obj) = settings.as_object_mut() else {
         eprintln!("kept   {} — it is not a settings object", where_.display());
         return false;
     };
@@ -279,7 +279,7 @@ fn strip_in_place(
             bobj.insert("hooks".to_string(), Value::Array(after));
         }
     }
-    // A block left holding nothing is not a block at all.
+    // Remove blocks left with no hooks.
     blocks.retain(|block| {
         block
             .get("hooks")
@@ -292,7 +292,7 @@ fn strip_in_place(
 
 /// Whether a personal hook command is Atelier's old session-context hook: it
 /// runs a `session-context.py`, and does so either through the machinery's own
-/// home or under this program's own gate word. Mirrors `context_hook`. The
+/// home or as this program's own hook name. Mirrors `context_hook`. The
 /// commands Atelier ever wrote here are unquoted, so a whitespace split reads
 /// them the way `shlex` does.
 fn context_hook(command: Option<&serde_json::Value>, machinery: &Path, word: &str) -> bool {
@@ -406,8 +406,8 @@ mod tests {
         std::fs::write(at, bytes).unwrap();
     }
 
-    /// A settings tree carrying two SessionStart blocks: one that also holds a
-    /// neighbour's hook (kept, block survives) and one holding only the legacy
+    /// A settings tree with two SessionStart blocks: one that also contains
+    /// another program's hook (kept, block survives) and one containing only the legacy
     /// hook (block emptied and pruned). Provider-neutral: seeded into both the
     /// Claude settings and the Codex hooks so the same strip runs on each.
     const SETTINGS: &str = r#"{
@@ -522,7 +522,7 @@ mod tests {
             );
         }
 
-        // Every owned artifact is gone from our tree.
+        // Every owned artifact has been removed from our tree.
         for owned in [
             "claude/agents/researcher.md",
             "claude/skills/spec",

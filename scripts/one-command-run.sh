@@ -3,9 +3,9 @@
 # One typed command, and the whole product is up.
 #
 # What this catches is the shape the product used to have: a server started as
-# one thing and a frontend started as another, with the reader expected to run
+# one thing and a frontend started as another, with the user expected to run
 # both and then work out which port to open. Everything needed to end that was
-# already true — the screens are embedded in the binary and the chat helper is
+# already true — the screens are embedded in the binary and the chat server is
 # a child of the same process — but there was no command that said so, no way
 # to ask the program what it could do, and no browser pointed anywhere
 # (bw-8um.3.12).
@@ -13,7 +13,7 @@
 # So the check takes the binary and NOTHING else, in a fresh folder outside
 # every checkout with a home directory made a second ago, types the one
 # command, and asks: does the board come up, is the chat behind it, is there
-# any second process the reader would have had to start, and did the browser
+# any second process the user would have had to start, and did the browser
 # get pointed at the port it is really serving on.
 #
 #   bash scripts/one-command-run.sh
@@ -22,7 +22,7 @@
 # KEEP            leave the fresh folder behind, to look at what was written
 #
 # The ports are picked free rather than fixed at 3008. A check that asked 3008
-# would be answered by whatever copy of the app the reader already has running
+# would be answered by whatever copy of the app the user already has running
 # there, and would pass without the binary under test ever starting. That the
 # reader is told 3008 when they set nothing is checked separately, off the help
 # screen, where it is a sentence rather than a running server.
@@ -41,17 +41,17 @@ free_ports() {
   python3 - "$1" <<'PY'
 import socket
 import sys
-held = [socket.socket() for _ in range(int(sys.argv[1]))]
-for sock in held:
+socks = [socket.socket() for _ in range(int(sys.argv[1]))]
+for sock in socks:
     sock.bind(("127.0.0.1", 0))
-print(*(sock.getsockname()[1] for sock in held))
-for sock in held:
+print(*(sock.getsockname()[1] for sock in socks))
+for sock in socks:
     sock.close()
 PY
 }
 
-# Every process started under one, however deep. What the reader would have
-# had to start by hand shows up here or nowhere.
+# Every process started under one, however deep. What the user would have
+# had to start manually shows up here or nowhere.
 descendants() {
   local parent=$1 kid
   for kid in $(pgrep -P "$parent" 2>/dev/null); do
@@ -118,7 +118,7 @@ fi
 
 # ------------------------------------------------------- a computer with none
 
-say "A computer that has never held this project"
+say "A computer that has never had a copy of this project"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/atelier-one-command.XXXXXX")" || exit 1
 HOME_DIR="$WORK/home"
@@ -127,8 +127,8 @@ cp "$BINARY" "$WORK/atelier"
 chmod +x "$WORK/atelier"
 pass "one file copied to $WORK, with a home directory made a second ago"
 
-read -r PORT HELPER_PORT SECOND_PORT SECOND_HELPER_PORT <<<"$(free_ports 4)"
-if [ -z "${SECOND_HELPER_PORT:-}" ]; then
+read -r PORT WORKBENCH_PORT SECOND_PORT SECOND_WORKBENCH_PORT <<<"$(free_ports 4)"
+if [ -z "${SECOND_WORKBENCH_PORT:-}" ]; then
   fail "could not find free ports to serve on"
   echo; echo "$failures failure(s)"; exit 1
 fi
@@ -148,8 +148,8 @@ cleanup() {
 trap cleanup EXIT
 
 # `env -i` is the point of the whole check: every ATELIER_* and BEADS_* switch
-# and whatever else a build or a session left in the environment are gone. PATH
-# stays because node and Claude Code are the reader's own programs.
+# and whatever else a build or a session left in the environment have been removed. PATH
+# stays because node and Claude Code are the user's own programs.
 LOG="$WORK/said.txt"
 say "The one command"
 echo "  atelier run --no-browser"
@@ -158,7 +158,7 @@ env -i \
   HOME="$HOME_DIR" \
   ATELIER_HOST=127.0.0.1 \
   ATELIER_PORT="$PORT" \
-  BEADS_WORKBENCH_PORT="$HELPER_PORT" \
+  BEADS_WORKBENCH_PORT="$WORKBENCH_PORT" \
   "$WORK/atelier" run --no-browser >"$LOG" 2>&1 &
 SERVER=$!
 
@@ -200,9 +200,9 @@ else
   fail "the front page names no code of its own, or the binary does not serve it"
 fi
 
-# ------------------------------------------------------------ and its helper
+# ------------------------------------------------------ and its chat server
 
-# The first run fetches the one kit the helper needs, which costs the network
+# The first run fetches the packages the chat server needs, which costs the network
 # once. Three minutes is for that; every run after it is immediate.
 answered=0
 for _ in $(seq 1 180); do
@@ -221,7 +221,7 @@ else
   sed 's/^/      /' "$LOG"
 fi
 
-# ------------------------------------------- nothing the reader had to start
+# ------------------------------------------- nothing the user had to start
 
 say "What else is running"
 
@@ -236,15 +236,15 @@ else
   printf '%s\n' "$LISTED" | sed 's/^/      /'
 fi
 
-if printf '%s' "$LISTED" | grep -q 'helper/workbench/src/server.ts'; then
-  pass "and that one is the chat helper, started for the reader"
+if printf '%s' "$LISTED" | grep -q 'workbench/src/server.ts'; then
+  pass "and that one is the chat server, started for the user"
 else
-  fail "the one process under it is not the chat helper:"
+  fail "the one process under it is not the chat server:"
   printf '%s\n' "$LISTED" | sed 's/^/      /'
 fi
 
 # The old shape: a frontend served by its own program, on its own port, started
-# by hand. Any of these running means the single command did not cover it.
+# manually. Any of these running means the single command did not cover it.
 if printf '%s' "$LISTED" | grep -Eq 'next|vite|webpack|http-server|serve -|npm run'; then
   fail "a separate frontend process is running:"
   printf '%s\n' "$LISTED" | grep -E 'next|vite|webpack|http-server|serve -|npm run' | sed 's/^/      /'
@@ -260,10 +260,10 @@ SERVER=""
 
 say "And it opens the board"
 
-# A browser cannot be opened in a check, so the check stands in as one: the
-# program looks for a browser on PATH, and the first thing it finds here writes
-# down what it was asked to open instead of opening it. What matters is the
-# address — the reader must land on the port this run is really serving.
+# A browser cannot be opened in a check, so a shim stands in for one: the
+# server searches PATH for a browser, and the shim it finds first records the
+# URL it was asked to open instead of opening it. The URL must be the port this
+# run is serving.
 SHIM="$WORK/browser"
 OPENED="$WORK/opened.txt"
 mkdir -p "$SHIM"
@@ -280,7 +280,7 @@ env -i \
   HOME="$HOME_DIR" \
   ATELIER_HOST=127.0.0.1 \
   ATELIER_PORT="$SECOND_PORT" \
-  BEADS_WORKBENCH_PORT="$SECOND_HELPER_PORT" \
+  BEADS_WORKBENCH_PORT="$SECOND_WORKBENCH_PORT" \
   "$WORK/atelier" run >"$WORK/said-again.txt" 2>&1 &
 SERVER=$!
 

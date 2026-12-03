@@ -15,7 +15,7 @@
  * ## Why the standing is drawn as a named step and not as on or off
  *
  * Installed, daemon running, signed in, named, serving — a screen that only
- * said "not working" would leave the reader to find out which of the five it
+ * said "not working" would leave the user to find out which of the five it
  * was. The server tells them apart (server/src/remote.rs) and each answers
  * with the one thing to do next, which is what is drawn.
  *
@@ -29,7 +29,7 @@
  *
  * It used to read On or Off, which is a label for a state and not for what
  * pressing it does, and while the save was in flight it went grey and said
- * nothing at all. Turning this on starts processes and waits on a daemon, so
+ * nothing at all. Enabling this starts processes and waits on a daemon, so
  * there is a real wait to sit through, and a reader sitting through it in
  * front of a dead grey button has no way to tell working from broken — which
  * is exactly how it was read (bw-ar1o). So the button names the action, and
@@ -68,7 +68,7 @@
  * everybody on that Wi-Fi can open it — but almost nobody can answer it in
  * that language, and the two answers that exist are 127.0.0.1 and nothing.
  * Worse, a box that takes any address is a box that can lock a reader out:
- * type it while reading this on your phone, restart, and the board is gone
+ * type it while reading this on your phone, restart, and the board is unreachable
  * until you find a terminal. So it asks who, in words, and offers the two
  * answers there are (bw-t2m2.3).
  *
@@ -142,14 +142,14 @@ const DOORS = [
   {
     value: "everyone",
     bindHost: "",
-    label: "Home network and Tailscale",
-    means: "Anyone on your Wi-Fi can open it",
+    label: "Local network and Tailscale",
+    means: "Anyone on your local network can open it",
   },
   {
     value: "here",
     bindHost: "127.0.0.1",
     label: "Tailscale only",
-    means: "No access from your Wi-Fi",
+    means: "No access from your local network",
   },
 ] as const;
 
@@ -157,13 +157,13 @@ const DOORS = [
  * The address the next start will answer on, for the line offering a restart.
  *
  * The home address with the saved port swapped into it when that is what
- * changed, so the reader is told the thing they are waiting for rather than
+ * changed, so the user is told the thing they are waiting for rather than
  * that something, somewhere, is pending.
  */
-function nextAddress(held: RemoteAccess): string | null {
-  if (held.nextPort === null) return null;
-  const home = held.homeAddress ?? `http://localhost:${held.port}`;
-  return home.replace(/:\d+$/, `:${held.nextPort}`);
+function nextAddress(access: RemoteAccess): string | null {
+  if (access.nextPort === null) return null;
+  const home = access.homeAddress ?? `http://localhost:${access.port}`;
+  return home.replace(/:\d+$/, `:${access.nextPort}`);
 }
 
 /** Whether a stored bind address shuts the door on everything but this computer. */
@@ -182,7 +182,7 @@ interface Turned {
 }
 
 export function RemoteAccessSettings() {
-  const [held, setHeld] = useState<RemoteAccess | null>(null);
+  const [access, setAccess] = useState<RemoteAccess | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<Turned | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
@@ -194,7 +194,7 @@ export function RemoteAccessSettings() {
   const [restarting, setRestarting] = useState(false);
 
   const take = useCallback((it: RemoteAccess) => {
-    setHeld(it);
+    setAccess(it);
   }, []);
 
   useEffect(() => {
@@ -251,12 +251,12 @@ export function RemoteAccessSettings() {
       });
       return;
     }
-    const moving = held?.nextPort != null && held.nextPort !== held.port;
+    const moving = access?.nextPort != null && access.nextPort !== access.port;
     setTimeout(() => {
-      if (moving) window.location.port = String(held!.nextPort);
+      if (moving) window.location.port = String(access!.nextPort);
       else window.location.reload();
     }, RESTART_WAIT_MS);
-  }, [held]);
+  }, [access]);
 
   const savePort = useCallback(async () => {
     // Read the field rather than mirroring it in state. It lives for one
@@ -272,7 +272,7 @@ export function RemoteAccessSettings() {
     setPortWrong(null);
     // The box stays up until the app has taken the port. It is the app that
     // knows whether something else already holds it, and closing first would
-    // put that answer behind the overlay and throw away what they typed.
+    // put that answer behind the overlay and discard what they typed.
     if (await change({ port: wanted }, SAVING)) setEditingPort(null);
   }, [change]);
 
@@ -295,29 +295,29 @@ export function RemoteAccessSettings() {
     );
   }
 
-  if (!held) {
+  if (!access) {
     return <p className="text-sm text-t-tertiary">Loading remote access…</p>;
   }
 
-  const ready = held.standing === "ready";
+  const ready = access.standing === "ready";
   // A stored address that is neither door checks neither of them. Checking
-  // "Home network and Tailscale" would be a claim about who can reach this
+  // "Local network and Tailscale" would be a claim about who can reach this
   // board, made from a value that says something else; the row above says
   // what it really is instead.
-  const openTo = shutsTheDoor(held.bindHost)
+  const openTo = shutsTheDoor(access.bindHost)
     ? "here"
-    : held.bindHost === null || held.bindHost === "0.0.0.0"
+    : access.bindHost === null || access.bindHost === "0.0.0.0"
       ? "everyone"
       : undefined;
   // A value from the old text box that is neither door. Saying so beats
   // drawing one of the two as if it were the truth.
   const odd =
-    held.bindHost !== null &&
-    !shutsTheDoor(held.bindHost) &&
-    held.bindHost !== "0.0.0.0";
+    access.bindHost !== null &&
+    !shutsTheDoor(access.bindHost) &&
+    access.bindHost !== "0.0.0.0";
   // Only the switch's own wait is drawn on the switch. Choosing a door below
   // is a different wait and says so down there.
-  const flipping = saving?.startsWith("Turning") ? saving : null;
+  const flipping = saving === "Enabling…" || saving === "Disabling…" ? saving : null;
 
   return (
     <SettingsGroup data-testid="remote-access">
@@ -327,13 +327,13 @@ export function RemoteAccessSettings() {
       >
         <Button
           size="sm"
-          variant={held.serving ? "outline" : "primary"}
-          disabled={saving !== null || (!ready && !held.serving)}
-          aria-pressed={held.serving}
+          variant={access.serving ? "outline" : "primary"}
+          disabled={saving !== null || (!ready && !access.serving)}
+          aria-pressed={access.serving}
           onClick={() =>
             void change(
-              { serving: !held.serving },
-              held.serving ? "Turning it off…" : "Turning it on…",
+              { serving: !access.serving },
+              access.serving ? "Disabling…" : "Enabling…",
             )
           }
           data-testid="remote-serving"
@@ -341,7 +341,7 @@ export function RemoteAccessSettings() {
           {flipping && (
             <Spinner />
           )}
-          {flipping ? flipping : held.serving ? "Disable" : "Enable"}
+          {flipping ? flipping : access.serving ? "Disable" : "Enable"}
         </Button>
       </SettingRow>
 
@@ -357,15 +357,15 @@ export function RemoteAccessSettings() {
         </div>
       )}
 
-      {held.wrong && (
+      {access.wrong && (
         <div className="px-3 py-3">
           <Panel tone="info" inset="md" data-testid="remote-wrong">
             <p className="text-sm text-t-secondary">
-              {held.standing === "not-installed"
+              {access.standing === "not-installed"
                 ? "Install Tailscale from a terminal"
-                : held.wrong}
+                : access.wrong}
             </p>
-            {held.standing === "not-installed" && (
+            {access.standing === "not-installed" && (
               <div className="mt-2 flex items-center gap-2">
                 <Badge
                   asChild
@@ -429,10 +429,10 @@ export function RemoteAccessSettings() {
         </div>
       )}
 
-      {held.address && (
+      {access.address && (
         <SettingRow label="Tailscale address" stack>
           <AddressRow
-            address={held.address}
+            address={access.address}
             editLabel="Rename this computer in Tailscale"
             editHref={MACHINES}
             copied={copied}
@@ -442,12 +442,12 @@ export function RemoteAccessSettings() {
         </SettingRow>
       )}
 
-      {held.homeAddress && (
-        <SettingRow label="Home network address" stack>
+      {access.homeAddress && (
+        <SettingRow label="Local network address" stack>
           <AddressRow
-            address={held.homeAddress}
+            address={access.homeAddress}
             editLabel="Change the port"
-            onEdit={() => setEditingPort(String(held.nextPort ?? held.port))}
+            onEdit={() => setEditingPort(String(access.nextPort ?? access.port))}
             copied={copied}
             onCopy={copy}
             data-testid="remote-home-address"
@@ -460,7 +460,7 @@ export function RemoteAccessSettings() {
         stack
         description={
           odd ? (
-            <span data-testid="remote-host-odd">Currently {held.bindHost}</span>
+            <span data-testid="remote-host-odd">Currently {access.bindHost}</span>
           ) : undefined
         }
       >
@@ -498,17 +498,17 @@ export function RemoteAccessSettings() {
         </div>
       )}
 
-      {held.needsRestart && (
+      {access.needsRestart && (
         <SettingRow
           label="Restart to apply"
           description={
-            held.canRestart
-              ? nextAddress(held)
-              : `Quit Atelier and start it again${nextAddress(held) ? ` to use ${nextAddress(held)}` : ""}`
+            access.canRestart
+              ? nextAddress(access)
+              : `Quit Atelier and start it again${nextAddress(access) ? ` to use ${nextAddress(access)}` : ""}`
           }
           data-testid="remote-restart"
         >
-          {held.canRestart && (
+          {access.canRestart && (
             <Button
               size="sm"
               variant="primary"
@@ -535,7 +535,7 @@ export function RemoteAccessSettings() {
       >
         <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle>Home network address</DialogTitle>
+            <DialogTitle>Local network address</DialogTitle>
           </DialogHeader>
           <SettingRow label="Port" stack className="px-0 py-0">
             <div className="w-full space-y-1.5">
@@ -570,7 +570,7 @@ export function RemoteAccessSettings() {
             className="px-0 py-0"
           >
             <AddressRow
-              address={held.renameCommand}
+              address={access.renameCommand}
               copied={copied}
               onCopy={copy}
               data-testid="remote-rename-command"

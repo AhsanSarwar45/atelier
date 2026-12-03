@@ -1,21 +1,21 @@
 'use client';
 
 /**
- * The line he writes in, as one CodeMirror 6 view.
+ * The line they write in, as one CodeMirror 6 view.
  *
  * Hand-rolled for the same reason the file viewer is (`code-editor.tsx`): the
  * wrapper packages tear the view down and stand a new one up whenever a prop
  * moves, and this box is handed a new `onKeyDown` on every keystroke — the
- * command menu it consults is recomputed as he types. A view rebuilt that often
+ * command menu it consults is recomputed as they type. A view rebuilt that often
  * has no undo history, no selection and no cursor.
  *
  * ## Why it stopped being a textarea
  *
  * A textarea draws characters and nothing else, and a file reference is not
- * characters: `@src/paths.ts:12-40` is one thing the reader points at, and it
+ * characters: `@src/paths.ts:12-40` is one thing the user points at, and it
  * has to LOOK like the one thing the transcript already draws for it
  * (`path-chip.tsx`). So every reference in the text is replaced by a badge
- * widget, while the document underneath stays exactly the characters he typed —
+ * widget, while the document underneath stays exactly the characters they typed —
  * which is what `prompt.send` carries, byte for byte. The badge is a drawing of
  * the text, never a substitute for it.
  *
@@ -25,7 +25,7 @@
  * no `value`. Everything outside this component that reads or drives the
  * composer — the browser's own automation, and every end-to-end test in this
  * repository — asks a form control for its value. So a real textarea stays,
- * carrying `data-testid="composer"`, holding exactly the document, and wearing
+ * carrying `data-testid="composer"`, containing exactly the document, and using
  * exactly the same keystroke rules. It is out of sight and out of the tab
  * order, so a reader never meets it and a machine always does, and both
  * surfaces call the same two callbacks, so there is one set of rules and two
@@ -58,19 +58,18 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view';
-
-import { FILE_BADGE_CLASS, FILE_KINDS, fileKind, type FileKind } from '@/components/file-kinds';
 import { ArrowUp } from 'lucide-react';
 
+import { FILE_BADGE_CLASS, FILE_KINDS, fileKind, type FileKind } from '@/components/file-kinds';
+import { referenceBadgeElement, type Reference } from '@/components/reference-badge';
 import { badgeElement } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
-import { ExternalChange } from '@/workbench/code-editor';
-import type { DraftPicture } from '@/workbench/composer-attachments';
 import { opens as opensIt } from '@/workbench/attachment-look';
+import { ExternalChange } from '@/workbench/code-editor';
+import type { DraftImage } from '@/workbench/composer-attachments';
 import { drawnMarks } from '@/workbench/drawn-marks';
-import { referenceBadgeElement, type Reference } from '@/components/reference-badge';
 import type { DescribeReference } from '@/workbench/reference-names';
 import { findAtelierReferences, findReferences, referenceForPaste, referenceLabel, type Reference as FileReference } from '@/workbench/references';
 
@@ -100,7 +99,7 @@ function menuKey(view: EditorView | null, event: KeyboardEvent): boolean {
 }
 
 /**
- * Whether focus going to `to` leaves the box: not to the line he sees, not to
+ * Whether focus going to `to` leaves the box: not to the line they see, not to
  * the form control beside it, not into the menu over it.
  */
 function leavesTheBox(to: EventTarget | null, view: EditorView): boolean {
@@ -111,7 +110,7 @@ function leavesTheBox(to: EventTarget | null, view: EditorView): boolean {
   return to.closest('.cm-tooltip') === null;
 }
 
-const RefreshPictures = StateEffect.define<void>();
+const RefreshImages = StateEffect.define<void>();
 
 /** Whether a file reference names something on disk. */
 type IsReal = (reference: FileReference) => boolean;
@@ -122,24 +121,24 @@ type IconSource = (kind: FileKind) => Node | null;
 /**
  * The badge's own classes, taken from the chip the transcript draws rather than
  * written again (`path-chip.tsx`): the composer and the transcript are showing
- * the reader the same reference, and a second copy of the recipe is a second
+ * the user the same reference, and a second copy of the recipe is a second
  * chance for them to drift apart.
  */
 const badgeClass = (kind: FileKind) =>
   cn(FILE_BADGE_CLASS, FILE_KINDS[kind].color);
 
 /**
- * One badge, for both things the writing box draws as one.
+ * One badge, for both things the message input draws as one.
  *
- * A path the reader typed and a picture they attached are the same object to
+ * A path the user typed and an image they attached are the same object to
  * them — a file, named in the line they are writing — and they were two
- * different chips: the path got the file kind's icon and colour, the picture
+ * different chips: the path got the file kind's icon and colour, the image
  * got a bare primary pill with its name in it and no icon at all. Worse, the
- * picture's was built by hand instead of from the component, so it missed the
+ * image's was built manually instead of from the component, so it missed the
  * `data-slot` that exempts a chip from the coarse-pointer floor and stood
  * comically tall on a phone while staying 20px on a desktop (bw-e9p5.1).
  *
- * The only thing that still differs is whether it answers a press: a picture
+ * The only thing that still differs is whether it answers a press: an image
  * opens full size, a path is a drawing of text still being edited and must let
  * the click through to place a caret. That is the `onOpen` below and nothing
  * else — the drawing is one drawing.
@@ -149,20 +148,20 @@ class FileBadge extends WidgetType {
     readonly label: string,
     readonly kind: FileKind,
     private readonly icon: IconSource,
-    /** The picture this stands for, when it stands for one. */
-    readonly picture?: DraftPicture,
-    private readonly onOpen?: (picture: DraftPicture) => void,
+    /** The image this stands for, when it stands for one. */
+    readonly image?: DraftImage,
+    private readonly onOpen?: (image: DraftImage) => void,
   ) {
     super();
   }
 
   /** Two badges are the same badge when they say the same thing. */
   eq(other: FileBadge): boolean {
-    return other.label === this.label && other.kind === this.kind && other.picture?.id === this.picture?.id;
+    return other.label === this.label && other.kind === this.kind && other.image?.id === this.image?.id;
   }
 
   toDOM(): HTMLElement {
-    const opens = Boolean(this.picture && this.onOpen);
+    const opens = Boolean(this.image && this.onOpen);
     const badge = badgeElement(opens ? 'button' : 'span', {
       variant: 'primary',
       appearance: 'outline',
@@ -173,9 +172,9 @@ class FileBadge extends WidgetType {
       // the badge with it, and its characters are what is copied.
       className: cn(badgeClass(this.kind), opens ? 'cursor-pointer' : 'cursor-default'),
     });
-    if (this.picture) {
+    if (this.image) {
       badge.setAttribute('data-testid', 'composer-image-badge');
-      badge.setAttribute('data-image-id', this.picture.id);
+      badge.setAttribute('data-image-id', this.image.id);
     } else {
       badge.setAttribute('data-testid', 'composer-reference');
       badge.setAttribute('data-reference', this.label);
@@ -186,17 +185,17 @@ class FileBadge extends WidgetType {
     const words = document.createElement('span');
     words.textContent = this.label;
     badge.appendChild(words);
-    if (opens) badge.onclick = () => this.onOpen!(this.picture!);
+    if (opens) badge.onclick = () => this.onOpen!(this.image!);
     return badge;
   }
 
   /**
-   * A picture's badge is a control and takes its own press; a path's is a
-   * drawing of text the reader is still editing, so the editor takes every
+   * An image's badge is a control and takes its own press; a path's is a
+   * drawing of text the user is still editing, so the editor takes every
    * event on it: a press places the caret, a copy copies its characters.
    */
   ignoreEvent(): boolean {
-    return Boolean(this.picture && this.onOpen);
+    return Boolean(this.image && this.onOpen);
   }
 }
 
@@ -248,12 +247,12 @@ function atelierBadges(state: EditorState, describe: DescribeReference | undefin
 
 /**
  * Every reference in the document, as a badge over exactly its characters. A
- * file's is held back while the `@` menu is open on it, since then it is still
+ * file's is deferred while the `@` menu is open on it, since then it is still
  * being typed: `@z` on its way to a name was drawn as a badge for a file called
  * `z`. One pasted whole opens no menu and is drawn at once. And one that names
  * nothing on disk is never a badge: `@skill` left behind by Backspace is words.
  */
-function badges(state: EditorState, icon: IconSource, picture: (id: string) => DraftPicture | undefined, onOpen: (picture: DraftPicture) => void, describe: () => DescribeReference | undefined, isReal: IsReal): DecorationSet {
+function badges(state: EditorState, icon: IconSource, image: (id: string) => DraftImage | undefined, onOpen: (image: DraftImage) => void, describe: () => DescribeReference | undefined, isReal: IsReal): DecorationSet {
   const text = state.doc.toString();
   const menuOpen = completionStatus(state) !== null;
   const references = findReferences(text).filter((ref) => isReal(ref) && !(menuOpen && stillTyped(state, ref))).map((ref) =>
@@ -262,18 +261,18 @@ function badges(state: EditorState, icon: IconSource, picture: (id: string) => D
         ref.end,
       ),
     );
-  const pictures = Array.from(text.matchAll(/\[\[atelier-image:([a-zA-Z0-9_-]+)\]\]/g)).flatMap((match) => {
-    const found = picture(match[1]!);
+  const images = Array.from(text.matchAll(/\[\[atelier-image:([a-zA-Z0-9_-]+)\]\]/g)).flatMap((match) => {
+    const found = image(match[1]!);
     if (!found || match.index === undefined) return [];
     const kind = fileKind(found.alt);
-    // A press opens what there is something to open: a picture, a video, a
+    // A press opens what there is something to open: an image, a video, a
     // recording, a PDF, a file of words. An archive has nothing a browser can
     // show, so its badge lets the click through to place a caret instead of
     // opening an empty box (`attachment-look.ts`).
     const press = opensIt(found) ? onOpen : undefined;
     return [Decoration.replace({ widget: new FileBadge(found.alt, kind, icon, found, press) }).range(match.index, match.index + match[0].length)];
   });
-  return Decoration.set([...references, ...pictures, ...atelierBadges(state, describe())], true);
+  return Decoration.set([...references, ...images, ...atelierBadges(state, describe())], true);
 }
 
 /**
@@ -284,18 +283,18 @@ function badges(state: EditorState, icon: IconSource, picture: (id: string) => D
  * the end of one takes all of it. Without that, deleting a badge would eat one
  * character of a path that is no longer on screen to be read.
  */
-function referenceBadges(icon: IconSource, picture: (id: string) => DraftPicture | undefined, onOpen: (picture: DraftPicture) => void, describe: () => DescribeReference | undefined, isReal: IsReal): Extension {
+function referenceBadges(icon: IconSource, image: (id: string) => DraftImage | undefined, onOpen: (image: DraftImage) => void, describe: () => DescribeReference | undefined, isReal: IsReal): Extension {
   const drawn = ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
 
       constructor(view: EditorView) {
-        this.decorations = badges(view.state, icon, picture, onOpen, describe, isReal);
+        this.decorations = badges(view.state, icon, image, onOpen, describe, isReal);
       }
 
       update(update: ViewUpdate) {
-        if (update.docChanged || update.selectionSet || completionStatus(update.startState) !== completionStatus(update.state) || update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(RefreshPictures)))) {
-          this.decorations = badges(update.state, icon, picture, onOpen, describe, isReal);
+        if (update.docChanged || update.selectionSet || completionStatus(update.startState) !== completionStatus(update.state) || update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(RefreshImages)))) {
+          this.decorations = badges(update.state, icon, image, onOpen, describe, isReal);
         }
       }
     },
@@ -310,7 +309,7 @@ function referenceBadges(icon: IconSource, picture: (id: string) => DraftPicture
  * On Android Chrome, CodeMirror writes through the browser's EditContext
  * instead, and there the phone's own text menu does not know where the box
  * ends: a long press, then Select all, selected every word on the page rather
- * than what he had typed (bw-drvtr.1). A `contenteditable` is an editing host
+ * than what they had typed (bw-drvtr.1). A `contenteditable` is an editing host
  * the browser keeps a select-all inside, which is what every other phone
  * already gets. Set on this view's class alone, so the file editor is untouched.
  */
@@ -330,7 +329,7 @@ const composerTheme = EditorView.theme({
     color: 'inherit',
     // 16px, and not a pixel under. Safari on an iPhone zooms the whole page in
     // when a control smaller than this takes focus, and never zooms back out —
-    // so tapping the writing box threw the layout sideways and read as the box
+    // so tapping the message input threw the layout sideways and read as the box
     // being broken (bw-ad3r.8).
     fontSize: '16px',
   },
@@ -351,7 +350,7 @@ const composerTheme = EditorView.theme({
 export interface ComposerEditorProps {
   /** What is written. Changing it from outside replaces the document. */
   value: string;
-  /** Called for every edit he makes; never for a line put back by the app. */
+  /** Called for every edit they make; never for a line put back by the app. */
   onChange: (text: string) => void;
   /**
    * Every keystroke, before anything else sees it. Returning true means the
@@ -362,8 +361,8 @@ export interface ComposerEditorProps {
   onKey: (event: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => boolean;
   /** Files arriving by paste or by drop; both are the chat's to absorb. */
   onFiles: (files: File[], at: number) => void;
-  pictures?: DraftPicture[];
-  onOpenPicture?: (picture: DraftPicture) => void;
+  images?: DraftImage[];
+  onOpenImage?: (image: DraftImage) => void;
   placeholder?: string;
   /** bw-gr8y.7's seam: read once, when the view is built. */
   extra?: Extension;
@@ -395,7 +394,7 @@ const FileKindIcons = memo(function FileKindIcons() {
 });
 
 export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function ComposerEditor(
-  { value, onChange, onKey, onFiles, pictures = [], onOpenPicture = () => {}, placeholder, extra, describe, isReal, className, testId = 'composer' },
+  { value, onChange, onKey, onFiles, images = [], onOpenImage = () => {}, placeholder, extra, describe, isReal, className, testId = 'composer' },
   ref,
 ) {
   const host = useRef<HTMLDivElement | null>(null);
@@ -403,18 +402,18 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
   const view = useRef<EditorView | null>(null);
 
   // Read through refs so that a parent which rebuilds its handlers every
-  // keystroke — this one does, because the `/` menu is recomputed as he types —
+  // keystroke — this one does, because the `/` menu is recomputed as they type —
   // does not rebuild the editor with them.
   const changed = useRef(onChange);
   const keyed = useRef(onKey);
   const filed = useRef(onFiles);
-  const pictured = useRef(pictures);
-  const openPicture = useRef(onOpenPicture);
+  const latestImages = useRef(images);
+  const openImage = useRef(onOpenImage);
   changed.current = onChange;
   keyed.current = onKey;
   filed.current = onFiles;
-  pictured.current = pictures;
-  openPicture.current = onOpenPicture;
+  latestImages.current = images;
+  openImage.current = onOpenImage;
   const described = useRef(describe);
   described.current = describe;
   const real = useRef(isReal);
@@ -431,8 +430,8 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
     const start = opening.current;
     const editor = new ComposerView({
       doc: start.value,
-      // At the end of what is already there: a draft he left in this chat is
-      // one he is going on with, not one he is about to type in front of.
+      // At the end of the existing text: a draft they left in this chat is
+      // one they are going on with, not one they are about to type in front of.
       selection: { anchor: start.value.length },
       parent,
       extensions: [
@@ -453,8 +452,8 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
         // DOM. One drawing of each kind, cloned as often as it is needed.
         referenceBadges(
           (kind) => icons.current?.querySelector(`[data-icon-kind="${kind}"]`)?.cloneNode(true) ?? null,
-          (id) => pictured.current.find((picture) => picture.id === id),
-          (picture) => openPicture.current(picture),
+          (id) => latestImages.current.find((image) => image.id === id),
+          (image) => openImage.current(image),
           () => described.current,
           (reference) => real.current?.(reference) ?? true,
         ),
@@ -475,7 +474,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
             closeCompletion(editorView);
             return false;
           },
-          // Pictures are taken and the event is left alone, so pasted TEXT still
+          // Images are taken and the event is left alone, so pasted TEXT still
           // lands in the box the ordinary way.
           paste: (event, editorView) => {
             // A card or a chat of this app, copied from the address bar, goes in
@@ -517,7 +516,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
 
   // A line put back by the app — a refused send, a recalled prompt, a command
   // picked from the menu, the box emptied on send — says who did it, so it does
-  // not come back out as something he typed.
+  // not come back out as something they typed.
   useEffect(() => {
     const editor = view.current;
     if (!editor || editor.state.doc.toString() === value) return;
@@ -528,7 +527,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
     });
   }, [value]);
 
-  useEffect(() => { view.current?.dispatch({ effects: RefreshPictures.of() }); }, [pictures, describe, isReal]);
+  useEffect(() => { view.current?.dispatch({ effects: RefreshImages.of() }); }, [images, describe, isReal]);
 
   useImperativeHandle(ref, () => ({
     focus: () => view.current?.focus(),
@@ -579,8 +578,8 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
 });
 
 /**
- * The frame every writing box sits in: the chat's own, and the one in a
- * helper's pane. One drawing, so the two never read as different controls.
+ * The frame every message input sits in: the chat's own, and the one in a
+ * subagent's pane. One drawing, so the two never read as different controls.
  */
 export function ComposerFrame({
   testId,
@@ -607,7 +606,7 @@ export function ComposerFrame({
   );
 }
 
-/** The round send button at the end of a writing box's row. */
+/** The round send button at the end of a message input's row. */
 export function SendButton({
   testId = 'send-button',
   disabled,

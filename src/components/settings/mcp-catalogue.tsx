@@ -26,10 +26,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
-import { Tooltip } from '@/components/ui/tooltip';
 import { Spinner } from '@/components/ui/spinner';
+import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Brand, McpCatalogue as Catalogue, McpCatalogueEntry, McpServer, McpSource, SettingsScope } from '@/workbench/protocol';
+import type { Provider, McpCatalogue as Catalogue, McpCatalogueEntry, McpServer, McpSource, SettingsScope } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 /** The same wiring the panel does; spelled here so the two do not import each other. */
@@ -41,7 +41,7 @@ function said(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** `devops` is a directory name; the reader is shown a shelf. */
+/** `devops` is a directory name; the user is shown a shelf. */
 export function shelfName(id: string): string {
   const words: Record<string, string> = {
     ai: 'AI',
@@ -208,7 +208,7 @@ function locallyMatches(entry: McpCatalogueEntry, want: string): boolean {
   return [entry.id, entry.title, entry.description ?? ''].join(' ').toLowerCase().includes(want);
 }
 
-export function McpCatalogue({ brand, scope, source, onAdded }: { brand: Brand; scope: Scope; source: McpSource; onAdded: (servers: McpServer[]) => void }) {
+export function McpCatalogue({ provider, scope, source, onAdded }: { provider: Provider; scope: Scope; source: McpSource; onAdded: (servers: McpServer[]) => void }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [typed, setTyped] = useState('');
@@ -258,7 +258,7 @@ export function McpCatalogue({ brand, scope, source, onAdded }: { brand: Brand; 
       try {
         const { servers } = await sendCommand<{ servers: McpServer[] }>({
           type: 'mcp.add-from-catalogue',
-          brand,
+          provider,
           ...wireScope(scope),
           source,
           entry,
@@ -270,12 +270,12 @@ export function McpCatalogue({ brand, scope, source, onAdded }: { brand: Brand; 
         setForms({});
         setViewing(null);
       } catch (e) {
-        toast({ title: 'Not added', description: said(e), variant: 'destructive' });
+        toast({ title: "Couldn't add", description: said(e), variant: 'destructive' });
       } finally {
         setBusy(null);
       }
     },
-    [brand, scope, source, onAdded, toast],
+    [provider, scope, source, onAdded, toast],
   );
 
   // A search is across everything. The shelves are put away while one is typed,
@@ -345,7 +345,7 @@ export function McpCatalogue({ brand, scope, source, onAdded }: { brand: Brand; 
             <ReadFailed what="Catalogue unavailable" why={unread} onRetry={() => setAttempt((n) => n + 1)} />
           ) : !catalogue ? (
             <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary">
-              <Spinner /> Reading…
+              <Spinner /> Loading…
             </p>
           ) : shown.length === 0 ? (
             <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary" data-testid="mcp-catalogue-none">

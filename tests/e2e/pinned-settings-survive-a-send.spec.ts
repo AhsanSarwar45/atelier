@@ -13,7 +13,7 @@ import { restartInstance } from './restart';
  * threw the picks away. Sending to a chat with no agent running starts one, and
  * a started agent comes up at its own defaults; Atelier read those defaults
  * back over the picks and sent them to the chips, so the mode snapped to
- * "Ask first" and the effort to its default a moment after the message went.
+ * "Default" and the effort to its default a moment after the message went.
  * The picks were gone from the record too, not just the screen (bw-l4fr.1).
  *
  * The agent here is a fixture that forgets on purpose, so anything the chips
@@ -85,7 +85,7 @@ async function pinnedProject(request: APIRequestContext): Promise<Project> {
   if (made.status() === 201) return (await made.json()) as Project;
   const said = await made.text();
   const raced = await there();
-  expect(raced, `no project at ${PROJECT_PATH}, and it could not be made: ${said}`).toBeTruthy();
+  expect(raced, `no project at ${PROJECT_PATH}, and it could not be created: ${said}`).toBeTruthy();
   return raced!;
 }
 
@@ -140,7 +140,7 @@ test.describe('what a chat is set to survives sending a message', () => {
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
     })) as { id: string };
     const chat = started.id;
 
@@ -151,7 +151,7 @@ test.describe('what a chat is set to survives sending a message', () => {
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${chat}`);
     await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
 
-    // Set from the chat, the way he does it.
+    // Set from the chat, the way they do it.
     await command({ type: 'session.mode', sessionId: chat, mode: MODE });
     await command({ type: 'session.effort', sessionId: chat, effort: EFFORT });
 
@@ -227,14 +227,14 @@ test.describe('what a chat is set to survives sending a message', () => {
 
     // One chat asks the installed provider for its current catalogue.
     const awake = (await command({
-      type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+      type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
     })) as { id: string };
     await command({ type: 'prompt.send', sessionId: awake.id, text: 'Advertise the current controls.' });
 
     // This saved chat has never sent anything, so it owns no menu and opening
     // it must not wake an agent merely to draw the composer controls.
     const saved = (await command({
-      type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+      type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
     })) as { id: string };
     await command({ type: 'session.close', sessionId: saved.id });
     const launchesBeforeOpen = wire().filter((asked) => asked.method === 'session/new').length;
@@ -274,7 +274,7 @@ test.describe('what a chat is set to survives sending a message', () => {
     };
 
     const started = (await command({
-      type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+      type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
     })) as { id: string };
     const chat = started.id;
     await command({ type: 'prompt.send', sessionId: chat, text: 'The first message.' });
@@ -347,7 +347,7 @@ test.describe('what a chat is set to survives sending a message', () => {
       return response.json() as Promise<Record<string, unknown>>;
     };
     const started = (await command({
-      type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+      type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
     })) as { id: string };
     const chat = started.id;
     await command({ type: 'prompt.send', sessionId: chat, text: 'The first message.' });
@@ -373,7 +373,7 @@ test.describe('what a chat is set to survives sending a message', () => {
       projectId: project.id,
       projectPath: project.path,
       cwd: project.path,
-      brand: 'codex',
+      provider: 'codex',
       model: 'gpt-5.6-sol',
       permissionMode: 'on-request',
       effort: 'low',
@@ -385,7 +385,7 @@ test.describe('what a chat is set to survives sending a message', () => {
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${saved.id}`);
     await page.getByTestId('chat-tab').waitFor({ timeout: HELLO_MS });
     const controls = page.getByTestId('desktop-composer-settings');
-    await expect(controls.getByTestId('session-brand')).toHaveCount(0);
+    await expect(controls.getByTestId('session-provider')).toHaveCount(0);
     await expect(controls.getByTestId('model-picker')).toBeVisible();
     await expect(controls.getByTestId('mode-picker')).toBeVisible();
     await expect(controls.getByTestId('effort-picker')).toBeVisible();
@@ -396,7 +396,7 @@ test.describe('what a chat is set to survives sending a message', () => {
     await expect(controls.getByTestId('effort-picker')).toHaveAttribute('data-current', 'high');
 
     const status = page.getByTestId('chat-status-line');
-    await expect(status.getByTestId('session-brand')).toHaveCount(0);
+    await expect(status.getByTestId('session-provider')).toHaveCount(0);
     await expect(status.getByTestId('chat-model-chip')).toHaveCount(0);
     await expect(status.getByTestId('chat-mode-chip')).toHaveCount(0);
     await expect(status.getByTestId('chat-effort-chip')).toHaveCount(0);

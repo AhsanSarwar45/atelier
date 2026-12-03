@@ -2,7 +2,7 @@
  * The one button that swaps the conversation for the diff (bw-rx1y.4).
  *
  * It sits in the Git panel's branch header rather than on the tab bar above,
- * because it is a thing the reader reaches for while already looking at what
+ * because it is a thing the user reaches for while already looking at what
  * changed — and because the bar is full. What is asserted here is the rail's
  * half: that the switch is remembered for the browser, that the rail hands the
  * button down to the panel, and that a rail given no way to flip it draws no
@@ -82,7 +82,7 @@ describe('the switch that puts the diff in the conversation’s place', () => {
     expect(result.current.diffOpen).toBe(false);
   });
 
-  it('remembers being turned on, for the browser and not for one chat', () => {
+  it('remembers being enabled, for the browser and not for one chat', () => {
     const first = renderHook(() => useGitDiff());
     act(() => first.result.current.flipDiff());
 
@@ -93,7 +93,7 @@ describe('the switch that puts the diff in the conversation’s place', () => {
     expect(later.result.current.diffOpen).toBe(true);
   });
 
-  it('remembers being turned off again', () => {
+  it('remembers being disabled again', () => {
     localStorage.setItem('workbench.git-diff', '1');
     const { result, rerender } = renderHook(() => useGitDiff());
     expect(result.current.diffOpen).toBe(true);
@@ -118,7 +118,7 @@ describe('the rail hands the button down to the Git panel', () => {
     expect(screen.getByTestId('git-branch')).toContainElement(button);
   });
 
-  it('says so loudly when the diff is what the reader is looking at', async () => {
+  it('says so loudly when the diff is what the user is looking at', async () => {
     railOnGit({ diffOpen: true, onFlipDiff: () => {} });
     await waitFor(() => expect(screen.getByTestId('git-diff-toggle')).toBeInTheDocument());
 

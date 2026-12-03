@@ -82,7 +82,7 @@ test('the worktree badge lists, moves and deletes worktrees', async ({ page, req
       type: 'session.open',
       sessionId,
       externalId: `${sessionId}-provider`,
-      brand: 'codex',
+      provider: 'codex',
       projectId: project.id,
       projectPath: project.path,
       cwd: main,

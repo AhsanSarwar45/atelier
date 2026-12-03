@@ -11,7 +11,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * which ticket it is for. This stages two chats in a ticket's worktree, lays
  * down the "ticket key from worktree" template in the project's settings, and
  * then reads the rail: the chat nobody named is called by the key the
- * template found, and the one the owner renamed keeps the owner's words.
+ * template found, and the one the user renamed keeps the user's words.
  *
  * Run: BEADS_E2E_ACP_ADAPTERS=$PWD/tests/fixtures/acp-adapters \
  *   scripts/workbench-e2e.sh tests/e2e/a-project-names-its-chats-from-a-template.spec.ts
@@ -77,7 +77,7 @@ async function startChat(request: APIRequestContext, project: { id: string; path
       projectId: project.id,
       projectPath: project.path,
       cwd: WORKTREE,
-      brand: 'claude',
+      provider: 'claude',
       permissionMode: 'bypassPermissions',
     },
   });
@@ -136,7 +136,7 @@ test.describe('a chat name template', () => {
       await page.screenshot({ path: `${SHOTS}/rail.png` });
 
       // A title search finds the chat by the key in the name it is shown
-      // under; the chat the owner renamed is searched by the owner's words.
+      // under; the chat the user renamed is searched by the user's words.
       await page.keyboard.press('Control+k');
       const box = page.getByTestId('search-input');
       await expect(box).toBeFocused();

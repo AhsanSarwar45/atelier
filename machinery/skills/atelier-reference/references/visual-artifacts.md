@@ -120,7 +120,7 @@ this is not an occlusion test or a GPU performance measurement.
 ## Directed composition
 
 Use `composition` for a directed visual explanation, and `mesh` or `render`
-when the reader should explore parameters. Compose with existing Remotion and
+when the user should explore parameters. Compose with existing Remotion and
 Three.js APIs. Do not build another timeline engine or substitute blinking
 boxes for geometric explanation.
 

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 
 /**
  * The Git tab over a folder with no repository (bw-56ci2.1).

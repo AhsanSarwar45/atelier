@@ -40,7 +40,7 @@ pub struct ClaudeSessionOptions {
     pub permission_mode: Option<String>,
     pub effort: Option<String>,
     pub instructions: String,
-    /// Start with no MCP servers at all (`--strict-mcp-config` with nothing
+    /// Launch with no MCP servers at all (`--strict-mcp-config` with nothing
     /// named). Only for a process that never runs a turn, such as the usage
     /// reader: a chat must load what the account and project configured, and
     /// this flag used to make every chat ignore all of it (bw-2t1c.7).

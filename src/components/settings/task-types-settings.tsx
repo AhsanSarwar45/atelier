@@ -3,8 +3,8 @@
 /**
  * The task types a project's tasks may use (docs/tasks.md, "Task types"),
  * for the install (no project) or for one project: each type with its
- * description, default items and skills, and a switch that turns it on or off
- * in this scope. The owner adds a skill from the library or removes one. Agents add and edit types with `atelier task types`; the owner sees
+ * description, default items and skills, and a switch that enables it or off
+ * in this scope. The user adds a skill from the library or removes one. Agents add and edit types with `atelier task types`; the user sees
  * each change as a card in the chat and can undo it there.
  */
 import { useCallback, useEffect, useState } from 'react';
@@ -35,7 +35,7 @@ function typesChanged(data: string, projectId?: string | null): boolean {
   }
 }
 
-/** The type every task can fall back on, which cannot be turned off. */
+/** The type every task can fall back on, which cannot be disabled. */
 const ALWAYS_ON = 'general';
 
 export function TaskTypesSettings({ projectId }: { projectId?: string | null }) {
@@ -83,7 +83,7 @@ export function TaskTypesSettings({ projectId }: { projectId?: string | null }) 
     }
   };
 
-  if (unread) return <ReadFailed what="The task types could not be read." why={unread} onRetry={reread} />;
+  if (unread) return <ReadFailed what="The task types could not be loaded." why={unread} onRetry={reread} />;
   if (!listing) return <Spinner />;
   const offInstall = new Set(listing.offInstall ?? []);
   const rows: Array<{ type: TaskTypeInfo | null; name: string; on: boolean }> = [

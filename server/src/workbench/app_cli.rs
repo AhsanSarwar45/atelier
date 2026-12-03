@@ -10,7 +10,7 @@ use crate::workbench::cli::server_url;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-/// What the app answered, or why it refused.
+/// What the app responded, or why it refused.
 async fn answered(request: reqwest::RequestBuilder) -> Result<Value, String> {
     let response = request.send().await.map_err(|error| format!("Could not reach Atelier: {error}"))?;
     let status = response.status();
@@ -18,7 +18,7 @@ async fn answered(request: reqwest::RequestBuilder) -> Result<Value, String> {
     let value = serde_json::from_str::<Value>(&body).unwrap_or(Value::String(body.clone()));
     if !status.is_success() {
         let reason = value["error"].as_str().map(str::to_string).unwrap_or(body);
-        return Err(if reason.trim().is_empty() { format!("Atelier refused the request ({status})") } else { reason });
+        return Err(if reason.trim().is_empty() { format!("Atelier rejected the request ({status})") } else { reason });
     }
     Ok(value)
 }
@@ -219,9 +219,9 @@ async fn workflow_save(rest: &[String]) -> Result<String, String> {
     let root = project_root()?;
     let file = workflows_file(&root).await?;
     let mut flows = file["workflows"].as_array().cloned().unwrap_or_default();
-    let replaced = match flows.iter_mut().find(|held| held["id"] == id.as_str()) {
-        Some(held) => {
-            *held = flow;
+    let replaced = match flows.iter_mut().find(|existing| existing["id"] == id.as_str()) {
+        Some(existing) => {
+            *existing = flow;
             true
         }
         None => {
@@ -313,7 +313,7 @@ pub async fn chat(rest: &[String]) -> Result<i32, String> {
                     "{}  {}  {}  {}",
                     chat["id"].as_str().unwrap_or_default(),
                     chat["state"].as_str().unwrap_or_default(),
-                    chat["brand"].as_str().unwrap_or_default(),
+                    chat["provider"].as_str().unwrap_or_default(),
                     title
                 );
             }
@@ -332,8 +332,56 @@ pub async fn chat(rest: &[String]) -> Result<i32, String> {
             println!("Renamed chat {id} to {title}.");
             Ok(0)
         }
+        Some("move") => move_chat(&rest[1..]).await,
         _ => Err(crate::commands::area_help("chat")),
     }
+}
+
+const MOVE_USAGE: &str = "usage: atelier chat move NAME|PATH   (an existing worktree of this project)\n       atelier chat move --new BRANCH [--name NAME]   (a new worktree on a new branch)";
+
+/// `atelier chat move`: this chat moves to another worktree of its project
+/// when the current turn ends, and is then told where it works.
+async fn move_chat(rest: &[String]) -> Result<i32, String> {
+    let session = std::env::var("ATELIER_CHAT_SESSION_ID")
+        .ok()
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| "ATELIER_CHAT_SESSION_ID is not set: `atelier chat move` moves the chat it runs in".to_string())?;
+    let mut body = json!({"type": "session.move", "sessionId": session, "whenIdle": true});
+    match rest.first().map(String::as_str) {
+        Some("--new") => {
+            let branch = rest.get(1).filter(|branch| !branch.starts_with("--")).ok_or_else(|| MOVE_USAGE.to_string())?;
+            let mut new = json!({"branch": branch});
+            if let Some(at) = rest.iter().position(|word| word == "--name") {
+                new["name"] = json!(rest.get(at + 1).ok_or_else(|| MOVE_USAGE.to_string())?);
+            }
+            body["newWorktree"] = new;
+        }
+        Some(place) if !place.starts_with("--") => {
+            let found = std::fs::canonicalize(place).ok().filter(|path| path.is_dir());
+            let path = match found {
+                Some(path) => path_text(&path),
+                None => {
+                    let trees = worktrees(&project_root()?).await?;
+                    trees
+                        .iter()
+                        .find(|tree| tree["name"].as_str() == Some(place) || tree["branch"].as_str() == Some(place))
+                        .and_then(|tree| tree["path"].as_str())
+                        .map(str::to_string)
+                        .ok_or_else(|| format!("This project has no worktree called {place}. `atelier worktree list` lists them."))?
+                }
+            };
+            body["cwd"] = json!(path);
+        }
+        _ => return Err(MOVE_USAGE.into()),
+    }
+    let moved = command(body).await?;
+    let cwd = moved["cwd"].as_str().unwrap_or_default();
+    if moved["pending"] == true {
+        println!("This chat moves to {cwd} when this turn ends. End your reply now; you will be told when you are there.");
+    } else {
+        println!("This chat now works in {cwd}.");
+    }
+    Ok(0)
 }
 
 // ── projects and worktrees ──────────────────────────────────────────────
@@ -401,7 +449,7 @@ pub async fn worktree(rest: &[String]) -> Result<i32, String> {
             let tree = worktrees(&root)
                 .await?
                 .into_iter()
-                .find(|tree| tree["path"].as_str().is_some_and(|held| same_folder(held, &target)))
+                .find(|tree| tree["path"].as_str().is_some_and(|tree_path| same_folder(tree_path, &target)))
                 .ok_or_else(|| format!("{path} is not a worktree of this project"))?;
             if tree["isMain"] == true {
                 return Err(format!("{path} is the project's main checkout, not a worktree to delete"));
@@ -474,8 +522,8 @@ pub async fn library(rest: &[String]) -> Result<i32, String> {
         Some(action @ ("save" | "delete")) => {
             let scope = flag(rest, "--scope").ok_or_else(|| format!("atelier library {action} needs --scope global|project"))?;
             let query = scope_query(scope, &root)?;
-            let held = get("/api/settings/library", &query).await?;
-            let mut library = held["library"].clone();
+            let current = get("/api/settings/library", &query).await?;
+            let mut library = current["library"].clone();
             let items = library["items"].as_array_mut().ok_or("The library has no item list")?;
             let said = if action == "save" {
                 let item = input(rest)?;
@@ -485,15 +533,15 @@ pub async fn library(rest: &[String]) -> Result<i32, String> {
                     }
                 }
                 let id = item["id"].as_str().unwrap_or_default().to_string();
-                match items.iter_mut().find(|held| held["id"] == id.as_str()) {
-                    Some(held) => *held = item,
+                match items.iter_mut().find(|existing| existing["id"] == id.as_str()) {
+                    Some(existing) => *existing = item,
                     None => items.push(item),
                 }
                 format!("Saved library item {id}.")
             } else {
                 let id = ids.first().ok_or("usage: atelier library delete ID --scope global|project")?;
                 let before = items.len();
-                items.retain(|held| held["id"] != id.as_str());
+                items.retain(|existing| existing["id"] != id.as_str());
                 if items.len() == before {
                     return Err(format!("No library item {id} in the {scope} library"));
                 }
@@ -503,7 +551,7 @@ pub async fn library(rest: &[String]) -> Result<i32, String> {
                 reqwest::Method::PUT,
                 "/api/settings/library",
                 &query,
-                &json!({"library": library, "revision": held["revision"], "source_revision": held["source_revision"]}),
+                &json!({"library": library, "revision": current["revision"], "source_revision": current["source_revision"]}),
             )
             .await?;
             println!("{said}");
@@ -519,7 +567,7 @@ pub async fn library(rest: &[String]) -> Result<i32, String> {
 const SETTINGS: &[(&str, &str)] = &[
     ("new-chat", "the provider, model and options a new chat starts with"),
     ("search", "the agent that answers AI chat search"),
-    ("memory", "how much memory the app may use"),
+    ("memory", "the app's memory limit"),
     ("update", "how the app updates itself"),
     ("commit-message", "the agent that writes commit messages"),
     ("limits", "resuming chats after a usage limit"),
@@ -527,12 +575,12 @@ const SETTINGS: &[(&str, &str)] = &[
 
 fn setting(name: &str) -> Result<&'static str, String> {
     if name == "remote" {
-        return Err("Remote access is the owner's to change, in Settings > Remote access".into());
+        return Err("Remote access is the user's to change, in Settings > Remote access".into());
     }
     SETTINGS
         .iter()
-        .find(|(held, _)| *held == name)
-        .map(|(held, _)| *held)
+        .find(|(known, _)| *known == name)
+        .map(|(known, _)| *known)
         .ok_or_else(|| format!("No settings called {name}. Run `atelier settings list`."))
 }
 
@@ -561,11 +609,11 @@ pub async fn settings(rest: &[String]) -> Result<i32, String> {
 
 // ── app controls ────────────────────────────────────────────────────────
 
-/// `--brand claude|codex`, Claude when not given.
-fn brand(rest: &[String]) -> Result<&str, String> {
-    match flag(rest, "--brand").unwrap_or("claude") {
-        brand @ ("claude" | "codex") => Ok(brand),
-        other => Err(format!("--brand is claude or codex, not {other}")),
+/// `--provider claude|codex`, Claude when not given.
+fn provider(rest: &[String]) -> Result<&str, String> {
+    match flag(rest, "--provider").unwrap_or("claude") {
+        provider @ ("claude" | "codex") => Ok(provider),
+        other => Err(format!("--provider is claude or codex, not {other}")),
     }
 }
 
@@ -617,13 +665,13 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
                 for action in one["actions"].as_array().into_iter().flatten() {
                     let who = match action["actor"].as_str() {
                         Some("agent") => "you may run",
-                        Some("confirm") => "the person confirms",
-                        _ => "the person does",
+                        Some("confirm") => "the user confirms",
+                        _ => "the user does",
                     };
                     println!("    {}: {} ({who})", action["label"].as_str().unwrap_or_default(), action["command"].as_str().unwrap_or_default());
                 }
             }
-            println!("Hand the person a control with `atelier app show CONTROL NAME=VALUE`.");
+            println!("Hand the user a control with `atelier app show CONTROL NAME=VALUE`.");
             Ok(0)
         }
         Some("show") => {
@@ -635,14 +683,14 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
     }
 }
 
-/// `atelier mcp list|login|logout`. Signing in and out are the person's:
+/// `atelier mcp list|login|logout`. Signing in and out are the user's:
 /// both hand them the server's control rather than act.
 pub async fn mcp(rest: &[String]) -> Result<i32, String> {
-    let brand = brand(rest)?;
-    let words = positional(rest, &["--brand"]);
+    let provider = provider(rest)?;
+    let words = positional(rest, &["--provider"]);
     match (words.first().map(String::as_str), words.get(1)) {
         (Some("list"), _) => {
-            let listed = command(json!({ "type": "mcp.list", "brand": brand, "scope": "account" })).await?;
+            let listed = command(json!({ "type": "mcp.list", "provider": provider, "scope": "account" })).await?;
             if rest.iter().any(|word| word == "--json") {
                 println!("{}", serde_json::to_string_pretty(&listed["servers"]).unwrap_or_default());
                 return Ok(0);
@@ -660,28 +708,28 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
         }
         (Some(action @ ("login" | "logout")), Some(id)) => {
             let mut params = serde_json::Map::new();
-            params.insert("brand".into(), json!(brand));
+            params.insert("provider".into(), json!(provider));
             params.insert("id".into(), json!(id));
             let why = if action == "login" {
-                format!("Signing in to {id} needs the person: the sign-in is shown in the chat.")
+                format!("Sign-in to {id} requires the user: the sign-in is shown in the chat.")
             } else {
-                format!("Signing out of {id} needs the person's OK: the sign-out is shown in the chat.")
+                format!("Signing out of {id} needs the user's OK: the sign-out is shown in the chat.")
             };
             print!("{}", crate::workbench::controls::handed_over("mcp.server", &params, &why)?);
             Ok(0)
         }
-        (Some(action @ ("login" | "logout")), None) => Err(format!("usage: atelier mcp {action} ID [--brand claude|codex]")),
+        (Some(action @ ("login" | "logout")), None) => Err(format!("usage: atelier mcp {action} ID [--provider claude|codex]")),
         _ => Err(crate::commands::area_help("mcp")),
     }
 }
 
 /// `atelier plugin list|enable|disable`.
 pub async fn plugin(rest: &[String]) -> Result<i32, String> {
-    let brand = brand(rest)?;
-    let words = positional(rest, &["--brand"]);
+    let provider = provider(rest)?;
+    let words = positional(rest, &["--provider"]);
     match (words.first().map(String::as_str), words.get(1)) {
         (Some("list"), _) => {
-            let listed = command(json!({ "type": "extensions.list", "brand": brand, "scope": "account" })).await?;
+            let listed = command(json!({ "type": "extensions.list", "provider": provider, "scope": "account" })).await?;
             let plugins: Vec<Value> = listed["kinds"].as_array().into_iter().flatten()
                 .filter(|kind| kind["kind"] == "plugins")
                 .flat_map(|kind| kind["items"].as_array().cloned().unwrap_or_default())
@@ -698,11 +746,11 @@ pub async fn plugin(rest: &[String]) -> Result<i32, String> {
         }
         (Some(action @ ("enable" | "disable")), Some(id)) => {
             let enabled = action == "enable";
-            command(json!({ "type": "plugin.set-enabled", "brand": brand, "scope": "account", "id": id, "enabled": enabled })).await?;
+            command(json!({ "type": "plugin.set-enabled", "provider": provider, "scope": "account", "id": id, "enabled": enabled })).await?;
             println!("{id} is {}", if enabled { "on" } else { "off" });
             Ok(0)
         }
-        (Some(action @ ("enable" | "disable")), None) => Err(format!("usage: atelier plugin {action} ID [--brand claude|codex]")),
+        (Some(action @ ("enable" | "disable")), None) => Err(format!("usage: atelier plugin {action} ID [--provider claude|codex]")),
         _ => Err(crate::commands::area_help("plugin")),
     }
 }

@@ -81,7 +81,7 @@ describe('Panel', () => {
     expect(strip).not.toHaveClass('rounded-md', 'border');
   });
 
-  it('marks the chosen box, a box inside a box, and a bar over a picture', () => {
+  it('marks the chosen box, a box inside a box, and a bar over an image', () => {
     render(
       <>
         <Panel data-testid="plain" />

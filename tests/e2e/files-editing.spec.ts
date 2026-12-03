@@ -11,7 +11,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * bw-g3o3.18 proved the quiet half of this: a file opened from the tree can be
  * typed into and saved, and a change made in a shell while nothing is typed
  * arrives on its own. What no case had driven is the half where the two of them
- * disagree — the reader has typed, the file moves underneath, and the banner
+ * disagree — the user has typed, the file moves underneath, and the banner
  * asks which of the two versions is meant. That path exists only in a browser
  * with a real socket, a real watch and a real disk behind it, and its two
  * answers do opposite things to what ends up in the file, so both are taken to
@@ -128,7 +128,7 @@ test('a file is saved from the tab, and a change underneath it is answered eithe
     appendFromAShell(file, '// written from a shell');
     await expect(page.getByTestId('files-viewer').locator('.cm-content')).toContainText('written from a shell', { timeout: SLOW });
 
-    // ── …and while there is: the two are put to the reader ────────────────
+    // ── …and while there is: the two are put to the user ────────────────
     await typeIntoTheFile(page, 'e', 'xport const HEIGHT = 9;\n');
     await expect(page.getByTestId('file-viewer-dirty')).toBeVisible();
     appendFromAShell(file, '// and again, mid-sentence');
@@ -147,7 +147,7 @@ test('a file is saved from the tab, and a change underneath it is answered eithe
     expect(readFileSync(file, 'utf8'), 'Keep mine did not write over the line it was told to').not.toContain('and again, mid-sentence');
     await page.screenshot({ path: `${SHOTS}/bw-g3o311-kept.png`, animations: 'disabled' });
 
-    // ── The other answer, which throws the reader's own work away ─────────
+    // ── The other answer, which throws the user's own work away ─────────
     await typeIntoTheFile(page, 'e', 'xport const DEPTH = 1;\n');
     await expect(page.getByTestId('file-viewer-dirty')).toBeVisible();
     appendFromAShell(file, '// theirs, and this time it wins');

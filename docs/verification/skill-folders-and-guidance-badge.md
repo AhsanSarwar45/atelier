@@ -4,7 +4,7 @@ Work: bw-yi74.10 and bw-yi74.11. Migration cutover: bw-yi74.9.
 
 ## Exercised paths
 
-- Folder integration tests: binary bytes, executable helper, 200 KB resource,
+- Folder integration tests: binary bytes, executable script, 200 KB resource,
   nested references, traversal rejection, internal/escaping links and cycles,
   session pinning after source edits, project conditions, manual invocation,
   project content customization, stale source revision, duplicate IDs and
@@ -20,11 +20,11 @@ Work: bw-yi74.10 and bw-yi74.11. Migration cutover: bw-yi74.9.
   `tests/results/shared-library/`.
 - `skill-folders.spec.ts`, real Claude and Codex, isolated credential copies,
   one worker: discovered global and personal-project folders using the new
-  locations command, read both via shared skill access, executed Python helpers
+  locations command, read both via shared skill access, executed Python scripts
   reading binary assets, returned `GLOBAL:00ff1180` and `LOCAL:00ff1180`.
 - Chrome DevTools MCP: opened global folder card, inspected its source path;
   opened Active guidance in the real Codex chat and read its screenshot. It
-  contained the 19 on-demand skills and the successful helper results.
+  contained the 19 on-demand skills and the successful script results.
 
 ## Actual native collection, staged only
 
@@ -46,12 +46,12 @@ of every migrated skill. Provider-native tools, hooks, models and permissions
 are not translated by moving folders. Existing environment-specific paths and
 dependencies still need their own runtime support.
 
-The standup command and helper are also staged; its helper path is relative to
+The standup command and script are also staged; its script path is relative to
 Atelier's returned skill directory and it is marked manual-only. Its complete
 standup workflow has not been executed as a migration test (it fetches repository
 history and writes a report). Native originals have not been retired.
 
 The installed owner app cannot discover these folders until it runs the new
 binary. Do not switch off native sources before that cutover, and do not restart
-the owner's app under the isolated-test workflow. Provider-managed system skills
+the user's app under the isolated-test workflow. Provider-managed system skills
 may be recreated by provider upgrades; moving them is not a durable disablement.

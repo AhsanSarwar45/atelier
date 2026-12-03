@@ -24,8 +24,8 @@ async function stored(request: APIRequestContext) {
   return (await answer.json()) as { workflows: Array<Record<string, any>>; revision: string };
 }
 async function seed(request: APIRequestContext, workflows: unknown[]) {
-  const held = await stored(request);
-  const saved = await request.put(`${api}?path=${encodeURIComponent(project.path)}`, { data: { workflows, revision: held.revision } });
+  const current = await stored(request);
+  const saved = await request.put(`${api}?path=${encodeURIComponent(project.path)}`, { data: { workflows, revision: current.revision } });
   expect(saved.ok(), await saved.text()).toBeTruthy();
 }
 const DEMO = {
@@ -36,8 +36,8 @@ const DEMO = {
   ],
 };
 async function demo(request: APIRequestContext) {
-  const held = await stored(request);
-  if (!held.workflows.some((w) => w.id === DEMO.id)) await seed(request, [...held.workflows, DEMO]);
+  const current = await stored(request);
+  if (!current.workflows.some((w) => w.id === DEMO.id)) await seed(request, [...current.workflows, DEMO]);
 }
 async function openWorkflows(page: Page) {
   await page.goto(`/project?id=${project.id}&settings=workflows`, { waitUntil: 'networkidle' });
@@ -78,9 +78,9 @@ test.beforeAll(async ({ request }) => {
   expect((await request.get(`/api/projects/${project.id}/settings`)).ok()).toBeTruthy();
   // A project skill, added the way the Agent guidance page adds one.
   const library = `/api/settings/library?path=${encodeURIComponent(path)}`;
-  const held = await (await request.get(library)).json();
+  const current = await (await request.get(library)).json();
   const skill = { id: SKILL_ID, name: 'Ticket QA', kind: 'skill', description: 'Test a ticket in the browser.', content: 'Test it.' };
-  const added = await request.put(library, { data: { library: { items: [skill], overrides: {} }, revision: held.revision } });
+  const added = await request.put(library, { data: { library: { items: [skill], overrides: {} }, revision: current.revision } });
   expect(added.ok(), await added.text()).toBeTruthy();
 });
 test.afterAll(async ({ request }) => {
@@ -206,7 +206,7 @@ test('agent stages switch automatic approval on and off per stage', async ({ pag
   const plan = implement.getByRole('switch', { name: 'Approve plan', exact: true });
   const done = implement.getByRole('switch', { name: 'Approve finished work', exact: true });
   const questions = implement.getByRole('switch', { name: 'Answer questions', exact: true });
-  // Off until the owner turns each one on.
+  // Off until the user turns each one on.
   for (const control of [plan, done, questions]) await expect(control).not.toBeChecked();
   await plan.click();
   await questions.click();
@@ -218,7 +218,7 @@ test('agent stages switch automatic approval on and off per stage', async ({ pag
   await expect(done).not.toBeChecked();
   await expect(questions).toBeChecked();
   await implement.screenshot({ path: join(results, 'stage-automatic.png') });
-  // An approval stage is the owner's own step, so it has no automatic switches.
+  // An approval stage is the user's own step, so it has no automatic switches.
   await implement.getByRole('radio', { name: 'Approval', exact: true }).click();
   await expect(implement.getByRole('switch', { name: 'Approve plan', exact: true })).toHaveCount(0);
 });

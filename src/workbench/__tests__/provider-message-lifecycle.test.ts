@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+
 import { foldAll } from '@/workbench/fold';
-import { drawnRows } from '@/workbench/machine-lines';
-import { currentProviderMessages, type ProviderMessageSignal } from '@/workbench/provider-messages';
 import type { WbpEvent } from '@/workbench/protocol';
+import { currentProviderMessages, type ProviderMessageSignal } from '@/workbench/provider-messages';
+import { drawnRows } from '@/workbench/system-messages';
 
 const signal = (phase: 'active' | 'resolved', extra: Partial<ProviderMessageSignal> = {}): ProviderMessageSignal => ({
   id: 'usage:session', kind: 'usage_limit', phase, severity: 'blocking', scope: 'session', ...extra,

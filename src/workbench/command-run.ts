@@ -1,7 +1,7 @@
 /**
- * A command a chat sent off, read as the terminal that ran it.
+ * A background command a chat started, read as the terminal that ran it.
  *
- * The sent-away panel files three different things under one word: a helper
+ * The subagent panel lists three different things under one word: a subagent
  * with its own conversation, a plan, and a COMMAND. Opening any of them drew
  * the same thing — a chat pane, a "Message subagent" box, and, for a command,
  * an empty transcript, because a command has never said anything to anybody.
@@ -22,10 +22,10 @@
  * 3. **The row itself**, which always has the command in `what` and the last
  *    thing said about it in `doing` or `result`.
  *
- * Nothing here is brand-shaped. A row that only reaches tier 3 is drawn as a
+ * Nothing here is provider-shaped. A row that only reaches tier 3 is drawn as a
  * terminal with less written on it, not as a chat.
  */
-import type { SentAway, TranscriptItem, TranscriptTool } from '@/workbench/fold';
+import type { SubagentRow, TranscriptItem, TranscriptTool } from '@/workbench/fold';
 import type { TerminalRun } from '@/workbench/protocol';
 import { isOver } from '@/workbench/protocol';
 
@@ -46,10 +46,10 @@ const ENDED: Record<string, Outcome> = {
  * The call that sent this row off.
  *
  * By the call id, falling back to the row's own — the same key every other part
- * of this app looks a sent-off agent up by, and the two are different strings
+ * of this app looks a subagent up by, and the two are different strings
  * (see `saidBy`).
  */
-function callThatSent(items: TranscriptItem[], row: Pick<SentAway, 'id' | 'toolCallId'>): TranscriptTool | undefined {
+function callThatSent(items: TranscriptItem[], row: Pick<SubagentRow, 'id' | 'toolCallId'>): TranscriptTool | undefined {
   const sentBy = row.toolCallId ?? row.id;
   return items.find((item): item is TranscriptTool => item.kind === 'tool' && item.id === sentBy);
 }
@@ -64,8 +64,8 @@ function said(call: TranscriptTool | undefined, field: string): string {
  * What has been printed, without printing any of it twice.
  *
  * A background command reaches here from two directions at once: the call that
- * launched it printed the launch, and the row carries the newest line the kit
- * has said about it. Usually they differ; sometimes the kit's line is the whole
+ * launched it printed the launch, and the row carries the newest line the SDK
+ * has said about it. Usually they differ; sometimes the SDK's line is the whole
  * output again, and stacking them would show a reader the same build twice and
  * make them wonder which end is current.
  */
@@ -84,7 +84,7 @@ function printed(parts: (string | null | undefined)[]): string {
 }
 
 /**
- * The terminal to draw for a sent-off command, and what to say about its end.
+ * The terminal to draw for a background command, and what to say about its end.
  *
  * `outcome` is `undefined` when the terminal itself knows — the pane reads the
  * exit code — and an `Outcome` when only the row does. Null is never returned
@@ -92,7 +92,7 @@ function printed(parts: (string | null | undefined)[]): string {
  * and an empty grid under its own command line says that honestly.
  */
 export function commandRun(
-  row: SentAway,
+  row: SubagentRow,
   items: TranscriptItem[],
   seconds: number,
 ): { run: TerminalRun; outcome?: Outcome | null } {
@@ -122,7 +122,7 @@ export function commandRun(
     // working. That is a command sent to the background — the call that
     // launched it returned at once, and `sleep 300` did not. The code that
     // call exited with is the launcher's, so putting `exit 0` under a command
-    // that is still running would be the screen telling the reader two
+    // that is still running would be the screen telling the user two
     // different things at once (measured against Claude, 2026-09-04: the pane
     // read `running` in its header and `✓ exit 0` on the same terminal).
     return { run: { ...ours, exitCode: null, signal: null, running: true }, outcome: null };

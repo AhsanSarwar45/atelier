@@ -1,43 +1,43 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PictureViewer } from '@/workbench/picture-viewer';
+import { ImageViewer } from '@/workbench/image-viewer';
 import type { ImagePayload } from '@/workbench/protocol';
 import { clampPan, panLimit, pinched, spread, wheelFactor, zoomedAbout, type ImageTransform } from '@/workbench/zoom-pan';
 
-const image: ImagePayload = { mime: 'image/png', dataUrl: 'data:image/png;base64,picture', alt: 'A detailed picture' };
+const image: ImagePayload = { mime: 'image/png', dataUrl: 'data:image/png;base64,image', alt: 'A detailed image' };
 
 describe('zooming and panning a chat image', () => {
   it('zooms with controls, pans by dragging, and resets both', () => {
-    render(<PictureViewer image={image} onClose={vi.fn()} />);
-    const viewport = screen.getByTestId('picture-zoom-viewport');
+    render(<ImageViewer image={image} onClose={vi.fn()} />);
+    const viewport = screen.getByTestId('image-zoom-viewport');
     Object.assign(viewport, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
 
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
-    expect(screen.getByTestId('picture-transform')).toHaveAttribute('data-scale', '1.5');
-    expect(screen.getByTestId('picture-zoom-level')).toHaveTextContent('150%');
+    expect(screen.getByTestId('image-transform')).toHaveAttribute('data-scale', '1.5');
+    expect(screen.getByTestId('image-zoom-level')).toHaveTextContent('150%');
 
     fireEvent.pointerDown(viewport, { pointerId: 1, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(viewport, { pointerId: 1, clientX: 145, clientY: 125 });
     fireEvent.pointerUp(viewport, { pointerId: 1 });
-    expect(screen.getByTestId('picture-transform')).toHaveAttribute('data-pan-x', '45');
-    expect(screen.getByTestId('picture-transform')).toHaveAttribute('data-pan-y', '25');
+    expect(screen.getByTestId('image-transform')).toHaveAttribute('data-pan-x', '45');
+    expect(screen.getByTestId('image-transform')).toHaveAttribute('data-pan-y', '25');
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset zoom and position' }));
-    expect(screen.getByTestId('picture-transform')).toHaveAttribute('data-scale', '1');
-    expect(screen.getByTestId('picture-transform')).toHaveAttribute('data-pan-x', '0');
-    expect(screen.getByTestId('picture-transform')).toHaveAttribute('data-pan-y', '0');
+    expect(screen.getByTestId('image-transform')).toHaveAttribute('data-scale', '1');
+    expect(screen.getByTestId('image-transform')).toHaveAttribute('data-pan-x', '0');
+    expect(screen.getByTestId('image-transform')).toHaveAttribute('data-pan-y', '0');
   });
 
   it('zooms with the wheel, out again to where it started, and back to fitted on a double click', () => {
-    render(<PictureViewer image={image} onClose={vi.fn()} />);
-    const viewport = screen.getByTestId('picture-zoom-viewport');
-    const layer = () => screen.getByTestId('picture-transform');
+    render(<ImageViewer image={image} onClose={vi.fn()} />);
+    const viewport = screen.getByTestId('image-zoom-viewport');
+    const layer = () => screen.getByTestId('image-transform');
 
     fireEvent.wheel(viewport, { deltaY: -100 });
     const zoomed = Number(layer().getAttribute('data-scale'));
     expect(zoomed).toBeGreaterThan(1.2);
-    expect(screen.getByTestId('picture-zoom-level')).toHaveTextContent(`${Math.round(zoomed * 100)}%`);
+    expect(screen.getByTestId('image-zoom-level')).toHaveTextContent(`${Math.round(zoomed * 100)}%`);
 
     // Exponential steps, so a notch back out lands exactly where it began
     // rather than somewhere near it.
@@ -51,12 +51,12 @@ describe('zooming and panning a chat image', () => {
   });
 
   it('never zooms past its bounds however hard the wheel is turned', () => {
-    render(<PictureViewer image={image} onClose={vi.fn()} />);
-    const viewport = screen.getByTestId('picture-zoom-viewport');
+    render(<ImageViewer image={image} onClose={vi.fn()} />);
+    const viewport = screen.getByTestId('image-zoom-viewport');
     for (let i = 0; i < 40; i += 1) fireEvent.wheel(viewport, { deltaY: -100 });
-    expect(screen.getByTestId('picture-transform')).toHaveAttribute('data-scale', '5');
+    expect(screen.getByTestId('image-transform')).toHaveAttribute('data-scale', '5');
     for (let i = 0; i < 60; i += 1) fireEvent.wheel(viewport, { deltaY: 100 });
-    expect(screen.getByTestId('picture-transform')).toHaveAttribute('data-scale', '1');
+    expect(screen.getByTestId('image-transform')).toHaveAttribute('data-scale', '1');
   });
 });
 
@@ -65,7 +65,7 @@ describe('the maths that keeps the pixel under the pointer', () => {
     const at = { x: 120, y: -40 };
     const before: ImageTransform = { scale: 1.4, x: 30, y: 12 };
     const after = zoomedAbout(before, 3.2, at);
-    // Where the picture-point under the anchor is drawn, before and after.
+    // Where the image-point under the anchor is drawn, before and after.
     const drawn = (t: ImageTransform) => ({
       x: t.x + t.scale * ((at.x - before.x) / before.scale),
       y: t.y + t.scale * ((at.y - before.y) / before.scale),
@@ -84,7 +84,7 @@ describe('the maths that keeps the pixel under the pointer', () => {
   });
 });
 
-describe('how far a picture may be dragged', () => {
+describe('how far an image may be dragged', () => {
   const box = { width: 400, height: 300 };
 
   it('cannot be moved at all while it fits', () => {
@@ -113,7 +113,7 @@ describe('a wheel notch', () => {
     expect(wheelFactor(-100, 0, false)).toBeGreaterThan(1);
   });
 
-  it('steps harder for a trackpad pinch, which arrives with ctrl held', () => {
+  it('steps harder for a trackpad pinch, which arrives with ctrl pressed', () => {
     expect(wheelFactor(-10, 0, true)).toBeGreaterThan(wheelFactor(-10, 0, false));
   });
 
@@ -137,7 +137,7 @@ describe('two fingers', () => {
   it('keeps the point under the midpoint under the midpoint', () => {
     const start = { gap: 100, mid: { x: 90, y: -30 }, transform: { scale: 1.4, x: 22, y: -8 } };
     const out = pinched(start, { gap: 250, mid: start.mid }, 0.25, 8);
-    // Where the picture-point under the fingers is drawn, after.
+    // Where the image-point under the fingers is drawn, after.
     const p = {
       x: (start.mid.x - start.transform.x) / start.transform.scale,
       y: (start.mid.y - start.transform.y) / start.transform.scale,
@@ -146,7 +146,7 @@ describe('two fingers', () => {
     expect(out.y + out.scale * p.y).toBeCloseTo(start.mid.y, 9);
   });
 
-  it('moves the picture with the hand when the gap does not change', () => {
+  it('moves the image with the hand when the gap does not change', () => {
     const out = pinched(began(120, { x: 10, y: 10 }), { gap: 120, mid: { x: -50, y: 45 } }, 0.25, 8);
     expect(out.scale).toBe(1);
     expect(out.x).toBeCloseTo(-60, 9);
@@ -192,15 +192,15 @@ describe('two fingers', () => {
   });
 });
 
-describe('a picture under two fingers', () => {
+describe('an image under two fingers', () => {
   it('pinches open, and the second finger does not drag it as well', () => {
-    render(<PictureViewer image={image} onClose={vi.fn()} />);
-    const viewport = screen.getByTestId('picture-zoom-viewport');
+    render(<ImageViewer image={image} onClose={vi.fn()} />);
+    const viewport = screen.getByTestId('image-zoom-viewport');
     Object.assign(viewport, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
-    const layer = () => screen.getByTestId('picture-transform');
+    const layer = () => screen.getByTestId('image-transform');
 
     // Both fingers down: whatever the first one had started is abandoned, and
-    // the picture is not being dragged.
+    // the image is not being dragged.
     fireEvent.pointerDown(viewport, { pointerId: 1, clientX: 160, clientY: 200 });
     fireEvent.pointerDown(viewport, { pointerId: 2, clientX: 240, clientY: 200 });
     expect(viewport).not.toHaveAttribute('data-dragging');
@@ -215,27 +215,27 @@ describe('a picture under two fingers', () => {
     expect(Number(layer().getAttribute('data-scale'))).toBeCloseTo(3, 6);
   });
 
-  it('pinches a picture that fits, which cannot be dragged at all', () => {
-    render(<PictureViewer image={image} onClose={vi.fn()} />);
-    const viewport = screen.getByTestId('picture-zoom-viewport');
+  it('pinches an image that fits, which cannot be dragged at all', () => {
+    render(<ImageViewer image={image} onClose={vi.fn()} />);
+    const viewport = screen.getByTestId('image-zoom-viewport');
     Object.assign(viewport, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
     // jsdom lays nothing out, and an unmeasured box has no pan limit by
     // decision, so the box has to be given a size for this to be the case it
-    // says it is: a picture exactly filling it, with nowhere to be dragged.
+    // says it is: an image exactly filling it, with nowhere to be dragged.
     Object.defineProperty(viewport, 'clientWidth', { value: 400, configurable: true });
     Object.defineProperty(viewport, 'clientHeight', { value: 300, configurable: true });
 
-    // One finger on a fitted picture moves nothing — there is nowhere to go.
+    // One finger on a fitted image moves nothing — there is nowhere to go.
     fireEvent.pointerDown(viewport, { pointerId: 1, clientX: 160, clientY: 200 });
     fireEvent.pointerMove(viewport, { pointerId: 1, clientX: 220, clientY: 260 });
-    expect(screen.getByTestId('picture-transform')).toHaveAttribute('data-pan-x', '0');
+    expect(screen.getByTestId('image-transform')).toHaveAttribute('data-pan-x', '0');
 
-    // The second finger still has to be seen, or a fitted picture could never
+    // The second finger still has to be seen, or a fitted image could never
     // be opened up at all — which is why a pointer is recorded whether or not
-    // the picture can be dragged.
+    // the image can be dragged.
     fireEvent.pointerDown(viewport, { pointerId: 2, clientX: 300, clientY: 260 });
     fireEvent.pointerMove(viewport, { pointerId: 1, clientX: 160, clientY: 260 });
     fireEvent.pointerMove(viewport, { pointerId: 2, clientX: 400, clientY: 260 });
-    expect(Number(screen.getByTestId('picture-transform').getAttribute('data-scale'))).toBeGreaterThan(1.2);
+    expect(Number(screen.getByTestId('image-transform').getAttribute('data-scale'))).toBeGreaterThan(1.2);
   });
 });

@@ -1,7 +1,7 @@
 /**
- * What waits on the owner besides a chat's own permission question: a task in
+ * What waits on the user besides a chat's own permission question: a task in
  * review, a task proposal and a plan change (server, `workbench::waiting`).
- * Nothing in a grid waits on the owner.
+ * Nothing in a grid waits on the user.
  *
  * One list for the whole app, read once and kept current from the live feed,
  * so the composer bar, the rail, the project list and the Tasks tab cannot
@@ -19,7 +19,7 @@ import { onWorkbench } from '@/workbench/live-wire';
 
 export type WaitingKind = 'review' | 'proposal' | 'amend';
 
-/** One thing waiting on the owner, as the server hands it over. */
+/** One thing waiting on the user, as the server hands it over. */
 export interface Waiting {
   /** One occurrence of it: a task handed in again is a new key. */
   key: string;
@@ -44,7 +44,7 @@ export interface Waiting {
 export async function readWaiting(projectId?: string): Promise<Waiting[]> {
   const query = projectId ? `?project=${encodeURIComponent(projectId)}` : '';
   const answer = await request(`/api/workbench/waiting${query}`);
-  if (!answer.ok) throw new Error(`what is waiting could not be read: ${answer.status}`);
+  if (!answer.ok) throw new Error(`what is waiting could not be loaded: ${answer.status}`);
   return (await answer.json()) as Waiting[];
 }
 
@@ -68,7 +68,7 @@ function reload(): void {
   }
   asking = readWaiting()
     .then((found) => {
-      // Only what reads as an item: a list that is not one draws nothing.
+      // Only what reads as an item: anything else renders nothing.
       items = Array.isArray(found) ? found.filter((item) => typeof item?.key === 'string' && typeof item?.kind === 'string') : NONE;
       tell();
     })
@@ -118,7 +118,7 @@ export function refreshWaiting(): void {
   if (stopFeed) reload();
 }
 
-/** Everything waiting on the owner, in every project, oldest first. */
+/** Everything waiting on the user, in every project, oldest first. */
 export function useWaiting(): Waiting[] {
   return useSyncExternalStore(subscribe, () => items, () => NONE);
 }
@@ -146,9 +146,9 @@ export function countsByProject(all: Waiting[]): Map<string, number> {
 
 /**
  * The word a chat's row says: "Review" for one review and nothing else,
- * otherwise "Waiting for you". Null when nothing waits.
+ * otherwise "Needs input". Null when nothing waits.
  */
 export function badgeWord(inChat: Waiting[]): string | null {
   if (inChat.length === 0) return null;
-  return inChat.length === 1 && inChat[0].kind === 'review' ? 'Review' : 'Waiting for you';
+  return inChat.length === 1 && inChat[0].kind === 'review' ? 'Review' : 'Needs input';
 }

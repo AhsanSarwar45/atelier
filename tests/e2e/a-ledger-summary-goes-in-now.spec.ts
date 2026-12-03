@@ -4,7 +4,7 @@
  *
  * - A chat in a long turn is attached to a topic with one entry: its turn is
  *   interrupted, the transcript shows one automated row "Ledger summary:
- *   <slug>, 1 entry", and the queue above the writing box never holds it.
+ *   <slug>, 1 entry", and the queue above the message input never holds it.
  * - A message an orchestrator queues for its busy worker (`worker send
  *   --queue`) waits in the worker's queue under its label, not its raw text.
  * - At phone width neither overflows the screen.
@@ -93,7 +93,7 @@ async function watchQueueFor(page: Page, text: string) {
   await page.evaluate((text) => {
     const seen: string[] = [];
     const look = () => {
-      for (const card of document.querySelectorAll('[data-testid="held-message"]')) {
+      for (const card of document.querySelectorAll('[data-testid="queued-message"]')) {
         const said = card.textContent ?? '';
         if (said.includes(text) && !seen.includes(said)) seen.push(said);
       }
@@ -108,7 +108,7 @@ test('a ledger summary interrupts a busy chat and never waits in its queue', asy
   test.setTimeout(180_000);
   mkdirSync(SHOTS, { recursive: true });
   const { id: chat } = (await command(request, {
-    type: 'session.start', projectId: project!.id, projectPath: project!.path, brand: 'claude', permissionMode: 'bypassPermissions',
+    type: 'session.start', projectId: project!.id, projectPath: project!.path, provider: 'claude', permissionMode: 'bypassPermissions',
   })) as { id: string };
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -141,13 +141,13 @@ test('a ledger summary interrupts a busy chat and never waits in its queue', asy
   // read the summary as its next prompt.
   await expect(page.getByText('Prompt for the passphrase in the UI').first()).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(2_000);
-  await expect(page.getByTestId('held-message').filter({ hasText: 'Ledger' })).toHaveCount(0);
+  await expect(page.getByTestId('queued-message').filter({ hasText: 'Ledger' })).toHaveCount(0);
   const queueSeen = await page.evaluate(() => (window as unknown as { queueSeen: string[] }).queueSeen);
   expect(queueSeen, 'a queue card for the ledger summary was drawn').toEqual([]);
   await expect(row).toHaveCount(1);
 
   await row.getByTestId('automated-message-toggle').click();
-  await expect(row.getByTestId('automated-message-full')).toContainText('Carry on with what you were doing.');
+  await expect(row.getByTestId('automated-message-full')).toContainText('Continue with what you were doing.');
   await row.getByTestId('automated-message-toggle').click();
   await row.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/1-desktop-ledger-summary-row.png` });
@@ -171,9 +171,9 @@ test('a line an orchestrator queues for its busy worker shows its label in the q
   test.setTimeout(180_000);
   mkdirSync(SHOTS, { recursive: true });
   const { id: orchestrator } = (await command(request, {
-    type: 'session.start', projectId: project!.id, projectPath: project!.path, brand: 'claude',
+    type: 'session.start', projectId: project!.id, projectPath: project!.path, provider: 'claude',
   })) as { id: string };
-  await command(request, { type: 'session.workers', sessionId: orchestrator, workers: { brand: 'claude' } });
+  await command(request, { type: 'session.workers', sessionId: orchestrator, workers: { provider: 'claude' } });
 
   const started = worker(orchestrator, ['start', '--title', 'tests'], LONG);
   const tests = /Started worker (\S+)\./.exec(started)?.[1];
@@ -186,9 +186,9 @@ test('a line an orchestrator queues for its busy worker shows its label in the q
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/project?id=${project!.id}&tab=chat&chat=${tests}`);
   await page.getByTestId('chat-tab').waitFor({ timeout: 60_000 });
-  const card = page.getByTestId('held-message');
+  const card = page.getByTestId('queued-message');
   await expect(card).toHaveCount(1, { timeout: 15_000 });
-  await expect(card.getByTestId('held-message-text')).toHaveText('Message from the main chat');
+  await expect(card.getByTestId('queued-message-text')).toHaveText('Message from the main chat');
   await expect(card).not.toContainText(QUEUED);
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/3-desktop-queue-shows-label.png` });

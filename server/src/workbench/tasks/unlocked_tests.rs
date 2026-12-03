@@ -1,12 +1,12 @@
 //! Nothing is locked while a task is worked (docs/tasks.md, "Approval and
-//! review"). Editing a check file, a helper beside it or the harness never
+//! review"). Editing a check file, a test helper beside it or the harness never
 //! refuses start, check or done; done flags each changed file for the
 //! owner, and warns the agent that edited it.
 //!
 //! Each assertion that the old lock would break says `LOCKED:`.
 
-use super::gate::tests::check;
-use super::checks::{self, Gate, Run};
+use super::check_state::tests::check;
+use super::checks::{self, CheckResults, Run};
 use super::{apply, get, Outcome, Request, TaskError};
 use crate::workbench::store::Store;
 use serde_json::{json, Value};
@@ -19,7 +19,7 @@ fn store() -> (tempfile::TempDir, Store) {
     (directory, store)
 }
 
-fn ask(store: &Store, action: &str, number: Option<i64>, payload: Value, gate: Option<Gate>) -> Result<Outcome, TaskError> {
+fn ask(store: &Store, action: &str, number: Option<i64>, payload: Value, check_results: Option<CheckResults>) -> Result<Outcome, TaskError> {
     apply(store, &Request {
         action: action.into(),
         actor: "agent".into(),
@@ -27,7 +27,7 @@ fn ask(store: &Store, action: &str, number: Option<i64>, payload: Value, gate: O
         project: "p".into(),
         number,
         payload: super::decided(payload),
-        gate,
+        check_results,
         now: 1,
         ..Default::default()
     })
@@ -42,7 +42,7 @@ fn allowed(action: &str, result: Result<Outcome, TaskError>) -> Outcome {
 }
 
 /// A feature with criteria export (check a in tests/a.rs) and images (check
-/// i in tests/i.rs). tests/common.rs is a helper beside them and Cargo.toml
+/// i in tests/i.rs). tests/common.rs is a test helper beside them and Cargo.toml
 /// the harness.
 fn plan() -> Value {
     json!({"outcome": "o", "criteria": [
@@ -51,26 +51,26 @@ fn plan() -> Value {
     ]})
 }
 
-fn measured(exit: i32, output: &str, changed: &[&str]) -> Gate {
+fn measured(exit: i32, output: &str, changed: &[&str]) -> CheckResults {
     let hashes = ["tests/a.rs", "tests/i.rs", "tests/common.rs", "Cargo.toml"]
         .iter()
         .map(|path| (path.to_string(), if changed.contains(path) { "changed" } else { "approved" }.to_string()))
         .collect();
-    let mut gate = Gate { head: Some("abc1234".into()), hashes, harness: vec!["Cargo.toml".into()], ..Default::default() };
+    let mut check_results = CheckResults { head: Some("abc1234".into()), hashes, harness: vec!["Cargo.toml".into()], ..Default::default() };
     for (item, name) in [("export", "a"), ("images", "i")] {
         let run = Run { command: format!("cargo test {name}"), exit, output: output.into(), output_tail: output.into(), ..Default::default() };
-        gate.runs.entry(item.to_string()).or_default().insert(name.to_string(), run);
+        check_results.runs.entry(item.to_string()).or_default().insert(name.to_string(), run);
     }
-    gate
+    check_results
 }
 
 #[test]
-fn a_changed_check_file_helper_or_harness_refuses_nothing_and_is_flagged_at_done() {
+fn a_changed_check_file_test_helper_or_harness_refuses_nothing_and_is_flagged_at_done() {
     let (_d, store) = store();
     let payload = json!({"type": "feature", "title": "T", "why": "W", "plan": plan()});
     let number = ask(&store, "create", None, payload, Some(measured(0, "", &[]))).unwrap().task.number;
 
-    // The agent edits a helper and the check file before starting.
+    // The agent edits a test helper and the check file before starting.
     let red = measured(101, "test a ... FAILED", &["tests/common.rs", "tests/a.rs"]);
     allowed("start", ask(&store, "start", Some(number), json!({}), Some(red)));
 
@@ -84,7 +84,7 @@ fn a_changed_check_file_helper_or_harness_refuses_nothing_and_is_flagged_at_done
     allowed("done", ask(&store, "done", Some(number), done, Some(green)));
 
     let task = get(store.connection(), "p", number).unwrap().unwrap();
-    let flagged: Vec<String> = task.gate.as_ref().unwrap()["flags"]
+    let flagged: Vec<String> = task.check_state.as_ref().unwrap()["flags"]
         .as_array()
         .into_iter()
         .flatten()
@@ -92,7 +92,7 @@ fn a_changed_check_file_helper_or_harness_refuses_nothing_and_is_flagged_at_done
         .filter_map(|flag| flag["path"].as_str().map(str::to_string))
         .collect();
     for path in ["tests/a.rs", "tests/common.rs", "Cargo.toml"] {
-        assert!(flagged.iter().any(|one| one == path), "the owner is not told {path} changed: {flagged:?}");
+        assert!(flagged.iter().any(|one| one == path), "the user is not told {path} changed: {flagged:?}");
     }
     assert!(!flagged.iter().any(|one| one == "tests/i.rs"), "an unchanged file is not flagged: {flagged:?}");
 }
@@ -110,27 +110,27 @@ async fn a_weakened_check_runs_but_the_agent_is_warned() {
         "red": "value FAILED", "files": ["tests/value.sh"]});
     let plan = json!({"outcome": "o", "criteria": [{"id": "export", "text": "x", "checks": [real]}]});
     let (_d, store) = store();
-    let draft = checks::draft_gate(dir, "feature", &plan, &[]);
+    let draft = checks::draft_check_results(dir, "feature", &plan, &[]);
     let payload = json!({"type": "feature", "title": "T", "why": "W", "plan": plan});
     let number = ask(&store, "create", None, payload, Some(draft)).unwrap().task.number;
     let task = || get(store.connection(), "p", number).unwrap().unwrap();
     let measure = |measure: checks::Measure| {
         let task = task();
-        async move { checks::measure(dir, &task.kind, &task.plan, task.gate.as_ref().unwrap(), measure, 1).await }
+        async move { checks::measure(dir, &task.kind, &task.plan, task.check_state.as_ref().unwrap(), measure, 1).await }
     };
-    let gate = measure(checks::Measure::Start).await;
-    allowed("start", ask(&store, "start", Some(number), json!({}), Some(gate)));
+    let check_results = measure(checks::Measure::Start).await;
+    allowed("start", ask(&store, "start", Some(number), json!({}), Some(check_results)));
 
     // The code is not fixed; the check is weakened instead.
     commit_file(dir, "tests/value.sh", "true\n");
-    let gate = measure(checks::Measure::Item("export".into())).await;
-    let outcome = allowed("check", ask(&store, "check", Some(number), json!({"item": "export"}), Some(gate)));
+    let check_results = measure(checks::Measure::Item("export".into())).await;
+    let outcome = allowed("check", ask(&store, "check", Some(number), json!({"item": "export"}), Some(check_results)));
     assert_eq!(outcome.detail["met"], true, "LOCKED: the edited check was not run as it is: {}", outcome.summary);
     assert!(outcome.summary.contains("Warning: you edited tests/value.sh"), "the agent is not warned: {}", outcome.summary);
 
-    let gate = measure(checks::Measure::Done { test_command: None }).await;
-    allowed("done", ask(&store, "done", Some(number), json!({"summary": "s", "commits": ["abcdef1"], "result": {}}), Some(gate)));
-    let flags = task().gate.unwrap()["flags"].clone();
+    let check_results = measure(checks::Measure::Done { test_command: None }).await;
+    allowed("done", ask(&store, "done", Some(number), json!({"summary": "s", "commits": ["abcdef1"], "result": {}}), Some(check_results)));
+    let flags = task().check_state.unwrap()["flags"].clone();
     let kinds: Vec<(String, String)> = flags
         .as_array()
         .into_iter()

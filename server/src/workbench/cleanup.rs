@@ -1,7 +1,7 @@
-//! Clearing old chats by the owner's rules.
+//! Clearing old chats by the user's rules.
 //!
 //! A rule names an age, what to do with chats older than that — delete the
-//! whole chat, archive it, remove only its pictures or only its other files,
+//! whole chat, archive it, remove only its images or only its other files,
 //! or shorten its long tool output — and optionally one project. Rules are
 //! kept in the settings table as one list (`storage.cleanup.rules`); none are
 //! set by default, and with none set nothing is ever removed.
@@ -10,10 +10,10 @@
 //! rule says it will do is what it does. Whole chats go through the same
 //! delete a person's own delete takes, provider record included. An archived
 //! chat leaves the record for a compressed file of its own and can be put
-//! back; a rule that deletes chats deletes archives of that age too. Pictures
+//! back; a rule that deletes chats deletes archives of that age too. Images
 //! and files are marked removed in the storage index and their stored file is
 //! deleted once no chat still shows it. Chats linked to a card that is still
-//! open are left alone unless the owner turns that off.
+//! open are left alone unless the user turns that off.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -26,7 +26,7 @@ use serde_json::{json, Map, Value};
 
 use super::protocol::{Command, CommandKind};
 use super::registry::WorkbenchRegistry;
-use super::storage_index::{Holders, Indexed, Kind, StorageIndex};
+use super::storage_index::{AssetReferences, Indexed, Kind, StorageIndex};
 use super::store::{self as chat_store, ArchivedChat};
 
 pub const RULES: &str = "storage.cleanup.rules";
@@ -49,7 +49,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(3600);
 const RUN_EVERY: chrono::Duration = chrono::Duration::hours(23);
 
 /// A stored file no chat shows is only called unused once it is this old, so
-/// a picture on its way into a chat is never taken.
+/// an image on its way into a chat is never taken.
 const UNUSED_AFTER: Duration = Duration::from_secs(7 * 24 * 3600);
 
 /// How recently the installed copy must have said what it shows before any
@@ -197,7 +197,7 @@ pub struct Effect {
     pub id: String,
     /// Chats the rule deletes or archives, or chats it removes from.
     pub chats: usize,
-    /// Pictures or files removed, or tool outputs shortened.
+    /// Images or files removed, or tool outputs shortened.
     pub items: usize,
     /// About how many bytes it frees.
     pub bytes: u64,
@@ -214,7 +214,7 @@ pub struct Plan {
     pub drop: Vec<String>,
     /// Chats whose long tool output is shortened.
     pub trim: Vec<String>,
-    /// Pictures or files to mark removed, through the chat's newest event.
+    /// Images or files to mark removed, through the chat's newest event.
     pub clear: Vec<(String, Kind, i64)>,
     /// Stored files no chat would show once the rest is done.
     pub free: Vec<String>,
@@ -396,7 +396,7 @@ pub struct BigChat {
     pub last_at: String,
     /// Its events in the chat record.
     pub bytes: u64,
-    /// Pictures and files only it shows.
+    /// Images and files only it shows.
     pub media: u64,
     pub active: bool,
 }
@@ -452,10 +452,10 @@ impl Cleaner {
     /// Whether this copy may delete files from the store: always, unless the
     /// store is shared with the installed copy and that copy has not said
     /// what it shows lately. A copy too old to say so would otherwise lose
-    /// the pictures its chats show without anything saying it.
+    /// the images its chats show without anything saying it.
     pub fn may_delete_files(&self) -> bool {
         match (&self.owner, &self.media) {
-            (Some(owner), Some(media)) => Holders::beside(media).published_lately(owner, OWNER_FRESH),
+            (Some(owner), Some(media)) => AssetReferences::beside(media).published_lately(owner, OWNER_FRESH),
             _ => true,
         }
     }
@@ -481,7 +481,7 @@ impl Cleaner {
             let archived = chat_store::archived_chats(&archive);
             indexed.archived = archived.iter().map(|a| (a.id.clone(), a.assets.clone())).collect();
             if let Some(media) = &media {
-                shared_holders(&index, media, &mut indexed, refreshed)?;
+                shared_references(&index, media, &mut indexed, refreshed)?;
             }
             let chats = read_chats(&chats_db)?;
             let mut sizes = HashMap::new();
@@ -516,7 +516,7 @@ impl Cleaner {
     }
 
     /// Catch the index up and write down what this copy shows. Blocking:
-    /// the upkeep thread calls it (`job`).
+    /// the maintenance thread calls it (`job`).
     ///
     /// `published` is what the index and the archive looked like when the
     /// list was last written. While neither has moved the list is not read
@@ -530,11 +530,11 @@ impl Cleaner {
         let now = (self.index.changes(), std::fs::metadata(&self.archive).and_then(|m| m.modified()).ok());
         let copy = std::fs::canonicalize(self.index.chats_path()).unwrap_or_else(|_| self.index.chats_path().to_path_buf());
         if published.as_ref() == Some(&now) {
-            return Holders::beside(media).still_stands(&copy);
+            return AssetReferences::beside(media).still_stands(&copy);
         }
         let mut indexed = self.index.read()?;
         indexed.archived = archived_assets(&self.archive);
-        shared_holders(&self.index, media, &mut indexed, true)?;
+        shared_references(&self.index, media, &mut indexed, true)?;
         *published = Some(now);
         Ok(())
     }
@@ -544,13 +544,13 @@ impl Cleaner {
     async fn reclaim_step(registry: &WorkbenchRegistry) -> Result<(i64, u64), String> {
         let answer = registry
             .database()
-            .upkeep(|store| {
+            .maintenance(|store| {
                 if !store.reclaims_space().map_err(|e| e.to_string())? {
                     return Ok(json!([0, 0]));
                 }
-                let before = crate::upkeep::thread_bytes();
+                let before = crate::maintenance::thread_bytes();
                 let left = store.reclaim(RECLAIM_STEP).map_err(|e| e.to_string())?;
-                let spent = match (before, crate::upkeep::thread_bytes()) {
+                let spent = match (before, crate::maintenance::thread_bytes()) {
                     (Some(before), Some(now)) => now.saturating_sub(before),
                     _ => 0,
                 };
@@ -627,7 +627,7 @@ impl Cleaner {
             let id = id.clone();
             let trimmed = registry
                 .database()
-                .upkeep(move |store| {
+                .maintenance(move |store| {
                     store
                         .trim_tool_output(&id)
                         .map(|(events, _)| json!(events))
@@ -682,7 +682,7 @@ impl Cleaner {
     /// Delete these stored files where no chat or archive of any copy still
     /// shows them, read again now so a file a chat began to show meanwhile is
     /// kept. Nothing is deleted while `may_delete_files` says no. How many
-    /// pictures and other files went.
+    /// images and other files went.
     pub async fn free_files(&self, candidates: HashSet<String>) -> Result<(usize, usize), String> {
         let Some(media) = self.media.clone() else {
             return Ok((0, 0));
@@ -696,7 +696,7 @@ impl Cleaner {
             index.refresh()?;
             let mut now = index.read()?;
             now.archived = archived_assets(&archive);
-            shared_holders(&index, &media, &mut now, true)?;
+            shared_references(&index, &media, &mut now, true)?;
             let (mut images, mut files) = (0, 0);
             for asset in candidates {
                 if now.in_use(&asset, &HashSet::new()) {
@@ -718,7 +718,7 @@ impl Cleaner {
         .map_err(|e| e.to_string())?
     }
 
-    /// Stored files that no chat or archive shows, here or in any copy that
+    /// Stored files not used by any chat or archive, here or in any copy that
     /// says what it shows, and that have been in the store a while. Only
     /// counted once every chat is measured; before that, none.
     pub async fn unused(&self, found: &Gathered) -> Unused {
@@ -757,7 +757,7 @@ impl Cleaner {
         self.free_files(candidates).await
     }
 
-    /// Delete or archive chats by hand, and free what only they showed.
+    /// Delete or archive chats manually, and free what only they showed.
     pub async fn clear_chats(&self, registry: &WorkbenchRegistry, ids: &[String], archive: bool) -> Result<Value, String> {
         let Ok(_running) = self.running.try_lock() else {
             return Err("A cleanup is already running.".into());
@@ -805,7 +805,7 @@ impl Cleaner {
         let dir = self.archive.clone();
         registry
             .database()
-            .upkeep(move |store| {
+            .maintenance(move |store| {
                 store
                     .restore_session(&id, &dir)
                     .map(|()| Value::Null)
@@ -824,7 +824,7 @@ impl Cleaner {
         let at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         registry
             .database()
-            .upkeep(move |store| {
+            .maintenance(move |store| {
                 store
                     .archive_session(&id, &dir, &at)
                     .map(|_| Value::Null)
@@ -845,12 +845,12 @@ impl Cleaner {
                 .database()
                 .session_by_external_id(external.clone())
                 .await?
-                .is_some_and(|live| live.brand == session.brand);
+                .is_some_and(|live| live.provider == session.provider);
             if !reopened {
                 super::acp::client::delete_session(&session).await?;
                 // As a person's delete does: Codex's own delete leaves the
                 // thread's rows and files, and the archive goes either way.
-                if session.brand == "codex" {
+                if session.provider == "codex" {
                     let home = super::codex_sweep::home_for(registry, session.profile.as_deref());
                     let thread = external.clone();
                     let forgotten = tokio::task::spawn_blocking(move || super::codex_sweep::forget_thread(&home, &thread))
@@ -872,14 +872,14 @@ impl Cleaner {
         let gone = id.to_string();
         registry
             .database()
-            .upkeep(move |store| store.unshelve(&gone).map(|()| Value::Null).map_err(|e| e.to_string()))
+            .maintenance(move |store| store.unshelve(&gone).map(|()| Value::Null).map_err(|e| e.to_string()))
             .await?;
         self.free_files(assets).await?;
         Ok(())
     }
 
     /// Hand the chat record's unused pages back to the disk, a step at a
-    /// time, after a cleanup the owner asked for. Does nothing until the
+    /// time, after a cleanup the user asked for. Does nothing until the
     /// record has been shrunk once (`compact`).
     pub async fn reclaim(&self, registry: &WorkbenchRegistry) {
         loop {
@@ -887,7 +887,7 @@ impl Cleaner {
                 Ok((left, _)) if left > 0 => tokio::task::yield_now().await,
                 Ok(_) => break,
                 Err(error) => {
-                    tracing::warn!(%error, "chat record space not handed back");
+                    tracing::warn!(%error, "database space not reclaimed");
                     break;
                 }
             }
@@ -912,14 +912,14 @@ impl Cleaner {
         if let Some(disk) = self.chats_db.parent().and_then(super::disk_usage::disk) {
             if disk.free < needed {
                 return Err(format!(
-                    "Not enough free space. Shrinking needs about {} free.",
+                    "Not enough disk space. Compacting needs about {} free.",
                     words(needed)
                 ));
             }
         }
         registry
             .database()
-            .upkeep(|store| store.compact().map(|()| Value::Null).map_err(|e| e.to_string()))
+            .maintenance(|store| store.compact().map(|()| Value::Null).map_err(|e| e.to_string()))
             .await?;
         let after = record_bytes(&self.chats_db);
         Ok(json!({"before": size, "after": after}))
@@ -1007,13 +1007,13 @@ fn unused_files(media: &Path, indexed: &Indexed) -> Vec<(String, u64)> {
 
 /// Publish what this copy shows, when its index is complete, and take in what
 /// every other copy sharing the store shows, so neither plans to remove it.
-fn shared_holders(index: &StorageIndex, media: &Path, indexed: &mut Indexed, complete: bool) -> Result<(), String> {
-    let holders = Holders::beside(media);
+fn shared_references(index: &StorageIndex, media: &Path, indexed: &mut Indexed, complete: bool) -> Result<(), String> {
+    let references = AssetReferences::beside(media);
     let copy = std::fs::canonicalize(index.chats_path()).unwrap_or_else(|_| index.chats_path().to_path_buf());
     if complete {
-        holders.publish(&copy, indexed)?;
+        references.publish(&copy, indexed)?;
     }
-    indexed.elsewhere = holders.elsewhere(&copy)?;
+    indexed.elsewhere = references.elsewhere(&copy)?;
     Ok(())
 }
 
@@ -1091,28 +1091,28 @@ pub(crate) fn read_chats(path: &Path) -> Result<Vec<Chat>, String> {
         .collect())
 }
 
-/// The upkeep job that keeps the storage index caught up, hands freed space
-/// back and follows the owner's rules about once a day. With no rule on it
+/// The maintenance job that keeps the storage index caught up, hands freed space
+/// back and follows the user's rules about once a day. With no rule on it
 /// removes nothing.
 ///
 /// `runtime` is where the parts that go through the registry run; the job
-/// waits for each from the upkeep thread, so they take their turn with every
+/// waits for each from the maintenance thread, so they take their turn with every
 /// other job.
 pub fn job(
     cleaner: Arc<Cleaner>,
     registry: Arc<WorkbenchRegistry>,
     runtime: tokio::runtime::Handle,
-) -> crate::upkeep::Job {
+) -> crate::maintenance::Job {
     let registry = Arc::downgrade(&registry);
     let mut published = None;
-    crate::upkeep::Job::new("storage", LOOK_EVERY, move |pace| {
+    crate::maintenance::Job::new("storage", LOOK_EVERY, move |pace| {
         let Some(registry) = registry.upgrade() else {
-            return crate::upkeep::Turn::Done;
+            return crate::maintenance::Turn::Done;
         };
         // Every copy says what it shows, rules or none, so a copy that does
         // clean up knows what to leave in the store they share.
         if let Err(error) = cleaner.publish(&mut published) {
-            tracing::warn!(%error, "storage index not caught up");
+            tracing::warn!(%error, "storage index out of date");
         }
         pace.settle();
         // Space a person's own deletes freed goes back to the disk too, a
@@ -1127,17 +1127,17 @@ pub fn job(
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "chat record space not handed back");
+                    tracing::warn!(%error, "database space not reclaimed");
                     break;
                 }
             }
         }
         match rules(&cleaner.settings) {
             Ok(rules) if rules.iter().any(|rule| rule.enabled) => {}
-            Ok(_) => return crate::upkeep::Turn::Done,
+            Ok(_) => return crate::maintenance::Turn::Done,
             Err(error) => {
                 tracing::warn!(%error, "cleanup rules unreadable; nothing removed");
-                return crate::upkeep::Turn::Done;
+                return crate::maintenance::Turn::Done;
             }
         }
         let due = last_run(&cleaner.settings)
@@ -1148,7 +1148,7 @@ pub fn job(
                 tracing::warn!(%error, "storage cleanup did not run");
             }
         }
-        crate::upkeep::Turn::Done
+        crate::maintenance::Turn::Done
     })
 }
 
@@ -1227,7 +1227,7 @@ mod tests {
         assert_eq!(plan.archive, vec!["recent"]);
         assert!(plan.delete.is_empty());
         assert_eq!(plan.drop, vec!["old"]);
-        // The archived chat keeps its picture; the deleted archive frees its own.
+        // The archived chat keeps its image; the deleted archive frees its own.
         assert_eq!(plan.free, vec![B.to_string()]);
         assert_eq!(plan.effects[0], Effect { id: "delete".into(), chats: 1, items: 0, bytes: 27 });
         assert_eq!(plan.effects[1], Effect { id: "archive".into(), chats: 1, items: 0, bytes: 700 });
@@ -1248,7 +1248,7 @@ mod tests {
     }
 
     #[test]
-    fn chat_rules_go_first_and_a_shared_picture_is_kept_while_a_chat_shows_it() {
+    fn chat_rules_go_first_and_a_shared_image_is_kept_while_a_chat_shows_it() {
         let now = Utc::now();
         let chats = vec![
             chat("old", "p", 100, now),
@@ -1266,8 +1266,8 @@ mod tests {
         // `old` belongs to the chat rule, so the images rule only takes `mid`.
         assert_eq!(plan.effects[0], Effect { id: "images".into(), chats: 1, items: 1, bytes: 0 });
         assert_eq!(plan.effects[1], Effect { id: "chats".into(), chats: 1, items: 0, bytes: 20 });
-        // A is still shown by `new`; B is gone from both chats that showed it;
-        // the PDF is not a picture.
+        // A is still shown by `new`; B has been removed from both chats that showed it;
+        // the PDF is not an image.
         assert_eq!(plan.free, vec![B.to_string()]);
         assert_eq!(plan.clear, vec![("mid".to_string(), Kind::Images, 5)]);
     }
@@ -1287,7 +1287,7 @@ mod tests {
     }
 
     #[test]
-    fn pictures_already_removed_are_not_counted_again() {
+    fn images_already_removed_are_not_counted_again() {
         let now = Utc::now();
         let mut indexed = refs(&[(A, "c", 2)]);
         indexed.cleared.insert(("c".into(), Kind::Images), 2);
@@ -1326,7 +1326,7 @@ mod tests {
     fn saved(dir: &Path, id: &str, external: Option<&str>) -> Session {
         Session {
             id: id.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: external.map(String::from),
             project_id: "p".into(),
             project_path: dir.join("p").to_string_lossy().into(),
@@ -1384,7 +1384,7 @@ mod tests {
         // deleted, wherever the test runs.
         for n in 0..CHATS_PER_RUN {
             let mut stuck = saved(dir.path(), &format!("stuck-{n}"), Some(&format!("thread-{n}")));
-            stuck.brand = "retired-provider".into();
+            stuck.provider = "retired-provider".into();
             database.create_session(stuck).await.unwrap();
         }
         let mut free = saved(dir.path(), "free", None);
@@ -1411,11 +1411,11 @@ mod tests {
         }))
         .unwrap();
         database.append(shown).await.unwrap();
-        // A picture the chat shows, and one nothing shows; both old enough.
+        // An image the chat shows, and one nothing shows; both old enough.
         let old = SystemTime::now() - Duration::from_secs(30 * 86_400);
         for name in [A, B] {
             let path = media.join(name);
-            std::fs::write(&path, b"picture").unwrap();
+            std::fs::write(&path, b"image").unwrap();
             std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
         }
 
@@ -1430,7 +1430,7 @@ mod tests {
         let unused = cleaner.unused(&found).await;
         assert_eq!((unused.files, unused.allowed), (1, true));
 
-        // Archived: the chat leaves the list, its picture stays through a sweep.
+        // Archived: the chat leaves the list, its image stays through a sweep.
         let done = cleaner.clear_chats(&registry, &["c".into()], true).await.unwrap();
         assert_eq!(done["done"], 1, "{done}");
         assert_eq!(chat_store::archived_chats(&archive).len(), 1);
@@ -1439,13 +1439,13 @@ mod tests {
         assert!(media.join(A).exists());
         assert!(!media.join(B).exists());
 
-        // Restored whole, picture and all.
+        // Restored whole, image and all.
         cleaner.restore(&registry, "c").await.unwrap();
         assert!(database.get_session("c".into()).await.unwrap().is_some());
         assert!(chat_store::archived_chats(&archive).is_empty());
         assert!(media.join(A).exists());
 
-        // Deleted by hand: the picture only it showed goes too.
+        // Deleted manually: the image only it showed goes too.
         let done = cleaner.clear_chats(&registry, &["c".into()], false).await.unwrap();
         assert_eq!(done["done"], 1, "{done}");
         assert!(database.get_session("c".into()).await.unwrap().is_none());

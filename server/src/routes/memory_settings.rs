@@ -1,6 +1,6 @@
 //! How much memory one chat may hold before Atelier stops it.
 //!
-//! Held by the server, in the same `settings` table the search and the
+//! Stored by the server, in the same `settings` table the search and the
 //! new-chat defaults use, because the server is what watches the processes and
 //! what stops them. A limit kept in one browser would be no limit at all the
 //! moment that browser was closed.
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
 pub const LIMIT_GB: &str = "workbench.memory.limit-gb";
@@ -66,7 +66,7 @@ fn sane(gb: &f64) -> bool {
 async fn read(State(db): State<AppState>) -> Result<Json<MemorySettings>, Refusal> {
     memory_settings(&db)
         .map(Json)
-        .map_err(|why| unreadable("The memory limit could not be read", why))
+        .map_err(|why| unreadable("The memory limit could not be loaded", why))
 }
 
 /// PUT /api/settings/memory
@@ -195,7 +195,7 @@ mod tests {
 
     /// A round limit is not a tenth of itself. Stripping trailing zeros to
     /// keep `8` from reading `8.0` turned `10` into `1`, and every chat was
-    /// then held to a gigabyte nobody asked for (bw-qg8r.1).
+    /// then limited to a gigabyte nobody asked for (bw-qg8r.1).
     #[tokio::test]
     async fn a_round_limit_keeps_every_digit_it_was_given() {
         let db: AppState = Arc::new(Database::new_in_memory().unwrap());

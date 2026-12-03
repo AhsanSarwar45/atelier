@@ -7,7 +7,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 /**
  * Clearing the notification tray survives the sitting it was done in (bw-poyg).
  *
- * The complaint this case exists for came off a phone: the owner clears the
+ * The complaint this case exists for came off a phone: the user clears the
  * tray, comes back later, and the same rows are waiting again — chats that
  * stopped with an error days ago, already read, already dismissed. Nothing had
  * changed about those chats, so nothing should have brought them back.
@@ -126,7 +126,7 @@ test.describe('a cleared tray', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });

@@ -9,7 +9,7 @@ pub const RUNS_ENOUGH: usize = 5;
 pub struct Beat {
     pub id: String,
     pub project: String,
-    pub summarising: bool,
+    pub compacting: bool,
     pub since: Option<i64>,
 }
 
@@ -32,7 +32,7 @@ impl SummaryTracker {
         let mut finished = Vec::new();
         for chat in beat {
             here.insert(chat.id.clone());
-            if chat.summarising {
+            if chat.compacting {
                 self.began
                     .entry(chat.id.clone())
                     .or_insert_with(|| (chat.project.clone(), chat.since.unwrap_or(now)));
@@ -78,7 +78,7 @@ mod tests {
                 &[Beat {
                     id: "chat".into(),
                     project: "/p".into(),
-                    summarising: true,
+                    compacting: true,
                     since: Some(100)
                 }],
                 200
@@ -88,7 +88,7 @@ mod tests {
             &[Beat {
                 id: "chat".into(),
                 project: "/p".into(),
-                summarising: false,
+                compacting: false,
                 since: None,
             }],
             500,

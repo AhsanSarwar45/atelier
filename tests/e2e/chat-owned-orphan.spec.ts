@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
-import { aProjectOfItsOwn, command } from './fixture-held';
+import { aProjectOfItsOwn, command } from './fixture-external';
 
 test('a provider left behind by a dropped driver is recovered as ours', async ({ page, request }) => {
   test.skip(!process.env.BEADS_E2E_ACP_DROP_ONCE, 'needs the ACP drop fixture');
@@ -14,7 +14,7 @@ test('a provider left behind by a dropped driver is recovered as ours', async ({
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
       title: 'Recover an owned provider',
     });
     expect(started.ok, started.body).toBe(true);
@@ -47,7 +47,7 @@ test('a provider left behind by a dropped driver is recovered as ours', async ({
     const resumed = await command(request, {
       type: 'session.resume',
       sessionId,
-      brand: 'claude',
+      provider: 'claude',
       projectId: project.id,
       projectPath: project.path,
     });
@@ -77,7 +77,7 @@ test('a provider left behind by a dropped driver is recovered as ours', async ({
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${sessionId}`);
     await expect(page.getByTestId('composer')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('composer')).toBeEnabled();
-    await expect(page.getByText('Another program has this chat open')).toHaveCount(0);
+    await expect(page.getByText('This chat is open in another app')).toHaveCount(0);
     await page.screenshot({
       path: 'tests/results/bw-8lbp-owned-orphan-recovered.png',
       animations: 'disabled',

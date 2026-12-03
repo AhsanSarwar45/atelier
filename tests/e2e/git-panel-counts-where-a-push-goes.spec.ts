@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { command } from './fixture-held';
+import { command } from './fixture-external';
 
 /**
  * A branch that is followed by one name and pushed to another (bw-xp12).
@@ -12,7 +12,7 @@ import { command } from './fixture-held';
  * `remote.origin.push` can send a branch somewhere its upstream never hears
  * about. git itself then reports work as unpushed forever: `git status` counts
  * against the upstream, the upstream is never written, and the count never
- * falls. The owner of this project met it as a panel reading 109 unpushed
+ * falls. The user of this project met it as a panel reading 109 unpushed
  * commits straight after a push that had sent all 109 of them, with no error
  * anywhere, because there was no error — the push had worked.
  *
@@ -37,7 +37,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /**
- * A repository set up the way the owner's was: the branch is called `ours`, it
+ * A repository set up the way the user's was: the branch is called `ours`, it
  * follows `origin/ours`, and `remote.origin.push` sends it to `main`. Three
  * commits are then made and pushed, so `main` has them and `ours` does not.
  */
@@ -106,7 +106,7 @@ test.describe('a branch pushed somewhere other than it is followed', () => {
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
     });
     expect(started.ok, started.body).toBe(true);
     const sessionId = started.said.id!;

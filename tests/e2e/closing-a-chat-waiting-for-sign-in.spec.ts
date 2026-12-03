@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 /**
  * A chat whose agent stopped because the provider wanted a sign-in.
  *
- * The owner saw a column of rows reading "Sign-in required" and could not
+ * The user saw a column of rows reading "Sign-in required" and could not
  * close any of them. Close did put the chat to sleep, but the status check
  * that runs after every command read the open sign-in notice and turned the
  * chat straight back into "stopped", so the row and its close button never
@@ -31,7 +31,7 @@ function seed(projectId: string, projectPath: string) {
     db.exec('BEGIN IMMEDIATE');
     db.prepare(
       `INSERT INTO session
-        (id, brand, external_id, project_id, project_path, cwd, model, permission_mode,
+        (id, provider, external_id, project_id, project_path, cwd, model, permission_mode,
          effort, title, state, origin, created_at, last_active_at, ended_at, imported_at,
          imported_recipe, last_spoke_at, followed_to, followed_drawn)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,

@@ -13,19 +13,19 @@
 // turn, and picking xhigh after ultracode leaves ultracode on unless
 // `ultracode: false` is sent with it.
 export function patchClaudeUltracode(source) {
-  const helperAnchor = 'export function buildConfigOptions(';
+  const functionsAnchor = 'export function buildConfigOptions(';
   const createOpen = '    const configOptions = buildConfigOptions(\n      modes,\n';
   const createClose = '      fastMode,\n    );\n    // Seed the context window WITHOUT';
   const pick = '        await session.query.applyFlagSettings({\n          effortLevel: toSdkEffortLevel(value),\n        });';
   const switchOpen = '      session.configOptions = buildConfigOptions(\n        session.modes,\n';
   const switchClose = '          disabledReason: session.fastModeDisabledReason,\n        },\n      );\n';
   const clamp = '          await session.query.applyFlagSettings({\n            effortLevel: toSdkEffortLevel(newEffort),\n          });';
-  for (const anchor of [helperAnchor, createOpen, createClose, pick, switchOpen, switchClose, clamp]) {
+  for (const anchor of [functionsAnchor, createOpen, createClose, pick, switchOpen, switchClose, clamp]) {
     if (source.split(anchor).length !== 2) {
       throw new Error('Claude effort anchors changed; audit the ultracode patch');
     }
   }
-  const helper = `/** Whether this session can run Ultracode, and whether it is on (Atelier). */
+  const functions = `/** Whether this session can run Ultracode, and whether it is on (Atelier). */
 type AtelierUltracode = { available: boolean; active: boolean };
 
 /** Asks the CLI; a CLI that cannot say within 3s gets no Ultracode row. */
@@ -61,16 +61,16 @@ function atelierWithUltracode<T>(state: AtelierUltracode, configOptions: T[]): T
 }
 
 /** The flags for an effort pick: Ultracode turns the switch on; any other
- *  level, Default included, turns it off, or a pick of xhigh would leave it on. */
+ *  level, Default included, disables it, or a pick of xhigh would leave it on. */
 function atelierEffortFlags(value: string | undefined): Parameters<Query["applyFlagSettings"]>[0] {
   return (value === "ultracode"
     ? { effortLevel: "ultracode" }
     : { effortLevel: toSdkEffortLevel(value), ultracode: false }) as unknown as Parameters<Query["applyFlagSettings"]>[0];
 }
 
-${helperAnchor}`;
+${functionsAnchor}`;
   return source
-    .replace(helperAnchor, helper)
+    .replace(functionsAnchor, functions)
     .replace(createOpen, createOpen.replace('buildConfigOptions(', 'atelierWithUltracode(await atelierAskUltracode(q), buildConfigOptions('))
     .replace(createClose, createClose.replace('    );', '    ));'))
     .replace(pick, '        await session.query.applyFlagSettings(atelierEffortFlags(value));')

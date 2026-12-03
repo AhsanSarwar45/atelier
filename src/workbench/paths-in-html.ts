@@ -90,7 +90,7 @@ function chipsInRun(run: string, split: (text: string) => PathPiece[]): string {
 }
 
 /**
- * How a chip looks. Held here as a plain string because half of them are built
+ * How a chip looks. Stored here as a plain class string because half of them are built
  * into HTML rather than drawn as a component, and both halves must look alike.
  *
  * Underlined rather than coloured: this text is dense, and a hundred bright
@@ -114,7 +114,7 @@ export const CHIP_BUTTON = {
 };
 
 /**
- * What the reader is told a chip does, before they risk clicking it — including
+ * What the user is told a chip does, before they risk clicking it — including
  * the two ways out of the app, which are the whole reason a plain click no
  * longer takes one (bw-g3o3.9).
  */

@@ -28,8 +28,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 /**
  * The chats, as the server holds them, and what it has been told was read.
  *
- * `read` is the state a chat was in when the owner last read it — which is how
- * a cleared chat comes back the moment it goes on to do something else, and
+ * `read` is the state a chat was in when the user last read it — which is how
+ * a cleared chat comes back the moment it moves on to other work, and
  * stays away as long as it does not.
  */
 interface Chat {
@@ -78,8 +78,8 @@ vi.mock('@/lib/api', () => ({ request: (path: string, options?: { body?: string 
 let sessions: LiveSession[] = [];
 vi.mock('@/workbench/live', () => ({ useLiveSessions: () => sessions }));
 
-const ASKING: Chat = { id: 'chat-1', title: 'Waiting chat', state: 'waiting_permission', says: 'It is waiting on you' };
-const FINISHED: Chat = { id: 'chat-2', title: 'Finished chat', state: 'idle', says: 'Ready to read' };
+const ASKING: Chat = { id: 'chat-1', title: 'Waiting chat', state: 'waiting_permission', says: 'Needs input' };
+const FINISHED: Chat = { id: 'chat-2', title: 'Finished chat', state: 'idle', says: 'Response ready' };
 
 async function theBar() {
   const { WorkbenchStatus } = await import('@/workbench/globals');

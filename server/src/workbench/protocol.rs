@@ -89,7 +89,7 @@ wire_kinds!(CommandKind {
     ProviderLogout => "provider.logout",
     SessionStart => "session.start",
     PromptSend => "prompt.send",
-    PromptHold => "prompt.hold",
+    PromptQueue => "prompt.queue",
     PromptDrop => "prompt.drop",
     PromptPush => "prompt.push",
     AskAnswer => "ask.answer",
@@ -134,7 +134,7 @@ wire_kinds!(EventKind {
     ThinkingProgress => "thinking.progress",
     MessageCompleted => "message.completed",
     MessageRetracted => "message.retracted",
-    PromptHeld => "prompt.held",
+    PromptQueued => "prompt.queued",
     PromptReleased => "prompt.released",
     ToolStarted => "tool.started",
     ToolCompleted => "tool.completed",
@@ -192,7 +192,7 @@ impl Command {
     /// `fields["takeover"]` reads well and panics: `serde_json::Map` indexing
     /// is defined to panic on a key that is not there, unlike `Value` indexing,
     /// which answers null. Every field here comes off the wire, so an omitted
-    /// optional field — an older tab, a command written by hand — killed the
+    /// optional field — an older tab, a command written manually — killed the
     /// worker thread handling it and hung up the socket mid-request. The
     /// browser saw a dropped connection where the answer should have been
     /// (bw-t26l.22).

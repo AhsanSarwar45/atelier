@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 // One memory, edited from the Agent guidance tab and from `atelier tool
@@ -61,15 +62,15 @@ test('a global memory saved in Settings reaches every chat and the CLI', async (
 test('project memory added from a worktree is edited, guarded and deleted in project settings', async ({ page, request }) => {
   const save = () => page.getByTestId('memory-editor').getByRole('button', { name: 'Save', exact: true }).click();
   const detail = page.getByTestId('memory-detail');
-  memory(worktree, 'add', 'owner-port', '--scope', 'project', '--type', 'reference', '--description', 'The owner app runs on 3008', '--body', 'Never touch port 3008.');
+  memory(worktree, 'add', 'owner-port', '--scope', 'project', '--type', 'reference', '--description', 'The user app runs on 3008', '--body', 'Never touch port 3008.');
   expect(await guidance(request, project.path)).toContain('project instructions — Project memory:');
-  expect(await guidance(request, project.path)).toContain('- owner-port (reference): The owner app runs on 3008');
+  expect(await guidance(request, project.path)).toContain('- owner-port (reference): The user app runs on 3008');
   expect(await guidance(request)).not.toContain('owner-port');
 
   await page.goto(`/project?id=${project.id}&settings=instructions`);
   await page.getByRole('radio', { name: 'Memories', exact: true }).click();
   const card = page.getByTestId('memory-project-owner-port');
-  await expect(card).toContainText('The owner app runs on 3008');
+  await expect(card).toContainText('The user app runs on 3008');
   await expect(card).toContainText('Reference');
   const inherited = page.getByTestId('memory-global-plain-prose');
   await expect(inherited).toBeVisible();

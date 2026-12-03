@@ -1,5 +1,5 @@
 //! What each chat holds on disk: the bytes of its rows, and the stored
-//! pictures and files they name.
+//! images and files they name.
 //!
 //! Kept in a database of its own beside the chats (`storage.db`), filled the
 //! way the search index is filled: by reading `workbench.db` and never writing
@@ -7,7 +7,7 @@
 //! it was last measured, so the storage screen and the cleanup rules can
 //! answer "how much would this free" without reading every chat again.
 //!
-//! Also where the cleanup writes down which of a chat's pictures or files it
+//! Also where the cleanup writes down which of a chat's images or files it
 //! has removed: the events that named them are left as they were, so the
 //! names stay in the chat, and only the mark says they no longer hold a file.
 
@@ -25,6 +25,25 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 /// large store is never the heavy read that slows the chats themselves.
 const HEAVY_BATCH: i64 = 8 * 1024 * 1024;
 const REST: Duration = Duration::from_millis(15);
+
+/// Whether a row's text may name a stored file, before it is searched.
+fn instr_asset(text: &str) -> bool {
+    text.contains("asset")
+}
+
+/// A call's whole input, output and diff as one measured row.
+fn detail_row(
+    call: &str,
+    seq: i64,
+    (input, output, diff): (Option<String>, Option<String>, Option<String>),
+) -> (&'static str, String, i64, i64, i64, Option<String>) {
+    let length = |text: &Option<String>| text.as_ref().map_or(0, |text| text.len() as i64);
+    let bytes = length(&input) + length(&output) + length(&diff);
+    // Counted only where a trim would shorten it (store/maintenance.rs).
+    let saves = output.as_deref().filter(|output| output.len() > TRIM_OVER).map_or(0, |output| trim_saves(output) as i64);
+    let all = [input, output, diff].into_iter().flatten().collect::<String>();
+    ("detail", call.to_string(), seq, bytes, saves, instr_asset(&all).then_some(all))
+}
 
 /// The two kinds of stored file a rule can remove.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
@@ -71,10 +90,10 @@ pub struct Indexed {
     /// Event bytes and the newest event read, by chat.
     pub chats: HashMap<String, (i64, i64)>,
     pub refs: Vec<AssetRef>,
-    /// Through which event a chat's pictures or files were removed.
+    /// Through which event a chat's images or files were removed.
     pub cleared: HashMap<(String, Kind), i64>,
     /// Files another copy of the app on this computer still shows, from the
-    /// list the copies keep beside the shared store (`Holders`).
+    /// list the copies keep beside the shared store (`AssetReferences`).
     pub elsewhere: HashSet<String>,
     /// Tool output a trim would shorten, by chat: how many events, and about
     /// how many bytes it would save.
@@ -146,7 +165,7 @@ impl Progress {
 }
 
 /// Raised when the index learns to count something new in old events.
-const INDEX_VERSION: i64 = 1;
+const INDEX_VERSION: i64 = 2;
 
 fn asset_name() -> &'static Regex {
     static NAME: OnceLock<Regex> = OnceLock::new();
@@ -251,6 +270,33 @@ impl StorageIndex {
              CREATE TABLE IF NOT EXISTS kept (
                name TEXT PRIMARY KEY,
                value INTEGER NOT NULL
+             );
+             -- Each row of a chat as last measured, so a chat that changed
+             -- is measured by its changed rows alone: `source` is item,
+             -- detail, notice or view; `saves` what a trim would free.
+             CREATE TABLE IF NOT EXISTS row_measure (
+               session_id TEXT NOT NULL,
+               source TEXT NOT NULL,
+               key TEXT NOT NULL,
+               bytes INTEGER NOT NULL,
+               saves INTEGER NOT NULL,
+               PRIMARY KEY (session_id, source, key)
+             ) WITHOUT ROWID;
+             -- The stored files each of those rows names, with its seq.
+             CREATE TABLE IF NOT EXISTS row_asset (
+               session_id TEXT NOT NULL,
+               source TEXT NOT NULL,
+               key TEXT NOT NULL,
+               asset TEXT NOT NULL,
+               seq INTEGER NOT NULL,
+               PRIMARY KEY (session_id, source, key, asset)
+             ) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS row_asset_by_asset ON row_asset(session_id, asset, seq);
+             -- The newest item seq (`transcript_projection.projected_seq`)
+             -- each chat's items were measured through.
+             CREATE TABLE IF NOT EXISTS measured_items (
+               session_id TEXT PRIMARY KEY,
+               through_seq INTEGER NOT NULL
              );",
         )?;
         // An index written before it counted long tool output never reads
@@ -261,7 +307,7 @@ impl StorageIndex {
             connection.execute_batch(&format!(
                 "BEGIN IMMEDIATE;
                  DELETE FROM measured; DELETE FROM asset_ref; DELETE FROM trimmable; DELETE FROM rewrite_seen;
-                 DELETE FROM kept;
+                 DELETE FROM kept; DELETE FROM row_measure; DELETE FROM row_asset; DELETE FROM measured_items;
                  PRAGMA user_version = {INDEX_VERSION};
                  COMMIT;"
             ))?;
@@ -308,7 +354,7 @@ impl StorageIndex {
             moved();
             let transaction = index.transaction().map_err(text)?;
             for id in gone {
-                for table in ["measured", "asset_ref", "cleared", "trimmable", "rewrite_seen"] {
+                for table in ["measured", "asset_ref", "cleared", "trimmable", "rewrite_seen", "row_measure", "row_asset", "measured_items"] {
                     transaction
                         .execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])
                         .map_err(text)?;
@@ -351,7 +397,8 @@ impl StorageIndex {
             };
             if newest.is_some_and(|newest| newest > through) {
                 moved();
-                self.measure(&chats, &mut index, id, newest.unwrap_or_default()).map_err(text)?;
+                let since = known.get(id).copied();
+                self.measure(&chats, &mut index, id, newest.unwrap_or_default(), since).map_err(text)?;
             } else if !known.contains_key(id) {
                 moved();
                 index
@@ -411,7 +458,7 @@ impl StorageIndex {
         }
         let transaction = index.transaction()?;
         for (id, generation) in changed {
-            for table in ["measured", "asset_ref", "trimmable"] {
+            for table in ["measured", "asset_ref", "trimmable", "row_measure", "row_asset", "measured_items"] {
                 transaction.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
             }
             transaction.execute(
@@ -424,83 +471,165 @@ impl StorageIndex {
         Ok(true)
     }
 
-    /// Measure one chat afresh, as of its event numbered `newest`: the bytes
-    /// of its rows, the pictures and files they name with the seq that last
-    /// named each, and the calls' output a trim would shorten.
-    fn measure(&self, chats: &Connection, index: &mut Connection, id: &str, newest: i64) -> rusqlite::Result<()> {
-        let bytes: i64 = chats.query_row(
-            "SELECT (SELECT COALESCE(SUM(octet_length(json)),0) FROM transcript_item WHERE session_id=?1)
-                  + (SELECT COALESCE(SUM(octet_length(json)),0) FROM chat_notice WHERE session_id=?1)
-                  + (SELECT COALESCE(SUM(octet_length(json)),0) FROM view_event WHERE session_id=?1)
-                  + (SELECT COALESCE(SUM(COALESCE(octet_length(input),0) + COALESCE(octet_length(output),0)
-                                         + COALESCE(octet_length(diff),0)),0)
-                       FROM tool_detail WHERE session_id=?1)",
-            [id],
-            |r| r.get(0),
-        )?;
-        // Only rows that name a stored file are read in full.
-        let mut named: HashMap<String, i64> = HashMap::new();
-        let mut note = |seq: i64, text: &str| {
-            for asset in names_in(text) {
-                let last = named.entry(asset.to_string()).or_insert(seq);
-                *last = (*last).max(seq);
-            }
+    /// Bring one chat's measure up to its event numbered `newest`. A chat
+    /// measured before (`since`, the event it was measured through) is
+    /// measured by the rows changed since then, through
+    /// `transcript_item_changed` and the seq keys of its notices; one never
+    /// measured, or rewritten since (`forget_rewritten`), is read whole. Each
+    /// row's bytes, what a trim would free from it and the stored files it
+    /// names are kept per row, so the chat's totals move by what changed.
+    fn measure(&self, chats: &Connection, index: &mut Connection, id: &str, newest: i64, since: Option<i64>) -> rusqlite::Result<()> {
+        let items_through: i64 = chats
+            .query_row("SELECT projected_seq FROM transcript_projection WHERE session_id=?1", [id], |r| r.get(0))
+            .optional()?
+            .unwrap_or(0);
+        let items_since: Option<i64> = match since {
+            Some(_) => index
+                .query_row("SELECT through_seq FROM measured_items WHERE session_id=?1", [id], |r| r.get(0))
+                .optional()?,
+            None => None,
         };
-        let said: Vec<(i64, String)> = chats
-            .prepare(
-                "SELECT updated_seq, json FROM transcript_item WHERE session_id=?1 AND instr(json,'asset') > 0
-                 UNION ALL SELECT seq, json FROM chat_notice WHERE session_id=?1 AND instr(json,'asset') > 0
-                 UNION ALL SELECT seq, json FROM view_event WHERE session_id=?1 AND instr(json,'asset') > 0
-                 UNION ALL SELECT COALESCE(item.updated_seq, 0),
-                                  COALESCE(detail.input,'') || COALESCE(detail.output,'') || COALESCE(detail.diff,'')
-                             FROM tool_detail AS detail
-                             LEFT JOIN transcript_item AS item
-                               ON item.session_id=detail.session_id AND item.item_key='tool:' || detail.tool_call_id
-                            WHERE detail.session_id=?1
-                              AND (instr(detail.input,'asset') > 0 OR instr(detail.output,'asset') > 0
-                                   OR instr(detail.diff,'asset') > 0)",
-            )?
-            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
-        for (seq, text) in &said {
-            note(*seq, text);
-        }
-        // Counted only where a trim would shorten it (store/upkeep.rs).
-        let (mut long, mut spare) = (0i64, 0i64);
-        let outputs: Vec<String> = chats
-            .prepare("SELECT output FROM tool_detail WHERE session_id=?1 AND octet_length(output) > ?2")?
-            .query_map(params![id, TRIM_OVER as i64], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        for output in &outputs {
-            let saves = trim_saves(output);
-            if saves > 0 {
-                long += 1;
-                spare += saves as i64;
+        let whole = since.is_none() || items_since.is_none();
+        let (since, items_since) = (since.unwrap_or(i64::MIN), items_since.unwrap_or(i64::MIN));
+        // (source, key, seq, bytes, saves, text naming files)
+        let mut rows: Vec<(&'static str, String, i64, i64, i64, Option<String>)> = Vec::new();
+        let mut removed: Vec<(&'static str, String)> = Vec::new();
+        let named = |text: &str| (instr_asset(text)).then(|| text.to_string());
+        {
+            let mut items = chats.prepare_cached(
+                "SELECT item_key, updated_seq, json FROM transcript_item INDEXED BY transcript_item_changed
+                  WHERE session_id=?1 AND updated_seq>?2",
+            )?;
+            let mut detail = chats.prepare_cached("SELECT input, output, diff FROM tool_detail WHERE session_id=?1 AND tool_call_id=?2")?;
+            let mut found = items.query(params![id, items_since])?;
+            while let Some(row) = found.next()? {
+                let key: String = row.get(0)?;
+                let seq: i64 = row.get(1)?;
+                let json: String = row.get(2)?;
+                rows.push(("item", key.clone(), seq, json.len() as i64, 0, named(&json)));
+                if let Some(call) = key.strip_prefix("tool:") {
+                    if let Some(row) = detail
+                        .query_row(params![id, call], |r| {
+                            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?))
+                        })
+                        .optional()?
+                    {
+                        rows.push(detail_row(call, seq, row));
+                    }
+                }
             }
         }
-        let transaction = index.transaction()?;
-        for table in ["asset_ref", "trimmable"] {
-            transaction.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
+        if whole {
+            // A call's detail kept without its item (a truncated chat) counts too.
+            let mut details = chats.prepare("SELECT tool_call_id, input, output, diff FROM tool_detail WHERE session_id=?1")?;
+            let measured: HashSet<String> = rows.iter().filter(|row| row.0 == "detail").map(|row| row.1.clone()).collect();
+            let mut found = details.query([id])?;
+            while let Some(row) = found.next()? {
+                let call: String = row.get(0)?;
+                if !measured.contains(&call) {
+                    rows.push(detail_row(&call, 0, (row.get(1)?, row.get(2)?, row.get(3)?)));
+                }
+            }
+        } else {
+            let mut gone = chats.prepare_cached(
+                "SELECT item_key FROM removed_item AS removed WHERE session_id=?1 AND seq>?2
+                   AND NOT EXISTS (SELECT 1 FROM transcript_item AS item
+                     WHERE item.session_id=removed.session_id AND item.item_key=removed.item_key)",
+            )?;
+            for key in gone.query_map(params![id, items_since], |r| r.get::<_, String>(0))? {
+                let key = key?;
+                if let Some(call) = key.strip_prefix("tool:") {
+                    removed.push(("detail", call.to_string()));
+                }
+                removed.push(("item", key));
+            }
         }
+        {
+            let mut notices = chats.prepare_cached("SELECT seq, json FROM chat_notice WHERE session_id=?1 AND seq>?2")?;
+            for row in notices.query_map(params![id, since], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+                let (seq, json) = row?;
+                rows.push(("notice", seq.to_string(), seq, json.len() as i64, 0, named(&json)));
+            }
+            let mut views = chats.prepare_cached("SELECT slot, seq, json FROM view_event WHERE session_id=?1 AND seq>?2")?;
+            for row in views.query_map(params![id, since], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)))? {
+                let (slot, seq, json) = row?;
+                rows.push(("view", slot, seq, json.len() as i64, 0, named(&json)));
+            }
+        }
+
+        let transaction = index.transaction()?;
+        if whole {
+            for table in ["row_measure", "row_asset", "asset_ref", "trimmable"] {
+                transaction.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
+            }
+        }
+        // The stored files whose last naming may have moved.
+        let mut touched: HashSet<String> = HashSet::new();
+        let forget = |source: &str, key: &str, touched: &mut HashSet<String>| -> rusqlite::Result<()> {
+            let mut assets = transaction.prepare_cached("SELECT asset FROM row_asset WHERE session_id=?1 AND source=?2 AND key=?3")?;
+            for asset in assets.query_map(params![id, source, key], |r| r.get::<_, String>(0))? {
+                touched.insert(asset?);
+            }
+            transaction.prepare_cached("DELETE FROM row_asset WHERE session_id=?1 AND source=?2 AND key=?3")?.execute(params![id, source, key])?;
+            transaction.prepare_cached("DELETE FROM row_measure WHERE session_id=?1 AND source=?2 AND key=?3")?.execute(params![id, source, key])?;
+            Ok(())
+        };
+        for (source, key) in &removed {
+            forget(source, key, &mut touched)?;
+        }
+        for (source, key, seq, bytes, saves, text) in &rows {
+            if !whole {
+                forget(source, key, &mut touched)?;
+            }
+            transaction
+                .prepare_cached("INSERT OR REPLACE INTO row_measure (session_id, source, key, bytes, saves) VALUES (?1,?2,?3,?4,?5)")?
+                .execute(params![id, source, key, bytes, saves])?;
+            for asset in text.as_deref().into_iter().flat_map(names_in).collect::<HashSet<_>>() {
+                touched.insert(asset.to_string());
+                transaction
+                    .prepare_cached("INSERT OR REPLACE INTO row_asset (session_id, source, key, asset, seq) VALUES (?1,?2,?3,?4,?5)")?
+                    .execute(params![id, source, key, asset, seq])?;
+            }
+        }
+        for asset in &touched {
+            let last: Option<i64> = transaction.query_row(
+                "SELECT MAX(seq) FROM row_asset WHERE session_id=?1 AND asset=?2",
+                params![id, asset],
+                |r| r.get(0),
+            )?;
+            match last {
+                Some(seq) => transaction.execute(
+                    "INSERT INTO asset_ref (asset, session_id, last_seq) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(asset, session_id) DO UPDATE SET last_seq = ?3",
+                    params![asset, id, seq],
+                )?,
+                None => transaction.execute("DELETE FROM asset_ref WHERE asset=?1 AND session_id=?2", params![asset, id])?,
+            };
+        }
+        let (bytes, long, spare): (i64, i64, i64) = transaction.query_row(
+            "SELECT COALESCE(SUM(bytes),0), COALESCE(SUM(saves > 0),0), COALESCE(SUM(saves),0) FROM row_measure WHERE session_id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
         transaction.execute(
             "INSERT INTO measured (session_id, through_seq, bytes) VALUES (?1, ?2, ?3)
              ON CONFLICT(session_id) DO UPDATE SET through_seq = ?2, bytes = ?3",
             params![id, newest, bytes],
         )?;
+        transaction.execute(
+            "INSERT INTO measured_items (session_id, through_seq) VALUES (?1, ?2)
+             ON CONFLICT(session_id) DO UPDATE SET through_seq = ?2",
+            params![id, items_through],
+        )?;
+        transaction.execute("DELETE FROM trimmable WHERE session_id = ?1", [id])?;
         if long > 0 {
             transaction.execute(
                 "INSERT INTO trimmable (session_id, events, bytes) VALUES (?1, ?2, ?3)",
                 params![id, long, spare],
             )?;
         }
-        for (asset, seq) in named {
-            transaction.execute(
-                "INSERT INTO asset_ref (asset, session_id, last_seq) VALUES (?1, ?2, ?3)",
-                params![asset, id, seq],
-            )?;
-        }
         transaction.commit()?;
-        if bytes > HEAVY_BATCH {
+        if whole && bytes > HEAVY_BATCH {
             std::thread::sleep(REST);
         }
         Ok(())
@@ -562,7 +691,7 @@ impl StorageIndex {
         })
     }
 
-    /// Write down that these chats' pictures or files are removed through the
+    /// Write down that these chats' images or files are removed through the
     /// event given.
     pub fn mark_cleared(&self, cleared: &[(String, Kind, i64)]) -> Result<(), String> {
         let text = |e: rusqlite::Error| e.to_string();
@@ -597,33 +726,39 @@ impl StorageIndex {
     }
 }
 
-/// Which files each copy of the app on this computer shows, kept beside the
-/// store they share. Every copy writes its own list before it plans a cleanup
-/// and reads the others', so one copy never removes a file another copy's chat
-/// still shows. A copy is named by its chat database; one whose database is
-/// gone (a deleted worktree) holds nothing any more.
-pub struct Holders {
+/// Which stored files each copy of the app on this computer references, kept
+/// beside the media store the copies share. Every copy writes its own list
+/// before it plans a cleanup and reads the others', so one copy never removes
+/// a file that another copy's chat still shows. A copy is identified by the
+/// path of its chat database; a copy whose database has been removed (a deleted
+/// worktree) no longer references anything.
+pub struct AssetReferences {
     path: PathBuf,
+    media: PathBuf,
 }
 
-impl Holders {
-    pub const FILE: &'static str = ".holders.db";
+impl AssetReferences {
+    pub const FILE: &'static str = ".references.db";
 
     pub fn beside(media: &Path) -> Self {
-        Self { path: media.join(Self::FILE) }
+        Self { path: media.join(Self::FILE),
+            media: media.to_path_buf(),
+        }
     }
 
     fn open(&self) -> rusqlite::Result<Connection> {
+        super::store::legacy_names::rename_asset_reference_file(&self.media, Self::FILE);
         let connection = Connection::open(&self.path)?;
         connection.busy_timeout(Duration::from_secs(10))?;
+        super::store::legacy_names::rename_asset_reference_table(&connection)?;
         connection.execute_batch(
             "PRAGMA journal_mode = WAL;
-             CREATE TABLE IF NOT EXISTS held (
+             CREATE TABLE IF NOT EXISTS asset_reference (
                copy TEXT NOT NULL,
                asset TEXT NOT NULL,
                PRIMARY KEY (copy, asset)
              ) WITHOUT ROWID;
-             CREATE INDEX IF NOT EXISTS held_by_asset ON held(asset);
+             CREATE INDEX IF NOT EXISTS asset_reference_by_asset ON asset_reference(asset);
              CREATE TABLE IF NOT EXISTS copies (
                copy TEXT PRIMARY KEY,
                published_at INTEGER NOT NULL
@@ -633,7 +768,7 @@ impl Holders {
     }
 
     /// Write down what this copy shows now, its archived chats included, and
-    /// forget copies that are gone.
+    /// forget copies that have been removed.
     pub fn publish(&self, copy: &Path, indexed: &Indexed) -> Result<(), String> {
         let text = |e: rusqlite::Error| e.to_string();
         let copy_name = copy.to_string_lossy().to_string();
@@ -646,16 +781,16 @@ impl Holders {
             .collect();
         let mut connection = self.open().map_err(text)?;
         let copies: Vec<String> = connection
-            .prepare("SELECT DISTINCT copy FROM held")
+            .prepare("SELECT DISTINCT copy FROM asset_reference")
             .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
             .map_err(text)?;
         let had: HashSet<String> = connection
-            .prepare("SELECT asset FROM held WHERE copy = ?1")
+            .prepare("SELECT asset FROM asset_reference WHERE copy = ?1")
             .and_then(|mut s| s.query_map([&copy_name], |r| r.get(0))?.collect())
             .map_err(text)?;
         let transaction = connection.transaction().map_err(text)?;
         for other in copies.iter().filter(|other| **other != copy_name && !Path::new(other).exists()) {
-            transaction.execute("DELETE FROM held WHERE copy = ?1", [other]).map_err(text)?;
+            transaction.execute("DELETE FROM asset_reference WHERE copy = ?1", [other]).map_err(text)?;
             transaction.execute("DELETE FROM copies WHERE copy = ?1", [other]).map_err(text)?;
         }
         transaction
@@ -667,12 +802,12 @@ impl Holders {
             .map_err(text)?;
         for asset in had.iter().filter(|asset| !shown.contains(asset.as_str())) {
             transaction
-                .execute("DELETE FROM held WHERE copy = ?1 AND asset = ?2", params![copy_name, asset])
+                .execute("DELETE FROM asset_reference WHERE copy = ?1 AND asset = ?2", params![copy_name, asset])
                 .map_err(text)?;
         }
         for asset in shown.iter().filter(|asset| !had.contains(**asset)) {
             transaction
-                .execute("INSERT OR IGNORE INTO held (copy, asset) VALUES (?1, ?2)", params![copy_name, asset])
+                .execute("INSERT OR IGNORE INTO asset_reference (copy, asset) VALUES (?1, ?2)", params![copy_name, asset])
                 .map_err(text)?;
         }
         transaction.commit().map_err(text)
@@ -711,11 +846,16 @@ impl Holders {
     pub fn elsewhere(&self, copy: &Path) -> Result<HashSet<String>, String> {
         let text = |e: rusqlite::Error| e.to_string();
         let connection = self.open().map_err(text)?;
-        let held = connection
-            .prepare("SELECT DISTINCT asset FROM held WHERE copy != ?1")
+        let mut referenced: HashSet<String> = connection
+            .prepare("SELECT DISTINCT asset FROM asset_reference WHERE copy != ?1")
             .and_then(|mut s| s.query_map([copy.to_string_lossy().as_ref()], |r| r.get(0))?.collect())
             .map_err(text)?;
-        Ok(held)
+        // An older build running at the same time still writes the old file.
+        referenced.extend(super::store::legacy_names::old_asset_references(
+            &self.media,
+            copy,
+        ));
+        Ok(referenced)
     }
 }
 
@@ -755,7 +895,7 @@ mod tests {
         fn chat(&self, id: &str) {
             self.connection
                 .execute(
-                    "INSERT INTO session (id,brand,project_id,project_path,cwd,permission_mode,state,origin,created_at,last_active_at)
+                    "INSERT INTO session (id,provider,project_id,project_path,cwd,permission_mode,state,origin,created_at,last_active_at)
                      VALUES (?1,'claude','p','/p','/p','default','dormant','app','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
                     [id],
                 )
@@ -799,23 +939,62 @@ mod tests {
         };
         let (a_folder, a) = copy("a", &[PNG, PDF]);
         let (b_folder, b) = copy("b", &[PNG]);
-        let holders = Holders::beside(&media);
-        holders.publish(&a_folder.join("workbench.db"), &a.read().unwrap()).unwrap();
-        holders.publish(&b_folder.join("workbench.db"), &b.read().unwrap()).unwrap();
+        let references = AssetReferences::beside(&media);
+        references
+            .publish(&a_folder.join("workbench.db"), &a.read().unwrap()).unwrap();
+        references
+            .publish(&b_folder.join("workbench.db"), &b.read().unwrap()).unwrap();
 
-        // Copy A has cleared its own chat's pictures: only B keeps the PNG.
+        // Copy A has cleared its own chat's images: only B keeps the PNG.
         let mut seen_by_a = a.read().unwrap();
         a.mark_cleared(&[("c".into(), Kind::Images, 9), ("c".into(), Kind::Files, 9)]).unwrap();
         seen_by_a.cleared = a.read().unwrap().cleared;
-        seen_by_a.elsewhere = holders.elsewhere(&a_folder.join("workbench.db")).unwrap();
+        seen_by_a.elsewhere = references
+            .elsewhere(&a_folder.join("workbench.db")).unwrap();
         assert!(seen_by_a.in_use(PNG, &HashSet::new()));
         assert!(!seen_by_a.in_use(PDF, &HashSet::new()));
 
-        // Once B's folder is gone, the next publish forgets what it held.
+        // Once B's folder has been removed, the next publish removes B's references.
         drop(b);
         std::fs::remove_dir_all(&b_folder).unwrap();
-        holders.publish(&a_folder.join("workbench.db"), &seen_by_a).unwrap();
-        assert!(holders.elsewhere(&a_folder.join("workbench.db")).unwrap().is_empty());
+        references
+            .publish(&a_folder.join("workbench.db"), &seen_by_a).unwrap();
+        assert!(references
+            .elsewhere(&a_folder.join("workbench.db")).unwrap().is_empty());
+    }
+
+    /// A chat measured a step at a time, by the rows changed at each step,
+    /// ends with the measure a first reading of the whole chat gives: the same
+    /// bytes, the same files at the same seq, the same output to trim.
+    #[test]
+    fn a_chat_measured_as_it_changes_matches_one_measured_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let chats = chats_db(&dir.path().join("workbench.db"));
+        chats.chat("a");
+        let stepwise = StorageIndex::new(dir.path().join("stepwise.db"), dir.path().join("workbench.db"));
+        chats.say("a", 1, "notice", serde_json::json!({"text": "a file", "asset": PNG}));
+        chats.call("a", 2, "short output");
+        stepwise.refresh().unwrap();
+        chats.call("a", 4, &"a line of output\n".repeat(TRIM_OVER / 17 + 100));
+        chats.call("a", 9, &format!("wrote /assets/{PDF}"));
+        stepwise.refresh().unwrap();
+        chats.say("a", 11, "message.started", serde_json::json!({"messageId": "m", "role": "assistant"}));
+        chats.say("a", 12, "text.delta", serde_json::json!({"messageId": "m", "text": format!("here is /assets/{PNG} again")}));
+        chats.say("a", 13, "message.completed", serde_json::json!({"messageId": "m"}));
+        stepwise.refresh().unwrap();
+        let whole = StorageIndex::new(dir.path().join("whole.db"), dir.path().join("workbench.db"));
+        whole.refresh().unwrap();
+        let (stepwise, whole) = (stepwise.read().unwrap(), whole.read().unwrap());
+        let refs = |read: &Indexed| {
+            let mut refs: Vec<String> = read.refs.iter().map(|r| format!("{r:?}")).collect();
+            refs.sort();
+            refs
+        };
+        assert_eq!(stepwise.chats, whole.chats);
+        assert_eq!(refs(&stepwise), refs(&whole));
+        assert_eq!(stepwise.trimmable, whole.trimmable);
+        assert_eq!(whole.trimmable["a"].0, 1);
+        assert_eq!(refs(&whole).len(), 2, "{:?}", refs(&whole));
     }
 
     #[test]
@@ -870,7 +1049,7 @@ mod tests {
         let chats = chats_db(&dir.path().join("workbench.db"));
         chats.chat("a");
         chats.chat("b");
-        chats.say("a", 1, "notice", serde_json::json!({"text": "a picture", "images": [{"asset": PNG}]}));
+        chats.say("a", 1, "notice", serde_json::json!({"text": "an image", "images": [{"asset": PNG}]}));
         chats.say("a", 2, "notice", serde_json::json!({"text": "hi"}));
         chats.say("b", 1, "notice", serde_json::json!({"text": format!(r#"```atelier-widget {{"asset":"{PDF}"}}```"#)}));
         let index = StorageIndex::new(dir.path().join("storage.db"), dir.path().join("workbench.db"));

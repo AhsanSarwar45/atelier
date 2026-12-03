@@ -26,7 +26,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Brand, ExtensionItem, ExtensionKind, ExtensionKindList } from '@/workbench/protocol';
+import type { Provider, ExtensionItem, ExtensionKind, ExtensionKindList } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
@@ -80,7 +80,7 @@ function AddOne({
   testid,
   onAdd,
 }: {
-  /** The sheet's heading, so the reader knows what they have opened. */
+  /** The sheet's heading, so the user knows what they have opened. */
   title: string;
   /** What to type, in words: the placeholder alone was an incantation. */
   what: string;
@@ -139,13 +139,13 @@ function AddOne({
 }
 
 export function ExtensionsPanel({
-  brand,
+  provider,
   scope,
   item: openItem,
   onItem,
   onServer,
 }: {
-  brand: Brand;
+  provider: Provider;
   scope: Scope;
   /** The plugin whose page is open. */
   item?: string | null;
@@ -165,14 +165,14 @@ export function ExtensionsPanel({
   useEffect(() => {
     let live = true;
     setUnread(null);
-    sendCommand<Kinds>({ type: 'extensions.list', brand, ...wireScope(scope) })
+    sendCommand<Kinds>({ type: 'extensions.list', provider, ...wireScope(scope) })
       .then((r) => live && setKinds(r.kinds))
       .catch((e: unknown) => live && setUnread(said(e)));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brand, scopeKey, attempt]);
+  }, [provider, scopeKey, attempt]);
 
   const act = useCallback(
     async (key: string, run: () => Promise<Kinds & { ok?: boolean; output?: string }>, done?: string) => {
@@ -180,10 +180,10 @@ export function ExtensionsPanel({
       try {
         const r = await run();
         setKinds(r.kinds);
-        if (r.ok === false) toast({ title: 'Not done', description: r.output, variant: 'destructive' });
+        if (r.ok === false) toast({ title: "Couldn't finish", description: r.output, variant: 'destructive' });
         else if (done) toast({ title: done });
       } catch (e) {
-        toast({ title: 'Not done', description: said(e), variant: 'destructive' });
+        toast({ title: "Couldn't finish", description: said(e), variant: 'destructive' });
       } finally {
         setBusy(null);
       }
@@ -195,18 +195,18 @@ export function ExtensionsPanel({
   if (!kinds) {
     return (
       <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary">
-        <Spinner /> Reading…
+        <Spinner /> Loading…
       </p>
     );
   }
 
   const remove = (kind: ExtensionKind, item: ExtensionItem) => {
     const key = `${kind}:${item.id}`;
-    if (kind === 'plugins') return act(key, () => sendCommand({ type: 'plugin.uninstall', brand, ...wire, id: item.id }), 'Uninstalled');
-    return act(key, () => sendCommand({ type: 'marketplace.remove', brand, ...wire, name: item.id }), 'Removed');
+    if (kind === 'plugins') return act(key, () => sendCommand({ type: 'plugin.uninstall', provider, ...wire, id: item.id }), 'Uninstalled');
+    return act(key, () => sendCommand({ type: 'marketplace.remove', provider, ...wire, name: item.id }), 'Removed');
   };
   const toggle = (item: ExtensionItem, on: boolean) =>
-    act(`plugins:${item.id}`, () => sendCommand({ type: 'plugin.set-enabled', brand, ...wire, id: item.id, enabled: on }));
+    act(`plugins:${item.id}`, () => sendCommand({ type: 'plugin.set-enabled', provider, ...wire, id: item.id, enabled: on }));
 
   const plugins = kinds.find((k) => k.kind === 'plugins')?.items ?? [];
   // A link may name a plugin by `name@market` or by its bare name.
@@ -216,7 +216,7 @@ export function ExtensionsPanel({
     <ItemDialog open={!!page} onClose={() => setOpen(null)} title={page?.name ?? 'Plugin'} testId="plugin-dialog">
       {page && (
         <PluginPage
-          brand={brand}
+          provider={provider}
           scope={scope}
           summary={page}
           wide={false}
@@ -254,19 +254,19 @@ export function ExtensionsPanel({
   );
 
   return (
-    <div className="space-y-4" data-testid={`extensions-${brand}`}>
+    <div className="space-y-4" data-testid={`extensions-${provider}`}>
       {dialog}
       {kinds.map(({ kind, items }) => {
         const actions =
           kind === 'plugins' ? (
             <div className="flex items-center gap-2">
-              <PluginCatalogue brand={brand} scope={scope} onInstalled={setKinds} />
+              <PluginCatalogue provider={provider} scope={scope} onInstalled={setKinds} />
               <AddOne
                 title="Install plugin"
                 what="Install a plugin named plugin@marketplace"
                 placeholder="name@marketplace"
                 testid="plugin-install"
-                onAdd={(id) => act(`plugins:${id}`, () => sendCommand({ type: 'plugin.install', brand, ...wire, id }), 'Installed')}
+                onAdd={(id) => act(`plugins:${id}`, () => sendCommand({ type: 'plugin.install', provider, ...wire, id }), 'Installed')}
               />
             </div>
           ) : (
@@ -275,7 +275,7 @@ export function ExtensionsPanel({
               what="Add a plugin marketplace by owner/repo, git URL, or local path"
               placeholder="owner/repo, URL, or path"
               testid="marketplace-add"
-              onAdd={(source) => act(`marketplaces:${source}`, () => sendCommand({ type: 'marketplace.add', brand, ...wire, source }), 'Added')}
+              onAdd={(source) => act(`marketplaces:${source}`, () => sendCommand({ type: 'marketplace.add', provider, ...wire, source }), 'Added')}
             />
           );
         return (

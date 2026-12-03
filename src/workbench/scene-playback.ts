@@ -5,7 +5,7 @@ export type Pose = Required<Pick<Change, 'x' | 'y' | 'opacity' | 'scale' | 'rota
 const origin: Pose = { x: 0, y: 0, opacity: 1, scale: 1, rotate: 0, pathLength: 1 };
 
 // Resolve from the beginning of THIS scenario. Seeking never depends on what
-// the reader happened to play first, including changes omitted by later steps.
+// the user happened to play first, including changes omitted by later steps.
 export function sceneFrames(artifact: SceneArtifact, steps: string[]) {
   let poses = Object.fromEntries(artifact.elements.map(element => [element.id, { ...origin }]));
   return steps.map(id => {

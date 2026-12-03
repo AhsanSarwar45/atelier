@@ -18,7 +18,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 type Reply<T> = oneshot::Sender<Result<T, String>>;
 type LiveMenus = Arc<Mutex<HashMap<String, Event>>>;
-/// One read for the reader pool, given that reader's own connection and the
+/// One read for the user pool, given that reader's own connection and the
 /// menus the provider named live.
 type ReadJob = Box<dyn FnOnce(&Store, &LiveMenus) + Send>;
 
@@ -59,12 +59,12 @@ pub struct SnapshotParts {
     pub finished_agent_count: usize,
 }
 
-/// Upkeep the writer runs as one command: archiving, trimming, reclaiming.
-type Upkeep = Box<dyn FnOnce(&mut Store) -> Result<serde_json::Value, String> + Send>;
+/// Maintenance the writer runs as one command: archiving, trimming, reclaiming.
+type Maintenance = Box<dyn FnOnce(&mut Store) -> Result<serde_json::Value, String> + Send>;
 
 enum Command {
     CreateSession(Session, Reply<()>),
-    Upkeep(Upkeep, Reply<serde_json::Value>),
+    Maintenance(Maintenance, Reply<serde_json::Value>),
     /// Bring a chat's stored items up to date with its log, a run at a time
     /// while the writer has nothing else to do. Sent by an open that found
     /// them behind; nothing waits for it.
@@ -81,7 +81,7 @@ enum Command {
     CorrectFolders(Vec<(String, String, String)>, Reply<usize>),
     ListSessions(Option<String>, Reply<Vec<Session>>),
     ActiveSessionIds(Reply<Vec<String>>),
-    LastModelForBrand(String, Reply<Option<String>>),
+    LastModelForProvider(String, Reply<Option<String>>),
     ListRestoreSessions(Option<String>, bool, Vec<std::path::PathBuf>, Reply<Vec<Session>>),
     MarkAllDormant(Reply<usize>),
     SaveAccountHandoff(String, String, Reply<()>),
@@ -109,7 +109,7 @@ enum Command {
     SteeringMenu(String, Reply<serde_json::Value>),
     OfferedMenu(String, Reply<serde_json::Value>),
     OfferCatalogue(String, Option<Event>, Vec<serde_json::Value>, Reply<()>),
-    HoldMessage(
+    QueueMessage(
         String,
         String,
         String,
@@ -119,7 +119,7 @@ enum Command {
         String,
         Reply<serde_json::Value>,
     ),
-    HeldMessages(String, Reply<Vec<serde_json::Value>>),
+    QueuedMessages(String, Reply<Vec<serde_json::Value>>),
     TakeHeld(String, Option<String>, Reply<Option<serde_json::Value>>),
     ReleaseHeld(String, Reply<()>),
     PutFirst(String, String, Reply<Option<serde_json::Value>>),
@@ -183,7 +183,7 @@ impl ChatDb {
                         let job = queue.lock().unwrap().recv();
                         let Ok(job) = job else { break };
                         // A read that panics answers nothing and its caller is
-                        // told so; the reader stays for the next one.
+                        // told so; the user stays for the next one.
                         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             job(&reader, &menus)
                         }));
@@ -223,7 +223,7 @@ impl ChatDb {
         })
     }
 
-    /// Run a read on the reader pool, never queued behind the writer.
+    /// Run a read on the user pool, never queued behind the writer.
     async fn read<T, W>(&self, work: W) -> Result<T, String>
     where
         T: Send + 'static,
@@ -231,7 +231,7 @@ impl ChatDb {
     {
         let (reply, receive) = oneshot::channel();
         let job: ReadJob = Box::new(move |store, menus| {
-            let before = crate::upkeep::thread_bytes();
+            let before = crate::maintenance::thread_bytes();
             let answer = work(store, menus).map_err(|error| error.to_string());
             name_a_heavy_read(std::any::type_name::<W>(), before);
             let _ = reply.send(answer);
@@ -270,13 +270,13 @@ impl ChatDb {
             .await
     }
 
-    /// Run upkeep on the writer, between appends: archiving or restoring a
-    /// chat, trimming its output, handing unused pages back (`store/upkeep.rs`).
-    pub async fn upkeep(
+    /// Run maintenance on the writer, between appends: archiving or restoring a
+    /// chat, trimming its output, handing unused pages back (`store/maintenance.rs`).
+    pub async fn maintenance(
         &self,
         work: impl FnOnce(&mut Store) -> Result<serde_json::Value, String> + Send + 'static,
     ) -> Result<serde_json::Value, String> {
-        self.request(|reply| Command::Upkeep(Box::new(work), reply)).await
+        self.request(|reply| Command::Maintenance(Box::new(work), reply)).await
     }
 
     pub async fn get_session(&self, id: String) -> Result<Option<Session>, String> {
@@ -303,7 +303,7 @@ impl ChatDb {
             .map_err(|_| "the task write stopped before replying".to_string())
     }
 
-    /// Read tasks on the reader pool.
+    /// Read tasks on the user pool.
     pub async fn read_tasks<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Store) -> rusqlite::Result<T> + Send + 'static,
@@ -316,7 +316,7 @@ impl ChatDb {
         self.request(Command::Notices).await
     }
 
-    /// Write down that the owner has read these chats, in the states given.
+    /// Write down that the user has read these chats, in the states given.
     pub async fn mark_read(&self, states: Vec<(String, String)>, at: String) -> Result<(), String> {
         self.request(|reply| Command::MarkRead(states, at, reply))
             .await
@@ -395,8 +395,8 @@ impl ChatDb {
             .await
     }
 
-    pub async fn last_model_for_brand(&self, brand: String) -> Result<Option<String>, String> {
-        self.request(|reply| Command::LastModelForBrand(brand, reply))
+    pub async fn last_model_for_provider(&self, provider: String) -> Result<Option<String>, String> {
+        self.request(|reply| Command::LastModelForProvider(provider, reply))
             .await
     }
 
@@ -420,8 +420,8 @@ impl ChatDb {
     pub async fn account_handoff(&self, id: String) -> Result<String, String> {
         self.read(move |store, _| store.account_handoff(&id)).await
     }
-    pub async fn account_catalogue(&self, brand: String, profile: String, project_id: String, project_path: String) -> Result<Option<serde_json::Value>, String> {
-        self.read(move |store, _| store.account_catalogue(&brand, &profile, &project_id, &project_path)).await
+    pub async fn account_catalogue(&self, provider: String, profile: String, project_id: String, project_path: String) -> Result<Option<serde_json::Value>, String> {
+        self.read(move |store, _| store.account_catalogue(&provider, &profile, &project_id, &project_path)).await
     }
     pub async fn chat_text(&self, id: String) -> Result<String, String> {
         self.read(move |store, _| store.chat_text(&id)).await
@@ -665,8 +665,8 @@ impl ChatDb {
             .await
     }
 
-    /// Hold one message the reader wrote but has not sent (bw-r54j.1).
-    pub async fn hold_message(
+    /// Hold one message the user wrote but has not sent (bw-r54j.1).
+    pub async fn queue_message(
         &self,
         session_id: String,
         id: String,
@@ -676,20 +676,20 @@ impl ChatDb {
         from: Option<serde_json::Value>,
         at: String,
     ) -> Result<serde_json::Value, String> {
-        self.request(|reply| Command::HoldMessage(session_id, id, text, images, parts, from, at, reply))
+        self.request(|reply| Command::QueueMessage(session_id, id, text, images, parts, from, at, reply))
             .await
     }
 
-    pub async fn held_messages(
+    pub async fn queued_messages(
         &self,
         session_id: String,
     ) -> Result<Vec<serde_json::Value>, String> {
-        self.request(|reply| Command::HeldMessages(session_id, reply))
+        self.request(|reply| Command::QueuedMessages(session_id, reply))
             .await
     }
 
-    /// Claim a held message for sending; nothing when another sender has it.
-    pub async fn take_held(
+    /// Claim a queued message for sending; nothing when another sender has it.
+    pub async fn take_queued(
         &self,
         session_id: String,
         id: Option<String>,
@@ -698,8 +698,8 @@ impl ChatDb {
             .await
     }
 
-    /// Move a waiting message to the front of the queue; nothing when it is
-    /// no longer waiting.
+    /// Move a queued message to the front of the queue; nothing when it is
+    /// no longer queued.
     pub async fn put_first(
         &self,
         session_id: String,
@@ -709,15 +709,16 @@ impl ChatDb {
             .await
     }
 
-    pub async fn unpush_held(&self, session_id: String) -> Result<Vec<serde_json::Value>, String> {
+    pub async fn unpush_queued(&self, session_id: String,
+    ) -> Result<Vec<serde_json::Value>, String> {
         self.request(|reply| Command::UnpushHeld(session_id, reply)).await
     }
 
-    pub async fn release_held(&self, id: String) -> Result<(), String> {
+    pub async fn release_queued(&self, id: String) -> Result<(), String> {
         self.request(|reply| Command::ReleaseHeld(id, reply)).await
     }
 
-    pub async fn drop_held(
+    pub async fn drop_queued(
         &self,
         session_id: String,
         id: String,
@@ -726,7 +727,7 @@ impl ChatDb {
             .await
     }
 
-    pub async fn forget_held(&self, id: String) -> Result<(), String> {
+    pub async fn forget_queued(&self, id: String) -> Result<(), String> {
         self.request(|reply| Command::ForgetHeld(id, reply)).await
     }
 
@@ -768,7 +769,7 @@ impl ChatDb {
         self.read(move |store, _| store.projected_agents(&session_id)).await
     }
 
-    /// The helpers not yet finished, folded in full; finished ones' reports
+    /// The subagents not yet finished, folded in full; finished ones' reports
     /// are never read.
     pub async fn open_agents(&self, session_id: String) -> Result<Vec<serde_json::Value>, String> {
         self.read(move |store, _| store.snapshot_agents(&session_id).map(|(open, _)| open))
@@ -800,8 +801,8 @@ const HEAVY_READ: u64 = 16 * 1024 * 1024;
 /// Name a read in the log when it read a great deal, by the function that
 /// asked for it, so the reads that load the disk are found without a
 /// profiler. `before` is the thread's byte count when the read began.
-fn name_a_heavy_read(asked_by: &'static str, before: Option<crate::upkeep::Counted>) {
-    let Some(read) = crate::upkeep::thread_bytes().zip(before).map(|(now, before)| now.saturating_sub(before)) else {
+fn name_a_heavy_read(asked_by: &'static str, before: Option<crate::maintenance::Counted>) {
+    let Some(read) = crate::maintenance::thread_bytes().zip(before).map(|(now, before)| now.saturating_sub(before)) else {
         return;
     };
     if read >= HEAVY_READ {
@@ -866,7 +867,7 @@ fn apply_session_fact(store: &Store, session_id: &str, event: &Event) -> rusqlit
                 said_at = Some(updated);
             }
             if let Some(title) = string(event, "title") {
-                // Provider titles remain useful until the person names the
+                // Provider titles remain useful until the user names the
                 // chat. Once they do, later session-info refreshes cannot take
                 // ownership of that choice back.
                 let chosen = store.explicit_title(session_id)?;
@@ -941,9 +942,9 @@ fn with_kept_notices(store: &Store, mut events: Vec<Event>) -> Result<Vec<Event>
 }
 
 /**
- * Say on a turn's end that another turn follows at once, because a message is
- * waiting for the chat: a Send now cuts the turn short for its message, and a
- * held one goes the moment the turn settles (`drain_held`).
+ * Mark a turn's end as followed at once by another turn, because a message is
+ * queued for the chat: a Send now cuts the turn short for its message, and a
+ * queued one is sent as soon as the turn settles (`drain_queue`).
  *
  * Decided here, while the event is stored, because nothing can have sent the
  * message yet: the queue only drains once the chat's row says it settled,
@@ -955,7 +956,7 @@ fn mark_a_turn_that_continues(store: &Store, session_id: &str, event: &mut Event
         event.fields.get("state").and_then(serde_json::Value::as_str),
         Some("idle" | "waiting_for_agents")
     );
-    if settled && store.has_waiting_message(session_id).map_err(|error| error.to_string())? {
+    if settled && store.has_queued_message(session_id).map_err(|error| error.to_string())? {
         event.fields.insert("continues".into(), serde_json::Value::Bool(true));
     }
     Ok(())
@@ -976,11 +977,11 @@ fn canonical_event(
     if event.kind == EventKind::TranscriptReset {
         // A provider recipe replay is a new canonical transcript generation.
         // Keeping terminal rows from the previous generation makes the shared
-        // lifecycle reject every replayed helper start as a duplicate, while
+        // lifecycle reject every replayed subagent start as a duplicate, while
         // paging correctly ignores the old child events after this reset.
         // Keep an explicit empty generation. AppendMany canonicalizes the
         // complete batch before persisting its reset, so removing the entry
-        // would make the next helper start reload pre-reset tombstones from
+        // would make the next subagent start reload pre-reset tombstones from
         // SQLite and reject itself again.
         agent_lifecycles.insert(
             session_id.clone(),
@@ -1092,7 +1093,7 @@ fn persist_event(
             }
         }
         EventKind::MessageRetracted => {
-            // A message the provider took back is one nobody said, and a
+            // A message the provider undid is one nobody said, and a
             // search that still answered with it would be quoting a chat
             // about a line that is not in it.
             if let Some(message_id) = string(&event, "messageId") {
@@ -1100,7 +1101,7 @@ fn persist_event(
             }
         }
         // Anything but another piece of text ends the replies this chat was
-        // streaming: what is held of them is stored now.
+        // streaming: the text buffered so far is stored now.
         _ => store.store_grown(Some(session_id))?,
     }
     Ok(Some((seq, event)))
@@ -1193,7 +1194,7 @@ fn provider_menu(
                 .ok()
                 .flatten()
                 .is_some_and(|session| {
-                    session.brand == target.brand
+                    session.provider == target.provider
                         && session.profile == target.profile
                         && session.project_id == target.project_id
                         && session.project_path == target.project_path
@@ -1243,7 +1244,7 @@ fn provider_menu(
         matches!(field.as_str(), "type" | "sessionId" | "seq" | "at")
             || super::store::PROVIDER_CATALOGUE_FIELDS.contains(&field.as_str())
     });
-    // What the person could type is listed too, so a slash in a stopped chat is not
+    // What the user could type is listed too, so a slash in a stopped chat is not
     // an empty menu. Shown only: the command is accepted or refused by the
     // chat's own session once the prompt wakes it (bw-zldt.2).
     if !commands.is_empty() {
@@ -1394,7 +1395,8 @@ fn run(
         if let Err(error) = store.store_grown_that_waited() {
             tracing::warn!(%error, "could not store a streamed reply's text");
         }
-        // Held for one command at a time; a reader copies it and lets go.
+        // Locked for one command at a time; a reader copies the menus and
+        // releases the lock.
         let mut live_menus = shared_menus.lock().unwrap();
         // Checked here, in the writer, so nothing lands between the check and
         // the append.
@@ -1435,7 +1437,7 @@ fn run(
                 work(&store);
                 let _ = reply.send(Ok(()));
             }
-            Command::Upkeep(work, reply) => {
+            Command::Maintenance(work, reply) => {
                 let _ = reply.send(work(&mut store));
             }
             Command::GetSession(id, reply) => respond(reply, store.get_session(&id)),
@@ -1453,7 +1455,7 @@ fn run(
             Command::UpdateSession(id, patch, touch_at, reply) => {
                 // A chat moved to another provider is offered that provider's
                 // choices, never the ones the one it left announced.
-                let moved = patch.brand.is_some();
+                let moved = patch.provider.is_some();
                 let result = store.update_session(&id, patch, touch_at.as_deref());
                 if moved && result.is_ok() {
                     live_menus.remove(&id);
@@ -1465,8 +1467,8 @@ fn run(
             Command::MarkBegunBy(id, who, reply) => {
                 respond(reply, store.mark_begun_by(&id, &who))
             }
-            Command::LastModelForBrand(brand, reply) => {
-                respond(reply, store.last_model_for_brand(&brand))
+            Command::LastModelForProvider(provider, reply) => {
+                respond(reply, store.last_model_for_provider(&provider))
             }
             Command::ActiveSessionIds(reply) => respond(reply, store.active_session_ids()),
             Command::ListSessions(project_id, reply) => {
@@ -1657,27 +1659,27 @@ fn run(
             Command::SummaryRuns(project, limit, reply) => {
                 respond(reply, store.summary_runs(&project, limit))
             }
-            Command::HoldMessage(session_id, id, text, images, parts, from, at, reply) => respond(
+            Command::QueueMessage(session_id, id, text, images, parts, from, at, reply) => respond(
                 reply,
-                store.hold_message(&session_id, &id, &text, &images, parts.as_ref(), from.as_ref(), &at),
+                store.queue_message(&session_id, &id, &text, &images, parts.as_ref(), from.as_ref(), &at),
             ),
-            Command::HeldMessages(session_id, reply) => {
-                respond(reply, store.held_messages(&session_id))
+            Command::QueuedMessages(session_id, reply) => {
+                respond(reply, store.queued_messages(&session_id))
             }
             Command::TakeHeld(session_id, id, reply) => {
-                respond(reply, store.take_held(&session_id, id.as_deref()))
+                respond(reply, store.take_queued(&session_id, id.as_deref()))
             }
-            Command::ReleaseHeld(id, reply) => respond(reply, store.release_held(&id)),
+            Command::ReleaseHeld(id, reply) => respond(reply, store.release_queued(&id)),
             Command::PutFirst(session_id, id, reply) => {
                 respond(reply, store.put_first(&session_id, &id))
             }
             Command::UnpushHeld(session_id, reply) => {
-                respond(reply, store.unpush_held(&session_id))
+                respond(reply, store.unpush_queued(&session_id))
             }
             Command::DropHeld(session_id, id, reply) => {
-                respond(reply, store.drop_held(&session_id, &id))
+                respond(reply, store.drop_queued(&session_id, &id))
             }
-            Command::ForgetHeld(id, reply) => respond(reply, store.forget_held(&id)),
+            Command::ForgetHeld(id, reply) => respond(reply, store.forget_queued(&id)),
             Command::SteeringMenu(session_id, reply) => {
                 respond(reply, steering_menu(&store, &live_menus, &session_id))
             }
@@ -1749,7 +1751,7 @@ fn run(
 }
 
 /// One self-consistent cold-chat read on a reader. The history, page and
-/// helpers are read in one read transaction, so an append lands wholly before
+/// subagents are read in one read transaction, so an append lands wholly before
 /// or wholly after the page's `newest_seq`, which the stream uses as its
 /// watermark. A chat whose id rows are not filled yet is read without filling
 /// them; the writer's background fill does that.
@@ -1870,8 +1872,8 @@ mod tests {
     fn a_saved_chat_reuses_only_its_providers_live_steering_catalogue() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
-        let session = |id: &str, brand: &str| Session {
-            id: id.into(), brand: brand.into(), external_id: Some(format!("thread-{id}")),
+        let session = |id: &str, provider: &str| Session {
+            id: id.into(), provider: provider.into(), external_id: Some(format!("thread-{id}")),
             project_id: "project".into(), project_path: "/project".into(), cwd: "/project".into(),
             model: None, permission_mode: "on-request".into(), effort: None,
             collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
@@ -1927,7 +1929,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let session = |id: &str| Session {
-            id: id.into(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+            id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
             project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
             model: Some("fable".into()), permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: Some("azeem".into()), title: None, state: "dormant".into(),
@@ -1990,7 +1992,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
         let session = |id: &str, project: &str, profile: Option<&str>| Session {
-            id: id.into(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+            id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
             project_id: project.into(), project_path: format!("/{project}"), cwd: format!("/{project}"),
             model: None, permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: profile.map(str::to_string), title: None, state: "dormant".into(),
@@ -2029,7 +2031,7 @@ mod tests {
         // shows what its own agent will start at.
         assert_eq!(offered.fields["configOptions"][0]["currentValue"], false);
         assert_eq!(offered.fields["configOptions"][1]["currentValue"], "reviewer");
-        // What the person could type is still listed after a restart (bw-zldt.2).
+        // What the user could type is still listed after a restart (bw-zldt.2).
         assert_eq!(offered.fields["commands"], json!([{"name":"project-only"}]));
         // A later menu sent before the adapter named its commands changes the
         // choices and keeps the commands already written.
@@ -2062,7 +2064,7 @@ mod tests {
         let path = directory.path().join("workbench.db");
         let store = Store::open(&path).unwrap();
         let session = |id: &str, cwd: &str| Session {
-            id: id.into(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+            id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
             project_id: "project".into(), project_path: "/repo".into(), cwd: cwd.into(),
             model: None, permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
@@ -2111,7 +2113,7 @@ mod tests {
         let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         for id in ["old", "stopped", "imported"] {
             database.create_session(Session {
-                id: id.into(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+                id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
                 project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
                 model: None, permission_mode: "default".into(), effort: None,
                 collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
@@ -2153,7 +2155,7 @@ mod tests {
         for state in ["stopped", "errored"] {
             let id = format!("left-{state}");
             database.create_session(Session {
-                id: id.clone(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+                id: id.clone(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
                 project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
                 model: None, permission_mode: "default".into(), effort: None,
                 collaboration_mode: None, profile: None, title: None, state: state.into(),
@@ -2175,7 +2177,7 @@ mod tests {
         // Asking gave up, and nothing was ever kept for this folder: the chat
         // is still shown a menu, with the library, that no longer waits.
         database.create_session(Session {
-            id: "never-answered".into(), brand: "claude".into(), external_id: None,
+            id: "never-answered".into(), provider: "claude".into(), external_id: None,
             project_id: "nowhere".into(), project_path: "/nowhere".into(), cwd: "/nowhere".into(),
             model: None, permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
@@ -2218,13 +2220,13 @@ mod tests {
             persist_event(&store, "chat-1", event, seq).unwrap();
         };
         let piece = "thirty characters of a reply. ".repeat(10);
-        let before = crate::upkeep::thread_bytes();
+        let before = crate::maintenance::thread_bytes();
         persist(said("message.started", json!({"messageId":"m1","role":"assistant"})));
         for _ in 0..2000 {
             persist(said("text.delta", json!({"messageId":"m1","text":piece})));
         }
         persist(said("message.completed", json!({"messageId":"m1"})));
-        let wrote = crate::upkeep::thread_bytes().zip(before).map(|(now, before)| now - before);
+        let wrote = crate::maintenance::thread_bytes().zip(before).map(|(now, before)| now - before);
 
         let found = store.search("thirty characters", 10).unwrap();
         assert_eq!(found[0].text.len(), piece.len() * 2000, "every piece is in the stored reply");
@@ -2286,7 +2288,7 @@ mod tests {
         assert_eq!(lower[0].matched, "PERIWINKLE");
         assert!(lower[0].sentence.contains(&lower[0].matched));
 
-        // A message the provider took back is one nobody said.
+        // A message the provider undid is one nobody said.
         persist(said("message.retracted", json!({"messageId":"m1"})));
         assert!(store.search("PERIWINKLE", 10).unwrap().is_empty());
     }
@@ -2295,16 +2297,16 @@ mod tests {
     ///
     /// The manager's report: when a big chat was being read the whole app
     /// hung, "i cant stop stuff, i can't send messages, i cant stop chats".
-    /// Every read and write took turns on one thread, so a send waited for
+    /// Every read and write took enables one thread, so a send waited for
     /// whatever page was being read. Reads now run beside the writer; here
-    /// each reader is held for two seconds and the writes still come back at
+    /// each reader is blocked for two seconds and the writes still come back at
     /// once (bw-0xeav.3).
     #[tokio::test]
     async fn a_send_and_a_stop_finish_while_every_reader_is_busy() {
         let directory = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         database.create_session(Session {
-            id: "chat".into(), brand: "claude".into(), external_id: None,
+            id: "chat".into(), provider: "claude".into(), external_id: None,
             project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
             model: None, permission_mode: "default".into(), effort: None,
             collaboration_mode: None, profile: None, title: None, state: "running".into(),
@@ -2341,7 +2343,7 @@ mod tests {
         .unwrap();
         assert!(database.append(said).await.unwrap().is_some());
         database
-            .hold_message("chat".into(), "held-1".into(), "and then".into(), json!([]), None, None, "now".into())
+            .queue_message("chat".into(), "queued-1".into(), "and then".into(), json!([]), None, None, "now".into())
             .await
             .unwrap();
         database
@@ -2464,7 +2466,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn transcript_reset_rebuilds_helper_lifecycle_and_private_history() {
+    async fn transcript_reset_rebuilds_subagent_lifecycle_and_private_history() {
         let directory = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         let at = "2026-09-02T00:00:00.000Z";
@@ -2474,12 +2476,12 @@ mod tests {
             .append_many(vec![
                 decode(json!({
                     "type":"agent.started","sessionId":"chat-1","seq":0,"at":at,
-                    "agentId":"helper","toolCallId":"old-call","kind":"helper",
+                    "agentId":"subagent","toolCallId":"old-call","kind":"subagent",
                     "what":"Inspect","agentType":null,"model":null
                 })),
                 decode(json!({
                     "type":"agent.finished","sessionId":"chat-1","seq":0,"at":at,
-                    "agentId":"helper","state":"done","seconds":1,"tokens":1,
+                    "agentId":"subagent","state":"done","seconds":1,"tokens":1,
                     "calls":0,"model":null,"result":"old"
                 })),
             ])
@@ -2493,7 +2495,7 @@ mod tests {
                 })),
                 decode(json!({
                     "type":"agent.started","sessionId":"chat-1","seq":0,"at":at,
-                    "agentId":"helper","toolCallId":"new-call","kind":"helper",
+                    "agentId":"subagent","toolCallId":"new-call","kind":"subagent",
                     "what":"Inspect again","agentType":null,"model":null
                 })),
                 decode(json!({
@@ -2530,7 +2532,7 @@ mod tests {
         database
             .create_session(Session {
                 id: "chat-1".into(),
-                brand: "codex".into(),
+                provider: "codex".into(),
                 external_id: Some("thread-1".into()),
                 project_id: "project-1".into(),
                 project_path: "/project".into(),
@@ -2604,7 +2606,7 @@ mod tests {
         database
             .create_session(Session {
                 id: "chat-1".into(),
-                brand: "codex".into(),
+                provider: "codex".into(),
                 external_id: Some("thread-1".into()),
                 project_id: "project-1".into(),
                 project_path: "/project".into(),
@@ -2653,7 +2655,7 @@ mod tests {
         let path = directory.path().join("workbench.db");
         let database = ChatDb::open(&path).unwrap();
         database.create_session(Session {
-            id: "chat-1".into(), brand: "codex".into(), external_id: Some("thread-1".into()),
+            id: "chat-1".into(), provider: "codex".into(), external_id: Some("thread-1".into()),
             project_id: "project-1".into(), project_path: "/project".into(), cwd: "/project".into(),
             model: Some("gpt-5".into()), permission_mode: "on-request".into(), effort: Some("high".into()),
             collaboration_mode: Some("default".into()), profile: None, title: Some("Generated title".into()),
@@ -2702,7 +2704,7 @@ mod tests {
         {
             let database = ChatDb::open(&path).unwrap();
             for value in [
-                json!({"type":"agent.started","sessionId":"chat","seq":0,"at":"now","agentId":"a","toolCallId":"t","kind":"helper","what":"Inspect","agentType":null,"model":null}),
+                json!({"type":"agent.started","sessionId":"chat","seq":0,"at":"now","agentId":"a","toolCallId":"t","kind":"subagent","what":"Inspect","agentType":null,"model":null}),
                 json!({"type":"agent.finished","sessionId":"chat","seq":0,"at":"now","agentId":"a","state":"done","seconds":1,"tokens":2,"calls":3,"model":null,"result":"done"}),
             ] {
                 database
@@ -2712,7 +2714,7 @@ mod tests {
             }
         }
         let database = ChatDb::open(&path).unwrap();
-        let late:Event=serde_json::from_value(json!({"type":"agent.started","sessionId":"chat","seq":0,"at":"later","agentId":"a","toolCallId":"t","kind":"helper","what":"Late","agentType":null,"model":null})).unwrap();
+        let late:Event=serde_json::from_value(json!({"type":"agent.started","sessionId":"chat","seq":0,"at":"later","agentId":"a","toolCallId":"t","kind":"subagent","what":"Late","agentType":null,"model":null})).unwrap();
         assert!(database.append(late).await.unwrap().is_none());
     }
 
@@ -2773,7 +2775,7 @@ mod tests {
             let id = format!("chat-{chat}");
             store
                 .create_session(&Session {
-                    id: id.clone(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+                    id: id.clone(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
                     project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
                     model: None, permission_mode: "default".into(), effort: None,
                     collaboration_mode: None, profile: None, title: None, state: "dormant".into(),

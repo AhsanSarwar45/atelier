@@ -14,7 +14,7 @@
  *   BEADS_E2E_LIVE_PROVIDERS=1 scripts/workbench-e2e.sh tests/e2e/a-claude-chat-shows-its-real-window.spec.ts
  *
  * Against the build before the fix, THE_GAUGE_GUESSED=1 records the guess
- * instead of refusing it, for the before picture.
+ * instead of refusing it, for the before screenshot.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -37,15 +37,15 @@ const ASKED = 'Count from 1 to 60, one number per line, then write DONE. Do not 
 /** Every window the gauge shows from now until the answer ends with DONE. */
 async function windowsThroughATurn(page: Page, shot: string): Promise<number[]> {
   const seen = new Set<number>();
-  let pictured = false;
+  let screenshotTaken = false;
   const deadline = Date.now() + SETTLE_MS;
   while (Date.now() < deadline) {
     const chip = page.getByTestId('context-chip');
     const shown = await chip.getAttribute('data-window', { timeout: 200 }).catch(() => null);
     if (shown) {
       seen.add(Number(shown));
-      if (!pictured) {
-        pictured = true;
+      if (!screenshotTaken) {
+        screenshotTaken = true;
         await page.screenshot({ path: `${SHOTS}/${shot}.png`, clip: { x: 0, y: 0, width: 1280, height: 160 } });
       }
     }
@@ -94,7 +94,7 @@ test.describe('a Claude chat and its context window', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           model: 'opus',
           permissionMode: 'bypassPermissions',
         },

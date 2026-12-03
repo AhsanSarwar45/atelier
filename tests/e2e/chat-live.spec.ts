@@ -9,13 +9,13 @@ import {
   command,
   openChatTab,
   type Project,
-} from './fixture-held';
+} from './fixture-external';
 
 /**
  * A chat somebody is working in, seen from the list.
  *
- * The complaint this run stands against: with six agents working on his own
- * copy, the list marked none of them, and the one holding the card he asked
+ * The bug this run covers: with six agents working on the user's own copy,
+ * the list marked none of them, and the one assigned the task the user asked
  * about sat 54th of 55 rows while the list draws 40 — so it was not merely low
  * down, it was not drawn at all (bw-dmxj).
  *
@@ -25,7 +25,7 @@ import {
  *
  * The harness that makes a chat start and stop being worked in — the marker
  * directory, the record on disk — is shared with the other runs that need one
- * and lives in `fixture-held.ts`, which says what BEADS_E2E_MARKERS must be set
+ * and lives in `fixture-external.ts`, which says what BEADS_E2E_MARKERS must be set
  * to and why it may never be the tool's own directory.
  *
  * Run: BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3008 \
@@ -34,7 +34,7 @@ import {
  */
 
 /**
- * What the rail draws before the reader scrolls — the number that turned "low
+ * What the rail draws before the user scrolls — the number that turned "low
  * down" into "absent" (src/workbench/chat-sidebar.tsx, SCREENFUL).
  */
 const SCREENFUL = 40;
@@ -63,7 +63,7 @@ function keyOf(row: RestoreRow): string {
  * side, and a shared one puts another case's chats on the list this case
  * counts — rows it is asserting about while their owner deletes them.
  *
- * An instance that already has a chat being worked in — the owner's own board,
+ * An instance that already has a chat being worked in — the user's own board,
  * pointed at with BEADS_E2E_PROJECT — is taken as it stands, because that is
  * the machine the complaint came from.
  */
@@ -74,7 +74,7 @@ async function withAWorkingChat(request: APIRequestContext): Promise<{ project: 
     return (await (await request.get(`${api}/api/workbench/restore?${q}`)).json()) as RestoreRow[];
   };
 
-  // The owner's own board, pointed at with BEADS_E2E_PROJECT, is taken as it
+  // The user's own board, pointed at with BEADS_E2E_PROJECT, is taken as it
   // stands when it already has a chat being worked in: that is the machine the
   // complaint came from and its list is the thing under suspicion.
   if (process.env.BEADS_E2E_PROJECT) {
@@ -87,9 +87,9 @@ async function withAWorkingChat(request: APIRequestContext): Promise<{ project: 
 
   const project = await aProjectOfItsOwn(request, 'working');
   putAwayAfter(() => project.remove());
-  const held = aChatSomebodyElseIsIn(project.path, 'Look at the routing on the chat tab');
+  const external = aChatSomebodyElseIsIn(project.path, 'Look at the routing on the chat tab');
   const idle = aChatSomebodyElseIsIn(project.path, 'Read the release notes back to me');
-  putAwayAfter(claimConversation(held.id, { status: 'busy' }));
+  putAwayAfter(claimConversation(external.id, { status: 'busy' }));
 
   let rows: RestoreRow[] = [];
   await expect
@@ -97,7 +97,7 @@ async function withAWorkingChat(request: APIRequestContext): Promise<{ project: 
       async () => {
         rows = await listed(project);
         const on = new Set(rows.map((r) => r.externalId));
-        return on.has(held.id) && on.has(idle.id) && rows.some((r) => r.runningElsewhere);
+        return on.has(external.id) && on.has(idle.id) && rows.some((r) => r.runningElsewhere);
       },
       { timeout: 30_000, message: 'the chats this run made never turned up on the list' },
     )
@@ -109,7 +109,7 @@ async function withAWorkingChat(request: APIRequestContext): Promise<{ project: 
  * What a case stood up, put away when it ends however it ends.
  *
  * A marker left behind says a chat is being worked in for every run after this
- * one, and a project left behind is a row on the reader's own list. Both go.
+ * one, and a project left behind is a row on the user's own list. Both go.
  *
  * The RECORDS stay where they are, on purpose. The sidecar watches the whole
  * of the config folder and says one word when it moves; a folder it cannot
@@ -150,7 +150,7 @@ interface RowMark {
  * Every row the rail has drawn, in the order it drew them.
  *
  * The reading is spelled out inside the browser rather than shared with
- * {@link rowNow}: what runs in there is a function of its own, and a helper
+ * {@link rowNow}: what runs in there is a function of its own, and a function
  * from out here is not in scope when it runs.
  */
 async function drawnRows(page: Page): Promise<RowMark[]> {
@@ -231,12 +231,12 @@ test.describe('a chat that is working', () => {
       firstIdle < 0 ? drawn.length : firstIdle,
     );
 
-    // The mark itself, on those rows and on no others. Held, not working:
-    // a terminal sitting at an empty prompt holds its conversation all night
-    // and is doing nothing, so what every one of these rows must carry is the
+    // The mark itself, on those rows and on no others. Open in another app, not
+    // working: a terminal sitting at an empty prompt keeps its conversation
+    // open all night and is doing nothing, so what every one of these rows must carry is the
     // badge — and what none of the others may carry is the badge (bw-96is).
     for (const row of drawn) {
-      expect(row.external, `${row.key} is held by another program and does not say so`).toBe(row.running);
+      expect(row.external, `${row.key} is open in another program and does not say so`).toBe(row.running);
     }
   });
 
@@ -261,9 +261,9 @@ test.describe('a chat that is working', () => {
     await page.waitForTimeout(1500);
     const settled = fetches;
     expect(await rowNow(page, key), 'the row to watch was not drawn').toBeTruthy();
-    expect((await rowNow(page, key))!.external, 'the row was already held by somebody').toBe(false);
+    expect((await rowNow(page, key))!.external, 'the row was already open in another program').toBe(false);
 
-    // Held AND working: the marker carries the word a terminal writes into its
+    // Open in another app AND working: the marker carries the word a terminal writes into its
     // own while it owes an answer, so the row has to draw both — the moving
     // mark and, beside it, the badge (bw-96is).
     const release = claimConversation(idle!.externalId!, { status: 'busy' });
@@ -272,7 +272,7 @@ test.describe('a chat that is working', () => {
         .poll(async () => (await rowNow(page, key))?.external ?? null, { timeout: 20_000 })
         .toBe(true);
       const marked = (await rowNow(page, key))!;
-      expect(marked.working, 'a chat whose holder says it is busy drew no moving mark').toBe(true);
+      expect(marked.working, 'a chat whose external client says it is busy drew no moving mark').toBe(true);
       expect(marked.word, 'the moving mark came with no word').toBeTruthy();
       // And it climbed while it was at it: above every chat nobody is working
       // in, without anybody asking for the list again. Not to the very top —
@@ -298,14 +298,14 @@ test.describe('a chat that is working', () => {
 
 test.describe('the door into a conversation somebody else is in', () => {
   /**
-   * The lock the reader sees is drawn by the browser, from a stream that can
+   * The lock the user sees is drawn by the browser, from a stream that can
    * drop — and it did drop on the manager's machine, after which a chat the
-   * server itself called running opened with an ordinary writing box. So the
+   * server itself called running opened with an ordinary message input. So the
    * refusal is asked of the server directly here, the way a browser with a dead
    * stream asks it: no screen, no stream, just the message (bw-dmxj.12).
    */
   test('the server refuses a message into it, whatever the screen believes', async ({ request }) => {
-    const project = await aProjectOfItsOwn(request, 'held');
+    const project = await aProjectOfItsOwn(request, 'external');
     putAwayAfter(() => project.remove());
     const chat = aChatSomebodyElseIsIn(project.path, 'Rework the restore list');
     const release = claimConversation(chat.id);
@@ -315,7 +315,7 @@ test.describe('the door into a conversation somebody else is in', () => {
       const opened = await command(request, {
         type: 'session.open',
         externalId: chat.id,
-        brand: 'claude',
+        provider: 'claude',
         projectId: project.id,
         projectPath: project.path,
       });
@@ -325,24 +325,24 @@ test.describe('the door into a conversation somebody else is in', () => {
       // Reading it is allowed; typing into it is not.
       const sent = await command(request, { type: 'prompt.send', sessionId, text: 'do the thing' });
       expect(sent.ok, 'the sidecar accepted a message into somebody else’s conversation').toBe(false);
-      expect(sent.said.error ?? sent.body).toContain('Another program has this chat open');
+      expect(sent.said.error ?? sent.body).toContain('This chat is open in another app');
 
       // The other door into attaching, asked directly.
       const resumed = await command(request, {
         type: 'session.resume',
         sessionId,
         externalId: chat.id,
-        brand: 'claude',
+        provider: 'claude',
         projectId: project.id,
         projectPath: project.path,
       });
       expect(resumed.ok, 'the sidecar attached a driver to somebody else’s conversation').toBe(false);
-      expect(resumed.said.error ?? resumed.body).toContain('Another program has this chat open');
+      expect(resumed.said.error ?? resumed.body).toContain('This chat is open in another app');
     } finally {
       release();
     }
 
-    // That program has stopped, so the chat is the reader's to take up.
+    // That program has stopped, so the chat is the user's to take up.
     const facts = await request.get(`${backend()}/api/workbench/session/${sessionId}`);
     expect(((await facts.json()) as { runningElsewhere?: boolean }).runningElsewhere).toBe(false);
 
@@ -354,7 +354,7 @@ test.describe('the door into a conversation somebody else is in', () => {
       type: 'session.resume',
       sessionId,
       externalId: chat.id,
-      brand: 'claude',
+      provider: 'claude',
       projectId: project.id,
       projectPath: project.path,
     });
@@ -369,7 +369,7 @@ test.describe('a chat another program is running', () => {
     // be opened and read, then twice for something said in another program to
     // arrive. Each wait is short; the sum of them is not.
     test.setTimeout(180_000);
-    const project = await aProjectOfItsOwn(request, 'held');
+    const project = await aProjectOfItsOwn(request, 'external');
     putAwayAfter(() => project.remove());
     const opening = 'Look at the routing on the chat tab';
     const chat = aChatSomebodyElseIsIn(project.path, opening);
@@ -399,7 +399,7 @@ test.describe('a chat another program is running', () => {
       // where it was. A box drawn in full and refusing every keystroke is a
       // door with a lock on it where there is no door, and typing into it
       // would wake a second agent on the same record (bw-96is).
-      await expect(page.getByTestId('held-elsewhere')).toBeVisible();
+      await expect(page.getByTestId('open-elsewhere')).toBeVisible();
       await expect(page.getByTestId('composer')).toHaveCount(0);
       await expect(page.getByTestId('send-button')).toHaveCount(0);
 
@@ -420,17 +420,17 @@ test.describe('a chat another program is running', () => {
       release();
     }
 
-    // That program has stopped: the chat is the reader's to take up, and the
+    // That program has stopped: the chat is the user's to take up, and the
     // box is back by itself because the stream it went away on says so.
     await expect(page.getByTestId('composer')).toBeEnabled({ timeout: 30_000 });
-    await expect(page.getByTestId('held-elsewhere')).toHaveCount(0);
+    await expect(page.getByTestId('open-elsewhere')).toHaveCount(0);
     await expect(row.getByTestId('external-origin')).toHaveCount(0);
   });
 
   /**
    * A chat another program is working in is read while nobody here is looking.
    *
-   * The reading used to start when the chat was opened and stop when the reader
+   * The reading used to start when the chat was opened and stop when the user
    * looked away, so a terminal chat went on working with this app knowing
    * nothing about it, and switching back paid for the whole silent stretch at
    * once — a quiet chat that suddenly produced everything it had said, and a
@@ -444,7 +444,7 @@ test.describe('a chat another program is running', () => {
    * face value: a chat mid-command drawn as Idle. The record has spoken since,
    * so the record answers.
    */
-  test('keeps reading a chat another program runs while the reader is elsewhere', async ({ page, request }) => {
+  test('keeps reading a chat another program runs while the user is elsewhere', async ({ page, request }) => {
     test.setTimeout(180_000);
     const project = await aProjectOfItsOwn(request, 'unwatched');
     putAwayAfter(() => project.remove());
@@ -502,21 +502,21 @@ test.describe('a chat another program is running', () => {
   });
 
   /**
-   * What the other program was in the middle of when the reader walked away.
+   * What the other program was in the middle of when the user navigated away.
    *
    * A record being written to right now ends in commands whose answers have not
-   * landed. Those are held back from SETTLING — drawing one finished and empty
+   * landed. Those are excluded from SETTLING — drawing one finished and empty
    * is a lie about what it printed — but not from the screen: the row goes up
-   * as running, which is what the holder's own terminal is showing them
-   * (bw-jaoz.5). Only the follower ever draws that tail, so when the reader
+   * as running, which is what the external client's terminal is showing
+   * (bw-jaoz.5). Only the follower ever renders that tail, so when the user
    * leaves, the follower is torn down and it belongs to nobody. The chat had
    * already been written down as read in full, so opening it again read nothing
    * and drew nothing, and what the other program did while nobody was watching
-   * was gone for good (bw-dmxj.14).
+   * had been removed for good (bw-dmxj.14).
    */
   test('a command left mid-air is drawn when the chat is opened again', async ({ page, request }) => {
     test.setTimeout(180_000);
-    const project = await aProjectOfItsOwn(request, 'held');
+    const project = await aProjectOfItsOwn(request, 'external');
     putAwayAfter(() => project.remove());
     const opening = 'Run the suite and tell me what broke';
     const chat = aChatSomebodyElseIsIn(project.path, opening);
@@ -537,7 +537,7 @@ test.describe('a chat another program is running', () => {
       });
       await expect(page.locator('[data-testid="tool-row"]')).toHaveAttribute('data-tool-status', 'running');
 
-      // He looks at something else, and what was in the air lands while nobody
+      // They look at something else, and what was in the air lands while nobody
       // is watching that chat.
       await page.goto(`/project?id=${project.id}&tab=tasks`);
       await expect(page.getByTestId('transcript')).toHaveCount(0, { timeout: 30_000 });

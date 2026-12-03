@@ -6,6 +6,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import { openGitView } from './open-git-view';
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -36,7 +37,7 @@ const CHAT = 'thumb-at-menu-chat';
 const PHONE = { width: 390, height: 844 };
 /** What a phone keyboard takes off the bottom of a 844px screen. */
 const KEYBOARD = 336;
-/** The floor a control is held to on a screen you touch. */
+/** The minimum tap target size for a control on a touch screen. */
 const TAP = 44;
 
 test.use({ viewport: PHONE, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -175,7 +176,7 @@ async function keyboardUp(page: Page, takes: number): Promise<void> {
     Object.defineProperty(vv, 'pageTop', { configurable: true, get: () => 0 });
     vv.dispatchEvent(new Event('resize'));
 
-    // A keyboard nobody can see is a picture nobody can read: the point of the
+    // A keyboard nobody can see is a screenshot nobody can read: the point of the
     // shot is where the menu is in relation to the glass the keyboard is on,
     // so the band is drawn. It takes no clicks and nothing measures it.
     const band = document.createElement('div');
@@ -198,7 +199,7 @@ test('a thumb reaches every control, and the @ menu stays out from under the key
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'A short answer, read on a phone.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -235,10 +236,10 @@ test('a thumb reaches every control, and the @ menu stays out from under the key
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat read on a phone',
         cwd: fixture,
       },
@@ -347,7 +348,7 @@ test('a thumb reaches every control, and the @ menu stays out from under the key
     expect(where.menu!.height, 'the menu has no room left to draw in').toBeGreaterThan(24);
     expect(where.menu!.bottom, `the menu's bottom is behind the keyboard (visible band ends at y=${band})`).toBeLessThanOrEqual(band);
     expect(where.menu!.top, 'the menu is drawn above the top of the screen').toBeGreaterThanOrEqual(0);
-    // A menu you can see and a writing box you cannot is not an answer.
+    // A menu you can see and a message input you cannot is not an answer.
     expect(where.composer!.bottom, 'the composer itself is behind the keyboard').toBeLessThanOrEqual(band + 1);
 
     // A row of it is a target too, and the same floor applies with the menu up.

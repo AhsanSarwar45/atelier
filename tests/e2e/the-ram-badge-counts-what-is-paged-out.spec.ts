@@ -5,16 +5,16 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { PARENT_CARD, discardFixture, makeFixtureProject } from './fixture-project';
-import { writeChatWithHelper } from './fixture-record';
+import { writeChatWithSubagent } from './fixture-record';
 
 /**
  * The RAM badge counts what the app has paged out (bw-c4i2.2).
  *
  * The badge read `Pss:` out of each process's `smaps_rollup` and stopped there,
  * so every page the kernel had pushed to swap was memory the app cost the
- * machine that nobody was charged for. The owner caught it from the outside: a
+ * machine that nobody was charged for. The user caught it from the outside: a
  * system monitor read 18.9 GiB used while the chip read 4.1 GB, and the app's
- * own tree turned out to be holding 3.23 GiB resident against 3.08 GiB
+ * own tree turned out to be using 3.23 GiB resident against 3.08 GiB
  * swapped — the chip was reporting a little over half of what the app cost.
  *
  * Two questions, because one machine cannot be made to answer both:
@@ -47,7 +47,7 @@ const OPEN_MS = 60_000;
 const UNDER_PRESSURE = {
   totalBytes: 6.32 * 1024 ** 3,
   swapBytes: 3.08 * 1024 ** 3,
-  metric: 'heldPssWithSwap',
+  metric: 'usedPssWithSwap',
   processCount: 99,
   chats: [{ sessionId: 'chat-1', title: 'Fix the RAM badge', bytes: 1.2 * 1024 ** 3, processes: 4 }],
   processDetails: [
@@ -77,7 +77,7 @@ async function aChatOnScreen(page: Page, request: APIRequestContext): Promise<st
   await page.setViewportSize({ width: 1440, height: 900 });
   makeFixtureProject(path, join(run, 'reports'));
   const project = await projectAt(request, `workbench-ram-badge-${randomUUID().slice(0, 8)}`, path);
-  const written = writeChatWithHelper({ cwd: path, sessionId: randomUUID(), card: PARENT_CARD });
+  const written = writeChatWithSubagent({ cwd: path, sessionId: randomUUID(), card: PARENT_CARD });
 
   await page.goto(`/project?id=${project.id}&tab=chat`);
   const row = page.locator(`[data-testid="restore-row"][data-external-id="${written.sessionId}"]`);
@@ -92,7 +92,7 @@ test('the badge draws a real figure and its popover opens on it', async ({ page,
   try {
     const badge = page.getByTestId('memory-badge');
     await expect(badge).toBeVisible({ timeout: OPEN_MS });
-    // A figure, not an empty chip: the route answered and the reader parsed it.
+    // A figure, not an empty chip: the route answered and the user parsed it.
     await expect(badge).toHaveText(/\d+(\.\d+)?\s(KB|MB|GB)/);
 
     await badge.click();

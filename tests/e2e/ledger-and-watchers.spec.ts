@@ -87,7 +87,7 @@ test('a chat records a ledger, shows its watchers, and the ledger view filters a
   test.setTimeout(240_000);
   mkdirSync(SHOTS, { recursive: true });
   const start = async (title: string) =>
-    ((await command(request, { type: 'session.start', projectId: project!.id, projectPath: project!.path, brand: 'claude', title })) as { id: string }).id;
+    ((await command(request, { type: 'session.start', projectId: project!.id, projectPath: project!.path, provider: 'claude', title })) as { id: string }).id;
   const tiles = await start('Tiles');
   const bench = await start('Bench');
   const head = execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();

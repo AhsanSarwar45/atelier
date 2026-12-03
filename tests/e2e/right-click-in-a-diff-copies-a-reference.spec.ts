@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 import { openGitView } from './open-git-view';
 
 /**
@@ -44,13 +44,13 @@ function settle(repo: string): void {
   git(repo, 'config', '--local', 'core.hooksPath', join(FIXTURE, 'no-hooks'));
 }
 
-/** Twenty numbered lines, so that a line's number is readable in the picture. */
+/** Twenty numbered lines, so that a line's number is readable in the screenshot. */
 function twentyLines(): string {
   return `${Array.from({ length: 20 }, (_, at) => `const line${at + 1} = ${at + 1};`).join('\n')}\n`;
 }
 
 /**
- * A repository holding two files of twenty lines: one with its thirteenth line
+ * A repository containing two files of twenty lines: one with its thirteenth line
  * rewritten, one with its twelfth and thirteenth taken out. The first is a
  * change with a new side to count by, the second has nothing but old numbers —
  * the two answers the card asks for, in one screen.
@@ -162,14 +162,14 @@ test.describe('copying out of the git diff', () => {
       await expect(table).toBeVisible({ timeout: 60_000 });
 
       /**
-       * Take the reader's own selection over a run of rows, down the column he
+       * Take the user's own selection over a run of rows, down the column they
        * would be reading — the new side of a rewrite, the old side of a
        * deletion, where the other side of the row is empty.
        *
        * The selection is made through the DOM rather than by dragging the
        * mouse: a synthetic drag does not move the caret in headless Chromium,
        * and dragging is the browser's business anyway. What has to be real
-       * here, and is, is the Selection the browser ends up holding and the
+       * here, and is, is the Selection the browser ends up with and the
        * copy that the keyboard then fires at it.
        */
       const select = async (which: ReturnType<typeof section>, column: 'left' | 'right', from: number, to: number) => {
@@ -189,7 +189,7 @@ test.describe('copying out of the git diff', () => {
         );
       };
 
-      /** What the clipboard holds after the reader has pressed copy. */
+      /** What the clipboard holds after the user has pressed copy. */
       const copied = async (): Promise<string> => {
         await page.evaluate(() => navigator.clipboard.writeText('nothing has been copied yet'));
         await page.keyboard.press('ControlOrMeta+c');

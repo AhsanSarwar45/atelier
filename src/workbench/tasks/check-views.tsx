@@ -21,21 +21,21 @@ import {
 } from '@/workbench/tasks/checks';
 
 /** What the server measured of a task's checks, for the plan items under it. */
-export interface CheckGate {
+export interface CheckState {
   runs?: unknown;
   met?: Record<string, boolean> | null;
   baseline?: unknown;
   flags?: readonly CheckFlag[];
 }
 
-const GateContext = createContext<CheckGate | null>(null);
+const CheckStateContext = createContext<CheckState | null>(null);
 
-export function CheckGateProvider({ gate, children }: { gate: CheckGate | null; children: ReactNode }) {
-  return <GateContext.Provider value={gate}>{children}</GateContext.Provider>;
+export function CheckStateProvider({ checkState, children }: { checkState: CheckState | null; children: ReactNode }) {
+  return <CheckStateContext.Provider value={checkState}>{children}</CheckStateContext.Provider>;
 }
 
-export function useCheckGate(): CheckGate | null {
-  return useContext(GateContext);
+export function useCheckState(): CheckState | null {
+  return useContext(CheckStateContext);
 }
 
 /** A check's dot: green when its last run passed, red when it failed, hollow before it ran. */
@@ -106,9 +106,9 @@ function CheckDetail({ check, run, bench }: { check: Check; run?: CheckRun; benc
  * checks it shows the flags only.
  */
 export function ItemChecks({ itemId, checks, flags: given }: { itemId: string; checks: readonly Check[]; flags?: readonly CheckFlag[] }) {
-  const gate = useCheckGate();
-  const runs = itemRuns(gate?.runs, itemId);
-  const flags = given ?? flagsFor(gate?.flags ?? [], itemId);
+  const checkState = useCheckState();
+  const runs = itemRuns(checkState?.runs, itemId);
+  const flags = given ?? flagsFor(checkState?.flags ?? [], itemId);
   if (!checks.length) return <FlagLines flags={flags} />;
   const count = tally(checks, runs);
   return (
@@ -122,7 +122,7 @@ export function ItemChecks({ itemId, checks, flags: given }: { itemId: string; c
           <ul className="ml-1 divide-y divide-border/60 border-l border-border/60 pl-3">
             {checks.map((check) => (
               <CheckDetail key={check.name} check={check} run={runs.get(check.name)}
-                bench={benchLine(check, runs.get(check.name), baselineFor(gate?.baseline, itemId, check.name))} />
+                bench={benchLine(check, runs.get(check.name), baselineFor(checkState?.baseline, itemId, check.name))} />
             ))}
           </ul>
         </CollapsibleContent>

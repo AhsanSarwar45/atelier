@@ -55,12 +55,12 @@ impl StorageState {
     /// Drop the last measurement after a change this screen made itself, so
     /// the next ask measures again rather than show what was there before.
     async fn forget(&self) {
-        let mut held = self.measured.lock().await;
+        let mut cached = self.measured.lock().await;
         self.changed.fetch_add(1, Ordering::SeqCst);
-        *held = None;
+        *cached = None;
     }
 
-    /// Measure again without holding up anyone asking, unless already doing so.
+    /// Measure again without blocking requests, unless a refresh is already running.
     fn refresh_in_background(&self) {
         if self.refreshing.swap(true, Ordering::SeqCst) {
             return;
@@ -71,12 +71,12 @@ impl StorageState {
             let started = Instant::now();
             let measured = measure_now(&state).await;
             if let Ok(usage) = measured {
-                let mut held = state.measured.lock().await;
+                let mut cached = state.measured.lock().await;
                 // Kept unless it went out of date while it was measured, or
                 // someone asking meanwhile measured afresh.
-                let newer = held.as_ref().is_some_and(|(at, _)| *at >= started);
+                let newer = cached.as_ref().is_some_and(|(at, _)| *at >= started);
                 if state.changed.load(Ordering::SeqCst) == changed && !newer {
-                    *held = Some((Instant::now(), usage));
+                    *cached = Some((Instant::now(), usage));
                 }
             }
             state.refreshing.store(false, Ordering::SeqCst);
@@ -103,8 +103,8 @@ struct Measure {
 
 /// GET /api/storage
 async fn usage(State(state): State<StorageState>, Query(measure): Query<Measure>) -> Result<Json<Usage>, Refusal> {
-    let mut held = state.measured.lock().await;
-    if let Some((at, usage)) = held.as_ref() {
+    let mut cached = state.measured.lock().await;
+    if let Some((at, usage)) = cached.as_ref() {
         // While the index is still filling, its progress is the news.
         if !measure.fresh && usage.index.ready() {
             if at.elapsed() >= FRESH_FOR {
@@ -114,7 +114,7 @@ async fn usage(State(state): State<StorageState>, Query(measure): Query<Measure>
         }
     }
     let usage = measure_now(&state).await?;
-    *held = Some((Instant::now(), usage.clone()));
+    *cached = Some((Instant::now(), usage.clone()));
     Ok(Json(usage))
 }
 
@@ -233,7 +233,7 @@ struct ClearChats {
     action: ChatAction,
 }
 
-/// POST /api/storage/chats — delete or archive chats by hand.
+/// POST /api/storage/chats — delete or archive chats manually.
 async fn clear_chats(State(state): State<StorageState>, Json(asked): Json<ClearChats>) -> Result<Json<Value>, Refusal> {
     if asked.ids.is_empty() || asked.ids.len() > 100 {
         return Err((StatusCode::UNPROCESSABLE_ENTITY, "Choose between 1 and 100 chats.".into()));
@@ -288,7 +288,7 @@ async fn delete_unused(State(state): State<StorageState>) -> Result<Json<Value>,
     if !state.cleaner.may_delete_files() {
         return Err((
             StatusCode::CONFLICT,
-            "Files can be deleted once the installed app is updated and running.".into(),
+            "Update Atelier to delete unused files.".into(),
         ));
     }
     let (images, files) = state
@@ -300,7 +300,7 @@ async fn delete_unused(State(state): State<StorageState>) -> Result<Json<Value>,
     Ok(Json(json!({"images": images, "files": files})))
 }
 
-/// POST /api/storage/compact — shrink the chat database.
+/// POST /api/storage/compact — compact the chat database.
 async fn compact(State(state): State<StorageState>) -> Result<Json<Value>, Refusal> {
     let done = state
         .cleaner
@@ -342,7 +342,7 @@ mod tests {
     fn session(dir: &std::path::Path, id: &str) -> Session {
         Session {
             id: id.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: "p".into(),
             project_path: dir.join("p").to_string_lossy().into(),
@@ -367,7 +367,7 @@ mod tests {
     }
 
     /// A data folder with 22,000 files under the account profiles, 50 chats
-    /// naming 1,000 stored pictures, and 500 pictures nothing names.
+    /// naming 1,000 stored images, and 500 images nothing names.
     async fn data_folder(data: &std::path::Path) -> StorageState {
         for profile in 0..400 {
             let folder = data.join(format!("profiles/claude/{profile}/projects/p"));
@@ -381,7 +381,7 @@ mod tests {
         let old = std::time::SystemTime::now() - Duration::from_secs(30 * 86_400);
         for n in 0..1_500usize {
             let path = media.join(format!("{n:064x}.png"));
-            std::fs::write(&path, b"picture").unwrap();
+            std::fs::write(&path, b"image").unwrap();
             std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
         }
         let chats_db = data.join("workbench.db");
@@ -423,7 +423,7 @@ mod tests {
 
         // A file nothing names turns up; within the window nothing is walked.
         let path = state.cleaner.media.as_ref().unwrap().join(format!("{:064x}.png", 9_999));
-        std::fs::write(&path, b"picture").unwrap();
+        std::fs::write(&path, b"image").unwrap();
         let old = std::time::SystemTime::now() - Duration::from_secs(30 * 86_400);
         std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
         assert_eq!(ask().await.unwrap().unused_files.files, 500);

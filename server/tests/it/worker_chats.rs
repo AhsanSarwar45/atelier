@@ -1,5 +1,5 @@
 //! Worker chats: an orchestrator chat starts and steers ordinary chats on the
-//! provider, account and model the owner chose for it
+//! provider, account and model the user chose for it
 //! (docs/designs/orchestrator-workers.md).
 //!
 //! The provider is the only thing faked: a factory that writes the chat's row
@@ -31,7 +31,7 @@ struct Recording {
 }
 
 impl ProviderDriver for Recording {
-    fn brand(&self) -> &'static str {
+    fn provider(&self) -> &'static str {
         "codex"
     }
     fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -57,7 +57,7 @@ impl SessionFactory for Provider {
             let field = |key: &str| command.fields.get(key).cloned().unwrap_or(Value::Null);
             let path = field("projectPath");
             let row = json!({
-                "id": field("sessionId"), "brand": field("brand"), "externalId": null,
+                "id": field("sessionId"), "provider": field("provider"), "externalId": null,
                 "projectId": field("projectId"), "projectPath": path,
                 "cwd": if field("cwd").is_null() { path.clone() } else { field("cwd") },
                 "model": field("model"), "permissionMode": "default", "effort": field("effort"),
@@ -100,7 +100,7 @@ struct Fixture {
 /// A chat row as the database keeps it, with `extra` fields laid over it.
 fn chat(id: &str, folder: &str, extra: Value) -> Session {
     let mut row = json!({
-        "id": id, "brand": "claude", "externalId": null, "projectId": "project-1",
+        "id": id, "provider": "claude", "externalId": null, "projectId": "project-1",
         "projectPath": folder, "cwd": folder, "model": null, "permissionMode": "default",
         "effort": null, "collaborationMode": null, "profile": null, "title": id,
         "state": "idle", "origin": "app",
@@ -113,12 +113,12 @@ fn chat(id: &str, folder: &str, extra: Value) -> Session {
     serde_json::from_value(row).unwrap()
 }
 
-/// The owner's choice for orchestrator chats in these tests.
+/// The user's choice for orchestrator chats in these tests.
 fn choice() -> Value {
-    json!({"workers": {"brand": "codex", "profileId": "work-account", "model": "gpt-test"}})
+    json!({"workers": {"provider": "codex", "profileId": "work-account", "model": "gpt-test"}})
 }
 
-/// Two orchestrators (`orch-a`, `orch-b`) with the owner's choice, and a plain
+/// Two orchestrators (`orch-a`, `orch-b`) with the user's choice, and a plain
 /// chat (`plain`) without it, all in one folder.
 async fn fixture() -> Fixture {
     let directory = tempfile::tempdir().unwrap();
@@ -200,7 +200,7 @@ async fn a_chat_keeps_its_workers_choice_and_its_orchestrator() {
         async move { serde_json::to_value(database.get_session(id).await.unwrap().unwrap()).unwrap() }
     };
     let orchestrator = read("orch-a").await;
-    assert_eq!(orchestrator["workers"]["brand"], "codex", "the workers choice was not kept: {orchestrator}");
+    assert_eq!(orchestrator["workers"]["provider"], "codex", "the workers choice was not kept: {orchestrator}");
     assert_eq!(orchestrator["workers"]["profileId"], "work-account", "the workers choice was not kept: {orchestrator}");
     assert_eq!(orchestrator["workers"]["model"], "gpt-test", "the workers choice was not kept: {orchestrator}");
     let worker = read("worker-1").await;
@@ -213,7 +213,7 @@ async fn a_worker_starts_on_the_owners_chosen_provider_account_and_model() {
     let worker = started(&fixture, "orch-a", "login form").await;
     let starts = sent(&fixture, "SessionStart", &worker).await;
     let start = starts.first().unwrap_or_else(|| panic!("no chat was started for worker {worker}"));
-    assert_eq!(start["brand"], "codex", "the worker did not start on the chosen provider: {start}");
+    assert_eq!(start["provider"], "codex", "the worker did not start on the chosen provider: {start}");
     assert_eq!(start["profileId"], "work-account", "the worker did not start on the chosen account: {start}");
     assert_eq!(start["model"], "gpt-test", "the worker did not start on the chosen model: {start}");
     assert_eq!(start["parentSessionId"], "orch-a", "the worker was not linked to its orchestrator: {start}");
@@ -319,7 +319,7 @@ async fn the_worker_tool_is_an_atelier_tool() {
     assert_eq!(outcome, Ok(0), "`atelier tool worker help` is not a working tool: {outcome:?}");
 }
 
-/// Every message chat `id` was told, sent or held, waiting up to `wait_ms` for
+/// Every message chat `id` was told, sent or queued, waiting up to `wait_ms` for
 /// one from the background loop.
 async fn told(fixture: &Fixture, id: &str, wait_ms: u64) -> Vec<String> {
     let mut found = Vec::new();
@@ -332,8 +332,8 @@ async fn told(fixture: &Fixture, id: &str, wait_ms: u64) -> Vec<String> {
             .filter(|(k, fields)| k == "PromptSend" && fields["sessionId"] == id)
             .filter_map(|(_, fields)| fields["text"].as_str().map(str::to_string))
             .collect();
-        for held in fixture.state.database().held_messages(id.to_string()).await.unwrap_or_default() {
-            if let Some(text) = held["text"].as_str() {
+        for queued in fixture.state.database().queued_messages(id.to_string()).await.unwrap_or_default() {
+            if let Some(text) = queued["text"].as_str() {
                 found.push(text.to_string());
             }
         }
@@ -415,12 +415,12 @@ async fn workers_can_be_turned_on_in_a_chat_already_going() {
     let fixture = fixture().await;
     let (status, answer) = command(
         &fixture,
-        json!({"type": "session.workers", "sessionId": "plain", "workers": {"brand": "codex", "profileId": "work-account"}}),
+        json!({"type": "session.workers", "sessionId": "plain", "workers": {"provider": "codex", "profileId": "work-account"}}),
     )
     .await;
     assert_eq!(status, 200, "the workers choice was not saved: the command answered {status}: {answer}");
     let workers = workers_of(&fixture, "plain").await;
-    assert_eq!(workers["brand"], "codex", "the workers choice was not saved: {workers}");
+    assert_eq!(workers["provider"], "codex", "the workers choice was not saved: {workers}");
     assert_eq!(workers["profileId"], "work-account", "the workers choice was not saved: {workers}");
     // And the chat can now start workers on that choice.
     let worker = started(&fixture, "plain", "login form").await;
@@ -433,13 +433,13 @@ async fn workers_can_be_turned_on_in_a_chat_already_going() {
 async fn workers_can_be_turned_off_with_none() {
     let fixture = fixture().await;
     let (status, answer) = command(&fixture, json!({"type": "session.workers", "sessionId": "orch-a", "workers": null})).await;
-    assert_eq!(status, 200, "workers were not turned off: the command answered {status}: {answer}");
+    assert_eq!(status, 200, "workers were not disabled: the command answered {status}: {answer}");
     let workers = workers_of(&fixture, "orch-a").await;
-    assert!(workers.is_null(), "workers were not turned off: {workers}");
+    assert!(workers.is_null(), "workers were not disabled: {workers}");
     let (status, answer) = start(&fixture, "orch-a", "login form", "Fix it.").await;
     assert!(
         (400..500).contains(&status) && error_of(&answer).contains("workers"),
-        "a chat with workers turned off could still start one: {status} {answer}"
+        "a chat with workers disabled could still start one: {status} {answer}"
     );
 }
 
@@ -448,7 +448,7 @@ async fn workers_on_an_unknown_provider_are_refused() {
     let fixture = fixture().await;
     let (status, answer) = command(
         &fixture,
-        json!({"type": "session.workers", "sessionId": "plain", "workers": {"brand": "nobody", "profileId": "system"}}),
+        json!({"type": "session.workers", "sessionId": "plain", "workers": {"provider": "nobody", "profileId": "system"}}),
     )
     .await;
     assert!(
@@ -509,7 +509,7 @@ async fn worker_models_are_what_that_account_offered_last() {
     let fixture = fixture().await;
     let database = fixture.state.database();
     database
-        .create_session(chat("codex-chat", &fixture.folder, json!({"brand": "codex", "profile": "work-account"})))
+        .create_session(chat("codex-chat", &fixture.folder, json!({"provider": "codex", "profile": "work-account"})))
         .await
         .unwrap();
     let menu = serde_json::from_value(json!({
@@ -521,7 +521,7 @@ async fn worker_models_are_what_that_account_offered_last() {
     database.append(menu).await.unwrap();
     let (status, answer) = command(
         &fixture,
-        json!({"type": "workers.models", "sessionId": "orch-a", "brand": "codex", "profileId": "work-account"}),
+        json!({"type": "workers.models", "sessionId": "orch-a", "provider": "codex", "profileId": "work-account"}),
     )
     .await;
     assert_eq!(status, 200, "the worker models were not offered: the command answered {status}: {answer}");
@@ -536,7 +536,7 @@ async fn a_worker_starts_on_the_model_and_effort_chosen_in_the_chat_bar() {
     let fixture = fixture().await;
     let (status, answer) = command(
         &fixture,
-        json!({"type": "session.workers", "sessionId": "plain", "workers": {"brand": "codex", "profileId": "work-account", "model": "gpt-b", "effort": "high"}}),
+        json!({"type": "session.workers", "sessionId": "plain", "workers": {"provider": "codex", "profileId": "work-account", "model": "gpt-b", "effort": "high"}}),
     )
     .await;
     assert_eq!(status, 200, "the workers choice was not saved: {status} {answer}");
@@ -608,7 +608,7 @@ async fn the_orchestrator_can_cancel_a_message_it_queued() {
     let message = answer["messageId"].as_str().unwrap_or_default().to_string();
     let (status, answer) = ask(&fixture, json!({"action": "cancel", "session": "orch-a", "worker": worker, "message": message})).await;
     assert_eq!(status, 200, "cancel answered {status}: {answer}");
-    let waiting = fixture.state.database().held_messages(worker.clone()).await.unwrap();
+    let waiting = fixture.state.database().queued_messages(worker.clone()).await.unwrap();
     assert!(waiting.is_empty(), "the cancelled message is still queued for the worker: {waiting:?}");
 }
 
@@ -617,19 +617,19 @@ async fn cancel_leaves_the_owners_queued_messages_alone() {
     let fixture = fixture().await;
     let worker = started(&fixture, "orch-a", "login form").await;
     mid_turn(&fixture, &worker).await;
-    let (status, answer) = command(&fixture, json!({"type": "prompt.hold", "sessionId": worker, "text": "Owner's note", "images": []})).await;
-    assert_eq!(status, 200, "the owner's message was not queued: {status} {answer}");
+    let (status, answer) = command(&fixture, json!({"type": "prompt.queue", "sessionId": worker, "text": "Owner's note", "images": []})).await;
+    assert_eq!(status, 200, "the user's message was not queued: {status} {answer}");
     ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Also add a test.", "queue": true})).await;
     let (status, answer) = ask(&fixture, json!({"action": "cancel", "session": "orch-a", "worker": worker})).await;
     assert_eq!(status, 200, "cancel answered {status}: {answer}");
     let waiting: Vec<String> = fixture
         .state
         .database()
-        .held_messages(worker.clone())
+        .queued_messages(worker.clone())
         .await
         .unwrap()
         .iter()
-        .filter_map(|held| held["text"].as_str().map(str::to_string))
+        .filter_map(|queued| queued["text"].as_str().map(str::to_string))
         .collect();
     assert_eq!(waiting, ["Owner's note"], "cancel did not remove exactly the orchestrator's queued messages: {waiting:?}");
 }

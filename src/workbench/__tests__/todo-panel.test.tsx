@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+
 import { TodoPanel } from '@/workbench/chat-tab';
-import { checklistForTasks, type ChecklistItem } from '@/workbench/tasks/checklist';
 import { makeTask } from '@/workbench/tasks/__tests__/fixtures';
+import { checklistForTasks, type ChecklistItem } from '@/workbench/tasks/checklist';
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
@@ -67,7 +68,7 @@ describe('the live checklist', () => {
     expect(screen.getByText('Blocked')).toBeVisible();
   });
 
-  it('shows a chip on a task waiting on the owner', () => {
+  it('shows a chip on a task waiting on the user', () => {
     render(<TodoPanel items={[
       { id: '1', text: '#1 Changing', status: 'paused', planChange: true },
       { id: '2', text: '#2 Finished', status: 'review' },

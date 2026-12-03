@@ -24,7 +24,7 @@ export BEADS_WORKBENCH_PORT="${BEADS_WORKBENCH_PORT:-3019}"
 export XDG_DATA_HOME="$RUN/xdg"
 export ATELIER_PORT="$BEADS_WEB_PORT"
 export ATELIER_DATA_DIR="$RUN/data"
-# Presented pictures are shared between every copy of the app on the computer,
+# Presented images are shared between every copy of the app on the computer,
 # so that a throwaway copy's evidence is still there for the one that draws it
 # (bw-9px0.13). A run of the cases is the one thing that must not join in.
 export ATELIER_PRESENTATION_MEDIA_DIR="$RUN/presentation-media"
@@ -39,8 +39,8 @@ export REPORTS_DIR="${REPORTS_DIR:-$ROOT/tests/.workbench-run-links/reporting}"
 # this run's own, never the tool's. The cases that need a chat somebody else is
 # working in write a record and a marker there themselves, and the tool's own
 # directory is where the manager's REAL chats live — a run that wrote into it
-# would be handing markers to the agent he is talking to, and the `.key` files
-# beside them are the credentials of his own messaging socket.
+# would be handing markers to the agent they are talking to, and the `.key` files
+# beside them are the credentials of their own messaging socket.
 #
 # Set outright, never defaulted. The app reads CLAUDE_CONFIG_DIR when it is set
 # and only falls back to ~/.claude, so on a machine that has moved its config
@@ -55,11 +55,11 @@ export CODEX_HOME="$RUN/codex"
 export BEADS_E2E_MARKERS="$CLAUDE_CONFIG_DIR/sessions"
 
 # The terminal cases open real login shells, and bash and fish write history on
-# exit — already into the owner's own. Set here because the shells inherit it,
+# exit — already into the user's own. Set here because the shells inherit it,
 # and because the server reads the same variable to answer the history panel
 # (server/src/terminal/history.rs).
 #
-# A file of this run's own rather than /dev/null. It keeps the owner's history
+# A file of this run's own rather than /dev/null. It keeps the user's history
 # just as safe — nothing here ever names it — and it leaves the panel something
 # it can be tested against: a case that wants a history seeds this file and then
 # asks the app what it can find. Against /dev/null the only provable answer was
@@ -82,8 +82,8 @@ mkdir -p "$XDG_DATA_HOME" "$ROOT/tests/results" "$BEADS_E2E_MARKERS" "$CLAUDE_CO
 SERVER_LOG="$RUN/server.log"
 : > "$SERVER_LOG"
 
-# By port, never by name: another Atelier serves the owner's board on this
-# machine. A run that leaves a helper behind, or a hand-started instance, keeps
+# By port, never by name: another Atelier serves the user's board on this
+# machine. A run that leaves a server behind, or a hand-started instance, keeps
 # its port — and the server we are about to start cannot bind it, so the browser
 # is served by yesterday's code while every log here says the run is fresh.
 # An occupied port belongs to someone else. Fail rather than trying to make it
@@ -95,9 +95,9 @@ for p in "$BEADS_WEB_PORT" "$BEADS_WORKBENCH_PORT"; do
 done
 
 # Real-provider cases opt in explicitly. They receive copies of only the two
-# bearer credential files, never the owner's settings, transcripts, sockets,
+# bearer credential files, never the user's settings, transcripts, sockets,
 # or writable config homes. Refreshes made by a test therefore cannot modify
-# the credentials the owner is using. Copy only after the non-owned port check,
+# the credentials the user is using. Copy only after the non-owned port check,
 # so an early refusal cannot leave credentials behind.
 if [ "${BEADS_E2E_LIVE_PROVIDERS:-0}" = 1 ]; then
   claude_auth="$BEADS_E2E_REAL_CONFIG/.credentials.json"
@@ -190,13 +190,13 @@ descendants_of() {
 }
 
 cleanup() {
-  local code=$? pid p held=0
+  local code=$? pid p busy=0
   local owned=()
   trap - EXIT
   mapfile -t owned < <(descendants_of "$SERVER_PID")
   owned+=("$SERVER_PID")
   # A restart test replaces the original server. Those replacements cannot be
-  # descendants of a process they deliberately stopped, so the restart helper
+  # descendants of a process they deliberately stopped, so the restart test helper
   # records each exact PID for this disposable run. Take each replacement's
   # own children first, then the recorded server — never a name-matched process
   # and never anything outside this run directory.
@@ -211,20 +211,20 @@ cleanup() {
   wait "$SERVER_PID" 2>/dev/null || true
   rm -f "$CLAUDE_CONFIG_DIR/.credentials.json" "$CODEX_HOME/auth.json"
   for _ in $(seq 1 20); do
-    held=0
+    busy=0
     for p in "$BEADS_WEB_PORT" "$BEADS_WORKBENCH_PORT"; do
-      ss -lntH "sport = :$p" 2>/dev/null | grep -q . && held=1
+      ss -lntH "sport = :$p" 2>/dev/null | grep -q . && busy=1
     done
-    [ "$held" -eq 0 ] && break
+    [ "$busy" -eq 0 ] && break
     sleep 0.1
   done
   for p in "$BEADS_WEB_PORT" "$BEADS_WORKBENCH_PORT"; do
     if ss -lntH "sport = :$p" 2>/dev/null | grep -q .; then
       echo "isolated E2E port $p is still occupied after owned-process cleanup"
-      held=1
+      busy=1
     fi
   done
-  [ "$held" -eq 0 ] || code=1
+  [ "$busy" -eq 0 ] || code=1
   exit "$code"
 }
 trap cleanup EXIT
@@ -241,7 +241,7 @@ for _ in $(seq 1 60); do
 done
 curl -sf "$BEADS_E2E_URL/api/workbench/health" || { echo "native chat did not come up"; tail -30 "$SERVER_LOG"; exit 1; }
 if ss -lntH "sport = :$BEADS_WORKBENCH_PORT" 2>/dev/null | grep -q .; then
-  echo "native chat unexpectedly opened the retired helper port $BEADS_WORKBENCH_PORT"; exit 1
+  echo "native chat unexpectedly opened the retired workbench server port $BEADS_WORKBENCH_PORT"; exit 1
 fi
 echo
 
@@ -267,12 +267,12 @@ if [ "${BEADS_E2E_NO_NODE:-0}" = 1 ]; then
 fi
 
 # A case that stands up a project of its own takes it away again. One left
-# behind is a row on the reader's own project list for ever, and the cases that
+# behind is a row on the user's own project list for ever, and the cases that
 # borrow "whatever is listed" would then be borrowing it (bw-jaoz.8).
 listed=$(curl -sf "$BEADS_E2E_URL/api/projects?include_test=true" || true)
 # The braces keep grep's "found nothing" — the good answer here — from ending
 # the run under `set -e -o pipefail`.
-left=$(printf '%s' "$listed" | { grep -o '"local_path":"[^"]*\.held-run[^"]*"' || true; } | wc -l)
+left=$(printf '%s' "$listed" | { grep -o '"local_path":"[^"]*\.e2e-run[^"]*"' || true; } | wc -l)
 if [ "${left:-0}" -ne 0 ]; then
   echo "run left $left test project(s) in the list"
   exit 1

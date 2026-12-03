@@ -37,8 +37,9 @@ describe('a task card in a chat', () => {
     expect(screen.getByTestId('task-event')).toBeInTheDocument();
   });
 
-  it('keeps the box when the agent wrote it into a reply', () => {
+  it('has no message box around it when the agent wrote it into a reply either', () => {
     draw(row({}));
-    expect(screen.getByTestId('assistant-message').className).toContain('bg-muted/40');
+    expect(screen.queryByTestId('message-box')).toBeNull();
+    expect(screen.getByTestId('task-event')).toBeInTheDocument();
   });
 });

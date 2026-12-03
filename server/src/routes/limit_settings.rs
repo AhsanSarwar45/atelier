@@ -1,13 +1,13 @@
 //! Whether a chat stopped by a usage limit resumes on its own once the limit
 //! resets.
 //!
-//! Held by the server, beside the memory limit, because the server is what
+//! Stored by the server, beside the memory limit, because the server is what
 //! watches for the reset and sends the chat on its way; a choice kept in one
 //! browser would stop working the moment that browser closed.
 //!
 //! Off by default. While it is off the watcher in `workbench::limit_resume`
 //! reads this one setting and does nothing else. On, it stores when it was
-//! turned on: only a limit that resets after that is resumed from, so turning
+//! enabled: only a limit that resets after that is resumed from, so turning
 //! it on does not wake every chat that ever ran into a limit.
 
 use chrono::{DateTime, Utc};
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
 pub const AUTO_RESUME: &str = "workbench.limits.auto-resume";
@@ -34,7 +34,7 @@ pub fn limit_settings(db: &AppState) -> Result<LimitSettings, String> {
     })
 }
 
-/// When resuming was turned on, or `None` while it is off. A stored value
+/// When resuming was enabled, or `None` while it is off. A stored value
 /// that is not a time reads as off: a choice this server cannot date is not
 /// one it can keep to.
 pub fn resuming_since(db: &AppState) -> Result<Option<DateTime<Utc>>, String> {
@@ -48,7 +48,7 @@ pub fn resuming_since(db: &AppState) -> Result<Option<DateTime<Utc>>, String> {
 async fn read(State(db): State<AppState>) -> Result<Json<LimitSettings>, Refusal> {
     limit_settings(&db)
         .map(Json)
-        .map_err(|why| unreadable("The usage limit settings could not be read", why))
+        .map_err(|why| unreadable("The usage limit settings could not be loaded", why))
 }
 
 /// PUT /api/settings/limits
@@ -60,8 +60,8 @@ async fn write(
     Json(asked): Json<LimitSettings>,
 ) -> Result<Json<LimitSettings>, Refusal> {
     let already = resuming_since(&db)
-        .map_err(|why| unreadable("The usage limit settings could not be read", why))?;
-    // Turning it on again keeps the time it was first turned on.
+        .map_err(|why| unreadable("The usage limit settings could not be loaded", why))?;
+    // Enabling it again keeps the time it was first enabled.
     let stored = match (asked.auto_resume, already) {
         (false, _) => None,
         (true, Some(since)) => Some(since.to_rfc3339()),
@@ -121,7 +121,7 @@ mod tests {
         assert_eq!(answer, json!({"autoResume": true}));
         let since = resuming_since(&db).unwrap().expect("on, since now");
         ask(&db, Method::PUT, Some(json!({"autoResume": true}))).await;
-        assert_eq!(resuming_since(&db).unwrap(), Some(since), "saving it on again moved when it was turned on");
+        assert_eq!(resuming_since(&db).unwrap(), Some(since), "saving it on again moved when it was enabled");
         ask(&db, Method::PUT, Some(json!({"autoResume": false}))).await;
         assert_eq!(db.setting(AUTO_RESUME).unwrap(), None);
     }

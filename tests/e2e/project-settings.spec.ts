@@ -95,7 +95,7 @@ test('a phone gets the list, then one section', async ({ page, request }) => {
 
 /**
  * A project says what its agents need to know in its own words. The six boxes
- * that only ever became prompt text are gone; what replaced them is one editor
+ * that only ever became prompt text have been removed; what replaced them is one editor
  * whose text survives a save and a reload, because that text is the only place
  * that wording now lives (bw-a9ln.5).
  */
@@ -104,7 +104,7 @@ test('the instructions editor replaces the boxes that only became prompt text', 
   const { id, repo } = await project(request, 'Spoken For');
   try {
     await page.goto(`/project?id=${id}&settings=review`);
-    // The review section keeps only what a gate actually reads.
+    // The review section keeps only the settings the review check actually reads.
     await expect(page.getByRole('combobox', { name: 'External review' })).toBeVisible();
     await expect(page.getByLabel('Evidence required')).toHaveCount(0);
     await expect(page.getByLabel('Visual proof for interface changes')).toHaveCount(0);

@@ -9,12 +9,12 @@ const signing = readFileSync('src/workbench/sign-in-dialog.tsx', 'utf8');
 const asking = readFileSync('server/src/workbench/signin.rs', 'utf8');
 
 describe('the accounts screen', () => {
-  it('asks for a name only once the person has asked to add one', () => {
+  it('asks for a name only once the user has asked to add one', () => {
     // The name box used to sit under every list, on a screen where most
     // people have one account and are not naming a second one today.
     expect(screen).toContain('data-testid="account-new-dialog"');
-    expect(screen).toContain('setNaming(brand)');
-    expect(screen).not.toContain('Name this ${brandName(brand)} account');
+    expect(screen).toContain('setNaming(provider)');
+    expect(screen).not.toContain('Name this ${providerName(provider)} account');
   });
 
   it('says nothing it can show instead', () => {
@@ -26,7 +26,7 @@ describe('the accounts screen', () => {
   });
 
   it('keeps the code box behind the sentence that offers it', () => {
-    // Claude's page signs the person in by itself and hands nothing back, so
+    // Claude's page signs the user in by itself and hands nothing back, so
     // a code box drawn up front sends them looking for a code.
     expect(signing).toContain("state === 'paste-the-code' && !typing");
     expect(signing).toContain('Enter a sign-in code');
@@ -37,13 +37,13 @@ describe('the accounts screen', () => {
 describe('who an account is signed in as', () => {
   it('asks Claude on a terminal, which is the only way it answers', () => {
     expect(asking).toContain('async fn asked_on_a_terminal');
-    expect(asking).toContain('if brand == "claude" {');
+    expect(asking).toContain('if provider == "claude" {');
   });
 
   it('asks the system profile with the environment left alone', () => {
-    // Naming ~/.claude by hand makes Claude look for ~/.claude/.claude.json,
-    // which is not where it keeps the owner's own account.
-    expect(asking).toContain('pub async fn standing(brand: &str, directory: Option<&Path>)');
+    // Naming ~/.claude manually makes Claude look for ~/.claude/.claude.json,
+    // which is not where it keeps the user's own account.
+    expect(asking).toContain('pub async fn standing(provider: &str, directory: Option<&Path>)');
     expect(asking).toContain('if let Some(directory) = directory {');
   });
 

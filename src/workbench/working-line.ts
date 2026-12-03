@@ -1,18 +1,15 @@
 /**
- * Whether the foot of a conversation is drawing a turn in flight, and in whose
- * words.
+ * Whether the working indicator under the last message shows a turn in
+ * progress, and whose status label it uses.
  *
- * The line under the last message is the thing a reader watches while they wait
- * — its spinner is how a screen says "still going" — and it asked one question
- * to decide whether to draw at all: is a driver of OURS busy. A chat a terminal
- * is working in has no driver of ours, so the foot of it was blank however hard
- * that terminal worked, beside a chip an inch above it that said Working
- * (bw-jaoz.3).
+ * It used to show only when one of our own drivers was busy, so a chat running
+ * in an external session (e.g. a terminal) showed no indicator while its status
+ * chip said Working (bw-jaoz.3).
  *
- * So the decision is made once, here, from the same reading the chip is drawn
- * from — and the two cannot say different things. Ours wins when we have one,
- * because our own driver names its state every second and the holder's reading
- * is inferred from a file.
+ * The decision is now made here, from the same state the chip uses, so the two
+ * always agree. Our driver's status wins when there is one, because it reports
+ * its state every second, while an external session's status is inferred from
+ * a file.
  *
  * Pure and out of the component so it can be read on its own: the component
  * around it is a chat screen with a stream, a store and a text box in it.
@@ -25,19 +22,19 @@ export interface WorkingLineNow {
   label: string;
   /**
    * What this particular one is, beside the label: the time a limit lifts, how
-   * many helpers are out. Off the one reading, so the foot and the chip an inch
+   * many subagents are running. Off the one reading, so the foot and the chip an inch
    * above it name the same thing (bw-jaoz.14.8).
    */
   detail: string | null;
   /**
    * What the bar fills against, in milliseconds — this project's own median
    * once the app has watched enough of its runs, null for the machine-wide one
-   * (summarising.ts).
+   * (compaction-progress.ts).
    */
   typicalMs: number | null;
   /**
    * Which of the things a chat does this is, off the one reading — so the line
-   * can draw what a word cannot. Summarising is the state that gets a bar
+   * can draw what a word cannot. Compacting is the state that gets a bar
    * (bw-jaoz.14.5); everything else is open-ended and gets a clock.
    */
   doing: Doing;
@@ -48,17 +45,18 @@ export interface WorkingLineNow {
    * when the step already says everything there is to say (turnWorthSaying).
    */
   turn: number | null;
-  /** The brand's own count for the call being made, in seconds; 0 when none. */
+  /** The provider's own count for the call being made, in seconds; 0 when none. */
   reported: number;
-  /** It is waiting on the reader rather than working — a different mark. */
+  /** It is waiting on the user rather than working — a different mark. */
   waiting: boolean;
-  /** Thinking the brand did but withheld, as its own estimate of the size. */
+  /** Thinking the provider did but withheld, as its own estimate of the size. */
   thought: number;
 }
 
 /**
- * The call in flight, whoever is making it: our own driver's, or — since a held
- * chat's record is now drawn as it is written (bw-jaoz.5) — the holder's.
+ * The tool call in progress, from our own driver or, since an external
+ * session's transcript is now rendered as it is written (bw-jaoz.5), from the
+ * external session.
  */
 export interface CallInFlight {
   title: string;
@@ -79,14 +77,14 @@ export function workingLine(now: {
   label: string;
   /** When our own driver started owing that answer. */
   since: number | null;
-  /** Our own driver is waiting on the reader. */
+  /** Our own driver is waiting on the user. */
   waiting: boolean;
   /** Our own driver's withheld thinking. */
   thought: number;
   /** The one reading, as the chip beside it draws it (chat-state.ts). */
   state: ChatState;
   running: CallInFlight | null;
-  /** How long this project's summarising runs take, when it has enough of its own. */
+  /** How long this project's compacting runs take, when it has enough of its own. */
   typicalMs?: number | null;
 }): WorkingLineNow | null {
   const reported = now.running?.seconds ?? 0;
@@ -115,8 +113,8 @@ export function workingLine(now: {
   // Somebody else's turn. The label is the command they are running when there
   // is one — which is what their terminal is showing them — and their own state
   // word otherwise, so a think says Working rather than naming a stale call.
-  // Never `waiting`: that mark means the chat is asking THIS reader for
-  // something, and a chat held elsewhere is asking its holder, not them.
+  // Never `waiting`: that state means the chat needs input from this user, and
+  // a chat open in an external session needs input from that session instead.
   if (now.state.working) {
     return {
       label: now.running?.title ?? now.state.word,

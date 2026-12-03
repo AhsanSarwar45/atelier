@@ -1,8 +1,8 @@
-//! What the person has said about updates.
+//! What the user has said about updates.
 //!
 //! One thing, for now: the version they asked not to be told about again.
 //!
-//! Held by the server rather than in a browser, for the same reason the search
+//! Stored by the server rather than in a browser, for the same reason the search
 //! settings are. Atelier answers the whole network, so the board opens on a
 //! phone as readily as on the computer running it. A skip kept in one browser
 //! would silence the notice on the desktop and leave it showing on the phone,
@@ -17,10 +17,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
-/// The version the person asked not to be told about again.
+/// The version the user asked not to be told about again.
 pub const SKIPPED: &str = "workbench.update.skipped-version";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -51,7 +51,7 @@ pub fn update_settings(db: &AppState) -> Result<UpdateSettings, String> {
 async fn read(State(db): State<AppState>) -> Result<Json<UpdateSettings>, Refusal> {
     update_settings(&db)
         .map(Json)
-        .map_err(|why| unreadable("The update settings could not be read", why))
+        .map_err(|why| unreadable("The update settings could not be loaded", why))
 }
 
 async fn write(
@@ -75,7 +75,7 @@ async fn write(
             // (routes/search_settings.rs).
             return Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
-                format!("A version to skip looks like 0.22.12, not {version:?}."),
+                format!("Enter a version like 0.22.12, not {version:?}."),
             ));
         }
     }

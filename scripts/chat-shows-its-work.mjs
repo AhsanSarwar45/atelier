@@ -12,13 +12,13 @@
  * turn that thought drew no thinking at all.
  *
  * Wants a screen serving this checkout and an instance with its own data — never
- * the one serving the owner's board:
+ * the one serving the user's board:
  *
  *   PORT=3017 NEXT_PUBLIC_BACKEND_URL=http://127.0.0.1:3018 npx next dev -p 3017
  *   BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
  *     node scripts/chat-shows-its-work.mjs
  *
- * It starts a chat and spends one small turn. SHOT= writes a picture of the
+ * It starts a chat and spends one small turn. SHOT= writes a screenshot of the
  * first working second; ASK= replaces the prompt.
  */
 import { chromium } from 'playwright';
@@ -42,7 +42,7 @@ const started = await (
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
     }),
   })
 ).json();
@@ -87,16 +87,16 @@ for (let i = 0; i < SECONDS; i++) {
     '| at the foot:', seen.working ?? '—',
   );
 
-  // Answer a permission card the way he would, so the turn actually runs.
+  // Answer a permission card the way they would, so the turn actually runs.
   const ask = page.getByTestId('permission-allow_once');
   if (await ask.first().isVisible().catch(() => false)) await ask.first().click();
 
-  // The picture is of a chat at work: the first second the foot has something to
-  // say and the agent is not merely waiting on him.
+  // The screenshot is of a chat at work: the first second the foot has something to
+  // say and the agent is not merely waiting on them.
   if (!shot && seen.working && seen.state !== 'waiting_permission') {
     await page.screenshot({ path: SHOT });
     shot = true;
-    console.log('   (picture of a working chat ->', SHOT, ')');
+    console.log('   (screenshot of a working chat ->', SHOT, ')');
   }
   await new Promise((r) => setTimeout(r, 1000));
 }
@@ -117,7 +117,7 @@ if (silent.length) {
   console.error(`FAIL: ${silent.length} working seconds showed nothing at the foot of the transcript.`);
   process.exit(1);
 }
-// Either the thinking itself, or — when the brand withholds it — how much of it
+// Either the thinking itself, or — when the provider withholds it — how much of it
 // there has been. One of the two must be on the screen, but only for a turn that
 // actually thought for a while: plenty of turns answer without thinking at all,
 // and demanding a sign of one then would fail an honest screen.

@@ -159,7 +159,7 @@ struct Agent {
 pub struct CodexNormalizer {
     messages: HashSet<String>,
     completed_messages: HashSet<String>,
-    /// One Codex turn can record the person's prompt as `user_message`,
+    /// One Codex turn can record the user's prompt as `user_message`,
     /// `response_item`, and `item_completed`. Those are delivery shapes for
     /// one logical message, not three transcript rows.
     turn_user_payloads: HashSet<String>,
@@ -351,7 +351,7 @@ impl CodexNormalizer {
             [
                 ("agentId", json!(agent_id)),
                 ("toolCallId", item.get("id").cloned().unwrap_or(Value::Null)),
-                ("kind", json!("helper")),
+                ("kind", json!("subagent")),
                 ("what", json!(what)),
                 (
                     "agentType",
@@ -1101,7 +1101,7 @@ impl CodexNormalizer {
         // Every line of a rollout says when it happened. Say it, or the events
         // read out of a record are dated by the moment this app got round to
         // reading them: a chat worked in at ten this morning, noticed at two,
-        // sorts above one that is genuinely newer and reads as if the person
+        // sorts above one that is genuinely newer and reads as if the user
         // had just spoken in it (bw-t26l.22).
         if let Some(at) = row["timestamp"].as_str() {
             for event in &mut events {
@@ -1198,8 +1198,8 @@ mod tests {
             {"id":"r","type":"reasoning","summary":["Looking"]},
             {"id":"sh","type":"commandExecution","command":"pwd","status":"completed","exitCode":0,"aggregatedOutput":"/tmp"},
             {"id":"a","type":"agentMessage","text":"Done"},
-            {"id":"c","type":"collabAgentToolCall","tool":"spawnAgent","status":"completed","prompt":"Inspect","receiverThreadIds":["helper"],"agentsStates":{"helper":{"status":"completed","message":"OK"}}},
-            {"id":"sa","type":"subAgentActivity","agentThreadId":"typed-helper","agentPath":"/repo/.codex/agents/reviewer.toml","kind":"started"},
+            {"id":"c","type":"collabAgentToolCall","tool":"spawnAgent","status":"completed","prompt":"Inspect","receiverThreadIds":["subagent"],"agentsStates":{"subagent":{"status":"completed","message":"OK"}}},
+            {"id":"sa","type":"subAgentActivity","agentThreadId":"typed-subagent","agentPath":"/repo/.codex/agents/reviewer.toml","kind":"started"},
             {"id":"hook","type":"hookPrompt","fragments":[{"text":"Follow the repository rules"}]},
             {"id":"future","type":"newNativeThing","value":42}
         ]}]}));
@@ -1219,7 +1219,7 @@ mod tests {
         }
         assert!(!kinds.contains(&"session.state"));
         assert!(events.iter().any(|event| event["type"] == "agent.started"
-            && event["agentId"] == "typed-helper"
+            && event["agentId"] == "typed-subagent"
             && event["agentType"] == "reviewer"));
         assert!(events.iter().any(|event| event["type"] == "note"
             && event["kind"] == "attachment/inputFile"
@@ -1348,7 +1348,7 @@ mod tests {
     }
 
     #[test]
-    fn native_codex_history_finishes_helpers_omitted_from_the_rollout_active_set() {
+    fn native_codex_history_finishes_subagents_omitted_from_the_rollout_active_set() {
         let mut normalizer = CodexNormalizer::default();
         for name in ["reader", "reviewer"] {
             normalizer.rollout_line(

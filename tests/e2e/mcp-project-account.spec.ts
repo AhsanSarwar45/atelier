@@ -31,10 +31,10 @@ const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 
 test('the project tab shows the chat account, approves for real and lists one row per name', async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  const made = await request.post('/api/workbench/command', { data: { type: 'profile.create', brand: 'claude', name: 'Chats here' } });
+  const made = await request.post('/api/workbench/command', { data: { type: 'profile.create', provider: 'claude', name: 'Chats here' } });
   expect(made.ok(), await made.text()).toBeTruthy();
   const profile = ((await made.json()) as { profile: { id: string } }).profile.id;
-  const starred = await request.put('/api/settings/new-chat', { data: { set: 'profile', brand: 'claude', profile } });
+  const starred = await request.put('/api/settings/new-chat', { data: { set: 'profile', provider: 'claude', profile } });
   expect(starred.ok(), await starred.text()).toBeTruthy();
   const profileDir = join(dataDir, 'profiles', 'claude', profile);
 
@@ -76,7 +76,7 @@ test('the project tab shows the chat account, approves for real and lists one ro
     expect(read(join(profileDir, '.claude.json')).projects[repo].hasTrustDialogAccepted).toBe(true);
     await page.screenshot({ path: join(results, 'after-approve.png') });
 
-    // Claude itself now loads it for that account instead of holding it for approval.
+    // Claude itself now loads it for that account instead of waiting for approval.
     const listed = execFileSync('claude', ['mcp', 'list'], { cwd: repo, env: { ...process.env, CLAUDE_CONFIG_DIR: profileDir }, encoding: 'utf8', timeout: 90_000 });
     expect(listed).toMatch(/^sentry: /m);
     expect(listed).not.toMatch(/sentry:.*Pending approval/);

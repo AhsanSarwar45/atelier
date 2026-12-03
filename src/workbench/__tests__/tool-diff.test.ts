@@ -3,7 +3,7 @@
  *
  * One rule for both halves of the app: the live watcher and the reading of a
  * past chat both take a change off the same arguments, so an edit made while
- * this app watched and the same edit read back out of the kit's record draw the
+ * this app watched and the same edit read back out of the SDK's record draw the
  * identical thing (bw-4wcd.1).
  */
 import { describe, expect, it } from 'vitest';

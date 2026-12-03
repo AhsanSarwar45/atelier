@@ -15,7 +15,7 @@ export interface ChecklistItem {
    * (`atelier task check`), missed with a reason, or still open.
    */
   items?: ItemProgress[];
-  /** A plan change the agent proposed, waiting on the owner's answer. */
+  /** A plan change the agent proposed, waiting on the user's answer. */
   planChange?: boolean;
   /** For a task with plan items, how many are met out of all of them (`3/7`). */
   progress?: { met: number; total: number };

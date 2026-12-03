@@ -110,10 +110,10 @@ test('a file and a folder are made from the tree, and a file is duplicated', asy
     await expect(viewer).toHaveAttribute('data-file', `${fixture}/src/fresh.ts`, { timeout: WAIT });
 
     // ── A new folder, asked for on a FOLDER, lands inside it ──────────────
-    await makeOn('src', 'path-new-folder', 'helpers');
+    await makeOn('src', 'path-new-folder', 'utils');
     await expect(page.getByTestId('path-name-dialog')).toBeHidden({ timeout: WAIT });
-    expect(statSync(join(fixture, 'src', 'helpers')).isDirectory()).toBe(true);
-    await expect(named('src/helpers')).toBeVisible({ timeout: WAIT });
+    expect(statSync(join(fixture, 'src', 'utils')).isDirectory()).toBe(true);
+    await expect(named('src/utils')).toBeVisible({ timeout: WAIT });
     // A folder has nothing to look at, so the viewer stays where it was.
     await expect(viewer).toHaveAttribute('data-file', `${fixture}/src/fresh.ts`);
 

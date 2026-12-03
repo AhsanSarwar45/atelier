@@ -6,7 +6,7 @@
  * a chat is not full of anything a reader can act on until it is broken into
  * the conversation, the tool schemas, the memory files and the skills, and only
  * then does "what could I take out" have an answer. Second, the number drops
- * back to almost nothing every time the kit compacts the conversation, so a
+ * back to almost nothing every time the SDK compacts the conversation, so a
  * reader watching the gauge through a long day sees a task that has cost half a
  * billion tokens reading 20k, with nothing on the screen saying otherwise
  * (bw-3ug7).
@@ -16,7 +16,7 @@
  * anywhere in this app (decision 12, docs/agent-workbench.md §8.4f).
  *
  * Everything here is read once, when the panel opens. The window figure comes
- * off the kit's own control channel and the spend off the chat's record on
+ * off the SDK's own control channel and the spend off the chat's record on
  * disk — a 30MB record reads in about a tenth of a second, which is a click,
  * not a beat, and neither number moves fast enough to be worth following.
  */
@@ -28,17 +28,17 @@ import { Gauge, X } from 'lucide-react';
 
 import { Badge, BadgeDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Overlay, overlayPanel } from '@/components/ui/overlay';
 import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
-import { reads, TIGHT } from '@/workbench/context-window';
-import type { Split, TaskSpend } from '@/workbench/token-picture';
-import type { Inside, TokenPicture, Weight, WindowNow } from '@/workbench/window-now';
-
 import { cn } from '@/lib/utils';
+import type { Inside, TokenUsage, Weight, WindowNow } from '@/workbench/context-breakdown';
+import { reads, TIGHT } from '@/workbench/context-window';
+import type { Split, TaskSpend } from '@/workbench/task-spend';
 
-import { Overlay, overlayPanel } from '@/components/ui/overlay';
+
 
 
 /* ------------------------------------------------------------------ *
@@ -79,10 +79,10 @@ export interface Stripe {
 /**
  * The window drawn as one bar: every filled band in order, then what is left.
  *
- * The room is one segment and not the kit's two ("free space" and the buffer it
- * keeps for compacting), because as a picture they are the same thing — space —
+ * The room is one segment and not the SDK's two ("free space" and the buffer it
+ * keeps for compacting), because drawn, they are the same thing — space —
  * and the moment the buffer actually matters is drawn separately, as the mark
- * where the chat will forget itself.
+ * where the chat will auto-compact.
  */
 export function stripesOf(w: WindowNow): Stripe[] {
   const bar: Stripe[] = w.pieces.map((p) => ({
@@ -105,7 +105,7 @@ export interface SplitRow {
 }
 
 /**
- * A spend split the four ways the kit bills one.
+ * A spend split the four ways the SDK bills one.
  *
  * A fixed order rather than biggest-first: these four rows are read again every
  * time the panel is opened, and a list that reorders itself has to be re-read
@@ -141,7 +141,7 @@ export function splitRows(s: Split): SplitRow[] {
 export function resetLine(spent: TaskSpend | null, drewWindow = true): string {
   const forgot = spent?.forgettings ?? 0;
   const times = forgot === 1 ? 'once' : `${forgot} times`;
-  // Points at the picture only when there is one: a chat read from its record
+  // Points at the context window only when there is one: a chat read from its record
   // has no window drawn above this line, and saying "the window above" sent the
   // reader looking for something that was never there (bw-3ug7.10).
   const context = drewWindow ? 'Context' : 'The context window';
@@ -157,7 +157,7 @@ export function resetLine(spent: TaskSpend | null, drewWindow = true): string {
 /**
  * One colour per band, taken from the theme's own semantic tokens.
  *
- * Not the kit's colours, which are ANSI names for a terminal, and not
+ * Not the SDK's colours, which are ANSI names for a terminal, and not
  * `--chart-1..5`, which the 10 custom skins never redefine and which would
  * therefore freeze at the default palette under every one of them
  * (src/components/report/tone.ts records the same finding). Complete literal
@@ -208,7 +208,7 @@ function Weights({ title, rows, of }: { title: string; rows: Weight[]; of: numbe
   );
 }
 
-/** What the conversation band itself is made of, when the kit will say. */
+/** What the conversation band itself is made of, when the SDK will say. */
 function Conversation({ inside }: { inside: Inside }) {
   const parts = [
     { name: 'Tool results', tokens: inside.answers },
@@ -233,7 +233,7 @@ function Conversation({ inside }: { inside: Inside }) {
   );
 }
 
-/** The window: what is in it this instant, and where it will forget itself. */
+/** The window: what is in it this instant, and where it will auto-compact. */
 function Window({ window: w }: { window: WindowNow }) {
   const bar = stripesOf(w);
   const mark = w.forgetsAt !== null ? Math.min(100, (w.forgetsAt / w.window) * 100) : null;
@@ -291,7 +291,7 @@ function Window({ window: w }: { window: WindowNow }) {
       {(w.memory.length > 0 || w.servers.length > 0 || w.waiting.length > 0) && (
         <div className="mt-3 grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-3">
           <Weights title="Memory files" rows={w.memory} of={w.window} />
-          <Weights title="Tool servers" rows={w.servers} of={w.window} />
+          <Weights title="MCP servers" rows={w.servers} of={w.window} />
           <Weights title="Pending" rows={w.waiting} of={w.window} />
         </div>
       )}
@@ -312,7 +312,7 @@ function Spent({ spent }: { spent: TaskSpend }) {
         </span>
         <span className="text-xs text-muted-foreground">
           {spent.turns.toLocaleString()} turns · {spent.toolCalls.toLocaleString()} tool calls ·{' '}
-          {spent.helperCount.toLocaleString()} subagents · {spent.forgettings.toLocaleString()} compactions
+          {spent.subagentCount.toLocaleString()} subagents · {spent.forgettings.toLocaleString()} compactions
         </span>
       </div>
 
@@ -336,7 +336,7 @@ function Spent({ spent }: { spent: TaskSpend }) {
           title="By source"
           rows={[
             { name: 'Current chat', tokens: spent.own.total },
-            { name: 'Subagents', tokens: spent.helpers.total },
+            { name: 'Subagents', tokens: spent.subagents.total },
           ].filter((r) => r.tokens > 0)}
           of={spent.total.total}
         />
@@ -352,7 +352,7 @@ function Spent({ spent }: { spent: TaskSpend }) {
 
 const pctWidth = (part: number, whole: number): number => (whole > 0 ? Math.min(100, (part / whole) * 100) : 0);
 
-/** Why half the picture is missing, in the words the sidecar sent. */
+/** Why half the usage is missing, in the words the sidecar sent. */
 function Missing({ note, testId }: { note: string; testId: string }) {
   return (
     <Panel inset="md" className="text-sm text-muted-foreground" data-testid={testId}>
@@ -362,15 +362,15 @@ function Missing({ note, testId }: { note: string; testId: string }) {
 }
 
 export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
-  const [picture, setPicture] = useState<TokenPicture | null>(null);
+  const [usage, setUsage] = useState<TokenUsage | null>(null);
   const [broke, setBroke] = useState(false);
 
   useEffect(() => {
     let dropped = false;
     void request(`/api/workbench/tokens?session=${encodeURIComponent(sessionId)}`)
-      .then((r) => (r.ok ? (r.json() as Promise<TokenPicture>) : Promise.reject(new Error(String(r.status)))))
+      .then((r) => (r.ok ? (r.json() as Promise<TokenUsage>) : Promise.reject(new Error(String(r.status)))))
       .then((got) => {
-        if (!dropped) setPicture(got);
+        if (!dropped) setUsage(got);
       })
       .catch(() => {
         if (!dropped) setBroke(true);
@@ -383,8 +383,8 @@ export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: 
   return (
     <Overlay testId="token-view" label="Tokens" onClose={onClose}>
       {/* The panel stands where the screen ends and scrolls inside itself. It
-          used to be one growing box with `overflow-y-auto` and no ceiling, so a
-          long chat's picture ran off the bottom of the window with its last
+          used to be one growing box with `overflow-y-auto` and no limit, so a
+          long chat's usage ran off the bottom of the window with its last
           rows unreachable (bw-3ug7.13). Header stays; only the body moves. */}
       <div className={cn(overlayPanel, 'max-w-3xl')}>
         <div className="flex items-center gap-2 border-b border-border/60 p-4">
@@ -396,17 +396,17 @@ export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: 
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" data-testid="token-scroll">
         {broke && <Missing note="Token usage unavailable" testId="token-broke" />}
-        {!broke && picture === null && <p className="p-3 text-sm text-muted-foreground">Reading…</p>}
+        {!broke && usage === null && <p className="p-3 text-sm text-muted-foreground">Loading…</p>}
 
-        {picture !== null && (
+        {usage !== null && (
           <>
-            {picture.window ? <Window window={picture.window} /> : <Missing note={picture.windowNote ?? 'Context unavailable'} testId="token-no-window" />}
+            {usage.window ? <Window window={usage.window} /> : <Missing note={usage.windowNote ?? 'Context unavailable'} testId="token-no-window" />}
 
             <p className="text-xs text-muted-foreground" data-testid="token-reset-line">
-              {resetLine(picture.spent, picture.window !== null)}
+              {resetLine(usage.spent, usage.window !== null)}
             </p>
 
-            {picture.spent ? <Spent spent={picture.spent} /> : <Missing note={picture.spentNote ?? 'Usage unavailable'} testId="token-no-spend" />}
+            {usage.spent ? <Spent spent={usage.spent} /> : <Missing note={usage.spentNote ?? 'Usage unavailable'} testId="token-no-spend" />}
 
           </>
         )}
@@ -422,7 +422,7 @@ export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: 
  * A real Button inside the badge, the pattern the plan chip already uses: a
  * Badge renders a <span>, and a click handler on a span is reachable by mouse
  * and by nothing else — no tab stop, no Enter, nothing for a screen reader to
- * announce. This chip is the only way into the token picture in the app, so
+ * announce. This chip is the only way into the token usage in the app, so
  * mouse-only would be the only way in (bw-malh.7, bw-3ug7.4).
  */
 export function ContextChip({

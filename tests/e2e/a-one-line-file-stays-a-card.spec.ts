@@ -4,17 +4,19 @@
  * What this replaces: a chat that wrote a base64 image drew the whole thing in
  * its edit card. The wire already caps a diff at four hundred LINES, but this
  * was one line — `+1 −0` — of hundreds of thousands of characters, wrapped
- * into thousands of rows on the screen, and the reader scrolled for miles to
+ * into thousands of rows on the screen, and the user scrolled for miles to
  * get past it (bw-p7xm). A line is now drawn only so far, and says how much
  * of it was left out.
  */
-import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
 
+import { expect, test } from '@playwright/test';
+
+import { discardFixture, makeFixtureProject } from './fixture-project';
 import { foldAll } from '../../src/workbench/fold';
 import { changeOf } from '../../src/workbench/line-diff';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
-import { discardFixture, makeFixtureProject } from './fixture-project';
 
 /** A base64 file as a chat writes one: a single line, no breaks. */
 const LINE = 'iVBORw0KGgoAAAANSUhEUgAAB3EAAAgFCAIAAADne8+0AAAAAXNSR0IArs4c6QAAIABJREFUeAHs3XlcVdXC'.repeat(2500);
@@ -30,7 +32,7 @@ test('a one-line file of 200,000 characters draws as a card, not a column', asyn
 
   const base = { sessionId: chat, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'default' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'default' },
     { ...base, seq: 2, type: 'tool.started', toolCallId: 'edit', name: 'Write', input: { file_path: edited }, title: `Changed ${edited}`, parentToolCallId: null },
     {
       ...base, seq: 3, type: 'diff', toolCallId: 'edit', path: edited,
@@ -65,8 +67,8 @@ test('a one-line file of 200,000 characters draws as a card, not a column', asyn
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: chat, externalId: 'fixture', brand: 'claude', title: 'One-line file', name: 'One-line file', origin: 'terminal', projectId: null, folder: null, branch: null, state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: { sessionId: chat, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'One-line file', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: chat, externalId: 'fixture', provider: 'claude', title: 'One-line file', name: 'One-line file', origin: 'terminal', projectId: null, folder: null, branch: null, state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({ json: { sessionId: chat, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'One-line file', cwd: projectPath } }));
 
   let project: { id: string } | null = null;
   try {

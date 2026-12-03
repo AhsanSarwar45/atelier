@@ -391,9 +391,9 @@ mod tests {
                         json!({"jsonrpc":"2.0","method":"skills/changed","params":{}})
                     )
                     .unwrap();
-                    writeln!(stdout, "{}", json!({"jsonrpc":"2.0","method":"item/started","params":{"threadId":"thread-live","item":{"id":"spawn-helper","type":"subAgentActivity","kind":"started","agentThreadId":"helper-thread","agentPath":"/agents/reviewer.toml"}}})).unwrap();
-                    writeln!(stdout, "{}", json!({"jsonrpc":"2.0","method":"thread/status/changed","params":{"threadId":"helper-thread","status":{"type":"active"}}})).unwrap();
-                    writeln!(stdout, "{}", json!({"jsonrpc":"2.0","method":"thread/status/changed","params":{"threadId":"helper-thread","status":{"type":"idle"}}})).unwrap();
+                    writeln!(stdout, "{}", json!({"jsonrpc":"2.0","method":"item/started","params":{"threadId":"thread-live","item":{"id":"spawn-subagent","type":"subAgentActivity","kind":"started","agentThreadId":"subagent-thread","agentPath":"/agents/reviewer.toml"}}})).unwrap();
+                    writeln!(stdout, "{}", json!({"jsonrpc":"2.0","method":"thread/status/changed","params":{"threadId":"subagent-thread","status":{"type":"active"}}})).unwrap();
+                    writeln!(stdout, "{}", json!({"jsonrpc":"2.0","method":"thread/status/changed","params":{"threadId":"subagent-thread","status":{"type":"idle"}}})).unwrap();
                     writeln!(stdout, "{}", json!({"jsonrpc":"2.0","id":88,"method":"item/commandExecution/requestApproval","params":{"itemId":"shell-1","command":"cargo test"}})).unwrap();
                     json!({"turn":{"id":"turn-1"}})
                 }

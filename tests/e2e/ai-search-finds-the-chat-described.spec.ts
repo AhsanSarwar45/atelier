@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn, aProjectOfItsOwn, openChatTab } from './fixture-held';
+import { aChatSomebodyElseIsIn, aProjectOfItsOwn, openChatTab } from './fixture-external';
 
 /**
  * Asked in words, the AI search runs the agent chosen in Settings, shows what

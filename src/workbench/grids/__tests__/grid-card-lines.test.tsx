@@ -1,17 +1,17 @@
 /**
  * The `grid` chat widget (docs/grids.md, "Cards"): `atelier grid` output is
  * read as one, and every line is a read-only summary that starts folded:
- * nothing in a grid waits for the owner.
+ * nothing in a grid waits for the user.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { widget, widgetBlock } from '@/workbench/chat-widgets';
+import type { TranscriptTool } from '@/workbench/fold';
+import { makeCellDetail, makeDetail, makeGrid } from '@/workbench/grids/__tests__/fixtures';
 import { GridCard } from '@/workbench/grids/grid-card';
 import type { GridWidget } from '@/workbench/grids/types';
-import { makeCellDetail, makeDetail, makeGrid } from '@/workbench/grids/__tests__/fixtures';
 import { ranThePresenter } from '@/workbench/presented';
-import type { TranscriptTool } from '@/workbench/fold';
 
 const get = vi.fn();
 const list = vi.fn();

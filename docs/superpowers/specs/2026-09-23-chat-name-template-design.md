@@ -37,17 +37,17 @@ kind = "title"
 
 ## Rules
 
-1. A name the owner typed by hand is shown exactly as typed, and the template
+1. A name the user typed manually is shown exactly as typed, and the template
    is skipped. A new `session.named_by_owner` column records this, and it is
    backfilled from the `session.pinned` events marked `titleSource: "user"`.
 2. A part with no value (no title yet, no match) is empty.
 3. A text part is kept only when the value parts on both sides of it have
    values. A separator never dangles.
 4. A blank result falls back to the old rule: title, then folder, then
-   "<Brand> chat". No template means the old rule.
+   "<Provider> chat". No template means the old rule.
 5. Saving is refused when a regex does not compile, a text part is empty, or
    the template has no title part and no extracted-text part. A bad regex put in
-   the file by hand is skipped when names are built. It is never fatal.
+   the file manually is skipped when names are built. It is never fatal.
 
 ## Server
 

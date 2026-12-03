@@ -1,7 +1,7 @@
 /**
  * Plan usage details, behind the chip on the chat's top line.
  *
- * The chip answers one question — how much of the five-hour window is gone —
+ * The chip answers one question — how much of the five-hour window has been removed —
  * because that is the one that decides whether to start another agent in the
  * next minute. Everything else a reader eventually wants (the week, the model
  * the week is scoped to, credits, and what the spending is going ON) lives
@@ -15,18 +15,21 @@
  */
 'use client';
 
-import { RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { RotateCcw, X } from 'lucide-react';
+
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { Overlay, overlayPanel } from '@/components/ui/overlay';
 import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip } from '@/components/ui/tooltip';
+import { request } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { usePlanUsage } from '@/workbench/live';
-import { CHIP_GAP } from '@/workbench/what-it-runs';
-import { newId, type Brand } from '@/workbench/protocol';
+import { CHIP_GAP } from '@/workbench/model-mode-chips';
 import {
   clearsReads,
   clockReads,
@@ -45,11 +48,8 @@ import {
   weekChipReads,
   windowReads,
 } from '@/workbench/plan-usage';
+import { newId, type Provider } from '@/workbench/protocol';
 
-import { request } from '@/lib/api';
-import { cn } from '@/lib/utils';
-
-import { Overlay, overlayPanel } from '@/components/ui/overlay';
 
 /* ------------------------------------------------------------------ *
  * Drawing it.
@@ -207,7 +207,7 @@ function Spending({ driving }: { driving: Driving }) {
             <Names title="Agent types" rows={driving.agents} />
             <Names title="Skills" rows={driving.skills} />
             <Names title="Plugins" rows={driving.plugins} />
-            <Names title="Tool servers" rows={driving.servers} />
+            <Names title="MCP servers" rows={driving.servers} />
           </div>
         </div>
       )}
@@ -242,7 +242,7 @@ function ResetRow({
   const expires = expiryReads(reset.expiresAt);
   const until = untilReads(reset.expiresAt, now);
   const granted = expiryReads(reset.grantedAt);
-  const refills = clearsReads(reset.clears);
+  const resets = clearsReads(reset.clears);
   return (
     <Panel
       asChild
@@ -262,7 +262,7 @@ function ResetRow({
               {granted ? ` · Granted ${granted}` : ''}
               {reset.left !== null && reset.left > 1 ? ` · ${reset.left} uses left` : ''}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">Refills your {refills}</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Resets your {resets}</p>
           </div>
           <Button
             size="xs"
@@ -314,7 +314,7 @@ function ConfirmReset({
         shape="sheet"
         className="sm:max-w-md"
         data-testid="usage-reset-confirmation"
-        // The yes is where the reader lands, as it was: they pressed a reset on
+        // The yes is where the user lands, as it was: they pressed a reset on
         // purpose, and the window only makes sure they meant it.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -326,7 +326,7 @@ function ConfirmReset({
             <AlertDialogHeader>
               <AlertDialogTitle>Use this reset now?</AlertDialogTitle>
               <AlertDialogDescription>
-                {reset.title} refills your {clearsReads(reset.clears)} straight away. This cannot be undone.
+                {reset.title} resets your {clearsReads(reset.clears)} straight away. This cannot be undone.
                 {spent ? ` ${spent}` : ''}
               </AlertDialogDescription>
             </AlertDialogHeader>
@@ -366,20 +366,20 @@ const SAID_TONE: Record<ResetOutcome['outcome'], 'success' | 'info' | 'danger'> 
 export function Resets({
   resets,
   windows,
-  brand,
+  provider,
   profile,
   now,
 }: {
   resets: PlanResets;
   windows: PlanWindow[];
-  brand: Brand;
+  provider: Provider;
   profile?: string | null;
   now: Date;
 }) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<ResetOutcome | null>(null);
-  // One id per attempt the reader confirmed, kept when the answer was
+  // One id per attempt the user confirmed, kept when the answer was
   // unconfirmed, so trying again cannot use a second reset for the same yes.
   const attempt = useRef<{ reset: string; id: string } | null>(null);
 
@@ -391,12 +391,12 @@ export function Resets({
       const res = await request('/api/workbench/usage/reset', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ brand, profile: profile ?? null, id: reset.id, attempt: attempt.current.id }),
+        body: JSON.stringify({ provider, profile: profile ?? null, id: reset.id, attempt: attempt.current.id }),
         deadlineMs: 45_000,
       });
       const outcome = res.ok
         ? ((await res.json()) as ResetOutcome)
-        : { outcome: 'unavailable' as const, message: 'Could not reset your limits. Nothing was used.' };
+        : { outcome: 'unavailable' as const, message: "Couldn't reset your limits. Your reset wasn't used." };
       setSaid(outcome);
       if (outcome.outcome !== 'unconfirmed') attempt.current = null;
     } catch {
@@ -467,17 +467,17 @@ export function Resets({
   );
 }
 
-export function UsageView({ brand = 'claude', profile, onClose }: { brand?: Brand; profile?: string | null; onClose: () => void }) {
-  const usage = usePlanUsage(brand, profile);
+export function UsageView({ provider = 'claude', profile, onClose }: { provider?: Provider; profile?: string | null; onClose: () => void }) {
+  const usage = usePlanUsage(provider, profile);
   // What is driving the usage costs Claude a read of every transcript of the
   // last seven days, so the chip's beats go without it and only this view asks
   // for it; the answer comes back on the stream (bw-xeeqg.17).
   useEffect(() => {
-    if (brand !== 'claude') return;
-    const params = new URLSearchParams({ brand, breakdown: 'true' });
+    if (provider !== 'claude') return;
+    const params = new URLSearchParams({ provider, breakdown: 'true' });
     if (profile) params.set('profile', profile);
     request(`/api/workbench/usage?${params}`).catch(() => {});
-  }, [brand, profile]);
+  }, [provider, profile]);
   const now = new Date();
   const windows = [usage.session, usage.week, ...usage.perModel].filter((w): w is PlanWindow => w !== null);
 
@@ -539,7 +539,7 @@ export function UsageView({ brand = 'claude', profile, onClose }: { brand?: Bran
         )}
 
         {usage.resets && (
-          <Resets resets={usage.resets} windows={windows} brand={brand} profile={profile} now={now} />
+          <Resets resets={usage.resets} windows={windows} provider={provider} profile={profile} now={now} />
         )}
 
         {usage.driving.map((d) => (
@@ -565,12 +565,12 @@ export function UsageView({ brand = 'claude', profile, onClose }: { brand?: Bran
  * chip already uses: a Badge renders a <span>, and a click handler on a span is
  * reachable by mouse and by nothing else — no tab stop, no Enter, and nothing
  * for a screen reader to announce or press. This chip is the only way into the
- * usage picture in the whole app, so mouse-only would be the only way in
+ * usage view in the whole app, so mouse-only would be the only way in
  * (bw-malh.7). The label it announces is the whole sentence, because "wk 22%"
  * read aloud is not a sentence.
  *
  * Draws nothing at all when there is no plan behind the account: a chip
- * reading "—%" beside the cost would be a limit the reader does not have.
+ * reading "—%" beside the cost would be a limit the user does not have.
  */
 export function PlanChip({ usage, onOpen }: { usage: PlanUsage; onOpen: () => void }) {
   const five = usage.session;

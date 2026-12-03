@@ -20,11 +20,11 @@
  * seconds and grew with the record; after it, it does not grow at all.
  */
 import { spawn } from 'node:child_process';
-import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 
 const LINES = Number(process.argv[2] ?? 4_000);
 const BUDGET_MS = 300;
@@ -34,7 +34,7 @@ const root = mkdtempSync(join(tmpdir(), 'live-chat-open-'));
 const config = join(root, 'claude');
 const project = join(root, 'project');
 const sessionId = randomUUID();
-// The kit names a project's folder after its working directory, every
+// The SDK names a project's folder after its working directory, every
 // character outside a word turned into a dash, and its own reader finds a
 // record only there.
 const folder = project.replace(/[^a-zA-Z0-9]/g, '-');
@@ -62,14 +62,14 @@ for (let i = 0; i < LINES; i++) {
 writeFileSync(record, said.join('\n') + '\n');
 
 /** A real process for the marker to name, so "is it alive" is answered honestly. */
-const held = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'], { stdio: 'ignore' });
-const stat = readFileSync(`/proc/${held.pid}/stat`, 'utf8');
+const external = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'], { stdio: 'ignore' });
+const stat = readFileSync(`/proc/${external.pid}/stat`, 'utf8');
 const procStart = stat.slice(stat.lastIndexOf(')') + 1).trim().split(/\s+/)[19];
 writeFileSync(
-  join(config, 'sessions', `${held.pid}.json`),
+  join(config, 'sessions', `${external.pid}.json`),
   JSON.stringify({
     sessionId,
-    pid: held.pid,
+    pid: external.pid,
     cwd: project,
     startedAt: Date.now(),
     procStart,
@@ -94,7 +94,7 @@ const sidecar = spawn(
 
 function stop(code) {
   sidecar.kill('SIGKILL');
-  held.kill('SIGKILL');
+  external.kill('SIGKILL');
   rmSync(root, { recursive: true, force: true });
   process.exit(code);
 }
@@ -118,7 +118,7 @@ async function click() {
     body: JSON.stringify({
       type: 'session.open',
       externalId: sessionId,
-      brand: 'claude',
+      provider: 'claude',
       projectId: 'p',
       projectPath: project,
     }),

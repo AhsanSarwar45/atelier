@@ -1,14 +1,16 @@
-import { expect, test } from '@playwright/test';
-
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { WbpEvent } from '../../src/workbench/protocol';
+import { expect, test } from '@playwright/test';
+
+
 import { discardFixture, makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
- * The writing box draws a file reference as a badge, and still sends the
+ * The message input draws a file reference as a badge, and still sends the
  * characters that were typed (bw-gr8y.6).
  *
  * The box is a CodeMirror line now, so this is the only case that proves the
@@ -18,7 +20,7 @@ import { discardFixture, makeFixtureProject } from './fixture-project';
  * can say all three; only a browser can show that the pill is a pill.
  *
  * The chat is a fixture rather than a live agent: nothing here needs an agent
- * to answer, only a chat that is his to write in.
+ * to answer, only a chat that is theirs to write in.
  */
 
 const CHAT = 'composer-badge-fixture';
@@ -35,7 +37,7 @@ test('a reference typed into the composer is drawn as a badge over its own chara
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'Tell me which files to look at.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -65,8 +67,8 @@ test('a reference typed into the composer is drawn as a badge over its own chara
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'Composer badges', name: 'Composer badges', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Composer badges', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Composer badges', name: 'Composer badges', origin: 'terminal', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Composer badges', cwd: projectPath } }));
 
   // Our own form, the form Claude Code's JetBrains plugin pastes, and a folder.
   const line = 'Compare @src/workbench/paths.ts:12-40 with @src/a.ts#L3-L9 under @docs/designs/ and say what moved.';
@@ -80,7 +82,7 @@ test('a reference typed into the composer is drawn as a badge over its own chara
     await page.getByTestId('restore-row').filter({ hasText: 'Composer badges' }).getByTestId('row-name').click();
     await expect(page.getByText('Tell me which files to look at.')).toBeVisible();
 
-    // Typed the way he types it, into the line he sees — not filled into the
+    // Typed the way they type it, into the line they see — not filled into the
     // form control underneath, which would prove nothing about the drawing.
     const writing = page.getByTestId('composer-frame').locator('.cm-content');
     await writing.click();

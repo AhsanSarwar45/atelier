@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 import { openGitView } from './open-git-view';
 
 /**
@@ -40,7 +40,7 @@ const READS_ALLOWED = 6;
 
 /**
  * Git in the fixture repository and nowhere else. The fixture sits inside this
- * project's own repository, and git looks upwards for one: the ceiling makes a
+ * project's own repository, and git looks upwards for one: the limit makes a
  * command fail when the fixture is not there, instead of running in the
  * repository above and changing its settings.
  */

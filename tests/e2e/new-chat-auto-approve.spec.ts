@@ -10,7 +10,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * worker model and effort are set even while Workers is None.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/new-chat-auto-approve.spec.ts
- * With SHOTS_ONLY=before it only takes the menu pictures, for a build from
+ * With SHOTS_ONLY=before it only takes the menu screenshots, for a build from
  * before the change.
  */
 
@@ -59,7 +59,7 @@ test('starring auto-approve on starts the next chat with it on', async ({ page, 
   const project = (await made.json()) as { id: string };
   const started: string[] = [];
   const start = async (title: string) => {
-    const chat = await command(request, { type: 'session.start', brand: 'claude', projectId: project.id, projectPath: FIXTURE, title });
+    const chat = await command(request, { type: 'session.start', provider: 'claude', projectId: project.id, projectPath: FIXTURE, title });
     started.push(chat.id as string);
     return chat.id as string;
   };

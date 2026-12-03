@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 
 /**
  * What the Git tab does beyond staging and committing (bw-7s0up): a remote
@@ -80,7 +80,7 @@ async function openTheGitTab(page: Page, projectId: string, chatId: string): Pro
 async function openMore(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'More actions' }).click();
   await expect(page.getByRole('menu')).toBeVisible();
-  // Done opening, so a picture of it is not of a menu half faded in.
+  // Done opening, so a screenshot of it is not of a menu half faded in.
   await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
 }
 
@@ -244,7 +244,7 @@ test.describe('the Git tab beyond stage and commit', () => {
           expect(called.prompt).toContain('+Release notes.');
         }
       } else {
-        subject = 'Add the release notes by hand';
+        subject = 'Add the release notes manually';
         await box.fill(subject);
       }
       await page.screenshot({ path: `${SHOTS}/message-and-actions.png` });

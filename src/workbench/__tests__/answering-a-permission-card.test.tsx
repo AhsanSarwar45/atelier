@@ -7,7 +7,7 @@
  * the id, and the label, against the word "deny", which is a word ACP does not
  * use for a refusal. So on a live card the No button was drawn as emphatically
  * as the Yes beside it, and pressing it left the card saying "Allowed" for a
- * tool the person had just refused (bw-t26l.20).
+ * tool the user had just refused (bw-t26l.20).
  *
  * The options here are copied verbatim from what claude-acp sent on a live turn
  * (tests/.e2e-run-s9495-live2): ids "allow-once" / "allow-with-updates" /
@@ -79,7 +79,7 @@ describe('a permission card from a live agent', () => {
     // Stopping a turn closes every card still open, and the server marks them
     // with NOBODY_ANSWERED because no option was pressed. That word matches
     // none of the agent's ids, so the card fell through to its allow_once
-    // fallback and told the reader he had ALLOWED a tool he never answered
+    // fallback and told the user they had ALLOWED a tool they never answered
     // (bw-t26l.20).
     render(card(NOBODY_ANSWERED));
     expect(screen.getByTestId('permission-resolved')).toHaveTextContent('Stopped');

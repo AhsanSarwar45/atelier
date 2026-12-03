@@ -1,9 +1,9 @@
 'use client';
 
 /**
- * What in this chat is waiting on the owner, pinned above the composer: a task
+ * What in this chat is waiting on the user, pinned above the composer: a task
  * in review, a proposal, a plan change, a grid draft, an N/A request
- * (`waiting.ts`). Each was only on its own card, which by the time the owner
+ * (`waiting.ts`). Each was only on its own card, which by the time the user
  * looks has usually scrolled away, so the chat looked finished while its agent
  * sat waiting for an answer.
  *
@@ -88,7 +88,7 @@ function WaitingLine({ item, task, onOpenTask }: { item: Waiting; task: Task | u
       break;
     case 'proposal':
       actions = item.proposal !== null && (
-        <ProposalActions projectId={item.projectId} id={item.proposal} onAnswered={refreshWaiting} />
+        <ProposalActions projectId={item.projectId} id={item.proposal} sessionId={item.sessionId} onAnswered={refreshWaiting} />
       );
       break;
   }

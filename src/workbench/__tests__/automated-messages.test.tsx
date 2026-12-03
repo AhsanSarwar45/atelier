@@ -2,7 +2,7 @@
  * Every line Atelier sends into a chat on its own (a workflow stage's
  * prompt, a task's approval, a proposal's answer, a grid's) is drawn the
  * same way: one muted automated-message row with a mark for its kind and a
- * short label, the full text a click away. A message the owner typed stays
+ * short label, the full text a click away. A message the user typed stays
  * a message.
  */
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -63,7 +63,7 @@ describe('automated messages', () => {
     expect(screen.getByTestId('automated-message-full').textContent).toContain('The whole stage prompt, with every instruction.');
   });
 
-  it('leaves a message the owner typed as a message', () => {
+  it('leaves a message the user typed as a message', () => {
     draw(said('Owner approved this earlier, go on'));
     expect(screen.queryByTestId('automated-message')).toBeNull();
     expect(screen.getByTestId('user-message')).toBeTruthy();

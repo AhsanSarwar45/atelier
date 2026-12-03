@@ -18,7 +18,7 @@ class FakeFoot {
 const chat: RestoreRow = {
   sessionId: 'atelier-session-1',
   externalId: 'provider-session-1',
-  brand: 'claude',
+  provider: 'claude',
   title: 'Original name',
   name: 'Original name',
   lastActiveAt: '2026-09-14T10:00:00.000Z',

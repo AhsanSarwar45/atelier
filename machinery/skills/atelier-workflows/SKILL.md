@@ -18,7 +18,7 @@ A run's chat reports its stage with these commands. They name the chat from
 | Read the workflow, its routes and the current stage | `atelier workflow show` |
 | Finish the current stage with one of its outcomes | `atelier workflow done OUTCOME` |
 | Wait up to 60 minutes inside the stage (CI, a review bot) | `atelier workflow wait --minutes N --for TEXT` |
-| Stop for the owner, saying what you need | `atelier workflow block --needs TEXT` |
+| Stop for the user, saying what you need | `atelier workflow block --needs TEXT` |
 
 The run moves on when your reply ends. Use only an outcome `show` lists.
 

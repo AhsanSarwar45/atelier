@@ -41,7 +41,7 @@ Every chat pays for the index, and a wrong memory is a confident wrong answer.
 Save little, and keep it short.
 
 - Description: a few words, under about 10, naming when the memory matters, for
-  example `Never touch the owner's app port`. Do not restate the body.
+  example `Never touch the user's app port`. Do not restate the body.
 - Body: one to three short sentences. State the fact, then `Why:`. Add
   `How to apply:` only when it is not obvious. No background, history or
   examples.

@@ -1,12 +1,12 @@
 ---
 name: atelier-sudo
-description: Read before any command that needs root (sudo, dnf, apt, systemctl, editing /etc). Ask the owner for a grant once instead of stopping at a password prompt.
+description: Read before any command that needs root (sudo, dnf, apt, systemctl, editing /etc). Ask the user for a grant once instead of stopping at a password prompt.
 ---
 
 # Atelier root access
 
 Never run `sudo` or `pkexec` yourself: they wait for a password nobody is
-there to type. Ask the owner for a grant instead. They approve it once in the
+there to type. Ask the user for a grant instead. They approve it once in the
 chat, with their password or a passkey, and you then work without asking again
 until it ends.
 
@@ -35,11 +35,11 @@ and config files need none. Then ask for exactly what the fix needs:
  "files": ["/etc/pipewire/pipewire.conf"]}
 ```
 
-- `why` is the evidence, in one line. The owner reads it on their phone.
+- `why` is the evidence, in one line. The user reads it on their phone.
 - A file entry ending in `/` allows every file under that folder. List single
   files when you can.
 - The command prints the card, so the chat shows it. Then run `atelier sudo
-  wait ID`. The owner may untick items, so read what `status` says was
+  wait ID`. The user may untick items, so read what `status` says was
   approved.
 - If you find later that you need more, `extend` asks only for the new items.
   Everything already approved keeps working meanwhile.
@@ -50,4 +50,4 @@ and config files need none. Then ask for exactly what the fix needs:
 ## What happens
 
 Anything not listed is refused. Every action, allowed or refused, is logged.
-When the grant ends, the owner can undo all its changes.
+When the grant ends, the user can undo all its changes.

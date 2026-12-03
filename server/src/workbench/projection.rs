@@ -24,7 +24,7 @@ impl Projection {
         self.view["agents"].as_array().expect("projection agents")
     }
 
-    /// The folded helpers, moved out rather than copied.
+    /// The folded subagents, moved out rather than copied.
     pub fn take_agents(&mut self) -> Vec<Value> {
         match self.view.get_mut("agents").map(Value::take) {
             Some(Value::Array(agents)) => agents,
@@ -33,8 +33,8 @@ impl Projection {
     }
 }
 
-/// Whether folding an event of this kind can change the chat's helpers.
-/// Every other kind only reads them, so a caller holding a chat's helpers
+/// Whether folding an event of this kind can change the chat's subagents.
+/// Every other kind only reads them, so a caller that has a chat's subagents
 /// need not copy or compare them for it.
 pub fn changes_agents(kind: &EventKind) -> bool {
     matches!(
@@ -58,7 +58,7 @@ fn empty_menu() -> Value {
 
 pub(crate) fn empty_view() -> Map<String, Value> {
     let mut view = Map::new();
-    view.insert("brand".into(), Value::Null);
+    view.insert("provider".into(), Value::Null);
     view.insert("items".into(), json!([]));
     view.insert("state".into(), json!("starting"));
     view.insert("stateLabel".into(), json!("Starting"));
@@ -180,7 +180,7 @@ fn find(items: &[Value], kind: &str, id: &str) -> Option<usize> {
 /// Add one thing to a list a row keeps, making the list if the row has none.
 ///
 /// A message row is born with its lists already empty, but a call's row is not:
-/// a call is announced before anyone knows it will answer with a picture, so
+/// a call is announced before anyone knows it will answer with an image, so
 /// the list has to be made when the first one lands.
 fn push_onto(row: &mut Value, list: &str, entry: Value) {
     match row.get_mut(list).and_then(Value::as_array_mut) {
@@ -239,12 +239,12 @@ pub fn fold_all(events: &[Event]) -> Projection {
 }
 
 /// Continue a fold from an already materialised view. This is the native
-/// equivalent of the former helper's incremental canonical projection: a new
+/// equivalent of the former Node server's incremental canonical projection: a new
 /// event must never force every event since the conversation began through
 /// the reducer again.
 pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection {
-    // The view's items and helpers are moved out, not copied: a chat that
-    // ran hundreds of helpers is folded an event at a time as it is written.
+    // The view's items and subagents are moved out, not copied: a chat that
+    // ran hundreds of subagents is folded an event at a time as it is written.
     let mut items = match view.remove("items") {
         Some(Value::Array(items)) => items,
         _ => Vec::new(),
@@ -255,7 +255,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
     };
     // A view folded before the board was retired may still carry its cards.
     view.remove("beads");
-    // Only helper events look a helper up by id.
+    // Only subagent events look a subagent up by id.
     let mut agent_at = if events.iter().any(|event| changes_agents(&event.kind)) {
         agents
             .iter()
@@ -274,7 +274,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
 
         match event.kind {
             EventKind::SessionStarted => {
-                view.insert("brand".into(), value(event, "brand"));
+                view.insert("provider".into(), value(event, "provider"));
                 view.insert(
                     "permissionMode".into(),
                     truthy_string(event, "permissionMode"),
@@ -328,10 +328,10 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 copy_if_present(&mut row, event, "from");
                 items.push(Value::Object(row));
             }
-            // A picture a CALL answered with belongs to the call's own row:
+            // An image a CALL answered with belongs to the call's own row:
             // `toolCallId` names it and `messageId` is null. The browser's own
             // fold has always known that (src/workbench/fold.ts, the `image`
-            // case), but this replay looked only for a message, so a picture an
+            // case), but this replay looked only for a message, so an image an
             // agent had read was on the screen while the chat was live and gone
             // the moment the chat was reopened (bw-343e.1).
             EventKind::Image if !string(event, "toolCallId").is_empty() => {
@@ -401,7 +401,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 let mut row = Value::Object(row);
                 // A re-announcement REFRESHES the row; it does not empty it.
                 // What the call answered with arrives on its own events -- a
-                // diff, a picture -- and rebuilding the row from the
+                // diff, an image -- and rebuilding the row from the
                 // announcement alone throws those away. The browser's fold
                 // carries both forward (src/workbench/fold.ts, the `twice`
                 // branch); this replay has to agree, or a reopened chat loses
@@ -463,7 +463,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
             EventKind::ToolProgress => {
                 if let Some(at) = find(&items, "tool", &string(event, "toolCallId")) {
                     // A clock only ever goes forward. A ping that carries none
-                    // — the line about what a helper is doing carries no count
+                    // — the line about what a subagent is doing carries no count
                     // of its own — must not wind the row's back to nothing.
                     let counted = integer(event, "seconds");
                     if counted > items[at]["seconds"].as_i64().unwrap_or_default() {
@@ -605,7 +605,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                                 .map(str::to_string)
                                 .unwrap_or_else(|| {
                                     format!(
-                                        "helper {}",
+                                        "subagent {}",
                                         string(event, "agentId")
                                             .chars()
                                             .take(8)
@@ -693,10 +693,10 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
             EventKind::AskResolved => {
                 if let Some(at) = find(&items, "ask", &string(event, "askId")) {
                     items[at]["chosen"] = value(event, "chosen");
-                    // Who pressed it, when it was not the owner. A chat is
+                    // Who pressed it, when it was not the user. A chat is
                     // redrawn from this projection on every reload, so a card
-                    // the app answered would come back reading "Allowed" —
-                    // indistinguishable from the ones he pressed himself,
+                    // the app responded would come back reading "Allowed" —
+                    // indistinguishable from the ones they pressed themselves,
                     // which is the record the mode stands on (bw-0z25.1).
                     if let Some(by) = event.fields.get("by") {
                         items[at]["chosenBy"] = by.clone();
@@ -823,11 +823,12 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 agent_at.clear();
             }
             EventKind::SessionEnded => {}
-            // A waiting message is not part of the conversation until it is
-            // sent. These say only that the queue moved; the queue itself is
-            // read from where it is kept, so a chat whose history was trimmed
-            // still opens on everything it is holding (bw-r54j.1).
-            EventKind::PromptHeld | EventKind::PromptReleased => {}
+            // A queued message is not part of the conversation until it is
+            // sent. These events only signal that the queue changed; the queue
+            // itself is read from the queued_message table, so a chat whose
+            // history was trimmed still shows all its queued messages
+            // (bw-r54j.1).
+            EventKind::PromptQueued | EventKind::PromptReleased => {}
         }
     }
 
@@ -862,30 +863,30 @@ mod tests {
     #[test]
     fn a_chat_says_which_account_it_was_started_on() {
         let on_an_account = fold_all(&[started(
-            json!({"brand":"claude","model":null,"permissionMode":"default","profile":"work"}),
+            json!({"provider":"claude","model":null,"permissionMode":"default","profile":"work"}),
         )]);
         assert_eq!(on_an_account.view["profile"], json!("work"));
 
         let on_the_computers_own = fold_all(&[started(
-            json!({"brand":"claude","model":null,"permissionMode":"default"}),
+            json!({"provider":"claude","model":null,"permissionMode":"default"}),
         )]);
         assert_eq!(on_the_computers_own.view["profile"], Value::Null);
     }
 
-    /// A picture a call answered with is still there when the chat is reopened.
+    /// An image a call answered with is still there when the chat is reopened.
     ///
     /// The manager's report: "images dont show when we reload a chat (the
-    /// images that usually show when agent reads an image)". The picture is
+    /// images that usually show when agent reads an image)". The image is
     /// attached to the CALL, not to a message -- `toolCallId` names it and
     /// `messageId` is null -- and this replay looked only for a message, so the
-    /// picture was on the screen for as long as the chat was live and gone the
+    /// image was on the screen for as long as the chat was live and gone the
     /// moment it was read back (bw-343e.1).
     ///
     /// The call is announced twice on purpose: a reader who looks away and back
     /// is told about the same call again, and rebuilding its row from that
-    /// second announcement is the other way the picture went missing.
+    /// second announcement is the other way the image went missing.
     #[test]
-    fn a_picture_a_call_answered_with_survives_reopening_the_chat() {
+    fn an_image_a_call_answered_with_survives_reopening_the_chat() {
         let event = |seq: i64, value: Value| -> Event {
             let mut value = value;
             let object = value.as_object_mut().unwrap();
@@ -894,14 +895,14 @@ mod tests {
             object.insert("at".into(), json!("2026-09-18T12:00:00Z"));
             serde_json::from_value(value).unwrap()
         };
-        let picture = json!({
+        let image = json!({
             "mime":"image/png",
             "dataUrl":"data:image/png;base64,iVBORw0KGgo=",
             "alt":"Tool image"
         });
         let told = vec![
             event(1, json!({"type":"tool.started","toolCallId":"call","name":"Read","title":"Read screenshot.png"})),
-            event(2, json!({"type":"image","messageId":null,"toolCallId":"call","image":picture})),
+            event(2, json!({"type":"image","messageId":null,"toolCallId":"call","image":image})),
             event(3, json!({"type":"tool.started","toolCallId":"call","name":"Read","title":"Read screenshot.png"})),
             event(4, json!({"type":"tool.completed","toolCallId":"call","ok":true})),
         ];
@@ -913,13 +914,13 @@ mod tests {
             .expect("the call has a row");
         assert_eq!(
             call["images"],
-            json!([picture]),
-            "the picture the call answered with is read back onto the call's own row"
+            json!([image]),
+            "the image the call answered with is read back onto the call's own row"
         );
         assert_eq!(
             rows.len(),
             1,
-            "the picture does not become a row of its own: {rows:?}"
+            "the image does not become a row of its own: {rows:?}"
         );
     }
 
@@ -971,15 +972,16 @@ mod tests {
             .collect()
     }
 
-    /// A record already holding a wrong signal draws its answer again.
+    /// A stored transcript that already contains a wrong signal still shows
+    /// the answer when projected.
     ///
     /// This is the half that made the fault permanent and the half a reload
     /// cannot get around: the browser is served from here. A signal naming a
     /// message took that message out, so an answer wrongly filed as a condition
-    /// was gone from every subsequent read of the record — and when the next
+    /// had been removed from every subsequent read of the record — and when the next
     /// clean turn resolved the condition, the notice went too and left a gap.
     ///
-    /// The events below are the shape one of the manager's own chats holds. He
+    /// The events below are the shape one of the manager's own chats holds. They
     /// found it after installing the fix that stopped new ones being written:
     /// "now that i have reloaded the page, that message isn't even visible,
     /// neither as normal message nor as the wrong categorized mesage". Nothing
@@ -1075,7 +1077,7 @@ mod tests {
     #[test]
     fn agent_accounting_is_monotone_and_late_final_usage_only_enriches() {
         let values = vec![
-            json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-02T00:00:00Z","agentId":"child","toolCallId":"spawn","kind":"helper","what":"Audit","agentType":"reviewer","model":null}),
+            json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-02T00:00:00Z","agentId":"child","toolCallId":"spawn","kind":"subagent","what":"Audit","agentType":"reviewer","model":null}),
             json!({"type":"agent.progress","sessionId":"chat","seq":2,"at":"2026-09-02T00:00:12Z","agentId":"child","seconds":12,"tokens":900,"calls":4}),
             json!({"type":"agent.progress","sessionId":"chat","seq":3,"at":"2026-09-02T00:00:13Z","agentId":"child","seconds":2,"tokens":100,"calls":1}),
             json!({"type":"agent.finished","sessionId":"chat","seq":4,"at":"2026-09-02T00:00:14Z","agentId":"child","state":"done","seconds":0,"tokens":0,"calls":0,"model":null,"result":"Done"}),
@@ -1093,12 +1095,12 @@ mod tests {
         assert_eq!(view.agents()[0]["result"], "Done");
     }
 
-    /// Model and effort said after a helper started are kept, and a finish
+    /// Model and effort said after a subagent started are kept, and a finish
     /// that knows neither does not wipe them (bw-q2ldn).
     #[test]
-    fn a_helpers_model_and_effort_survive_its_finish() {
+    fn a_subagents_model_and_effort_survive_its_finish() {
         let values = vec![
-            json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-02T00:00:00Z","agentId":"child","toolCallId":"spawn","kind":"helper","what":"Audit","agentType":"reviewer","model":null}),
+            json!({"type":"agent.started","sessionId":"chat","seq":1,"at":"2026-09-02T00:00:00Z","agentId":"child","toolCallId":"spawn","kind":"subagent","what":"Audit","agentType":"reviewer","model":null}),
             json!({"type":"agent.identified","sessionId":"chat","seq":2,"at":"2026-09-02T00:00:01Z","agentId":"child","model":"claude-haiku-5-5","effort":"low"}),
             json!({"type":"agent.finished","sessionId":"chat","seq":3,"at":"2026-09-02T00:00:14Z","agentId":"child","state":"done","seconds":0,"tokens":0,"calls":0,"model":null,"result":"Done"}),
         ];
@@ -1146,12 +1148,12 @@ mod tests {
         assert_eq!(projected.view["menu"]["commands"][0]["name"], "skill:review");
     }
 
-    /// A card the app answered still says so when the chat is reopened.
+    /// A card the app responded still says so when the chat is reopened.
     ///
     /// This projection is what a chat is redrawn from on every reload. It kept
     /// only which option was chosen, so a card auto-approve pressed
-    /// came back reading "Allowed" — the same words as one the owner pressed
-    /// himself. A record of approvals he cannot tell apart from his own is the
+    /// came back reading "Allowed" — the same words as one the user pressed
+    /// themselves. A record of approvals they cannot tell apart from their own is the
     /// thing that would make the mode untrustworthy (bw-0z25.1).
     #[test]
     fn a_card_the_app_answered_still_says_so_when_the_chat_is_reopened() {
@@ -1170,7 +1172,7 @@ mod tests {
         assert_eq!(by_the_app.items()[0]["chosen"], json!("allow-once"));
         assert_eq!(by_the_app.items()[0]["chosenBy"], json!("atelier"));
 
-        // A card he pressed himself carries no mark at all, rather than a mark
+        // A card they pressed themselves carries no mark at all, rather than a mark
         // saying nobody: the screen reads the field's absence.
         let by_the_owner = fold_all(&told(Value::Null));
         assert!(by_the_owner.items()[0].get("chosenBy").is_none_or(Value::is_null));

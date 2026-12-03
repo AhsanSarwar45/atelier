@@ -1,5 +1,5 @@
 /**
- * Which projects a reader is offered as a quick way out of the one he is in.
+ * Which projects a reader is offered as a quick way out of the one they are in.
  *
  * The bar's name opens this list (`src/components/project-switcher.tsx`). What
  * it answers is "where else have I been lately", so the order is the order the

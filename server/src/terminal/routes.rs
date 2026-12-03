@@ -21,7 +21,7 @@
 //! The browser sends the folder it is showing. Nothing here looks a project up,
 //! because the app already knows which one is on screen and this server would
 //! only be guessing at the same answer from further away. With no folder named,
-//! the shell starts in the person's home directory, which is where a shell
+//! the shell starts in the user's home directory, which is where a shell
 //! opened from anywhere else on this machine would start.
 //!
 //! It also sends the folder of the project on screen, kept as given and handed
@@ -30,9 +30,9 @@
 //! in cannot say so on its own, since "Open in terminal" starts one in any
 //! folder of the project and a shell opened at home names no project at all.
 //!
-//! A path that is not there, or is there and is not a folder, is refused before
+//! A path that does not exist, or is not a directory, is rejected before
 //! a shell is started. The alternative is a spawn that fails somewhere inside
-//! the pty crate and reaches the person as a sentence about an error number.
+//! the pty crate and reaches the user as a sentence about an error number.
 //!
 //! Nothing narrower is checked. A shell can `cd` anywhere its owner can the
 //! moment it opens, so confining where it begins would keep out nobody who got
@@ -40,7 +40,7 @@
 //!
 //! ## Which shell is started
 //!
-//! Whichever one the person chose on the settings screen, and this computer's
+//! Whichever one the user chose on the settings screen, and this computer's
 //! own record when they have chosen none (`settings.rs`, `shell.rs`).
 //! The setting is read on every open rather than remembered, which is what
 //! makes the promise on the settings screen true: tabs already open keep the
@@ -67,7 +67,7 @@ use uuid::Uuid;
 /// are the same string as the server's.
 pub const MOUNTED_AT: &str = "/api/terminal";
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
 
 /// Every way to a shell, behind the guard that decides who may reach one.
@@ -148,8 +148,8 @@ async fn open(
         None => home()?,
     };
 
-    // Read here, at every open, rather than held anywhere: a tab opened after
-    // somebody changed the setting should get the new shell, and the tabs
+    // Read here, on every open, rather than cached: a tab opened after
+    // the user changed the setting should get the new shell, and the tabs
     // already open keep theirs by the simple fact that nothing restarts them.
     let chosen = settings.terminal_shell().map_err(|why| {
         (
@@ -210,7 +210,7 @@ struct History {
 
 /// The commands this computer's shell has written down, newest first.
 ///
-/// Read at every ask rather than held. A history file is appended to by every
+/// Read on every request rather than cached. A history file is appended to by every
 /// shell on the machine all day, and a list cached here would be yesterday's
 /// within the hour — while the file is a few hundred kilobytes that the
 /// operating system has in its page cache anyway.
@@ -368,8 +368,8 @@ pub(crate) mod tests {
     /// A shell ends when the operating system gets round to it, not when the
     /// person typing `exit` presses return, so anything asking about an ended
     /// shell has to be allowed to ask twice. The giving up is the assertion:
-    /// the caller is left holding a listing that failed the test rather than a
-    /// case that hangs.
+    /// the caller gets back a listing that fails the test rather than a
+    /// test that hangs.
     async fn listed_until(app: &Router, enough: impl Fn(&[Value]) -> bool) -> Vec<Value> {
         let giving_up = Instant::now() + Duration::from_secs(10);
         loop {
@@ -601,7 +601,7 @@ pub(crate) mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_folder_that_is_not_one_is_refused_and_leaves_no_shell_behind() {
-        let folder = tempfile::tempdir().expect("somewhere to put a file that is not a folder");
+        let folder = tempfile::tempdir().expect("a temporary directory for a file that is not a directory");
         let a_file = folder.path().join("this-is-a-file");
         std::fs::write(&a_file, "not a folder").expect("a file to point at");
         let (shells, app) = a_register();
@@ -697,15 +697,15 @@ pub(crate) mod tests {
         let doomed = open_one(&app, None).await;
         let spared = open_one(&app, None).await;
 
-        // A share of each session, held across the closing. While these exist
+        // A reference to each session, kept across the close. While these exist
         // nothing has dropped a session, so nothing has ended a shell by
-        // letting go of it — only a deliberate kill can have.
-        let held = shells.list();
-        let doomed_session = Arc::clone(&held[0]);
-        let spared_session = Arc::clone(&held[1]);
+        // dropping it — only a deliberate kill can have.
+        let sessions = shells.list();
+        let doomed_session = Arc::clone(&sessions[0]);
+        let spared_session = Arc::clone(&sessions[1]);
         assert_eq!(doomed_session.id.to_string(), doomed);
         assert_eq!(spared_session.id.to_string(), spared);
-        drop(held);
+        drop(sessions);
 
         let (status, said) = ask(
             &app,
@@ -788,7 +788,7 @@ pub(crate) mod tests {
         let all = listed_until(&app, |all| all.is_empty()).await;
         assert!(
             all.is_empty(),
-            "an ended shell is still held with nothing but the next call to sweep it, \
+            "an ended shell is still kept with nothing but the next call to sweep it, \
              so a register left alone would grow for ever: {all:?}"
         );
     }

@@ -9,10 +9,10 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  *
  * An Atelier command is a shared skill made invocable (`automatic: false`). It
  * is named `skill:<id>` and found by its id; sent, the provider is told it is a
- * command the person ran and carries it out, as it would one of its own.
+ * command the user ran and carries it out, as it would one of its own.
  *
  * Run through scripts/workbench-e2e.sh, which gives the run its own data
- * directory: the command is planted in that library, never the owner's. Its
+ * directory: the command is planted in that library, never the user's. Its
  * id must not begin with `atelier-`, which is kept for Atelier's built-ins.
  * The case that sends the command needs a signed-in provider:
  *
@@ -54,7 +54,7 @@ async function slashProject(request: APIRequestContext): Promise<Project> {
   if (made.status() === 201) return (await made.json()) as Project;
   const said = await made.text();
   const raced = await there();
-  expect(raced, `no project at ${PROJECT_PATH}, and it could not be made: ${said}`).toBeTruthy();
+  expect(raced, `no project at ${PROJECT_PATH}, and it could not be created: ${said}`).toBeTruthy();
   return raced!;
 }
 
@@ -62,7 +62,7 @@ async function freshChat(request: APIRequestContext, page: Page): Promise<{ proj
   const project = await slashProject(request);
   const started = (await (
     await request.post(`${backend()}/api/workbench/command`, {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
     })
   ).json()) as { id: string };
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${started.id}`);

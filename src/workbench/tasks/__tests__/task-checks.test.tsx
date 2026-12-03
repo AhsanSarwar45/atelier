@@ -79,7 +79,7 @@ describe('checks logic', () => {
   });
 
   it('names a flag by kind and where', () => {
-    expect(flagTitle({ kind: 'proves-nothing', text: '', item: 'export', check: 'b' })).toBe('Proves nothing: export/b');
+    expect(flagTitle({ kind: 'proves-nothing', text: '', item: 'export', check: 'b' })).toBe('Trivial assertion: export/b');
     expect(flagTitle({ kind: 'skip-added', text: 'tests/x.rs adds a skip' })).toBe('Skip added');
   });
 
@@ -166,7 +166,7 @@ describe('screen 3: the review card lists the flags under its buttons', () => {
     checked: true, checkMet: { export: true },
     result: { summary: 'done' },
     checkFlags: [
-      { kind: 'weak', item: 'export', check: 'b', text: 'no red pattern' },
+      { kind: 'weak', item: 'export', check: 'b', text: 'no expected failure pattern' },
       { kind: 'proves-nothing', item: 'export', check: 'b', text: '"b" still passes with the task\'s changes undone' },
       { kind: 'skip-added', text: 'tests/x.rs adds a skip' },
     ],
@@ -179,7 +179,7 @@ describe('screen 3: the review card lists the flags under its buttons', () => {
     expect(within(panel).getAllByTestId('task-check-flag').map((f) => f.getAttribute('data-kind'))).toEqual(['proves-nothing', 'skip-added', 'weak']);
     const provesNothing = within(panel).getAllByTestId('task-flag-group')[0]!;
     expect(provesNothing).toHaveAttribute('data-kind', 'proves-nothing');
-    expect(within(provesNothing).getByRole('heading')).toHaveTextContent('Proves nothing');
+    expect(within(provesNothing).getByRole('heading')).toHaveTextContent('Trivial assertion');
     expect(within(provesNothing).getByTestId('task-check-flag')).toHaveTextContent('export/b');
     expect(within(panel).getByTestId('test-command-run')).toHaveTextContent('Test command passed');
     // The buttons sit right above the flags, and both before the result.

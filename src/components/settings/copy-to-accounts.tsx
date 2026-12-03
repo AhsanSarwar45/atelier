@@ -18,14 +18,14 @@ import { useMemo, useState } from 'react';
 
 import { Copy } from 'lucide-react';
 
-import { pagesFor, type Brand } from '@/components/settings/provider-schema';
+import { pagesFor, type Provider } from '@/components/settings/provider-schema';
 import { getPath, readSettings, writeSettings } from '@/components/settings/provider-settings-api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Tooltip } from '@/components/ui/tooltip';
 import { Spinner } from '@/components/ui/spinner';
+import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import type { ExtensionItem, ExtensionKind, McpServer, ProfileChoice } from '@/workbench/protocol';
@@ -41,29 +41,29 @@ interface SectionDef {
   label: string;
   /** One word for what it does to the target, shown as a badge. */
   effect: 'Replaces' | 'Merges';
-  /** The badge's tooltip, for the reader who wants the detail. */
+  /** The badge's tooltip, for the user who wants the detail. */
   hint: string;
 }
 
 /** Everything of an account that can be copied, in the order the tabs have them. */
-export function copyableSections(brand: Brand): SectionDef[] {
+export function copyableSections(provider: Provider): SectionDef[] {
   return [
-    ...pagesFor(brand).map((p) => ({ id: p.id, label: p.label, effect: 'Replaces' as const, hint: 'Settings unset here are cleared there' })),
+    ...pagesFor(provider).map((p) => ({ id: p.id, label: p.label, effect: 'Replaces' as const, hint: 'Settings not set here are removed from the target' })),
     { id: 'mcp', label: 'MCP servers', effect: 'Merges' as const, hint: 'Added; nothing is removed' },
     { id: 'plugins', label: 'Plugins', effect: 'Merges' as const, hint: 'Marketplaces and plugins added; nothing is removed' },
   ];
 }
 
-export function CopyToAccounts({ brand, from, profiles, page }: { brand: Brand; from: string; profiles: ProfileChoice[]; page: string }) {
+export function CopyToAccounts({ provider, from, profiles, page }: { provider: Provider; from: string; profiles: ProfileChoice[]; page: string }) {
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<Set<string>>(new Set());
-  const sections = useMemo(() => copyableSections(brand), [brand]);
+  const sections = useMemo(() => copyableSections(provider), [provider]);
   // The section being looked at is the one most likely meant, so it starts ticked.
   const [ticked, setTicked] = useState<Set<string>>(() => new Set(sections.some((s) => s.id === page) ? [page] : []));
   const [busy, setBusy] = useState(false);
   const { toast } = useToast();
   const others = profiles.filter((p) => p.id !== from);
-  const standing = useStanding(brand, open);
+  const standing = useStanding(provider, open);
   if (others.length === 0) return null;
 
   const toggle = (set: (f: (was: Set<string>) => Set<string>) => void, id: string, on: boolean) =>
@@ -76,9 +76,9 @@ export function CopyToAccounts({ brand, from, profiles, page }: { brand: Brand; 
 
   /** The settings pages, as one patch per target so each account is written once. */
   const copyPages = async (targets: string[]) => {
-    const pages = pagesFor(brand).filter((p) => ticked.has(p.id));
+    const pages = pagesFor(provider).filter((p) => ticked.has(p.id));
     if (pages.length === 0) return;
-    const view = await readSettings(brand, { kind: 'account', profileId: from });
+    const view = await readSettings(provider, { kind: 'account', profileId: from });
     const mine = view.files.find((f) => f.layer === 'user')?.value ?? {};
     const patch: Record<string, unknown> = {};
     for (const pageDef of pages) {
@@ -89,17 +89,17 @@ export function CopyToAccounts({ brand, from, profiles, page }: { brand: Brand; 
         }
       }
     }
-    for (const id of targets) await writeSettings(brand, { kind: 'account', profileId: id }, 'user', patch);
+    for (const id of targets) await writeSettings(provider, { kind: 'account', profileId: id }, 'user', patch);
   };
 
   /** This account's own servers, put on each target under the same names. */
   const copyServers = async (targets: string[]) => {
     if (!ticked.has('mcp')) return;
-    const { servers } = await sendCommand<{ servers: McpServer[] }>({ type: 'mcp.list', brand, scope: 'account', profileId: from });
+    const { servers } = await sendCommand<{ servers: McpServer[] }>({ type: 'mcp.list', provider, scope: 'account', profileId: from });
     const mine = servers.filter((s) => s.source === 'user');
     for (const id of targets) {
       for (const server of mine) {
-        await sendCommand({ type: 'mcp.add', brand, scope: 'account', profileId: id, source: 'user', id: server.id, config: server.config });
+        await sendCommand({ type: 'mcp.add', provider, scope: 'account', profileId: id, source: 'user', id: server.id, config: server.config });
       }
     }
   };
@@ -109,7 +109,7 @@ export function CopyToAccounts({ brand, from, profiles, page }: { brand: Brand; 
     if (!ticked.has('plugins')) return;
     const { kinds } = await sendCommand<{ kinds: { kind: ExtensionKind; items: ExtensionItem[] }[] }>({
       type: 'extensions.list',
-      brand,
+      provider,
       scope: 'account',
       profileId: from,
     });
@@ -120,10 +120,10 @@ export function CopyToAccounts({ brand, from, profiles, page }: { brand: Brand; 
       for (const place of of('marketplaces')) {
         // A marketplace whose file does not say where it came from cannot be
         // added anywhere else; its plugins are skipped with it.
-        if (place.origin) await sendCommand({ type: 'marketplace.add', brand, scope: 'account', profileId: id, source: place.origin });
+        if (place.origin) await sendCommand({ type: 'marketplace.add', provider, scope: 'account', profileId: id, source: place.origin });
       }
       for (const plugin of of('plugins')) {
-        await sendCommand({ type: 'plugin.install', brand, scope: 'account', profileId: id, id: plugin.id });
+        await sendCommand({ type: 'plugin.install', provider, scope: 'account', profileId: id, id: plugin.id });
       }
     }
   };
@@ -140,7 +140,7 @@ export function CopyToAccounts({ brand, from, profiles, page }: { brand: Brand; 
       setOpen(false);
       setAccounts(new Set());
     } catch (e) {
-      toast({ title: 'Not copied', description: said(e), variant: 'destructive' });
+      toast({ title: "Couldn't copy", description: said(e), variant: 'destructive' });
     } finally {
       setBusy(false);
     }
@@ -148,7 +148,7 @@ export function CopyToAccounts({ brand, from, profiles, page }: { brand: Brand; 
 
   return (
     <>
-      <Button variant="outline" size="sm" className="w-full sm:w-auto" onClick={() => setOpen(true)} data-testid={`copy-to-accounts-${brand}`}>
+      <Button variant="outline" size="sm" className="w-full sm:w-auto" onClick={() => setOpen(true)} data-testid={`copy-to-accounts-${provider}`}>
         <Copy /> Copy to…
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

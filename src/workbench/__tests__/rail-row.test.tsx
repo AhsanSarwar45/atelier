@@ -4,7 +4,7 @@
  * The manager, reading the list on the running copy 2026-08-23: three lines per
  * chat, the middle one a chip naming the folder — which the chat's own bar names
  * again, with its branch, the moment the row is clicked. And the chip on the
- * bottom line arrived cut short, "Summarising · au…", because 288px minus a
+ * bottom line arrived truncated, "Compacting · au…", because 288px minus a
  * badge saying somebody else is in there does not hold a word, a clause and a
  * clock.
  *
@@ -12,7 +12,7 @@
  *
  * The clause went with them, and came back. Dropping it was right only while
  * the one cut available was the browser's, at the end; the manager's own
- * picture of 2026-08-25 shows what that width does to a long one — "ing for
+ * screenshot of 2026-08-25 shows what that width does to a long one — "ing for
  * NothingShowing|KindFilter in workbench/chat-", with both ends gone. It is cut
  * in the middle now, so 288px carries what it is on and what it is on is worth
  * reading (bw-gnzl).
@@ -28,7 +28,7 @@ import { tagged } from './tagged';
 const PROJECT = 'p1';
 const PATH = '/home/me/project';
 /** The tool's own id for the conversation a terminal is working in. */
-const HELD = 'held-in-a-terminal';
+const EXTERNAL_ID = 'open-in-a-terminal';
 
 let opened: FakeStream[] = [];
 
@@ -44,13 +44,13 @@ class FakeStream {
   close(): void {}
 
 
-  /** The helper naming who is in a chat, and what that chat is doing. */
+  /** The server naming who is in a chat, and what that chat is doing. */
   saysWhoIsWorking(holds: { id: string; doing: string; detail?: string; since?: number }[]): void {
     this.onmessage?.(tagged('workbench', JSON.stringify({
         kind: 'running',
-        holds: holds.map((h) => ({
+        sessions: holds.map((h) => ({
           id: h.id,
-          holder: 'terminal',
+          client: 'terminal',
           doing: h.doing,
           since: h.since ?? null,
           detail: h.detail ?? null,
@@ -68,13 +68,13 @@ class FakeFoot {
 let list: RestoreRow[] = [];
 
 const rows = () => screen.queryAllByTestId('restore-row');
-const held = () => rows().find((r) => r.getAttribute('data-external-id') === HELD)!;
+const external = () => rows().find((r) => r.getAttribute('data-external-id') === EXTERNAL_ID)!;
 
 function row(over: Partial<RestoreRow> = {}): RestoreRow {
   return {
     sessionId: 's1',
     externalId: null,
-    brand: 'claude',
+    provider: 'claude',
     title: 'A chat',
     lastActiveAt: '2026-08-16T10:00:00.000Z',
     state: 'dormant',
@@ -100,7 +100,7 @@ async function railWithAWorkingChat(on: { detail?: string; since?: number } = {}
   await waitFor(() => expect(rows()).toHaveLength(2));
   act(() =>
     opened[0].saysWhoIsWorking([
-      { id: HELD, doing: 'summarising', detail: on.detail ?? 'auto', since: on.since },
+      { id: EXTERNAL_ID, doing: 'compacting', detail: on.detail ?? 'auto', since: on.since },
     ]),
   );
   await waitFor(() => expect(screen.queryByTestId('row-pill')).not.toBeNull());
@@ -109,7 +109,7 @@ async function railWithAWorkingChat(on: { detail?: string; since?: number } = {}
 beforeEach(() => {
   opened = [];
   list = [
-    row({ sessionId: 'in-a-terminal', externalId: HELD, origin: 'terminal', title: 'Worked in a terminal' }),
+    row({ sessionId: 'in-a-terminal', externalId: EXTERNAL_ID, origin: 'terminal', title: 'Worked in a terminal' }),
     row({ sessionId: 'asleep', title: 'Nobody is in this one' }),
   ];
   vi.stubGlobal('WebSocket', FakeStream);
@@ -131,14 +131,14 @@ describe('a row on the restore rail', () => {
     // The busiest row there is: worked in from a terminal, a badge saying so,
     // and a state chip. If any row grows a third line it is this one.
     expect(
-      held().children.length,
+      external().children.length,
       'the row the manager was reading grew back its third line',
     ).toBe(2);
 
     // And the quiet one, which says nothing at all below its name. Its second
     // line is the phone's clock and only that — kept off a desktop, where the
     // clock is up on the name's line and this one would be empty (bw-8kk4.1).
-    const asleep = rows().find((r) => r !== held())!;
+    const asleep = rows().find((r) => r !== external())!;
     expect(asleep.children.length, 'a sleeping chat grew a line beyond its clock').toBe(2);
     const under = asleep.children[1] as HTMLElement;
     expect(under.className, 'the empty line a desktop was spared came back').toContain('md:hidden');
@@ -158,16 +158,16 @@ describe('a row on the restore rail', () => {
 
     // Not lost — carried, the same way the cards this chat worked on are. Which
     // checkout a row belongs to is still readable off the row itself.
-    expect(held().getAttribute('data-folder')).toBe('project');
+    expect(external().getAttribute('data-folder')).toBe('project');
   });
 
-  it('keeps the coding-agent brand visible on every session row', async () => {
-    list = [row({ sessionId: 'codex-chat', brand: 'codex', title: 'Codex work' })];
+  it('keeps the coding-agent provider visible on every session row', async () => {
+    list = [row({ sessionId: 'codex-chat', provider: 'codex', title: 'Codex work' })];
     const ChatSidebar = await freshSidebar();
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
     await waitFor(() => expect(rows()).toHaveLength(1));
 
-    expect(rows()[0].getAttribute('data-brand')).toBe('codex');
+    expect(rows()[0].getAttribute('data-provider')).toBe('codex');
     expect(rows()[0].querySelector('[aria-label="Codex"]')).not.toBeNull();
   });
 
@@ -180,7 +180,7 @@ describe('a row on the restore rail', () => {
     });
 
     const pill = screen.getByTestId('row-pill');
-    expect(pill.getAttribute('data-word')).toBe('Summarising');
+    expect(pill.getAttribute('data-word')).toBe('Compacting');
 
     const clause = pill.querySelector('[data-testid="chat-state-detail"]');
     expect(clause, 'the rail stopped saying what the chat is on at all').not.toBeNull();
@@ -194,7 +194,7 @@ describe('a row on the restore rail', () => {
 
     // And the three that never give way are all still on the line.
     expect(pill.querySelector('[data-testid="chat-state-mark"]'), 'the mark was pushed off the front').not.toBeNull();
-    expect(pill.textContent).toMatch(/Summarising/);
+    expect(pill.textContent).toMatch(/Compacting/);
     expect(
       pill.querySelector('[data-testid="chat-state-count"]'),
       'how long it has been at it was pushed off the end',
@@ -208,13 +208,13 @@ describe('a row on the restore rail', () => {
     render(
       <ChatStateChip
         state={{
-          word: 'Summarising',
+          word: 'Compacting',
           working: true,
           waiting: false,
-          doing: 'summarising',
+          doing: 'compacting',
           detail: 'auto',
           told: true,
-          mark: 'summarising',
+          mark: 'compacting',
           since: null,
           turnSince: null,
           external: null,

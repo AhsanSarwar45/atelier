@@ -7,7 +7,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { restartInstance } from './restart';
 
 /**
- * Running a workflow: the owner picks items from the workflow's Items command,
+ * Running a workflow: the user picks items from the workflow's Items command,
  * each gets a run with a worktree chat, and the Runs list follows it from
  * stage to stage. The scripted ACP agent answers "say you read this" by
  * repeating the prompt; a prompt that says "report the outcome done" makes it
@@ -31,7 +31,7 @@ function flow(items: string) {
   return {
     id: 'ticket-flow', name: 'Ticket flow', enabled: true,
     trigger: { kind: 'manual', items },
-    agent: { brand: 'claude' },
+    agent: { provider: 'claude' },
     setup: { branch: '{{item.branchName}}', base: 'main' },
     stages: [{ id: 'implement', name: 'Implement', kind: 'agent', prompt: 'say you read this {{item.identifier}}, then report the outcome done', routes: [],
       auto: { plan: false, done: false, questions: false } }],
@@ -39,8 +39,8 @@ function flow(items: string) {
 }
 async function seed(request: APIRequestContext, workflows: unknown[]) {
   const url = `${api}?path=${encodeURIComponent(project.path)}`;
-  const held = await (await request.get(url)).json();
-  const saved = await request.put(url, { data: { workflows, revision: held.revision } });
+  const current = await (await request.get(url)).json();
+  const saved = await request.put(url, { data: { workflows, revision: current.revision } });
   expect(saved.ok(), await saved.text()).toBeTruthy();
 }
 async function openFlow(page: Page) {
@@ -159,11 +159,11 @@ test('the editor sets the agent and how many runs work at once', async ({ page, 
   await expect(page.getByRole('combobox', { name: 'Agent' })).toHaveText(/Claude/);
   await expect(page.getByRole('combobox', { name: 'Model' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Effort' })).toBeVisible();
-  await page.getByRole('spinbutton', { name: 'Runs at once' }).fill('2');
+  await page.getByRole('spinbutton', { name: 'Max concurrent runs' }).fill('2');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
   const saved = await (await request.get(`${api}?path=${encodeURIComponent(project.path)}`)).json();
-  expect(saved.workflows[0].agent.brand).toBe('claude');
+  expect(saved.workflows[0].agent.provider).toBe('claude');
   expect(saved.workflows[0].max_concurrent).toBe(2);
   await page.getByTestId('workflows-settings').screenshot({ path: join(results, 'agent-and-limit.png'), animations: 'disabled' });
 });
@@ -187,7 +187,7 @@ test('runs past the limit show as queued', async ({ page, request }) => {
   const queued = {
     ...flow(`printf '%s' '${items}'`),
     max_concurrent: 1,
-    // A working agent holds the only slot; a run waiting for the owner would not.
+    // A working agent holds the only slot; a run waiting for the user would not.
     stages: [{ id: 'work', name: 'Work', kind: 'agent', prompt: 'run the long command for {{item.identifier}}', routes: [],
       auto: { plan: false, done: false, questions: false } }],
   };
@@ -241,7 +241,7 @@ test('on a phone the chat toolbar keeps its tools under one menu', async ({ page
   await expect(page.getByRole('dialog', { name: 'Run Ticket flow' })).toBeVisible();
   await page.keyboard.press('Escape');
   await more.click();
-  await page.getByRole('menuitem', { name: 'Message kinds' }).click();
+  await page.getByRole('menuitem', { name: 'Message types' }).click();
   await expect(page.getByTestId('kind-filter-panel')).toBeVisible();
   await page.screenshot({ path: join(results, 'phone-toolbar-menu.png'), animations: 'disabled' });
 });
@@ -273,7 +273,7 @@ test('a run working when the app restarts carries on with its stage', async ({ p
   expect(started.ok(), await started.text()).toBeTruthy();
   await expect.poll(async () => (await listed())?.status).toBe('running');
 
-  // The computer shuts down mid-stage: the app and its agent are gone.
+  // The computer shuts down mid-stage: the app and its agent have been removed.
   await restartInstance({
     binary: process.env.ATELIER_BINARY ?? join(__dirname, '..', '..', 'server', 'target', 'debug', 'atelier'),
     serverPort: Number(process.env.BEADS_WEB_PORT),
@@ -287,7 +287,7 @@ test('a run working when the app restarts carries on with its stage', async ({ p
   expect(ticked.ok(), await ticked.text()).toBeTruthy();
   await expect.poll(async () => (await listed())?.attempts?.work, { message: 'the stage was not sent again after the restart' }).toBe(2);
   const resumed = await listed();
-  expect(resumed.status, 'the run did not carry on').toBe('running');
+  expect(resumed.status, 'the run did not continue').toBe('running');
 
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${resumed.sessionId}`);
   await expect(page.getByText('run the long command for KEY-8', { exact: false }), 'the chat was not sent its stage again').toHaveCount(2, { timeout: 30_000 });
@@ -296,7 +296,7 @@ test('a run working when the app restarts carries on with its stage', async ({ p
 
 // A workflow chat says which stage its run is on, in the chat's badge bar and
 // on its sidebar row. The first stage is an Approval, so the run waits there.
-const LONG = 'Wait for the owner to review the pull request and merge it into staging before the release goes out';
+const LONG = 'Wait for the user to review the pull request and merge it into staging before the release goes out';
 function stageFlow(first: string) {
   return {
     ...flow(`printf '[]'`), id: 'stage-flow', name: 'Stage flow',
@@ -340,7 +340,7 @@ test('a workflow chat shows its stage in the badge bar and on its sidebar row', 
   await expect(page.getByRole('tooltip'), 'the badge does not say which workflow and how far along').toHaveText('Stage flow workflow, stage 1 of 3');
   await page.mouse.move(0, 0);
 
-  // The owner continues: the agent stage runs and the run waits on Review.
+  // The user continues: the agent stage runs and the run waits on Review.
   // The badges follow without a reload.
   expect((await act(request, 'continue', run.id)).ok()).toBeTruthy();
   await expect(header, 'the badge bar kept the stage the run left').toHaveText('Review', { timeout: 30_000 });
@@ -353,7 +353,7 @@ test('a workflow chat shows its stage in the badge bar and on its sidebar row', 
   await expect(row.getByTestId('row-workflow-stage'), 'a stopped run still shows its stage on the row').toHaveCount(0);
 });
 
-test('a long stage name is cut short without moving the badge bar or the row', async ({ page, request }) => {
+test('a long stage name is truncated without moving the badge bar or the row', async ({ page, request }) => {
   const run = await stageRun(request, LONG, 'KEY-22');
   await page.goto(`/project?id=${project.id}&tab=chat&chat=${run.session}`);
   const line = page.getByTestId('chat-status-line');
@@ -366,8 +366,8 @@ test('a long stage name is cut short without moving the badge bar or the row', a
     const text = el.querySelector('span') ?? el;
     return text.scrollWidth > text.clientWidth;
   };
-  expect(await chip.evaluate(cut), 'the long name was not cut short in the badge bar').toBe(true);
-  expect(await rowChip.evaluate(cut), 'the long name was not cut short on the row').toBe(true);
+  expect(await chip.evaluate(cut), 'the long name was not truncated in the badge bar').toBe(true);
+  expect(await rowChip.evaluate(cut), 'the long name was not truncated on the row').toBe(true);
   expect((await chip.boundingBox())!.width, 'the badge grew past its width').toBeLessThanOrEqual(260);
   // The bar is 40px tall with its padding; a second line of chips would put
   // the stage below the branch.
@@ -412,7 +412,7 @@ test('on a phone the row badges wrap onto two lines without overlapping', async 
   const row = page.getByTestId('restore-row').filter({ hasText: 'KEY-24' });
   const line = row.getByTestId('row-line-status');
   await expect(line.getByTestId('row-workflow-stage'), 'the row does not name the stage').toHaveText(LONG, { timeout: 15_000 });
-  // Taken before anything is asserted, so a failing run still leaves the picture.
+  // Taken before anything is asserted, so a failing run still leaves the screenshot.
   await row.screenshot({ path: join(results, process.env.ROW_SHOT ?? 'phone-row-wrap.png'), animations: 'disabled' });
   const chips = await line.locator('[data-testid^="row-"]').evaluateAll((els) =>
     els.map((el) => { const b = el.getBoundingClientRect(); return { id: el.getAttribute('data-testid'), x: b.x, y: b.y, r: b.right, bottom: b.bottom }; }));
@@ -432,7 +432,7 @@ test('on a phone the row badges wrap onto two lines without overlapping', async 
   const box = (await line.boundingBox())!;
   expect(box.height, 'the badges took more than two lines').toBeLessThanOrEqual(48);
   const cut = await line.getByTestId('row-workflow-stage').evaluate((el) => { const t = el.querySelector('span') ?? el; return t.scrollWidth > t.clientWidth; });
-  expect(cut, 'the long stage was not cut short on its line').toBe(true);
+  expect(cut, 'the long stage was not truncated on its line').toBe(true);
   await act(request, 'stop', run.id);
 });
 

@@ -35,7 +35,7 @@ const optimization = card({
   type: 'optimization',
   title: 'Faster board load',
   status: 'done',
-  shortfalls: true,
+  unmetCriteria: true,
   plan: {
     targets: [
       { id: 'load', name: 'Board load', metric: 'p50', unit: 'ms', baseline: 900, target: 400, how_measured: 'bench', environment: 'laptop' },
@@ -83,7 +83,7 @@ const feature = card({
   type: 'feature',
   title: 'Export chats',
   status: 'done',
-  shortfalls: true,
+  unmetCriteria: true,
   plan: { outcome: 'Chats export', criteria: [{ id: 'md', text: 'Exports markdown' }, { id: 'img', text: 'Exports images' }] },
   result: {
     summary: 'Markdown works',
@@ -173,7 +173,7 @@ describe('task card rendering', () => {
     expect(prefill).toHaveBeenCalledWith('@task bug: Fix the layout thrash — Scroll is still slow');
   });
 
-  it('draws a UI change in review with its before and after pictures shown, read from the chat folder, and the answer before them', () => {
+  it('draws a UI change in review with its before and after images shown, read from the chat folder, and the answer before them', () => {
     detail(uiChange);
     // What is reviewed is looked at: no Show all, no toggle per screen.
     expect(screen.queryByTestId('task-result-all')).toBeNull();
@@ -251,7 +251,7 @@ describe('task card rendering', () => {
   it('asks for a note before reopening a task in review', async () => {
     act.mockResolvedValue({ task: makeTask({ ...uiChange.task, status: 'in_progress', updatedAt: 5 }), widget: null });
     render(<ChatWidgetView widget={{ type: 'task', event: 'done', task: uiChange.task! }} />);
-    // Waiting on the owner's review: the summary starts open, with the buttons on the line.
+    // Waiting on the user's review: the summary starts open, with the buttons on the line.
     expect(screen.getByTestId('task-event-more')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
     const submit = screen.getByRole('button', { name: 'Reopen' });

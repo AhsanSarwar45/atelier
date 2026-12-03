@@ -30,7 +30,7 @@ export function dayHeading(iso: string, now = new Date()): string {
 
 /**
  * The clock alone. In the rail the day is already the heading above the row,
- * and a full date in a 288px rail is cut off mid-year, which tells the owner
+ * and a full date in a 288px rail is cut off mid-year, which tells the user
  * nothing.
  */
 export function clockTime(iso: string): string {
@@ -43,7 +43,7 @@ export function clockTime(iso: string): string {
  *
  * The clock on its own for today, which is nearly every row and the case worth
  * keeping short, and the day in front of it otherwise. Not "5 minutes ago": a
- * tray sits open on a phone for as long as the owner leaves it there, and a
+ * tray sits open on a phone for as long as the user leaves it there, and a
  * relative word is wrong the moment it is drawn unless something keeps
  * redrawing it. A clock time is true whenever it is read.
  */

@@ -1,7 +1,7 @@
 /**
  * A right-click on a message, or a long press on a phone, opens a menu of what
  * can be done with it, and "Copy message" puts its words on the clipboard
- * (bw-yszdw). In the open chat the menu also resends his own message, puts it
+ * (bw-yszdw). In the open chat the menu also resends their own message, puts it
  * back in the box to edit, quotes a message in reply and copies a link that
  * opens the chat at it; and Select all in the box on an Android phone stays in
  * the box (bw-drvtr).
@@ -41,7 +41,7 @@ test.beforeAll(async ({ request }) => {
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      brand: 'claude',
+      provider: 'claude',
       permissionMode: 'bypassPermissions',
     },
   });

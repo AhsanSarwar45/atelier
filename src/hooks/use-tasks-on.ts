@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Whether the owner's Use tasks switch is on for a project (or the app):
+ * Whether the user's Use tasks switch is on for a project (or the app):
  * where it is off, the project shows no Tasks tab, no task waiting bar and
  * no task lines in the `@` menu (docs/tasks.md, "Turning tasks off").
  *

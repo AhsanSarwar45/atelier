@@ -77,7 +77,7 @@ export function SplitColumn({
   className,
   bottomCollapsed = false,
 }: SplitColumnProps) {
-  const holder = React.useRef<HTMLDivElement>(null);
+  const container = React.useRef<HTMLDivElement>(null);
   const [share, setShare] = React.useState(TWO_THIRDS);
   const [dragging, setDragging] = React.useState(false);
 
@@ -103,7 +103,7 @@ export function SplitColumn({
 
   const moveTo = React.useCallback(
     (y: number) => {
-      const box = holder.current?.getBoundingClientRect();
+      const box = container.current?.getBoundingClientRect();
       if (!box || box.height <= 0) return;
       const floor = LEAST / box.height;
       const asked = (y - box.top) / box.height;
@@ -136,7 +136,7 @@ export function SplitColumn({
   };
 
   const typed = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const floor = LEAST / (holder.current?.getBoundingClientRect().height || 1);
+    const floor = LEAST / (container.current?.getBoundingClientRect().height || 1);
     const moves: Record<string, number | undefined> = {
       ArrowUp: share - NUDGE,
       ArrowDown: share + NUDGE,
@@ -150,7 +150,7 @@ export function SplitColumn({
   };
 
   return (
-    <div ref={holder} className={cn('flex min-h-0 flex-1 flex-col', className)} data-testid="split-column">
+    <div ref={container} className={cn('flex min-h-0 flex-1 flex-col', className)} data-testid="split-column">
       <div
         className="flex min-h-0 flex-col"
         style={{ flexGrow: bottomCollapsed ? 1 : share, flexBasis: 0, minHeight: LEAST }}

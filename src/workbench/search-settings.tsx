@@ -13,7 +13,7 @@ import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { saveSearchSettings, searchSettings, type SearchSettings as Held } from '@/lib/api';
+import { saveSearchSettings, searchSettings, type SearchSettings as Settings } from '@/lib/api';
 import { SYSTEM_PROFILE } from '@/workbench/protocol';
 
 /** The value a Select holds for "nothing chosen", which Radix will not take as "". */
@@ -63,7 +63,7 @@ export function Choose({
 }
 
 export function SearchSettings() {
-  const [held, setHeld] = useState<Held | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -75,7 +75,7 @@ export function SearchSettings() {
     searchSettings()
       .then((it) => {
         if (gone) return;
-        setHeld(it);
+        setSettings(it);
         setTypedModel(it.model ?? '');
       })
       .catch((e) => !gone && setUnread(e instanceof Error ? e.message : String(e)));
@@ -85,22 +85,22 @@ export function SearchSettings() {
   }, [attempt]);
 
   const save = useCallback(
-    async (patch: Partial<Held>) => {
-      if (!held) return;
+    async (patch: Partial<Settings>) => {
+      if (!settings) return;
       setRefused(null);
       try {
-        const it = await saveSearchSettings({ ...held, ...patch });
-        setHeld(it);
+        const it = await saveSearchSettings({ ...settings, ...patch });
+        setSettings(it);
         setTypedModel(it.model ?? '');
       } catch (e) {
         setRefused(e instanceof Error ? e.message : String(e));
       }
     },
-    [held],
+    [settings],
   );
 
-  const brand = held?.provider === 'codex' ? 'codex' : 'claude';
-  const { profiles } = useProfiles(brand);
+  const provider = settings?.provider === 'codex' ? 'codex' : 'claude';
+  const { profiles } = useProfiles(provider);
 
   if (unread) {
     return (
@@ -112,20 +112,20 @@ export function SearchSettings() {
       />
     );
   }
-  if (!held) return null;
+  if (!settings) return null;
 
-  const hosted = held.provider === 'claude' || held.provider === 'codex';
+  const hosted = settings.provider === 'claude' || settings.provider === 'codex';
   return (
     <SettingsGroup data-testid="search-settings">
       <SettingRow label="Provider" description="Agent used to answer AI search questions" htmlFor="search-provider">
         <Choose
           id="search-provider"
-          value={held.provider}
+          value={settings.provider}
           choices={PROVIDERS}
           // A different agent has different accounts, models and efforts.
           onChange={(provider) =>
             void save({
-              provider: provider as Held['provider'],
+              provider: provider as Settings['provider'],
               profile: null,
               model: null,
               effort: null,
@@ -136,20 +136,20 @@ export function SearchSettings() {
       {hosted && profiles && (
         <SettingRow label="Account" description="Provider account used for AI search">
           <AccountPicker
-            brand={brand}
+            provider={provider}
             profiles={profiles}
-            value={held.profile}
+            value={settings.profile}
             onChange={(id) => void save({ profile: id === SYSTEM_PROFILE ? null : id })}
           />
         </SettingRow>
       )}
-      {held.provider && (
+      {settings.provider && (
         <SettingRow label="Model" description="Model used for AI search answers" htmlFor="search-model">
           {hosted ? (
             <Choose
               id="search-model"
-              value={held.model}
-              choices={held.provider === 'codex' ? CODEX_MODELS : CLAUDE_MODELS}
+              value={settings.model}
+              choices={settings.provider === 'codex' ? CODEX_MODELS : CLAUDE_MODELS}
               onChange={(model) => void save({ model })}
             />
           ) : (
@@ -160,7 +160,7 @@ export function SearchSettings() {
               placeholder="Default"
               className="w-full sm:w-56"
               onChange={(e) => setTypedModel(e.target.value)}
-              onBlur={() => typedModel.trim() !== (held.model ?? '') && void save({ model: typedModel.trim() || null })}
+              onBlur={() => typedModel.trim() !== (settings.model ?? '') && void save({ model: typedModel.trim() || null })}
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             />
           )}
@@ -170,28 +170,28 @@ export function SearchSettings() {
         <SettingRow label="Effort" description="Reasoning used for each AI search" htmlFor="search-effort">
           <Choose
             id="search-effort"
-            value={held.effort}
-            choices={held.provider === 'codex' ? CODEX_EFFORT : CLAUDE_EFFORT}
+            value={settings.effort}
+            choices={settings.provider === 'codex' ? CODEX_EFFORT : CLAUDE_EFFORT}
             onChange={(effort) => void save({ effort })}
           />
         </SettingRow>
       )}
       <SettingRow label="Time limit" description="Maximum time allowed for one AI search" htmlFor="search-time-limit">
         <Select
-          value={String(held.timeLimitSeconds)}
+          value={String(settings.timeLimitSeconds)}
           onValueChange={(seconds) => void save({ timeLimitSeconds: Number(seconds) })}
         >
           <SelectTrigger id="search-time-limit" className="w-full sm:w-56" data-testid="search-time-limit">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {(LIMITS.some((l) => l.value === held.timeLimitSeconds)
+            {(LIMITS.some((l) => l.value === settings.timeLimitSeconds)
               ? LIMITS
               : [
                   ...LIMITS,
                   {
-                    value: held.timeLimitSeconds,
-                    label: `${held.timeLimitSeconds} seconds`,
+                    value: settings.timeLimitSeconds,
+                    label: `${settings.timeLimitSeconds} seconds`,
                   },
                 ]
             ).map((limit) => (

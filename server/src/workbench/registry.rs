@@ -5,7 +5,7 @@ use super::agent_files;
 use super::browser::{self, BrowserCapture, BrowserRecipe};
 use super::codex_plugins;
 use super::extensions;
-use super::external::{self, ProviderHold};
+use super::external::{self, ExternalSession};
 use super::mcp_catalogue;
 use super::plugin_catalogue;
 use super::mcp_servers;
@@ -32,8 +32,8 @@ use tokio::sync::{mpsc, oneshot, RwLock};
 /// a conversation.
 #[derive(Default)]
 pub struct ProviderOwnership {
-    pub ours: Vec<ProviderHold>,
-    pub external: Vec<ProviderHold>,
+    pub ours: Vec<ExternalSession>,
+    pub external: Vec<ExternalSession>,
 }
 
 pub type DriverFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>>;
@@ -42,7 +42,7 @@ pub type LaunchFuture<'a> =
 
 /// A live provider behind the browser's existing command vocabulary.
 pub trait ProviderDriver: Send {
-    fn brand(&self) -> &'static str;
+    fn provider(&self) -> &'static str;
     fn reconciler(&self) -> Option<super::status::Reconciler> {
         None
     }
@@ -54,7 +54,7 @@ pub trait ProviderDriver: Send {
         })
     }
     fn window_now<'a>(&'a mut self) -> DriverFuture<'a> {
-        Box::pin(async { Err("This chat's brand cannot say what is in its window.".into()) })
+        Box::pin(async { Err("This chat's provider cannot say what is in its window.".into()) })
     }
     /// Stop this process without ending the remote conversation it had open.
     fn retire<'a>(&'a mut self) -> DriverFuture<'a> {
@@ -188,8 +188,8 @@ async fn reconcile_session(
     launching: &std::sync::atomic::AtomicUsize,
     session_id: &str,
 ) -> Result<Value, String> {
-    // The probe is taken out and the table let go before it runs. Held
-    // across the probe's database calls, the read side kept a launch, close or
+    // The probe is taken out and the table lock released before it runs.
+    // Locked across the probe's database calls, the read side kept a launch, close or
     // exit waiting for the write side, and the lock is fair, so every other
     // command's own look at the table queued behind that writer: one busy
     // database stopped Stop in every chat. A retired probe still cannot write
@@ -219,20 +219,20 @@ async fn reconcile_session(
     super::status::reconcile(database, session_id, None).await
 }
 
-/// The command one held message becomes when it is finally sent.
-fn held_as_prompt(session_id: &str, held: &Value) -> Result<Command, String> {
+/// The command one queued message becomes when it is finally sent.
+fn queued_as_prompt(session_id: &str, queued: &Value) -> Result<Command, String> {
     let mut fields = serde_json::Map::new();
     fields.insert("sessionId".into(), json!(session_id));
-    fields.insert("text".into(), held["text"].clone());
-    fields.insert("images".into(), held["images"].clone());
-    // The held row's id becomes the recorded message's, so the line keeps one
-    // name from the composer to the transcript.
-    fields.insert("messageId".into(), held["id"].clone());
-    if held["parts"].is_array() {
-        fields.insert("parts".into(), held["parts"].clone());
+    fields.insert("text".into(), queued["text"].clone());
+    fields.insert("images".into(), queued["images"].clone());
+    // The queued row's id becomes the recorded message's id, so the message
+    // keeps one id from the composer to the transcript.
+    fields.insert("messageId".into(), queued["id"].clone());
+    if queued["parts"].is_array() {
+        fields.insert("parts".into(), queued["parts"].clone());
     }
-    if held["from"].is_object() {
-        fields.insert("from".into(), held["from"].clone());
+    if queued["from"].is_object() {
+        fields.insert("from".into(), queued["from"].clone());
     }
     serde_json::from_value(Value::Object({
         let mut map = fields;
@@ -262,51 +262,51 @@ pub(super) fn message_id(command: &Command) -> String {
 }
 
 /// Note that a message is waiting; `first` when it now leads the queue.
-async fn note_held(
+async fn note_queued(
     database: &ChatDb,
     session_id: &str,
-    held: &Value,
+    queued: &Value,
     first: bool,
 ) -> Result<(), String> {
     let event = serde_json::from_value(json!({
-        "type":"prompt.held", "sessionId":session_id, "seq":0,
-        "at":chrono::Utc::now().to_rfc3339(), "held":held, "first":first
+        "type":"prompt.queued", "sessionId":session_id, "seq":0,
+        "at":chrono::Utc::now().to_rfc3339(), "message":queued, "first":first
     }))
     .map_err(|error| error.to_string())?;
     database.append(event).await.map(|_| ())
 }
 
-/// Note that a held message has left the queue, one way or the other.
+/// Record that a queued message has left the queue, sent or dropped.
 async fn note_released(
     database: &ChatDb,
     session_id: &str,
-    held_id: &str,
+    queued_id: &str,
     reason: &str,
 ) -> Result<(), String> {
     let event = serde_json::from_value(json!({
         "type":"prompt.released", "sessionId":session_id, "seq":0,
-        "at":chrono::Utc::now().to_rfc3339(), "heldId":held_id, "reason":reason
+        "at":chrono::Utc::now().to_rfc3339(), "queuedId":queued_id, "reason":reason
     }))
     .map_err(|error| error.to_string())?;
     database.append(event).await.map(|_| ())
 }
 
 /**
- * Send a message the chat was holding, and put it back if the send is refused.
+ * Send a queued message, and put it back in the queue if the send is refused.
  *
- * The reader wrote this line and chose to wait with it. A provider that will
- * not take it — the steering call a brand does not answer, a driver that died
- * between the claim and the send — must leave it exactly where it was, still
- * held and still sendable, rather than swallowing it (bw-r54j.3).
+ * The user wrote this message and chose to queue it. When the provider does not
+ * accept it (a steering call the provider does not answer, or a driver that died
+ * between the claim and the send), the message must stay where it was, still
+ * queued and still sendable, rather than being lost (bw-r54j.3).
  */
-async fn send_held(
+async fn send_queued(
     database: &ChatDb,
     drivers: &RwLock<HashMap<String, Driver>>,
     session_id: &str,
-    held: &Value,
+    queued: &Value,
 ) -> Result<Value, String> {
-    let held_id = held["id"].as_str().unwrap_or_default().to_string();
-    let prompt = held_as_prompt(session_id, held)?;
+    let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
+    let prompt = queued_as_prompt(session_id, queued)?;
     let result = {
         let live = drivers.read().await;
         let driver = live
@@ -330,18 +330,18 @@ async fn send_held(
     };
     match result {
         Ok(value) => {
-            database.forget_held(held_id.clone()).await?;
-            note_released(database, session_id, &held_id, "sent").await?;
+            database.forget_queued(queued_id.clone()).await?;
+            note_released(database, session_id, &queued_id, "sent").await?;
             Ok(value)
         }
         Err(error) => {
-            database.release_held(held_id).await?;
+            database.release_queued(queued_id).await?;
             // A pushed line was drawn as sent. It is waiting again, and the
             // screen is told so.
-            if held["pushed"] == json!(true) {
-                let mut waiting = held.clone();
+            if queued["pushed"] == json!(true) {
+                let mut waiting = queued.clone();
                 waiting["pushed"] = json!(false);
-                note_held(database, session_id, &waiting, false).await?;
+                note_queued(database, session_id, &waiting, false).await?;
             }
             Err(error)
         }
@@ -349,14 +349,14 @@ async fn send_held(
 }
 
 /**
- * Send the oldest held message the moment the chat has nothing in flight.
+ * Send the oldest queued message as soon as the chat has nothing in flight.
  *
  * Called after every reconciliation of an attached chat, which is what makes
- * this provider-neutral: the queue drains on the settled status every brand
+ * this provider-neutral: the queue drains on the settled status every provider
  * already reports, not on any one adapter's idea of a finished turn. One
- * message per settle, in the order they were held.
+ * message per settle, in the order they were queued.
  */
-async fn drain_held(
+async fn drain_queue(
     database: &ChatDb,
     drivers: &RwLock<HashMap<String, Driver>>,
     session_id: &str,
@@ -372,28 +372,27 @@ async fn drain_held(
     let Ok(Some(session)) = database.get_session(session_id.to_string()).await else {
         return;
     };
-    // Finished a turn, and nothing else. A chat that stopped, failed or went
-    // to sleep has not finished one — it lost one — and pushing the reader's
-    // next message into that is the opposite of holding it for them. Those
-    // wait where they are until the reader sends them by hand.
+    // Only a finished turn drains the queue. A chat that stopped, failed or
+    // went to sleep did not finish its turn, and sending the user's next
+    // message into it would defeat the point of queueing. Those messages stay
+    // queued until the user sends them manually.
     //
-    // A chat waiting on a task it sent away has finished its turn: that state
-    // is only ever reached once the reply is over (status::resolve). What it
-    // is waiting for is its own background work, which the held message is not
-    // behind and cannot be hurt by, so the queue drains here too. Holding on
-    // past the end of the reply is what left a message waiting on work nobody
-    // asked it to wait for (bw-ekpt.2).
+    // A chat waiting on a background task it started has finished its turn: that state
+    // is only ever reached once the reply is over (status::resolve). It is
+    // waiting on its own background work, which the queued message does not
+    // depend on, so the queue drains here too. Keeping the message queued past
+    // the end of the reply left it waiting on unrelated work (bw-ekpt.2).
     if session.state != "idle" && session.state != "waiting_for_agents" {
         return;
     }
-    let Ok(Some(held)) = database.take_held(session_id.to_string(), None).await else {
+    let Ok(Some(queued)) = database.take_queued(session_id.to_string(), None).await else {
         return;
     };
-    if let Err(error) = send_held(database, drivers, session_id, &held).await {
+    if let Err(error) = send_queued(database, drivers, session_id, &queued).await {
         if let Ok(event) = serde_json::from_value(json!({
             "type":"error", "sessionId":session_id, "seq":0,
             "at":chrono::Utc::now().to_rfc3339(), "fatal":false,
-            "message":format!("The waiting message could not be sent, and is still waiting: {error}")
+            "message":format!("The queued message couldn't be sent and is still queued: {error}")
         })) {
             let _ = database.append(event).await;
         }
@@ -460,7 +459,7 @@ async fn supervise_driver(
                 continue;
             }
             Ok(DriverRequest::Close(command, reply)) => {
-                // Close, like Stop, must not wait on the agent it lets go. A
+                // Close, like Stop, must not wait on the agent it releases. A
                 // busy agent answered so late that the browser gave up and the
                 // chat stayed open (bw-lid06). Past the limit the driver is
                 // dropped here and the registry ends the process.
@@ -531,9 +530,13 @@ async fn supervise_driver(
 /// How long Stop waits for a live chat's agent to answer before letting it go.
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
-/// How long Close waits for a live chat's agent to let go before ending it.
+/// How long Close waits for a live chat's agent to release before ending it.
 const CLOSE_WAIT: Duration = STOP_WAIT;
 
+/// Cloning shares everything: a clone is another handle on the same chats,
+/// which is what lets work that outlives one command, such as a move that
+/// waits for a turn to end, continue with the registry.
+#[derive(Clone)]
 pub struct WorkbenchRegistry {
     database: ChatDb,
     factory: Arc<dyn SessionFactory>,
@@ -551,15 +554,15 @@ pub struct WorkbenchRegistry {
     signins: Arc<super::signin::SignIns>,
     /// How many drivers of this process each chat has, from the launch until
     /// its stretch has been handed back — longer than the drivers map holds
-    /// one, which lets go before the process is closed and done writing.
+    /// one, which releases before the process is closed and done writing.
     supervising: Supervising,
     /// The provider processes already known to be this server's own, by pid
     /// and start time. Ownership is read off a process while it runs, but a
     /// process being killed loses what it is read from — its environment and
     /// its group leader go first — while its marker still names the chat. Once
-    /// ours, a process stays ours until it is gone, so a chat being stopped is
+    /// ours, a process stays ours until it has been removed, so a chat being stopped is
     /// never drawn as another program's on the way down.
-    owned: std::sync::Mutex<std::collections::HashSet<(u32, Option<String>)>>,
+    owned: Arc<std::sync::Mutex<std::collections::HashSet<(u32, Option<String>)>>>,
 }
 
 type Supervising = Arc<tokio::sync::Mutex<HashMap<String, usize>>>;
@@ -587,7 +590,7 @@ async fn begin_supervising(
     }
 }
 
-/// One driver of a chat is gone and its process closed. The last one hands the
+/// One driver of a chat has been removed and its process closed. The last one hands the
 /// driven stretch back before the chat counts as undriven, so a follower never
 /// sees it undriven with the stretch still ahead of its cursor.
 async fn end_supervising(
@@ -652,7 +655,7 @@ impl WorkbenchRegistry {
                             // registered. Attached runtimes alone own event refreshes.
                             if live.read().await.contains_key(&id) {
                                 let _ = reconcile_session(&db, &live, &starts, &id).await;
-                                drain_held(&db, &live, &id).await;
+                                drain_queue(&db, &live, &id).await;
                             }
                         }
                     } else if let Ok(active) = db.active_session_ids().await {
@@ -668,7 +671,7 @@ impl WorkbenchRegistry {
                         }
                         for id in due {
                             let _ = reconcile_session(&db, &live, &starts, &id).await;
-                            drain_held(&db, &live, &id).await;
+                            drain_queue(&db, &live, &id).await;
                         }
                     }
                 }
@@ -715,15 +718,15 @@ impl WorkbenchRegistry {
         starting
     }
 
-    /// One account's own config directory for a brand: the directory the
+    /// One account's own config directory for a provider: the directory the
     /// server booted with for the system account, the profile's own otherwise.
-    fn account_dir(&self, brand: &str, profile: Option<&str>) -> PathBuf {
+    fn account_dir(&self, provider: &str, profile: Option<&str>) -> PathBuf {
         match profile.filter(|id| *id != super::profiles::SYSTEM) {
-            None => match brand {
+            None => match provider {
                 "codex" => self.paths.codex_home.clone(),
                 _ => self.paths.claude_config.clone(),
             },
-            Some(id) => self.profiles.chat_dir(brand, Some(id)),
+            Some(id) => self.profiles.chat_dir(provider, Some(id)),
         }
     }
 
@@ -731,9 +734,9 @@ impl WorkbenchRegistry {
     /// own directory, but for the system account it is `~/.claude.json` unless
     /// `CLAUDE_CONFIG_DIR` was set when the server started — the same rule the
     /// `claude` program applies, so both read the same file.
-    fn mcp_account(&self, brand: &str, profile: Option<&str>) -> super::mcp_servers::Account {
+    fn mcp_account(&self, provider: &str, profile: Option<&str>) -> super::mcp_servers::Account {
         let system = profile.is_none_or(|id| id == super::profiles::SYSTEM);
-        let dir = self.account_dir(brand, profile);
+        let dir = self.account_dir(provider, profile);
         let claude_json = if system && std::env::var_os("CLAUDE_CONFIG_DIR").is_none() {
             self.paths.home.join(".claude.json")
         } else {
@@ -754,16 +757,16 @@ impl WorkbenchRegistry {
     /// (bw-6ecp.2).
     fn with_elsewhere(
         &self,
-        brand: &str,
+        provider: &str,
         scope: &provider_settings::Scope,
         chosen: Option<&str>,
         mut listing: mcp_servers::Listing,
     ) -> mcp_servers::Listing {
-        listing.elsewhere = self.mcp_elsewhere(brand, scope, chosen, &listing);
+        listing.elsewhere = self.mcp_elsewhere(provider, scope, chosen, &listing);
         listing
     }
 
-    /// The servers this brand's OTHER accounts define, for the panel to name.
+    /// The servers this provider's OTHER accounts define, for the panel to name.
     ///
     /// Only for an account scope: a project's `.mcp.json` belongs to the
     /// project and every account reads the same one, so there is nothing to
@@ -771,12 +774,12 @@ impl WorkbenchRegistry {
     /// point is to show what is missing here, not to list the same name twice.
     ///
     /// Each other account is read without the Codex CLI step. That step asks
-    /// `codex mcp list --json` whether a sign-in is held, which costs up to
+    /// `codex mcp list --json` whether a sign-in exists, which costs up to
     /// five seconds per account and answers a question about signing in that
     /// nothing here asks: these entries are offered to be copied, not used.
     fn mcp_elsewhere(
         &self,
-        brand: &str,
+        provider: &str,
         scope: &provider_settings::Scope,
         chosen: Option<&str>,
         mine: &mcp_servers::Listing,
@@ -787,12 +790,12 @@ impl WorkbenchRegistry {
         let here = chosen.unwrap_or(super::profiles::SYSTEM);
         let no_cli: mcp_servers::CodexStatus = &|_, _| None;
         let mut out = Vec::new();
-        for profile in self.profiles.list(brand) {
+        for profile in self.profiles.list(provider) {
             if profile.id == here {
                 continue;
             }
-            let account = self.mcp_account(brand, Some(&profile.id));
-            let Ok(listing) = mcp_servers::list_with(brand, scope, &account, no_cli) else {
+            let account = self.mcp_account(provider, Some(&profile.id));
+            let Ok(listing) = mcp_servers::list_with(provider, scope, &account, no_cli) else {
                 continue;
             };
             for server in listing.servers {
@@ -839,18 +842,18 @@ impl WorkbenchRegistry {
     /// Deliberately `chat_dir` and not `directory`: an account that has been
     /// deleted names a path that is not there, and a read there answers empty.
     /// Falling back to the directory the server booted with would answer a
-    /// question about the work account with the owner's own figures, which is
+    /// question about the work account with the user's own figures, which is
     /// the one wrong answer this whole epic exists to stop.
-    pub fn profile_directory(&self, brand: &str, profile: &str) -> PathBuf {
-        self.profiles.chat_dir(brand, Some(profile))
+    pub fn profile_directory(&self, provider: &str, profile: &str) -> PathBuf {
+        self.profiles.chat_dir(provider, Some(profile))
     }
 
-    /// Every account this brand can be read on, as an id and its directory.
-    pub fn every_account(&self, brand: &str) -> Vec<(String, PathBuf)> {
-        self.profiles.everywhere(brand)
+    /// Every account this provider can be read on, as an id and its directory.
+    pub fn every_account(&self, provider: &str) -> Vec<(String, PathBuf)> {
+        self.profiles.everywhere(provider)
     }
 
-    /// Who is holding each chat, partitioned by process provenance.
+    /// Which process has each chat open, partitioned by process provenance.
     ///
     /// A hold is found by reading a provider's own record directory, and each
     /// account keeps its own. Scanning only the directory the server booted
@@ -862,7 +865,7 @@ impl WorkbenchRegistry {
         let mut ownership = ProviderOwnership::default();
         let mut owned = self.owned.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut present = std::collections::HashSet::new();
-        for hold in external::provider_holds(&claude, proc_root, &codex, now_ms) {
+        for hold in external::external_sessions(&claude, proc_root, &codex, now_ms) {
             let pids = hold.pids.clone();
             let mut ours = hold.clone();
             let mut outside = hold;
@@ -891,16 +894,16 @@ impl WorkbenchRegistry {
 
     /// Holds outside this Atelier process. This is the only ownership view a
     /// browser or a command refusal may consume.
-    pub fn provider_holds(&self, proc_root: &Path, now_ms: i64) -> Vec<ProviderHold> {
+    pub fn external_sessions(&self, proc_root: &Path, now_ms: i64) -> Vec<ExternalSession> {
         self.provider_ownership(proc_root, now_ms).external
     }
 
-    /// Every directory one brand's accounts live in, the boot directory alone
-    /// for a brand that has no relocatable account.
-    fn account_directories(&self, brand: &str, booted: &Path) -> Vec<PathBuf> {
+    /// Every directory one provider's accounts live in, the boot directory alone
+    /// for a provider that has no relocatable account.
+    fn account_directories(&self, provider: &str, booted: &Path) -> Vec<PathBuf> {
         let known: Vec<PathBuf> = self
             .profiles
-            .everywhere(brand)
+            .everywhere(provider)
             .into_iter()
             .map(|(_, directory)| directory)
             .collect();
@@ -1105,7 +1108,7 @@ impl WorkbenchRegistry {
                 ours
             };
             // Even a dropped completion callback leaves no active status. The
-            // table is let go first: every command looks in it, and none of
+            // table is released first: every command looks in it, and none of
             // them should wait for this chat's database write.
             if ours {
                 let _ = super::status::reconcile(&database, &session_id, None).await;
@@ -1127,7 +1130,7 @@ impl WorkbenchRegistry {
     /// starting a chat navigates straight to it. Judged on the driver alone
     /// that read demoted the chat to "Asleep" 116ms after it was made, which
     /// then dropped it out of the sidebar, whose live half keeps only what is
-    /// awake. The chat the person had just asked for went to sleep on arrival
+    /// awake. The chat the user had just asked for went to sleep on arrival
     /// (bw-u6cl.2).
     ///
     /// Deliberately narrow: only a local chat that is *still awake* and has no
@@ -1148,7 +1151,7 @@ impl WorkbenchRegistry {
             return Ok(None);
         };
         let awaiting_its_model = session.state != "dormant"
-            && session.brand == super::local::BRAND
+            && session.provider == super::local::PROVIDER
             && session.model.is_none();
         if !self.has_driver(&session.id).await && !awaiting_its_model {
             return Ok(None);
@@ -1177,7 +1180,7 @@ impl WorkbenchRegistry {
         let no_code = op == "enroll" && request.get("code").and_then(Value::as_str).is_none_or(str::is_empty);
         let with_password = op == "approve" && request.get("assertion").is_none_or(Value::is_null);
         let reply = tokio::task::spawn_blocking(move || {
-            // Approved on this computer: the owner types their password into
+            // Approved on this computer: the user types their password into
             // the password window instead of using a passkey.
             if with_password {
                 let id = request["id"].as_str().unwrap_or_default().to_string();
@@ -1242,7 +1245,7 @@ impl WorkbenchRegistry {
             .filter(|value| !value.is_empty())
     }
 
-    /// The account behind an extensions command: its brand, scope, config
+    /// The account behind an extensions command: its provider, scope, config
     /// directory, and the directory to hand a spawned CLI (`None` for the
     /// system account, which is run with the environment as the server has
     /// it, as `signin` does).
@@ -1250,35 +1253,35 @@ impl WorkbenchRegistry {
         &self,
         command: &Command,
     ) -> Result<(String, provider_settings::Scope, PathBuf, Option<PathBuf>), String> {
-        let brand = Self::field(command, "brand")?;
+        let provider = Self::field(command, "provider")?;
         let scope = Self::settings_scope(command)?;
         let profile = Self::maybe(command, "profileId");
-        let dir = self.account_dir(brand, profile);
+        let dir = self.account_dir(provider, profile);
         let spawn_dir = profile
             .filter(|id| *id != super::profiles::SYSTEM)
             .map(|_| dir.clone());
-        Ok((brand.to_string(), scope, dir, spawn_dir))
+        Ok((provider.to_string(), scope, dir, spawn_dir))
     }
 
     fn extensions_list(
         &self,
-        brand: &str,
+        provider: &str,
         scope: &provider_settings::Scope,
         dir: &Path,
     ) -> Result<Value, String> {
-        Ok(json!({"kinds": extensions::list(brand, scope, dir)?}))
+        Ok(json!({"kinds": extensions::list(provider, scope, dir)?}))
     }
 
     /// The plugins and marketplaces of the account behind a command, for
-    /// either brand: Claude's read off its files, Codex's asked of its CLI.
+    /// either provider: Claude's read off its files, Codex's asked of its CLI.
     async fn extension_kinds(&self, command: &Command) -> Result<Value, String> {
-        let (brand, scope, dir, spawn_dir) = self.extension_account(command)?;
-        match (brand.as_str(), &scope) {
+        let (provider, scope, dir, spawn_dir) = self.extension_account(command)?;
+        match (provider.as_str(), &scope) {
             ("codex", provider_settings::Scope::Account { .. }) => {
                 let program = Self::codex_program()?;
                 Ok(json!({"kinds": codex_plugins::list(&program, spawn_dir.as_deref(), &dir).await?}))
             }
-            _ => self.extensions_list(&brand, &scope, &dir),
+            _ => self.extensions_list(&provider, &scope, &dir),
         }
     }
 
@@ -1289,8 +1292,8 @@ impl WorkbenchRegistry {
     /// The account behind a Codex plugin command. Codex plugins belong to an
     /// account; a project has none of its own to move.
     fn codex_plugin_account(&self, command: &Command) -> Result<Option<(PathBuf, Option<PathBuf>)>, String> {
-        let (brand, scope, dir, spawn_dir) = self.extension_account(command)?;
-        if brand != "codex" {
+        let (provider, scope, dir, spawn_dir) = self.extension_account(command)?;
+        if provider != "codex" {
             return Ok(None);
         }
         if matches!(scope, provider_settings::Scope::Project { .. }) {
@@ -1333,8 +1336,8 @@ impl WorkbenchRegistry {
         words: Vec<String>,
         within: Duration,
     ) -> Result<Value, String> {
-        let (brand, scope, dir, spawn_dir) = self.extension_account(command)?;
-        if brand != "claude" {
+        let (provider, scope, dir, spawn_dir) = self.extension_account(command)?;
+        if provider != "claude" {
             return Err("plugins and marketplaces are a Claude Code feature".into());
         }
         let program = crate::routes::find_tool("claude", &[])
@@ -1361,7 +1364,7 @@ impl WorkbenchRegistry {
         )
         .await?;
         let mut answer = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
-        answer["kinds"] = json!(extensions::list(&brand, &scope, &dir)?);
+        answer["kinds"] = json!(extensions::list(&provider, &scope, &dir)?);
         Ok(answer)
     }
 
@@ -1393,7 +1396,7 @@ impl WorkbenchRegistry {
             // Already out of the table, so nothing sends to it again. What it
             // left running is ended now, and the chat sleeps as any closed
             // chat does.
-            tracing::warn!(session_id, "the agent did not answer Close in time; it was ended");
+            tracing::warn!(session_id, "the agent did not respond Close in time; it was ended");
             let _ = self.prepare_unattached(command, false).await;
             self.mark_dormant(session_id).await?;
             return Ok(json!({"ok":true,"unanswered":true}));
@@ -1423,10 +1426,10 @@ impl WorkbenchRegistry {
                 live.remove(session_id);
             }
         }
-        tracing::warn!(session_id, "the agent did not answer Stop in time; it was ended");
+        tracing::warn!(session_id, "the agent did not respond Stop in time; it was ended");
         // The process this app started for the chat is ended now, not at the
-        // next message: it may still be running tools. One held by another
-        // program is left alone.
+        // next message: it may still be running tools. A process started by
+        // another program is left alone.
         let _ = self.prepare_unattached(command, false).await;
         self.mark_stopped(session_id).await?;
         Ok(json!({"ok":true,"detached":true,"unanswered":true}))
@@ -1514,7 +1517,7 @@ impl WorkbenchRegistry {
             .flat_map(|hold| hold.pids.iter().copied())
             .collect::<std::collections::BTreeSet<_>>();
         if !outside.is_empty() && !takeover {
-            return Err("Another program has this chat open".into());
+            return Err("This chat is open in another app".into());
         }
         let mut pids = ownership
             .ours
@@ -1531,7 +1534,7 @@ impl WorkbenchRegistry {
                 // that still exists turns that harmless race into a refusal.
                 if super::external::pid_alive(*pid, Path::new("/proc")) {
                     return Err(format!(
-                        "Could not stop the program holding this chat: {error}"
+                        "Could not stop the program that has this chat open: {error}"
                     ));
                 }
             }
@@ -1553,8 +1556,8 @@ impl WorkbenchRegistry {
         })
     }
 
-    /// Set where a chat's workers run, or turn them off with null. An idle
-    /// agent is let go so its next message reconnects with the orchestrator
+    /// Set where a chat's workers run, or disable them with null. An idle
+    /// agent is released so its next message reconnects with the orchestrator
     /// role (or without it); the conversation is kept. A busy one picks it up
     /// on its next connection.
     /// What a chat's workers could start on: the models and efforts the
@@ -1577,14 +1580,14 @@ impl WorkbenchRegistry {
                 Self::field(command, "projectPath")?.to_string(),
             ),
         };
-        let brand = Self::field(command, "brand")?.to_string();
+        let provider = Self::field(command, "provider")?.to_string();
         let profile = Self::maybe(command, "profileId")
             .filter(|id| *id != super::profiles::SYSTEM)
             .unwrap_or_default()
             .to_string();
         let catalogue = self
             .database
-            .account_catalogue(brand, profile, project_id, project_path)
+            .account_catalogue(provider, profile, project_id, project_path)
             .await?
             .unwrap_or(Value::Null);
         let list = |field: &str| match &catalogue[field] {
@@ -1606,8 +1609,8 @@ impl WorkbenchRegistry {
             value => {
                 let choice: crate::workbench::store::WorkersChoice = serde_json::from_value(value.clone())
                     .map_err(|error| format!("workers must be a provider and account: {error}"))?;
-                if !matches!(choice.brand.as_str(), "claude" | "codex") {
-                    return Err(format!("workers cannot run on {}: no such provider", choice.brand));
+                if !matches!(choice.provider.as_str(), "claude" | "codex") {
+                    return Err(format!("workers cannot run on {}: no such provider", choice.provider));
                 }
                 serde_json::to_value(choice).map_err(|error| error.to_string())?
             }
@@ -1749,7 +1752,7 @@ impl WorkbenchRegistry {
         // row left the working list, and nothing afterwards put it right
         // (bw-xfb4).
         if command.kind == CommandKind::SessionModel
-            && session.brand == super::local::BRAND
+            && session.provider == super::local::PROVIDER
             && session.model.is_some()
             && !matches!(
                 session.state.as_str(),
@@ -1779,7 +1782,7 @@ impl WorkbenchRegistry {
     /// disk. Retiring keeps the conversation, so the next message attaches a
     /// new process that resumes it on the new login. A chat mid-answer is left
     /// alone; it is not the one that failed.
-    pub async fn retire_idle_on_account(&self, brand: &str, profile_id: &str) {
+    pub async fn retire_idle_on_account(&self, provider: &str, profile_id: &str) {
         let chosen = (profile_id != super::profiles::SYSTEM).then(|| profile_id.to_string());
         let mut ids: Vec<String> = self.drivers.read().await.keys().cloned().collect();
         ids.extend(self.database.chats_told_to_sign_in().await.unwrap_or_default());
@@ -1789,7 +1792,7 @@ impl WorkbenchRegistry {
             let Ok(Some(session)) = self.database.get_session(session_id.clone()).await else {
                 continue;
             };
-            if session.brand != brand
+            if session.provider != provider
                 || session.profile != chosen
                 || matches!(
                     session.state.as_str(),
@@ -1833,12 +1836,12 @@ impl WorkbenchRegistry {
         self.database.append(resolved).await?;
         let name = self
             .profiles
-            .list(&session.brand)
+            .list(&session.provider)
             .into_iter()
             .find(|profile| profile.id == profile_id)
             .map(|profile| profile.name)
             .unwrap_or_else(|| profile_id.to_string());
-        // His to act on, so drawn by default: an aside with no audience is
+        // Theirs to act on, so drawn by default: an aside with no audience is
         // the app talking about itself and starts hidden.
         let notice: crate::workbench::protocol::Event = serde_json::from_value(json!({
             "type":"notice", "sessionId":session.id, "seq":0, "at":chrono::Utc::now().to_rfc3339(),
@@ -1879,23 +1882,23 @@ impl WorkbenchRegistry {
             .get_session(session_id.to_string())
             .await?
             .ok_or_else(|| format!("no session {session_id}"))?;
-        let brand = command
+        let provider = command
             .fields
-            .get("brand")
+            .get("provider")
             .and_then(Value::as_str)
-            .unwrap_or(&session.brand)
+            .unwrap_or(&session.provider)
             .to_string();
-        if super::profiles::variable(&brand).is_none() {
-            return Err(format!("{brand} has no account to switch"));
+        if super::profiles::variable(&provider).is_none() {
+            return Err(format!("{provider} has no account to switch"));
         }
         let profile = self
             .profiles
-            .list(&brand)
+            .list(&provider)
             .into_iter()
             .find(|profile| profile.id == profile_id)
-            .ok_or_else(|| format!("no {brand} profile {profile_id}"))?;
+            .ok_or_else(|| format!("no {provider} profile {profile_id}"))?;
         let chosen = (!profile.system).then(|| profile.id.clone());
-        let moving = brand != session.brand;
+        let moving = provider != session.provider;
         if !moving && session.profile == chosen {
             return Ok(json!({"ok":true,"profile":chosen}));
         }
@@ -1912,7 +1915,7 @@ impl WorkbenchRegistry {
         // lazy attach path. Retiring closes only the process; unlike Chat Close
         // it does not end the conversation or add an Asleep transition.
         // Taken out in its own statement: bound in the `if let`, the table's
-        // write side stayed held until the provider had retired.
+        // write lock stayed locked until the provider had retired.
         let retiring = self.drivers.write().await.remove(session_id);
         if let Some(driver) = retiring {
             let (reply, receive) = oneshot::channel();
@@ -1945,7 +1948,7 @@ impl WorkbenchRegistry {
                 &Command {
                     kind: CommandKind::SessionProfile,
                     fields: serde_json::Map::from_iter([
-                        ("brand".into(), json!(brand)),
+                        ("provider".into(), json!(provider)),
                         ("profileId".into(), json!(profile_id)),
                         ("projectId".into(), json!(session.project_id)),
                         ("projectPath".into(), json!(session.project_path)),
@@ -1956,12 +1959,12 @@ impl WorkbenchRegistry {
                 None,
                 &self.profiles,
             )?;
-            session.brand = starting.brand;
+            session.provider = starting.provider;
             session.model = starting.model;
             session.permission_mode = starting.permission_mode;
             session.effort = starting.effort;
             session.collaboration_mode = None;
-            patch.brand = Some(session.brand.clone());
+            patch.provider = Some(session.provider.clone());
             patch.model = Some(session.model.clone());
             patch.permission_mode = Some(session.permission_mode.clone());
             patch.effort = Some(session.effort.clone());
@@ -1982,7 +1985,7 @@ impl WorkbenchRegistry {
         let notice = if moving {
             format!(
                 "Switched to {}. The next message continues this conversation there.",
-                super::references::brand_name(&brand)
+                super::references::provider_name(&provider)
             )
         } else {
             format!("Account changed to {}. The next message continues this conversation there.", profile.name)
@@ -2018,7 +2021,7 @@ impl WorkbenchRegistry {
                 .await
                 .map_err(|_| format!("provider for {session_id} stopped before moving"))??;
         }
-        if let (true, Some(external)) = (session.brand == "claude", session.external_id.as_deref()) {
+        if let (true, Some(external)) = (session.provider == "claude", session.external_id.as_deref()) {
             let config = self.account_dir("claude", session.profile.as_deref());
             let file = format!("{external}.jsonl");
             let from = super::worktrees::claude_folder(&config, Path::new(&session.cwd)).join(&file);
@@ -2029,6 +2032,11 @@ impl WorkbenchRegistry {
             }
         }
         self.database.move_session(session_id.to_string(), target.display().to_string()).await?;
+        // Says where the chat now works, as a profile switch does: the live
+        // list takes the new folder from it, so every open page names it.
+        let mut moved = session.clone();
+        moved.cwd = target.display().to_string();
+        super::provider::append_started(&self.database, &moved, false).await?;
         let name = target.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| target.display().to_string());
         super::provider::append_notice(&self.database, session_id, &format!("Moved to {name}")).await?;
         if !matches!(session.state.as_str(), "dormant") {
@@ -2040,6 +2048,118 @@ impl WorkbenchRegistry {
                 .await?;
         }
         Ok(())
+    }
+
+    /// `cwd` as one of the checkouts of `session`'s project, or a refusal.
+    async fn worktree_of(&self, session: &crate::workbench::store::Session, cwd: &Path) -> Result<PathBuf, String> {
+        let trees = super::worktrees::list(Path::new(&session.project_path)).await?;
+        let target = super::worktrees::canonical(cwd);
+        if !trees.iter().any(|tree| super::worktrees::canonical(&tree.path) == target) {
+            return Err(format!("{} is not a worktree of this chat's project", cwd.display()));
+        }
+        Ok(target)
+    }
+
+    /// Make a worktree of `project` on `branch`, where the project's other
+    /// worktrees are, named after the branch unless `name` is given. The branch
+    /// is started from the project folder's commit unless it already exists.
+    pub async fn make_worktree(&self, project: &Path, branch: &str, name: Option<&str>) -> Result<PathBuf, String> {
+        let trees = super::worktrees::list(project).await?;
+        let main = trees
+            .iter()
+            .find(|tree| tree.is_main)
+            .map(|tree| super::worktrees::canonical(&tree.path))
+            .unwrap_or_else(|| super::worktrees::canonical(project));
+        let exists = crate::routes::git_command_blocking(&main)
+            .map(|mut git| git.args(["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).output())
+            .ok()
+            .and_then(Result::ok)
+            .is_some_and(|out| out.status.success());
+        let request = crate::routes::git::NewTreeRequest {
+            path: main.display().to_string(),
+            name: name.map(str::trim).filter(|name| !name.is_empty()).unwrap_or(branch).to_string(),
+            branch: branch.to_string(),
+            create: !exists,
+            base: None,
+        };
+        let made = crate::routes::git::add_tree(&main, &request).await.map_err(|refused| refused.said().to_string())?;
+        Ok(super::worktrees::canonical(Path::new(&made.path)))
+    }
+
+    /// Move chat `session_id` to `target` once its turn ends, then tell its
+    /// agent where it now works, which starts it there.
+    fn move_after_turn(&self, session_id: String, target: PathBuf) {
+        let registry = self.clone();
+        tokio::spawn(async move {
+            let mut events = registry.database.subscribe_all();
+            let session = loop {
+                match registry.database.get_session(session_id.clone()).await {
+                    Ok(Some(session)) if Self::working(&session.state) => {}
+                    Ok(Some(session)) => break session,
+                    _ => return,
+                }
+                // Any change to the chat can end its turn; a slow poll
+                // covers a change missed while the events lagged.
+                let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                    loop {
+                        match events.recv().await {
+                            Ok(event) if event.session_id == session_id => break,
+                            Ok(_) => continue,
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                                tokio::time::sleep(Duration::from_secs(2)).await;
+                                break;
+                            }
+                        }
+                    }
+                })
+                .await;
+            };
+            if let Err(error) = registry.move_chat(&session, &target).await {
+                let _ = super::provider::append_notice(&registry.database, &session_id, &format!("Couldn't move: {error}")).await;
+                return;
+            }
+            let name = target.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+            let text = format!(
+                "Moved to {name}. This chat now works in {}. Continue the work there.",
+                target.display()
+            );
+            let tell = Command {
+                kind: CommandKind::PromptSend,
+                fields: serde_json::Map::from_iter([
+                    ("sessionId".into(), json!(session_id)),
+                    ("text".into(), json!(text)),
+                    ("images".into(), json!([])),
+                    ("from".into(), json!({"kind":"app","label":format!("Moved to {name}")})),
+                ]),
+            };
+            if let Err(error) = registry.execute(&tell).await {
+                tracing::warn!(chat = %session_id, %error, "couldn't tell a moved chat where it works");
+            }
+        });
+    }
+
+    /// Where an `@task` message sent with `workIn` puts its chat, moved there
+    /// before the message is sent: `{new:true}` is a new worktree on
+    /// `task/<the words after @task>`, `{path}` one of the project's worktrees.
+    async fn move_for_task(&self, command: &Command) -> Result<(), String> {
+        let Some(work_in) = command.fields.get("workIn").filter(|value| !value.is_null()) else {
+            return Ok(());
+        };
+        let session_id = Self::field(command, "sessionId")?;
+        let session = self.database.get_session(session_id.to_string()).await?.ok_or_else(|| format!("no session {session_id}"))?;
+        let target = if work_in["new"] == json!(true) {
+            let text = Self::maybe(command, "text").unwrap_or_default();
+            let words: Vec<&str> = text.split_whitespace().filter(|word| *word != "@task").collect();
+            let slug = super::worktrees::branch_slug(&words.join(" "));
+            let branch = if slug.is_empty() { "task/new".to_string() } else { format!("task/{slug}") };
+            self.make_worktree(Path::new(&session.project_path), &branch, None).await?
+        } else if let Some(path) = work_in["path"].as_str() {
+            self.worktree_of(&session, Path::new(path)).await?
+        } else {
+            return Err("workIn is {new:true} or {path}".into());
+        };
+        self.move_chat(&session, &target).await
     }
 
     fn working(state: &str) -> bool {
@@ -2117,7 +2237,7 @@ impl WorkbenchRegistry {
     }
 
     /// Execute one already-decoded WBP command and return the exact JSON body
-    /// the former helper returned. Unknown discriminators have already been
+    /// the former Node server returned. Unknown discriminators have already been
     /// refused by `protocol::Command` before they can reach this registry.
     /// Every read/interaction uses this same runtime reconciliation entrypoint.
     pub async fn reconcile_status(&self, session_id: &str) -> Result<Value, String> {
@@ -2126,20 +2246,23 @@ impl WorkbenchRegistry {
 
     pub async fn execute(&self, command: &Command) -> Result<Value, String> {
         let id = command.fields.get("sessionId").and_then(Value::as_str);
-        // A move judges the chat as the owner saw it: a turn the probe would
+        // A move judges the chat as the user saw it: a turn the probe would
         // settle is still not moved out from under its folder.
         if !matches!(command.kind, CommandKind::SessionStop | CommandKind::SessionMove) {
             if let Some(id) = id {
                 self.reconcile_status(id).await?;
             }
         }
+        if command.kind == CommandKind::PromptSend {
+            self.move_for_task(command).await?;
+        }
         let result = self.execute_inner(command).await;
-        // A message pushed into a turn the reader then stopped was never read,
+        // A message pushed into a turn the user then stopped was never read,
         // and the stopped chat will not send it on its own: it goes back to
         // waiting, where it can be sent, edited or dropped.
         if let (CommandKind::SessionStop, Some(id), Ok(_)) = (command.kind, id, &result) {
-            for held in self.database.unpush_held(id.to_string()).await? {
-                note_held(&self.database, id, &held, false).await?;
+            for queued in self.database.unpush_queued(id.to_string()).await? {
+                note_queued(&self.database, id, &queued, false).await?;
             }
         }
         let result_id = id.or_else(|| result.as_ref().ok().and_then(|value| value["id"].as_str()));
@@ -2156,7 +2279,7 @@ impl WorkbenchRegistry {
 
     async fn execute_inner(&self, command: &Command) -> Result<Value, String> {
         match command.kind {
-            // A project is what the reader narrows to, never what he needs to
+            // A project is what the user narrows to, never what they need to
             // have: the screen opens on "Personal files only", and a machine
             // with no project registered has nothing else to offer. Requiring
             // one here answered that opening view with a refusal, so the very
@@ -2224,14 +2347,14 @@ impl WorkbenchRegistry {
                 Ok(json!({"ok":true,"path":path}))
             }
             CommandKind::ProviderSettingsRead => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
-                let dir = self.account_dir(brand, Self::maybe(command, "profileId"));
-                serde_json::to_value(provider_settings::read(brand, &scope, &dir)?)
+                let dir = self.account_dir(provider, Self::maybe(command, "profileId"));
+                serde_json::to_value(provider_settings::read(provider, &scope, &dir)?)
                     .map_err(|e| e.to_string())
             }
             CommandKind::ProviderSettingsWrite => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let layer: provider_settings::Layer = command
                     .fields
@@ -2244,8 +2367,8 @@ impl WorkbenchRegistry {
                     .get("patch")
                     .and_then(Value::as_object)
                     .ok_or("patch must be an object of dotted keys")?;
-                let dir = self.account_dir(brand, Self::maybe(command, "profileId"));
-                serde_json::to_value(provider_settings::write(brand, &scope, &dir, layer, patch)?)
+                let dir = self.account_dir(provider, Self::maybe(command, "profileId"));
+                serde_json::to_value(provider_settings::write(provider, &scope, &dir, layer, patch)?)
                     .map_err(|e| e.to_string())
             }
             CommandKind::ExtensionsList => self.extension_kinds(command).await,
@@ -2276,8 +2399,8 @@ impl WorkbenchRegistry {
                     // The CLI is not there or refused: the switch is one key
                     // in settings.json, so it is set there directly.
                     Ok(_) | Err(_) => {
-                        let (brand, scope, dir, _) = self.extension_account(command)?;
-                        if brand != "claude" {
+                        let (provider, scope, dir, _) = self.extension_account(command)?;
+                        if provider != "claude" {
                             return Err("plugins are a Claude Code feature".into());
                         }
                         let settings = match &scope {
@@ -2287,7 +2410,7 @@ impl WorkbenchRegistry {
                             provider_settings::Scope::Account { .. } => dir.join("settings.json"),
                         };
                         extensions::set_enabled_in_settings(&settings, &id, enabled)?;
-                        let mut answer = self.extensions_list(&brand, &scope, &dir)?;
+                        let mut answer = self.extensions_list(&provider, &scope, &dir)?;
                         answer["ok"] = json!(true);
                         answer["output"] = json!(format!(
                             "{} was set in {}",
@@ -2318,9 +2441,9 @@ impl WorkbenchRegistry {
                     let listing = codex_plugins::browse(&program, spawn_dir.as_deref(), &dir).await?;
                     return serde_json::to_value(listing).map_err(|e| e.to_string());
                 }
-                let (brand, _, dir, _) = self.extension_account(command)?;
-                if brand != "claude" {
-                    return Err("brand must be claude or codex".into());
+                let (provider, _, dir, _) = self.extension_account(command)?;
+                if provider != "claude" {
+                    return Err("provider must be claude or codex".into());
                 }
                 serde_json::to_value(plugin_catalogue::browse(&dir).await).map_err(|e| e.to_string())
             }
@@ -2407,13 +2530,13 @@ impl WorkbenchRegistry {
                     let detail = codex_plugins::detail(&program, spawn_dir.as_deref(), &dir, &id).await;
                     return serde_json::to_value(detail).map_err(|e| e.to_string());
                 }
-                let (brand, scope, dir, _) = self.extension_account(command)?;
-                if brand != "claude" {
-                    return Err("brand must be claude or codex".into());
+                let (provider, scope, dir, _) = self.extension_account(command)?;
+                if provider != "claude" {
+                    return Err("provider must be claude or codex".into());
                 }
                 // The folder the list itself shows, so an installed or synced
                 // plugin's page is read from exactly what a chat loads.
-                let installed_at = extensions::list(&brand, &scope, &dir)?
+                let installed_at = extensions::list(&provider, &scope, &dir)?
                     .into_iter()
                     .filter(|list| list.kind == extensions::Kind::Plugins)
                     .flat_map(|list| list.items)
@@ -2428,7 +2551,7 @@ impl WorkbenchRegistry {
                 serde_json::to_value(listing).map_err(|e| e.to_string())
             }
             CommandKind::McpAddFromCatalogue => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let source = Self::mcp_source(command)?;
                 let entry: mcp_catalogue::Entry =
@@ -2440,11 +2563,11 @@ impl WorkbenchRegistry {
                     .as_object()
                     .cloned()
                     .unwrap_or_default();
-                let config = mcp_catalogue::config(brand, &entry, &supplied);
+                let config = mcp_catalogue::config(provider, &entry, &supplied);
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(brand, chosen);
-                let listing = mcp_servers::add(brand, &scope, &account, source, &id, &config)?;
-                serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
+                let account = self.mcp_account(provider, chosen);
+                let listing = mcp_servers::add(provider, &scope, &account, source, &id, &config)?;
+                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
             }
             CommandKind::SudoStatus
@@ -2457,16 +2580,16 @@ impl WorkbenchRegistry {
             | CommandKind::SudoEnroll => Self::root_helper(command).await,
             CommandKind::SudoSetup => Self::root_setup().await,
             CommandKind::McpList => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(brand, chosen);
-                let listing = mcp_servers::list(brand, &scope, &account)?;
-                serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
+                let account = self.mcp_account(provider, chosen);
+                let listing = mcp_servers::list(provider, &scope, &account)?;
+                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
             }
             CommandKind::McpAdd => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let source = Self::mcp_source(command)?;
                 let id = Self::field(command, "id")?;
@@ -2476,24 +2599,24 @@ impl WorkbenchRegistry {
                     .and_then(Value::as_object)
                     .ok_or("config must be an object")?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(brand, chosen);
-                let listing = mcp_servers::add(brand, &scope, &account, source, id, config)?;
-                serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
+                let account = self.mcp_account(provider, chosen);
+                let listing = mcp_servers::add(provider, &scope, &account, source, id, config)?;
+                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
             }
             CommandKind::McpRemove => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let source = Self::mcp_source(command)?;
                 let id = Self::field(command, "id")?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(brand, chosen);
-                let listing = mcp_servers::remove(brand, &scope, &account, source, id)?;
-                serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
+                let account = self.mcp_account(provider, chosen);
+                let listing = mcp_servers::remove(provider, &scope, &account, source, id)?;
+                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
             }
             CommandKind::McpSetEnabled => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let source = Self::mcp_source(command)?;
                 let id = Self::field(command, "id")?;
@@ -2502,74 +2625,74 @@ impl WorkbenchRegistry {
                     .as_bool()
                     .ok_or("enabled must be true or false")?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(brand, chosen);
+                let account = self.mcp_account(provider, chosen);
                 let listing =
-                    mcp_servers::set_enabled(brand, &scope, &account, source, id, enabled)?;
-                serde_json::to_value(self.with_elsewhere(brand, &scope, chosen, listing))
+                    mcp_servers::set_enabled(provider, &scope, &account, source, id, enabled)?;
+                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                 .map_err(|e| e.to_string())
             }
             CommandKind::McpLogin | CommandKind::McpLogout => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let id = Self::field(command, "id")?;
-                let account = self.mcp_account(brand, Self::maybe(command, "profileId"));
+                let account = self.mcp_account(provider, Self::maybe(command, "profileId"));
                 let out = command.kind == CommandKind::McpLogout;
-                serde_json::to_value(mcp_servers::login(brand, &scope, &account, id, out).await?)
+                serde_json::to_value(mcp_servers::login(provider, &scope, &account, id, out).await?)
                     .map_err(|e| e.to_string())
             }
             CommandKind::ProviderDefaultsRead => {
-                let brand = Self::field(command, "brand")?;
-                let files = self.profiles.default_files(brand, Self::maybe(command, "profileId"));
-                serde_json::to_value(files.read(brand)?).map_err(|e| e.to_string())
+                let provider = Self::field(command, "provider")?;
+                let files = self.profiles.default_files(provider, Self::maybe(command, "profileId"));
+                serde_json::to_value(files.read(provider)?).map_err(|e| e.to_string())
             }
             CommandKind::ProviderDefaultsWrite => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let kind = Self::field(command, "kind")?;
                 let value = Self::field(command, "value")?;
-                let files = self.profiles.default_files(brand, Self::maybe(command, "profileId"));
-                serde_json::to_value(files.write(brand, kind, value)?).map_err(|e| e.to_string())
+                let files = self.profiles.default_files(provider, Self::maybe(command, "profileId"));
+                serde_json::to_value(files.write(provider, kind, value)?).map_err(|e| e.to_string())
             }
             CommandKind::ProviderAuthenticate => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let method = Self::field(command, "methodId")?;
-                super::acp::client::authenticate(brand, method).await
+                super::acp::client::authenticate(provider, method).await
             }
             CommandKind::ProviderLogout => {
-                let brand = Self::field(command, "brand")?;
-                super::acp::client::logout(brand).await
+                let provider = Self::field(command, "provider")?;
+                super::acp::client::logout(provider).await
             }
             CommandKind::ProfilesList => {
-                let brand = Self::field(command, "brand")?;
-                Ok(json!({"profiles":self.profiles.list(brand)}))
+                let provider = Self::field(command, "provider")?;
+                Ok(json!({"profiles":self.profiles.list(provider)}))
             }
             CommandKind::ProfileCreate => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let name = Self::field(command, "name")?;
-                let made = self.profiles.create(brand, name)?;
-                Ok(json!({"profile":made,"profiles":self.profiles.list(brand)}))
+                let made = self.profiles.create(provider, name)?;
+                Ok(json!({"profile":made,"profiles":self.profiles.list(provider)}))
             }
             CommandKind::ProfileRename => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
                 let name = Self::field(command, "name")?;
-                let renamed = self.profiles.rename(brand, id, name)?;
-                Ok(json!({"profile":renamed,"profiles":self.profiles.list(brand)}))
+                let renamed = self.profiles.rename(provider, id, name)?;
+                Ok(json!({"profile":renamed,"profiles":self.profiles.list(provider)}))
             }
             CommandKind::ProfileDelete => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
-                self.profiles.delete(brand, id)?;
-                Ok(json!({"profiles":self.profiles.list(brand)}))
+                self.profiles.delete(provider, id)?;
+                Ok(json!({"profiles":self.profiles.list(provider)}))
             }
             CommandKind::ProfilesStanding => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let mut standing = serde_json::Map::new();
-                for profile in self.profiles.list(brand) {
+                for profile in self.profiles.list(provider) {
                     // The system profile is asked with the environment left
                     // alone; see `signin::standing`.
                     let directory =
-                        (!profile.system).then(|| self.profiles.chat_dir(brand, Some(&profile.id)));
-                    let answer = super::signin::standing(brand, directory.as_deref()).await;
+                        (!profile.system).then(|| self.profiles.chat_dir(provider, Some(&profile.id)));
+                    let answer = super::signin::standing(provider, directory.as_deref()).await;
                     standing.insert(
                         profile.id,
                         serde_json::to_value(answer).map_err(|why| why.to_string())?,
@@ -2578,45 +2701,53 @@ impl WorkbenchRegistry {
                 Ok(json!({ "standing": standing }))
             }
             CommandKind::ProfileSignInStart => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
                 // Through the registry rather than from the id as sent, so a
                 // sign-in cannot be aimed at a directory no profile names.
                 // The system profile is signed into the way a terminal would
                 // do it, with nothing named; see `signin::standing`.
-                let named = self.profiles.directory(brand, id)?;
+                let named = self.profiles.directory(provider, id)?;
                 let directory = (id != super::profiles::SYSTEM).then_some(named);
-                let progress = self.signins.start(brand, id, directory.as_deref()).await?;
+                let progress = self.signins.start(provider, id, directory.as_deref()).await?;
                 serde_json::to_value(progress).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInRead => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
-                let progress = self.signins.read(brand, id).await?;
+                let progress = self.signins.read(provider, id).await?;
                 serde_json::to_value(progress).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInPaste => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
                 let code = Self::field(command, "code")?;
-                let progress = self.signins.paste(brand, id, code).await?;
+                let progress = self.signins.paste(provider, id, code).await?;
                 serde_json::to_value(progress).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInCancel => {
-                let brand = Self::field(command, "brand")?;
+                let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
-                self.signins.cancel(brand, id)?;
+                self.signins.cancel(provider, id)?;
                 Ok(json!({"ok":true}))
             }
             CommandKind::SessionProfile => self.switch_profile(command).await,
             CommandKind::SessionMove => {
                 let session_id = Self::field(command, "sessionId")?;
-                let cwd = Path::new(Self::field(command, "cwd")?);
                 let session = self.database.get_session(session_id.to_string()).await?.ok_or_else(|| format!("no session {session_id}"))?;
-                let trees = super::worktrees::list(Path::new(&session.project_path)).await?;
-                let target = super::worktrees::canonical(cwd);
-                if !trees.iter().any(|tree| super::worktrees::canonical(&tree.path) == target) {
-                    return Err(format!("{} is not a worktree of this chat's project", cwd.display()));
+                let target = match (command.fields.get("newWorktree"), Self::maybe(command, "cwd")) {
+                    (Some(new), _) => {
+                        let branch = new["branch"].as_str().map(str::trim).filter(|branch| !branch.is_empty())
+                            .ok_or_else(|| "newWorktree needs a branch".to_string())?;
+                        self.make_worktree(Path::new(&session.project_path), branch, new["name"].as_str()).await?
+                    }
+                    (None, Some(cwd)) => self.worktree_of(&session, Path::new(cwd)).await?,
+                    (None, None) => return Err("say where to move: cwd or newWorktree".into()),
+                };
+                let when_idle = command.fields.get("whenIdle").and_then(Value::as_bool).unwrap_or(false);
+                if when_idle && Self::working(&session.state) {
+                    self.move_after_turn(session_id.to_string(), target.clone());
+                    return Ok(json!({"ok":true,"pending":true,"cwd":target.display().to_string()}));
                 }
                 self.move_chat(&session, &target).await?;
                 Ok(json!({"ok":true,"cwd":target.display().to_string()}))
@@ -2631,7 +2762,15 @@ impl WorkbenchRegistry {
                 super::provider::append_notice(&self.database, session_id, &format!("Recreated {name}")).await?;
                 Ok(json!({"ok":true,"cwd":session.cwd}))
             }
-            CommandKind::WorktreesList => self.list_worktrees(Path::new(Self::field(command, "projectPath")?)).await,
+            CommandKind::WorktreesList => match Self::maybe(command, "projectPath") {
+                Some(project) => self.list_worktrees(Path::new(project)).await,
+                // By chat: the worktrees of the chat's project.
+                None => {
+                    let session_id = Self::field(command, "sessionId")?;
+                    let session = self.database.get_session(session_id.to_string()).await?.ok_or_else(|| format!("no session {session_id}"))?;
+                    self.list_worktrees(Path::new(&session.project_path)).await
+                }
+            },
             CommandKind::WorktreeDelete => {
                 let project = Path::new(Self::field(command, "projectPath")?);
                 let path = Path::new(Self::field(command, "path")?);
@@ -2682,10 +2821,10 @@ impl WorkbenchRegistry {
                     ("codex", "Codex", "https://developers.openai.com/codex/cli"),
                 ]
                 .into_iter()
-                .map(|(brand, name, install_url)| {
-                    let runtime = super::acp::adapter::availability(brand);
+                .map(|(provider, name, install_url)| {
+                    let runtime = super::acp::adapter::availability(provider);
                     json!({
-                        "brand":brand,
+                        "provider":provider,
                         "name":name,
                         "available":runtime.available,
                         "path":runtime.runtime,
@@ -2715,9 +2854,9 @@ impl WorkbenchRegistry {
                 if let Some(external_id) = session.external_id.clone() {
                     super::acp::client::delete_session(&session).await?;
                     // Codex's delete only archives the thread; its rows,
-                    // rollout and pictures stay unless removed here. The chat
-                    // is gone either way, so a failure is only logged.
-                    if session.brand == "codex" {
+                    // rollout and images stay unless removed here. The chat
+                    // has been removed either way, so a failure is only logged.
+                    if session.provider == "codex" {
                         let home = self.account_dir("codex", session.profile.as_deref());
                         let forgotten = tokio::task::spawn_blocking(move || {
                             super::codex_sweep::forget_thread(&home, &external_id)
@@ -2772,88 +2911,88 @@ impl WorkbenchRegistry {
                 self.prepare_unattached(command, false).await?;
                 self.launch(&self.with_new_chat_defaults(command)).await
             }
-            // Hold a message rather than interrupt the turn with it.
+            // Queue a message rather than interrupt the turn with it.
             //
-            // Nothing here is brand-aware, and that is the point: what the
-            // reader wrote is kept by the app, and every provider gets it as
+            // Nothing here is provider-aware, and that is the point: what the
+            // user wrote is kept by the app, and every provider gets it as
             // the ordinary prompt it would have got anyway, once its turn is
             // over (bw-r54j.1).
-            CommandKind::PromptHold => {
-                let held = self.hold(command).await?;
-                note_held(&self.database, Self::field(command, "sessionId")?, &held, false).await?;
-                Ok(json!({"ok":true,"held":held}))
+            CommandKind::PromptQueue => {
+                let queued = self.queue_prompt(command).await?;
+                note_queued(&self.database, Self::field(command, "sessionId")?, &queued, false).await?;
+                Ok(json!({"ok":true,"queued":queued}))
             }
-            // Sent now, into a turn: held, and then sent now like any waiting
-            // message (`send_now`).
+            // Sent now, into a turn: queued, and then sent now like any other
+            // queued message (`send_now`).
             CommandKind::PromptSend
                 if self.mid_turn(Self::field(command, "sessionId")?).await? =>
             {
-                let held = self.hold(command).await?;
+                let queued = self.queue_prompt(command).await?;
                 let session_id = Self::field(command, "sessionId")?;
-                let held_id = held["id"].as_str().unwrap_or_default().to_string();
+                let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
                 // Announced once, by `send_now`, already pushed: never drawn
                 // as waiting on its way to being sent.
-                let held = match self.send_now(session_id, &held_id).await {
-                    Ok(held) => held,
+                let queued = match self.send_now(session_id, &queued_id).await {
+                    Ok(queued) => queued,
                     Err(error) => {
                     // Refused whole, so the box can have its words back: a
                     // line left waiting as well would be the same words twice.
                     if self
                         .database
-                        .drop_held(session_id.to_string(), held_id.clone())
+                        .drop_queued(session_id.to_string(), queued_id.clone())
                         .await?
                         .is_some()
                     {
-                        note_released(&self.database, session_id, &held_id, "dropped").await?;
+                        note_released(&self.database, session_id, &queued_id, "dropped").await?;
                     }
                     return Err(error);
                     }
                 };
-                Ok(json!({"ok":true,"held":held}))
+                Ok(json!({"ok":true,"queued":queued}))
             }
             CommandKind::PromptDrop => {
                 let session_id = Self::field(command, "sessionId")?;
-                let held_id = Self::field(command, "heldId")?;
+                let queued_id = Self::field(command, "queuedId")?;
                 let dropped = self
                     .database
-                    .drop_held(session_id.to_string(), held_id.to_string())
+                    .drop_queued(session_id.to_string(), queued_id.to_string())
                     .await?;
                 if dropped.is_none() {
                     return Err("that message is no longer waiting".into());
                 }
-                note_released(&self.database, session_id, held_id, "dropped").await?;
+                note_released(&self.database, session_id, queued_id, "dropped").await?;
                 Ok(json!({"ok":true}))
             }
-            // Push a waiting message through now, into the running turn.
+            // Push a queued message through now, into the running turn.
             //
-            // The same road an unheld message takes: every brand's driver
+            // The same path an unqueued message takes: every provider's driver
             // decides for itself whether a turn is open, and steers or prompts
             // accordingly. Nothing here knows which it will be.
             CommandKind::PromptPush => {
                 let session_id = Self::field(command, "sessionId")?;
-                let held_id = Self::maybe(command, "heldId").map(str::to_string);
+                let queued_id = Self::maybe(command, "queuedId").map(str::to_string);
                 if self.mid_turn(session_id).await? {
-                    let held_id = match held_id {
+                    let queued_id = match queued_id {
                         Some(id) => id,
                         None => self
                             .database
-                            .held_messages(session_id.to_string())
+                            .queued_messages(session_id.to_string())
                             .await?
                             .first()
-                            .and_then(|held| held["id"].as_str().map(str::to_string))
+                            .and_then(|queued| queued["id"].as_str().map(str::to_string))
                             .ok_or_else(|| "that message is no longer waiting".to_string())?,
                     };
-                    let held = self.send_now(session_id, &held_id).await?;
-                    return Ok(json!({"ok":true,"held":held}));
+                    let queued = self.send_now(session_id, &queued_id).await?;
+                    return Ok(json!({"ok":true,"queued":queued}));
                 }
-                let held = self
+                let queued = self
                     .database
-                    .take_held(session_id.to_string(), held_id)
+                    .take_queued(session_id.to_string(), queued_id)
                     .await?
                     .ok_or_else(|| "that message is no longer waiting".to_string())?;
-                // A chat can be held for one that went to sleep in the
-                // meantime, and pushing is the reader asking for it now: the
-                // first prompt wakes its provider here exactly as an unheld
+                // A chat with a queued message can go to sleep in the
+                // meantime, and pushing is the user asking for it now: the
+                // first prompt wakes its provider here exactly as an unqueued
                 // one does.
                 if !self.has_driver(session_id).await {
                     let attached = async {
@@ -2864,12 +3003,12 @@ impl WorkbenchRegistry {
                     .await;
                     if let Err(error) = attached {
                         self.database
-                            .release_held(held["id"].as_str().unwrap_or_default().to_string())
+                            .release_queued(queued["id"].as_str().unwrap_or_default().to_string())
                             .await?;
                         return Err(error);
                     }
                 }
-                send_held(&self.database, &self.drivers, session_id, &held).await
+                send_queued(&self.database, &self.drivers, session_id, &queued).await
             }
             CommandKind::SessionStop
                 if !self.has_driver(Self::field(command, "sessionId")?).await =>
@@ -2922,9 +3061,9 @@ impl WorkbenchRegistry {
         }
     }
 
-    /// Keep what the reader wrote, at the back of the queue, until the chat
-    /// can take it. Answers the held row; the caller announces it.
-    async fn hold(&self, command: &Command) -> Result<Value, String> {
+    /// Queue what the user wrote, at the back of the queue, until the chat
+    /// can take it. Returns the queued row; the caller announces it.
+    async fn queue_prompt(&self, command: &Command) -> Result<Value, String> {
         let session_id = Self::field(command, "sessionId")?;
         let text = command.at("text").as_str().unwrap_or_default().to_string();
         let images = match command.at("images") {
@@ -2943,7 +3082,7 @@ impl WorkbenchRegistry {
         };
         let from = command.fields.get("from").filter(|from| from.is_object()).cloned();
         self.database
-            .hold_message(
+            .queue_message(
                 session_id.to_string(),
                 message_id(command),
                 text,
@@ -2969,28 +3108,28 @@ impl WorkbenchRegistry {
     }
 
     /**
-     * Send a waiting message now, into a chat in the middle of a turn.
+     * Send a queued message now, into a chat in the middle of a turn.
      *
      * Nothing is handed to an agent that is busy. A provider given a line
      * mid-turn only queues it behind what it is running — Claude reads it
      * once a five-minute command has finished — and a queue inside the
      * provider dies with the provider: Stop ends the process, and the line
-     * the reader was shown as sent was never read (bw-fhyi).
+     * the user was shown as sent was never read (bw-fhyi).
      *
-     * So the line stays the app's, first in line, and the turn is ended with
-     * the protocol's own cancel, which stops what is running and keeps the
-     * agent. The turn's end sends it as the next ordinary prompt, through
-     * `drain_held`: the road every waiting message takes, on every provider.
+     * So the message stays in the app's queue, first, and the turn is ended
+     * with the protocol's own cancel, which stops what is running and keeps
+     * the agent. The turn's end sends it as the next ordinary prompt, through
+     * `drain_queue`: the path every queued message takes, on every provider.
      */
-    async fn send_now(&self, session_id: &str, held_id: &str) -> Result<Value, String> {
-        let held = self
+    async fn send_now(&self, session_id: &str, queued_id: &str) -> Result<Value, String> {
+        let queued = self
             .database
-            .put_first(session_id.to_string(), held_id.to_string())
+            .put_first(session_id.to_string(), queued_id.to_string())
             .await?
             .ok_or_else(|| "that message is no longer waiting".to_string())?;
-        note_held(&self.database, session_id, &held, true).await?;
-        if self.send_past_helpers(session_id, held_id).await {
-            return Ok(held);
+        note_queued(&self.database, session_id, &queued, true).await?;
+        if self.send_past_subagents(session_id, queued_id).await {
+            return Ok(queued);
         }
         let interrupt = Command {
             kind: CommandKind::SessionInterrupt,
@@ -2998,35 +3137,35 @@ impl WorkbenchRegistry {
         };
         if let Err(error) = self.driver_command(&interrupt).await {
             // The turn goes on, so the line is waiting, not sent.
-            self.database.release_held(held_id.to_string()).await?;
-            let mut waiting = held;
+            self.database.release_queued(queued_id.to_string()).await?;
+            let mut waiting = queued;
             waiting["pushed"] = json!(false);
-            note_held(&self.database, session_id, &waiting, false).await?;
+            note_queued(&self.database, session_id, &waiting, false).await?;
             return Err(error);
         }
-        Ok(held)
+        Ok(queued)
     }
 
     /**
-     * Send a waiting message into a turn without ending the helpers it started.
+     * Send a queued message into a turn without ending the subagents it started.
      *
-     * The cancel `send_now` ends a turn with also ends, in Claude, every helper
-     * the chat sent away, so a reader who only wanted to redirect the main
-     * agent lost all of its helpers' work. With helpers open, the main agent's
+     * The cancel `send_now` ends a turn with also ends, in Claude, every subagent
+     * the chat started, so a user who only wanted to redirect the main
+     * agent lost all of its subagents' work. With subagents open, the main agent's
      * running tools are stopped instead, and the message is steered into the
      * turn it is still in, where it is read next (bw-pnhyd.1).
      *
-     * False, with the message still waiting, when there are no helpers to keep
+     * False, with the message still waiting, when there are no subagents to keep
      * or the provider has no such stop: the caller then ends the turn as
      * before.
      */
-    async fn send_past_helpers(&self, session_id: &str, held_id: &str) -> bool {
-        let helpers = self
+    async fn send_past_subagents(&self, session_id: &str, queued_id: &str) -> bool {
+        let subagents = self
             .database
             .open_agents(session_id.to_string())
             .await
             .is_ok_and(|open| !open.is_empty());
-        if !helpers {
+        if !subagents {
             return false;
         }
         // A question the agent is waiting on is only cleared by the cancel; a
@@ -3050,24 +3189,24 @@ impl WorkbenchRegistry {
         if session.state == "running_tool" && moved == 0 {
             return false;
         }
-        let Ok(Some(held)) = self
+        let Ok(Some(queued)) = self
             .database
-            .take_held(session_id.to_string(), Some(held_id.to_string()))
+            .take_queued(session_id.to_string(), Some(queued_id.to_string()))
             .await
         else {
             return false;
         };
-        if send_held(&self.database, &self.drivers, session_id, &held).await.is_ok() {
+        if send_queued(&self.database, &self.drivers, session_id, &queued).await.is_ok() {
             return true;
         }
         // A refused send puts the message back as waiting. It is still the one
         // being sent now, by the cancel the caller falls back to.
         if let Ok(Some(again)) = self
             .database
-            .put_first(session_id.to_string(), held_id.to_string())
+            .put_first(session_id.to_string(), queued_id.to_string())
             .await
         {
-            let _ = note_held(&self.database, session_id, &again, true).await;
+            let _ = note_queued(&self.database, session_id, &again, true).await;
         }
         false
     }
@@ -3077,7 +3216,7 @@ impl WorkbenchRegistry {
     ///
     /// The chats themselves stay: the button that deletes a project says it
     /// takes the project off the list and leaves its cards and files alone, and
-    /// a transcript is the owner's work rather than the list's. What must not
+    /// a transcript is the user's work rather than the list's. What must not
     /// stay is the rest of it. A chat in a project nothing can name is a chat
     /// nothing can open, so one still running is running where nobody can reach
     /// it and still streaming state at every screen; and a row recording who
@@ -3087,7 +3226,7 @@ impl WorkbenchRegistry {
     /// Closing is the ordinary close, the same one the chat's own button sends,
     /// so a live one is shut down through its driver and a saved one merely
     /// goes to sleep. A chat that refuses to close is logged and passed over:
-    /// the owner asked for the project to go, and one stuck agent may not stand
+    /// the user asked for the project to go, and one stuck agent may not stand
     /// in the way of the rest.
     pub async fn retire_project(&self, project_id: &str) -> Result<usize, String> {
         let sessions = self
@@ -3153,7 +3292,7 @@ mod tests {
         for kind in [
             EventKind::SessionState,
             EventKind::MessageCompleted,
-            EventKind::PromptHeld,
+            EventKind::PromptQueued,
             EventKind::AskPermission,
             EventKind::SessionEnded,
         ] {
@@ -3191,7 +3330,7 @@ mod tests {
         calls: Arc<AtomicUsize>,
     }
     impl ProviderDriver for FakeDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -3215,13 +3354,13 @@ mod tests {
         fn launch<'a>(&'a self, _: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
             let calls = self.calls.clone();
             Box::pin(async move {
-                let brand = command.at("brand").as_str().unwrap_or("claude");
-                if brand == "broken" {
+                let provider = command.at("provider").as_str().unwrap_or("claude");
+                if provider == "broken" {
                     return Err("provider did not initialize".into());
                 }
                 Ok(LaunchedSession {
                     session_id: "session-1".into(),
-                    reply: json!({"id":"session-1","brand":brand}),
+                    reply: json!({"id":"session-1","provider":provider}),
                     driver: Some(Box::new(FakeDriver { calls })),
                 })
             })
@@ -3238,7 +3377,7 @@ mod tests {
     /// A driver that takes nothing, for the turn a provider will not accept.
     struct RefusingDriver;
     impl ProviderDriver for RefusingDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, _: &'a Command) -> DriverFuture<'a> {
@@ -3258,7 +3397,7 @@ mod tests {
             Box::pin(async move {
                 Ok(LaunchedSession {
                     session_id: "session-1".into(),
-                    reply: json!({"id":"session-1","brand":"claude"}),
+                    reply: json!({"id":"session-1","provider":"claude"}),
                     driver,
                 })
             })
@@ -3294,11 +3433,11 @@ mod tests {
         let start = |fields: Value| command(CommandKind::SessionStart, fields);
 
         settings.set_setting("workbench.new-chat.auto-approve", Some("on")).unwrap();
-        let _ = registry.execute(&start(json!({"brand":"claude","profileId":"work"}))).await;
-        let _ = registry.execute(&start(json!({"brand":"codex"}))).await;
-        let _ = registry.execute(&start(json!({"brand":"claude","autoApprove":false}))).await;
+        let _ = registry.execute(&start(json!({"provider":"claude","profileId":"work"}))).await;
+        let _ = registry.execute(&start(json!({"provider":"codex"}))).await;
+        let _ = registry.execute(&start(json!({"provider":"claude","autoApprove":false}))).await;
         settings.set_setting("workbench.new-chat.auto-approve", Some("off")).unwrap();
-        let _ = registry.execute(&start(json!({"brand":"claude"}))).await;
+        let _ = registry.execute(&start(json!({"provider":"claude"}))).await;
 
         let seen: Vec<Value> = commands.lock().unwrap().iter().map(|c| c.at("autoApprove").clone()).collect();
         assert_eq!(seen, vec![json!(true), json!(true), json!(false), json!(false)]);
@@ -3307,7 +3446,7 @@ mod tests {
     fn a_chat(state: &str) -> crate::workbench::store::Session {
         crate::workbench::store::Session {
             id: "session-1".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -3346,7 +3485,7 @@ mod tests {
         sent: Arc<std::sync::Mutex<Vec<String>>>,
     }
     impl ProviderDriver for RecordingDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -3363,14 +3502,14 @@ mod tests {
         }
     }
 
-    /// A driver whose status probe waits until let go and whose Stop is
+    /// A driver whose status probe waits until release and whose Stop is
     /// never answered: a provider stuck behind a busy database.
     struct StuckDriver {
         probe: Arc<tokio::sync::Notify>,
         closed: Arc<std::sync::atomic::AtomicBool>,
     }
     impl ProviderDriver for StuckDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn reconciler(&self) -> Option<super::super::status::Reconciler> {
@@ -3403,7 +3542,7 @@ mod tests {
         probes: Arc<AtomicUsize>,
     }
     impl ProviderDriver for CountingDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn reconciler(&self) -> Option<super::super::status::Reconciler> {
@@ -3438,7 +3577,7 @@ mod tests {
         );
         database.create_session(a_chat("thinking")).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         tokio::time::sleep(Duration::from_millis(700)).await;
@@ -3483,7 +3622,7 @@ mod tests {
         ));
         database.create_session(a_chat("idle")).await.unwrap();
         registry
-            .launch(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .launch(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         (database, registry, probe, closed)
@@ -3548,7 +3687,7 @@ mod tests {
         assert!(!registry.has_driver("session-1").await, "the next message starts a fresh agent");
         let session = database.get_session("session-1".into()).await.unwrap().unwrap();
         assert_eq!(session.state, "stopped");
-        assert!(closed.load(Ordering::SeqCst), "the agent that did not answer was closed, not left running");
+        assert!(closed.load(Ordering::SeqCst), "the agent that did not respond was closed, not left running");
         for _ in 0..100 {
             if registry.supervising.lock().await.get("session-1").copied().unwrap_or(0) == 0 {
                 return;
@@ -3572,7 +3711,7 @@ mod tests {
             })
         };
 
-        // A busy agent that never lets go: Close returning at all is the proof.
+        // A busy agent that never releases: Close returning at all is the proof.
         let reply = tokio::time::timeout(
             CLOSE_WAIT * 4,
             registry.execute(&command(CommandKind::SessionClose, json!({"sessionId":"session-1"}))),
@@ -3606,7 +3745,7 @@ mod tests {
     async fn until_nothing_waits(database: &ChatDb) {
         for _ in 0..100 {
             if database
-                .held_messages("session-1".into())
+                .queued_messages("session-1".into())
                 .await
                 .unwrap()
                 .is_empty()
@@ -3632,23 +3771,23 @@ mod tests {
         );
         database.create_session(a_chat("thinking")).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         say_state(&database, "thinking").await;
 
         for text in ["first thing", "second thing"] {
             registry
-                .execute(&command(CommandKind::PromptHold, json!({"sessionId":"session-1","text":text})))
+                .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":text})))
                 .await
                 .unwrap();
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting.len(), 2, "a working chat is not interrupted: {waiting:?}");
         assert_eq!(waiting[0]["text"], json!("first thing"));
 
-        // The reader's own words, kept where a restart cannot lose them. A real
+        // The user's own words, kept where a restart cannot lose them. A real
         // restart ends every task of the old server; stop its agents so none of
         // its work is still running against the reopened file.
         registry.shutdown().await;
@@ -3656,7 +3795,7 @@ mod tests {
         drop(database);
         let database = ChatDb::open(&file).unwrap();
         assert_eq!(
-            database.held_messages("session-1".into()).await.unwrap().len(),
+            database.queued_messages("session-1".into()).await.unwrap().len(),
             2,
             "a restarted server still holds what was written"
         );
@@ -3670,7 +3809,7 @@ mod tests {
             }),
         );
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         say_state(&database, "thinking").await;
@@ -3697,14 +3836,14 @@ mod tests {
     }
 
     /// bw-ekpt.2: the queue drains when the reply ends, not when the last
-    /// task the reply sent away ends.
+    /// background task the reply started ends.
     ///
     /// `waiting_for_agents` is only ever reached once the reply is over, so a
     /// message waiting behind that reply has nothing left to wait for. A chat
     /// that lost its turn is the other way round, and still keeps what was
-    /// written until the reader sends it by hand.
+    /// written until the user sends it manually.
     #[tokio::test]
-    async fn a_waiting_message_goes_out_while_a_sent_away_task_is_still_running() {
+    async fn a_waiting_message_goes_out_while_a_background_task_is_still_running() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -3717,12 +3856,12 @@ mod tests {
         );
         database.create_session(a_chat("thinking")).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         say_state(&database, "thinking").await;
         registry
-            .execute(&command(CommandKind::PromptHold, json!({"sessionId":"session-1","text":"one more thing"})))
+            .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":"one more thing"})))
             .await
             .unwrap();
 
@@ -3731,7 +3870,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(
             sent.lock().unwrap().is_empty(),
-            "a chat that lost its turn does not have the reader's next message pushed into it"
+            "a chat that lost its turn does not have the user's next message pushed into it"
         );
 
         say_state(&database, "waiting_for_agents").await;
@@ -3752,7 +3891,7 @@ mod tests {
         moves: u64,
     }
     impl ProviderDriver for KindsDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -3804,7 +3943,7 @@ mod tests {
         );
         database.create_session(a_chat(state)).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         say_state(&database, state).await;
@@ -3812,20 +3951,21 @@ mod tests {
         (registry, database, seen)
     }
 
-    fn waiting_texts(held: &[Value]) -> Vec<&str> {
-        held.iter().map(|held| held["text"].as_str().unwrap()).collect()
+    fn waiting_texts(queued: &[Value]) -> Vec<&str> {
+        queued
+            .iter().map(|queued| queued["text"].as_str().unwrap()).collect()
     }
 
     /// bw-fhyi: a message sent into a turn is never handed to the busy agent,
     /// where it would wait behind the running command and die with the
-    /// process. The app keeps it first in line, ends the turn, and the turn's
+    /// process. The app keeps it first in the queue, ends the turn, and the turn's
     /// end sends it before anything that waited longer.
     #[tokio::test]
     async fn a_message_sent_into_a_turn_waits_first_and_ends_the_turn() {
         let root = tempfile::tempdir().unwrap();
         let (registry, database, seen) = kinds_registry(root.path(), "running_tool").await;
         registry
-            .execute(&command(CommandKind::PromptHold, json!({"sessionId":"session-1","text":"when you are done"})))
+            .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":"when you are done"})))
             .await
             .unwrap();
 
@@ -3833,13 +3973,13 @@ mod tests {
             .execute(&command(CommandKind::PromptSend, json!({"sessionId":"session-1","text":"stop and read this"})))
             .await
             .unwrap();
-        assert_eq!(answer["held"]["text"], json!("stop and read this"), "the answer says it is waiting");
+        assert_eq!(answer["queued"]["text"], json!("stop and read this"), "the answer says it is waiting");
         assert_eq!(
             *seen.lock().unwrap(),
             vec!["session.interrupt".to_string()],
             "the turn is ended, and nothing is handed to the agent while it runs"
         );
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting_texts(&waiting), vec!["stop and read this", "when you are done"]);
 
         // The interrupted turn settles as Ready, and its end sends the message.
@@ -3867,14 +4007,17 @@ mod tests {
             ))
             .await
             .unwrap();
-        assert_eq!(answer["held"]["id"], json!("line-0001"));
-        assert_eq!(answer["held"]["pushed"], json!(true));
+        assert_eq!(answer["queued"]["id"], json!("line-0001"));
+        assert_eq!(answer["queued"]["pushed"], json!(true));
         let announced = |events: Vec<Event>| {
             events
                 .into_iter()
                 .map(|event| serde_json::to_value(event).unwrap())
-                .filter(|event| event["type"] == "prompt.held")
-                .map(|event| (event["held"]["id"].clone(), event["held"]["pushed"].clone()))
+                .filter(|event| event["type"] == "prompt.queued")
+                .map(|event| {
+                    (event["message"]["id"].clone(), event["message"]["pushed"].clone(),
+                    )
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(
@@ -3886,21 +4029,21 @@ mod tests {
             .execute(&command(CommandKind::SessionStop, json!({"sessionId":"session-1"})))
             .await
             .unwrap();
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting[0]["pushed"], json!(false));
         assert_eq!(
             announced(database.events_since("session-1".into(), 0).await.unwrap()).last(),
             Some(&(json!("line-0001"), json!(false))),
         );
         // Sent later, it is recorded under the same name.
-        let prompt = held_as_prompt("session-1", &waiting[0]).unwrap();
+        let prompt = queued_as_prompt("session-1", &waiting[0]).unwrap();
         assert_eq!(prompt.at("messageId"), &json!("line-0001"));
     }
 
     /// A driver that ends turns but will not take a prompt.
     struct NoPromptDriver;
     impl ProviderDriver for NoPromptDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -3933,7 +4076,7 @@ mod tests {
         );
         database.create_session(a_chat("running_tool")).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
         say_state(&database, "running_tool").await;
@@ -3954,17 +4097,17 @@ mod tests {
                 .unwrap()
                 .into_iter()
                 .map(|event| serde_json::to_value(event).unwrap())
-                .filter(|event| event["type"] == "prompt.held")
+                .filter(|event| event["type"] == "prompt.queued")
                 .last()
                 .unwrap_or(Value::Null);
-            if last["held"]["pushed"] == json!(false) {
+            if last["message"]["pushed"] == json!(false) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        assert_eq!(last["held"]["id"], json!("line-0002"));
-        assert_eq!(last["held"]["pushed"], json!(false), "the screen is told it is waiting again");
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        assert_eq!(last["message"]["id"], json!("line-0002"));
+        assert_eq!(last["message"]["pushed"], json!(false), "the screen is told it is waiting again");
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting[0]["pushed"], json!(false));
     }
 
@@ -3981,37 +4124,37 @@ mod tests {
         }
     }
 
-    /// bw-fhyi: pushing a waiting message into a turn is the same road — it
+    /// bw-fhyi: pushing a queued message into a turn is the same path — it
     /// goes to the front and the turn is ended for it.
     #[tokio::test]
-    async fn a_waiting_message_pushed_into_a_turn_goes_first_and_ends_the_turn() {
+    async fn a_queued_message_pushed_into_a_turn_goes_first_and_ends_the_turn() {
         let root = tempfile::tempdir().unwrap();
         let (registry, database, seen) = kinds_registry(root.path(), "thinking").await;
         for text in ["first written", "pushed now"] {
             registry
-                .execute(&command(CommandKind::PromptHold, json!({"sessionId":"session-1","text":text})))
+                .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":text})))
                 .await
                 .unwrap();
         }
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         let pushed = waiting[1]["id"].clone();
 
         registry
-            .execute(&command(CommandKind::PromptPush, json!({"sessionId":"session-1","heldId":pushed})))
+            .execute(&command(CommandKind::PromptPush, json!({"sessionId":"session-1","queuedId":pushed})))
             .await
             .unwrap();
         assert_eq!(*seen.lock().unwrap(), vec!["session.interrupt".to_string()]);
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting_texts(&waiting), vec!["pushed now", "first written"]);
     }
 
-    async fn open_helper(database: &ChatDb) {
+    async fn open_with_a_running_subagent(database: &ChatDb) {
         database
             .append(
                 serde_json::from_value(json!({
                     "type":"agent.started","sessionId":"session-1","seq":0,
-                    "at":"2026-09-19T00:00:01Z","agentId":"helper-1","toolCallId":"call-1",
-                    "kind":"helper","what":"a long search","agentType":null,"model":null
+                    "at":"2026-09-19T00:00:01Z","agentId":"subagent-1","toolCallId":"call-1",
+                    "kind":"subagent","what":"a long search","agentType":null,"model":null
                 }))
                 .unwrap(),
             )
@@ -4019,14 +4162,14 @@ mod tests {
             .unwrap();
     }
 
-    /// bw-pnhyd.1: with a helper running, sending now stops only the main
+    /// bw-pnhyd.1: with a subagent running, sending now stops only the main
     /// agent's tools and steers the message into the turn. No cancel is sent,
-    /// so the helper is not ended with the turn.
+    /// so the subagent is not ended with the turn.
     #[tokio::test]
-    async fn a_message_sent_now_past_a_running_helper_keeps_the_helper() {
+    async fn a_message_sent_now_past_a_running_subagent_keeps_the_subagent() {
         let root = tempfile::tempdir().unwrap();
         let (registry, database, seen) = kinds_registry(root.path(), "running_tool").await;
-        open_helper(&database).await;
+        open_with_a_running_subagent(&database).await;
         say_state(&database, "running_tool").await;
 
         registry
@@ -4037,17 +4180,17 @@ mod tests {
             *seen.lock().unwrap(),
             vec!["session.stop-main".to_string(), "prompt.send stop and read this".to_string()],
         );
-        assert!(database.held_messages("session-1".into()).await.unwrap().is_empty(), "the agent has it");
+        assert!(database.queued_messages("session-1".into()).await.unwrap().is_empty(), "the agent has it");
     }
 
     /// bw-pnhyd.1: a provider without the main-agent stop gets the cancel, as
-    /// before, and the message waits first in line for the turn's end.
+    /// before, and the message waits first in the queue for the turn's end.
     #[tokio::test]
     async fn without_the_main_stop_a_message_sent_now_ends_the_turn() {
         let root = tempfile::tempdir().unwrap();
         let (registry, database, seen) =
             refusing_kinds_registry(root.path(), "running_tool", Some("session.stop-main"), 1).await;
-        open_helper(&database).await;
+        open_with_a_running_subagent(&database).await;
         say_state(&database, "running_tool").await;
 
         registry
@@ -4058,7 +4201,7 @@ mod tests {
             *seen.lock().unwrap(),
             vec!["session.stop-main".to_string(), "session.interrupt".to_string()],
         );
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting_texts(&waiting), vec!["stop and read this"]);
         assert_eq!(waiting[0]["pushed"], json!(true), "drawn as sent, not as waiting");
     }
@@ -4074,7 +4217,7 @@ mod tests {
         ] {
             let root = tempfile::tempdir().unwrap();
             let (registry, database, seen) = refusing_kinds_registry(root.path(), state, None, 0).await;
-            open_helper(&database).await;
+            open_with_a_running_subagent(&database).await;
             say_state(&database, state).await;
 
             registry
@@ -4082,7 +4225,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(*seen.lock().unwrap(), expected, "in {state}");
-            let waiting = database.held_messages("session-1".into()).await.unwrap();
+            let waiting = database.queued_messages("session-1".into()).await.unwrap();
             assert_eq!(waiting_texts(&waiting), vec!["stop and read this"], "in {state}");
         }
     }
@@ -4098,7 +4241,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(*seen.lock().unwrap(), vec!["prompt.send and another thing".to_string()]);
-        assert!(database.held_messages("session-1".into()).await.unwrap().is_empty());
+        assert!(database.queued_messages("session-1".into()).await.unwrap().is_empty());
     }
 
     /// bw-r54j.3: a provider that refuses the message leaves it waiting, not
@@ -4116,20 +4259,20 @@ mod tests {
         );
         database.create_session(a_chat("thinking")).await.unwrap();
         registry
-            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","brand":"claude"})))
+            .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
-        let held = registry
-            .execute(&command(CommandKind::PromptHold, json!({"sessionId":"session-1","text":"say this now"})))
+        let queued = registry
+            .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":"say this now"})))
             .await
             .unwrap();
-        let held_id = held["held"]["id"].as_str().unwrap().to_string();
+        let queued_id = queued["queued"]["id"].as_str().unwrap().to_string();
 
         let refused = registry
-            .execute(&command(CommandKind::PromptPush, json!({"sessionId":"session-1","heldId":held_id})))
+            .execute(&command(CommandKind::PromptPush, json!({"sessionId":"session-1","queuedId":queued_id})))
             .await;
-        assert!(refused.is_err(), "the refusal is the reader's to see: {refused:?}");
-        let waiting = database.held_messages("session-1".into()).await.unwrap();
+        assert!(refused.is_err(), "the refusal is the user's to see: {refused:?}");
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
         assert_eq!(waiting.len(), 1, "it is still waiting, and still sendable");
         assert_eq!(waiting[0]["text"], json!("say this now"));
         // Waiting, not drawn as sent: the screen's last word on it says so.
@@ -4140,17 +4283,17 @@ mod tests {
             .unwrap()
             .into_iter()
             .map(|event| serde_json::to_value(event).unwrap())
-            .filter(|event| event["type"] == "prompt.held")
+            .filter(|event| event["type"] == "prompt.queued")
             .last()
             .unwrap();
-        assert_eq!(last["held"]["pushed"], json!(false));
+        assert_eq!(last["message"]["pushed"], json!(false));
 
         // And it can still be dropped, which a claimed message could not be.
         registry
-            .execute(&command(CommandKind::PromptDrop, json!({"sessionId":"session-1","heldId":held_id})))
+            .execute(&command(CommandKind::PromptDrop, json!({"sessionId":"session-1","queuedId":queued_id})))
             .await
             .unwrap();
-        assert!(database.held_messages("session-1".into()).await.unwrap().is_empty());
+        assert!(database.queued_messages("session-1".into()).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -4174,7 +4317,7 @@ mod tests {
 
         // The system account reads the directory the server booted with.
         let listed = registry
-            .execute(&command(CommandKind::ExtensionsList, json!({"brand":"claude","scope":"account"})))
+            .execute(&command(CommandKind::ExtensionsList, json!({"provider":"claude","scope":"account"})))
             .await
             .unwrap();
         assert_eq!(listed["kinds"][0]["kind"], json!("plugins"));
@@ -4185,23 +4328,23 @@ mod tests {
         // none to move. (An account's are its CLI's answers, codex_plugins.)
         let project = root.path().join("project");
         let listed = registry
-            .execute(&command(CommandKind::ExtensionsList, json!({"brand":"codex","scope":"project","projectPath":project})))
+            .execute(&command(CommandKind::ExtensionsList, json!({"provider":"codex","scope":"project","projectPath":project})))
             .await
             .unwrap();
         assert_eq!(listed["kinds"], json!([]));
         let refused = registry
-            .execute(&command(CommandKind::PluginInstall, json!({"brand":"codex","scope":"project","projectPath":project,"id":"gmail@openai-curated-remote"})))
+            .execute(&command(CommandKind::PluginInstall, json!({"provider":"codex","scope":"project","projectPath":project,"id":"gmail@openai-curated-remote"})))
             .await;
         assert!(refused.unwrap_err().contains("account"));
 
         // A created account reads its own directory, which starts empty.
         let made = registry
-            .execute(&command(CommandKind::ProfileCreate, json!({"brand":"claude","name":"Work"})))
+            .execute(&command(CommandKind::ProfileCreate, json!({"provider":"claude","name":"Work"})))
             .await
             .unwrap();
         let profile = made["profile"]["id"].as_str().unwrap().to_string();
         let listed = registry
-            .execute(&command(CommandKind::ExtensionsList, json!({"brand":"claude","scope":"account","profileId":profile})))
+            .execute(&command(CommandKind::ExtensionsList, json!({"provider":"claude","scope":"account","profileId":profile})))
             .await
             .unwrap();
         assert_eq!(listed["kinds"][1]["items"], json!([]));
@@ -4211,7 +4354,7 @@ mod tests {
         let answer = registry
             .execute(&command(
                 CommandKind::PluginSetEnabled,
-                json!({"brand":"claude","scope":"account","profileId":profile,"id":"notion@official","enabled":true}),
+                json!({"provider":"claude","scope":"account","profileId":profile,"id":"notion@official","enabled":true}),
             ))
             .await
             .unwrap();
@@ -4226,7 +4369,7 @@ mod tests {
         assert!(!root.path().join("claude/settings.json").exists(), "the system account was left alone");
 
         assert!(registry
-            .execute(&command(CommandKind::ExtensionsList, json!({"brand":"claude","scope":"project","projectPath":"relative"})))
+            .execute(&command(CommandKind::ExtensionsList, json!({"provider":"claude","scope":"project","projectPath":"relative"})))
             .await
             .is_err());
     }
@@ -4248,7 +4391,7 @@ mod tests {
         );
         database.create_session(crate::workbench::store::Session {
             id: "session-1".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: Some("old-thread".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -4279,7 +4422,7 @@ mod tests {
         }
         let made = registry.execute(&command(
             CommandKind::ProfileCreate,
-            json!({"brand":"claude","name":"Work"}),
+            json!({"provider":"claude","name":"Work"}),
         )).await.unwrap();
         let profile = made["profile"]["id"].as_str().unwrap();
 
@@ -4298,7 +4441,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn changing_provider_is_changing_account_to_another_brand() {
+    async fn changing_provider_is_changing_account_to_another_provider() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let registry = WorkbenchRegistry::new(
@@ -4314,7 +4457,7 @@ mod tests {
         );
         database.create_session(crate::workbench::store::Session {
             id: "session-1".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: Some("claude-thread".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -4347,7 +4490,7 @@ mod tests {
 
         let moved = registry.execute(&command(
             CommandKind::SessionProfile,
-            json!({"sessionId":"session-1","brand":"codex","profileId":"system"}),
+            json!({"sessionId":"session-1","provider":"codex","profileId":"system"}),
         )).await.unwrap();
         assert_eq!(moved["moved"], true, "the reply says so, for the new provider to be asked its choices");
         let offered = database.offered_menu("session-1".into()).await.unwrap();
@@ -4355,7 +4498,7 @@ mod tests {
             "a chat moved to Codex is not offered Claude's models: {offered}");
 
         let stored = database.get_session("session-1".into()).await.unwrap().unwrap();
-        assert_eq!(stored.brand, "codex");
+        assert_eq!(stored.provider, "codex");
         assert_eq!(stored.external_id, None, "the Claude conversation is not resumed under Codex");
         assert_ne!(stored.model.as_deref(), Some("opus"), "Claude's model is not carried to Codex");
         assert_ne!(stored.permission_mode, "acceptEdits");
@@ -4378,9 +4521,9 @@ mod tests {
         // back must not make an older Codex mark look stale and re-read.
         registry.execute(&command(
             CommandKind::SessionProfile,
-            json!({"sessionId":"session-1","brand":"claude","profileId":"system"}),
+            json!({"sessionId":"session-1","provider":"claude","profileId":"system"}),
         )).await.unwrap();
-        assert_eq!(database.get_session("session-1".into()).await.unwrap().unwrap().brand, "claude");
+        assert_eq!(database.get_session("session-1".into()).await.unwrap().unwrap().provider, "claude");
         assert_eq!(
             super::super::provider_reconciliation::complete_history_choice(&database, "session-1").await.unwrap(),
             super::super::provider_reconciliation::HistoryChoice::Leave,
@@ -4445,7 +4588,7 @@ mod tests {
         registry
             .execute(&command(
                 CommandKind::ProviderDefaultsWrite,
-                json!({"brand":"claude","kind":"effort","value":"high"}),
+                json!({"provider":"claude","kind":"effort","value":"high"}),
             ))
             .await
             .unwrap();
@@ -4453,7 +4596,7 @@ mod tests {
             registry
                 .execute(&command(
                     CommandKind::ProviderDefaultsRead,
-                    json!({"brand":"claude"}),
+                    json!({"provider":"claude"}),
                 ))
                 .await
                 .unwrap()["effort"],
@@ -4463,11 +4606,11 @@ mod tests {
         let opened = registry
             .execute(&command(
                 CommandKind::SessionStart,
-                json!({"brand":"claude"}),
+                json!({"provider":"claude"}),
             ))
             .await
             .unwrap();
-        assert_eq!(opened, json!({"id":"session-1","brand":"claude"}));
+        assert_eq!(opened, json!({"id":"session-1","provider":"claude"}));
         let sent = registry
             .execute(&command(
                 CommandKind::PromptSend,
@@ -4489,7 +4632,7 @@ mod tests {
         assert!(registry
             .execute(&command(
                 CommandKind::SessionStart,
-                json!({"brand":"broken"}),
+                json!({"provider":"broken"}),
             ))
             .await
             .is_err());
@@ -4499,7 +4642,7 @@ mod tests {
     /// A default is a fact about the account it is saved under.
     ///
     /// Starring a model while working on the work profile writes the work
-    /// account's settings file. The owner's own directory — the one their
+    /// account's settings file. The user's own directory — the one their
     /// terminal reads — must be left exactly as it was, or a preference set
     /// inside one account would silently follow them into the other.
     #[tokio::test]
@@ -4531,7 +4674,7 @@ mod tests {
         registry
             .execute(&command(
                 CommandKind::ProviderDefaultsWrite,
-                json!({"brand":"claude","kind":"effort","value":"high","profileId":work.id}),
+                json!({"provider":"claude","kind":"effort","value":"high","profileId":work.id}),
             ))
             .await
             .unwrap();
@@ -4540,7 +4683,7 @@ mod tests {
             registry
                 .execute(&command(
                     CommandKind::ProviderDefaultsRead,
-                    json!({"brand":"claude","profileId":work.id}),
+                    json!({"provider":"claude","profileId":work.id}),
                 ))
                 .await
                 .unwrap()["effort"],
@@ -4550,7 +4693,7 @@ mod tests {
             registry
                 .execute(&command(
                     CommandKind::ProviderDefaultsRead,
-                    json!({"brand":"claude"}),
+                    json!({"provider":"claude"}),
                 ))
                 .await
                 .unwrap()["effort"],
@@ -4559,7 +4702,7 @@ mod tests {
         );
         assert!(
             !home.join(".claude/settings.json").exists(),
-            "the owner's own settings file was not even created"
+            "the user's own settings file was not even created"
         );
         assert!(profiles
             .chat_dir("claude", Some(&work.id))
@@ -4574,7 +4717,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "session-1".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: Some("external-1".into()),
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -4614,7 +4757,7 @@ mod tests {
         registry
             .execute(&command(
                 CommandKind::SessionStart,
-                json!({"brand":"claude"}),
+                json!({"provider":"claude"}),
             ))
             .await
             .unwrap();
@@ -4625,7 +4768,7 @@ mod tests {
                 json!({
                     "sessionId":"stale-client-id",
                     "externalId":"external-1",
-                    "brand":"claude"
+                    "provider":"claude"
                 }),
             ))
             .await
@@ -4652,7 +4795,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let mut session = crate::workbench::store::Session {
             id: "saved".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -4705,7 +4848,7 @@ mod tests {
             ));
     }
 
-    /// Reading a brand-new local chat by address does not put it to sleep.
+    /// Reading a new local chat by address does not put it to sleep.
     ///
     /// Starting a chat navigates straight to it, so this read happens within a
     /// breath of the chat being made. A local chat waiting to be told its
@@ -4719,7 +4862,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "waiting".into(),
-                brand: super::super::local::BRAND.into(),
+                provider: super::super::local::PROVIDER.into(),
                 external_id: None,
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -4794,7 +4937,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let chat = |id: &str, state: &str| crate::workbench::store::Session {
             id: id.into(),
-            brand: super::super::local::BRAND.into(),
+            provider: super::super::local::PROVIDER.into(),
             external_id: None,
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -4893,7 +5036,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "saved".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: Some("external".into()),
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -5021,19 +5164,19 @@ mod tests {
         );
         let external_pids = |registry: &WorkbenchRegistry| {
             registry
-                .provider_holds(&proc_root, 1_000)
+                .external_sessions(&proc_root, 1_000)
                 .into_iter()
                 .flat_map(|hold| hold.pids)
                 .collect::<Vec<_>>()
         };
         assert_eq!(registry.provider_ownership(&proc_root, 1_000).ours.len(), 1);
 
-        // SIGKILL: the environment is gone before the pid leaves the table,
+        // SIGKILL: the environment has been removed before the pid leaves the table,
         // and the marker, which the provider never got to delete, remains.
         std::fs::write(process.join("environ"), "").unwrap();
         std::fs::write(process.join("stat"), stat("R", "777")).unwrap();
         assert!(external_pids(&registry).is_empty());
-        // Waiting to be reaped is not holding anything.
+        // A zombie process waiting to be reaped has nothing open.
         std::fs::write(process.join("stat"), stat("Z", "777")).unwrap();
         assert!(registry.provider_ownership(&proc_root, 1_000).ours.is_empty());
         assert!(external_pids(&registry).is_empty());
@@ -5065,7 +5208,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "session-1".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: Some("owned-thread".into()),
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -5156,7 +5299,7 @@ mod tests {
         let sent = registry
             .execute(&command(
                 CommandKind::PromptSend,
-                json!({"sessionId":"session-1", "brand":"claude", "text":"continue"}),
+                json!({"sessionId":"session-1", "provider":"claude", "text":"continue"}),
             ))
             .await
             .unwrap();
@@ -5184,7 +5327,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "session-1".into(),
-                brand: "claude".into(),
+                provider: "claude".into(),
                 external_id: Some("external-thread".into()),
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -5209,13 +5352,13 @@ mod tests {
             .await
             .unwrap();
 
-        let mut holder = OwnedChild(
+        let mut child = OwnedChild(
             std::process::Command::new("sleep")
                 .arg("60")
                 .spawn()
                 .unwrap(),
         );
-        let pid = holder.0.id();
+        let pid = child.0.id();
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
         let close = stat.rfind(')').unwrap();
         let proc_start = stat[close + 1..].split_whitespace().nth(19).unwrap();
@@ -5247,11 +5390,11 @@ mod tests {
         let refused = registry
             .execute(&command(
                 CommandKind::PromptSend,
-                json!({"sessionId":"session-1", "brand":"claude", "text":"continue"}),
+                json!({"sessionId":"session-1", "provider":"claude", "text":"continue"}),
             ))
             .await
             .unwrap_err();
-        assert_eq!(refused, "Another program has this chat open");
+        assert_eq!(refused, "This chat is open in another app");
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert!(external::pid_alive(pid, Path::new("/proc")));
 
@@ -5259,7 +5402,7 @@ mod tests {
             .execute(&command(
                 CommandKind::PromptSend,
                 json!({
-                    "sessionId":"session-1", "brand":"claude",
+                    "sessionId":"session-1", "provider":"claude",
                     "takeover":true, "text":"continue"
                 }),
             ))
@@ -5267,7 +5410,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(holder.0.try_wait().unwrap().is_some());
+        assert!(child.0.try_wait().unwrap().is_some());
         registry.shutdown().await;
     }
 
@@ -5279,7 +5422,7 @@ mod tests {
     struct RefusesTeardown;
 
     impl ProviderDriver for RefusesTeardown {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "claude"
         }
         fn command<'a>(&'a mut self, _: &'a Command) -> DriverFuture<'a> {
@@ -5299,7 +5442,7 @@ mod tests {
     }
 
     impl ProviderDriver for DroppedDriver {
-        fn brand(&self) -> &'static str {
+        fn provider(&self) -> &'static str {
             "codex"
         }
         fn command<'a>(&'a mut self, _: &'a Command) -> DriverFuture<'a> {

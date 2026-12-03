@@ -9,7 +9,7 @@
  * the screen can be hiding it.
  *
  * A phone has no room for two panes, so there the diff still takes the
- * conversation's place (bw-rx1y.4), and the place the reader had got to in the
+ * conversation's place (bw-rx1y.4), and the place the user had got to in the
  * conversation is still theirs when they come back — which is why the
  * transcript is hidden there rather than unmounted.
  */
@@ -41,8 +41,8 @@ vi.mock('@/workbench/use-session', async (real) => {
 vi.mock('@/workbench/live', () => ({
   useChatNames: () => new Map(),
   useHeardFromOutside: () => 0,
-  useHeldFactsAreOld: () => false,
-  useHolds: () => new Map(),
+  useExternalSessionsStale: () => false,
+  useExternalSessionMap: () => new Map(),
   useLiveSessions: () => [],
   useLiveSessionWhere: () => undefined,
   usePlanUsage: () => ({ available: false, plan: null, session: null, week: null, opus: null, at: null }),
@@ -52,7 +52,7 @@ vi.mock('@/workbench/live', () => ({
 
 vi.mock('@/workbench/chat-sidebar', () => ({ ChatSidebar: () => null }));
 
-/** The three switches, held by the test so a case can set any of them. */
+/** The three switches, owned by the test so a case can set any of them. */
 const switches = vi.hoisted(() => ({ right: true, git: true, diff: true }));
 /** The diff's one switch, flipped. */
 const flipDiff = vi.hoisted(() => vi.fn());
@@ -109,7 +109,7 @@ function transcript() {
   return screen.getByTestId('transcript');
 }
 
-/** Whether the conversation is what the reader is actually looking at. */
+/** Whether the conversation is what the user is actually looking at. */
 function transcriptShowing() {
   // Hidden rather than unmounted, so "gone" is a class on a pane that is still
   // there — and the whole point of the choice is that it is still there.
@@ -177,7 +177,7 @@ describe('the chat shows its diff beside the conversation', () => {
     expect(flipDiff).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the conversation alone when the reader has not asked for the diff', async () => {
+  it('keeps the conversation alone when the user has not asked for the diff', async () => {
     switches.diff = false;
     await chat();
 
@@ -193,7 +193,7 @@ describe('the chat shows its diff beside the conversation', () => {
 
     expect(
       screen.queryByTestId('git-diff-pane'),
-      'the diff went away with a panel the reader did not close it from',
+      'the diff went away with a panel the user did not close it from',
     ).toBeInTheDocument();
     expect(transcriptShowing()).toBe(true);
   });
@@ -224,7 +224,7 @@ describe('the chat shows its diff beside the conversation', () => {
     switches.diff = false;
     const drawn = await chat();
 
-    // The reader scrolls up into the history, away from the end.
+    // The user scrolls up into the history, away from the end.
     const pane = transcript();
     Object.defineProperty(pane, 'scrollHeight', { configurable: true, value: 4_000 });
     Object.defineProperty(pane, 'clientHeight', { configurable: true, value: 600 });
@@ -254,7 +254,7 @@ describe('the chat shows its diff beside the conversation', () => {
     expect(transcriptShowing()).toBe(true);
     expect(
       transcript().scrollTop,
-      'coming back from the diff dropped the reader somewhere other than where they were',
+      'coming back from the diff dropped the user somewhere other than where they were',
     ).toBe(1_234);
   });
 });

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+
 import { EMPTY, foldAll, reduce } from '@/workbench/fold';
 import type { WbpEvent } from '@/workbench/protocol';
 
-const started = (seq: number, brand: string) =>
-  ({ type: 'session.started', sessionId: 's', seq, at: 'now', brand, externalId: null, model: null, cwd: '/p', permissionMode: 'default' }) as unknown as WbpEvent;
+const started = (seq: number, provider: string) =>
+  ({ type: 'session.started', sessionId: 's', seq, at: 'now', provider, externalId: null, model: null, cwd: '/p', permissionMode: 'default' }) as unknown as WbpEvent;
 const menu = (seq: number) =>
   ({ type: 'session.menu', sessionId: 's', seq, at: 'now', models: [{ id: 'opus', label: 'Opus' }] }) as unknown as WbpEvent;
 
@@ -12,7 +13,7 @@ describe('a chat switched to another provider', () => {
 
   it('stops offering the old provider’s models, live and on reload', () => {
     const live = events.reduce(reduce, EMPTY);
-    expect(live.brand).toBe('codex');
+    expect(live.provider).toBe('codex');
     expect(live.menu.models).toEqual([]);
     expect(foldAll(events).menu.models).toEqual([]);
   });

@@ -30,11 +30,11 @@ const wait = (ms) => new Promise((go) => setTimeout(go, ms));
 
 /** Retried, because a few hundred searches in a row is enough to be throttled. */
 async function json(url, tries = 4) {
-  for (let go = 0; ; go += 1) {
+  for (let attempt = 0; ; attempt += 1) {
     const r = await fetch(url, { headers: { 'user-agent': 'atelier-catalogue-builder' } }).catch(() => null);
     if (r?.ok) return r.json();
-    if (go + 1 >= tries) throw new Error(`${r?.status ?? 'no answer'} ${url}`);
-    await wait(500 * 2 ** go);
+    if (attempt + 1 >= tries) throw new Error(`${r?.status ?? 'no response'} ${url}`);
+    await wait(500 * 2 ** attempt);
   }
 }
 
@@ -125,7 +125,7 @@ async function registryFor(project) {
   if (!key) return null;
   const term = key.split('/').pop();
   const body = await json(`${REGISTRY}?version=latest&limit=50&search=${encodeURIComponent(term)}`).catch((e) => {
-    process.stderr.write(`\n  no answer for ${term}: ${e.message}\n`);
+    process.stderr.write(`\n  no response for ${term}: ${e.message}\n`);
     return null;
   });
   for (const row of body?.servers ?? []) {
@@ -175,7 +175,7 @@ export function launch(server, image, pass = []) {
   if (remote?.url) return { transport: 'http', url: remote.url };
   if (image) {
     // `-e NAME` with no value forwards the variable the client already set on
-    // the docker process, which is how the reader's answers reach the server.
+    // the docker process, which is how the user's answers reach the server.
     const forward = pass.flatMap((name) => ['-e', name]);
     return { transport: 'stdio', command: 'docker', args: ['run', '-i', '--rm', ...forward, image.split('@')[0]], container: true };
   }
@@ -234,7 +234,7 @@ async function main() {
       it.icon = it.icon ?? also.icon;
       it.image = it.image ?? also.image;
       const server = found[n];
-      // What the reader has to supply: the registry's required variables when
+      // What the user has to supply: the registry's required variables when
       // it knows the server, and Docker's declared secrets when it does not.
       const wanted = server
         ? needs(server)

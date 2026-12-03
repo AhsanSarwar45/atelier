@@ -1,9 +1,9 @@
 /**
  * Nothing destructive happens on one press (bw-8nwh.3).
  *
- * Discard, Discard all and Delete each throw away work git keeps no copy of:
- * an unstaged edit that is discarded is gone, and a file git has never been
- * told about that is deleted is gone from the disk. So each of them asks
+ * Discard, Discard all and Delete each discard work git does not store:
+ * an unstaged edit that is discarded has been removed, and a file git has never been
+ * told about that is deleted has been removed from the disk. So each of them asks
  * first, and the asking is the app's own modal dialog (bw-ahf2.1) rather than
  * the browser's `window.confirm` — which is drawn outside the app, blocks the
  * page while it is up, and cannot be reached by the end-to-end run without
@@ -58,7 +58,7 @@ const REPO = '/tmp/a-project';
 const CHANGED = 'src/changed.ts';
 
 /** And the one git has never been told about, which would be deleted. */
-const NEW = 'brand-new.ts';
+const NEW = 'new-file.ts';
 
 const CHANGED_AND_NEW: GitStatus = {
   branch: 'a-line-of-work',
@@ -222,7 +222,7 @@ describe('the panel asks before it throws work away', () => {
 
     fireEvent.click(screen.getByTestId('git-discard-all'));
     const asking = await screen.findByTestId('git-confirm-dialog');
-    // The reader has to know this is not the button that eats their .env.
+    // The user has to know this is not the button that eats their .env.
     expect(asking).toHaveTextContent(/ignored files are kept/i);
     expect(calls.discardAll).not.toHaveBeenCalled();
 

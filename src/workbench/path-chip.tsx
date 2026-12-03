@@ -26,7 +26,7 @@
  * ## Where a click goes
  *
  * Into the Files tab, which is this app's own viewer (bw-g3o3.9); Alt-click
- * still leaves for the reader's editor. WHERE that is decided is not here:
+ * still leaves for the user's editor. WHERE that is decided is not here:
  * this file knows how to read a chip and nothing about the project, the
  * address or the router, and is handed an `OpenPath` to call
  * (`open-path.tsx`). That is what lets a chip drawn in a card field open the
@@ -55,7 +55,7 @@ export type PathLook = 'badge' | 'link';
  */
 export const ChipsInAControl = createContext(false);
 
-/** A file named in a message. Its words are the reader's, not the address. */
+/** A file named in a message. Its words are the user's, not the address. */
 export function PathChip({
   absolute,
   raw,
@@ -160,7 +160,7 @@ export function targetOf(chip: HTMLElement): PathTarget {
 /**
  * A click somewhere in a conversation, answered if it landed on a file.
  *
- * Plain click opens the file in the Files tab, which keeps the reader in the
+ * Plain click opens the file in the Files tab, which keeps the user in the
  * app. Alt-click opens their editor, on the line the address named when it
  * named one — the escape hatch, kept one modifier away. Returns whether it was
  * a chip, so the caller knows to stop the click going any further.

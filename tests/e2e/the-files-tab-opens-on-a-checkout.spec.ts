@@ -51,7 +51,7 @@ async function offered(page: Page, atLeast: number): Promise<string[]> {
   return rows.allInnerTexts();
 }
 
-test('the Files tab opens on a checkout the reader chose, and remembers it', async ({
+test('the Files tab opens on a checkout the user chose, and remembers it', async ({
   page,
   request,
 }) => {
@@ -101,7 +101,7 @@ test('the Files tab opens on a checkout the reader chose, and remembers it', asy
       { timeout: WAIT },
     ).toBe(worktree);
 
-    // Dragged wider by hand, from the same handle the chat's rails use.
+    // Dragged wider manually, from the same handle the chat's rails use.
     const handle = page.getByTestId('left-panel-resizer');
     const before = (await page.getByTestId('files-rail').boundingBox())!.width;
     const grip = (await handle.boundingBox())!;

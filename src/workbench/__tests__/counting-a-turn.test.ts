@@ -6,7 +6,7 @@
  * silent: a wrong number is still a number, in both places at once, and until
  * this nothing exercised it (bw-96is.12).
  *
- * The rule it holds to is that the count belongs to the piece of work, not to
+ * The rule it holds to is that the count belongs to the task, not to
  * the event: an agent reading two files in a row publishes `running_tool`
  * twice, and starting again on the second would show a forty-second turn as one
  * (bw-f1q.17).
@@ -25,7 +25,7 @@ function had(over: Partial<{ state: SessionState; activity: string; busySince: s
 }
 
 describe('where the seconds on a working chat count from', () => {
-  it('carries on through the same piece of work said twice', () => {
+  it('continues through the same task said twice', () => {
     // The measured shape of it: the driver republishes its state as the answer
     // grows, and every one of those is the same turn.
     const on = countingFrom(had(), { state: 'running_tool', label: 'Reading live.ts', at: LATER });
@@ -34,7 +34,7 @@ describe('where the seconds on a working chat count from', () => {
 
   it('starts again when the words change, even in the same state', () => {
     const on = countingFrom(had(), { state: 'running_tool', label: 'Reading chat-state.ts', at: LATER });
-    expect(on, 'a new piece of work kept the old turn’s clock').toBe(LATER);
+    expect(on, 'a new task kept the old turn’s clock').toBe(LATER);
   });
 
   it('starts again when the state changes, even under the same words', () => {
@@ -52,9 +52,9 @@ describe('where the seconds on a working chat count from', () => {
     }
   });
 
-  it('counts while the chat is waiting on the reader, which is its own kind of waiting', () => {
+  it('counts while the chat is waiting on the user, which is its own kind of waiting', () => {
     // A question about a tool is not working, but how long it has been asked is
-    // exactly what the reader wants: the chip wears a hand and the same seconds.
+    // exactly what the user wants: the chip wears a hand and the same seconds.
     expect(countingFrom(undefined, { state: 'waiting_permission', label: 'Edit', at: LATER })).toBe(LATER);
   });
 

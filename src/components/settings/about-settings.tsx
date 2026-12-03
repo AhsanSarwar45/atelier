@@ -92,14 +92,14 @@ export function AboutSettings() {
 
         <SettingRow
           label="Latest release"
-          description={waiting ? 'An update is ready' : info?.latest ? 'Up to date' : undefined}
+          description={waiting ? 'Update available' : info?.latest ? 'Up to date' : undefined}
           data-testid="about-latest"
         >
           {info?.latest ? (
             <Version>v{info.latest}</Version>
           ) : (
             <span className="text-xs text-t-muted">
-              {checking ? 'Checking…' : 'Could not check'}
+              {checking ? 'Checking…' : "Couldn't check for updates"}
             </span>
           )}
           <Button
@@ -121,7 +121,7 @@ export function AboutSettings() {
         {skipped && (
           <SettingRow
             label="Skipped"
-            description="You will not be told about this one"
+            description="You won't be notified about this version"
             data-testid="about-skipped"
           >
             <Version>v{skipped}</Version>
@@ -147,7 +147,7 @@ export function AboutSettings() {
               canUpdate
                 ? how === 'homebrew'
                   ? 'Runs through Homebrew, then restarts'
-                  : 'Downloads, checks, then restarts'
+                  : 'Downloads, verifies, and restarts'
                 : 'No build for this platform yet'
             }
             stack={run.phase !== 'idle'}
@@ -173,7 +173,7 @@ export function AboutSettings() {
                 <Button asChild variant="outline" size="sm">
                   <a href={info.download_url} target="_blank" rel="noopener noreferrer">
                     <ExternalLink aria-hidden="true" />
-                    Get it from GitHub
+                    Download from GitHub
                   </a>
                 </Button>
               )
@@ -214,7 +214,7 @@ export function AboutSettings() {
               hiding the control because of it left no way to skip the release
               actually being offered. */}
           {skipped !== info?.latest && (
-            <SettingRow label="Not now" description="Stop being told about this version">
+            <SettingRow label="Skip this version" description="You won't be notified about this version">
               <Button
                 variant="outline"
                 size="sm"

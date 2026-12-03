@@ -46,7 +46,7 @@ test('a Claude chat switches to Codex and carries on', async ({ page, request })
 
   try {
     const started = await request.post('/api/workbench/command', {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' },
     });
     expect(started.ok(), await started.text()).toBeTruthy();
     const chat = await started.json() as { id: string };
@@ -56,7 +56,7 @@ test('a Claude chat switches to Codex and carries on', async ({ page, request })
     await say(page, `Remember the code word ${WORD}. Reply with only: OK`);
 
     const row = page.locator(`[data-testid="restore-row"][data-row-key="${chat.id}"]`);
-    await expect(row).toHaveAttribute('data-brand', 'claude');
+    await expect(row).toHaveAttribute('data-provider', 'claude');
     await row.click({ button: 'right' });
     await page.getByTestId('chat-menu-switch-provider').click();
     const dialog = page.getByTestId('switch-provider-dialog');
@@ -67,7 +67,7 @@ test('a Claude chat switches to Codex and carries on', async ({ page, request })
     await dialog.getByTestId('switch-provider-confirm').click();
     await expect(dialog).toBeHidden();
 
-    await expect(row).toHaveAttribute('data-brand', 'codex', { timeout: 30_000 });
+    await expect(row).toHaveAttribute('data-provider', 'codex', { timeout: 30_000 });
     expect(await times(page)).toBe(1);
 
     // Before the next message wakes it, the chat already offers Codex's own
@@ -97,7 +97,7 @@ test('a Claude chat switches to Codex and carries on', async ({ page, request })
     // The Claude conversation it left is this chat's past, not a second chat.
     await expect(page.getByTestId('restore-row')).toHaveCount(1);
     await page.reload();
-    await expect(row).toHaveAttribute('data-brand', 'codex', { timeout: 60_000 });
+    await expect(row).toHaveAttribute('data-provider', 'codex', { timeout: 60_000 });
     await expect(page.getByTestId('restore-row')).toHaveCount(1);
   } finally {
     await request.delete(`/api/projects/${project.id}`);

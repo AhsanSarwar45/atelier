@@ -10,7 +10,7 @@
 pub mod catalog;
 pub mod checks;
 pub mod cli;
-pub mod gate;
+pub mod check_state;
 pub mod switch;
 pub mod git;
 pub mod types;
@@ -39,7 +39,7 @@ pub(crate) fn decided(mut payload: Value) -> Value {
     payload
 }
 
-use super::store::Store;
+use super::store::{legacy_names, Store};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS task (
   created_by TEXT,
   plan TEXT NOT NULL,
   result TEXT,
-  shortfalls INTEGER NOT NULL DEFAULT 0,
+  unmet_criteria INTEGER NOT NULL DEFAULT 0,
   blocked TEXT,
   cancel_reason TEXT,
   pending_amend TEXT,
@@ -99,7 +99,7 @@ CREATE INDEX IF NOT EXISTS task_proposal_by_session ON task_proposal(session_id,
 
 pub const AGENT_ACTIONS: &[&str] = &["create", "propose", "start", "check", "block", "unblock", "amend", "done", "cancel", "take", "note"];
 pub const OWNER_ACTIONS: &[&str] = &["approve", "reopen", "undo_amend", "cancel", "release", "answer_proposal", "create", "note"];
-/// The owner's answers to a proposal (`propose`); `changes` (Request
+/// The user's answers to a proposal (`propose`); `changes` (Request
 /// changes, with a note) is answered by `request_changes`.
 pub const PROPOSAL_CHOICES: &[&str] = &["create", "just_do_it", "cancel"];
 pub const STATUSES: &[&str] = &["todo", "in_progress", "blocked", "review", "done", "cancelled"];
@@ -114,13 +114,15 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
     if !has_checks {
         connection.execute_batch("ALTER TABLE task ADD COLUMN checks TEXT;")?;
     }
-    // Test-first checks (checks.rs): what approval locked, the runs, the flags.
-    // Editable types (catalog.rs): the reason given for each type, and a
-    // custom type's {description, code, review} as it was at create.
+    // Test-first checks (checks.rs): the task's check state (what approval
+    // locked, the runs, the flags) and the proposal's flags. Editable types
+    // (catalog.rs): the reason given for each type, and a custom type's
+    // {description, code, review} as it was at create.
+    legacy_names::rename_check_state_column(connection)?;
     for (table, column) in [
-        ("task", "gate"), ("task_proposal", "flags"),
+        ("task", "check_state"), ("task_proposal", "flags"),
         ("task", "decisions"), ("task", "type_def"), ("task_proposal", "decisions"), ("task_proposal", "type_def"),
-        // The owner's note when they ask for changes to a proposal.
+        // The user's note when they ask for changes to a proposal.
         ("task_proposal", "note"),
     ] {
         let has = connection
@@ -159,7 +161,7 @@ pub fn release_session(connection: &Connection, session_id: &str, now: i64) -> r
             &json!({"from": session_id, "reason": "session deleted"}))?;
     }
     // A proposal waits on the chat that made it; with the chat gone nobody
-    // would hear the owner's answer.
+    // would hear the user's answer.
     connection.execute(
         "UPDATE task_proposal SET status = 'cancelled', decided_at = ?2 WHERE session_id = ?1 AND status = 'pending'",
         params![session_id, now],
@@ -224,7 +226,7 @@ pub struct TaskRow {
     pub created_by: Option<String>,
     pub plan: Value,
     pub result: Option<Value>,
-    pub shortfalls: bool,
+    pub unmet_criteria: bool,
     pub blocked: Option<Value>,
     pub cancel_reason: Option<String>,
     pub pending_amend: Option<Value>,
@@ -239,9 +241,9 @@ pub struct TaskRow {
     /// A task under the check rules (checks.rs): `{hashes: {files, harness},
     /// runs: {ITEM: {CHECK: run}}, flags: [flag], startCommit, baseline:
     /// {ITEM: {CHECK: {p50, samples}}}}`. None for a task made before checks.
-    pub gate: Option<Value>,
+    pub check_state: Option<Value>,
     /// `{TYPE: reason}`: why the agent chose the task's type and declined
-    /// each other one (Null for a task made before, or by the owner).
+    /// each other one (Null for a task made before, or by the user).
     pub decisions: Value,
     /// A custom type's `{name, description, code, review}` as it was when
     /// the task was made; None for a built-in type.
@@ -249,7 +251,7 @@ pub struct TaskRow {
 }
 
 const COLUMNS: &str = "project_id, number, type, title, why, status, session_id, created_by, plan, result,
-    shortfalls, blocked, cancel_reason, pending_amend, created_at, updated_at, started_at, finished_at, checks, gate,
+    unmet_criteria, blocked, cancel_reason, pending_amend, created_at, updated_at, started_at, finished_at, checks, check_state,
     decisions, type_def";
 
 fn json_column(row: &Row, index: usize) -> rusqlite::Result<Option<Value>> {
@@ -270,7 +272,7 @@ fn task_row(row: &Row) -> rusqlite::Result<TaskRow> {
         created_by: row.get(7)?,
         plan: json_column(row, 8)?.unwrap_or(Value::Null),
         result: json_column(row, 9)?,
-        shortfalls: row.get::<_, i64>(10)? != 0,
+        unmet_criteria: row.get::<_, i64>(10)? != 0,
         blocked: json_column(row, 11)?,
         cancel_reason: row.get(12)?,
         pending_amend: json_column(row, 13)?,
@@ -279,7 +281,7 @@ fn task_row(row: &Row) -> rusqlite::Result<TaskRow> {
         started_at: row.get(16)?,
         finished_at: row.get(17)?,
         checks: json_column(row, 18)?,
-        gate: json_column(row, 19)?,
+        check_state: json_column(row, 19)?,
         decisions: json_column(row, 20)?.unwrap_or(Value::Null),
         type_def: json_column(row, 21)?,
     })
@@ -357,9 +359,9 @@ fn save(connection: &Connection, task: &TaskRow) -> rusqlite::Result<()> {
         params![
             task.project_id, task.number, task.kind, task.title, task.why, task.status,
             task.session_id, task.created_by, task.plan.to_string(), text(&task.result),
-            task.shortfalls as i64, text(&task.blocked), task.cancel_reason, text(&task.pending_amend),
+            task.unmet_criteria as i64, text(&task.blocked), task.cancel_reason, text(&task.pending_amend),
             task.created_at, task.updated_at, task.started_at, task.finished_at, text(&task.checks),
-            text(&task.gate), (!task.decisions.is_null()).then(|| task.decisions.to_string()), text(&task.type_def),
+            text(&task.check_state), (!task.decisions.is_null()).then(|| task.decisions.to_string()), text(&task.type_def),
         ],
     )?;
     Ok(())
@@ -387,7 +389,7 @@ pub fn notes(connection: &Connection, project: &str, number: i64) -> rusqlite::R
     Ok(rows)
 }
 
-/// The HTTP shape of a task (camelCase), with the holding session's name.
+/// The HTTP shape of a task (camelCase), with the name of the session it is assigned to.
 pub fn to_json(store: &Store, task: &TaskRow) -> Value {
     let session_title = task.session_id.as_ref().and_then(|id| {
         store
@@ -400,19 +402,19 @@ pub fn to_json(store: &Store, task: &TaskRow) -> Value {
         "projectId": task.project_id, "number": task.number, "type": task.kind,
         "title": task.title, "why": task.why, "status": task.status,
         "sessionId": task.session_id, "sessionTitle": session_title, "createdBy": task.created_by,
-        "plan": task.plan, "result": task.result, "shortfalls": task.shortfalls,
+        "plan": task.plan, "result": task.result, "unmetCriteria": task.unmet_criteria,
         "decisions": task.decisions, "typeDef": task.type_def, "shape": types::shape(&task.kind),
         "blocked": task.blocked, "cancelReason": task.cancel_reason, "pendingAmend": task.pending_amend,
         "createdAt": task.created_at, "updatedAt": task.updated_at,
         "startedAt": task.started_at, "finishedAt": task.finished_at,
         "checks": task.checks,
-        "checked": task.gate.is_some() || checks::is_checked(&task.plan),
-        "checkRuns": task.gate.as_ref().map(|gate| gate["runs"].clone()).filter(|runs| !runs.is_null()).unwrap_or_else(|| json!({})),
-        "checkFlags": task.gate.as_ref().map(|gate| gate["flags"].clone()).filter(|flags| !flags.is_null()).unwrap_or_else(|| json!([])),
-        "checkMet": task.gate.as_ref().map(|gate| gate["met"].clone()).filter(|met| !met.is_null()).unwrap_or_else(|| json!({})),
-        "checkBaseline": task.gate.as_ref().map(|gate| gate["baseline"].clone()).unwrap_or(Value::Null),
-        "startCommit": task.gate.as_ref().map(|gate| gate["startCommit"].clone()).unwrap_or(Value::Null),
-        "testCommandRun": task.gate.as_ref().map(|gate| gate["testCommand"].clone()).unwrap_or(Value::Null),
+        "checked": task.check_state.is_some() || checks::is_checked(&task.plan),
+        "checkRuns": task.check_state.as_ref().map(|state| state["runs"].clone()).filter(|runs| !runs.is_null()).unwrap_or_else(|| json!({})),
+        "checkFlags": task.check_state.as_ref().map(|state| state["flags"].clone()).filter(|flags| !flags.is_null()).unwrap_or_else(|| json!([])),
+        "checkMet": task.check_state.as_ref().map(|state| state["met"].clone()).filter(|met| !met.is_null()).unwrap_or_else(|| json!({})),
+        "checkBaseline": task.check_state.as_ref().map(|state| state["baseline"].clone()).unwrap_or(Value::Null),
+        "startCommit": task.check_state.as_ref().map(|state| state["startCommit"].clone()).unwrap_or(Value::Null),
+        "testCommandRun": task.check_state.as_ref().map(|state| state["testCommand"].clone()).unwrap_or(Value::Null),
         "cells": super::grids::task_cells(store.connection(), &task.project_id, task.number).unwrap_or_default(),
         "claimShape": super::grids::cell_shape(store.connection(), &task.project_id, task.number).unwrap_or(Value::Null),
         "notes": notes(store.connection(), &task.project_id, task.number).unwrap_or_default(),
@@ -440,11 +442,11 @@ pub struct Request {
     /// `feature` or `bug` that changes any must carry screenshots.
     pub visual_files: Vec<String>,
     /// For a task under the check rules: what the route ran and hashed
-    /// before the write (checks.rs, `Gate`).
-    pub gate: Option<checks::Gate>,
+    /// before the write (checks.rs, `CheckResults`).
+    pub check_results: Option<checks::CheckResults>,
     /// The types the project offers (catalog.rs), read by the route.
     pub types: catalog::Catalog,
-    /// The owner turned Require approval off (`switch::approval`): an
+    /// The user turned Require approval off (`switch::approval`): an
     /// agent's create needs no `@task`.
     pub approval_off: bool,
     pub now: i64,
@@ -480,11 +482,11 @@ fn payload_text<'a>(payload: &'a Value, key: &str, what: &str) -> Result<&'a str
     }
 }
 
-fn held_by(task: &TaskRow, session: &str) -> Result<(), TaskError> {
+fn assigned_to(task: &TaskRow, session: &str) -> Result<(), TaskError> {
     match task.session_id.as_deref() {
-        Some(holder) if holder == session => Ok(()),
-        Some(holder) => refuse(format!(
-            "#{} is held by session {holder}, not this one; run `atelier task take {}` to move it here",
+        Some(assignee) if assignee == session => Ok(()),
+        Some(assignee) => refuse(format!(
+            "#{} is assigned to session {assignee}, not this one; run `atelier task take {}` to move it here",
             task.number, task.number
         )),
         None => refuse(format!(
@@ -698,14 +700,14 @@ pub struct Draft {
     pub plan: Value,
     /// Grid cells the task works on; it references them, and they do not depend on it.
     pub cells: Vec<super::grids::CellRef>,
-    /// `{TYPE: reason}` (Null when the owner made the task).
+    /// `{TYPE: reason}` (Null when the user made the task).
     pub decisions: Value,
     /// A custom type's definition (Task.type_def).
     pub type_def: Option<Value>,
 }
 
 /// Who wrote a draft: an agent gives a reason for every type and answers
-/// every default item of its type; the server, building the owner's task
+/// every default item of its type; the server, building the user's task
 /// from grid cells, adds the default items for the agent to answer at start.
 #[derive(Clone, Copy, PartialEq)]
 enum Author {
@@ -812,14 +814,14 @@ fn answers_defaults(kind: &str, plan: &Value, entry: &catalog::Entry, author: Au
     Ok(())
 }
 
-/// A new task's gate (checks.rs): for a plan with checks, what approval
+/// A new task's check state (checks.rs): for a plan with checks, what approval
 /// locks (the files' hashes, from the route) and the lint's flags. Refused
 /// while a check file is missing: the agent writes the checks first.
-fn approved_gate(plan: &Value, gate: Option<&checks::Gate>, flags: Vec<Value>) -> Result<Option<Value>, TaskError> {
+fn approved_check_state(plan: &Value, check_results: Option<&checks::CheckResults>, flags: Vec<Value>) -> Result<Option<Value>, TaskError> {
     if !checks::is_checked(plan) {
         return Ok(None);
     }
-    let found = gate.cloned().unwrap_or_default();
+    let found = check_results.cloned().unwrap_or_default();
     missing_check_files(&found)?;
     Ok(Some(json!({
         "hashes": checks::approved_hashes(&found.hashes, &found.harness),
@@ -827,13 +829,13 @@ fn approved_gate(plan: &Value, gate: Option<&checks::Gate>, flags: Vec<Value>) -
     })))
 }
 
-fn missing_check_files(gate: &checks::Gate) -> Result<(), TaskError> {
-    if gate.missing.is_empty() {
+fn missing_check_files(check_results: &checks::CheckResults) -> Result<(), TaskError> {
+    if check_results.missing.is_empty() {
         return Ok(());
     }
     refuse(format!(
         "check files are missing from the chat's folder: {}. Write each check's files first; approval locks them",
-        gate.missing.join(", ")
+        check_results.missing.join(", ")
     ))
 }
 
@@ -845,7 +847,7 @@ fn insert_task(
     now: i64,
     actor: &str,
     mut payload: Value,
-    gate: Option<Value>,
+    check_state: Option<Value>,
 ) -> Result<TaskRow, TaskError> {
     let number: i64 = connection.query_row(
         "SELECT COALESCE(MAX(number), 0) + 1 FROM task WHERE project_id = ?1",
@@ -863,7 +865,7 @@ fn insert_task(
         created_by: session.map(str::to_string),
         plan: draft.plan.clone(),
         result: None,
-        shortfalls: false,
+        unmet_criteria: false,
         blocked: None,
         cancel_reason: None,
         pending_amend: None,
@@ -872,7 +874,7 @@ fn insert_task(
         started_at: None,
         finished_at: None,
         checks: None,
-        gate,
+        check_state,
         decisions: draft.decisions.clone(),
         type_def: draft.type_def.clone(),
     };
@@ -886,7 +888,7 @@ fn insert_task(
     Ok(task)
 }
 
-/// Whether the owner's latest message in this chat asks for a task with a
+/// Whether the user's latest message in this chat asks for a task with a
 /// bare `@task`. Only then may an agent create one; otherwise it proposes.
 pub fn owner_asked_for_a_task(connection: &Connection, session: &str) -> rusqlite::Result<bool> {
     let latest: Option<String> = connection
@@ -907,8 +909,8 @@ pub fn owner_asked_for_a_task(connection: &Connection, session: &str) -> rusqlit
 
 /* ------------------------------------------------------------------ proposals */
 
-/// A task an agent asked the owner about (`atelier task propose`). It is not a
-/// task: it has no number and is in no list until the owner says Create task.
+/// A task an agent asked the user about (`atelier task propose`). It is not a
+/// task: it has no number and is in no list until the user says Create task.
 #[derive(Clone, Debug)]
 pub struct ProposalRow {
     pub project_id: String,
@@ -919,8 +921,8 @@ pub struct ProposalRow {
     pub why: String,
     pub plan: Value,
     /// `pending`, then `created`, `just_do_it`, `cancelled`,
-    /// `changes_requested` (the owner sent it back with a note) or
-    /// `superseded` (the chat proposed again before the owner answered).
+    /// `changes_requested` (the user sent it back with a note) or
+    /// `superseded` (the chat proposed again before the user answered).
     pub status: String,
     pub task_number: Option<i64>,
     pub created_at: i64,
@@ -933,7 +935,7 @@ pub struct ProposalRow {
     pub decisions: Value,
     /// A custom type's definition (Task.type_def).
     pub type_def: Option<Value>,
-    /// What the owner asked to change (`changes_requested`).
+    /// What the user asked to change (`changes_requested`).
     pub note: Option<String>,
 }
 
@@ -975,7 +977,7 @@ pub fn get_proposal(connection: &Connection, project: &str, id: i64) -> rusqlite
         .optional()
 }
 
-/// A chat's proposals still waiting for the owner, oldest first.
+/// A chat's proposals still waiting for the user, oldest first.
 pub fn pending_proposals(connection: &Connection, session: &str) -> rusqlite::Result<Vec<ProposalRow>> {
     let mut statement = connection.prepare(&format!(
         "SELECT {PROPOSAL_READ} FROM task_proposal WHERE session_id = ?1 AND status = 'pending' ORDER BY id"
@@ -996,7 +998,7 @@ pub fn proposal_json(proposal: &ProposalRow) -> Value {
     })
 }
 
-/// The card `atelier task propose` prints: the draft and the owner's three buttons.
+/// The card `atelier task propose` prints: the draft and the user's three buttons.
 pub fn proposal_widget(proposal: &Value) -> Result<String, String> {
     super::media::widget_block(&json!({"type": "task", "event": "propose", "proposal": proposal}))
 }
@@ -1007,14 +1009,14 @@ pub fn propose(
     project: &str,
     session: &str,
     payload: &Value,
-    gate: Option<&checks::Gate>,
+    check_results: Option<&checks::CheckResults>,
     now: i64,
     types: &catalog::Catalog,
 ) -> Result<(ProposalRow, String), TaskError> {
     let draft = check_draft(payload, "propose", types, Author::Agent)?;
-    let flags = gate.map(|gate| gate.flags.clone()).unwrap_or_default();
-    if let Some(gate) = gate {
-        missing_check_files(gate)?;
+    let flags = check_results.map(|results| results.flags.clone()).unwrap_or_default();
+    if let Some(check_results) = check_results {
+        missing_check_files(check_results)?;
     }
     let connection = store.connection();
     super::grids::check_cells(connection, project, &draft.cells)?;
@@ -1044,7 +1046,7 @@ pub fn propose(
         note: None,
     };
     // A chat proposing again replaces its proposal still waiting: the newest
-    // plan is the one the owner answers.
+    // plan is the one the user answers.
     connection.execute(
         "UPDATE task_proposal SET status = 'superseded', decided_at = ?3
          WHERE project_id = ?1 AND session_id = ?2 AND status = 'pending'",
@@ -1065,20 +1067,20 @@ pub fn propose(
             proposal.type_def.as_ref().map(Value::to_string),
         ],
     )?;
-    let summary = "Proposed a task; it replaces any proposal of this chat still waiting. The owner answers on the card \
-        with Create task, Just do it, Cancel or Request changes. Stop here and end your turn without starting the work. The owner's answer arrives as your next message."
+    let summary = "Proposed a task; it replaces any proposal of this chat still waiting. The user answers on the card \
+        with Create task, Skip task, Cancel or Request changes. Stop here and end your turn without starting the work. The user's answer arrives as your next message."
         .to_string();
     Ok((proposal, summary))
 }
 
-/// The owner's answer to a proposal. `create` makes it a todo task in the
+/// The user's answer to a proposal. `create` makes it a todo task in the
 /// chat that proposed it; `just_do_it` and `cancel` discard it.
 pub fn answer_proposal(
     store: &Store,
     project: &str,
     id: i64,
     choice: &str,
-    gate: Option<&checks::Gate>,
+    check_results: Option<&checks::CheckResults>,
     now: i64,
 ) -> Result<(ProposalRow, Option<TaskRow>, Vec<String>), TaskError> {
     if !PROPOSAL_CHOICES.contains(&choice) {
@@ -1108,7 +1110,7 @@ pub fn answer_proposal(
             other => other,
         })?;
         let flags = proposal.flags.as_array().cloned().unwrap_or_default();
-        let locked = approved_gate(&draft.plan, gate, flags).map_err(|error| match error {
+        let locked = approved_check_state(&draft.plan, check_results, flags).map_err(|error| match error {
             TaskError::Refused(why) => TaskError::Refused(format!("the task cannot be created: {why}")),
             other => other,
         })?;
@@ -1131,7 +1133,7 @@ pub fn answer_proposal(
     Ok((proposal, task, grids))
 }
 
-/// The owner's Request changes: the proposal closes with their note, and
+/// The user's Request changes: the proposal closes with their note, and
 /// the chat's agent is told to propose again.
 pub fn request_changes(store: &Store, project: &str, id: i64, note: &str, now: i64) -> Result<ProposalRow, TaskError> {
     let note = note.trim();
@@ -1154,7 +1156,7 @@ pub fn request_changes(store: &Store, project: &str, id: i64, note: &str, now: i
     Ok(proposal)
 }
 
-/// What the proposing chat's agent is told of the owner's answer.
+/// What the proposing chat's agent is told of the user's answer.
 pub fn answer_prompt(proposal: &ProposalRow) -> String {
     match (proposal.status.as_str(), proposal.task_number) {
         ("changes_requested", _) => format!(
@@ -1167,14 +1169,14 @@ pub fn answer_prompt(proposal: &ProposalRow) -> String {
             proposal.title
         ),
         ("just_do_it", _) => format!(
-            "Owner chose Just do it for proposal \"{}\": do the work without a task.",
+            "Owner chose Skip task for proposal \"{}\": do the work without a task.",
             proposal.title
         ),
         _ => format!("Owner chose Cancel for proposal \"{}\": don't do this work.", proposal.title),
     }
 }
 
-/// The owner's Create task on the Grids screen: a todo task, held by
+/// The user's Create task on the Grids screen: a todo task, assigned to
 /// `session`, for the cells of `pick` that need work, which it references. The
 /// task, the grids touched, and what the chat is told.
 pub fn create_from_pick(
@@ -1183,7 +1185,7 @@ pub fn create_from_pick(
     session: &str,
     pick: &super::grids::Pick,
     prints: &super::grids::Prints,
-    gate: Option<&checks::Gate>,
+    check_results: Option<&checks::CheckResults>,
     now: i64,
     types: &catalog::Catalog,
 ) -> Result<(TaskRow, Vec<String>, String), TaskError> {
@@ -1198,13 +1200,13 @@ pub fn create_from_pick(
         payload["plan"]["requirements"] = json!(defaults);
     }
     let draft = check_draft(&payload, "create", types, Author::Owner)?;
-    let locked = approved_gate(&draft.plan, gate, Vec::new())?;
+    let locked = approved_check_state(&draft.plan, check_results, Vec::new())?;
     let task = insert_task(&transaction, project, Some(session), &draft, now, "owner", json!({"grid": pick.slug}), locked)?;
     let grids = super::grids::link(&transaction, project, task.number, &draft.cells)?;
     transaction.commit()?;
     let number = task.number;
     let prompt = format!(
-        "The owner created task #{number} from the {} grid ({}). Start it with `atelier task start {number}` and work \
+        "The user created task #{number} from the {} grid ({}). Start it with `atelier task start {number}` and work \
          through its cells: prove each with `atelier grid prove`, and mark N/A with `atelier grid na` where a requirement \
          does not apply.",
         pick.slug,
@@ -1213,10 +1215,10 @@ pub fn create_from_pick(
     Ok((task, grids, prompt))
 }
 
-/// The owner actions the holding chat's agent is told of (`owner_prompt`).
+/// The user actions the assigned chat's agent is told of (`owner_prompt`).
 pub const TOLD_ACTIONS: &[&str] = &["approve", "reopen", "undo_amend"];
 
-/// The chat to tell of an action that succeeded: the holding chat, when the
+/// The chat to tell of an action that succeeded: the assigned chat, when the
 /// owner approved or reopened the task or answered its plan change.
 pub fn told_chat<'a>(actor: &str, action: &str, task: &'a TaskRow) -> Option<&'a str> {
     (actor == "owner" && TOLD_ACTIONS.contains(&action)).then_some(())?;
@@ -1229,16 +1231,16 @@ fn sentence(note: &str) -> String {
     if note.ends_with(['.', '!', '?']) { note.to_string() } else { format!("{note}.") }
 }
 
-/// What the holding chat is told when the workflow approves its task. Like
-/// the owner's approval, it says nothing about merging or branches: merging
-/// is the owner's own call (`@merge`) or a workflow stage's.
+/// What the assigned chat is told when the workflow approves its task. Like
+/// the user's approval, it says nothing about merging or branches: merging
+/// is the user's own call (`@merge`) or a workflow stage's.
 pub fn workflow_approval(task: &TaskRow) -> String {
     format!("The workflow approved task #{} \"{}\".", task.number, task.title)
 }
 
-/// What the holding chat's agent is told when the owner approves or reopens
+/// What the assigned chat's agent is told when the user approves or reopens
 /// its task, or answers its plan change. `task` is the task after the action;
-/// `note` is the owner's, if any. An approval says only that: nothing about
+/// `note` is the user's, if any. An approval says only that: nothing about
 /// merging, branches or a base branch, which git can only guess. None for any
 /// other action.
 pub fn owner_prompt(action: &str, task: &TaskRow, note: &str) -> Option<String> {
@@ -1280,7 +1282,7 @@ pub fn open_section(connection: &Connection, session: &str) -> rusqlite::Result<
         }
     }
     for proposal in pending_proposals(connection, session)? {
-        lines.push(format!("proposal [awaiting the owner's answer] {}: {}", proposal.kind, proposal.title));
+        lines.push(format!("proposal [awaiting the user's answer] {}: {}", proposal.kind, proposal.title));
     }
     let grid_lines = super::grids::open_lines(connection, session)?;
     let mut sections = Vec::new();
@@ -1303,7 +1305,7 @@ pub fn precheck_done(store: &Store, request: &Request) -> Result<(), TaskError> 
     let task = get(connection, &request.project, number)?
         .ok_or_else(|| TaskError::Refused(format!("there is no task #{number} in this project")))?;
     let caller = request.session.as_deref().ok_or_else(|| TaskError::Refused("session is required for done".into()))?;
-    held_by(&task, caller)?;
+    assigned_to(&task, caller)?;
     status_is(&task, &["in_progress"], "done")?;
     check_done(&task, request)?;
     let cells = super::grids::parse_cells(request.payload.get("cells"), true)?;
@@ -1344,19 +1346,19 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
 
     if action == "create" {
         if owner {
-            return refuse("the owner creates a task from grid cells with {grid, chat}, on its own route");
+            return refuse("the user creates a task from grid cells with {grid, chat}, on its own route");
         }
         let draft = check_draft(&request.payload, "create", &request.types, Author::Agent)?;
         if !request.approval_off && !owner_asked_for_a_task(connection, caller.unwrap())? {
             return refuse(
-                "the owner has not asked for a task: their latest message has no @task. Do not create one yourself. \
-                 Run `atelier task propose` with this same payload and stop; the owner answers Create task, Just do it or \
+                "the user has not asked for a task: their latest message has no @task. Do not create one yourself. \
+                 Run `atelier task propose` with this same payload and stop; the user answers Create task, Skip task or \
                  Cancel, and the answer comes back to you as a message.",
             );
         }
         super::grids::check_cells(connection, &request.project, &draft.cells)?;
-        let flags = request.gate.as_ref().map(|gate| gate.flags.clone()).unwrap_or_default();
-        let locked = approved_gate(&draft.plan, request.gate.as_ref(), flags)?;
+        let flags = request.check_results.as_ref().map(|check_results| check_results.flags.clone()).unwrap_or_default();
+        let locked = approved_check_state(&draft.plan, request.check_results.as_ref(), flags)?;
         let task = insert_task(connection, &request.project, caller, &draft, now, actor, json!({}), locked)?;
         let number = task.number;
         let grids = super::grids::link(connection, &request.project, number, &draft.cells)?;
@@ -1404,7 +1406,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
     let (kind, payload, summary): (&str, Value, String) = match (owner, action) {
         (false, "start") => {
             let session = caller.unwrap();
-            held_by(&task, session)?;
+            assigned_to(&task, session)?;
             if task.status == "in_progress" {
                 return refuse(format!("#{number} is already in progress"));
             }
@@ -1424,7 +1426,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             }
             one_in_progress(connection, session, &task)?;
             // A task with checks starts only when every check is red.
-            let payload = if gate::gated(&task) { gate::start(&mut task, request.gate.as_ref())? } else { json!({}) };
+            let payload = if check_state::has_checks(&task) { check_state::start(&mut task, request.check_results.as_ref())? } else { json!({}) };
             task.status = "in_progress".into();
             task.started_at.get_or_insert(now);
             let said = match payload["red"].as_u64() {
@@ -1451,7 +1453,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             ("started", payload, said)
         }
         (false, "check") => {
-            held_by(&task, caller.unwrap())?;
+            assigned_to(&task, caller.unwrap())?;
             if task.status == "blocked" {
                 return refuse(format!(
                     "#{number} is blocked; run `atelier task unblock {number}` once the cause is resolved, then check items as you meet them"
@@ -1459,14 +1461,14 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             }
             status_is(&task, &["in_progress"], "check")?;
             let item = payload_text(&request.payload, "item", "the plan item's id (atelier task check N ITEM)")?.trim().to_string();
-            if gate::gated(&task) {
+            if check_state::has_checks(&task) {
                 if request.payload.get("entry").is_some_and(|entry| !entry.is_null()) {
                     return refuse(format!(
                         "#{number} has checks, so check takes no entry: the server runs the item's checks and ticks it when every one passes. Run `atelier task check {number} {item}` with no input"
                     ));
                 }
-                let found = gate::check(&mut task, &item, request.gate.as_ref())?;
-                let (ticked, items) = gate::ticked(&task);
+                let found = check_state::check(&mut task, &item, request.check_results.as_ref())?;
+                let (ticked, items) = check_state::ticked(&task);
                 let mut payload = json!({"item": item, "met": found.met, "passed": found.passed, "total": found.total});
                 let said = if found.met {
                     let rest = if ticked == items {
@@ -1474,7 +1476,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
                     } else {
                         format!(" {ticked} of {items} items ticked.")
                     };
-                    format!("#{number}: \"{item}\" is met: {} of {} checks pass.{rest}{}", found.passed, found.total, gate::edited_warning(&found.edited))
+                    format!("#{number}: \"{item}\" is met: {} of {} checks pass.{rest}{}", found.passed, found.total, check_state::edited_warning(&found.edited))
                 } else {
                     let why = found.problems.join("; ");
                     payload["reason"] = json!(why);
@@ -1517,7 +1519,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             }
         }
         (false, "block") => {
-            held_by(&task, caller.unwrap())?;
+            assigned_to(&task, caller.unwrap())?;
             status_is(&task, &["in_progress"], "block")?;
             let cause = payload_text(&request.payload, "cause", "what outside your control stops the work (--cause)")?;
             let needed = payload_text(&request.payload, "needed_to_resume", "what has to happen before work can resume (--needs)")?;
@@ -1528,7 +1530,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         }
         (false, "unblock") => {
             let session = caller.unwrap();
-            held_by(&task, session)?;
+            assigned_to(&task, session)?;
             status_is(&task, &["blocked"], "unblock")?;
             one_in_progress(connection, session, &task)?;
             task.status = "in_progress".into();
@@ -1536,7 +1538,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             ("unblocked", json!({}), format!("#{number} is unblocked and in progress."))
         }
         (false, "amend") => {
-            held_by(&task, caller.unwrap())?;
+            assigned_to(&task, caller.unwrap())?;
             status_is(&task, &["todo", "in_progress", "blocked"], "amend")?;
             let plan = request.payload.get("plan").filter(|v| !v.is_null()).ok_or_else(|| {
                 TaskError::Refused("plan is required: amend takes {plan} with the whole new plan".into())
@@ -1546,17 +1548,17 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
                 return refuse(format!("the proposed plan is the same as #{number}'s current plan"));
             }
             let reason = request.payload.get("reason").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty());
-            // What the change replaces, so the owner can undo it.
-            let previous = json!({"plan": task.plan, "gate": task.gate, "checks": task.checks});
+            // What the change replaces, so the user can undo it.
+            let previous = json!({"plan": task.plan, "checkState": task.check_state, "checks": task.checks});
             let weakens = checks::may_weaken(&task.kind, &task.plan, plan);
-            if gate::gated(&task) {
-                // A check is changed only for a reason the owner reads.
+            if check_state::has_checks(&task) {
+                // A check is changed only for a reason the user reads.
                 if reason.is_none() {
                     return refuse("reason is required: amend takes {plan, reason}, with why a check is wrong or impossible as approved");
                 }
                 checks::require_checks(&task.kind, plan)?;
-                gate::file_amend(&mut task, plan, request.gate.as_ref())?;
-                gate::apply_amend(&mut task, plan, request.gate.as_ref())?;
+                check_state::file_amend(&mut task, plan, request.check_results.as_ref())?;
+                check_state::apply_amend(&mut task, plan, request.check_results.as_ref())?;
             }
             task.plan = plan.clone();
             task.pending_amend = None;
@@ -1569,17 +1571,17 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             if !weakens.is_empty() {
                 payload["weakens"] = json!(weakens);
                 summary.push_str(&format!(
-                    " It may weaken what the owner approved: {}. Make sure it doesn't: the approved checks are the proof the work is done. If it does, amend it back.",
+                    " It may weaken what the user approved: {}. Make sure it doesn't: the approved checks are the proof the work is done. If it does, amend it back.",
                     weakens.join("; ")
                 ));
             }
             ("amended", payload, summary)
         }
         (false, "done") => {
-            held_by(&task, caller.unwrap())?;
+            assigned_to(&task, caller.unwrap())?;
             status_is(&task, &["in_progress"], "done")?;
             let (mut result, unmet) = check_done(&task, request)?;
-            let edited = if gate::gated(&task) { gate::done(&mut task, request.gate.as_ref())? } else { Vec::new() };
+            let edited = if check_state::has_checks(&task) { check_state::done(&mut task, request.check_results.as_ref())? } else { Vec::new() };
             let cells = super::grids::parse_cells(request.payload.get("cells"), true)?;
             super::grids::check_done_cells(connection, &request.project, number, &cells)?;
             if !cells.is_empty() {
@@ -1589,30 +1591,30 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             let dropped = task.pending_amend.take();
             task.result = Some(result);
             task.checks = None;
-            task.shortfalls = !unmet.is_empty();
+            task.unmet_criteria = !unmet.is_empty();
             let mut payload = json!({"unmet": unmet});
             if let Some(plan) = dropped {
                 payload["droppedAmend"] = plan;
             }
             if review {
                 task.status = "review".into();
-                ("submitted", payload, format!("#{number} is submitted for review; the owner approves it or reopens it with a note, and their answer arrives as your next message.{}", gate::edited_warning(&edited)))
+                ("submitted", payload, format!("#{number} is submitted for review; the user approves it or reopens it with a note, and their answer arrives as your next message.{}", check_state::edited_warning(&edited)))
             } else {
                 task.status = "done".into();
                 task.finished_at = Some(now);
                 let summary = if unmet.is_empty() {
-                    format!("#{number} is done.{}", gate::edited_warning(&edited))
+                    format!("#{number} is done.{}", check_state::edited_warning(&edited))
                 } else {
-                    format!("#{number} is done with shortfalls: {}{}", unmet.join("; "), gate::edited_warning(&edited))
+                    format!("#{number} is done with unmet criteria: {}{}", unmet.join("; "), check_state::edited_warning(&edited))
                 };
                 ("done", payload, summary)
             }
         }
         (_, "cancel") => {
             if !owner {
-                if let Some(holder) = task.session_id.as_deref() {
-                    if Some(holder) != caller {
-                        held_by(&task, caller.unwrap())?;
+                if let Some(assignee) = task.session_id.as_deref() {
+                    if Some(assignee) != caller {
+                        assigned_to(&task, caller.unwrap())?;
                     }
                 }
             }
@@ -1627,7 +1629,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         (false, "take") => {
             let session = caller.unwrap();
             if task.session_id.as_deref() == Some(session) {
-                return refuse(format!("#{number} is already held by this session"));
+                return refuse(format!("#{number} is already assigned to this session"));
             }
             status_is(&task, &["todo", "in_progress", "blocked", "review"], "take")?;
             let was = task.status.clone();
@@ -1637,7 +1639,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             task.session_id = Some(session.to_string());
             let from = before_session.clone();
             let note = if was == "in_progress" { " It was in progress elsewhere and is now todo." } else { "" };
-            ("taken", json!({"from": from}), format!("#{number} is now held by this session ({}).{note}", task.status))
+            ("taken", json!({"from": from}), format!("#{number} is now assigned to this session ({}).{note}", task.status))
         }
         (true, "approve") => {
             status_is(&task, &["review"], "approve")?;
@@ -1648,7 +1650,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         (true, "reopen") => {
             status_is(&task, &["review"], "reopen")?;
             let note = payload_text(&request.payload, "note", "what needs to change")?;
-            // In progress again for its session, unless that session is gone or
+            // In progress again for its session, unless that session has been removed or
             // already has another task in progress; then it waits as todo.
             let free = match task.session_id.as_deref() {
                 Some(session) => in_progress_elsewhere(connection, session, &task)?.is_none(),
@@ -1669,7 +1671,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
                 _ => return refuse(format!("#{number} has no plan change to undo")),
             };
             task.plan = previous["plan"].clone();
-            task.gate = previous.get("gate").filter(|gate| !gate.is_null()).cloned();
+            task.check_state = legacy_names::previous_check_state(&previous).filter(|state| !state.is_null()).cloned();
             task.checks = previous.get("checks").filter(|checks| !checks.is_null()).cloned();
             ("amend_undone", json!({}), format!("#{number}: the plan change is undone; the plan is as it was before."))
         }
@@ -1709,7 +1711,7 @@ pub fn widget_detail(payload: &Value) -> Value {
             row.remove(heavy);
         }
         // A plan change keeps the plan it replaced, for its diff; the stored
-        // gate and checks stay with the event.
+        // check state and checks stay with the event.
         if let Some(previous) = row.get("previous").map(|previous| previous["plan"].clone()) {
             row.insert("previous".into(), previous);
         }
@@ -1764,7 +1766,7 @@ mod tests {
     fn ask(store: &Store, actor: &str, session: Option<&str>, action: &str, number: Option<i64>, payload: Value) -> Result<Outcome, TaskError> {
         let task = number.and_then(|number| get(store.connection(), "p", number).ok().flatten());
         apply(store, &Request { types: Default::default(), approval_off: false,
-            gate: gate::tests::simulated(task.as_ref(), action),
+            check_results: check_state::tests::simulated(task.as_ref(), action),
             action: action.into(),
             actor: actor.into(),
             session: session.map(str::to_string),
@@ -1795,7 +1797,7 @@ mod tests {
         }
     }
 
-    /// The owner sends a message in a chat.
+    /// The user sends a message in a chat.
     fn owner_says(store: &Store, session: &str, text: &str) {
         let count: i64 = store.connection().query_row("SELECT COUNT(*) FROM message", [], |row| row.get(0)).unwrap();
         let id = format!("m{count}");
@@ -1818,13 +1820,13 @@ mod tests {
             .number
     }
 
-    /// A task made before checks: its plan has none and it has no gate, so
+    /// A task made before checks: its plan has none and it has no check state, so
     /// it keeps the old rules (an entry per item at check and done).
     fn create(store: &Store, session: &str, kind: &str) -> i64 {
         let number = create_checked(store, session, kind);
         let mut task = get(store.connection(), "p", number).unwrap().unwrap();
         task.plan = without_checks(&task.plan);
-        task.gate = None;
+        task.check_state = None;
         save(store.connection(), &task).unwrap();
         number
     }
@@ -1895,7 +1897,7 @@ mod tests {
         agent(&store, "s1", "start", Some(one), json!({})).unwrap();
         assert_eq!(refused(agent(&store, "s1", "block", Some(one), json!({"cause": "c"}))),
             "needed_to_resume is required: what has to happen before work can resume (--needs)");
-        assert!(refused(agent(&store, "s2", "start", Some(one), json!({}))).contains("is held by session s1"));
+        assert!(refused(agent(&store, "s2", "start", Some(one), json!({}))).contains("is assigned to session s1"));
         assert!(refused(owner(&store, "approve", one, json!({}))).contains("approve needs a task that is review"));
         assert!(refused(agent(&store, "s1", "approve", Some(one), json!({}))).contains("not an agent action"));
         assert!(refused(owner(&store, "start", one, json!({}))).contains("not an owner action"));
@@ -1918,7 +1920,7 @@ mod tests {
         done["commits"] = json!(["xyz"]);
         assert!(refused(agent(&store, "s1", "done", Some(one), done.clone())).contains("is not a commit SHA"));
         let mut request = Request { types: Default::default(), approval_off: false,
-            gate: None,
+            check_results: None,
             action: "done".into(), actor: "agent".into(), session: Some("s1".into()), project: "p".into(),
             number: Some(one), payload: done_payload("feature"), missing_commits: HashSet::from(["abcdef1".to_string()]),
             cwd: Some("/repo".into()), visual_files: Vec::new(), now: 2,
@@ -1927,8 +1929,8 @@ mod tests {
         request.missing_commits.clear();
         let outcome = apply(&store, &request).unwrap();
         assert_eq!(outcome.task.status, "done");
-        assert!(outcome.task.shortfalls, "the example misses one criterion");
-        assert!(outcome.summary.contains("done with shortfalls"));
+        assert!(outcome.task.unmet_criteria, "the example misses one criterion");
+        assert!(outcome.summary.contains("done with unmet criteria"));
     }
 
     #[test]
@@ -1940,7 +1942,7 @@ mod tests {
             let one = create(&store, &session, kind);
             agent(&store, &session, "start", Some(one), json!({})).unwrap();
             let mut request = Request { types: Default::default(), approval_off: false,
-                gate: None,
+                check_results: None,
                 action: "done".into(), actor: "agent".into(), session: Some(session.clone()), project: "p".into(),
                 number: Some(one), payload: done_payload(kind), missing_commits: HashSet::new(),
                 cwd: Some("/repo".into()), visual_files: vec!["src/card.tsx".into(), "shaders/sky.wgsl".into()],
@@ -1950,7 +1952,7 @@ mod tests {
             assert!(error.contains("the commits change visual files (src/card.tsx, shaders/sky.wgsl)"), "{error}");
             assert!(error.contains("\"screens\""), "{error}");
             assert!(error.contains("ui_change, ui_feature, ui_bug, render_change, render_feature, render_bug"), "{error}");
-            // Screenshots are held to the image rule.
+            // Screenshots are checked against the image rule.
             request.payload["result"]["screens"] = json!([{"name": "Card", "before": shot('a'), "after": shot('a')}]);
             assert!(refused(apply(&store, &request)).contains("same image"), "{kind}");
             request.payload["result"]["screens"] = json!([{"name": "Card", "after": shot('b')}]);
@@ -1981,7 +1983,7 @@ mod tests {
     }
 
     /// An approval never brings up merging or names a base branch, in any
-    /// chat and whatever git says: merging is the owner's own call (`@merge`),
+    /// chat and whatever git says: merging is the user's own call (`@merge`),
     /// and a guessed base such as `main` can be the wrong one.
     #[test]
     fn an_approval_never_talks_about_merging() {
@@ -2006,7 +2008,7 @@ mod tests {
         let one = create(&store, "s1", "plan");
         agent(&store, "s1", "start", Some(one), json!({})).unwrap();
         let done = agent(&store, "s1", "done", Some(one), done_payload("plan")).unwrap();
-        assert_eq!(told_chat("agent", "done", &done.task), None, "only the owner's answers are told");
+        assert_eq!(told_chat("agent", "done", &done.task), None, "only the user's answers are told");
 
         let reopened = owner(&store, "reopen", one, json!({"note": "more detail"})).unwrap();
         assert_eq!(told_chat("owner", "reopen", &reopened.task), Some("s1"));
@@ -2044,9 +2046,9 @@ mod tests {
         // Nothing for the other owner actions, nor for a task no chat holds.
         assert_eq!(owner_prompt("cancel", &task, ""), None);
         assert_eq!(told_chat("owner", "release", &task), None);
-        let mut unheld = task.clone();
-        unheld.session_id = None;
-        assert_eq!(told_chat("owner", "approve", &unheld), None);
+        let mut unassigned = task.clone();
+        unassigned.session_id = None;
+        assert_eq!(told_chat("owner", "approve", &unassigned), None);
     }
 
     #[test]
@@ -2073,7 +2075,7 @@ mod tests {
         let outcome = agent(&store, "s2", "take", Some(one), json!({})).unwrap();
         assert_eq!(outcome.task.status, "todo");
         assert_eq!(outcome.task.session_id.as_deref(), Some("s2"));
-        assert!(refused(agent(&store, "s1", "done", Some(one), done_payload("chore"))).contains("held by session s2"));
+        assert!(refused(agent(&store, "s1", "done", Some(one), done_payload("chore"))).contains("assigned to session s2"));
         let outcome = owner(&store, "release", one, json!({})).unwrap();
         assert_eq!(outcome.task.session_id, None);
         assert!(refused(agent(&store, "s1", "start", Some(one), json!({}))).contains("is unassigned"));
@@ -2118,9 +2120,9 @@ mod tests {
         assert!(refused(agent(&store, "s2", "create", None, draft("chore"))).contains("atelier task propose"));
         owner_says(&store, "s1", "thanks, now the other thing");
         assert!(refused(agent(&store, "s1", "create", None, draft("chore"))).contains("atelier task propose"));
-        // What Atelier added after the owner's words is not the owner asking.
+        // What Atelier added after the user's words is not the user asking.
         owner_says(&store, "s1", &format!("hello{}", crate::workbench::metadata::added_by_atelier(
-            crate::workbench::metadata::REFERENCES, "@task — The owner asks you to create a task")));
+            crate::workbench::metadata::REFERENCES, "@task — The user asks you to create a task")));
         assert!(refused(agent(&store, "s1", "create", None, draft("chore"))).contains("atelier task propose"));
     }
 
@@ -2134,7 +2136,7 @@ mod tests {
         store.connection().execute("UPDATE task_proposal SET plan = ?1 WHERE id = 1", [old.to_string()]).unwrap();
         let (_, task, _) = answer_proposal(&store, "p", 1, "create", None, 2).unwrap();
         let task = task.unwrap();
-        assert!(task.gate.is_none(), "nothing is locked for a plan without checks");
+        assert!(task.check_state.is_none(), "nothing is locked for a plan without checks");
         assert_eq!(to_json(&store, &task)["checked"], false);
         // It starts without a red run and takes an entry per item.
         agent(&store, "s1", "start", Some(task.number), json!({})).unwrap();
@@ -2165,9 +2167,9 @@ mod tests {
         agent(&store, "s1", "start", Some(1), json!({})).unwrap();
     }
 
-    /// A gate for `draft`'s plan, worked out in `folder` as the routes do.
-    fn gate_in(folder: &std::path::Path, payload: &Value) -> checks::Gate {
-        checks::draft_gate(folder, payload["type"].as_str().unwrap(), &payload["plan"], &["Cargo.toml".to_string()])
+    /// Check results for `draft`'s plan, worked out in `folder` as the routes do.
+    fn check_results_in(folder: &std::path::Path, payload: &Value) -> checks::CheckResults {
+        checks::draft_check_results(folder, payload["type"].as_str().unwrap(), &payload["plan"], &["Cargo.toml".to_string()])
     }
 
     #[test]
@@ -2185,7 +2187,7 @@ mod tests {
         let payload = decided(draft("feature"));
         let mut request = Request { types: Default::default(),
             action: "create".into(), actor: "agent".into(), session: Some("s1".into()), project: "p".into(),
-            payload: payload.clone(), gate: Some(gate_in(folder.path(), &payload)), now: 1, ..Default::default()
+            payload: payload.clone(), check_results: Some(check_results_in(folder.path(), &payload)), now: 1, ..Default::default()
         };
         let message = refused(apply(&store, &request));
         assert!(message.starts_with("check files are missing from the chat's folder: tests/export.rs, tests/images.rs"), "{message}");
@@ -2194,12 +2196,12 @@ mod tests {
             std::fs::write(folder.path().join(format!("tests/{name}.rs")), format!("#[test] fn {name}() {{ assert_eq!(2, 1 + 1); }}")).unwrap();
         }
         std::fs::write(folder.path().join("Cargo.toml"), "[package]").unwrap();
-        request.gate = Some(gate_in(folder.path(), &payload));
+        request.check_results = Some(check_results_in(folder.path(), &payload));
         let task = apply(&store, &request).unwrap().task;
-        let gate = task.gate.clone().unwrap();
-        assert_eq!(gate["hashes"]["files"]["tests/export.rs"].as_str().unwrap().len(), 64);
-        assert_eq!(gate["hashes"]["files"]["Cargo.toml"].as_str().unwrap().len(), 64);
-        assert_eq!(gate["hashes"]["harness"], json!(["Cargo.toml"]));
+        let check_state = task.check_state.clone().unwrap();
+        assert_eq!(check_state["hashes"]["files"]["tests/export.rs"].as_str().unwrap().len(), 64);
+        assert_eq!(check_state["hashes"]["files"]["Cargo.toml"].as_str().unwrap().len(), 64);
+        assert_eq!(check_state["hashes"]["harness"], json!(["Cargo.toml"]));
         let shown = to_json(&store, &task);
         assert_eq!((shown["checked"].clone(), shown["checkRuns"].clone(), shown["checkFlags"].clone()), (json!(true), json!({}), json!([])));
         // A task made before checks is not checked.
@@ -2215,8 +2217,8 @@ mod tests {
         payload["plan"]["criteria"][0]["checks"][0]["command"] = json!("true");
         payload["plan"]["criteria"][1]["checks"][0]["files"] = json!([]);
         payload["plan"]["criteria"][0]["checks"][0]["files"] = json!([]);
-        let gate = gate_in(folder.path(), &payload);
-        let (proposal, _) = propose(&store, "p", "s1", &decided(payload.clone()), Some(&gate), 1, &Default::default()).unwrap();
+        let check_results = check_results_in(folder.path(), &payload);
+        let (proposal, _) = propose(&store, "p", "s1", &decided(payload.clone()), Some(&check_results), 1, &Default::default()).unwrap();
         let flags = proposal_json(&proposal)["checkFlags"].clone();
         assert_eq!(flags[0]["kind"], "weak");
         assert_eq!((flags[0]["item"].clone(), flags[0]["check"].clone()), (json!("export"), json!("export-works")));
@@ -2224,9 +2226,9 @@ mod tests {
         // Missing check files are refused at propose too.
         let mut missing = draft("feature");
         missing["plan"]["criteria"][1]["checks"][0]["files"] = json!([]);
-        let message = refused_proposal(propose(&store, "p", "s1", &decided(missing.clone()), Some(&gate_in(folder.path(), &missing)), 1, &Default::default()));
+        let message = refused_proposal(propose(&store, "p", "s1", &decided(missing.clone()), Some(&check_results_in(folder.path(), &missing)), 1, &Default::default()));
         assert!(message.contains("tests/export.rs"), "{message}");
-        let (_, task, _) = answer_proposal(&store, "p", 1, "create", Some(&gate_in(folder.path(), &payload)), 2).unwrap();
+        let (_, task, _) = answer_proposal(&store, "p", 1, "create", Some(&check_results_in(folder.path(), &payload)), 2).unwrap();
         let task = task.unwrap();
         assert_eq!(to_json(&store, &task)["checkFlags"], flags);
     }
@@ -2239,7 +2241,7 @@ mod tests {
         assert!(refused_proposal(answer_proposal(&store, "p", 1, "maybe", None, 2)).contains("choice must be one of"));
         let (one, task, _) = answer_proposal(&store, "p", 1, "just_do_it", None, 2).unwrap();
         assert!(task.is_none());
-        assert_eq!(answer_prompt(&one), "Owner chose Just do it for proposal \"T\": do the work without a task.");
+        assert_eq!(answer_prompt(&one), "Owner chose Skip task for proposal \"T\": do the work without a task.");
         let (two, task, _) = answer_proposal(&store, "p", 2, "cancel", None, 2).unwrap();
         assert!(task.is_none());
         assert_eq!(answer_prompt(&two), "Owner chose Cancel for proposal \"T\": don't do this work.");
@@ -2276,7 +2278,7 @@ mod tests {
         let section = open_section(store.connection(), "s1").unwrap();
         assert_eq!(
             section,
-            format!("Your open tasks in this chat:\n#{one} [todo] chore: T\n#{two} [in_progress] bug: T\nproposal [awaiting the owner's answer] docs: T")
+            format!("Your open tasks in this chat:\n#{one} [todo] chore: T\n#{two} [in_progress] bug: T\nproposal [awaiting the user's answer] docs: T")
         );
         let guidance = crate::workbench::session_policy::with_open_tasks("RULES".into(), &section);
         assert!(guidance.starts_with("RULES\n\nYour open tasks in this chat:"), "{guidance}");
@@ -2399,7 +2401,7 @@ mod tests {
         let entry = json!({"done": true, "output": "ok"});
         assert_eq!(refused(check(&store, "s1", one, "deps", entry.clone())), "#1 is todo; check needs a task that is in_progress");
         agent(&store, "s1", "start", Some(one), json!({})).unwrap();
-        assert!(refused(check(&store, "s2", one, "deps", entry.clone())).contains("is held by session s1"));
+        assert!(refused(check(&store, "s2", one, "deps", entry.clone())).contains("is assigned to session s1"));
         assert!(refused(ask(&store, "owner", None, "check", Some(one), json!({"item": "deps", "entry": entry}))).contains("not an owner action"));
         agent(&store, "s1", "block", Some(one), json!({"cause": "c", "needed_to_resume": "n"})).unwrap();
         assert!(refused(check(&store, "s1", one, "deps", entry.clone())).contains("is blocked; run `atelier task unblock 1`"));
@@ -2423,16 +2425,16 @@ mod tests {
         assert_eq!(result["criteria"], json!([
             {"id": "export", "met": true, "evidence": "chat-export.spec.ts"},
             {"id": "images", "met": true, "evidence": "linked.spec.ts"}]));
-        assert!(!outcome.task.shortfalls);
+        assert!(!outcome.task.unmet_criteria);
         assert!(outcome.task.checks.is_none(), "the result holds them now");
 
-        // With every item checked, done needs no result at all; a missed one is a shortfall.
+        // With every item checked, done needs no result at all; a missed one is a unmet criterion.
         let two = create(&store, "s1", "general");
         agent(&store, "s1", "start", Some(two), json!({})).unwrap();
         check(&store, "s1", two, "posted", json!({"met": false, "evidence": "e", "reason": "site down"})).unwrap();
         let outcome = agent(&store, "s1", "done", Some(two), json!({"summary": "s"})).unwrap();
-        assert!(outcome.task.shortfalls);
-        assert_eq!(outcome.summary, "#2 is done with shortfalls: posted: site down");
+        assert!(outcome.task.unmet_criteria);
+        assert_eq!(outcome.summary, "#2 is done with unmet criteria: posted: site down");
     }
 
     #[test]
@@ -2549,7 +2551,7 @@ mod tests {
             assert!(refused(check(&store, &session, one, &id, entry.clone())).contains("missing, or not an image"), "{kind}");
             entry["before"] = shot('b');
             assert!(refused(check(&store, &session, one, &id, entry.clone())).contains("same image"), "{kind}");
-            // done is held to the same rule.
+            // done is checked against the same rule.
             let mut done = done_payload(kind);
             done["result"][key][0]["before"] = shot('a');
             done["result"][key][0]["after"] = shot('a');

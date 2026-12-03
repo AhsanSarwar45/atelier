@@ -2,7 +2,7 @@
 
 /**
  * The project's Tasks tab (docs/tasks.md, "Front end"): every task, grouped by
- * status, with a detail panel holding the card, its history and the owner's
+ * status, with a detail panel showing the card, its history and the user's
  * actions.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -84,7 +84,7 @@ const CHAT_EVENT: Record<string, string> = {
 /** The changes a chat row has no words for, or words that only fit inside the chat. */
 const OWN_LABEL: Record<string, string> = {
   created: 'Created', taken: 'Moved to another chat',
-  // Plan changes once waited for the owner; older histories still hold these.
+  // Plan changes once waited for the user; older histories still hold these.
   amend_approved: 'Plan change approved', amend_rejected: 'Plan change rejected',
 };
 
@@ -196,7 +196,7 @@ function History({ events, task }: { events: TaskEvent[] | null; task: Task }) {
 
 const failure = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^API error: \d+\s*/, '');
 
-/** The owner's cancel, with its reason: in the detail, and on a stale row. */
+/** The user's cancel, with its reason: in the detail, and on a stale row. */
 function CancelForm({ task, initial = '', onDone, onBack }: {
   task: Task;
   initial?: string;
@@ -338,7 +338,7 @@ function TaskDetail({ task, onClose, onOpenChat }: {
 /**
  * The New task button: pick one of this project's chats, or a new one, and it
  * opens with `@task ` waiting in its composer. The agent makes the task from
- * what the owner writes after it (docs/tasks.md, "Principles").
+ * what the user writes after it (docs/tasks.md, "Principles").
  *
  * A grid's selection has Create task instead, which makes the task itself
  * (grids/create-task.tsx).
@@ -409,7 +409,7 @@ export function NewTaskButton({ projectId, onOpenChat, onNewChat, line = NEW_TAS
 
 /**
  * Cancel for a stale row: one click opens the reason, already written, and one
- * more sends the owner's cancel.
+ * more sends the user's cancel.
  */
 function StaleCancel({ task }: { task: Task }) {
   const [open, setOpen] = useState(false);
@@ -498,7 +498,7 @@ export default function TasksTab(props: Omit<Parameters<typeof TaskList>[0], 'sw
   );
 }
 
-/** A proposal, grid draft or N/A request in the Waiting for you section. */
+/** A proposal, grid draft or N/A request in the Needs input section. */
 function WaitingRow({ item, chat, onShowGrid }: { item: Waiting; chat?: LiveSession; onShowGrid?: (where: GridPlace) => void }) {
   return (
     <div
@@ -509,7 +509,7 @@ function WaitingRow({ item, chat, onShowGrid }: { item: Waiting; chat?: LiveSess
       <span className="min-w-0 flex-1 basis-48 truncate text-sm">{item.says}</span>
       {chat && <span className="hidden max-w-48 shrink-0 truncate text-xs text-muted-foreground sm:inline">{chat.name || chat.title}</span>}
       {item.kind === 'proposal' && item.proposal !== null ? (
-        <ProposalActions projectId={item.projectId} id={item.proposal} onAnswered={refreshWaiting} />
+        <ProposalActions projectId={item.projectId} id={item.proposal} sessionId={item.sessionId} onAnswered={refreshWaiting} />
       ) : item.grid && onShowGrid ? (
         <Button
           type="button"
@@ -526,7 +526,7 @@ function WaitingRow({ item, chat, onShowGrid }: { item: Waiting; chat?: LiveSess
 }
 
 /**
- * What in the project waits on the owner, split the way the list draws it: the
+ * What in the project waits on the user, split the way the list draws it: the
  * tasks (in review, or with a plan change) by number, and the rest as lines.
  */
 export function waitingSection(items: Waiting[], filter: SessionFilter): { tasks: Set<number>; others: Waiting[] } {
@@ -571,12 +571,12 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
   }, [shown, onSelect]);
   const [open, setOpen] = useState<Partial<Record<TaskStatus, boolean>>>({});
 
-  const holders = useMemo(() => {
+  const assignees = useMemo(() => {
     const seen = new Map<string, string>();
     for (const task of tasks) if (task.sessionId && !seen.has(task.sessionId)) seen.set(task.sessionId, sessionName(task, sessions));
     return [...seen].sort((a, b) => a[1].localeCompare(b[1]));
   }, [tasks, sessions]);
-  // What waits on the owner comes first, under its own heading, and leaves the
+  // What waits on the user comes first, under its own heading, and leaves the
   // status group it would otherwise sit in, so a task is listed once.
   const waiting = useMemo(() => waitingSection(waitingInProject(allWaiting, projectId), filter), [allWaiting, projectId, filter]);
   const waitingTasks = useMemo(
@@ -627,8 +627,8 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
           {task.pendingAmend && (
             <Badge variant="warning" appearance="light" size="sm" data-testid="task-row-amend" className="shrink-0"><span>Plan change</span></Badge>
           )}
-          {task.shortfalls && (
-            <AlertTriangle role="img" aria-label="Finished with shortfalls" data-testid="task-row-shortfalls" className="size-3.5 shrink-0 text-[var(--color-warning-accent)]" />
+          {task.unmetCriteria && (
+            <AlertTriangle role="img" aria-label="Finished with unmet criteria" data-testid="task-row-unmet-criteria" className="size-3.5 shrink-0 text-[var(--color-warning-accent)]" />
           )}
           <MergeBadge task={task} className="shrink-0" />
           <RowStatus status={shownStatus(task, task.sessionId ? sessions.get(task.sessionId)?.state : undefined)} group={group} />
@@ -653,7 +653,7 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
               <SelectContent>
                 <SelectItem value="all">All chats</SelectItem>
                 <SelectItem value="unassigned">Unassigned</SelectItem>
-                {holders.map(([id, name]) => <SelectItem key={id} value={`session:${id}`}>{name}</SelectItem>)}
+                {assignees.map(([id, name]) => <SelectItem key={id} value={`session:${id}`}>{name}</SelectItem>)}
               </SelectContent>
             </Select>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground sm:ml-auto">{`${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`}</span>
@@ -678,7 +678,7 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
                   <section data-testid="tasks-waiting">
                     <div className="mb-1 flex items-center gap-2 px-1 text-sm font-medium">
                       <Hand className="size-3.5 text-warning" aria-hidden="true" />
-                      Waiting for you
+                      Needs input
                       <span className="tabular-nums text-muted-foreground">{waitingCount}</span>
                     </div>
                     <Panel tone="attention" inset="none" className="overflow-hidden">

@@ -20,8 +20,8 @@ usage: atelier task <command>
                                turn a type, or one of its default items, off or back on
   types undo                   put back the types as they were before the last change
                                (every types change takes --scope install|project; project is the default)
-  propose                      {type, title, why, decisions, plan, cells?} on stdin or --input FILE: ask the owner first
-  create                       {type, title, why, decisions, plan, cells?}; only when the owner's message says @task,
+  propose                      {type, title, why, decisions, plan, cells?} on stdin or --input FILE: ask the user first
+  create                       {type, title, why, decisions, plan, cells?}; only when the user's message says @task,
                                or when every cell is in an approved grid (`atelier grid next` prints one)
   start N
   check N ITEM                 the server runs the item's checks and ticks it when every one passes (no input);
@@ -29,7 +29,7 @@ usage: atelier task <command>
   block N --cause TEXT --needs TEXT
   unblock N
   amend N                      {plan, reason} on stdin or --input FILE: the whole new plan, and why a check is
-                               wrong or impossible as approved; it applies at once (the owner can undo it), and
+                               wrong or impossible as approved; it applies at once (the user can undo it), and
                                the reply says what it may weaken of the approved checks
   done N                       {summary, commits?, followups?, result?, cells?} on stdin or --input FILE; the server
                                re-runs every check and the project's test command first
@@ -71,7 +71,7 @@ fn flag(rest: &[String], name: &str) -> Result<Option<String>, String> {
                 .filter(|value| !value.starts_with("--"))
                 .ok_or_else(|| format!("missing value for {name}"))?;
             if found.replace(value.clone()).is_some() {
-                return Err(format!("{name} is given twice"));
+                return Err(format!("duplicate option {name}"));
             }
         }
     }
@@ -190,13 +190,13 @@ async fn get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
         .await
         .map_err(|error| format!("invalid response from Atelier: {error}"))?;
     if !status.is_success() {
-        return Err(value["error"].as_str().unwrap_or("Atelier refused the request").to_string());
+        return Err(value["error"].as_str().unwrap_or("Atelier rejected the request").to_string());
     }
     Ok(value)
 }
 
 fn line(task: &Value) -> String {
-    let holder = match task["sessionTitle"].as_str().or(task["sessionId"].as_str()) {
+    let assignee = match task["sessionTitle"].as_str().or(task["sessionId"].as_str()) {
         Some(name) => format!(" · {name}"),
         None => " · unassigned".into(),
     };
@@ -206,7 +206,7 @@ fn line(task: &Value) -> String {
         task["status"].as_str().unwrap_or(""),
         task["type"].as_str().unwrap_or(""),
         task["title"].as_str().unwrap_or(""),
-        holder
+        assignee
     )
 }
 
@@ -228,7 +228,7 @@ async fn print_types(rest: &[String]) -> Result<i32, String> {
     let names: Vec<&str> = entries.iter().filter_map(|entry| entry["name"].as_str()).collect();
     match rest.first() {
         None => {
-            println!("Task types (code = done needs commits; review = the owner approves):");
+            println!("Task types (code = done needs commits; review = the user approves):");
             for entry in &entries {
                 let marks = [
                     entry["code"].as_bool().unwrap_or(false).then_some("code"),
@@ -375,7 +375,7 @@ async fn change_types(rest: &[String]) -> Result<i32, String> {
     }
     let card = value["widget"].as_str().unwrap_or_default();
     print!("{card}");
-    println!("{} The owner sees the change and can undo it.", value["summary"].as_str().unwrap_or_default());
+    println!("{} The user sees the change and can undo it.", value["summary"].as_str().unwrap_or_default());
     if !card.is_empty() {
         println!("{PRESENTED}");
     }
@@ -474,7 +474,7 @@ pub async fn run(rest: &[String]) -> Result<i32, String> {
             let value = get("/api/workbench/tasks", &query).await?;
             let tasks = value["tasks"].as_array().cloned().unwrap_or_default();
             if tasks.is_empty() {
-                println!("{}", if all { "No tasks in this project." } else { "This session holds no tasks." });
+                println!("{}", if all { "No tasks in this project." } else { "No tasks are assigned to this session." });
             }
             for task in tasks {
                 println!("{}", line(&task));
@@ -486,7 +486,7 @@ pub async fn run(rest: &[String]) -> Result<i32, String> {
             only_flags(&rest[1..], &[])?;
             let session = session()?;
             let listed = get("/api/workbench/tasks", &[("session", session), ("all", "1".into())]).await?;
-            let project = listed["projectId"].as_str().ok_or("Atelier named no project for this session")?;
+            let project = listed["projectId"].as_str().ok_or("No project is associated with this session")?;
             let value = get(&format!("/api/workbench/tasks/{}/{number}", urlencoding(project)), &[]).await?;
             println!("{}", line(&value["task"]));
             println!("{}", serde_json::to_string_pretty(&value["task"]).map_err(|e| e.to_string())?);

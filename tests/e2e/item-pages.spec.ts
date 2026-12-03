@@ -126,7 +126,7 @@ test('a catalogue server and an added server each open a page that says how they
   await expect(page.getByTestId('catalogue-entry-inspektor-gadget')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // A server added by hand opens a page with its command and a Remove.
+  // A server added manually opens a page with its command and a Remove.
   await page.getByTestId('mcp-add').click();
   await page.getByTestId('mcp-add-id').fill('page-probe');
   await page.getByTestId('mcp-add-command').fill('node probe.js --quiet');

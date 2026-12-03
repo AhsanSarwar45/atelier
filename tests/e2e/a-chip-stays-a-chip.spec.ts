@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * A chip stays a chip on a phone (bw-e3dw.16).
  *
- * The owner reported it off the running app — "badges are far too tall on
+ * The user reported it off the running app — "badges are far too tall on
  * mobile" — and it is ours: bw-e3dw.6 raised the coarse-pointer floor to 44px
  * on `button`, on `a[href]` and on the `role=` list, and a chip that is
  * clickable is drawn as exactly those elements (`<Badge asChild><a href>` for a
@@ -41,7 +42,7 @@ const WAIT = 60_000;
 const CHAT = 'a-chip-stays-a-chip';
 
 const PHONE = { width: 390, height: 844 };
-/** The floor a control is held to on a screen you touch. */
+/** The minimum touch target size for a control on a touch screen. */
 const TAP = 44;
 
 test.use({ viewport: PHONE, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -235,7 +236,7 @@ test('a chip keeps its own height on a phone and still answers a thumb', async (
     'Read src/main.ts and then src/lib/deep.ts.\n\n' +
     `A link to [the deep one](${join(fixture, 'src', 'lib', 'later.ts')}) and one to [the docs](https://example.com/docs).\n`;
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: said },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -272,10 +273,10 @@ test('a chip keeps its own height on a phone and still answers a thumb', async (
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat read on a phone',
         cwd: fixture,
       },
@@ -290,7 +291,7 @@ test('a chip keeps its own height on a phone and still answers a thumb', async (
     await expect(page.getByTestId('transcript')).toBeVisible({ timeout: WAIT });
     await page.waitForTimeout(2000);
 
-    // The composer's file-reference badges are the ones the owner is looking
+    // The composer's file-reference badges are the ones the user is looking
     // at, so they are on screen for the same reading.
     const writing = page.getByTestId('composer-frame').locator('.cm-content');
     await writing.click();
@@ -307,10 +308,10 @@ test('a chip keeps its own height on a phone and still answers a thumb', async (
 
     const seen = inTheChat;
 
-    // ---- The question the owner asked. A chip is one height, whatever it is
+    // ---- The question the user asked. A chip is one height, whatever it is
     // made of. The chips that are not clickable are the app's own answer for
-    // how tall a chip is, so they are the figure the clickable ones are held
-    // to rather than a number written down here.
+    // how tall a chip is, so the clickable ones are compared against them
+    // rather than against a hard-coded number.
     const plain = seen.filter((c) => !c.clickable);
     const clickable = seen.filter((c) => c.clickable);
     expect(plain.length, 'no plain chip on screen to compare against').toBeGreaterThan(0);

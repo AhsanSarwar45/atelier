@@ -10,14 +10,14 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 /**
  * The phone faults of bw-ad3r, driven at a phone and photographed.
  *
- * Each of the four cards this case covers was a thing a person holding the app
+ * Each of the four cards this case covers was something a user with the phone
  * in one hand could not do at all, and each is asked here the way they asked
- * it: with a tap, at 390x844, with a picture kept of the answer.
+ * it: with a tap, at 390x844, with an image kept of the answer.
  *
  *   bw-ad3r.5  the chooser was `display: none`, so the paperclip reached
  *              nothing on a phone — a browser will not open its chooser for a
  *              control that was never laid out.
- *   bw-ad3r.7  a file that is not a picture now goes into the writing box as a
+ *   bw-ad3r.7  a file that is not an image now goes into the message input as a
  *              fenced block naming it, rather than being turned away.
  *   bw-ad3r.10 a running command could only be stopped with a Ctrl key, which a
  *              phone does not have; the strip carries the interrupt now.
@@ -39,7 +39,7 @@ const WAIT = 60_000;
 const SHELL_MS = 60_000;
 
 const SHOTS = join(process.cwd(), 'tests', 'results', 'a-phone-can-send-and-stop');
-const PICTURE = join(__dirname, '..', 'fixtures', 'files-preview', 'shot.png');
+const IMAGE = join(__dirname, '..', 'fixtures', 'files-preview', 'shot.png');
 
 test.use({ viewport: PHONE, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 // A shell outlives the page that opened it and a chat fixture routes the whole
@@ -87,7 +87,7 @@ async function reach(control: Locator, floor: number): Promise<{ wide: number; t
 }
 
 // ---------------------------------------------------------------------------
-// 1 and 2: the paperclip, a picture, and a file that is not one.
+// 1 and 2: the paperclip, an image, and a file that is not one.
 // ---------------------------------------------------------------------------
 
 const CHAT = 'a-phone-can-send-and-stop';
@@ -95,7 +95,7 @@ const FIXTURE = join(process.cwd(), 'tests', '.workbench-run-a-phone-can-send-an
 const NOTES = join(FIXTURE, 'notes.txt');
 const NOTES_TEXT = 'the first line of the attached file\nthe second line of it\n';
 
-test('a tap on the paperclip opens a chooser, and both a picture and a file land in the composer', async ({ page, request }) => {
+test('a tap on the paperclip opens a chooser, and both an image and a file land in the composer', async ({ page, request }) => {
   test.setTimeout(180_000);
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(FIXTURE, { recursive: true });
@@ -116,7 +116,7 @@ test('a tap on the paperclip opens a chooser, and both a picture and a file land
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: FIXTURE, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: FIXTURE, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'session.menu', commands: [], skills: [], models: [], permissionModes: ['on-request', 'plan'], collaborationModes: [], efforts: [], agentDefinitions: [], configOptions: [], agentControls: [] },
     { ...base, seq: 3, type: 'session.state', state: 'idle', label: 'Ready' },
   ];
@@ -138,7 +138,7 @@ test('a tap on the paperclip opens a chooser, and both a picture and a file land
   }, { chat: CHAT, view: foldAll(events) });
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({
-    json: { sessionId: CHAT, origin: 'app', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'A phone attaches a file', cwd: FIXTURE },
+    json: { sessionId: CHAT, origin: 'app', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'A phone attaches a file', cwd: FIXTURE },
   }));
 
   try {
@@ -175,7 +175,7 @@ test('a tap on the paperclip opens a chooser, and both a picture and a file land
     // in a browser under test, so what is proved is everything up to it —
     // that the tap activated THIS input and the browser began asking for
     // files — and the files are then handed to the chooser the tap opened.
-    const attach = page.getByTestId('attach-picture');
+    const attach = page.getByTestId('attach-image');
     await expect(attach).toBeVisible();
     const chooser = page.waitForEvent('filechooser', { timeout: WAIT });
     await attach.tap();
@@ -187,15 +187,15 @@ test('a tap on the paperclip opens a chooser, and both a picture and a file land
     expect(whoAsked.testid, 'the tap on the paperclip is what opened the chooser, and it opened the composer\'s own input').toBe('image-input');
     expect(whoAsked.multiple, 'and it asks for as many files as a person wants to attach').toBe(true);
 
-    await asked.setFiles(PICTURE);
+    await asked.setFiles(IMAGE);
     await expect(page.getByTestId('attachment-tray')).toBeVisible({ timeout: WAIT });
     await expect(page.getByTestId('attachment-thumb')).toBeVisible({ timeout: WAIT });
     await expect(page.getByTestId('composer-image-badge')).toHaveText('shot.png', { timeout: WAIT });
-    await shoot(page, '01-a-tap-attached-a-picture');
+    await shoot(page, '01-a-tap-attached-an-image');
 
-    // ---- 2. A file that is not a picture. ------------------------------
+    // ---- 2. A file that is not an image. ------------------------------
     // Through the same input, by the same tap: what it leaves behind is words
-    // in the writing box, which is what the person sends (bw-ad3r.7).
+    // in the message input, which is what the user sends (bw-ad3r.7).
     const again = page.waitForEvent('filechooser', { timeout: WAIT });
     await attach.tap();
     await (await again).setFiles(NOTES);
@@ -206,7 +206,7 @@ test('a tap on the paperclip opens a chooser, and both a picture and a file land
       'notes.txt:\n```txt\nthe first line of the attached file\nthe second line of it\n```',
     );
     await expect(page.getByTestId('send-error'), 'and nothing was refused').toHaveCount(0);
-    // The picture is still attached beside it: one tray, two kinds of thing.
+    // The image is still attached beside it: one tray, two kinds of thing.
     await expect(page.getByTestId('attachment-thumb')).toBeVisible();
     await shoot(page, '02-a-file-became-a-fenced-block');
   } finally {
@@ -246,16 +246,16 @@ test('a phone can stop a running command from the strip', async ({ page, request
     await expect(key).toBeEnabled();
     const hit = await reach(key, THUMB);
     const around = await key.evaluate((el) => {
-      const holder = el.parentElement!;
+      const parent = el.parentElement!;
       const strip = el.closest('[role="tablist"]') as HTMLElement | null;
       const of = (box: DOMRect) => ({ w: Math.round(box.width), h: Math.round(box.height) });
       return {
-        holder: of(holder.getBoundingClientRect()),
+        parent: of(parent.getBoundingClientRect()),
         strip: strip ? of(strip.getBoundingClientRect()) : null,
       };
     });
     console.log(
-      `the interrupt key answers ${hit.wide}x${hit.tall} (painted ${hit.painted}); its holder is ${around.holder.w}x${around.holder.h} and the strip is ${around.strip?.w}x${around.strip?.h}`,
+      `the interrupt key answers ${hit.wide}x${hit.tall} (painted ${hit.painted}); its parent is ${around.parent.w}x${around.parent.h} and the strip is ${around.strip?.w}x${around.strip?.h}`,
     );
     const thumbable = (hit.wide >= THUMB && hit.tall >= THUMB)
       || (hit.wide >= THUMB && around.strip !== null && around.strip.h >= THUMB);
@@ -265,7 +265,7 @@ test('a phone can stop a running command from the strip', async ({ page, request
     ).toBe(true);
 
     // ---- And it really stops what is running. --------------------------
-    // A shell holding a 45 second sleep answers nothing typed at it, so a
+    // A shell running a 45 second sleep answers nothing typed at it, so a
     // canary printed after the tap is the interrupt having landed and not the
     // terminal merely echoing.
     await pane.tap();
@@ -338,7 +338,7 @@ test('scrolling back through a long chat on a phone announces nothing', async ({
   await page.route('**/api/workbench/history?*', async (route) => {
     if (!new URL(route.request().url()).searchParams.has('before')) return route.continue();
     olderRequests += 1;
-    // A deliberately held window, well inside the 450ms the notice waits, so
+    // A deliberate delay, well inside the 450ms the notice waits, so
     // the screenshot below is taken while the page really is in flight and the
     // absence of a banner is the absence of a banner and not a race.
     const began = Date.now();
@@ -369,7 +369,7 @@ test('scrolling back through a long chat on a phone announces nothing', async ({
 
     // Watching for the notice rather than sampling for it: a banner that
     // appeared for one frame between two polls would otherwise go unseen, and
-    // this case is about the reader catching a flicker.
+    // this case is about the user catching a flicker.
     await page.evaluate(() => {
       const seen = { ever: 0 };
       (window as typeof window & { __banner?: { ever: number } }).__banner = seen;
@@ -401,6 +401,6 @@ test('scrolling back through a long chat on a phone announces nothing', async ({
     await request.delete(`/api/projects/${project.id}`).catch(() => undefined);
     rmSync(fixture, { recursive: true, force: true });
     rmSync(record, { force: true });
-    console.log(['', 'Pictures:', ...shots.map((one) => `   ${one}`), ''].join('\n'));
+    console.log(['', 'Screenshots:', ...shots.map((one) => `   ${one}`), ''].join('\n'));
   }
 });

@@ -47,9 +47,9 @@ describe('usage explanations', () => {
   it('asks for what is driving the usage only when the view opens', async () => {
     expect(request).not.toHaveBeenCalled();
     render(<UsageView profile="work" onClose={() => {}} />);
-    await waitFor(() => expect(request).toHaveBeenCalledWith('/api/workbench/usage?brand=claude&breakdown=true&profile=work'));
+    await waitFor(() => expect(request).toHaveBeenCalledWith('/api/workbench/usage?provider=claude&breakdown=true&profile=work'));
     request.mockClear();
-    render(<UsageView brand="codex" onClose={() => {}} />);
+    render(<UsageView provider="codex" onClose={() => {}} />);
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -61,7 +61,7 @@ describe('usage explanations', () => {
     expect(screen.getByLabelText(/Parallel agent tasks: 49% of requests/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Requests using subagents: 45% of requests/)).toBeInTheDocument();
     expect(screen.getByText('Agent types')).toBeInTheDocument();
-    expect(screen.getByText('Tool servers')).toBeInTheDocument();
+    expect(screen.getByText('MCP servers')).toBeInTheDocument();
     expect(screen.getByText('Tools used')).toBeInTheDocument();
     expect(screen.getByText('Share of requests')).toBeInTheDocument();
     expect(screen.getByText('General Purpose')).toBeInTheDocument();

@@ -68,7 +68,7 @@ export function UpdateBanner() {
     }
   }, [info?.latest]);
 
-  // A version the reader has already said no to is not news. The server keeps
+  // A version the user has already said no to is not news. The server keeps
   // that answer, so this stays quiet on every device rather than only the one
   // the skip was pressed on.
   const skipped = info?.latest != null && info.latest === info.skipped_version;

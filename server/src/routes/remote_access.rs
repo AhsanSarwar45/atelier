@@ -1,9 +1,9 @@
-//! Reaching the board from outside the house, as something a person switches
-//! on rather than a page of shell commands.
+//! Remote access, as a setting the user enables rather than a page of shell
+//! commands.
 //!
 //! The board has no sign-in. Anything that can reach it can write to this
 //! computer's home directory, start agents on it and push with its git
-//! credentials, so the answer to "open it from away" is never a hole in a
+//! credentials, so remote access is never an open port on a
 //! router — it is a private network only this person's own devices are on.
 //! `docs/remote-access.md` says why at length.
 //!
@@ -15,7 +15,7 @@
 //! ## Why the standing is seven things and not two
 //!
 //! Installed, daemon running, signed in, named, serving: a screen that only
-//! said "not working" would leave the reader to find out which. Each one has
+//! said "not working" would leave the user to find out which. Each one has
 //! its own sentence naming the one thing to do next.
 //!
 //! ## Why the guard is on these routes
@@ -33,7 +33,7 @@ use crate::reachable::{BIND_HOST_SETTING, PORT_SETTING};
 use crate::remote::{self, Standing, SERVING_SETTING};
 use crate::routes::projects::AppState;
 
-/// A refusal in the words the person should see, rather than a code alone.
+/// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, Json<Trouble>);
 
 /// What a refused call answers with.
@@ -46,7 +46,7 @@ type Refusal = (StatusCode, Json<Trouble>);
 /// beside the sentence instead of inside it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Trouble {
-    /// What went wrong, in the reader's words. Named `error` because that is
+    /// What went wrong, in the user's words. Named `error` because that is
     /// the field every refusal in this app already answers with, and the
     /// browser reads the sentence out of it without being taught this one.
     pub error: String,
@@ -154,7 +154,7 @@ async fn restart() -> Result<StatusCode, Refusal> {
         return Err(refused(
             StatusCode::CONFLICT,
             format!(
-                "This copy was started by hand, so stopping it would leave nothing running.                  Quit it and run `{} run` again.",
+                "This copy was started manually, so stopping it would leave nothing running.                  Quit it and run `{} run` again.",
                 crate::identity::NAME
             ),
         ));
@@ -190,7 +190,7 @@ async fn write_remote(
         if !crate::reachable::usable_port(wanted) {
             return Err(refused(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                format!("{wanted} is below 1024, which this app is not allowed to take. Pick 1024 or higher."),
+                format!("Port {wanted} requires root. Choose 1024 or higher."),
             ));
         }
         let host = crate::service::running_host();
@@ -308,7 +308,7 @@ fn why_not_a_host(said: Option<&str>) -> Option<String> {
 /// One setting, read.
 fn read(db: &AppState, key: &str) -> Result<Option<String>, Refusal> {
     db.setting(key)
-        .map_err(|why| unreadable("The remote access settings could not be read", why))
+        .map_err(|why| unreadable("The remote access settings could not be loaded", why))
 }
 
 /// One setting, written. `None` puts it back to the default.
@@ -317,7 +317,7 @@ fn store(db: &AppState, key: &str, value: Option<&str>) -> Result<(), Refusal> {
         .map_err(|why| unreadable("The remote access settings could not be saved", why))
 }
 
-/// The database refusing to answer, which is not the person's doing and is not
+/// The database refusing to answer, which is not the user's doing and is not
 /// written as though it were.
 fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
     refused(StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))
@@ -358,7 +358,7 @@ mod tests {
         assert_eq!(words.len(), counted, "two standings answer to the same word");
     }
 
-    /// A refusal the reader can act on keeps the thing to act on.
+    /// A refusal the user can act on keeps the thing to act on.
     ///
     /// The sentence alone would have the link buried in the middle of it,
     /// where a browser cannot make it clickable and a reader has to select a
@@ -374,7 +374,7 @@ mod tests {
         // The screen draws the link as a link, so the sentence beside it does
         // not spell the same address out again.
         assert!(!trouble.error.contains("https://"), "{}", trouble.error);
-        assert!(trouble.error.contains("has not turned on Serve"));
+        assert!(trouble.error.contains("has not enabled Serve"));
     }
 
     /// Every other refusal is a sentence and nothing more, so the screen is

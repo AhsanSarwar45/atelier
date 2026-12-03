@@ -9,14 +9,14 @@
  * that loop could never read, and every command after it — Stop included —
  * queued behind that one.
  *
- * What the reader should get is what the agent's own terminal gives: the
+ * What the user should get is what the agent's own terminal gives: the
  * question is closed as not answered, the message reaches the agent, and Stop
  * stops.
  *
  *   BEADS_E2E_ACP_ADAPTERS="$PWD/tests/fixtures/acp-adapters" \
  *     scripts/workbench-e2e.sh tests/e2e/a-message-sent-past-a-question-moves-the-chat-on.spec.ts
  *
- * THE_CHAT_STICKS=1 takes the picture of the build before the fix.
+ * THE_CHAT_STICKS=1 takes the screenshot of the build before the fix.
  */
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -60,7 +60,7 @@ test('a message sent instead of an answer closes the question, reaches the agent
         type: 'session.start',
         projectId: project.id,
         projectPath: project.path,
-        brand: 'claude',
+        provider: 'claude',
         permissionMode: 'bypassPermissions',
       },
     });
@@ -83,7 +83,7 @@ test('a message sent instead of an answer closes the question, reaches the agent
     const line = page.getByTestId('working-line');
     await expect(line).toHaveAttribute('data-waiting', 'true');
 
-    // Not answered: the reader types something else and sends it.
+    // Not answered: the user types something else and sends it.
     const composer = page.getByTestId('composer');
     await composer.fill(INSTEAD);
     await composer.press('Enter');

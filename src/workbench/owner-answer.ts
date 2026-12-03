@@ -1,15 +1,15 @@
 /**
- * The owner's answers, as the chat's agent is told them.
+ * The user's answers, as the chat's agent is told them.
  *
- * When the owner approves or reopens a task, answers its plan change or a
+ * When the user approves or reopens a task, answers its plan change or a
  * proposal, or answers a grid's draft, N/A request or template change, the
- * server sends the chat's agent a message in the owner's place (docs/tasks.md,
+ * server sends the chat's agent a message in the user's place (docs/tasks.md,
  * "Proposals"; docs/grids.md). It is written for the agent ("Owner approved
- * task #3 …. Its commits are on main already …"), so drawn as the owner's own
- * message it reads as if he had typed it. These are told apart by the fixed
+ * task #3 …. Its commits are on main already …"), so drawn as the user's own
+ * message it reads as if they had typed it. These are told apart by the fixed
  * words the server starts them with (server/src/workbench/tasks/mod.rs
  * `owner_prompt` and `answer_prompt`, grids/mod.rs), and drawn as a short
- * line in his words instead: "You approved #3".
+ * line in their words instead: "You approved #3".
  */
 
 /** One answer: the short line, and what the agent was told in full. */
@@ -30,7 +30,7 @@ const SHAPES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [new RegExp(String.raw`^Owner reopened ${TASK}(?:\.|: ([\s\S]*?)) (?:Start it again with |Continue the work and run done again\.)`),
     (m) => (m[3] ? `You reopened #${m[1]}: ${m[3]}` : `You reopened #${m[1]}`)],
   [/^Owner chose Create task for proposal "([\s\S]*?)": task #(\d+) created\./, (m) => `You created task #${m[2]} from the proposal`],
-  [/^Owner chose Just do it for proposal "([\s\S]*?)":/, (m) => `You chose Just do it for “${m[1]}”`],
+  [/^Owner chose Skip task for proposal "([\s\S]*?)":/, (m) => `You chose Skip task for “${m[1]}”`],
   [/^Owner chose Cancel for proposal "([\s\S]*?)":/, (m) => `You cancelled the proposal “${m[1]}”`],
   [/^Owner asked for changes to proposal "([\s\S]*?)":/, (m) => `You asked for changes to “${m[1]}”`],
   [/^Owner approved the edit to grid "([^"]+)"/, (m) => `You approved the edit to grid ${m[1]}`],
@@ -55,7 +55,7 @@ export function ownerAnswer(text: string): OwnerAnswer | null {
 
 /**
  * A message's answers, one per answer it carries, or null when it is not
- * wholly made of them. Answers held while the agent was busy may reach it
+ * wholly made of them. Answers queued while the agent was busy may reach it
  * together, one to a paragraph.
  */
 export function ownerAnswers(text: string): OwnerAnswer[] | null {

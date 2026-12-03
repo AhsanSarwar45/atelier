@@ -1,12 +1,12 @@
 //! The one-time move off the event log.
 //!
 //! Every chat used to keep every event it was sent in one table, and its
-//! items, helpers, notices and counts were read back from it. Those now live
+//! items, subagents, notices and counts were read back from it. Those now live
 //! in their own rows, written as each event arrives. This fills them from the
 //! log for each chat an older build wrote, then drops the log.
 //!
 //! Each chat is converted in its own transactions and marked when done, so a
-//! conversion cut short goes on from the next chat the next time.
+//! conversion truncated goes on from the next chat the next time.
 
 use super::*;
 use std::path::PathBuf;
@@ -47,7 +47,7 @@ impl Store {
             let mut converted = self.connection.prepare("SELECT 1 FROM log_converted WHERE session_id=?1")?;
             chats.retain(|chat| !converted.exists([chat]).unwrap_or(false));
         }
-        tracing::info!(chats = chats.len(), "moving chats off the event log");
+        tracing::info!(chats = chats.len(), "migrating chats from event log");
         match &source {
             Some(source) if chats.len() > 1 => self.move_in_parallel(source, &chats)?,
             _ => {
@@ -65,10 +65,10 @@ impl Store {
                 transaction.execute("DELETE FROM log_converted WHERE session_id=?1", [chat])?;
             }
             transaction.commit()?;
-            tracing::error!(unmoved = unmoved.len(), first = %unmoved[0], "chats not moved off the event log; keeping it");
+            tracing::error!(unmoved = unmoved.len(), first = %unmoved[0], "migration incomplete; keeping event table");
             return Ok(());
         }
-        tracing::info!(seconds = started.elapsed().as_secs(), "every chat checked as moved, dropping the event log");
+        tracing::info!(seconds = started.elapsed().as_secs(), "all chats migrated; dropping event table");
         transaction.execute_batch(
             "DROP TABLE IF EXISTS event;
              DROP TABLE IF EXISTS event_ref;
@@ -77,7 +77,7 @@ impl Store {
              DROP TABLE IF EXISTS log_converted;",
         )?;
         transaction.commit()?;
-        tracing::info!(seconds = started.elapsed().as_secs(), "the event log is gone");
+        tracing::info!(seconds = started.elapsed().as_secs(), "the event log has been removed");
         Ok(())
     }
 
@@ -112,7 +112,7 @@ impl Store {
     /// Move `chats` on every core at once. Each worker builds its share into
     /// its own scratch database, reading the log from this one; this thread
     /// copies each finished batch in with one statement a table and marks
-    /// its chats done, so a move cut short goes on from the next batch.
+    /// its chats done, so a move truncated goes on from the next batch.
     fn move_in_parallel(&self, source: &Path, chats: &[String]) -> rusqlite::Result<()> {
         let workers = std::thread::available_parallelism().map_or(4, |count| count.get()).clamp(1, chats.len());
         let next = AtomicUsize::new(0);
@@ -140,7 +140,7 @@ impl Store {
                         return Err(error);
                     }
                 }
-                tracing::info!(moved, chats = chats.len(), seconds = started.elapsed().as_secs(), "moving chats off the event log");
+                tracing::info!(moved, chats = chats.len(), seconds = started.elapsed().as_secs(), "migrating chats from event log");
             }
             Ok(())
         })
@@ -151,7 +151,7 @@ impl Store {
         self.connection.execute("ATTACH DATABASE ?1 AS moved", [path.to_string_lossy()])?;
         let taken = (|| {
             let transaction = self.connection.unchecked_transaction()?;
-            // Items and helpers come back only for chats whose items were
+            // Items and subagents come back only for chats whose items were
             // built; the rest kept theirs.
             for (table, chats) in [
                 ("transcript_projection", "log_converted"),
@@ -236,7 +236,7 @@ impl Store {
             [session_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        let held: Option<(i64, i64, i64)> = self
+        let stored: Option<(i64, i64, i64)> = self
             .connection
             .query_row(
                 "SELECT projected_seq, reset_seq, fold_version FROM transcript_projection WHERE session_id=?1",
@@ -244,10 +244,10 @@ impl Store {
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let current = |(projected, held_reset, fold): (i64, i64, i64)| {
-            fold == TRANSCRIPT_FOLD_VERSION && held_reset == reset_seq && projected >= newest_seq
+        let current = |(projected, stored_reset, fold): (i64, i64, i64)| {
+            fold == TRANSCRIPT_FOLD_VERSION && stored_reset == reset_seq && projected >= newest_seq
         };
-        if held.is_some_and(current) {
+        if stored.is_some_and(current) {
             // Items an older build already folded may predate the column
             // that says how far the chat has gone.
             self.connection.execute(
@@ -259,8 +259,8 @@ impl Store {
         *built = true;
         self.projected_agents.borrow_mut().remove(session_id);
         let transaction = self.connection.unchecked_transaction()?;
-        let from = match held {
-            Some((projected, held_reset, fold)) if fold == TRANSCRIPT_FOLD_VERSION && held_reset == reset_seq => {
+        let from = match stored {
+            Some((projected, stored_reset, fold)) if fold == TRANSCRIPT_FOLD_VERSION && stored_reset == reset_seq => {
                 projected
             }
             _ => {
@@ -343,7 +343,7 @@ impl Store {
             transaction.execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [session_id])?;
         }
         transaction.execute(
-            "UPDATE transcript_projection SET replied_seq=0, turns=0, tool_calls=0, helpers=0,
+            "UPDATE transcript_projection SET replied_seq=0, turns=0, tool_calls=0, subagents=0,
                forgettings=0, entries=0, timeline=0
               WHERE session_id=?1",
             [session_id],
@@ -557,7 +557,7 @@ mod tests {
 
     fn chat_events() -> Vec<Event> {
         vec![
-            event(json!({"type":"session.pinned","sessionId":"old","seq":1,"at":"t1","title":"Named by hand","titleSource":"user"})),
+            event(json!({"type":"session.pinned","sessionId":"old","seq":1,"at":"t1","title":"Named manually","titleSource":"user"})),
             event(json!({"type":"message.started","sessionId":"old","seq":2,"at":"t2","messageId":"q","role":"user"})),
             event(json!({"type":"text.delta","sessionId":"old","seq":3,"at":"t2","messageId":"q","text":"find the bug"})),
             event(json!({"type":"message.completed","sessionId":"old","seq":4,"at":"t2","messageId":"q"})),
@@ -628,7 +628,7 @@ mod tests {
     }
 
     /// What a chat was asked reads Atelier's own lines from the item rows:
-    /// one that carries no request is left out, the owner's words are kept.
+    /// one that carries no request is left out, the user's words are kept.
     #[test]
     fn asks_leave_out_atelier_lines_that_ask_nothing() {
         let directory = tempfile::tempdir().unwrap();
@@ -677,7 +677,7 @@ mod tests {
 
         let store = Store::open(&path).unwrap();
         for table in ["event", "event_ref", "event_ref_filled", "log_converted"] {
-            assert!(!table_exists(&store.connection, table).unwrap(), "{table} is gone");
+            assert!(!table_exists(&store.connection, table).unwrap(), "{table} has been removed");
         }
         // The unreadable row still took seq 10: the chat goes on after it.
         assert_eq!(store.newest_seq("old").unwrap(), 10);
@@ -690,7 +690,7 @@ mod tests {
             store.tool_details("old", "t").unwrap().unwrap()["output"],
             "a b c"
         );
-        assert_eq!(store.explicit_title("old").unwrap().as_deref(), Some("Named by hand"));
+        assert_eq!(store.explicit_title("old").unwrap().as_deref(), Some("Named manually"));
         assert_eq!(store.session_status("old").unwrap().unwrap()["state"], "idle");
 
         // A second open has nothing left to move.
@@ -716,7 +716,7 @@ mod tests {
         assert_eq!(store.newest_seq("old").unwrap(), 1);
     }
 
-    /// A move cut short goes on from the chats not yet done.
+    /// A move truncated goes on from the chats not yet done.
     #[test]
     fn a_move_cut_short_goes_on_from_where_it_stopped() {
         let directory = tempfile::tempdir().unwrap();

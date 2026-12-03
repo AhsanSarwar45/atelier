@@ -25,7 +25,7 @@ pub const CHECKSUMS_ASSET: &str = "SHA256SUMS.txt";
 
 /// Why a download did not end as a proved file on disk.
 ///
-/// Every variant carries the sentence to show the person who asked for it: a
+/// Every variant carries the sentence to show the user who asked for it: a
 /// download that is refused says so and says why, rather than stopping quietly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unproved {
@@ -39,7 +39,7 @@ pub enum Unproved {
 }
 
 impl Unproved {
-    /// The sentence to show the reader.
+    /// The sentence to show the user.
     pub fn reason(&self) -> &str {
         match self {
             Unproved::NotPublished(r) | Unproved::DoesNotMatch(r) | Unproved::Interrupted(r) => r,
@@ -98,7 +98,7 @@ pub async fn checksums(
 /// it hashes to `published`.
 ///
 /// The bytes are hashed on their way past, so nothing bigger than one chunk of
-/// the download is ever held in memory. If anything goes wrong — a stalled
+/// the download is ever kept in memory. If anything goes wrong — a stalled
 /// download, a failed write, a fingerprint that does not match — the part that
 /// was written is removed before returning, so nothing is left behind for
 /// anything else to pick up and run.

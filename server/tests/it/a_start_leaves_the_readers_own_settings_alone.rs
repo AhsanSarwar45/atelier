@@ -2,19 +2,19 @@
 //! reader's own Claude settings: nothing.
 //!
 //! This file used to prove the opposite. A first start wrote this program's
-//! chat-status gate into `<CLAUDE_CONFIG_DIR>/settings.json` and said so
+//! chat status hook into `<CLAUDE_CONFIG_DIR>/settings.json` and said so
 //! (bw-14ij.4) — one file shared by every project on the computer, edited by a
-//! program the person had only started, and outliving the app that wrote it.
+//! program the user had only started, and outliving the app that wrote it.
 //! That was taken out: the registration belongs to the PROJECT, written by
-//! `atelier init` beside every other gate, and `atelier init` also takes the
+//! `atelier init` beside every other hook, and `atelier init` also takes the
 //! old global ones back out (bw-t26l.20).
 //!
-//! The rule behind that removal is proved at a helper, against a folder handed
-//! to it (`doing::unwire`). What no helper can see is a start of the program
-//! itself reaching for the reader's file again — put a write back into
+//! The rule behind that removal is proved at a function, against a folder handed
+//! to it (`doing::unwire`). What no such test can see is a start of the program
+//! itself reaching for the user's file again — put a write back into
 //! `serve()` and every one of those tests stays green. So: a real start
 //! against a home folder that has never seen this program, and a second
-//! against one that already holds settings of the reader's own, both read off
+//! against one that already holds settings of the user's own, both read off
 //! disk afterwards.
 
 use std::io::{BufRead, BufReader};
@@ -46,8 +46,8 @@ impl Started {
         // A shell the running copy started carries ATELIER_DATA_DIR and
         // ATELIER_PORT, and each beats what this test hands over: the folder
         // (identity.rs) and the port (main.rs). Inherited, the start below
-        // looks at the owner's own data folder and finds his copy already
-        // holding that port. The whole family goes, not the two that were seen
+        // looks at the user's own data folder and finds their copy already
+        // bound to that port. The whole family goes, not the two that were seen
         // doing it, so this stays isolated as more of them are added.
         for (name, _) in std::env::vars() {
             if name.starts_with("ATELIER_") {
@@ -119,10 +119,10 @@ impl Drop for Started {
 
 /// A port nothing on this machine is using, given up again before the program
 /// is told to take it. Two starts get two ports, so the second never waits on
-/// the first one's socket letting go.
+/// the first one's socket releasing.
 fn a_free_port() -> u16 {
-    let held = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-    held.local_addr().expect("its number").port()
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    listener.local_addr().expect("its number").port()
 }
 
 /// Everything one start says, from its first line to a second after it has
@@ -147,13 +147,13 @@ fn a_start_writes_nothing_into_a_home_folder_that_has_never_seen_it() {
 
     assert!(
         !std::path::Path::new(&settings).exists(),
-        "a start made {}, which belongs to the reader: {}",
+        "a start made {}, which belongs to the user: {}",
         settings.display(),
         std::fs::read_to_string(&settings).unwrap_or_default()
     );
     assert!(
         !heard.iter().any(|line| line.contains(&settings.display().to_string())),
-        "a start announced itself into the reader's settings: {heard:?}"
+        "a start announced itself into the user's settings: {heard:?}"
     );
 }
 
@@ -162,12 +162,12 @@ fn a_start_leaves_settings_the_reader_already_had_exactly_as_they_were() {
     let home = tempfile::tempdir().expect("a folder");
     let data = tempfile::tempdir().expect("a folder for its own files");
     let settings = home.path().join("settings.json");
-    // A file with a gate of the reader's own in it, so a start that rewrites
+    // A file with a hook of the user's own in it, so a start that rewrites
     // the file at all — even to add nothing — is caught.
     let theirs = r#"{
   "model": "opus",
   "hooks": {
-    "PreCompact": [{"matcher": "", "hooks": [{"type": "command", "command": "their-own-gate.py"}]}]
+    "PreCompact": [{"matcher": "", "hooks": [{"type": "command", "command": "their-own-hook.py"}]}]
   }
 }
 "#;
@@ -176,9 +176,9 @@ fn a_start_leaves_settings_the_reader_already_had_exactly_as_they_were() {
     everything_said(home.path(), data.path());
 
     let after = std::fs::read_to_string(&settings).expect("the settings still there");
-    assert_eq!(after, theirs, "a start rewrote settings of the reader's own");
+    assert_eq!(after, theirs, "a start rewrote settings of the user's own");
     assert!(
         !after.contains(OURS),
-        "a start wrote this program's gate into the reader's own file: {after}"
+        "a start wrote this program's hook into the user's own file: {after}"
     );
 }

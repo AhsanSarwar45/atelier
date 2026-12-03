@@ -4,7 +4,7 @@ import { appendFileSync, openSync } from 'node:fs';
 /**
  * Killing and restarting the instance under test, by port.
  *
- * ⛔ By port and never by name: another Atelier serves the owner's own board
+ * ⛔ By port and never by name: another Atelier serves the user's own board
  * on this machine, and a name-matching kill would take it down with it.
  */
 
@@ -39,7 +39,7 @@ export async function restartInstance(opts: {
   for (const port of [opts.serverPort, opts.sidecarPort]) {
     const pid = pidOnPort(port);
     // A SIGTERM to the server does not run the child's drop guard, so the
-    // sidecar is stopped explicitly rather than left holding its port.
+    // sidecar is stopped explicitly rather than left bound to its port.
     if (pid) {
       try {
         process.kill(pid, 'SIGTERM');

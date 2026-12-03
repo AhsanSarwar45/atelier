@@ -1,5 +1,5 @@
 /**
- * The mark on a chat, drawn the same wherever the reader meets it.
+ * The mark on a chat, drawn the same wherever the user meets it.
  *
  * Two faults the manager photographed, side by side on one screen: the marks on
  * a list row stood shorter than the same marks on the open chat's own line — one
@@ -73,7 +73,7 @@ describe('the marks on a chat row', () => {
 
 describe('how long a chat has been working, on the chip', () => {
   it('turns into minutes rather than counting past a hundred seconds', () => {
-    // The number on his screen: a chat one minute forty-nine into a turn.
+    // The number on their screen: a chat one minute forty-nine into a turn.
     const chip = chipCounting(109);
     expect(chip.textContent).toContain('1m 49s');
     expect(chip.textContent, 'the raw count is still there').not.toContain('109s');
@@ -99,7 +99,7 @@ describe('how long a chat has been working, on the chip', () => {
  * The manager, 2026-08-25, photographing the list down the side: "ing for
  * NothingShowing|KindFilter in workbench/chat-". Both ends of it gone, because
  * the browser only ever cuts at the end and everything else on that line
- * refused to give way. What he asked for was a cut in the middle, with the mark
+ * refused to give way. What they asked for was a cut in the middle, with the mark
  * and the counter always on screen (bw-gnzl).
  */
 describe('what a chat is on, when it runs longer than the line', () => {

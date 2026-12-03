@@ -20,7 +20,7 @@ const { isCodeModeEnvelope, normalizeCommands } = await import('../src/workbench
 const { auditCommandLabel, commandLabelProfile } = await import('../src/workbench/command-label-audit.ts');
 const { commandStructure, topLevelShellCommands } = await import('../src/workbench/command-structure.ts');
 const { normalizeServiceAction } = await import('../src/workbench/service-action.ts');
-const { whatACommandDid, whatItRan } = await import('../src/workbench/said-what-it-ran.ts');
+const { whatACommandDid, whatItRan } = await import('../src/workbench/tool-call-summary.ts');
 
 const JSON_OUT = process.argv.includes('--json');
 const VERIFY_LABELS = process.argv.includes('--verify-labels');
@@ -68,9 +68,9 @@ function count(table, key) { table[key] = (table[key] ?? 0) + 1; }
 function unknown(provider, family, name, file) {
   report.events.unknown += 1;
   const signature = `${provider}:${family}:${name || '?'}`;
-  const held = report.unknown[signature] ?? { count: 0, sample: basename(file) };
-  held.count += 1;
-  report.unknown[signature] = held;
+  const entry = report.unknown[signature] ?? { count: 0, sample: basename(file) };
+  entry.count += 1;
+  report.unknown[signature] = entry;
 }
 
 function commandCandidate(raw, source = 'direct') {
@@ -375,8 +375,8 @@ if (JSON_OUT) {
   console.log(`${report.serviceLabels.observed} service calls across ${Object.keys(report.profiles.services).length} provider-neutral signature groups; ${report.serviceLabels.contradictions} risk/category contradictions`);
   console.log(`${report.tools.categorized}/${report.tools.total} tool calls categorized; ${report.tools.raw} raw`);
   console.log(`${report.events.unknown} unknown non-bookkeeping events across ${Object.keys(orderedUnknown).length} signatures`);
-  for (const [signature, held] of Object.entries(orderedUnknown)) {
-    console.log(`  ${String(held.count).padStart(7)}  ${signature}  (${held.sample})`);
+  for (const [signature, entry] of Object.entries(orderedUnknown)) {
+    console.log(`  ${String(entry.count).padStart(7)}  ${signature}  (${entry.sample})`);
   }
 }
 

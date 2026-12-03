@@ -15,7 +15,7 @@ import type { Scope } from '@/components/settings/provider-settings-api';
 import { Badge } from '@/components/ui/badge';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { apiUrl } from '@/lib/api-base';
-import type { Brand, PluginDetail } from '@/workbench/protocol';
+import type { Provider, PluginDetail } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 /** What the list already knows, drawn while the page is read. */
@@ -33,7 +33,7 @@ function said(e: unknown): string {
 }
 
 export function PluginPage({
-  brand,
+  provider,
   scope,
   summary,
   actions,
@@ -42,7 +42,7 @@ export function PluginPage({
   onServer,
   wide,
 }: {
-  brand: Brand;
+  provider: Provider;
   scope: Scope;
   summary: PluginSummary;
   actions?: ReactNode;
@@ -61,14 +61,14 @@ export function PluginPage({
     let live = true;
     setUnread(null);
     setDetail(null);
-    sendCommand<PluginDetail>({ type: 'plugin.detail', brand, ...wireScope(scope), id: summary.id })
+    sendCommand<PluginDetail>({ type: 'plugin.detail', provider, ...wireScope(scope), id: summary.id })
       .then((d) => live && setDetail(d))
       .catch((e: unknown) => live && setUnread(said(e)));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brand, scopeKey, summary.id, attempt]);
+  }, [provider, scopeKey, summary.id, attempt]);
 
   const d = detail;
   const version = d?.version || summary.version;

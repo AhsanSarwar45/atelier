@@ -39,7 +39,7 @@ export function gridId(slug: string, selection?: Selection | null): string {
   return `${slug}.${partOf(selection.rows)}.${partOf(selection.cols)}`;
 }
 
-/** The id after `@grid:` read back, or null when it is not one. */
+/** The id after `@grid:` read back, or null when it is not a grid id. */
 export function parseGridId(id: string): GridRef | null {
   const parts = id.split('.');
   if (parts.length === 1) return ID.test(parts[0]!) ? { slug: parts[0]!, selection: null } : null;
@@ -90,7 +90,7 @@ export function blocker(cell: GridCell | undefined, row: GridRow | undefined, co
   if (row.kind === 'reference' || cell?.ref) return row.ref ? `Read-only: owned by the ${row.ref.grid} grid` : 'Read-only';
   if (row.removed) return 'Row removed';
   if (row.missing) return 'Row missing';
-  if (column.retired) return 'Column retired';
+  if (column.retired) return 'Column archived';
   if (!cell) return 'No cell';
   const look = cellLook(cell);
   if (look === 'proved') return 'Proved';
@@ -109,7 +109,7 @@ export function selectedCells(selection: Selection, rows: GridRow[], columns: Gr
   const out: SelectedCell[] = [];
   for (const row of rows) {
     if (!picks(selection.rows, row.id)) continue;
-    // A reference row has no cells of its own unless the owner grid's were read in.
+    // A reference row has no cells of its own unless the user grid's were read in.
     for (const column of columns) {
       if (!picks(selection.cols, column.id)) continue;
       const cell = at.get(`${row.id}\u0000${column.id}`);

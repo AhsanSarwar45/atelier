@@ -1,20 +1,21 @@
 /**
  * Storage: what the app takes on disk, and the rules that clear old chats.
  *
- * The usage and the rules are both held by the server (routes/storage.rs),
+ * The usage and the rules are both stored by the server (routes/storage.rs),
  * which also runs the rules about once a day. Rules are edited here as a draft
  * and saved together, with each card showing what it would delete right now,
  * so a rule's reach is seen before it is saved rather than after it runs.
- * Below the rules, chats can be archived or deleted by hand, the chat
+ * Below the rules, chats can be archived or deleted manually, the chat
  * database shrunk, and stored files no chat shows deleted.
  */
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import Link from 'next/link';
+
 import { AlertTriangle, Archive, ExternalLink, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 
-import Link from 'next/link';
 
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import {
@@ -212,7 +213,7 @@ function UsageBreakdown({ usage }: { usage: StorageUsage }) {
             <span className="min-w-0 flex-1 truncate text-t-secondary">
               {PART_LABELS[part.id]}
               {part.id === 'chats' && (usage.unusedChatBytes ?? 0) > 0 && (
-                <Tooltip label="Space from deleted chats. New chats reuse it.">
+                <Tooltip label="Reclaimable space from deleted chats.">
                   <span className="ml-1.5 text-xs text-t-muted">({bytesWords(usage.unusedChatBytes!)} unused)</span>
                 </Tooltip>
               )}
@@ -274,7 +275,7 @@ function ChatAges({ usage }: { usage: StorageUsage }) {
 // ===== Rules =====
 
 function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => void }) {
-  const [held, setHeld] = useState<StorageRules | null>(null);
+  const [serverRules, setServerRules] = useState<StorageRules | null>(null);
   const [draft, setDraft] = useState<StorageRule[]>([]);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -292,7 +293,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
       .rules()
       .then((it) => {
         if (gone) return;
-        setHeld(it);
+        setServerRules(it);
         setDraft(it.rules);
       })
       .catch((e) => !gone && setUnread(message(e)));
@@ -301,14 +302,14 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
     };
   }, [attempt]);
 
-  const dirty = held !== null && (JSON.stringify(held.rules) !== JSON.stringify(draft));
+  const dirty = serverRules !== null && (JSON.stringify(serverRules.rules) !== JSON.stringify(draft));
   const allValid = draft.every(valid);
   const found = useMemo(() => conflicts(draft), [draft]);
 
   // What the draft would delete now, asked again a moment after each change.
   const asked = useRef(0);
   useEffect(() => {
-    if (!held || !allValid) return;
+    if (!serverRules || !allValid) return;
     const ask = ++asked.current;
     setCounting(true);
     const timer = window.setTimeout(() => {
@@ -319,7 +320,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
         .finally(() => ask === asked.current && setCounting(false));
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [draft, held, allValid]);
+  }, [draft, serverRules, allValid]);
 
   const change = (id: string, patch: Partial<StorageRule>) =>
     setDraft((rules) => rules.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)));
@@ -332,7 +333,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
     setSaving(true);
     try {
       const saved = await storage.saveRules(draft);
-      setHeld(saved);
+      setServerRules(saved);
       setDraft(saved.rules);
     } catch (e) {
       setRefused(message(e));
@@ -346,7 +347,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
     setRunning(true);
     try {
       const report = await storage.run();
-      setHeld((h) => (h ? { ...h, lastRun: report } : h));
+      setServerRules((h) => (h ? { ...h, lastRun: report } : h));
       setDraft((d) => [...d]);
       onRan();
     } catch (e) {
@@ -359,7 +360,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
   if (unread) {
     return <ReadFailed data-testid="storage-rules-error" what="Couldn’t load cleanup rules." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
   }
-  if (!held) return null;
+  if (!serverRules) return null;
 
   const enabled = draft.filter((r) => r.enabled);
   const totals = enabled.reduce(
@@ -439,7 +440,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
         />
       ))}
 
-      {held.lastRun && !dirty && <LastRun run={held.lastRun} />}
+      {serverRules.lastRun && !dirty && <LastRun run={serverRules.lastRun} />}
 
       {refused && (
         <p data-testid="storage-refused" className="px-4 py-2 text-sm text-danger" role="alert">
@@ -454,7 +455,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setDraft(held.rules)}
+              onClick={() => setDraft(serverRules.rules)}
               disabled={saving}
             >
               Cancel
@@ -473,7 +474,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
           <AlertDialogDescription>
             {nothing
               ? 'No chats match the enabled rules right now.'
-              : `This ${listWords(steps)}${totals.bytes ? `, and frees about ${bytesWords(totals.bytes)}` : ''}. Images and files no chat shows are deleted too.${
+              : `This ${listWords(steps)}${totals.bytes ? `, and frees about ${bytesWords(totals.bytes)}` : ''}. Unused images and files are also deleted.${
                   lasting ? ' You can’t undo this.' : ' You can restore archived chats later.'
                 }`}
           </AlertDialogDescription>
@@ -685,7 +686,7 @@ function LastRun({ run }: { run: StorageRunReport }) {
   );
 }
 
-// ===== By hand =====
+// ===== Manual =====
 
 /** One question before a step that clears something. */
 interface Asking {
@@ -722,7 +723,7 @@ function Confirm({ asking, onClose }: { asking: Asking | null; onClose: () => vo
   );
 }
 
-/** Runs one step at a time, holding which one is busy and why the last one failed. */
+/** Runs one step at a time, tracking which one is busy and why the last one failed. */
 function useStep(onChanged: () => void) {
   const [busy, setBusy] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -762,18 +763,18 @@ function FreeUpSpace({ usage, onChanged }: { usage: StorageUsage; onChanged: () 
   const deleteUnused = () =>
     setAsking({
       title: 'Delete unused images and files?',
-      body: `This deletes ${count(unused.files, 'file')} that no chat or archive shows, and frees about ${bytesWords(unused.bytes)}. You can’t undo this.`,
+      body: `This deletes ${count(unused.files, 'file')} not used by any chat or archive, and frees about ${bytesWords(unused.bytes)}. You can’t undo this.`,
       action: 'Delete',
       lasting: true,
       go: () => step('unused', () => storage.deleteUnused()),
     });
-  const shrink = () =>
+  const compactDatabase = () =>
     setAsking({
-      title: 'Shrink chat database?',
+      title: 'Compact chat database?',
       body: `This returns about ${bytesWords(spare)} of unused space to the disk. Chats can’t save while it runs, which can take a few minutes. After this, unused space is returned automatically.`,
-      action: 'Shrink',
+      action: 'Compact',
       lasting: false,
-      go: () => step('shrink', () => storage.compact()),
+      go: () => step('compact', () => storage.compact()),
     });
 
   return (
@@ -782,12 +783,12 @@ function FreeUpSpace({ usage, onChanged }: { usage: StorageUsage; onChanged: () 
         label="Unused images and files"
         description={
           unused.files > 0
-            ? `${count(unused.files, 'file')} no chat shows · ${bytesWords(unused.bytes)}`
-            : 'Every stored image and file is shown in a chat.'
+            ? `${count(unused.files, 'file')} unused · ${bytesWords(unused.bytes)}`
+            : 'No unused images or files.'
         }
         data-testid="storage-unused"
       >
-        <Tooltip label={unused.allowed ? 'Delete unused images and files' : 'Files can be deleted once the installed app is updated and running.'}>
+        <Tooltip label={unused.allowed ? 'Delete unused images and files' : 'Update Atelier to delete unused files.'}>
           <span>
             <Button
               variant="outline"
@@ -808,15 +809,15 @@ function FreeUpSpace({ usage, onChanged }: { usage: StorageUsage; onChanged: () 
           usage.reclaims
             ? 'Space from deleted chats is returned to the disk automatically.'
             : spare > 0
-              ? `${bytesWords(spare)} unused. Shrink the database to return it to the disk.`
-              : 'Shrink the database once to return space from deleted chats automatically.'
+              ? `${bytesWords(spare)} unused. Compact the database to return it to the disk.`
+              : 'Compact the database once to return space from deleted chats automatically.'
         }
         data-testid="storage-database"
       >
         {!usage.reclaims && (
-          <Button variant="outline" size="sm" data-testid="storage-shrink" disabled={busy !== null} onClick={shrink}>
-            {busy === 'shrink' && <Spinner size="sm" />}
-            {busy === 'shrink' ? 'Shrinking…' : 'Shrink'}
+          <Button variant="outline" size="sm" data-testid="storage-compact" disabled={busy !== null} onClick={compactDatabase}>
+            {busy === 'compact' && <Spinner size="sm" />}
+            {busy === 'compact' ? 'Compacting…' : 'Compact'}
           </Button>
         )}
       </SettingRow>
@@ -868,14 +869,14 @@ function LargestChats({ ran, projects, onChanged }: { ran: number; projects: Pro
       archive
         ? {
             title: 'Archive chat?',
-            body: `“${name}” moves to a compressed archive and leaves the chat list. You can restore it later.`,
+            body: `“${name}” will be archived and removed from the chat list. You can restore it later.`,
             action: 'Archive',
             lasting: false,
             go: () => step(chat.id, () => storage.clearChats([chat.id], 'archive').then(failedAny)),
           }
         : {
             title: 'Delete chat?',
-            body: `“${name}” and the images and files only it shows are deleted. You can’t undo this.`,
+            body: `“${name}” and its images and files will be deleted. You can’t undo this.`,
             action: 'Delete',
             lasting: true,
             go: () => step(chat.id, () => storage.clearChats([chat.id], 'delete').then(failedAny)),
@@ -1039,7 +1040,7 @@ function ArchivedChats({ ran, projects, onChanged }: { ran: number; projects: Pr
                     onClick={() =>
                       setAsking({
                         title: 'Delete archived chat?',
-                        body: `“${name}” and the images and files only it shows are deleted. You can’t undo this.`,
+                        body: `“${name}” and its images and files will be deleted. You can’t undo this.`,
                         action: 'Delete',
                         lasting: true,
                         go: () => step(chat.id, () => storage.deleteArchive(chat.id)),

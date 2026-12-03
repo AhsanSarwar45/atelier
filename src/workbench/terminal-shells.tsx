@@ -1,5 +1,5 @@
 /**
- * Every shell the app is holding, and whether the window they live in is showing.
+ * Every open shell in the app, and whether the window they live in is showing.
  *
  * The shells belong to the app rather than to any one screen: the button that
  * opens them is on the first bar of every screen that has one, and pressing it
@@ -42,7 +42,7 @@
  * A screen showing a project says which folder it is showing with
  * `useShowingFolder`, and a new shell starts there. With no project on screen
  * the key is left out of the request altogether and the server starts the shell
- * in the person's home, which is what a shell opened anywhere else on this
+ * in the user's home, which is what a shell opened anywhere else on this
  * machine would do.
  *
  * ## Each project sees its own shells
@@ -65,8 +65,8 @@
  *
  * Opening, closing and restoring are all asynchronous, and each of them has to
  * act on the list as it is when its answer arrives rather than as it was when
- * it was called. `held` and `chosen` are that list; the state beside them is
- * what the window draws from. One helper writes both, so the two cannot drift.
+ * it was called. `shellsRef` and `picked` store that list; the state beside them is
+ * what the window draws from. One function writes both, so the two cannot drift.
  */
 'use client';
 
@@ -84,12 +84,12 @@ import {
 import { toast } from '@/hooks/use-toast';
 import { request } from '@/lib/api';
 
-/** One shell the app is holding a tab for. */
+/** One open shell, shown as a tab. */
 export type Shell = {
   /** As `POST /api/terminal` named it, and what the pane opens its socket on. */
   id: string;
   /**
-   * The folder it was started in, or null when none was named and the server
+   * The folder it was started in, or null when none was given and the server
    * chose home. It is what the tab is called, and it is never guessed at: for a
    * shell this page opened it is the folder this page asked for, and for one
    * restored after a reload it is the folder the server says it started in.
@@ -119,7 +119,7 @@ interface Terminals {
   /** The shells of the project on screen, which are the tabs on the strip. */
   tabs: Shell[];
   /**
-   * Every shell held, on every project's screens. The window keeps a pane
+   * Every open shell, across all projects. The window keeps a pane
    * mounted for each, so a shell out of sight is still attached.
    */
   kept: Shell[];
@@ -154,7 +154,7 @@ interface Terminals {
   /**
    * Puts a line at the prompt of the shell in `id`, exactly as if it had been
    * typed. No return is added: what arrives sits on the prompt to be read,
-   * corrected or run, and the decision to run it stays with the person. A list
+   * corrected or run, and the decision to run it stays with the user. A list
    * of old commands is a list of things that were worth doing once, and one
    * `rm -rf` reached by a fuzzy match and a stray click is the reason.
    *
@@ -248,7 +248,7 @@ async function closeShell(id: string): Promise<void> {
 /**
  * What went wrong, in the words it was said in.
  *
- * The server answers a refusal with a sentence written for the person rather
+ * The server answers a refusal with a sentence written for the user rather
  * than a code (`server/src/terminal/routes.rs`), so it is passed on whole. A
  * failure swallowed here is a button that does nothing twice.
  */
@@ -262,7 +262,7 @@ const pickKey = (project: string | null) => project ?? '';
 
 /**
  * Which of a project's shells is in front: the one last chosen there, or the
- * newest when that one is gone or none was chosen.
+ * newest when that one has been removed or none was chosen.
  */
 function frontOf(all: Shell[], project: string | null, picks: Record<string, string>): string | null {
   const theirs = all.filter((tab) => tab.project === project);
@@ -278,7 +278,7 @@ export function TerminalShells({ children }: { children: ReactNode }) {
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [opening, setOpening] = useState(false);
 
-  const held = useRef<Shell[]>([]);
+  const shellsRef = useRef<Shell[]>([]);
   const picked = useRef<Record<string, string>>({});
   const folder = useRef<string | null>(null);
   /** Has the server been asked what it has, in this page's life? Once is enough. */
@@ -289,7 +289,7 @@ export function TerminalShells({ children }: { children: ReactNode }) {
   const starting = useRef(0);
 
   const keep = useCallback((next: Shell[]) => {
-    held.current = next;
+    shellsRef.current = next;
     setKept(next);
   }, []);
 
@@ -320,10 +320,10 @@ export function TerminalShells({ children }: { children: ReactNode }) {
         const project = folder.current;
         const startingIn = at ?? project;
         const id = await openShell(startingIn, project);
-        keep([...held.current, { id, folder: startingIn, project }]);
+        keep([...shellsRef.current, { id, folder: startingIn, project }]);
         choose(project, id);
       } catch (why) {
-        complain('The shell would not start', why);
+        complain("Couldn't start shell", why);
       } finally {
         starting.current -= 1;
         setOpening(false);
@@ -336,13 +336,13 @@ export function TerminalShells({ children }: { children: ReactNode }) {
 
   const closeTab = useCallback(
     async (id: string) => {
-      const closing = held.current.find((tab) => tab.id === id);
+      const closing = shellsRef.current.find((tab) => tab.id === id);
       if (!closing) return;
       const { project } = closing;
-      const was = held.current.filter((tab) => tab.project === project);
+      const was = shellsRef.current.filter((tab) => tab.project === project);
       const left = was.filter((tab) => tab.id !== id);
-      const wasInFront = frontOf(held.current, project, picked.current) === id;
-      keep(held.current.filter((tab) => tab.id !== id));
+      const wasInFront = frontOf(shellsRef.current, project, picked.current) === id;
+      keep(shellsRef.current.filter((tab) => tab.id !== id));
       if (wasInFront) {
         // The one on its left, which is where the eye already is; the first one
         // when the tab that went was itself the first.
@@ -352,12 +352,12 @@ export function TerminalShells({ children }: { children: ReactNode }) {
       // Nothing left to show. The window is not a thing to sit and look at
       // empty, and re-opening it starts a shell the way the first one did.
       if (!left.length && project === folder.current) setShowing(false);
-      // The tab goes first and the shell after it, so the pane has let go of
+      // The tab goes first and the shell after it, so the pane has release
       // its socket before the shell it was watching is taken away.
       try {
         await closeShell(id);
       } catch (why) {
-        complain('The shell would not close', why);
+        complain("Couldn't close shell", why);
       }
     },
     [keep, choose],
@@ -386,7 +386,7 @@ export function TerminalShells({ children }: { children: ReactNode }) {
    */
   useEffect(() => {
     if (starting.current) return;
-    if (!held.current.some((tab) => tab.project === where)) setShowing(false);
+    if (!shellsRef.current.some((tab) => tab.project === where)) setShowing(false);
   }, [where]);
 
   /**
@@ -399,11 +399,11 @@ export function TerminalShells({ children }: { children: ReactNode }) {
    * empty list it left behind.
    */
   /**
-   * Take over whatever the server is still holding, once in a page's life, and
-   * say whether it found any.
+   * Adopt the shells still running on the server, once per page load, and
+   * report whether it found any.
    *
    * Pulled out of the effect below because opening a shell at a named folder
-   * has to do it too: a reader who asks for a terminal at `src/` before the
+   * has to do it too: a user who asks for a terminal at `src/` before the
    * window has ever been shown should still get back the shells that were
    * running before the page was loaded, and not only the one they just asked
    * for.
@@ -422,7 +422,7 @@ export function TerminalShells({ children }: { children: ReactNode }) {
       keep(live);
       return live.some((one) => one.project === folder.current);
     } catch (why) {
-      complain('The shells already running could not be listed', why);
+      complain("Couldn't list running shells", why);
       return false;
     }
   }, [keep]);
@@ -451,7 +451,7 @@ export function TerminalShells({ children }: { children: ReactNode }) {
       filling.current = false;
       return;
     }
-    if (filling.current || held.current.some((tab) => tab.project === folder.current)) return;
+    if (filling.current || shellsRef.current.some((tab) => tab.project === folder.current)) return;
     filling.current = true;
     void (async () => {
       if (!(await adopt())) await start(null);

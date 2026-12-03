@@ -7,7 +7,7 @@ import { quadrantPng } from './fixture-png';
 
 /**
  * Steering the chat you are in: the permission mode, the model, the commands and
- * skills behind `/`, and looking at a picture.
+ * skills behind `/`, and looking at an image.
  *
  * Every case opens a fresh chat and sends NO prompt, so a run costs nothing: the
  * menus are what the session announces about itself when it starts
@@ -35,11 +35,11 @@ const PROJECT_PATH = process.cwd();
 /**
  * A command of this spec's own, planted in the throwaway settings this run uses.
  *
- * The slash menu must prove it read his settings and not just the tool's
+ * The slash menu must prove it read their settings and not just the tool's
  * built-ins. It used to prove that by demanding a namespaced command, which
- * only a plugin supplies — and the harness copies the owner's credentials at
- * most, never his settings, so a run had no plugins and the case could not pass
- * on any machine but his. It now plants its own command and looks for that, so
+ * only a plugin supplies — and the harness copies the user's credentials at
+ * most, never their settings, so a run had no plugins and the case could not pass
+ * on any machine but theirs. It now plants its own command and looks for that, so
  * what is proved is the settings directory being read, on any machine
  * (bw-f7tu.3).
  */
@@ -83,18 +83,18 @@ async function steerProject(request: APIRequestContext): Promise<Project> {
   if (made.status() === 201) return (await made.json()) as Project;
   const said = await made.text();
   const raced = await there();
-  expect(raced, `no project at ${PROJECT_PATH}, and it could not be made: ${said}`).toBeTruthy();
+  expect(raced, `no project at ${PROJECT_PATH}, and it could not be created: ${said}`).toBeTruthy();
   return raced!;
 }
 
 /** A chat of its own for this case, with nothing said in it. */
-async function freshChat(request: APIRequestContext, page: Page, brand: 'claude' | 'codex' = 'claude'): Promise<{ project: Project; id: string }> {
+async function freshChat(request: APIRequestContext, page: Page, provider: 'claude' | 'codex' = 'claude'): Promise<{ project: Project; id: string }> {
   const api = backend();
   const project = await steerProject(request);
 
   const started = (await (
     await request.post(`${api}/api/workbench/command`, {
-      data: { type: 'session.start', projectId: project.id, projectPath: project.path, brand },
+      data: { type: 'session.start', projectId: project.id, projectPath: project.path, provider },
     })
   ).json()) as { id: string };
 
@@ -150,13 +150,13 @@ test.describe('steering the chat you are in', () => {
     //
     // The badge is asked, not the whole line, and it is asked for the mode it
     // carries rather than for its words: the words are the human label the app
-    // draws for that mode ('Edit freely' for acceptEdits), so a line searched
+    // draws for that mode ('Accept edits' for acceptEdits), so a line searched
     // for the wire spelling could never match, whatever the chat did
     // (bw-f7tu.2).
     const chip = page.getByTestId('chat-mode-chip');
     await expect.poll(async () => chip.getAttribute('data-mode'), { timeout: 60_000 }).toBe(target);
     // And what it draws is that mode's label. The badge names the same label in
-    // its title, so the two are held against each other without this spec
+    // its title, so the two are compared against each other without this spec
     // keeping its own copy of a table the app owns.
     const title = (await chip.getAttribute('title')) ?? '';
     const label = title.replace(/^Permission mode — /, '');
@@ -209,7 +209,7 @@ test.describe('steering the chat you are in', () => {
     await expect.poll(async () => picker.getAttribute('data-current'), { timeout: 60_000 }).toBe(target);
   });
 
-  test('a slash opens his own commands and skills, and picking one writes it', async ({ page, request }) => {
+  test('a slash opens their own commands and skills, and picking one writes it', async ({ page, request }) => {
     await freshChat(request, page);
     // The menu is only as good as what the session announced, so wait for it.
     await page.getByTestId('mode-picker').waitFor({ timeout: HELLO_MS });
@@ -225,13 +225,13 @@ test.describe('steering the chat you are in', () => {
     // A command whose whole point is the terminal cannot work from a browser.
     expect(names, 'a terminal-only command is offered').not.toContain('login');
     expect(names, 'a terminal-only command is offered').not.toContain('exit');
-    // His OWN commands, not merely the ones the tool ships with: the one this
+    // Their OWN commands, not merely the ones the tool ships with: the one this
     // spec planted in the settings directory the run was given. Its presence is
     // the settings being read; its absence is them being skipped (bw-f1q,
     // bw-f7tu.3).
     expect(
       names,
-      'the menu holds only the tool’s own commands — his settings were not loaded',
+      'the menu holds only the tool’s own commands — their settings were not loaded',
     ).toContain(PLANTED_COMMAND);
 
     const wanted = PLANTED_COMMAND;
@@ -255,12 +255,12 @@ test.describe('steering the chat you are in', () => {
    * `/context` and `/status` are answered by the tool itself, so neither case
    * spends a token on a model.
    */
-  for (const { brand, command, says } of [
-    { brand: 'claude' as const, command: 'context', says: /Context Usage/i },
-    { brand: 'codex' as const, command: 'status', says: /Model:/i },
+  for (const { provider, command, says } of [
+    { provider: 'claude' as const, command: 'context', says: /Context Usage/i },
+    { provider: 'codex' as const, command: 'status', says: /Model:/i },
   ]) {
-    test(`a ${brand} command picked from the menu is run, not read as a sentence`, async ({ page, request }) => {
-      await freshChat(request, page, brand);
+    test(`a ${provider} command picked from the menu is run, not read as a sentence`, async ({ page, request }) => {
+      await freshChat(request, page, provider);
       await page.getByTestId('mode-picker').waitFor({ timeout: HELLO_MS });
 
       await page.getByTestId('composer').fill(`/${command}`);
@@ -322,7 +322,7 @@ test.describe('steering the chat you are in', () => {
     // It used to take whichever sleeping chat the instance happened to have and
     // step aside when there was none — which, on the clean instance every run
     // starts from, is always. The case therefore proved nothing on any machine
-    // that had not been used by hand first (bw-f7tu.4). Asking the list here
+    // that had not been used manually first (bw-f7tu.4). Asking the list here
     // also asked without `include_test=true`, because the route that adds it is
     // on the page and not on this request context, so the list came back empty
     // and the case died reading an id off nothing (bw-f7tu.1).
@@ -351,7 +351,7 @@ test.describe('steering the chat you are in', () => {
     await page.waitForTimeout(3000);
 
     // The mode and the model belong to a running agent; on a chat with none they
-    // would fail silently, so they are not offered until he writes (bw-f1q.12).
+    // would fail silently, so they are not offered until they write (bw-f1q.12).
     const mode = page.getByTestId('mode-picker');
     if (await mode.isVisible().catch(() => false)) {
       await expect(mode).toBeDisabled();
@@ -359,7 +359,7 @@ test.describe('steering the chat you are in', () => {
     await expect(page.getByTestId('steer-error')).toBeHidden();
   });
 
-  test('a picture opens full size when it is clicked', async ({ page, request }) => {
+  test('an image opens full size when it is clicked', async ({ page, request }) => {
     await freshChat(request, page);
 
     await page.getByTestId('image-input').setInputFiles({
@@ -372,11 +372,11 @@ test.describe('steering the chat you are in', () => {
     await thumb.waitFor({ timeout: 30_000 });
     await thumb.click();
 
-    const viewer = page.getByTestId('picture-viewer');
+    const viewer = page.getByTestId('image-viewer');
     await viewer.waitFor({ timeout: 30_000 });
     // Full size means bigger than the 48px it was in the tray.
-    const box = await page.getByTestId('picture-viewer-image').boundingBox();
-    expect(box!.width, 'the picture opened no larger than its thumbnail').toBeGreaterThan(100);
+    const box = await page.getByTestId('image-viewer-image').boundingBox();
+    expect(box!.width, 'the image opened no larger than its thumbnail').toBeGreaterThan(100);
 
     await page.keyboard.press('Escape');
     await expect(viewer).toBeHidden({ timeout: 10_000 });

@@ -19,12 +19,12 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { diffBadge, gridBadge, type Reference } from '@/components/reference-badge';
 import { parseGridId } from '@/workbench/grids/selection';
 import { useChatNames } from '@/workbench/live';
-import type { Brand, CommandInfo } from '@/workbench/protocol';
+import type { Provider, CommandInfo } from '@/workbench/protocol';
 import type { AtelierKind } from '@/workbench/references';
 
 export interface ChatName {
   name: string;
-  brand: Brand;
+  provider: Provider;
   projectId: string | null;
 }
 
@@ -55,7 +55,7 @@ function changed(): void {
 /** Remember a chat's name, from anything that has seen it. */
 export function learnChat(id: string, name: ChatName): void {
   const had = chats.get(id);
-  if (had && had.name === name.name && had.brand === name.brand && had.projectId === name.projectId) return;
+  if (had && had.name === name.name && had.provider === name.provider && had.projectId === name.projectId) return;
   chats.set(id, name);
   changed();
 }
@@ -147,7 +147,7 @@ export function useDescribeReference(commands: readonly CommandInfo[] | undefine
       if (kind === 'chat') {
         const session = live.get(id);
         if (session) {
-          return { kind, id, name: session.name, brand: session.brand, projectId: session.projectId };
+          return { kind, id, name: session.name, provider: session.provider, projectId: session.projectId };
         }
         const known = chats.get(id);
         if (known) return { kind, id, ...known };

@@ -1,12 +1,13 @@
-import { expect, test } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+
+import { expect, test } from '@playwright/test';
 
 const run = process.env.WORKBENCH_E2E_RUN;
 const baseline = process.env.CHAT_RECONCILE_BASELINE === '1';
 const testUrl = process.env.BEADS_E2E_URL ? new URL(process.env.BEADS_E2E_URL) : null;
-test.skip(!testUrl || !['localhost', '127.0.0.1'].includes(testUrl.hostname) || !testUrl.port || testUrl.port === '3008', 'requires an explicitly addressed disposable app, never the owner app');
+test.skip(!testUrl || !['localhost', '127.0.0.1'].includes(testUrl.hostname) || !testUrl.port || testUrl.port === '3008', 'requires an explicitly addressed disposable app, never the user app');
 test.skip(!run || !process.env.CLAUDE_ACP_TEST_SOURCE, 'requires the isolated actual-adapter fixture');
 
 test('runtime reconciliation repairs missed status updates on open, send and a periodic sweep', async ({ page, request }) => {
@@ -21,7 +22,7 @@ test('runtime reconciliation repairs missed status updates on open, send and a p
     expect(response.ok(), await response.text()).toBe(true);
     return response.json();
   };
-  const session = await command({ type: 'session.start', brand: 'claude', projectId: project.id, projectPath, title: 'Completed chat with stale status' });
+  const session = await command({ type: 'session.start', provider: 'claude', projectId: project.id, projectPath, title: 'Completed chat with stale status' });
   const db = new DatabaseSync(resolve(run!, 'xdg/atelier/workbench.db'));
   db.exec('PRAGMA busy_timeout=5000');
   const state = () => (db.prepare('SELECT state FROM session WHERE id=?').get(session.id) as { state: string }).state;
@@ -56,7 +57,7 @@ test('runtime reconciliation repairs missed status updates on open, send and a p
   await send('complete immediately');
   await expect.poll(state).toBe('idle');
   // Reconciliation must also repair false Idle without cancelling genuine work.
-  await send('Start a helper and hold the turn.');
+  await send('Start a subagent and hold the turn.');
   await expect.poll(state).toBe('waiting_for_agents');
   stale('idle');
   await page.reload();

@@ -10,10 +10,10 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 /**
  * The attachment's chip is the app's one chip, at one height (bw-e9p5).
  *
- * The owner photographed the writing box on a phone: the chip naming an
- * attached picture stood roughly twice the height of the same chip on a
+ * The user photographed the message input on a phone: the chip naming an
+ * attached image stood roughly twice the height of the same chip on a
  * desktop, and the cross on the thumbnail beside it was bigger than the corner
- * of the picture it sat on. Both had one cause. The chip was built by hand in
+ * of the image it sat on. Both had one cause. The chip was built manually in
  * the CodeMirror widget rather than from `Badge` — it borrowed the recipe but
  * not the component — so it went out without `data-slot="badge"`, and the
  * coarse-pointer floor in `globals.css` exempts chips by exactly that
@@ -32,7 +32,7 @@ const DESK = { width: 1280, height: 900 };
 const WAIT = 60_000;
 
 const SHOTS = join(process.cwd(), 'tests', 'results', 'an-attachment-is-the-same-chip');
-const PICTURE = join(__dirname, '..', 'fixtures', 'files-preview', 'shot.png');
+const IMAGE = join(__dirname, '..', 'fixtures', 'files-preview', 'shot.png');
 
 const CHAT = 'an-attachment-is-the-same-chip';
 const FIXTURE = join(process.cwd(), 'tests', `.workbench-run-${CHAT}`);
@@ -47,8 +47,8 @@ async function measured(page: Page, testid: string) {
   });
 }
 
-/** The chat, the project and the picture: the same opening both sizes need. */
-async function openWithAPictureAttached(page: Page, request: { post: Function; get: Function }): Promise<void> {
+/** The chat, the project and the image: the same opening both sizes need. */
+async function openWithAnImageAttached(page: Page, request: { post: Function; get: Function }): Promise<void> {
   mkdirSync(FIXTURE, { recursive: true });
   writeFileSync(join(FIXTURE, 'keep'), '');
 
@@ -72,7 +72,7 @@ async function openWithAPictureAttached(page: Page, request: { post: Function; g
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: FIXTURE, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: FIXTURE, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'session.menu', commands: [], skills: [], models: [], permissionModes: ['on-request', 'plan'], collaborationModes: [], efforts: [], agentDefinitions: [], configOptions: [], agentControls: [] },
     { ...base, seq: 3, type: 'session.state', state: 'idle', label: 'Ready' },
   ];
@@ -94,7 +94,7 @@ async function openWithAPictureAttached(page: Page, request: { post: Function; g
   }, { chat: CHAT, view: foldAll(events) });
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({
-    json: { sessionId: CHAT, origin: 'app', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'An attachment is the same chip', cwd: FIXTURE },
+    json: { sessionId: CHAT, origin: 'app', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'An attachment is the same chip', cwd: FIXTURE },
   }));
 
   await page.goto(`/project?id=${project.id}&chat=${CHAT}`);
@@ -102,8 +102,8 @@ async function openWithAPictureAttached(page: Page, request: { post: Function; g
   await expect(page.getByTestId('composer-frame')).toBeVisible({ timeout: WAIT });
 
   const chooser = page.waitForEvent('filechooser', { timeout: WAIT });
-  await page.getByTestId('attach-picture').click();
-  await (await chooser).setFiles(PICTURE);
+  await page.getByTestId('attach-image').click();
+  await (await chooser).setFiles(IMAGE);
 
   await expect(page.getByTestId('attachment-tray')).toBeVisible({ timeout: WAIT });
   await expect(page.getByTestId('composer-image-badge')).toHaveText('shot.png', { timeout: WAIT });
@@ -120,9 +120,9 @@ const onADesktop: { chip?: number } = {};
 test.describe('with a mouse', () => {
   test.use({ viewport: DESK, deviceScaleFactor: 2 });
 
-  test('the chip names the picture, wearing its file kind', async ({ page, request }) => {
+  test('the chip names the image, wearing its file kind', async ({ page, request }) => {
     test.setTimeout(180_000);
-    await openWithAPictureAttached(page, request);
+    await openWithAnImageAttached(page, request);
 
     const badge = page.getByTestId('composer-image-badge');
 
@@ -132,7 +132,7 @@ test.describe('with a mouse', () => {
     await expect(badge).toHaveAttribute('data-slot', 'badge');
 
     // And it carries the kind of thing it names, the way a path chip does:
-    // `shot.png` is a picture, so it wears the picture icon and colour.
+    // `shot.png` is an image, so it wears the image icon and colour.
     await expect(badge).toHaveAttribute('data-file-kind', 'image');
     expect(await badge.locator('svg').count(), 'the chip draws its file type').toBe(1);
 
@@ -144,9 +144,9 @@ test.describe('with a mouse', () => {
 test.describe('on a phone', () => {
   test.use({ viewport: PHONE, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 
-  test('the same chip is the same height, and the cross stays inside the picture', async ({ page, request }) => {
+  test('the same chip is the same height, and the cross stays inside the image', async ({ page, request }) => {
     test.setTimeout(180_000);
-    await openWithAPictureAttached(page, request);
+    await openWithAnImageAttached(page, request);
 
     const chip = await measured(page, 'composer-image-badge');
     expect(onADesktop.chip, 'the desktop run measured first').toBeGreaterThan(0);
@@ -156,25 +156,25 @@ test.describe('on a phone', () => {
     ).toBe(onADesktop.chip);
 
     // The cross is drawn over the corner of the thumbnail. Bigger than the
-    // thumbnail's own edge and it stops being a cross ON a picture and starts
-    // being the picture's only answer to a press.
+    // thumbnail's own edge and it stops being a cross ON an image and starts
+    // being the image's only answer to a press.
     const cross = await measured(page, 'attachment-remove');
     const thumb = await measured(page, 'attachment-thumb');
     expect(cross.height, `the cross measured ${cross.height}px`).toBeLessThanOrEqual(24);
     expect(cross.width).toBeLessThanOrEqual(24);
     expect(
       cross.height,
-      `a ${cross.height}px cross on a ${thumb.height}px picture`,
+      `a ${cross.height}px cross on a ${thumb.height}px image`,
     ).toBeLessThan(thumb.height / 2);
 
-    // And the picture is still the thing a press finds: the cross may not have
+    // And the image is still the thing a press finds: the cross may not have
     // grown an invisible band over the thumbnail it sits on.
     const opens = await page.getByTestId('attachment-thumb').evaluate((el) => {
       const box = el.getBoundingClientRect();
       const on = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       return Boolean(on && (on === el || el.contains(on)));
     });
-    expect(opens, 'the middle of the thumbnail still opens the picture').toBe(true);
+    expect(opens, 'the middle of the thumbnail still opens the image').toBe(true);
 
     await shoot(page, '02-on-a-phone');
   });

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Notes are documented for the owner and for agents, and the CLI offers them.
+# Notes are documented for the user and for agents, and the CLI offers them.
 missing=""
 has() { grep -q -- "$2" "$1" 2>/dev/null || missing="$missing\n  $1 lacks \"$2\""; }
 has docs/grids.md 'atelier grid note'

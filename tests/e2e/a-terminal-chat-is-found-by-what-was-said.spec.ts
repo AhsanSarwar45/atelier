@@ -4,7 +4,7 @@ import {
   aChatSomebodyElseIsIn,
   aProjectOfItsOwn,
   openChatTab,
-} from './fixture-held';
+} from './fixture-external';
 
 /**
  * A chat worked in from a terminal, and never opened here, is found by a word
@@ -15,7 +15,7 @@ import {
  * at all, whatever they said (bw-21a2.1). The chat here is only ever a record
  * on disk: it is listed, never clicked, and the search must still find it.
  *
- * Needs the shared marker harness; see fixture-held.ts for BEADS_E2E_MARKERS.
+ * Needs the shared marker harness; see fixture-external.ts for BEADS_E2E_MARKERS.
  */
 test('a word said in a terminal chat nobody opened here finds that chat', async ({ page, request }) => {
   test.setTimeout(180_000);

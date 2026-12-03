@@ -19,7 +19,7 @@ import { request, reachable, DEADLINE_MS } from '../api'; // eslint-disable-line
 
 const SRC = join(__dirname, '..', '..');
 
-/** The reader itself is the one place allowed to ask the browser directly. */
+/** The user itself is the one place allowed to ask the browser directly. */
 const THE_READER = 'lib/api.ts';
 
 function sourceFiles(dir: string, found: string[] = []): string[] {
@@ -67,7 +67,7 @@ describe('every read carries a deadline', () => {
     );
 
     await expect(request('/api/anything', { deadlineMs: 20 })).rejects.toThrow(
-      /no answer from the app/,
+      /no response from the app/,
     );
   });
 
@@ -81,7 +81,7 @@ describe('every read carries a deadline', () => {
     const why = await request('/api/anything', { deadlineMs: 20 }).catch((e: unknown) =>
       e instanceof Error ? e.message : String(e),
     );
-    expect(why).toContain('it may be stopped, or busy');
+    expect(why).toContain('The server may be down or busy');
   });
 
   it('leaves a caller that cancels its own read its own words', async () => {

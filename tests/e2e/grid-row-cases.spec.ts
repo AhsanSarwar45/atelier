@@ -8,7 +8,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
  * Cases before work, in the real app: the agent adds a cell's cases, Atelier
  * runs the coverage review (a fresh agent that sees only the column, the row
  * and the cases), the agent answers the gap it finds, and a clean review
- * readies the cell on its own. The owner approves nothing: there is no
+ * readies the cell on its own. The user approves nothing: there is no
  * approve_cases action and no Approve cases button.
  *
  * Run:
@@ -82,7 +82,7 @@ test('a row goes cases, review, ready with no owner step', async ({ page, reques
   const session = 'grid-cases-chat';
   const at = '2026-11-17T08:00:00.000Z';
   execFileSync('sqlite3', [DATABASE, `BEGIN IMMEDIATE;
-    INSERT INTO session (id, brand, external_id, project_id, project_path, cwd, model, permission_mode, effort, title, state, origin, created_at, last_active_at)
+    INSERT INTO session (id, provider, external_id, project_id, project_path, cwd, model, permission_mode, effort, title, state, origin, created_at, last_active_at)
       VALUES (${sql(session)}, 'claude', NULL, ${sql(project.id)}, ${sql(path)}, ${sql(path)}, 'claude-opus-5', 'default', NULL, 'Camera grid', 'dormant', 'app', ${sql(at)}, ${sql(at)});
     INSERT INTO message (session_id, message_id, role, text, at) VALUES (${sql(session)}, 'm0', 'user', '@matrix the camera area, secret-chat-words', ${sql(at)});
     COMMIT;`]);
@@ -157,7 +157,7 @@ test('a row goes cases, review, ready with no owner step', async ({ page, reques
     }
     expect(prompts[3]).toContain('covered by the gpu column');
 
-    // No one approves cases: not the agent, not the owner.
+    // No one approves cases: not the agent, not the user.
     for (const actor of ['agent', 'owner']) {
       const refused = await request.post(`${backend()}/api/workbench/grid`, { data: { action: 'approve_cases', actor, session, slug: 'camera', row: 'glare' } });
       expect(refused.ok()).toBeFalsy();
@@ -166,7 +166,7 @@ test('a row goes cases, review, ready with no owner step', async ({ page, reques
     expect(stepOf('glare', 'perf')).toBe('reviewed');
     expect(stepOf('sunstar', 'gpu')).toBe('cases');
 
-    // The Grids screen asks the owner for nothing.
+    // The Grids screen asks the user for nothing.
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/project?id=${project.id}&tab=tasks&view=grids&grid=camera`);
     await page.getByTestId('grid-discovery').first().waitFor({ timeout: 60_000 });

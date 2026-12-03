@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 import { quadrantPng } from './fixture-png';
 import { openGitView } from './open-git-view';
 
@@ -14,7 +14,7 @@ import { openGitView } from './open-git-view';
  * This is the acceptance of the whole epic in one browser, with nothing about
  * git mocked. A repository is made here that carries every kind of change at
  * once — a tracked file edited, a new file picked to be saved, a file git has
- * never been told about, a file deleted, a file moved, and a picture — and a
+ * never been told about, a file deleted, a file moved, and an image — and a
  * chat is opened in that very checkout. Pressing the rail's diff button has to
  * put those six files where the conversation was, drawn side by side with a
  * number down each edge; clicking a file's name has to ask the machine to open
@@ -97,7 +97,7 @@ function seedRepository(): void {
   writeFileSync(join(REPO, 'edited.txt'), EDITED_FIRST);
   writeFileSync(join(REPO, 'gone.txt'), 'this line is about to be deleted\n');
   writeFileSync(join(REPO, 'was-here.txt'), 'moved, and not otherwise touched\n');
-  writeFileSync(join(REPO, 'picture.png'), quadrantPng(120));
+  writeFileSync(join(REPO, 'image.png'), quadrantPng(120));
   git(REPO, 'add', '-A');
   git(REPO, 'commit', '-m', 'the files this project starts with');
 
@@ -105,7 +105,7 @@ function seedRepository(): void {
   // Modified, and left unstaged.
   writeFileSync(join(REPO, 'edited.txt'), EDITED_BY_THE_APP);
   // Added: picked to be saved, which is not the same thing as untracked.
-  writeFileSync(join(REPO, 'staged-new.txt'), 'brand new, and already picked\n');
+  writeFileSync(join(REPO, 'staged-new.txt'), 'new, and already picked\n');
   git(REPO, 'add', 'staged-new.txt');
   // Untracked: git has never been told about it.
   writeFileSync(join(REPO, 'never-told.txt'), 'nobody added me\nsecond line\n');
@@ -113,8 +113,8 @@ function seedRepository(): void {
   git(REPO, 'rm', '-q', 'gone.txt');
   // Renamed, with the contents left alone so git scores it a pure rename.
   git(REPO, 'mv', 'was-here.txt', 'now-here.txt');
-  // A picture, which git will not show as text.
-  writeFileSync(join(REPO, 'picture.png'), quadrantPng(60));
+  // An image, which git will not show as text.
+  writeFileSync(join(REPO, 'image.png'), quadrantPng(60));
 }
 
 /** A project of this case's own, marked as a test project. */
@@ -214,7 +214,7 @@ test.describe('the diff standing where the conversation stands', () => {
         'gone.txt',
         'never-told.txt',
         'now-here.txt',
-        'picture.png',
+        'image.png',
         'staged-new.txt',
       ]);
 
@@ -233,14 +233,14 @@ test.describe('the diff standing where the conversation stands', () => {
         ['gone.txt', 'D'],
         ['never-told.txt', '?'],
         ['now-here.txt', 'R'],
-        ['picture.png', 'M'],
+        ['image.png', 'M'],
         ['staged-new.txt', 'A'],
       ] as const) {
         await expect(section(path), `${path} did not say it was ${word}`).toContainText(word);
       }
 
-      // A picture is not shown as lines, and says so.
-      await expect(section('picture.png').getByTestId('git-diff-binary')).toBeVisible();
+      // An image is not shown as lines, and says so.
+      await expect(section('image.png').getByTestId('git-diff-binary')).toBeVisible();
       // A pure rename has nothing to draw, and says that rather than nothing.
       await expect(section('now-here.txt').getByTestId('git-diff-unchanged')).toBeVisible();
       await expect(section('now-here.txt')).toContainText('was-here.txt');
@@ -288,7 +288,7 @@ test.describe('the diff standing where the conversation stands', () => {
       // A plain click now opens the file in the Files tab, which is proved in
       // `chat-edit-links.spec.ts`; that would take this run off the diff it is
       // here to watch, so what is asked here is the way out that stays put —
-      // Alt-click, the escape hatch to the reader's own editor (bw-g3o3.9).
+      // Alt-click, the escape hatch to the user's own editor (bw-g3o3.9).
       const named = section('edited.txt').getByTestId('path-chip').first();
       await expect(named).toHaveAttribute('data-path-line', '1');
       await named.click({ modifiers: ['Alt'] });
@@ -332,7 +332,7 @@ test.describe('the diff standing where the conversation stands', () => {
       await page.getByTestId('git-diff-toggle').click();
       await expect(pane).toBeVisible({ timeout: 30_000 });
 
-      // ---- and the choice is the reader's, not the page's -------------------
+      // ---- and the choice is the user's, not the page's -------------------
       await page.reload();
       await page.getByTestId('chat-tab').waitFor({ timeout: WAY_IN_MS });
       await expect(page.getByTestId('transcript')).toBeVisible({ timeout: 60_000 });

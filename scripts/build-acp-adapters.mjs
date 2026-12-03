@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 
-import { patchCodexModelCatalog } from './codex-model-catalog.mjs';
-import { patchClaudeTurnPhase } from './claude-turn-phase.mjs';
-import { patchClaudeLiveWindow } from './claude-live-window.mjs';
-import { patchClaudeStopMain } from './claude-stop-main.mjs';
-import { patchClaudeUltracode } from './claude-ultracode.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { patchClaudeLiveWindow } from './claude-live-window.mjs';
+import { patchClaudeStopMain } from './claude-stop-main.mjs';
+import { patchClaudeTurnPhase } from './claude-turn-phase.mjs';
+import { patchClaudeUltracode } from './claude-ultracode.mjs';
+import { patchCodexModelCatalog } from './codex-model-catalog.mjs';
 
 const CLAUDE = Object.freeze({
   version: '0.73.0',
@@ -339,7 +340,7 @@ import {toTokenCount, type TokenCount} from "../TokenCount";`);
             return false;
         }`;
   if (code.split(itemGate).length - 1 !== 1) {
-    throw new Error('codex-acp child notification gate changed; audit child accounting parity');
+    throw new Error('codex-acp child notification filter changed; audit child accounting parity');
   }
   code = code.replace(itemGate, `        if (notification.method === "thread/tokenUsage/updated" && this.isKnownChild(notification.params.threadId)) {
             const child = this.children.get(notification.params.threadId);
@@ -415,7 +416,7 @@ ${methodAnchor}`;
     throw new Error('claude-agent-acp router shape changed; audit the context-window patch');
   }
   const route = `    .onRequest(
-      "_atelier/session/window-now",
+      "_atelier/session/context-breakdown",
       {
         parse: (raw: unknown) => {
           const value = raw as { sessionId?: unknown } | null;

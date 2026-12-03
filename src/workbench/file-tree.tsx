@@ -13,7 +13,7 @@
  * - **Only the rows on screen exist.** A folder of five thousand files is an
  *   ordinary thing, and five thousand DOM rows is a tab that stutters when it
  *   scrolls. The flattening below turns the open folders into one list and
- *   `@tanstack/react-virtual` mounts the slice of it the reader is looking at.
+ *   `@tanstack/react-virtual` mounts the slice of it the user is looking at.
  * - **The drawing follows the disk.** A file written from a terminal, by an
  *   agent or by a build shows up without a click, through `useFolderReads`
  *   (bw-g3o3.3), which re-reads only the directories that actually moved.
@@ -319,7 +319,7 @@ export default function FileTree({ root, selected, onOpen, onMoved }: FileTreePr
     if (missing && read.has(directoryOf(missing))) void readLevel(missing);
   }, [root, selected, read, readLevel]);
 
-  // The cursor follows the address, so the arrows carry on from the file that
+  // The cursor follows the address, so the arrows continue from the file that
   // was opened rather than from wherever they were last left.
   useEffect(() => {
     if (selected) setCursor(selected);
@@ -337,8 +337,8 @@ export default function FileTree({ root, selected, onOpen, onMoved }: FileTreePr
     overscan: OVERSCAN,
   });
 
-  // The selected row scrolled into view once its folder has been opened. Held
-  // by path, so a re-read that shifts every index does not scroll again.
+  // The selected row scrolled into view once its folder has been opened. Keyed
+  // by path, so a refetch that shifts every index does not scroll again.
   const revealed = useRef<string | null>(null);
   useEffect(() => {
     if (!selected || revealed.current === selected) return;
@@ -512,7 +512,7 @@ export default function FileTree({ root, selected, onOpen, onMoved }: FileTreePr
         </div>
         {rows.length === 0 && (
           <p className="px-3 py-2 text-xs text-muted-foreground" data-testid="files-tree-empty">
-            Nothing to show
+            No files
           </p>
         )}
       </div>

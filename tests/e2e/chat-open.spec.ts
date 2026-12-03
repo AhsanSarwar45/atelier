@@ -53,7 +53,7 @@ function chatKeys(page: Page, among = '[data-testid="restore-row"]'): Promise<st
  * Opens one chat and waits for THAT chat to be the one drawn.
  *
  * Waiting for the pane itself proves nothing after the first chat: it is
- * already there, still holding the last conversation, while this one is being
+ * already there, still showing the last conversation, while this one is being
  * read off disk. Every walk in this file used to read the chat it had just
  * left, several times over (bw-khe.5).
  */
@@ -152,7 +152,7 @@ test.describe('the open chat', () => {
     expect(Math.min(...drawn.map((d) => d.messages)), 'a chat opened with nothing in it').toBeGreaterThan(0);
 
     // The whole complaint: a chat carrying the last one's messages. Each chat's
-    // first paint under its own name must be an empty pane — what the reader
+    // first paint under its own name must be an empty pane — what the user
     // sees after that is its own, because it is all that was put there.
     //
     // The first messages themselves cannot settle this: a chat that has been
@@ -166,12 +166,12 @@ test.describe('the open chat', () => {
       expect(first, `${key} was never drawn`).toBeDefined();
       expect(
         first!.messages,
-        `the pane already held ${first!.messages} messages the moment it became ${key}`,
+        `the pane already contained ${first!.messages} messages the moment it became ${key}`,
       ).toBe(0);
     }
   });
 
-  test('the list holds still while he is clicking it', async ({ page, request }) => {
+  test('the list holds still while they are clicking it', async ({ page, request }) => {
     const id = await projectId(request);
     await openChatTab(page, id);
 
@@ -187,7 +187,7 @@ test.describe('the open chat', () => {
     // Long enough for the working chats to have spoken again several times over.
     await page.waitForTimeout(6000);
 
-    expect(await topSix(), 'the rows moved under the reader’s hand').toEqual(before);
+    expect(await topSix(), 'the rows moved under the user’s hand').toEqual(before);
   });
 
   test('a written-out address is a link', async ({ page, request }) => {
@@ -196,7 +196,7 @@ test.describe('the open chat', () => {
 
     // Whichever of them wrote an address out. A chat that never mentions one is
     // not a failure, so this walks until it finds one or runs out of chats —
-    // and it takes several: these are working chats, mostly commands and their
+    // and it takes several: these are working chats, mostly commands and theirs
     // answers, with two or three things actually said in a whole conversation.
     test.slow();
     const keys = (await chatKeys(page)).slice(0, 8);
@@ -260,7 +260,7 @@ test.describe('the open chat', () => {
     expect(Math.round(share), `an answer took ${Math.round(share)}% of its column`).toBeGreaterThanOrEqual(SHARE_OF_PANE);
   });
 
-  test('the writing box is a box, and Send is in it', async ({ page, request }) => {
+  test('the message input is a box, and Send is in it', async ({ page, request }) => {
     const id = await projectId(request);
     await openChatTab(page, id);
     await page.getByTestId('restore-row').first().getByTestId('row-name').click();

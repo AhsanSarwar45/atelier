@@ -3,7 +3,7 @@ INSERT INTO schema_version VALUES (9);
 
 CREATE TABLE session (
   id TEXT PRIMARY KEY,
-  brand TEXT NOT NULL,
+  provider TEXT NOT NULL,
   external_id TEXT,
   project_id TEXT NOT NULL,
   project_path TEXT NOT NULL,
@@ -51,7 +51,7 @@ CREATE INDEX message_by_session ON message(session_id, at);
 CREATE TABLE turn (
   session_id TEXT NOT NULL,
   project_id TEXT NOT NULL,
-  brand TEXT NOT NULL,
+  provider TEXT NOT NULL,
   day TEXT NOT NULL,
   at TEXT NOT NULL,
   usd REAL,
@@ -94,7 +94,7 @@ CREATE TABLE transcript_agent (
 );
 
 INSERT INTO session (
-  id, brand, external_id, project_id, project_path, cwd, model,
+  id, provider, external_id, project_id, project_path, cwd, model,
   permission_mode, title, state, origin, created_at, last_active_at,
   ended_at, imported_at, imported_recipe, last_spoke_at, followed_to,
   followed_drawn, effort

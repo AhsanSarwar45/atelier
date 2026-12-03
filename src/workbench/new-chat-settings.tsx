@@ -5,14 +5,14 @@ import { useEffect, useState } from 'react';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { brandName } from '@/workbench/brand-icon';
 import {
   readNewChatDefaults,
   saveNewChatAutoApprove,
   saveNewChatProvider,
   type NewChatDefaults,
 } from '@/workbench/new-chat-defaults';
-import type { Brand } from '@/workbench/protocol';
+import type { Provider } from '@/workbench/protocol';
+import { providerName } from '@/workbench/provider-icon';
 
 const NONE = 'none';
 
@@ -41,19 +41,19 @@ export function NewChatSettings() {
 
   return (
     <SettingsGroup title="New chats" data-testid="new-chat-settings">
-      <SettingRow label="Agent" description="The agent a new chat opens on">
+      <SettingRow label="Agent" description="Default agent for new chats">
         <Select
           value={defaults?.provider ?? NONE}
           disabled={!defaults}
-          onValueChange={(value) => save(() => saveNewChatProvider(value === NONE ? null : (value as Brand)))}
+          onValueChange={(value) => save(() => saveNewChatProvider(value === NONE ? null : (value as Provider)))}
         >
           <SelectTrigger className="w-44" aria-label="Agent for new chats" data-testid="new-chat-provider">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NONE}>Not chosen</SelectItem>
-            <SelectItem value="claude">{brandName('claude')}</SelectItem>
-            <SelectItem value="codex">{brandName('codex')}</SelectItem>
+            <SelectItem value={NONE}>Not set</SelectItem>
+            <SelectItem value="claude">{providerName('claude')}</SelectItem>
+            <SelectItem value="codex">{providerName('codex')}</SelectItem>
           </SelectContent>
         </Select>
       </SettingRow>

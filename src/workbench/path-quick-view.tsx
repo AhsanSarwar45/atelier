@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * A file outside the project, looked at without leaving where the reader is
+ * A file outside the project, looked at without leaving where the user is
  * (bw-lolf.2).
  *
  * A file inside a checkout opens in the Files tab (`open-path.tsx`). One outside
@@ -86,7 +86,7 @@ export function PathQuickView({
         hideClose
         aria-describedby={undefined}
         // Focus lands on the way out, not on the first way onward: that one
-        // would open its tooltip over a file the reader has only just opened.
+        // would open its tooltip over a file the user has only just opened.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-testid="path-quick-view-close"]')?.focus();
@@ -111,7 +111,7 @@ export function PathQuickView({
           {!needsText ? (
             <FilePreview path={path} kind={kind} className="h-full w-full" />
           ) : read.state === 'reading' ? (
-            <p className="p-4 text-sm text-muted-foreground">Reading…</p>
+            <p className="p-4 text-sm text-muted-foreground">Loading…</p>
           ) : read.state === 'failed' ? (
             <p className="p-4 text-sm text-muted-foreground" data-testid="path-quick-view-error">{read.why}</p>
           ) : read.state === 'binary' ? (

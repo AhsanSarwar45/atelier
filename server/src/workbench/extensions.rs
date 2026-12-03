@@ -26,7 +26,7 @@ use super::provider_settings::{backup_of, Scope};
 pub const SLOW_CLI: Duration = Duration::from_secs(120);
 /// How long enabling or disabling may take: a settings edit.
 pub const QUICK_CLI: Duration = Duration::from_secs(30);
-/// How much of a CLI's output is kept for the reader.
+/// How much of a CLI's output is kept for the user.
 const MAX_OUTPUT: usize = 16 * 1024;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -79,18 +79,18 @@ pub struct KindList {
     pub items: Vec<Item>,
 }
 
-/// Every kind the brand has in this scope, each with what is there now.
+/// Every kind the provider has in this scope, each with what is there now.
 ///
 /// `account_dir` is the account's own config directory. Codex's list comes
 /// from its CLI (`codex_plugins::list`); here it has none, and a project has
 /// no plugins of its own in Codex.
-pub fn list(brand: &str, scope: &Scope, account_dir: &Path) -> Result<Vec<KindList>, String> {
+pub fn list(provider: &str, scope: &Scope, account_dir: &Path) -> Result<Vec<KindList>, String> {
     if let Scope::Project { path } = scope {
         if !path.is_absolute() {
             return Err("projectPath must be absolute".into());
         }
     }
-    Ok(match (brand, scope) {
+    Ok(match (provider, scope) {
         ("claude", Scope::Account { .. }) => {
             let settings = account_dir.join("settings.json");
             // A synced plugin switched off is also a bare `enabledPlugins`
@@ -128,7 +128,7 @@ pub fn list(brand: &str, scope: &Scope, account_dir: &Path) -> Result<Vec<KindLi
             ]
         }
         ("codex", _) => Vec::new(),
-        _ => return Err("brand must be claude or codex".into()),
+        _ => return Err("provider must be claude or codex".into()),
     })
 }
 
@@ -476,7 +476,7 @@ pub fn set_enabled_in_settings(settings: &Path, id: &str, enabled: bool) -> Resu
     let existing = match fs::read_to_string(settings) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("{} could not be read: {error}", settings.display())),
+        Err(error) => return Err(format!("{} could not be loaded: {error}", settings.display())),
     };
     let mut object = match existing.as_deref().map(str::trim) {
         None | Some("") => Map::new(),
@@ -484,7 +484,7 @@ pub fn set_enabled_in_settings(settings: &Path, id: &str, enabled: bool) -> Resu
             Ok(Value::Object(map)) => map,
             _ => {
                 return Err(format!(
-                    "{} is not valid JSON, so it was left alone",
+                    "{} is not valid JSON; skipped",
                     settings.display()
                 ))
             }
@@ -572,7 +572,7 @@ pub async fn run_cli_json(
         });
     }
     serde_json::from_slice(&finished.stdout).map_err(|error| {
-        format!("{} {} did not answer in JSON: {error}", program.display(), args.join(" "))
+        format!("{} {} did not respond in JSON: {error}", program.display(), args.join(" "))
     })
 }
 

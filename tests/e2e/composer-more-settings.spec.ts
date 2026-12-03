@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -36,7 +37,7 @@ function seed(where: string): void {
 function events(chat: string, cwd: string, autoApprove: boolean): WbpEvent[] {
   const base = { sessionId: chat, at: new Date(0).toISOString() };
   return [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd, permissionMode: 'default', autoApprove },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd, permissionMode: 'default', autoApprove },
     {
       ...base,
       seq: 2,
@@ -103,7 +104,7 @@ async function openChat(page: Page, request: APIRequestContext, { autoApprove = 
     await route.continue({ url: url.toString() });
   });
   await page.route(new RegExp(`/api/workbench/session/${chat}$`), (route) => route.fulfill({
-    json: { sessionId: chat, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'More settings', cwd: fixture },
+    json: { sessionId: chat, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'More settings', cwd: fixture },
   }));
   const project = await fixtureProject(request, chat, fixture);
   await page.setViewportSize({ width, height: 900 });

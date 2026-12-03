@@ -2,7 +2,7 @@
  * What a session says about itself, in its own words, from beside its marker.
  *
  * The marker Claude Code writes carries one bit — busy or idle — and a chat
- * summarising itself, a chat stopped on a permission prompt and a chat halfway
+ * compacting itself, a chat stopped on a permission prompt and a chat halfway
  * through a command are all equally busy. That bit cannot be widened; it is the
  * tool's own file. What CAN be added is a line beside it, written by the
  * session itself as it enters a state worth naming, which is what a hook is
@@ -13,11 +13,12 @@
  *
  * **Everything here distrusts the file.** It is written by a hook script on a
  * machine we do not control, at a moment we do not choose, and a half-written
- * or abandoned one must read as "nothing said" rather than as a wrong word held
- * on the screen for ever.
+ * or abandoned one must read as "no status" rather than as a wrong status
+ * stuck on the screen forever.
  */
-import type { Doing } from './chat-state';
 import { DOING_WORD } from './chat-state.ts';
+
+import type { Doing } from './chat-state';
 
 /** What a hook wrote, once it has been believed. */
 export interface ToldDoing {
@@ -29,7 +30,7 @@ export interface ToldDoing {
 }
 
 /**
- * How long a told summarising claim is worth believing.
+ * How long a told compacting claim is worth believing.
  *
  * A compaction ends when the record's boundary line lands, and that is what
  * ends the claim; this is the backstop for a session killed mid-compaction,
@@ -42,7 +43,7 @@ export const TOLD_SUMMARY_LIFE_MS = 900_000;
 /**
  * A permission prompt has no life at all: it stands until a person answers it,
  * and people go to lunch. What ends it is the conversation writing its next
- * line — the tool result, or whatever he typed instead — which the reader
+ * line — the tool result, or whatever they typed instead — which the user
  * checks before believing any claim at all.
  */
 const NO_LIFE: ReadonlySet<Doing> = new Set<Doing>(['waiting']);

@@ -14,6 +14,7 @@ import { AlertTriangle, Ban, Check, ChevronDown, Circle, CircleDot, CircleSlash,
 import { MarkdownBody } from '@/components/markdown-body';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ButtonGroup } from '@/components/ui/button-group';
 import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
 import { Panel } from '@/components/ui/panel';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -27,17 +28,17 @@ import { cn } from '@/lib/utils';
 import { mediaUrl, presentationAssetUrl } from '@/workbench/attachment-store';
 import { ClaimShapeLink, ProposalCells, TaskCells } from '@/workbench/grids/task-cells';
 import { ImageComparisonView } from '@/workbench/image-comparison';
+import { ImageViewer } from '@/workbench/image-viewer';
 import { useLiveSessions } from '@/workbench/live';
 import { onWorkbench } from '@/workbench/live-wire';
 import { NotesView } from '@/workbench/notes';
-import { PictureViewer } from '@/workbench/picture-viewer';
 import type { LookableImage, SessionState } from '@/workbench/protocol';
-import { CheckDiffView, CheckFlagsPanel, CheckGateProvider, FlagLines, ItemChecks, PlanChecks, useCheckGate, type CheckGate } from '@/workbench/tasks/check-views';
+import { CheckDiffView, CheckFlagsPanel, CheckStateProvider, FlagLines, ItemChecks, PlanChecks, useCheckState, type CheckState } from '@/workbench/tasks/check-views';
 import { checkDiff, flagsFor, itemChecks, planChecks, readFlags, tallyLine, withoutChecks } from '@/workbench/tasks/checks';
 import { useComposerPrefill } from '@/workbench/tasks/composer-prefill';
 import { openTaskDetail } from '@/workbench/tasks/open-task';
 import { fieldName, planDiff } from '@/workbench/tasks/plan-diff';
-import { ITEM_LISTS, VISUAL_TYPES, entryOutcome, gated, itemCounts, itemProgress, itemText, recordedEntries, shapeOf, withCheckedEntries, type ItemProgress } from '@/workbench/tasks/progress';
+import { ITEM_LISTS, VISUAL_TYPES, entryOutcome, hasChecks, itemCounts, itemProgress, itemText, recordedEntries, shapeOf, withCheckedEntries, type ItemProgress } from '@/workbench/tasks/progress';
 import {
   STATUS_LABEL,
   followupLine,
@@ -55,6 +56,7 @@ import {
   type TaskStatus,
 } from '@/workbench/tasks/types';
 import { tasksChangedFor, useLiveTask } from '@/workbench/tasks/use-tasks';
+import { WorkInArrow, WorkInLine, useWorkIn } from '@/workbench/tasks/work-in';
 import { ZoomableImage } from '@/workbench/zoomable-image';
 
 /* ------------------------------------------------------------------ reading */
@@ -142,7 +144,7 @@ const VIDEO = /\.(webm|mp4|mov)$/i;
 const ASSET = /^[a-f0-9]{64}\.(png|jpg|gif|webp)$/;
 
 /**
- * Where a picture or video named in a result is read from. The server stores
+ * Where an image or video named in a result is read from. The server stores
  * an uploaded one as its served address (docs/tasks.md, "Evidence"); any other
  * path is read from disk, a relative one against the session's folder.
  */
@@ -155,7 +157,7 @@ export function shotUrl(path: string, cwd: string | null | undefined): string {
   return mediaUrl(`${cwd.replace(/[\\/]+$/, '')}/${path.replace(/^\.\//, '')}`);
 }
 
-/** Evidence: words, a `file:line`, a test name, or a picture or video shown inline. */
+/** Evidence: words, a `file:line`, a test name, or an image or video shown inline. */
 function Evidence({ value, cwd }: { value: string; cwd?: string | null }) {
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -196,7 +198,7 @@ function CheckRow({ ok, text, children, testId, itemId, full, declined }: {
   );
 }
 
-function Shortfall({ children }: { children: ReactNode }) {
+function UnmetCriterion({ children }: { children: ReactNode }) {
   if (!children) return null;
   return <div className="whitespace-pre-wrap break-words text-xs text-[var(--color-warning-accent)]">{children}</div>;
 }
@@ -266,7 +268,7 @@ export function ShotPair({ name, before, after, reference, cwd, inline = false }
           {reference && <Still name={name} caption="Reference" src={shotUrl(reference, cwd)} />}
         </div>
       )}
-      {looking && <PictureViewer image={looking} onClose={() => setLooking(null)} />}
+      {looking && <ImageViewer image={looking} onClose={() => setLooking(null)} />}
     </div>
   );
 }
@@ -322,7 +324,7 @@ function EntryDetail({ type, item, entry, cwd }: { type: string; item: Loose; en
   return (
     <>
       {shown}
-      {outcome.state === 'missed' && <Shortfall>{outcome.note}</Shortfall>}
+      {outcome.state === 'missed' && <UnmetCriterion>{outcome.note}</UnmetCriterion>}
       {outcome.state === 'met' && str(entry.notes) && <div className="text-xs text-muted-foreground">{str(entry.notes)}</div>}
     </>
   );
@@ -347,17 +349,17 @@ function PlanItem({ type, item, entries, cwd, text, children }: {
   text: ReactNode;
   children?: ReactNode;
 }) {
-  const gate = useCheckGate();
+  const checkState = useCheckState();
   const detailed = useContext(EntryDetailShown);
   const id = str(item.id);
   const checks = itemChecks(item);
   const raw = entries?.get(id);
   // An item with checks is ticked by them alone: the server's `checkMet`,
   // never an entry, and one that fails stays open with its tally.
-  const byChecks = checks.length > 0 || gate?.met?.[id] !== undefined;
+  const byChecks = checks.length > 0 || checkState?.met?.[id] !== undefined;
   const entry = raw && !(byChecks && Array.isArray(raw.checks)) ? raw : undefined;
-  const ok = byChecks && gate?.met
-    ? (gate.met[id] === true ? true : null)
+  const ok = byChecks && checkState?.met
+    ? (checkState.met[id] === true ? true : null)
     : entry ? entryOutcome(type, item, entry).state === 'met' : null;
   return (
     <CheckRow testId="task-plan-item" itemId={id} ok={ok} text={text} full={typeof text === 'string' ? text : undefined}>
@@ -408,7 +410,7 @@ function Requirements({ type, plan, entries, cwd }: {
   if (!items.length) return null;
   return (
     <div data-testid="task-requirements" className="pt-2">
-      <Label>Default items</Label>
+      <Label>Requirements</Label>
       <Checklist>
         {items.map((item) => (str(item.declined)
           ? <CheckRow key={str(item.id)} testId="task-plan-item" itemId={str(item.id)} ok={null} text={str(item.text)} full={str(item.text)} declined={str(item.declined)} />
@@ -462,7 +464,7 @@ function Why({ text }: { text: string }) {
     <div className="min-w-0">
       <p data-testid="task-why" className={cn('whitespace-pre-wrap break-words text-xs text-muted-foreground', long && !open && 'line-clamp-2')}>{text}</p>
       {long && (
-        <Button type="button" variant="ghost" size="xs" aria-expanded={open} className="-ml-2 h-6 text-muted-foreground" onClick={() => setOpen((shown) => !shown)}>
+        <Button type="button" variant="ghost" size="xs" aria-expanded={open} className="h-6 px-0 text-muted-foreground hover:bg-transparent hover:text-foreground" onClick={() => setOpen((shown) => !shown)}>
           {open ? 'Less' : 'More'}
         </Button>
       )}
@@ -539,7 +541,7 @@ function PlanFields({ type, plan, entries, cwd }: {
             <Checklist>{list(p.scenes).map((s) => (
               <PlanItem key={str(s.id)} type={type} item={s} entries={entries} cwd={cwd} text={<span className="font-medium">{str(s.name)}</span>}>
                 <div className="text-xs text-muted-foreground">
-                  {`${str(s.scene)} · camera: ${str(s.camera)}${s.existed === true ? ' · existed' : ' · new'}${s.reference === true ? ' · reference image asked for' : ''}`}
+                  {`${str(s.scene)} · camera: ${str(s.camera)}${s.existed === true ? ' · existed' : ' · new'}${s.reference === true ? ' · reference image requested' : ''}`}
                 </div>
                 <div className="text-sm">{str(s.shows)}</div>
               </PlanItem>
@@ -567,7 +569,7 @@ function PlanFields({ type, plan, entries, cwd }: {
           <div><Label>Scenes</Label>
             <Checklist>{list(p.scenes).map((s) => (
               <PlanItem key={str(s.id)} type={type} item={s} entries={entries} cwd={cwd} text={<span className="font-medium">{str(s.scene)}</span>}>
-                <div className="text-xs text-muted-foreground">{`Camera: ${str(s.camera)}${s.reference === true ? ' · reference image asked for' : ''}`}</div>
+                <div className="text-xs text-muted-foreground">{`Camera: ${str(s.camera)}${s.reference === true ? ' · reference image requested' : ''}`}</div>
               </PlanItem>
             ))}</Checklist>
           </div>
@@ -578,7 +580,7 @@ function PlanFields({ type, plan, entries, cwd }: {
         <div><Label>Scenes</Label>
           <Checklist>{list(p.scenes).map((s) => (
             <PlanItem key={str(s.id)} type={type} item={s} entries={entries} cwd={cwd} text={<span className="font-medium">{str(s.scene)}</span>}>
-              <div className="text-xs text-muted-foreground">{`Camera: ${str(s.camera)}${s.reference === true ? ' · reference image asked for' : ''}`}</div>
+              <div className="text-xs text-muted-foreground">{`Camera: ${str(s.camera)}${s.reference === true ? ' · reference image requested' : ''}`}</div>
               <div className="text-sm">{str(s.change)}</div>
             </PlanItem>
           ))}</Checklist>
@@ -710,7 +712,7 @@ function MetList({ planned, results, label, cwd }: { planned: Loose[]; results: 
           return (
             <CheckRow key={str(item.id)} testId="task-check" ok={ok} text={str(item.text) || str(item.expected)}>
               {r && <Evidence value={str(r.evidence) || str(r.output)} cwd={cwd} />}
-              {r && !ok && <Shortfall>{str(r.reason) || str(r.notes)}</Shortfall>}
+              {r && !ok && <UnmetCriterion>{str(r.reason) || str(r.notes)}</UnmetCriterion>}
               {r && ok && str(r.notes) && <div className="text-xs text-muted-foreground">{str(r.notes)}</div>}
             </CheckRow>
           );
@@ -737,7 +739,7 @@ function VisualResult({ type, plan, result, cwd, inline = false }: { type: strin
             <div className="text-sm font-medium">{name}</div>
             {shot ? (
               <ShotPair name={name} before={str(shot.before) || undefined} after={str(shot.after)} reference={str(shot.reference) || undefined} cwd={cwd} inline={inline} />
-            ) : <Shortfall>No images</Shortfall>}
+            ) : <UnmetCriterion>No images</UnmetCriterion>}
             {shot && str(shot.notes) && <div className="text-xs text-muted-foreground">{str(shot.notes)}</div>}
           </div>
         );
@@ -853,7 +855,7 @@ export function ResultView({ type, plan, result, cwd, summarised = false }: {
                     {strings(a.evidence).map((e, i) => <div key={i}><Evidence value={e} cwd={cwd} /></div>)}
                     {str(a.recommendation) && <Field label="Recommendation">{str(a.recommendation)}</Field>}
                   </div>
-                ) : <Shortfall>No answer</Shortfall>}
+                ) : <UnmetCriterion>No answer</UnmetCriterion>}
               </div>
             );
           })}
@@ -913,7 +915,7 @@ export function ResultView({ type, plan, result, cwd, summarised = false }: {
             <span>{`Files changed: ${str(r.files_changed)}`}</span>
             <span>{`Net lines: ${str(r.net_lines)}`}</span>
           </div>
-          {deviations.length > 0 && <div><Label>Deviations</Label><Shortfall><Bullets items={deviations} /></Shortfall></div>}
+          {deviations.length > 0 && <div><Label>Deviations</Label><UnmetCriterion><Bullets items={deviations} /></UnmetCriterion></div>}
         </div>
       );
     }
@@ -927,7 +929,7 @@ export function ResultView({ type, plan, result, cwd, summarised = false }: {
             return (
               <CheckRow key={str(b.id)} testId="task-check" ok={ok} text={str(b.text)}>
                 {t && <div className="break-all font-mono text-xs text-muted-foreground">{`${str(t.test_path)} › ${str(t.test_name)}`}</div>}
-                {t && !ok && <Shortfall>{str(t.reason) || 'Passes without the change'}</Shortfall>}
+                {t && !ok && <UnmetCriterion>{str(t.reason) || 'Passes without the fix (should fail first)'}</UnmetCriterion>}
               </CheckRow>
             );
           })}</Checklist>
@@ -956,7 +958,7 @@ export function ResultView({ type, plan, result, cwd, summarised = false }: {
 
 /* ------------------------------------------------------------------ actions */
 
-/** What the owner can do to a task, by where it stands. */
+/** What the user can do to a task, by where it stands. */
 export function ownerActions(task: Pick<Task, 'status' | 'sessionId'>): OwnerAction[] {
   const actions: OwnerAction[] = [];
   if (task.status === 'review') actions.push('approve', 'reopen');
@@ -971,7 +973,7 @@ function failure(e: unknown): string {
 }
 
 /**
- * The owner's buttons for one task. `only` limits them to a set — the chat
+ * The user's buttons for one task. `only` limits them to a set — the chat
  * card shows the review ones; the Tasks tab shows them all.
  */
 export function TaskOwnerActions({ task, only, onChanged, className }: {
@@ -1197,17 +1199,17 @@ export function DoneSummary({ task, cwd, counted = false, inCard = false }: {
   return (
     <div data-testid="task-done-summary" className="space-y-2">
       {task.type === 'plan' && <PlanDocument result={r} />}
-      {!counted && (counts || task.shortfalls) && (
-        <div data-testid="task-done-counts" className={cn('flex items-center gap-1.5 text-xs', missed.length || task.shortfalls ? 'text-[var(--color-warning-accent)]' : 'text-muted-foreground')}>
-          {(missed.length > 0 || task.shortfalls) && <AlertTriangle aria-hidden className="size-3.5" />}
-          {counts || 'Finished with shortfalls'}
+      {!counted && (counts || task.unmetCriteria) && (
+        <div data-testid="task-done-counts" className={cn('flex items-center gap-1.5 text-xs', missed.length || task.unmetCriteria ? 'text-[var(--color-warning-accent)]' : 'text-muted-foreground')}>
+          {(missed.length > 0 || task.unmetCriteria) && <AlertTriangle aria-hidden className="size-3.5" />}
+          {counts || 'Finished with unmet criteria'}
         </div>
       )}
       {missed.length > 0 && (
         <Checklist>
           {missed.map((item) => (
             <CheckRow key={item.id} testId="task-missed" itemId={item.id} ok={false} text={item.text}>
-              <Shortfall>{item.note}</Shortfall>
+              <UnmetCriterion>{item.note}</UnmetCriterion>
             </CheckRow>
           ))}
         </Checklist>
@@ -1225,7 +1227,7 @@ export function DoneSummary({ task, cwd, counted = false, inCard = false }: {
       )}
       {visual ? <Followups label="Follow-ups" items={followups as Followup[]} /> : (
         <Collapsible>
-          <CollapsibleTriggerRow size="sm" data-testid="task-result-all">{total ? `Show all ${total}` : 'Show the whole result'}</CollapsibleTriggerRow>
+          <CollapsibleTriggerRow size="sm" data-testid="task-result-all">{total ? `Show all ${total}` : 'Show full result'}</CollapsibleTriggerRow>
           <CollapsibleContent className="space-y-3 pt-2">
             <ResultView type={shape} plan={task.plan} result={withCheckedEntries(task)} cwd={cwd} summarised />
             <Followups label="Follow-ups" items={followups as Followup[]} />
@@ -1317,7 +1319,7 @@ const LEAD: Record<string, string> = {
 
 /**
  * The plan as a chat card shows it: one line per item, ticked live as it is
- * checked, cut short with an ellipsis (the whole text is its tooltip and is in
+ * checked, truncated with an ellipsis (the whole text is its tooltip and is in
  * the task's detail). More than five fold behind "Show all". A type with no
  * plan items is short enough to show as it is.
  */
@@ -1396,7 +1398,7 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
   const shape = shapeOf(task);
   const checked = useMemo(() => recordedEntries({ type: shape, result: null, checks: task.checks }), [shape, task.checks]);
   const flags = useMemo(() => readFlags(task.checkFlags), [task.checkFlags]);
-  const gate = useMemo<CheckGate | null>(() => (gated(task) || flags.length
+  const checkState = useMemo<CheckState | null>(() => (hasChecks(task) || flags.length
     ? { runs: task.checkRuns, met: task.checkMet ?? {}, baseline: task.checkBaseline, flags }
     : null), [task, flags]);
 
@@ -1426,7 +1428,7 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
     <TaskOwnerActions task={task} only={actions.filter((a) => a === 'approve' || a === 'reopen')} onChanged={setActed} />
   );
 
-  // In a chat: where the task stands, the owner's answer when it waits on
+  // In a chat: where the task stands, the user's answer when it waits on
   // one, and the plan's items while it is worked. What happens to the task
   // later is told by one-line rows, and the detail has the rest.
   if (event) return (
@@ -1454,7 +1456,7 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
       {task.status === 'blocked' && task.blocked && (
         <Panel tone="attention" inset="sm" data-testid="task-blocked" className="min-w-0 space-y-1">
           <Field label="Blocked by">{task.blocked.cause}</Field>
-          <Field label="Needed to continue">{task.blocked.needed_to_resume}</Field>
+          <Field label="Required to unblock">{task.blocked.needed_to_resume}</Field>
         </Panel>
       )}
 
@@ -1477,7 +1479,7 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
       <div data-testid="task-plan-items" className="min-w-0">
         <PlanSection type={shape}>
           <EntryDetailShown.Provider value={detailed}>
-            <CheckGateProvider gate={gate}><PlanView type={shape} plan={task.plan} entries={entries} cwd={cwd} /></CheckGateProvider>
+            <CheckStateProvider checkState={checkState}><PlanView type={shape} plan={task.plan} entries={entries} cwd={cwd} /></CheckStateProvider>
           </EntryDetailShown.Provider>
           {!result && <FlagLines flags={flagsFor(flags, undefined)} />}
         </PlanSection>
@@ -1513,7 +1515,7 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
 
 const ANSWERED: Record<Exclude<TaskProposal['status'], 'pending'>, (proposal: TaskProposal) => string> = {
   created: (p) => (p.taskNumber ? `Task #${p.taskNumber} created` : 'Task created'),
-  just_do_it: () => 'Just doing it, without a task',
+  just_do_it: () => 'Continued without a task',
   cancelled: () => 'Cancelled',
   changes_requested: (p) => (p.note ? `Changes requested: ${p.note}` : 'Changes requested'),
   superseded: () => 'Replaced by a newer proposal',
@@ -1538,7 +1540,7 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
   const [proposal, setProposal] = useState<TaskProposal>(() => (snapshot.status === 'pending' && lastProposal.get(`${snapshot.projectId}:${snapshot.id}`)) || snapshot);
   const pending = proposal.status === 'pending';
   const { projectId, id } = snapshot;
-  const proposalGate = useMemo<CheckGate>(() => ({ flags: readFlags(proposal.checkFlags) }), [proposal.checkFlags]);
+  const proposalCheckState = useMemo<CheckState>(() => ({ flags: readFlags(proposal.checkFlags) }), [proposal.checkFlags]);
 
   // A card printed long ago may have been answered since, here or elsewhere:
   // read it while it is still waiting, and again whenever tasks change.
@@ -1576,12 +1578,12 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
       </header>
       <ProposalSummary proposal={proposal} />
       <PlanSection type={shapeOf(proposal)}>
-        <CheckGateProvider gate={proposalGate}><PlanView type={shapeOf(proposal)} plan={proposal.plan} /></CheckGateProvider>
-        <FlagLines flags={flagsFor(proposalGate.flags ?? [], undefined)} />
+        <CheckStateProvider checkState={proposalCheckState}><PlanView type={shapeOf(proposal)} plan={proposal.plan} /></CheckStateProvider>
+        <FlagLines flags={flagsFor(proposalCheckState.flags ?? [], undefined)} />
       </PlanSection>
       <ProposalCells proposal={proposal} />
       {pending ? (
-        <ProposalActions projectId={projectId} id={id} onAnswered={(now) => setProposal(remember(now))} />
+        <ProposalActions projectId={projectId} id={id} sessionId={proposal.sessionId} line onAnswered={(now) => setProposal(remember(now))} />
       ) : (
         <p data-testid="proposal-answer" className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{proposal.status === 'pending' ? '' : ANSWERED[proposal.status](proposal)}</p>
       )}
@@ -1589,13 +1591,18 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
   );
 }
 
-/** The owner's answers to a proposal, wherever it is answered from. */
-export function ProposalActions({ projectId, id, onAnswered, className }: {
+/** The user's answers to a proposal, wherever it is answered from. */
+export function ProposalActions({ projectId, id, sessionId, line = false, onAnswered, className }: {
   projectId: string;
   id: number;
+  /** The chat that proposed it, whose worktree Create task starts from. */
+  sessionId?: string | null;
+  /** Say under the buttons where the task will start, as the card does. */
+  line?: boolean;
   onAnswered?: (proposal: TaskProposal) => void;
   className?: string;
 }) {
+  const place = useWorkIn(`proposal:${projectId}:${id}`, sessionId);
   const [busy, setBusy] = useState<ProposalChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -1613,8 +1620,9 @@ export function ProposalActions({ projectId, id, onAnswered, className }: {
     setBusy(choice);
     setError(null);
     try {
+      const workIn = choice === 'create' ? place.workIn : undefined;
       const answered = words === undefined
-        ? await tasksApi.answerProposal(projectId, id, choice)
+        ? workIn ? await tasksApi.answerProposal(projectId, id, choice, undefined, workIn) : await tasksApi.answerProposal(projectId, id, choice)
         : await tasksApi.answerProposal(projectId, id, choice, words);
       setAsking(false);
       setNote('');
@@ -1655,12 +1663,21 @@ export function ProposalActions({ projectId, id, onAnswered, className }: {
         </form>
       ) : (
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" data-testid="proposal-actions">
-          <Button type="button" size="sm" disabled={busy !== null} loading={busy === 'create'} onClick={() => void answer('create')}>Create task</Button>
-          <Button type="button" size="sm" variant="outline" disabled={busy !== null} loading={busy === 'just_do_it'} onClick={() => void answer('just_do_it')}>Just do it</Button>
+          {place.trees ? (
+            // Create task and the menu of where its work happens, as one control.
+            <ButtonGroup seam="line" className="min-w-0">
+              <Button type="button" size="sm" className="min-w-0 flex-1" disabled={busy !== null} loading={busy === 'create'} onClick={() => void answer('create')}>Create task</Button>
+              <WorkInArrow place={place} disabled={busy !== null} />
+            </ButtonGroup>
+          ) : (
+            <Button type="button" size="sm" disabled={busy !== null} loading={busy === 'create'} onClick={() => void answer('create')}>Create task</Button>
+          )}
+          <Button type="button" size="sm" variant="outline" disabled={busy !== null} loading={busy === 'just_do_it'} onClick={() => void answer('just_do_it')}>Skip task</Button>
           <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => setAsking(true)}>Request changes</Button>
           <Button type="button" size="sm" variant="ghost" disabled={busy !== null} loading={busy === 'cancel'} onClick={() => void answer('cancel')}>Cancel</Button>
         </div>
       )}
+      {line && !asking && <WorkInLine place={place} />}
       {/* The error wraps to the buttons' width rather than widening the box past its card. */}
       {error && <div role="alert" className="w-0 min-w-full break-words text-xs text-destructive">{`Couldn't answer. ${error}`}</div>}
     </div>

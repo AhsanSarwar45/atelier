@@ -32,8 +32,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/hooks/use-toast';
 import { COPY_REFUSED, copyText } from '@/lib/clipboard';
 import { forgetStanding } from '@/workbench/account-standing';
-import { brandName } from '@/workbench/brand-icon';
-import type { Brand, ProfileChoice, SignInProgress } from '@/workbench/protocol';
+import type { Provider, ProfileChoice, SignInProgress } from '@/workbench/protocol';
+import { providerName } from '@/workbench/provider-icon';
 import { sendCommand } from '@/workbench/use-session';
 
 /** How often a running sign-in is asked how it is getting on. */
@@ -41,7 +41,7 @@ const POLL_MS = 1500;
 
 /** The sign-in being watched, if one is. */
 interface Signing {
-  brand: Brand;
+  provider: Provider;
   profile: ProfileChoice;
   progress: SignInProgress;
 }
@@ -61,22 +61,22 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [code, setCode] = useState('');
-  /** Whether the person said their page handed them a code. */
+  /** Whether the user said their page handed them a code. */
   const [typing, setTyping] = useState(false);
 
   /** Start a sign-in and watch it. */
-  const start = useCallback(async (brand: Brand, profile: ProfileChoice) => {
+  const start = useCallback(async (provider: Provider, profile: ProfileChoice) => {
     setRefused(null);
     setCode('');
     setBusy(true);
     try {
       const progress = await sendCommand<SignInProgress>({
         type: 'profile.signin.start',
-        brand,
+        provider,
         profileId: profile.id,
       });
       setTyping(false);
-      setSigning({ brand, profile, progress });
+      setSigning({ provider, profile, progress });
     } catch (e: unknown) {
       setRefused(said(e));
     } finally {
@@ -89,15 +89,15 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
   // one short question, asked while a dialog is open and never otherwise.
   const watching = signing?.progress.state;
   const watchingId = signing?.profile.id;
-  const watchingBrand = signing?.brand;
+  const watchingProvider = signing?.provider;
   const done = watching === 'signed-in' || watching === 'failed';
   useEffect(() => {
-    if (!watchingId || !watchingBrand || done) return;
+    if (!watchingId || !watchingProvider || done) return;
     let gone = false;
     const timer = setInterval(() => {
       void sendCommand<SignInProgress>({
         type: 'profile.signin.read',
-        brand: watchingBrand,
+        provider: watchingProvider,
         profileId: watchingId,
       })
         .then((progress) => {
@@ -113,7 +113,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
       gone = true;
       clearInterval(timer);
     };
-  }, [watchingId, watchingBrand, done]);
+  }, [watchingId, watchingProvider, done]);
 
   // Once it has ended one way or the other, whatever was drawn from the old
   // login is wrong.
@@ -135,7 +135,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
     if (signing && !done) {
       void sendCommand({
         type: 'profile.signin.cancel',
-        brand: signing.brand,
+        provider: signing.provider,
         profileId: signing.profile.id,
       }).catch(() => {});
     }
@@ -150,7 +150,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
     try {
       const progress = await sendCommand<SignInProgress>({
         type: 'profile.signin.paste',
-        brand: signing.brand,
+        provider: signing.provider,
         profileId: signing.profile.id,
         code: code.trim(),
       });
@@ -173,7 +173,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
               material on a screen that is meant to be used. */}
           <DialogDescription className="sr-only">
             {signing
-              ? `${brandName(signing.brand)} does the signing in. This app never sees your password.`
+              ? `You'll sign in with ${providerName(signing.provider)}. Atelier never sees your password.`
               : ''}
           </DialogDescription>
         </DialogHeader>
@@ -268,7 +268,7 @@ function SignInSteps({ progress }: { progress: SignInProgress }) {
     );
   }
   // The address itself is a hundred characters of query string. Printed in
-  // full it filled the dialog and told the reader nothing; what they need is
+  // full it filled the dialog and told the user nothing; what they need is
   // somewhere to click, and somewhere to copy from when the browser they want
   // is on a different machine.
   const url = progress.url ?? '';
@@ -310,7 +310,7 @@ function SignInSteps({ progress }: { progress: SignInProgress }) {
 
 /** A chat's own account, and the sign-in its notice starts. */
 export interface ChatAccountSignIn {
-  brand: Brand;
+  provider: Provider;
   profile: ProfileChoice;
   start: () => void;
   busy: boolean;
@@ -336,14 +336,14 @@ export const ChatAccount = createContext<ChatAccountSignIn | null>(null);
 export function ChatSignIn(): ReactNode {
   const account = useContext(ChatAccount);
   if (!account) return null;
-  const { brand, profile, start, busy, refused, outcome } = account;
+  const { provider, profile, start, busy, refused, outcome } = account;
   return (
     <div className="mt-1.5 pb-1 font-sans" data-testid="chat-signin">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-t-primary" data-testid="chat-signin-said">
           {outcome === 'signed-in'
             ? `Signed in to ${profile.name}. Send your message again to continue.`
-            : `The ${brandName(brand)} account “${profile.name}” is signed out. Sign in again to keep going.`}
+            : `The ${providerName(provider)} account “${profile.name}” is signed out. Sign in again to continue.`}
         </span>
         {outcome !== 'signed-in' && (
           <Button

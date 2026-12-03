@@ -15,7 +15,7 @@ pub struct TaskType {
     pub name: &'static str,
     /// `done` must name commits that exist in the session's repository.
     pub code: bool,
-    /// `done` goes to `review` and the owner approves.
+    /// `done` goes to `review` and the user approves.
     pub review: bool,
     /// Short field descriptions, as the docs give them.
     pub plan: &'static str,
@@ -30,7 +30,7 @@ pub struct TaskType {
 const UI_ITEMS: &[(&str, &str)] = &[
     ("existing-components", "Uses the app's existing components and styles; nothing new is built where one already exists"),
     ("screen-sizes", "Screenshots at phone and desktop widths show nothing overflows, overlaps or is cut off"),
-    ("ui-copy", "New or changed text follows the ui-copy skill"),
+    ("standard-wording", "New or changed text follows the standard-wording skill"),
     ("edge-cases", "Long text, empty, loading and error states don't break the layout"),
     ("keyboard", "Every control works with the keyboard and has an accessible name"),
 ];
@@ -39,7 +39,7 @@ const UI_BUG_ITEMS: &[(&str, &str)] = &[
     ("repro-test", "A test reproduces the bug and fails before the fix"),
     ("existing-components", "Uses the app's existing components and styles; nothing new is built where one already exists"),
     ("screen-sizes", "Screenshots at phone and desktop widths show nothing overflows, overlaps or is cut off"),
-    ("ui-copy", "New or changed text follows the ui-copy skill"),
+    ("standard-wording", "New or changed text follows the standard-wording skill"),
     ("edge-cases", "Long text, empty, loading and error states don't break the layout"),
     ("keyboard", "Every control works with the keyboard and has an accessible name"),
 ];
@@ -60,7 +60,7 @@ pub const TYPES: &[TaskType] = &[
     TaskType { name: "bug", code: true, review: false,
         plan: "symptom, repro_steps[], expected, actual, suspected_area?",
         result: "root_cause, fix, proof (evidence that it failed before and passes after), regression_checked[], screens[]? {name, before?, after} (required when the commits change visual files; use ui_bug or render_bug for a bug you can see)",
-        description: "Something works wrong: a wrong result, a crash, an error, data lost. Not for a bug you judge by looking: use ui_bug for one on a screen, render_bug for one in a 3D render.",
+        description: "Something is broken: a wrong result, a crash, an error, data lost. Not for a bug you judge by looking: use ui_bug for one on a screen, render_bug for one in a 3D render.",
         items: &[
             ("repro-test", "A test reproduces the bug and fails before the fix"),
             ("same-bug-elsewhere", "Other code with the same pattern is checked for the same mistake"),
@@ -114,7 +114,7 @@ pub const TYPES: &[TaskType] = &[
     TaskType { name: "plan", code: false, review: true,
         plan: "question, scope, constraints[]",
         result: "document (markdown), decisions[], open_questions[], proposed_tasks[] {type, title, why}",
-        description: "Decide how to do something before doing it: a written plan the owner reviews, ending in proposed tasks. No code changes.",
+        description: "Plan an approach before implementing it: a written plan the user reviews, ending in proposed tasks. No code changes.",
         items: &[("options-weighed", "The options considered are listed, with why the others were rejected")] },
     TaskType { name: "investigation", code: false, review: false,
         plan: "questions[] {id, text}",
@@ -149,7 +149,7 @@ pub const TYPES: &[TaskType] = &[
     TaskType { name: "chore", code: true, review: false,
         plan: "steps[] {id, text}",
         result: "steps[] {id, done, output?, reason?} (reason required when not done)",
-        description: "Upkeep with no change in behaviour: dependencies, config, build scripts, cleanup.",
+        description: "Maintenance with no change in behaviour: dependencies, config, build scripts, cleanup.",
         items: &[] },
     TaskType { name: "general", code: false, review: false,
         plan: "outcome, done_when[] {id, text}",
@@ -200,7 +200,7 @@ fn example_check(name: &str, id: &str) -> Value {
     };
     let mut check = json!({
         "name": format!("{id}-works"), "command": command, "kind": kind,
-        "given": "the state the item starts from", "when": "the behaviour happens", "then": "what the owner can observe",
+        "given": "the state the item starts from", "when": "the behaviour happens", "then": "what the user can observe",
         "files": files,
     });
     if !red.is_empty() {
@@ -242,7 +242,7 @@ pub fn example(name: &str) -> Option<Value> {
         let id = entry.as_object_mut()?.remove("id")?;
         Some(json!({
             "command": format!("atelier task check N {}", id.as_str().unwrap_or("ID")),
-            "payload": "none: the server runs the item's checks and ticks it when all pass",
+            "payload": "none: the server runs the item's checks and marks it done when all pass",
             "entry": entry,
             "entry_is_for": "tasks made before checks only (no checks in their plan)",
         }))
@@ -673,7 +673,7 @@ pub fn shape(kind: &str) -> &str {
 
 /// `plan.requirements[] {id, text, checks?, declined?}`: the answers to the
 /// type's default items (catalog.rs). Each has checks, or a reason it does
-/// not apply in `declined`, or (in a task the owner made from grid cells)
+/// not apply in `declined`, or (in a task the user made from grid cells)
 /// neither yet, which `start` refuses.
 fn check_requirements(kind: &str, plan: &Value, requirements: &Value) -> Result<(), String> {
     let at = "plan.requirements";
@@ -687,14 +687,14 @@ fn check_requirements(kind: &str, plan: &Value, requirements: &Value) -> Result<
         let id = text(entry, "id", &path)?;
         text(entry, "text", &path)?;
         if seen.contains(&id) {
-            return Err(format!("{path}: id \"{id}\" is used twice in requirements"));
+            return Err(format!("{path}: duplicate id \"{id}\" in requirements"));
         }
         if items.iter().any(|item| item == id) {
             return Err(format!("{path}: id \"{id}\" is also a plan item; give the requirement another id"));
         }
         seen.push(id);
         match (present(entry, "checks"), present(entry, "declined")) {
-            (Some(_), Some(_)) => return Err(format!("{path} (id \"{id}\"): give checks or declined, not both")),
+            (Some(_), Some(_)) => return Err(format!("{path} (id \"{id}\"): specify either checks or declined, not both")),
             (Some(checks), None) => {
                 super::checks::parse_checks(checks, &format!("{path}.checks"))?;
             }
@@ -1058,7 +1058,7 @@ fn image(shot: &str, side: &str, path: &str) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "{path}: {side} must be a path to a PNG, JPEG, GIF or WebP file in the session's folder; \"{shot}\" could not be read as one (missing, or not an image)"
+        "{path}: {side} must be a path to a PNG, JPEG, GIF or WebP file in the session's folder; \"{shot}\" could not be loaded as one (missing, or not an image)"
     ))
 }
 
@@ -1149,7 +1149,7 @@ pub fn item_ids(kind: &str, plan: &Value) -> Vec<String> {
 }
 
 /// Check a result against the (approved) plan. Returns the unmet plan items,
-/// each with its reason; an empty list means no shortfalls.
+/// each with its reason; an empty list means no unmet criteria.
 pub fn check_result(kind: &str, plan: &Value, result: &Value) -> Result<Vec<String>, String> {
     let at = "result";
     let row = object(result, at)?;
@@ -1226,7 +1226,7 @@ pub fn check_result(kind: &str, plan: &Value, result: &Value) -> Result<Vec<Stri
 }
 
 /// The optional `screens[] {name, before?, after}` of a `feature` or `bug`
-/// result: screenshots of what the commits changed on screen, held to the
+/// result: screenshots of what the commits changed on screen, checked against the
 /// visual types' image rule. Required when the commits change visual files
 /// (`visual_files`).
 fn screenshots(row: &Row, at: &str) -> Result<(), String> {
@@ -1397,7 +1397,7 @@ mod tests {
             assert!(result_error(kind, plan.clone(), result.clone()).contains("before and after are the same image"), "{kind}");
             result[key][0]["after"] = json!(asset('b'));
             assert!(check_result(kind, &plan, &result).unwrap().is_empty(), "{kind}");
-            // `check` is held to the same rule.
+            // `check` is checked against the same rule.
             let mut entry = result[key][0].clone();
             entry["after"] = json!(asset('a'));
             assert!(check_one(kind, &plan, entry["id"].as_str().unwrap(), &entry).unwrap_err().contains("same image"));
@@ -1449,7 +1449,7 @@ mod tests {
         // A screen that existed must show how it was.
         assert_eq!(result_error("ui_feature", plan.clone(), result(json!({"id": "list", "after": asset('b')}), json!({"id": "pinned", "after": asset('c')}))),
             "result.screens[0] (id \"list\"): before is required because the plan says this screen existed (existed: true): give an image of how it looked before");
-        // A before given anyway is held to the image rule.
+        // A before given anyway is checked against the image rule.
         assert!(result_error("ui_feature", plan.clone(), result(list.clone(), json!({"id": "pinned", "before": "shots/x.png", "after": asset('c')})))
             .contains("missing, or not an image"));
         assert!(result_error("ui_feature", plan.clone(), result(list.clone(), json!({"id": "pinned", "before": asset('c'), "after": asset('c')})))

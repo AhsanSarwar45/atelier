@@ -21,7 +21,7 @@ remains falls into three kinds:
 
 1. **Library parts reshaped by `className`.** A `Button` forced into a list
    row, recoloured instead of given a variant, or sized with `h-5` instead of
-   a size. A `Badge` padded by hand. A `Panel` repainted.
+   a size. A `Badge` padded manually. A `Panel` repainted.
 2. **Hand-built pieces.** Popups and drawers with their own portal, backdrop
    and Escape handling; tab strips made of `role="tab"` divs; dividers drawn
    as `h-px` divs; progress bars; status dots; chips; raw `<a>` links;
@@ -40,8 +40,8 @@ it are moved onto it.
 |---|---|---|
 | Spinner, and a loading state on `Button` | about 40 `Loader2 animate-spin` in 25 files | `Spinner` (`spinner.tsx`), `Button loading` |
 | Switch | shared-library | `Switch` (`switch.tsx`) |
-| Collapsible (disclosure) | shared-library, active-guidance, bead-detail, transcript-rows, sent-away, git-diff-view, chat-tab todo panel, mcp-servers-panel | `Collapsible`, `CollapsibleTriggerRow`, `CollapsibleContent` (`collapsible.tsx`) |
-| Toggle group (segmented single choice) | file-preview, commit-search, picture-viewer, visual-artifact-view, start-from-card, where-to-work, chat-tab, catalogue category bars, search scope | `ToggleGroup`, `ToggleGroupItem` (`toggle-group.tsx`) |
+| Collapsible (disclosure) | shared-library, active-guidance, bead-detail, transcript-rows, subagent-panel, git-diff-view, chat-tab todo panel, mcp-servers-panel | `Collapsible`, `CollapsibleTriggerRow`, `CollapsibleContent` (`collapsible.tsx`) |
+| Toggle group (segmented single choice) | file-preview, commit-search, image-viewer, visual-artifact-view, start-from-card, workspace-picker, chat-tab, catalogue category bars, search scope | `ToggleGroup`, `ToggleGroupItem` (`toggle-group.tsx`) |
 | Button group (split button) | chat-sidebar, chat-tab | `ButtonGroup` (`button-group.tsx`) |
 | Tiny button size (20 px) | file-viewer, file-preview, commit-details, filter-tree, chat-tab, terminal-tabs | `Button size="2xs"` (with `mode="icon"` for icon-only) |
 | Input with icon slots and a size | commit-search, mcp-catalogue, plugin-catalogue (`QueryBox` in `src/search/parts.tsx` already does this) | `Input size="sm"` with `start` / `end`; `QueryBox` now wraps it |
@@ -49,7 +49,7 @@ it are moved onto it.
 | Separator used everywhere a divider is drawn | about 20 `h-px` / `border-t` divs | `Separator` (already in the library) |
 | Context menu at the pointer | menu-anchor (used by path-menu, agent-files-browser, file-tree) | `ContextMenu` (`context-menu.tsx`); `PointerAnchor` (`point-anchor.tsx`) for a `DropdownMenu` at a point |
 | Popover at a selection | file-viewer, diff-table "Copy text" boxes | `PopoverAtPoint` (`point-anchor.tsx`) inside a `Popover` |
-| A sheet held inside a box rather than the window | chat-tab, files-tab, chat-right-rail phone drawers, terminal-history | `Sheet contained`, with `docked` (a plain column on wide screens) and `forceMount` (kept drawn, inert, while shut) |
+| A sheet contained inside a box rather than the window | chat-tab, files-tab, chat-right-rail phone drawers, terminal-history | `Sheet contained`, with `docked` (a plain column on wide screens) and `forceMount` (kept drawn, inert, while shut) |
 | Closable editor tabs | open-files-strip, terminal-tabs | `TabsList variant="strip"` with `TabsTrigger onClose` |
 | Table | chat-widget-view | `Table`, `TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell` (`table.tsx`) |
 | Confirmation (`AlertDialog`) | project-settings and dependencies-settings `window.confirm`; shared-library, file-actions, git-view and usage-view faking it with `Dialog role="alertdialog"` | `AlertDialog` (already in the library); `AlertDialogContent shape="sheet"` for the usage reset |
@@ -68,7 +68,7 @@ drawing but use library parts for any ordinary control inside them.
 
 - The code editor, terminal pane, diff cells, status donut, token bar and
   diagram nodes in chat widgets.
-- The before/after wipe handle in image-comparison and picture-viewer.
+- The before/after wipe handle in image-comparison and image-viewer.
 - Draggable dividers (`split-column`, `resize-divider`), and the drag and
   resize handles of the terminal's floating window. The window's frame is the
   library's `FloatingWindow`.
@@ -107,7 +107,7 @@ drawing but use library parts for any ordinary control inside them.
 
 `Row` gained `gap` (a row laid out as a line of pieces), `inset="xs"` and `look="quiet"` (a row heading a box of its own, which lifts its words instead of filling).
 
-- `agent-files-browser.tsx` file list and "Available to create" → `Row gap="lg"`, the open file `selected`
+- `agent-files-browser.tsx` file list and "Not created" → `Row gap="lg"`, the open file `selected`
 - `folder-browser.tsx` folder options → `Row role="option"`, the chosen folder `selected`; the bar on its edge stays
 - `tag-picker.tsx` tag list and "Create new tag" → `Row gap="md"`
 - `subtask-list.tsx` sub-tasks → `Row gap="md"`, top-aligned
@@ -116,7 +116,7 @@ drawing but use library parts for any ordinary control inside them.
 - `git-diff-view.tsx` file line → `Row look="quiet"`
 - `terminal-history.tsx` commands → `Row inset="xs"`, the one the arrows are on `selected`
 - `transcript-rows.tsx` "Show all lines" → `Row inset="xs"`; tool, note and thinking lines → `Row look="quiet"` (the note line keeps its family colour and brightens instead)
-- `sent-away.tsx` "show the finished" toggle → `Row gap="sm" inset="xs"`
+- `subagent-panel.tsx` "show the finished" toggle → `Row gap="sm" inset="xs"`
 - `filter-tree.tsx` kind name → `Row look="quiet"`
 - `card-live.tsx` `<a>` → `Row asChild` around the link
 
@@ -129,7 +129,7 @@ drawing but use library parts for any ordinary control inside them.
 - `update-banner.tsx` "Update & Restart" → `Button mode="link" variant="success"`; "Skip this version" and "Details" beside it → `Button mode="link" variant="dim"`
 - `commit-details.tsx` "More" / "Less" and the parent commits → `Button mode="link" variant="foreground" size="2xs"`
 - `copyable-text.tsx` clickable `<span>` → `Button mode="link" size="inherit"`, with the band reach on a phone
-- `attachment-grid.tsx` clickable `<img>` → the picture inside a `Button`
+- `attachment-grid.tsx` clickable `<img>` → the image inside a `Button`
 - `path-chip.tsx` link chip → `Button mode="link" size="inherit"`; the chips built into painted HTML are the same button spelled out from `buttonVariants`; the listener is unchanged
 - `git-view.tsx` file name → `Button mode="link" size="inherit"` with the row reach; the listener is unchanged
 
@@ -168,7 +168,7 @@ drawing but use library parts for any ordinary control inside them.
 - `globals.tsx` tray count → `Badge size="xs"` with no padding of its own
 - `app/page.tsx` tag filter → `Badge color colorFill`, `solid` when chosen and `faint` when not
 - `project-card.tsx`, `tag-picker.tsx` tag list → `Badge color`
-- `brand-icon.tsx` agent chip → `Badge hue`, each agent's own hue mixed against the theme
+- `provider-icon.tsx` agent chip → `Badge hue`, each agent's own hue mixed against the theme
 - `transcript-rows.tsx` compaction bar → `Progress size="xs" pace="steady"`, test id and fill unchanged
 - `usage-view.tsx` usage window → `Progress size="sm"`, its severity as the `tone`
 - `token-view.tsx` token split → `Progress size="xs"`
@@ -176,16 +176,16 @@ drawing but use library parts for any ordinary control inside them.
 
 ### Panels and banners repainted (done in bw-weih.11)
 
-`Panel` gained `shape="strip"` (a notice across the top of a pane, edged only underneath), the tones `accent` (the chosen box), `nested` (a box inside a box) and `media` (controls over a picture), and the insets `bar` (a row of buttons) and `xs` (one line of small print).
+`Panel` gained `shape="strip"` (a notice across the top of a pane, edged only underneath), the tones `accent` (the chosen box), `nested` (a box inside a box) and `media` (controls over an image), and the insets `bar` (a row of buttons) and `xs` (one line of small print).
 
 - `agent-files-browser.tsx` save error and "First 2 MB" → `Panel shape="strip"`, `danger` and `attention`
-- `chat-sidebar.tsx` restore error and stale-helper notice → `Panel shape="strip"`, `danger` and `attention`
+- `chat-sidebar.tsx` restore error and stale-server notice → `Panel shape="strip"`, `danger` and `attention`
 - `file-viewer.tsx` "Too large to colour", "first 2 MiB" and changed-on-disk notices → `Panel shape="strip" inset="xs"`, the last two `attention`
 - `chat-tab.tsx` steer, send, start and chat errors → `Panel tone="danger"`
 - `mcp-catalogue.tsx`, `plugin-catalogue.tsx`, `accounts-settings.tsx` bordered lists → `Panel asChild tone="frame" inset="none"` around the list
 - `visual-artifact-view.tsx` mock-up card → `Panel tone` (`accent`, `default`, `success`, `attention`) with `inset="md"`; the reset / full-screen bar → `Panel tone="overlay" inset="bar"`
 - `transcript-rows.tsx` plan text inside the proposal → `Panel tone="nested"`; the custom answer → `Panel tone="accent"` while chosen
-- `picture-viewer.tsx` zoom and comparison bars → `Panel tone="media" inset="bar"`
+- `image-viewer.tsx` zoom and comparison bars → `Panel tone="media" inset="bar"`
 - `transcript-rows.tsx` question options → `Panel asChild` around the label, `accent` when chosen and `frame` when not
 - `token-view.tsx` local `Card` → renamed `TitledPanel`; nothing shadows the library's `Card`
 - `add-project-dialog.tsx` Local boards choices → `Button variant="outline"`, no Panel classes
@@ -193,23 +193,23 @@ drawing but use library parts for any ordinary control inside them.
 ### Tabs, toggles, switches and disclosures (done in bw-weih.7)
 
 - Tab strips built from `role="tab"` → `Tabs`: the open-files strip and the terminal's shells are now the library's tab strip; an editor tab can wear a mark in place of its cross.
-- Single choice from primary/outline `Button`s → toggle group or `RadioGroup`: Source / Preview, the picture comparison's layout, the commit filter's time windows, an animation's named states, the card's agent, where a new chat works and on which branch, a new chat's agent and account, and the shared library's categories are `ToggleGroup`s (it gained `outline`, `media` and `optional`); what to do with a plan is a `RadioGroup`.
+- Single choice from primary/outline `Button`s → toggle group or `RadioGroup`: Source / Preview, the image comparison's layout, the commit filter's time windows, an animation's named states, the card's agent, where a new chat works and on which branch, a new chat's agent and account, and the shared library's categories are `ToggleGroup`s (it gained `outline`, `media` and `optional`); what to do with a plan is a `RadioGroup`.
 - `Checkbox` used for a single-choice question → `RadioGroup`: a question with one answer is a `RadioGroup`, its own-words answer one more option.
 - Hand-drawn switch → `Switch`: the shared library's "On for this project" is the library `Switch` beside its words.
 - `<details>` disclosures → Collapsible: a card's Design and Notes, the guidance diagnostics, every fold in the shared library (Supporting material and Advanced settings keep their panel heading as the trigger), an option's preview, and an MCP server's launch command, which was a button flipping its own state.
 - Split buttons → button group: New Chat and its options in the sidebar; `chat-tab.tsx` already used `ButtonGroup`.
-- Native `<datalist>` → `Picker`: the landing branch is a `Picker` when the folder has branches, and stays a typed `Input` when it has none. `terminal-settings.tsx:138` keeps its datalist: a shell is any path the reader types, and the library has no free-text combobox yet.
-- Native `title=` hover text → `Tooltip`: where-to-work's project folder is a `Tooltip`.
+- Native `<datalist>` → `Picker`: the landing branch is a `Picker` when the folder has branches, and stays a typed `Input` when it has none. `terminal-settings.tsx:138` keeps its datalist: a shell is any path the user types, and the library has no free-text combobox yet.
+- Native `title=` hover text → `Tooltip`: workspace-picker's project folder is a `Tooltip`.
 
 ### Buttons restyled by class (done in bw-weih.8)
 
 Buttons resized, recoloured or rounded by `className` now take the library's
 size, variant and radius props.
 
-- Round buttons (the composer's controls, held messages, a chat's menus) are `radius="full"`.
-- The twenty-pixel pane-toolbar buttons (the file viewer's save, reload and keep; the picture zoom; a commit's sha; the rename pencil; the tree's fold; the terminal's plus and history) are `size="2xs"`, with `mode="icon"` when square. The file viewer's four icon buttons are `ToolButton`s, so their hover words are a `Tooltip` rather than `title=`. The `xs` and `sm` icon sizes had a `[[` typo that left their icons unsized; it is fixed.
+- Round buttons (the composer's controls, queued messages, a chat's menus) are `radius="full"`.
+- The twenty-pixel pane-toolbar buttons (the file viewer's save, reload and keep; the image zoom; a commit's sha; the rename pencil; the tree's fold; the terminal's plus and history) are `size="2xs"`, with `mode="icon"` when square. The file viewer's four icon buttons are `ToolButton`s, so their hover words are a `Tooltip` rather than `title=`. The `xs` and `sm` icon sizes had a `[[` typo that left their icons unsized; it is fixed.
 - The settings back arrow is a `ToolButton`; the approve button is the `success` variant; the question note toggle is `dim`.
-- A picture's zoom and close are the new `media` variant, as the toggle group already had.
+- An image's zoom and close are the new `media` variant, as the toggle group already had.
 - The tags "Create" and "Cancel", the usage and token closes, and the copy-code button use sizes from the library; the image widget is `size="none"`.
 - A branch chip's cross is `BadgeButton`, which is now a real `<button>`.
 - Every `Loader2 animate-spin` is `Spinner`, sized by its prop (`chat-state-chip` keeps Loader2 as an icon in its table of states).

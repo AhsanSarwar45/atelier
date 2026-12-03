@@ -87,9 +87,9 @@ describe('what a new chat opens on', () => {
 
   it('keeps the old key when the app is not running, rather than losing the choice', async () => {
     localStorage.setItem(NEW_CHAT_DEFAULT, 'claude');
-    refuse = new Error('no answer from the app in 10s — it may be stopped, or busy');
+    refuse = new Error('no response from the app in 10s. The server may be down or busy.');
 
-    await expect(loadNewChatDefaults()).rejects.toThrow('no answer from the app');
+    await expect(loadNewChatDefaults()).rejects.toThrow('no response from the app');
     expect(localStorage.getItem(NEW_CHAT_DEFAULT)).toBe('claude');
   });
 
@@ -108,9 +108,9 @@ describe('what a new chat opens on', () => {
     await saveNewChatProfile('codex', 'work');
 
     expect(asked.map((one) => one.body)).toEqual([
-      { set: 'provider', brand: 'claude' },
-      { set: 'provider', brand: null },
-      { set: 'profile', brand: 'codex', profile: 'work' },
+      { set: 'provider', provider: 'claude' },
+      { set: 'provider', provider: null },
+      { set: 'profile', provider: 'codex', profile: 'work' },
     ]);
     expect(asked.every((one) => one.method === 'PUT')).toBe(true);
   });

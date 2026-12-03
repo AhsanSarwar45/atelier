@@ -6,6 +6,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import { openGitView } from './open-git-view';
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -44,7 +45,7 @@ export const anUntouchedLineOfContextHere = 5;
 const AFTER = `export const theFirstRatherLongIdentifierHere = 1;
 export const theSecondRatherLongIdentifierRenamed = 22;
 export const theThirdRatherLongIdentifierHere = 3;
-export const aBrandNewLineAddedRightHere = 44;
+export const aNewLineAddedRightHere = 44;
 export const anUntouchedLineOfContextHere = 5;
 `;
 
@@ -154,7 +155,7 @@ test('the git diff on a phone is read with nothing over it, and one press brings
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'Renamed one constant and added another.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -191,10 +192,10 @@ test('the git diff on a phone is read with nothing over it, and one press brings
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A diff reached on a phone',
         cwd: fixture,
       },
@@ -221,7 +222,7 @@ test('the git diff on a phone is read with nothing over it, and one press brings
     await page.screenshot({ path: `${SHOTS}/01-diff-on-a-phone.png`, animations: 'disabled' });
 
     // The whole point: the sheet has stood aside, and the table under it is the
-    // table the reader gets.
+    // table the user gets.
     expect(phone.railOpen, 'the Git sheet is still standing over the diff it opened').toBe('false');
     expect(phone.visible, `the diff is still buried under ${phone.over.join(', ')}`).toBeGreaterThanOrEqual(phone.window - 2);
 
@@ -240,7 +241,7 @@ test('the git diff on a phone is read with nothing over it, and one press brings
     });
     note(`one press on the bar brought the conversation back: ${transcriptBack}`);
     await page.screenshot({ path: `${SHOTS}/02-back-to-the-conversation.png`, animations: 'disabled' });
-    expect(transcriptBack, 'the way back left the reader on neither the diff nor the conversation').toBe(true);
+    expect(transcriptBack, 'the way back left the user on neither the diff nor the conversation').toBe(true);
 
     // Above the breakpoint the rail and the diff are read together, and the
     // diff has its own close, so shutting the rail leaves it (bw-v79ny.4).

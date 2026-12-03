@@ -6,6 +6,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import { gitViewExists, openGitView } from './open-git-view';
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -15,7 +16,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * that goes and LOOKS. Every screen the app has is driven at 390x844 with touch
  * emulation, and at two more widths besides, and what it finds is written down:
  * what runs off the side, what is smaller than a thumb, what cannot be reached
- * at all. A picture is taken of each. The findings are printed at the end and
+ * at all. A screenshot is taken of each. The findings are printed at the end and
  * left in tests/results/phone-survey/, which is what the epic's map is made of.
  *
  * It is deliberately not red on the findings themselves: a survey that stops at
@@ -121,7 +122,7 @@ async function seeTestProjects(page: Page): Promise<void> {
   });
 }
 
-/** A picture, its path remembered so the note on the epic can point at it. */
+/** A screenshot, its path remembered so the note on the epic can point at it. */
 async function shoot(page: Page, name: string): Promise<void> {
   const path = `${SHOTS}/${name}.png`;
   await page.screenshot({ path, animations: 'disabled' });
@@ -257,7 +258,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
   const said = `Look at ${deep}:7 — and at src/main.ts, which I changed.`;
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: said },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -295,13 +296,13 @@ test('every screen at a phone width, and what it does there', async ({ page, req
         {
           sessionId: CHAT,
           externalId: 'fixture',
-          brand: 'claude',
+          provider: 'claude',
           title: 'A chat read on a phone',
           state: 'idle',
           lastActiveAt: new Date(0).toISOString(),
           cwdHint: fixture,
           runningElsewhere: false,
-          held: null,
+          externalSession: null,
         },
       ],
     }),
@@ -311,10 +312,10 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat read on a phone',
         cwd: fixture,
       },
@@ -452,7 +453,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
           note("the chat's right rail (Git view)", 'no diff button was drawn, so the diff could not be reached');
         }
       }
-      // Shut again, or the sheet lies over the writing box on every screen after.
+      // Shut again, or the sheet lies over the message input on every screen after.
       const shutAgain = page.getByTestId('chat-right-rail-scrim');
       if ((await shutAgain.count()) && (await shutAgain.isVisible())) await shutAgain.click({ position: { x: 20, y: 400 } });
       await page.waitForTimeout(800);
@@ -605,7 +606,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       await survey(page, `the Files tab, ${path} previewed`, name);
     }
 
-    // 13. A picture under two fingers.
+    // 13. An image under two fingers.
     await named('assets/shot.png').click();
     await expect(page.getByTestId('file-preview')).toHaveAttribute('data-kind', 'image', { timeout: WAIT });
     await page.waitForTimeout(1500);
@@ -636,9 +637,9 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       await page.waitForTimeout(800);
       const after = await page.getByTestId('file-preview-zoom-level').textContent().catch(() => null);
       note(
-        'a picture under two fingers',
+        'an image under two fingers',
         `pinching moved the zoom from ${before ?? 'no reading'} to ${after ?? 'no reading'}${
-          before === after ? ' — the picture did not answer the pinch' : ''
+          before === after ? ' — the image did not respond the pinch' : ''
         }`,
       );
       const moved = await stage.evaluate((el, mid) => {
@@ -664,10 +665,10 @@ test('every screen at a phone width, and what it does there', async ({ page, req
         return { was, now: shown() };
       }, at);
       note(
-        'a picture under two fingers',
+        'an image under two fingers',
         `one finger dragging left the transform ${moved.was === moved.now ? 'UNCHANGED' : 'changed'} (${moved.now})`,
       );
-      await survey(page, 'a picture under two fingers', '17-picture-touch');
+      await survey(page, 'an image under two fingers', '17-image-touch');
     }
 
     // 14. The same screens at two other widths, so the breakpoint is chosen
@@ -703,7 +704,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       }
       lines.push(`   * ${found.what}`);
     }
-    lines.push('', 'Pictures:', ...shots.map((one) => `   ${one}`), '');
+    lines.push('', 'Screenshots:', ...shots.map((one) => `   ${one}`), '');
     const report = lines.join('\n');
     console.log(report);
     writeFileSync(`${SHOTS}/findings.txt`, report);

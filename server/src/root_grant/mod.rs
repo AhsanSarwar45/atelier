@@ -1,10 +1,10 @@
 //! Root access for a chat (`atelier sudo`).
 //!
-//! An agent fixing the owner's computer used to stop at every `sudo` and wait
-//! for the owner to come and type a password. Now it asks once for a grant
+//! An agent fixing the user's computer used to stop at every `sudo` and wait
+//! for the user to come and type a password. Now it asks once for a grant
 //! that lists the packages, services and files it needs, and for how long.
-//! The owner approves that grant in the chat with a passkey, from the computer
-//! or a phone. A root helper (`helper.rs`) then does what the grant lists, and
+//! The user approves that grant in the chat with a passkey, from the computer
+//! or a phone. A root helper (`root_helper.rs`) then does what the grant lists, and
 //! only that, until the grant ends; logs every action, allowed or refused;
 //! and can undo the grant's changes.
 //!
@@ -13,7 +13,7 @@
 
 pub mod elevate;
 pub mod grant;
-pub mod helper;
+pub mod root_helper;
 pub mod passkey;
 pub mod setup;
 pub mod system;
@@ -27,16 +27,16 @@ use std::{
 
 use serde_json::{json, Value};
 
-/// Where the helper listens: `ATELIER_SUDO_SOCKET`, else where setup put it.
+/// Where the root helper listens: `ATELIER_SUDO_SOCKET`, else where setup put it.
 pub fn socket() -> PathBuf {
-    std::env::var_os("ATELIER_SUDO_SOCKET").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(helper::SOCKET))
+    std::env::var_os("ATELIER_SUDO_SOCKET").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(root_helper::SOCKET))
 }
 
-/// Ask the helper one thing and read its answer.
+/// Ask the root helper one thing and read its answer.
 pub fn call(request: Value) -> Result<Value, String> {
     let at = socket();
     let mut stream = UnixStream::connect(&at).map_err(|e| {
-        format!("root access is not set up here ({}: {e}). The owner turns it on in Settings > Root access.", at.display())
+        format!("root access is not set up here ({}: {e}). The user enables it in Settings > Root access.", at.display())
     })?;
     writeln!(stream, "{request}").map_err(|e| e.to_string())?;
     let mut line = String::new();
@@ -83,9 +83,11 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
     let json_out = args.iter().any(|a| a == "--json");
     let verb = args.first().map(String::as_str).unwrap_or("");
     match verb {
-        "helper" => {
-            let config = helper::Config::from_args(&args[1..])?;
-            helper::serve(config)?;
+        // Runs the root helper (the systemd service, `setup::SERVE`). The
+        // second name is the subcommand older versions wrote into the unit.
+        "serve" | "helper" => { // the root helper
+            let config = root_helper::Config::from_args(&args[1..])?;
+            root_helper::serve(config)?;
             Ok(0)
         }
         "setup" => setup::run(args.iter().any(|a| a == "--yes"), args.iter().any(|a| a == "--json")),
@@ -98,7 +100,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                 println!("{}", json!({ "id": id, "challenge": reply["challenge"], "rollback": reply["rollback"] }));
             } else {
                 print!("{}", card(id));
-                println!("Asked the owner for root access as grant {id}. Wait for the answer: atelier sudo wait {id}");
+                println!("Asked the user for root access as grant {id}. Wait for the answer: atelier sudo wait {id}");
                 if reply["rollback"] == "none" {
                     println!("This system has no snapshot tool, so full access cannot be rolled back.");
                 }
@@ -115,7 +117,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                 println!("{}", json!({ "id": id, "challenge": reply["challenge"] }));
             } else {
                 print!("{}", card(id));
-                println!("Asked the owner for the added items. Wait for the answer: atelier sudo wait {id}");
+                println!("Asked the user for the added items. Wait for the answer: atelier sudo wait {id}");
             }
             Ok(0)
         }
@@ -136,7 +138,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                     return Ok(if state == "approved" { 0 } else { 1 });
                 }
                 if started.elapsed() > Duration::from_secs(limit) {
-                    println!("still waiting for the owner");
+                    println!("still waiting for the user");
                     return Ok(1);
                 }
                 std::thread::sleep(Duration::from_secs(2));

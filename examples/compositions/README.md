@@ -1,8 +1,8 @@
 # Directed explanations
 
-Use a composition when the reader needs a guided sequence: reveal a structure,
+Use a composition when the user needs a guided sequence: reveal a structure,
 focus on one part, animate a test, show its consequence, then return to context.
-Use the existing mesh/render widgets when the reader needs to explore parameters.
+Use the existing mesh/render widgets when the user needs to explore parameters.
 
 ## Author and present
 
@@ -37,7 +37,7 @@ Remotion's audio components; the included example is captioned, without voiceove
 
 ## Storyboard before code
 
-Write the reader's question and one intended takeaway. Plan 4–6 shots. For each:
+Write the user's question and one intended takeaway. Plan 4–6 shots. For each:
 
 1. What is visible at the beginning?
 2. What changes, and what does that change mean?

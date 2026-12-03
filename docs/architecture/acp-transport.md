@@ -120,7 +120,7 @@ canonical tool events and React renderers as built-in tools.
 
 Claude's ACP adapter owns the same live SDK query that previously answered the
 rich context-window panel. Atelier's pinned build exposes that existing
-`getContextUsage()` result through a narrow `_atelier/session/window-now`
+`getContextUsage()` result through a narrow `_atelier/session/context-breakdown`
 request, recorded as the `atelier-context-window` compatibility patch. The Rust
 driver asks through its provider-neutral `window_now` interface. Agents that do
 not expose a detailed breakdown continue to say so explicitly; Atelier does not
@@ -151,7 +151,7 @@ invented by Atelier.
 
 The New Chat dialog keeps its existing provider-level choice: Claude, Codex or
 Local Models. Ollama and OpenAI-compatible llama.cpp servers are execution
-runtimes, not model brands. A new local chat is created without launching a
+runtimes, not model providers. A new local chat is created without launching a
 model; its ordinary composer model picker is filled from bounded, read-only
 `/api/tags` and `/v1/models` discovery. Choosing a model pins an opaque runtime
 locator, and the bundled Goose process starts on the first prompt. Opening a
@@ -196,7 +196,7 @@ full replay for first paint. Removing it would move indexing, deduplication,
 search, status projection and provider reconciliation onto every browser read,
 making correctness and latency worse.
 
-## Performance gates
+## Performance requirements
 
 Release validation uses real browser interaction, not only route timing:
 

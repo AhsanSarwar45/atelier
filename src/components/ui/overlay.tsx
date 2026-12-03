@@ -16,10 +16,10 @@ import { cn } from '@/lib/utils';
  *
  * So: on a wide screen, unchanged — a rounded box on a dimmed page. On a phone
  * the screen IS the panel. No inset, no rounding against an edge it is already
- * flush with, and a ceiling on its height so the body scrolls inside it rather
+ * flush with, and a limit on its height so the body scrolls inside it rather
  * than running off the bottom.
  *
- * The dim, the way out on Escape, the held page underneath and the focus that
+ * The dim, closing on Escape, the scroll-locked page underneath and the focus that
  * stays inside the panel are the library dialog's, not this file's: it used to
  * paint `bg-black/50` and listen for Escape itself, which is a second popup
  * mechanism living alongside the one every other window in the app uses
@@ -73,7 +73,7 @@ export function Overlay({
         shape="screen"
         hideClose
         // Half-dark, not the dialog's own near-black: what these panels cover is
-        // a conversation the reader is still reading round the edges of.
+        // a conversation the user is still reading round the edges of.
         overlayClassName="bg-black/50"
         aria-describedby={undefined}
         onOpenAutoFocus={onOpenAutoFocus}

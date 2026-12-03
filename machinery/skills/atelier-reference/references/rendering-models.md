@@ -1,6 +1,6 @@
 # Computed rendering models
 
-Use `kind: "render"` when the reader needs to change a numerical parameter and
+Use `kind: "render"` when the user needs to change a numerical parameter and
 inspect its effect on actual image buffers. Use `scene` for a narrated geometric
 illustration. A render artifact evaluates a bounded numerical model; it is not
 a game engine, a GPU benchmark, or an arbitrary shader host.
@@ -107,7 +107,7 @@ Read the complete JSON examples using the skill resource reader:
 
 Save one JSON object and run `atelier tool present artifact --file FILE`.
 Do not paste presenter output. Before presenting a new model, check a small
-case with known numbers; a picture alone cannot establish numerical accuracy.
+case with known numbers; an image alone cannot establish numerical accuracy.
 Use fixed display ranges for side-by-side comparisons, label every buffer and
 parameter, and say which real algorithm details the demonstration omits.
 

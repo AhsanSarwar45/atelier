@@ -5,14 +5,14 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * The limit a chat is held to, and what happens to a chat that goes over it
+ * The per-chat memory limit, and what happens to a chat that goes over it
  * (bw-qg8r.1).
  *
  * Both cases own the one limit the whole server holds, so they live in one
  * file and run one at a time — `fullyParallel` would otherwise have them
  * setting and clearing it underneath each other.
  *
- * The second case is the behaviour. The scripted agent is made to spawn a child holding far more than the limit
+ * The second case is the behaviour. The scripted agent is made to spawn a child using far more memory than the limit
  * allows. That child is a grandchild of the app, not the agent itself, because
  * the claim is that a chat is charged for everything below it — its provider,
  * its subagents and its shells. The watcher has to see the whole tree, stop it,
@@ -143,7 +143,7 @@ test.describe('the chat memory limit', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });
@@ -170,7 +170,7 @@ test.describe('the chat memory limit', () => {
       await expect(page.getByText('do not run it the same way again', { exact: false })).toBeVisible();
 
       // The app's own notes are off by default and folded when they are on
-      // (machine-lines.ts). Switched on and opened, they say in one line why
+      // (system-messages.ts). Switched on and opened, they say in one line why
       // the chat stopped.
       await page.getByTestId('open-kind-filter').click();
       await page.getByTestId('show-every-kind').click();
@@ -186,7 +186,7 @@ test.describe('the chat memory limit', () => {
       await page.screenshot({ path: `${SHOTS}/stopped-and-billed.png`, fullPage: false });
 
       // The chat is alive again on a process of its own, and nothing under it
-      // is still holding what it was stopped for.
+      // is still using the memory it was stopped for.
       const report = (await (await request.get('/api/workbench/memory')).json()) as {
         chats: { sessionId: string; bytes: number }[];
       };

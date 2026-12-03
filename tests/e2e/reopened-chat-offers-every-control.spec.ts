@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { CHAT_SAID, writeChatWithHelper } from './fixture-record';
+import { CHAT_SAID, writeChatWithSubagent } from './fixture-record';
 import { restartInstance } from './restart';
 
 /**
@@ -18,7 +18,7 @@ import { restartInstance } from './restart';
  * there lost both lists. The composer then drew only "Default" and the chat's
  * own model, and no effort picker at all (bw-2m8so.1).
  *
- * The record is one the kit writes for a chat that sent a helper away, which
+ * The record is one the SDK writes for a chat that started a subagent, which
  * is the record this app always reads itself rather than asking the agent to
  * replay — the path every such chat takes when it is reopened.
  *
@@ -81,7 +81,7 @@ async function offered(page: Page, picker: string): Promise<string[]> {
   return values;
 }
 
-/** Closes a picker's menu and waits until it is gone, so the next click lands. */
+/** Closes a picker's menu and waits until it has been removed, so the next click lands. */
 async function shut(page: Page, picker: string): Promise<void> {
   const menu = page.getByTestId(`${picker}-menu`);
   await expect.poll(async () => {
@@ -94,7 +94,7 @@ async function shut(page: Page, picker: string): Promise<void> {
 async function photograph(page: Page, picker: string, path: string): Promise<void> {
   await page.getByTestId('desktop-composer-settings').getByTestId(picker).click();
   await page.getByTestId(`${picker}-menu`).waitFor();
-  // The menu fades in; a picture taken at once is of a ghost.
+  // The menu fades in; a screenshot taken at once is of a ghost.
   await page.waitForTimeout(600);
   await page.screenshot({ path });
   await shut(page, picker);
@@ -126,13 +126,13 @@ test.describe('a previous chat opened again', () => {
       expect(response.ok(), await response.text()).toBe(true);
       return response.json() as Promise<Record<string, unknown>>;
     };
-    const written = writeChatWithHelper({ cwd: FIXTURE, sessionId: randomUUID(), card: 'reopened-1' });
+    const written = writeChatWithSubagent({ cwd: FIXTURE, sessionId: randomUUID(), card: 'reopened-1' });
 
     try {
       // A chat on the same account and project speaks, so what its provider
       // offers is known to the app — as it is for anyone who has used it.
       const awake = (await command({
-        type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+        type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
       })) as { id: string };
       await command({ type: 'prompt.send', sessionId: awake.id, text: 'Say what you offer.' });
       await page.goto(`/project?id=${project.id}&tab=chat&chat=${awake.id}`);
@@ -141,7 +141,7 @@ test.describe('a previous chat opened again', () => {
       await expect.poll(() => offered(page, 'effort-picker'), { timeout: HELLO_MS }).toEqual(EFFORTS);
       await command({ type: 'session.close', sessionId: awake.id });
 
-      // The previous chat is opened from the list, the way he opens it.
+      // The previous chat is opened from the list, the way they open it.
       await page.goto(`/project?id=${project.id}&tab=chat`);
       const listed = page.locator(`[data-testid="restore-row"][data-external-id="${written.sessionId}"]`);
       await listed.waitFor({ timeout: HELLO_MS });

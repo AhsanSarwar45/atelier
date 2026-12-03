@@ -6,7 +6,7 @@
  * There are two pointer menus over a path in this app: the Files tree's
  * (`file-tree.tsx`) and the one behind every path chip in a chat, a card field
  * or a comment (`open-path.tsx` draws it, just below). They were each written
- * by hand and each ended up with half the words — the tree could rename and
+ * manually and each ended up with half the words — the tree could rename and
  * delete but offered no way out of the app at all, and the chip could leave for
  * an editor but not create anything. A reader learns one menu and is then wrong
  * at the other, which is worse than either menu being short.
@@ -60,6 +60,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { copyAndSay } from '@/lib/clipboard';
+import { DownloadFileItem } from '@/workbench/download-file';
 import {
   FILE_ACTION_ITEMS,
   folderFor,
@@ -67,7 +68,6 @@ import {
   type FileActions,
   type PathMoved,
 } from '@/workbench/file-actions';
-import { DownloadFileItem } from '@/workbench/download-file';
 import { PointerAnchor } from '@/workbench/menu-anchor';
 import { checkoutOf, useCheckouts, useOpenPath } from '@/workbench/open-path';
 import { chipUnder, openPathClicked, targetOf, type PathTarget } from '@/workbench/path-chip';
@@ -90,7 +90,7 @@ export interface MenuPath {
   root: string | null;
   /** What is there. A folder is opened and shelled into, never viewed. */
   kind: 'file' | 'dir';
-  /** The first line the reader named, or null when they named none. */
+  /** The first line the user named, or null when they named none. */
   line: number | null;
   /** The last line of a range, when the words named one. */
   endLine: number | null;
@@ -118,7 +118,7 @@ export const PATH_MENU_ITEMS = [
 /**
  * The reference a reader would paste back into a chat for this path.
  *
- * Written through `referenceUnder` and never by hand: one grammar for
+ * Written through `referenceUnder` and never manually: one grammar for
  * references, wherever one is produced (`references.ts`). A path in no checkout
  * has nothing to be made relative to and keeps the whole of itself.
  */
@@ -144,7 +144,7 @@ export interface PathMenuItems {
  * The one list of things a menu can offer about a path, for whichever menu asks.
  *
  * `onMoved` and `onMade` are the file operations' (`file-actions.tsx`): only
- * the screen holding open files has an answer for them, and a chip in a chat
+ * the screen with open files handles them, and a chip in a chat
  * changes the same disk with nothing of its own to carry.
  */
 export function usePathMenuItems(onMoved?: PathMoved, onMade?: (path: string) => void): PathMenuItems {
@@ -279,8 +279,8 @@ function ChipMenu({ asked, menu, onClose }: { asked: Asked; menu: PathMenuItems;
   );
 }
 
-/** How long a finger has to stay put before it counts as a right-click. */
-const HELD_LONG_ENOUGH = 500;
+/** How long a touch must last before it counts as a long press (right-click). */
+const LONG_PRESS_MS = 500;
 
 /** What a box full of chips puts on itself, and the menu it draws beside it. */
 export interface PathActions {
@@ -305,24 +305,24 @@ export interface PathActions {
  * chip painted into a string of HTML gets the same menu as a chip drawn as a
  * component. A right-click that did not land on a chip is left entirely alone,
  * so the browser's own menu — and the diff's copy-on-selection over it
- * (bw-gr8y.8) — carry on as before.
+ * (bw-gr8y.8) — continue as before.
  */
 export function usePathActions(): PathActions {
   const open = useOpenPath();
   const [asked, setAsked] = useState<Asked | null>(null);
-  // Held out here rather than inside `ChipMenu`: choosing an item closes the
-  // menu, which unmounts `ChipMenu` — and a dialog living inside it would go
-  // with it before the reader had typed a letter.
+  // Kept here rather than inside `ChipMenu`: choosing an item closes the
+  // menu, which unmounts `ChipMenu`, and a dialog inside it would unmount
+  // with it before the user had typed anything.
   const menu = usePathMenuItems();
-  const held = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Where the finger went down, so a scroll can be told from a press. */
   const from = useRef<{ x: number; y: number } | null>(null);
 
   const letGo = useCallback(() => {
     from.current = null;
-    if (held.current === null) return;
-    clearTimeout(held.current);
-    held.current = null;
+    if (pressTimer.current === null) return;
+    clearTimeout(pressTimer.current);
+    pressTimer.current = null;
   }, []);
 
   const onClickCapture = useCallback(
@@ -350,16 +350,16 @@ export function usePathActions(): PathActions {
       const { clientX: x, clientY: y } = event;
       const target = targetOf(chip);
       from.current = { x, y };
-      held.current = setTimeout(() => {
-        held.current = null;
+      pressTimer.current = setTimeout(() => {
+        pressTimer.current = null;
         setAsked({ x, y, target });
-      }, HELD_LONG_ENOUGH);
+      }, LONG_PRESS_MS);
     },
     [letGo],
   );
 
-  // A finger that wandered is a scroll, not a press. A few pixels of wobble is
-  // a finger holding still, so the press survives that and nothing more.
+  // A touch that moves is a scroll, not a long press. A few pixels of movement
+  // are tolerated, and nothing more.
   const moved = useCallback(
     (event: ReactPointerEvent) => {
       const start = from.current;

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 test('edit a complete skill without losing scripts, assets or native metadata', async ({ page, request }) => {
@@ -11,9 +12,9 @@ test('edit a complete skill without losing scripts, assets or native metadata', 
   mkdirSync(join(folder, 'assets'), { recursive: true });
   mkdirSync(join(folder, 'scripts'), { recursive: true });
   const binary = Buffer.from([0, 255, 17, 128]);
-  const helper = 'print("preserved")\n';
+  const script = 'print("preserved")\n';
   writeFileSync(join(folder, 'assets/data.bin'), binary);
-  writeFileSync(join(folder, 'scripts/proof.py'), helper);
+  writeFileSync(join(folder, 'scripts/proof.py'), script);
   writeFileSync(join(folder, 'SKILL.md'), '---\nname: Editing proof\ndescription: A complete reusable skill.\nlicense: MIT\nmetadata:\n  author: Original author\n---\nOriginal instructions with {{subject}}.\n');
   writeFileSync(join(folder, 'atelier.json'), JSON.stringify({ parameters: { subject: 'the project' } }));
   try {
@@ -34,10 +35,10 @@ test('edit a complete skill without losing scripts, assets or native metadata', 
     await page.getByRole('radio', { name: 'Skills', exact: true }).click();
     await expect(row).toContainText('Edited proof');
     expect(readFileSync(join(folder, 'assets/data.bin'))).toEqual(binary);
-    expect(readFileSync(join(folder, 'scripts/proof.py'), 'utf8')).toBe(helper);
+    expect(readFileSync(join(folder, 'scripts/proof.py'), 'utf8')).toBe(script);
     expect(readFileSync(join(folder, 'SKILL.md'), 'utf8')).toContain('Original author');
     const api = '/api/settings/library/skill?id=editing-proof';
-    const held = await (await request.get(api)).json();
+    const original = await (await request.get(api)).json();
     await row.getByRole('button').first().click();
     await page.getByTestId('library-detail').getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Item content', { exact: true }).fill('Draft must not overwrite a newer save.');
@@ -45,7 +46,7 @@ test('edit a complete skill without losing scripts, assets or native metadata', 
     await page.getByTestId('library-editor').getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.getByLabel('Item content', { exact: true })).toHaveValue('Draft must not overwrite a newer save.');
-    const stale = await request.put(api, { data: held });
+    const stale = await request.put(api, { data: original });
     expect(stale.status()).toBe(409);
     expect(readFileSync(join(folder, 'SKILL.md'), 'utf8')).toContain('External edit.');
     await page.getByRole('alert').getByRole('button', { name: 'Reload', exact: true }).click();

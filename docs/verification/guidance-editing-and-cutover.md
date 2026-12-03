@@ -5,7 +5,7 @@ Deliverables: bw-yi74.9, bw-yi74.12, bw-yi74.13, bw-yi74.14.
 ## Exercised paths
 
 - Global folder skill: Edit opens raw parameterized source; save/reload retains
-  changed name/body, arbitrary YAML metadata, executable helper and binary bytes.
+  changed name/body, arbitrary YAML metadata, executable script and binary bytes.
   External modification rejects a stale save with HTTP 409 and retains the draft.
 - Project folder: editing remains project-local; automatic-to-manual conversion
   moves it to Commands. Customizing a global folder does not change its source.
@@ -16,12 +16,12 @@ Deliverables: bw-yi74.9, bw-yi74.12, bw-yi74.13, bw-yi74.14.
   cancel, disk removal, row refresh, cleared editor and recreate affordance.
   Backend tests reject scope escapes and unlink allowed symlinks without following
   their target. UI tests cover failure preservation and unsaved-edit confirmation.
-- Real Claude and Codex: both executed global/project Python helpers reading
+- Real Claude and Codex: both executed global/project Python scripts reading
   binary files; read migrated ai-leaf-cards/morning; executed inspect_card.py
   --help; returned matching font SHA-256; read create-pr, web-qa and
   design-taste-frontend; followed the shared ATELIER_STYLE_PROOF output style.
   Claude's fixture selected a conflicting native style, which did not appear.
-- The standup helper read synthetic Claude and Codex transcript fixtures. No
+- The standup script read synthetic Claude and Codex transcript fixtures. No
   owner transcripts were scanned; the complete standup workflow was not run.
 
 Browser suites: folder-skill-editing.spec.ts (3 cases), agent-files-delete.spec.ts
@@ -67,4 +67,4 @@ does not disable account sync or claim to prevent future third-party writes.
 
 The previous deployment activated complete folder discovery and the guidance
 badge. This change still needs the normal post-landing deployment to expose the
-new editor, deletion menu and native-style neutralization in the owner's app.
+new editor, deletion menu and native-style neutralization in the user's app.

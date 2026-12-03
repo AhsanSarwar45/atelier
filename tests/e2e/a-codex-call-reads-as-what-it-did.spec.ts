@@ -64,7 +64,7 @@ test.describe('a Codex call reads as what it did', () => {
         type: 'session.start',
         projectId: project.id,
         projectPath: project.path,
-        brand: 'codex',
+        provider: 'codex',
         permissionMode: 'never',
       },
     });

@@ -2,7 +2,7 @@
 //!
 //! Before this there was no command line at all: the program looked at one
 //! argument, `--data-dir`, and started the server for literally everything
-//! else — a typo, a flag meant for something else, a word the reader had
+//! else — a typo, a flag meant for something else, a word the user had
 //! guessed at. There was nothing to ask what the program could do, so the
 //! answer to "how do I start it" lived in a README on a website rather than in
 //! the thing itself (bw-8um.3.12).
@@ -11,17 +11,17 @@
 //! the screens it serves and native chat services come up together
 //! under one process, because the frontend and provider protocols are inside
 //! the binary. What `run` adds is a name
-//! for that, and a browser pointed at the right port so the reader does not
+//! for that, and a browser pointed at the right port so the user does not
 //! have to know one.
 //!
-//! Parsing is by hand rather than with an argument library. There are five
+//! Parsing is manually rather than with an argument library. There are five
 //! things to say and a library would be a dependency, a build, and a help
 //! screen written in somebody else's voice.
 
 use crate::identity::DISPLAY;
 use crate::service::Action;
 
-/// What the reader asked for.
+/// What the user asked for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Ask {
     /// Bring the whole thing up.
@@ -34,16 +34,15 @@ pub enum Ask {
     DataDir,
     /// Print each outside program the app starts and whether it is here.
     Tools,
-    /// Set this computer up to be reached from away, or say how far along it
-    /// already is.
+    /// Set up remote access for this computer, or show its status.
     Remote(crate::remote::Ask),
     /// Root access for chats (`root_grant`), with the words after `sudo`.
     Sudo(Vec<String>),
     /// Set a project up: lay the working rules down and wire that project to
     /// them. The words after it are passed to the rules' own joining tool.
     Init(Vec<String>),
-    /// Run one session gate by name, on behalf of a project whose settings
-    /// name a word rather than a path.
+    /// Run one session hook by name, for a project whose settings name the
+    /// hook rather than a path.
     Hook { name: String, rest: Vec<String> },
     /// Run one public workflow tool from the machinery bundled with this
     /// installed application.
@@ -57,7 +56,7 @@ pub enum Ask {
 }
 
 /// The default port, written down once so the help screen and the server
-/// cannot disagree about which one to tell the reader to open.
+/// cannot disagree about which one to tell the user to open.
 pub const PORT: u16 = 3008;
 
 /// Read the arguments, without the program's own name.
@@ -88,7 +87,7 @@ pub fn asked<I: IntoIterator<Item = String>>(args: I) -> Ask {
         "service" => match args.get(1).map(String::as_str) {
             // Asking is what a bare `service` means: it is the only one of the
             // three that changes nothing, so it is the safe thing to do when
-            // the reader has not finished the sentence.
+            // the user has not finished the sentence.
             None | Some("status") => Ask::Service(Action::Status),
             Some("install") => Ask::Service(Action::Install),
             Some("uninstall") | Some("remove") => Ask::Service(Action::Uninstall),
@@ -97,9 +96,9 @@ pub fn asked<I: IntoIterator<Item = String>>(args: I) -> Ask {
         // Everything after the word goes to the joining tool untouched, so
         // its flags do not have to be listed in two places to keep working.
         "init" => Ask::Init(args[1..].to_vec()),
-        // Not for typing. It is what a project's own settings file names, so
-        // the gates it runs are a word every machine has instead of one
-        // person's home folder (bw-8um.3.3).
+        // Not typed by the user. A project's settings file names hooks this
+        // way, so the command is the same on every machine instead of a path
+        // in one user's home folder (bw-8um.3.3).
         "hook" => match args.get(1) {
             Some(name) => Ask::Hook {
                 name: name.clone(),
@@ -172,7 +171,7 @@ pub fn help() -> String {
 
 Usage:
   atelier run                 Start Atelier and open it
-  atelier run --no-browser    Start without opening a browser
+  atelier run --no-browser    Run without opening a browser
   atelier                     Same as `run --no-browser`
   atelier init [folder]       Configure a project
   atelier tool <name> [...]   Run an Atelier tool
@@ -180,7 +179,7 @@ Usage:
   atelier grid <command>      Draft, prove and audit coverage grids from a chat session
   atelier case ID -- CMD      Run a grid case's command and print its CASE line
   atelier commands            List every command (--json for the whole list)
-  atelier where               Show app addresses
+  atelier where               Show the app's URLs
   atelier tools               Show dependencies
   atelier remote install      Install private remote access
   atelier remote              Show remote access status
@@ -297,7 +296,7 @@ mod tests {
         );
         assert!(
             help.contains("Settings > Remote access"),
-            "the screen holding the switch is not named:\n{help}"
+            "the settings screen with the switch is not named:\n{help}"
         );
         assert!(
             !help.contains("ATELIER_HOST"),
@@ -310,7 +309,7 @@ mod tests {
 
     #[test]
     fn the_data_directory_question_is_still_answerable() {
-        // Helpers can ask the program where the data is rather than working
+        // Other programs can ask where the data is rather than working
         // the per-platform paths out again.
         assert_eq!(ask(&["--data-dir"]), Ask::DataDir);
     }
@@ -332,11 +331,11 @@ mod tests {
     }
 
     #[test]
-    fn a_gate_is_run_by_name_and_carries_its_own_words() {
+    fn a_hook_is_run_by_name_and_carries_its_own_arguments() {
         assert_eq!(
-            ask(&["hook", "board-gate.py", "--why"]),
+            ask(&["hook", "project-hook.py", "--why"]),
             Ask::Hook {
-                name: "board-gate.py".to_string(),
+                name: "project-hook.py".to_string(),
                 rest: vec!["--why".to_string()]
             }
         );
@@ -454,7 +453,7 @@ mod tests {
 
     #[test]
     fn the_help_screen_tells_the_reader_the_port_the_server_really_binds() {
-        // The reader is told to open a port by a sentence, and binds one by
+        // The user is told to open a port by a sentence, and binds one by
         // code. One constant so the two cannot drift.
         assert!(
             help().contains(&PORT.to_string()),

@@ -7,7 +7,7 @@
 //! (`[chat_name]`), and every list that names a chat asks here, so the rail,
 //! the tray, a push and a search all call one chat the same thing.
 //!
-//! A name the owner typed by hand is theirs and is shown as typed. A project
+//! A name the user typed manually is theirs and is shown as typed. A project
 //! with no template keeps the app's own rule (`notice::naming`).
 
 use crate::project_manifest::{ChatNamePart, ChatNameSettings, ChatNameSource};
@@ -33,7 +33,7 @@ pub struct Chat<'a> {
     pub project_path: &'a str,
     /// The folder the old rule falls back to, as the caller already knows it.
     pub folder: Option<&'a str>,
-    pub brand: &'a str,
+    pub provider: &'a str,
 }
 
 impl<'a> Chat<'a> {
@@ -44,7 +44,7 @@ impl<'a> Chat<'a> {
             cwd: Some(&session.cwd),
             project_path: &session.project_path,
             folder,
-            brand: &session.brand,
+            provider: &session.provider,
         }
     }
 }
@@ -130,7 +130,7 @@ pub fn check(settings: &ChatNameSettings) -> Result<(), String> {
 }
 
 /// The template as it can be used. A part that cannot be used — a pattern
-/// broken by hand in the file — finds nothing, rather than losing every name.
+/// broken manually in the file — finds nothing, rather than losing every name.
 pub fn compile(settings: &ChatNameSettings) -> Option<Template> {
     let pieces: Vec<Piece> = settings
         .parts
@@ -149,7 +149,7 @@ pub fn compile(settings: &ChatNameSettings) -> Option<Template> {
         .then_some(Template { pieces })
 }
 
-/// The checkout a directory is in: the nearest folder holding `.git`.
+/// The checkout a directory is in: the nearest folder containing `.git`.
 fn checkout_root(cwd: &str) -> Option<PathBuf> {
     Path::new(cwd)
         .ancestors()
@@ -285,8 +285,8 @@ fn cache() -> &'static Mutex<HashMap<String, Cached>> {
 /// Read every project's template afresh on the next name. Called when a
 /// project's settings are saved.
 pub fn forget() {
-    if let Ok(mut held) = cache().lock() {
-        held.clear();
+    if let Ok(mut cached) = cache().lock() {
+        cached.clear();
     }
 }
 
@@ -301,8 +301,8 @@ pub fn template_for(project_path: &str) -> Option<Arc<Template>> {
     if project_path.is_empty() {
         return None;
     }
-    if let Ok(held) = cache().lock() {
-        if let Some((at, template)) = held.get(project_path) {
+    if let Ok(cached) = cache().lock() {
+        if let Some((at, template)) = cached.get(project_path) {
             if at.elapsed() < FRESH_FOR {
                 return template.clone();
             }
@@ -311,13 +311,13 @@ pub fn template_for(project_path: &str) -> Option<Arc<Template>> {
     let template = settings_of(project_path)
         .and_then(|settings| compile(&settings))
         .map(Arc::new);
-    if let Ok(mut held) = cache().lock() {
-        held.insert(project_path.to_string(), (Instant::now(), template.clone()));
+    if let Ok(mut cached) = cache().lock() {
+        cached.insert(project_path.to_string(), (Instant::now(), template.clone()));
     }
     template
 }
 
-/// What to call this chat: the owner's own name, else the project's
+/// What to call this chat: the user's own name, else the project's
 /// template, else the app's own rule.
 pub fn name_of(chat: &Chat<'_>) -> String {
     if chat.named_by_owner {
@@ -329,7 +329,7 @@ pub fn name_of(chat: &Chat<'_>) -> String {
 /// What a given template would call this chat. The preview asks this with a
 /// template that has not been saved yet.
 pub fn name_by(template: Option<&Template>, chat: &Chat<'_>) -> String {
-    let fallback = || crate::workbench::notice::naming(chat.title, chat.folder, chat.brand);
+    let fallback = || crate::workbench::notice::naming(chat.title, chat.folder, chat.provider);
     match template {
         Some(template) if !chat.named_by_owner => {
             render(template, chat.title, &Facts::read(template, chat.cwd)).unwrap_or_else(fallback)
@@ -483,7 +483,7 @@ mod tests {
             title: Some("My own name"),
             named_by_owner: true,
             project_path: "/nowhere/at/all",
-            brand: "claude",
+            provider: "claude",
             ..Default::default()
         };
         assert_eq!(name_of(&chat), "My own name");

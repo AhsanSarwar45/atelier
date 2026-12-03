@@ -1,15 +1,20 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+
 import { Button } from '@/components/ui/button';
-import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Panel } from '@/components/ui/panel';
-import type { MeshArtifact } from './mesh-artifact';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
+
 import { classifyMeshlet, meshCamera, prepareMesh } from './mesh-geometry';
+
+import type { MeshArtifact } from './mesh-artifact';
+
 
 const aspect = 1.6;
 const colors = ['#38bdf8', '#a78bfa', '#34d399', '#fb923c', '#f472b6', '#facc15'];
@@ -90,8 +95,8 @@ export function MeshView({ artifact: model }: { artifact: MeshArtifact }) {
       const cameraBodyMaterial = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
       const cameraBody = new THREE.Mesh(cameraBodyGeometry, cameraBodyMaterial); scene.add(cameraBody);
       const trackedCamera = new THREE.PerspectiveCamera();
-      const helper = new THREE.CameraHelper(trackedCamera); helper.setColors(new THREE.Color('#ffffff'), new THREE.Color('#94a3b8'), new THREE.Color('#22d3ee'), new THREE.Color('#ffffff'), new THREE.Color('#ffffff')); scene.add(helper);
-      disposable.push(cameraBodyGeometry, cameraBodyMaterial, helper);
+      const frustumLines = new THREE.CameraHelper(trackedCamera); frustumLines.setColors(new THREE.Color('#ffffff'), new THREE.Color('#94a3b8'), new THREE.Color('#22d3ee'), new THREE.Color('#ffffff'), new THREE.Color('#ffffff')); scene.add(frustumLines);
+      disposable.push(cameraBodyGeometry, cameraBodyMaterial, frustumLines);
       const sphereGeometry = new THREE.SphereGeometry(1, 20, 12);
       const sphereMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff', wireframe: true, transparent: true, opacity: .3, depthTest: false });
       const sphere = new THREE.Mesh(sphereGeometry, sphereMaterial); scene.add(sphere); disposable.push(sphereGeometry, sphereMaterial);
@@ -105,7 +110,7 @@ export function MeshView({ artifact: model }: { artifact: MeshArtifact }) {
       const coneLines = new THREE.LineSegments(coneGeometry, coneMaterial); scene.add(coneLines); disposable.push(coneGeometry, coneMaterial);
       const draw = () => {
         const { camera, results, selected, showBounds } = latest.current;
-        trackedCamera.copy(camera); trackedCamera.updateMatrixWorld(true); helper.update();
+        trackedCamera.copy(camera); trackedCamera.updateMatrixWorld(true); frustumLines.update();
         cameraBody.position.copy(camera.position); cameraBody.quaternion.copy(camera.quaternion);
         const bound = bounds[selected]!;
         sphere.position.copy(bound.center); sphere.scale.setScalar(bound.radius);
@@ -130,10 +135,10 @@ export function MeshView({ artifact: model }: { artifact: MeshArtifact }) {
           mat.color.set(results[i]!.status === 'kept' ? colors[i % colors.length]! : results[i]!.status === 'frustum' ? '#64748b' : '#ef4444');
           mat.wireframe = results[i]!.status !== 'kept'; mat.emissive.set(i === selected ? '#505050' : '#000000'); wires[i]!.visible = results[i]!.status === 'kept';
         });
-        helper.visible = cameraBody.visible = true; sphere.visible = normals.visible = coneLines.visible = showBounds;
+        frustumLines.visible = cameraBody.visible = true; sphere.visible = normals.visible = coneLines.visible = showBounds;
         renderers[0]!.render(scene, observer);
         objects.forEach((object, i) => { object.visible = results[i]!.status === 'kept'; const mat = object.material as THREE.MeshStandardMaterial; mat.side = THREE.FrontSide; mat.wireframe = false; mat.color.set(colors[i % colors.length]!); wires[i]!.visible = object.visible; });
-        helper.visible = cameraBody.visible = sphere.visible = normals.visible = coneLines.visible = false;
+        frustumLines.visible = cameraBody.visible = sphere.visible = normals.visible = coneLines.visible = false;
         renderers[1]!.render(scene, camera);
         // Restore observer visibility so rejected meshlets remain selectable.
         objects.forEach(object => { object.visible = true; (object.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide; });
@@ -188,7 +193,7 @@ export function MeshView({ artifact: model }: { artifact: MeshArtifact }) {
     <Panel inset="md" className="space-y-3">
       <div className="flex flex-wrap items-center gap-3 text-sm"><span>Meshlet</span><Select value={String(selected)} onValueChange={value => pick(Number(value))}><SelectTrigger aria-label="Meshlet" className="w-auto max-w-full"><SelectValue /></SelectTrigger><SelectContent>{bounds.map((b, i) => <SelectItem key={b.id} value={String(i)}>{b.label} — {statusLabels[results[i]!.status]}</SelectItem>)}</SelectContent></Select></div>
       <p className="font-medium" data-testid="mesh-decision">{selectedBound.label}: {statusLabels[result.status]}</p>
-      <p className="text-sm">{result.status === 'frustum' ? `Its sphere is entirely outside plane ${result.planeIndex + 1}: signed distance ${fmt(result.planeDistance)} is less than −radius (${fmt(-selectedBound.radius)}).` : result.status === 'backface' ? `All triangle normals face away, including the perspective allowance. Cone test: ${fmt(result.coneDot)} > ${fmt(result.coneThreshold)}.` : 'No enabled test proves this whole cluster invisible. Keep it; clipping, backface rasterization and depth testing still follow.'}</p>
+      <p className="text-sm">{result.status === 'frustum' ? `Its sphere is entirely outside plane ${result.planeIndex + 1}: signed distance ${fmt(result.planeDistance)} is less than −radius (${fmt(-selectedBound.radius)}).` : result.status === 'backface' ? `All triangle normals face away, including the perspective usage limit. Cone test: ${fmt(result.coneDot)} > ${fmt(result.coneThreshold)}.` : 'No enabled test proves this whole cluster invisible. Keep it; clipping, backface rasterization and depth testing still follow.'}</p>
       <p className="text-xs text-muted-foreground">{selectedBound.triangles.length / 3} triangles · bound radius {fmt(selectedBound.radius)} · normal cone half-angle {(selectedBound.halfAngle * 180 / Math.PI).toFixed(1)}°{selectedBound.coneEnabled ? '' : ' (too wide for cone rejection)'}</p>
       <p className="text-xs text-muted-foreground">White sphere: spatial bound · yellow lines: triangle normals · pink cone: normal directions drawn at the bound center</p>
     </Panel>

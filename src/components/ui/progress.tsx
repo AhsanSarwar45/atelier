@@ -8,7 +8,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 /**
- * What colour the filled part is. A bar that measures an allowance — a plan's
+ * What colour the filled part is. A bar that measures a usage limit — a plan's
  * usage windows, a task's tokens — turns as it nears its limit, and those
  * screens each kept their own table of which colour meant which trouble. The
  * colours are the theme's own feedback colours, so they follow the theme.

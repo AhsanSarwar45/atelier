@@ -3,15 +3,15 @@
 /**
  * The control that says which kinds of message a conversation draws.
  *
- * A picture on the chat's own toolbar, beside the one that opens every row. It
+ * An icon button on the chat's own toolbar, beside the one that opens every row. It
  * goes loud the moment anything is switched off, because a reader who has
- * forgotten he filtered a conversation is reading a conversation with holes in
+ * forgotten they filtered a conversation is reading a conversation with holes in
  * it and no way of knowing (bw-qdim.5).
  *
  * Every line in the panel carries three things: a switch that reads on, off or
- * on-in-part, the kind's name in his words, and how many rows of THIS
- * conversation it matches — the count is what lets him see the cost of turning
- * something off before he turns it off, and what tells him a group is empty
+ * on-in-part, the kind's name in their words, and how many rows of THIS
+ * conversation it matches — the count is what lets them see the cost of turning
+ * something off before they disable it, and what tells them a group is empty
  * here without opening it.
  */
 import { useMemo, useState, type ReactNode } from 'react';
@@ -45,8 +45,8 @@ interface TreeProps {
  * The tree itself. Commands arrives folded: it is the longest group and the one
  * a reader opens on purpose, and unfolded it pushes everything below it off the
  * panel. The machine's own side arrives folded for the same reason and one
- * more — it is switched off to begin with, so it is a drawer of things he has
- * already said he does not want to read (bw-6jq5).
+ * more — it is switched off to begin with, so it is a drawer of things they have
+ * already said they do not want to read (bw-6jq5).
  */
 export function KindTree({ items, off, onChange }: TreeProps) {
   const [folded, setFolded] = useState<ReadonlySet<KindId>>(
@@ -61,7 +61,7 @@ export function KindTree({ items, off, onChange }: TreeProps) {
   const tree = treeOf(items);
 
   return (
-    <div role="tree" aria-label="Kinds of message" data-testid="kind-tree" className="flex flex-col">
+    <div role="tree" aria-label="Message types" data-testid="kind-tree" className="flex flex-col">
       {tree.map((node) => (
         <Line
           key={node.id}
@@ -178,7 +178,7 @@ export function KindFilter({ items, off, onChange, open, onOpenChange, anchor }:
     <PopoverTrigger asChild>
       <ToolButton
         icon={<ListFilter />}
-        label={filtered ? 'Some kinds of message are hidden' : 'Which kinds of message show'}
+        label={filtered ? 'Some message types are hidden' : 'Filter messages'}
         emphasis="quiet"
         className={cn('h-10 w-10 sm:h-8 sm:w-8', filtered && 'text-primary')}
         data-testid="open-kind-filter"
@@ -199,7 +199,7 @@ export function KindFilter({ items, off, onChange, open, onOpenChange, anchor }:
           onClick={() => onChange(new Set())}
           className="mt-2 text-xs text-t-tertiary"
         >
-          Show every kind
+          Show all types
         </Row>
       </PopoverContent>
     </Popover>
@@ -209,18 +209,18 @@ export function KindFilter({ items, off, onChange, open, onOpenChange, anchor }:
 /**
  * What the conversation says when the filter has left nothing standing.
  *
- * A reader who switches his last kind off is looking at an empty window, and
- * without this he has no way of telling a filtered conversation from a broken
+ * A reader who switches their last kind off is looking at an empty window, and
+ * without this they have no way of telling a filtered conversation from a broken
  * one — so it says which it is, and puts everything back in one click.
  */
 export function NothingShowing({ hidden, onShowAll }: { hidden: number; onShowAll: () => void }) {
   return (
     <div data-testid="nothing-showing" className="m-auto flex flex-col items-center gap-2 py-8 text-center">
       <p className="text-sm text-t-tertiary">
-        {hidden === 1 ? 'The one row here is switched off.' : `All ${hidden} rows here are switched off.`}
+        {hidden === 1 ? '1 message type is hidden.' : `${hidden} message types are hidden.`}
       </p>
       <Button size="xs" variant="outline" data-testid="show-every-kind-back" onClick={onShowAll}>
-        Show every kind
+        Show all types
       </Button>
     </div>
   );

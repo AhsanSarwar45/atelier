@@ -23,7 +23,7 @@ test('installed Claude and Codex providers behind bundled ACP adapters are selec
   mkdirSync(FIXTURE, { recursive: true });
   // Not marked `isTest`: such a project is left out of `GET /api/projects`,
   // which is the only list the project screen reads, so the screen it is opened
-  // on draws "This project could not be read" instead of a chat (bw-1cqk). The
+  // on draws "This project could not be loaded" instead of a chat (bw-1cqk). The
   // folder is under the run's own tests directory, so the sweep still finds it.
   const made = await request.post('/api/projects', {
     data: { name: 'provider-availability', path: FIXTURE },
@@ -37,12 +37,12 @@ test('installed Claude and Codex providers behind bundled ACP adapters are selec
     });
     expect(listed.ok(), await listed.text()).toBe(true);
     const providers = ((await listed.json()) as {
-      providers: Array<{ brand: string; available: boolean; availabilityReason?: string }>;
+      providers: Array<{ provider: string; available: boolean; availabilityReason?: string }>;
     }).providers;
-    for (const brand of ['claude', 'codex']) {
-      const provider = providers.find((entry) => entry.brand === brand);
-      expect(provider, `${brand} was omitted from providers.list`).toBeDefined();
-      expect(provider?.available, provider?.availabilityReason).toBe(true);
+    for (const provider of ['claude', 'codex']) {
+      const found = providers.find((entry) => entry.provider === provider);
+      expect(found, `${provider} was omitted from providers.list`).toBeDefined();
+      expect(found?.available, found?.availabilityReason).toBe(true);
     }
 
     await page.goto(`/project?id=${project.id}&tab=chat`);

@@ -172,9 +172,9 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
 }
 
 /// A database from before grids needed no approval and cells no task: a
-/// draft, edit or template change that waited for the owner is applied, a
+/// draft, edit or template change that waited for the user is applied, a
 /// cell a task claimed is back to the state it had before, every claim is
-/// gone, and an N/A that waited for the owner is N/A.
+/// gone, and an N/A that waited for the user is N/A.
 fn bring_over(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(
         "UPDATE grid_cell SET state = COALESCE(NULLIF(claimed_from, 'in_progress'), 'gap') WHERE state = 'in_progress';
@@ -296,13 +296,13 @@ fn step_line(slug: &str, cell: &Cell) -> String {
 pub const AGENT_ACTIONS: &[&str] = &[
     "draft", "checks", "change", "discover", "prove", "verify", "na", "audit_done", "pass", "reopen", "template_set", "note", "order", "cases", "review",
 ];
-/// What the owner does on the Grids screen; nothing there is an approval.
+/// What the user does on the Grids screen; nothing there is an approval.
 pub const OWNER_ACTIONS: &[&str] = &["reopen", "verify", "discover", "note", "order"];
 /// What a `grid` widget's `event` may be.
 pub const WIDGET_EVENTS: &[&str] = &["draft", "template", "prove", "na", "audit", "reopen", "pass", "discover"];
 pub const STATUSES: &[&str] = &["draft", "approved", "discarded"];
 /// A cell's states; `in_progress` and `na_pending` only on cards drawn before
-/// cells stopped waiting for tasks and for the owner.
+/// cells stopped waiting for tasks and for the user.
 pub const STATES: &[&str] = &["unchecked", "gap", "in_progress", "proved", "na_pending", "na"];
 pub const MAX_ROWS: usize = 400;
 pub const MAX_COLUMNS: usize = 40;
@@ -737,7 +737,7 @@ impl Loaded {
     }
 
     /// Whether every live cell of `row` that is not N/A has its cases
-    /// approved by the owner.
+    /// approved by the user.
     pub fn row_approved(&self, row: &str) -> bool {
         cases::row_waiting(self, row).is_empty()
     }
@@ -1282,7 +1282,7 @@ fn check_columns(value: Option<&Value>, at: &str, slug: Option<&str>) -> Result<
             return refuse(format!("{here}.id \"{id}\" is not a valid id ({ID_RULE})"));
         }
         if checked.iter().any(|known| known["id"] == id) {
-            return refuse(format!("{here}.id \"{id}\" is used twice"));
+            return refuse(format!("{here}: duplicate id \"{id}\""));
         }
         let name = payload_text(item, "name", "the requirement in a few words", 120).map_err(|e| at_field(e, &here))?;
         check_title(name, &format!("{here}.name"), 120)?;
@@ -1582,7 +1582,7 @@ fn check_cell_checks(value: Option<&Value>, rows: &[Value], columns: &[Value], s
             return refuse(format!("{here}.col \"{col}\" is not a column of the draft"));
         }
         if checked.iter().any(|known| known["row"] == row && known["col"] == col) {
-            return refuse(format!("{here}: cell {row}.{col} is given twice"));
+            return refuse(format!("{here}: duplicate cell {row}.{col}"));
         }
         let over = match item.get("override") {
             None | Some(Value::Null) => false,
@@ -1813,7 +1813,7 @@ fn add_checks(connection: &Connection, request: &Request) -> Result<Outcome, Tas
             return refuse(format!("{here}: \"{id}\" is not a column of grid \"{slug}\""));
         }
         if changed.iter().any(|(known, _)| known == id) {
-            return refuse(format!("{here}: column \"{id}\" is given twice"));
+            return refuse(format!("{here}: duplicate column \"{id}\""));
         }
         let checks = match column.get("checks") {
             Some(Value::Array(items)) if !items.is_empty() => {
@@ -2274,13 +2274,13 @@ pub fn owned_check_files(loaded: &Loaded) -> Vec<String> {
     owned
 }
 
-/// The approved check files of a cell, and the helpers beside them, whose
+/// The approved check files of a cell, and the shared test files beside them, whose
 /// hash in `current` differs from the one stored at approval.
 fn changed_check_files(approved: &[Value], owned: &[String], locked: Option<&Value>, current: Option<&Value>) -> Vec<String> {
     let (Some(locked), Some(current)) = (locked, current) else { return Vec::new() };
     use crate::workbench::tasks::checks::test_folder;
     let named: Vec<&str> = approved.iter().flat_map(|check| check["files"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect();
-    // A check file in a test folder locks that whole folder: helpers,
+    // A check file in a test folder locks that whole folder: test subagents,
     // fixtures and baselines beside it count as its own.
     let roots: Vec<String> = named.iter().filter_map(|path| test_folder(path)).collect();
     let beside = locked["files"].as_object().into_iter().flatten().map(|(path, _)| path.as_str())
@@ -2310,7 +2310,7 @@ fn prove(connection: &Connection, request: &Request) -> Result<Outcome, TaskErro
     let approved = loaded.cell_checks(&cell.row, &cell.col);
     let owned = owned_check_files(&loaded);
     // Nothing is locked: a changed check file is recorded on the proof for
-    // the owner to review.
+    // the user to review.
     let changed = changed_check_files(&approved, &owned, loaded.grid.hashes.as_ref(), request.hashes.as_ref());
     if !request.dirty.is_empty() {
         return refuse(format!(
@@ -2532,7 +2532,7 @@ fn pass(connection: &Connection, request: &Request) -> Result<Outcome, TaskError
     })
 }
 
-/// A note on the grid, a row, a column or a cell, from the owner or any
+/// A note on the grid, a row, a column or a cell, from the user or any
 /// agent, at any time. Whoever works on a cell later sees the notes that
 /// cover it.
 fn note(connection: &Connection, request: &Request) -> Result<Outcome, TaskError> {
@@ -3082,7 +3082,7 @@ pub fn task_cells(connection: &Connection, project: &str, number: i64) -> rusqli
 }
 
 /// A chat as a cell or a task names it: `{id, title}`, the title as the app
-/// shows it (its id when the chat is gone).
+/// shows it (its id when the chat has been removed).
 pub fn chat_json(connection: &Connection, session: &str) -> Value {
     let found = connection
         .query_row("SELECT * FROM session WHERE id = ?1", [session], super::store::session_from_row)
@@ -3399,7 +3399,7 @@ pub fn next_batch(connection: &Connection, project: &str, slug: &str, prints: &P
     }))
 }
 
-/// Cells the owner picked on the Grids screen: `rows` and `cols` are lists of
+/// Cells the user picked on the Grids screen: `rows` and `cols` are lists of
 /// ids or `"*"`, as in `@grid:SLUG.ROWS.COLS`; `onlyGaps` keeps only cells
 /// with no proof (unchecked or gap), leaving out stale proofs.
 #[derive(Clone, Debug, PartialEq)]
@@ -3519,11 +3519,48 @@ pub fn cell_shape(connection: &Connection, project: &str, number: i64) -> rusqli
     if named.iter().any(|(other, _, _)| other != slug) {
         return Ok(Value::Null);
     }
-    let Some(loaded) = load(connection, project, slug)? else { return Ok(Value::Null) };
     let mine: HashSet<(&str, &str)> = named.iter().map(|(_, row, col)| (row.as_str(), col.as_str())).collect();
+    if !could_be_whole(connection, project, slug, &mine)? {
+        return Ok(Value::Null);
+    }
+    let Some(loaded) = load(connection, project, slug)? else { return Ok(Value::Null) };
     Ok(shape_of(&loaded, &mine).map_or(Value::Null, |(kind, id, name)| {
         json!({"grid": slug, "kind": kind, "id": id, "name": name, "count": mine.len()})
     }))
+}
+
+/// Whether `mine` may make up a whole row, column or grid: false as soon as
+/// one cell of each place it could fill is neither `mine` nor settled. Most
+/// tasks are answered here from a few cells, so the task list does not load
+/// a large grid once for every task that claims cells of it. `shape_of`
+/// decides the rest.
+fn could_be_whole(connection: &Connection, project: &str, slug: &str, mine: &HashSet<(&str, &str)>) -> rusqlite::Result<bool> {
+    let rows: HashSet<&str> = mine.iter().map(|(row, _)| *row).collect();
+    let cols: HashSet<&str> = mine.iter().map(|(_, col)| *col).collect();
+    let claimed = Value::from(mine.iter().map(|(row, col)| format!("{row}\u{1f}{col}")).collect::<Vec<_>>()).to_string();
+    // A live cell outside `mine` that still needs work, within `place`.
+    let blocked = |place: &str, value: &str| -> rusqlite::Result<bool> {
+        connection
+            .prepare_cached(&format!(
+                "SELECT 1 FROM grid_cell AS cell
+                   JOIN grid_row AS row ON row.project_id = cell.project_id AND row.slug = cell.slug AND row.id = cell.row
+                   JOIN grid_column AS col ON col.project_id = cell.project_id AND col.slug = cell.slug AND col.id = cell.col
+                  WHERE cell.project_id = ?1 AND cell.slug = ?2 AND {place}
+                    AND cell.state NOT IN ('proved', 'na')
+                    AND row.kind <> 'reference' AND row.missing_since IS NULL AND row.removed_at IS NULL
+                    AND col.retired_at IS NULL
+                    AND cell.row || char(31) || cell.col NOT IN (SELECT value FROM json_each(?4))
+                  LIMIT 1"
+            ))?
+            .exists(params![project, slug, value, claimed])
+    };
+    if rows.len() == 1 && !blocked("cell.row = ?3", rows.iter().next().unwrap())? {
+        return Ok(true);
+    }
+    if cols.len() == 1 && !blocked("cell.col = ?3", cols.iter().next().unwrap())? {
+        return Ok(true);
+    }
+    Ok(rows.len() > 1 && cols.len() > 1 && !blocked("?3 = ?3", "")?)
 }
 
 /// What picked cells make up, in a title's words: "Glare

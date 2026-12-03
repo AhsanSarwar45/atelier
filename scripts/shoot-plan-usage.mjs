@@ -1,15 +1,15 @@
 /**
- * The two pictures this job is judged on: the chat's top line saying how much of
- * the five-hour plan window is gone, when it comes back, and how much of the
+ * The two screenshots this job is judged on: the chat's top line saying how much of
+ * the five-hour plan window has run out, when it comes back, and how much of the
  * week has gone beside it — and the panel either chip opens.
  *
- * Costs nothing to run: the figure comes from the kit's own usage channel, not
+ * Costs nothing to run: the figure comes from the SDK's own usage channel, not
  * from a turn, so no message is ever sent in the chat this opens.
  *
  *   BEADS_E2E_URL=http://127.0.0.1:3018 node scripts/shoot-plan-usage.mjs
  *
  * Wants an instance built from THIS worktree with its own settings DB, never
- * the owner's board — `scripts/workbench-e2e.sh` sets exactly that up.
+ * the user's board — `scripts/workbench-e2e.sh` sets exactly that up.
  */
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -21,7 +21,7 @@ const api = process.env.BEADS_E2E_BACKEND ?? screen;
 const chipOut = process.argv[2] ?? 'tests/results/plan-chip.png';
 const panelOut = process.argv[3] ?? 'tests/results/plan-panel.png';
 
-/** What the sidecar itself says, so the log carries the number the picture shows. */
+/** What the sidecar itself says, so the log carries the number the screenshot shows. */
 const usage = await (await fetch(`${api}/api/workbench/usage`)).json();
 console.log(`usage: ${JSON.stringify(usage.session)} week=${JSON.stringify(usage.week)}`);
 if (!usage.available) {
@@ -29,7 +29,7 @@ if (!usage.available) {
   process.exit(1);
 }
 
-/** A project of our own, marked as a test one so it stays off the owner's dashboard. */
+/** A project of our own, marked as a test one so it stays off the user's dashboard. */
 const here = process.cwd();
 const existing = await (await fetch(`${api}/api/projects?include_test=true`)).json();
 const project =
@@ -46,7 +46,7 @@ const started = await (
   await fetch(`${api}/api/workbench/command`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' }),
+    body: JSON.stringify({ type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' }),
   })
 ).json();
 
@@ -72,7 +72,7 @@ const said = (await chip.textContent())?.trim() ?? '';
 const saidWeek = (await week.textContent())?.trim() ?? '';
 console.log(`usage: ${said} | ${saidWeek}`);
 // Both figures, drawn: the week was once in a hover tooltip only, which is a
-// figure the reader does not have and a screenshot cannot show (bw-malh.5).
+// figure the user does not have and a screenshot cannot show (bw-malh.5).
 if (!/\d+%/.test(said) || !/\d+%/.test(saidWeek)) {
   console.log('missing session or weekly percentage');
   process.exit(1);
@@ -85,7 +85,7 @@ mkdirSync(dirname(panelOut), { recursive: true });
 await page.locator('[data-testid="chat-tab"] > div').first().screenshot({ path: chipOut });
 
 // Opened from the keyboard, not the mouse: this chip is the only way into the
-// usage picture in the app, so a reader who does not use a mouse has no other
+// usage view in the app, so a reader who does not use a mouse has no other
 // way in (bw-malh.7). Focus has to land ON it, and Enter has to open it.
 await chip.focus();
 const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '');
@@ -103,7 +103,7 @@ await panel.screenshot({ path: panelOut });
 
 await browser.close();
 // The chat this opened is closed again: a run that leaves chats behind puts
-// them on the owner's list (bw-6m6w).
+// them on the user's list (bw-6m6w).
 await fetch(`${api}/api/workbench/command`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },

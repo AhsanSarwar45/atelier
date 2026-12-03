@@ -3,7 +3,7 @@
 import inspector from 'node:inspector';
 import { performance } from 'node:perf_hooks';
 
-import { codexTokenPictureStats } from '../workbench/src/codex-token-picture-stats.ts';
+import { codexTokenUsageStats } from '../workbench/src/codex-token-usage-stats.ts';
 
 const EVENT_COUNT = 200_000;
 const PASSES = 10;
@@ -34,7 +34,7 @@ function before() {
 }
 
 function after() {
-  const stats = codexTokenPictureStats(events);
+  const stats = codexTokenUsageStats(events);
   return { forgettings: stats.forgettings, latestTokenCost: stats.latestTokenCost };
 }
 

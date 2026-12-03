@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+import { expect, test } from '@playwright/test';
 
 /**
  * A chat Claude wakes by itself says it is working (bw-hlu1o).
@@ -17,7 +18,7 @@ import { resolve } from 'node:path';
 const run = process.env.WORKBENCH_E2E_RUN;
 const baseline = process.env.CLAUDE_WAKE_BASELINE === '1';
 const testUrl = process.env.BEADS_E2E_URL ? new URL(process.env.BEADS_E2E_URL) : null;
-test.skip(!testUrl || !['localhost', '127.0.0.1'].includes(testUrl.hostname) || !testUrl.port || testUrl.port === '3008', 'requires an explicitly addressed disposable app, never the owner app');
+test.skip(!testUrl || !['localhost', '127.0.0.1'].includes(testUrl.hostname) || !testUrl.port || testUrl.port === '3008', 'requires an explicitly addressed disposable app, never the user app');
 test.skip(!run || !process.env.CLAUDE_ACP_TEST_SOURCE, 'requires the compiled pinned adapter and isolated fake Query');
 
 test('a turn Claude starts by itself reads as working until it ends', async ({ page, request }) => {
@@ -35,7 +36,7 @@ test('a turn Claude starts by itself reads as working until it ends', async ({ p
     return response.json();
   };
   try {
-    const session = await command({ type: 'session.start', brand: 'claude', projectId: project.id, projectPath, title: 'Woken by its own command' });
+    const session = await command({ type: 'session.start', provider: 'claude', projectId: project.id, projectPath, title: 'Woken by its own command' });
     const row = page.locator(`[data-testid="restore-row"][data-row-key="${session.id}"]`);
     await command({ type: 'prompt.send', sessionId: session.id, text: 'Run a command in the background, then wake by itself when it ends.' });
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${session.id}`);

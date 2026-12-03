@@ -1,4 +1,4 @@
-/** Browser acceptance for every named Codex conversation held by another process. */
+/** Browser acceptance for every named Codex conversation open in another process. */
 import { chromium } from '@playwright/test';
 
 const app = process.env.BEADS_E2E_URL ?? 'http://127.0.0.1:3008';

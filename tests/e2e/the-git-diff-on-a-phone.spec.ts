@@ -6,6 +6,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import { openGitView } from './open-git-view';
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -16,7 +17,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * proves nothing here. What it does is shatter: two 169px monospace gutters
  * with `break-all` in them, so every identifier is cut in the middle of itself
  * and read down the screen a syllable at a time. So this case measures
- * READABILITY, in three numbers a person can check against the picture:
+ * READABILITY, in three numbers a person can check against the screenshot:
  *
  *  * how many gutters of line numbers there are — two columns of numbers means
  *    two columns of code, and neither of them is wide enough to read;
@@ -53,7 +54,7 @@ export const anUntouchedLineOfContextHere = 5;
 const AFTER = `export const theFirstRatherLongIdentifierHere = 1;
 export const theSecondRatherLongIdentifierRenamed = 22;
 export const theThirdRatherLongIdentifierHere = 3;
-export const aBrandNewLineAddedRightHere = 44;
+export const aNewLineAddedRightHere = 44;
 export const anUntouchedLineOfContextHere = 5;
 `;
 
@@ -184,7 +185,7 @@ test('the git diff on a phone: one column of readable lines, and side by side le
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'Renamed one constant and added another.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -221,10 +222,10 @@ test('the git diff on a phone: one column of readable lines, and side by side le
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A diff read on a phone',
         cwd: fixture,
       },
@@ -267,7 +268,7 @@ test('the git diff on a phone: one column of readable lines, and side by side le
 
     // The diff is drawn across the whole 390px, where the transcript is — but
     // the app only draws it while the Git rail is open, and on a phone that
-    // rail is a 288px sheet lying over it, so the first picture is 102px of a
+    // rail is a 288px sheet lying over it, so the first screenshot is 102px of a
     // full-width table. The sheet is a `fixed` overlay and takes no width from
     // the table under it, so hiding it for one frame changes nothing about the
     // layout being measured and shows the table as it is actually laid out.

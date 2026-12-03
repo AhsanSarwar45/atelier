@@ -22,7 +22,7 @@ import { display } from '../../scripts/product-name.js';
  * The selection is built through the DOM rather than by dragging the mouse: a
  * synthetic drag does not move the caret in this headless Chromium, and
  * dragging is the browser's business anyway. What has to be real here, and is,
- * is the Selection the browser ends up holding and the copy fired at it
+ * is the Selection the browser ends up with and the copy fired at it
  * (learned in bw-gr8y.8).
  *
  * The tree is reached through the app itself. The viewer is mounted on its own,
@@ -46,13 +46,13 @@ function git(at: string, ...args: string[]): void {
   execFileSync('git', args, { cwd: at, stdio: 'pipe' });
 }
 
-/** Ten numbered lines, so a line's number is readable in the picture. */
+/** Ten numbered lines, so a line's number is readable in the screenshot. */
 const SOURCE = `${Array.from({ length: 10 }, (_, at) => `const line${at + 1} = ${at + 1};`).join('\n')}\n`;
 
-/** The four lines the reader will select, as they are written in the file. */
+/** The four lines the user will select, as they are written in the file. */
 const LINES_4_TO_7 = 'const line4 = 4;\nconst line5 = 5;\nconst line6 = 6;\nconst line7 = 7;';
 
-/** A checkout holding one file, in one folder, with numbered lines in it. */
+/** A checkout containing one file, in one folder, with numbered lines in it. */
 function seedRepository(): void {
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(join(FIXTURE, 'src'), { recursive: true });
@@ -198,7 +198,7 @@ test('a right-click on a selection copies @src/x.ts:4-7, and Ctrl-C copies the c
   await page.addScriptTag({ content: script });
   await expect(page.locator('.cm-content')).toContainText('const line1 = 1;');
 
-  /** The reader's own selection, from the start of one line to the end of another. */
+  /** The user's own selection, from the start of one line to the end of another. */
   const select = async (from: number, to: number) => {
     await page.getByTestId('file-viewer').evaluate(
       (node, where) => {

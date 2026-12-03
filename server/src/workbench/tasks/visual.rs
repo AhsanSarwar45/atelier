@@ -1,6 +1,6 @@
 //! The safety net under `feature` and `bug`: work whose commits change files
 //! that show on screen must come with screenshots (docs/tasks.md, "Visual
-//! files"). Which files those are is the project's `[tasks] visual_files`,
+//! files"). Those files are listed in the project's `[tasks] visual_files`,
 //! else `DEFAULT_VISUAL_FILES`. Tests never count.
 
 use globset::{GlobBuilder, GlobMatcher};

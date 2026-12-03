@@ -3,7 +3,7 @@
  *
  * On a phone these panels ARE the screen — no dimmed page around the edge to
  * tap, and a small cross in one corner. Two of the four had no key out at all:
- * a reader who did not spot the cross was stuck looking at a token picture with
+ * a reader who did not spot the cross was stuck looking at a token usage with
  * their conversation somewhere behind it (bw-81wt.18).
  *
  * So the shell every panel wears owns the way out, and this asks each panel for
@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Mentions } from '@/components/markdown-body';
 import { AgentView } from '@/workbench/agent-view';
-import type { SentAway } from '@/workbench/fold';
+import type { SubagentRow } from '@/workbench/fold';
 import { SearchPanel } from '@/workbench/search-panel';
 import { TokenView } from '@/workbench/token-view';
 import { UsageView } from '@/workbench/usage-view';
@@ -25,7 +25,7 @@ vi.mock('@/lib/api', () => ({
   projects: { list: () => Promise.resolve([]) },
   // The tokens panel asks the program for its figures the moment it draws. No
   // program answers in here, and none did before this call went through the
-  // shared helper either — the panel drew its "could not read that" face and
+  // shared `request` function either — the panel drew its "could not read that" face and
   // closed the same way. Nothing comes back, so it still does (bw-81wt.28).
   request: () => Promise.reject(new Error('no program answers in a test')),
 }));
@@ -59,16 +59,16 @@ vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: false, status: 503, jso
 const PLAINLY: Mentions = { split: (text) => [{ kind: 'text', text }] };
 
 /**
- * One finished helper, written out here rather than folded from a log.
+ * One finished subagent, written out here rather than folded from a log.
  *
  * Finished on purpose: a running one starts a clock of its own, and this file
  * asks one question — does the panel close — which a ticking second hand can
  * only make flaky.
  */
-const HELPER: SentAway = {
+const SUBAGENT: SubagentRow = {
   id: 'task-1',
   toolCallId: null,
-  kind: 'helper',
+  kind: 'subagent',
   what: 'read the board',
   agentType: null,
   model: null,
@@ -104,7 +104,7 @@ const panels = [
     "one agent's own conversation",
     'agent-view',
     (onClose: () => void) => (
-      <AgentView row={HELPER} items={[]} sessionId="chat-1" controls={[]} mentions={PLAINLY} onClose={onClose} />
+      <AgentView row={SUBAGENT} items={[]} sessionId="chat-1" controls={[]} mentions={PLAINLY} onClose={onClose} />
     ),
   ],
 ] as const;
@@ -130,7 +130,7 @@ describe('a panel that covers the screen', () => {
       expect(onClose, `${what} ignored a click on the page behind it`).toHaveBeenCalled();
     });
 
-    it(`${what} stops listening once it is gone`, async () => {
+    it(`${what} stops listening once it has been removed`, async () => {
       const onClose = vi.fn();
       const { unmount } = await drawn(draw(onClose));
       unmount();

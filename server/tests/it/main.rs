@@ -60,3 +60,4 @@ mod grid_branches;
 mod ledger;
 mod app_controls;
 mod mcp_login;
+mod queued_message_migration;

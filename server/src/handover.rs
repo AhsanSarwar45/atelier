@@ -3,7 +3,7 @@
 //! Two faults sat here, and they are the same fault seen from two sides. A
 //! reader who installed a newer build was left looking at the old one: nothing
 //! told the running copy anything had changed and nothing restarted it, so the
-//! install appeared to do nothing at all. And starting the program by hand
+//! install appeared to do nothing at all. And starting the program manually
 //! while that copy was serving died on a bind error and a debugger hint,
 //! several healthy lines into a startup it then abandoned — when the honest
 //! answer is one short paragraph: it is already running, here is where to open
@@ -33,16 +33,16 @@ const SETTLE: Duration = Duration::from_secs(3);
 /// Set while this copy is installing an update of its own.
 ///
 /// `brew upgrade` moves the link to the new build and only then removes the
-/// old one. Standing down on seeing the link move would exit while brew is
+/// old one. Shutting down on seeing the link move would exit while brew is
 /// still at work, and a service manager stops every process the program
 /// started when it exits, brew with them (bw-45wvy). The update exits by
 /// itself once brew has finished.
 static UPDATING: AtomicBool = AtomicBool::new(false);
 
-/// Hold off standing down for a newer build while an update runs, or release
+/// Hold off shutting down for a newer build while an update runs, or release
 /// the hold when it did not happen.
-pub fn hold_for_update(held: bool) {
-    UPDATING.store(held, Ordering::SeqCst);
+pub fn hold_for_update(updating: bool) {
+    UPDATING.store(updating, Ordering::SeqCst);
 }
 
 /* ------------------------------------------------------------------ *
@@ -71,8 +71,8 @@ pub fn without_the_deleted_mark(path: &str) -> &str {
 /// question ever put to it, and never offered as a certified digest.
 ///
 /// A build is read once, not once a start: what a look found is remembered
-/// beside the app's data (`remember_looks_in`), and the first look at a new
-/// build is taken by upkeep, at its pace (`learn_the_programs`). Until then
+/// beside the app's data (`remember_fingerprints_in`), and the first look at a new
+/// build is taken by maintenance, at its pace (`learn_the_programs`). Until then
 /// the answer is `pending`.
 pub fn fingerprint() -> &'static str {
     static PRINT: OnceLock<String> = OnceLock::new();
@@ -100,13 +100,13 @@ pub struct Seen {
 
 /// Look at a program file. Nothing if it is not there or cannot be read.
 pub fn look(path: &Path) -> Option<Seen> {
-    look_at(path, &crate::upkeep::Pace::unlimited())
+    look_at(path, &crate::maintenance::Pace::unlimited())
 }
 
 /// `look`, reading no faster than `pace` allows.
-fn look_at(path: &Path, pace: &crate::upkeep::Pace) -> Option<Seen> {
+fn look_at(path: &Path, pace: &crate::maintenance::Pace) -> Option<Seen> {
     use std::io::Read;
-    let mut file = crate::upkeep::Paced::new(std::fs::File::open(path).ok()?, pace);
+    let mut file = crate::maintenance::Paced::new(std::fs::File::open(path).ok()?, pace);
     let mut hasher = DefaultHasher::new();
     let mut len = 0u64;
     let mut block = vec![0u8; 1 << 20];
@@ -136,7 +136,7 @@ static LOOKS: OnceLock<PathBuf> = OnceLock::new();
 
 /// Keep what looks found in this file, so a build is read once and not at
 /// every start.
-pub fn remember_looks_in(store: PathBuf) {
+pub fn remember_fingerprints_in(store: PathBuf) {
     let _ = LOOKS.set(store);
 }
 
@@ -176,7 +176,7 @@ fn remembered_at(path: &Path, glance: Glance) -> Option<Seen> {
 
 /// Look at a program file unless a look at it is remembered, and remember
 /// what was found. A file that changes while it is read is not remembered.
-fn learn(path: &Path, pace: &crate::upkeep::Pace) -> Option<Seen> {
+fn learn(path: &Path, pace: &crate::maintenance::Pace) -> Option<Seen> {
     let before = glance(path)?;
     if let Some(seen) = remembered_at(path, before) {
         return Some(seen);
@@ -196,17 +196,17 @@ fn learn(path: &Path, pace: &crate::upkeep::Pace) -> Option<Seen> {
             .and_then(|bytes| std::fs::write(&beside, bytes))
             .and_then(|()| std::fs::rename(&beside, store));
         if let Err(error) = written {
-            tracing::warn!(%error, "could not remember the look at {}", path.display());
+            tracing::warn!(%error, "could not save the binary fingerprint for {}", path.display());
         }
     }
     Some(seen)
 }
 
-/// The upkeep job that takes the first look at this build and at the program
+/// The maintenance job that takes the first look at this build and at the program
 /// this computer starts at login. Once both are remembered it reads nothing.
-pub fn learn_the_programs(registered: Option<PathBuf>) -> crate::upkeep::Job {
+pub fn learn_the_programs(registered: Option<PathBuf>) -> crate::maintenance::Job {
     let mut said = false;
-    crate::upkeep::Job::new("program looks", Duration::from_secs(3600), move |pace| {
+    crate::maintenance::Job::new("binary fingerprints", Duration::from_secs(3600), move |pace| {
         if let Some(ours) = program() {
             if learn(&ours, pace).is_some() && !said {
                 said = true;
@@ -216,7 +216,7 @@ pub fn learn_the_programs(registered: Option<PathBuf>) -> crate::upkeep::Job {
         if let Some(registered) = &registered {
             learn(registered, pace);
         }
-        crate::upkeep::Turn::Done
+        crate::maintenance::Turn::Done
     })
 }
 
@@ -229,7 +229,7 @@ pub fn print_of(seen: &Seen) -> String {
 ///
 /// A build is tens of megabytes. Reading and hashing all of it every ten
 /// seconds to ask "has it changed?" costs megabytes a second forever and
-/// answers no every single time — on the owner's machine that one question was
+/// answers no every single time — on the user's machine that one question was
 /// 87 MB of reading in every half minute the app sat idle. Installing a build
 /// writes a different file: its length, the time it was last written and its
 /// identity on this disk cannot all stay as they were. So the cheap three are
@@ -254,7 +254,7 @@ pub fn glance(path: &Path) -> Option<Glance> {
     })
 }
 
-/// Which file this is on this disk, where the computer says so. An install
+/// The file's identity on this disk, where the OS reports one. An install
 /// that writes a new file and renames it over the old one keeps the name and
 /// changes this.
 #[cfg(unix)]
@@ -302,11 +302,11 @@ pub fn a_newer_build_is_there(before: Option<Seen>, now: Option<Seen>) -> bool {
 /// Whether the program file that moved is another build than the one this
 /// copy started beside.
 ///
-/// The file did move, or nobody would be asking. If what it held at start
-/// was never read — it moved in this copy's first minutes, before upkeep got
+/// The file did move, or nobody would be asking. If its contents at start
+/// was never read — it moved in this copy's first minutes, before maintenance got
 /// to it — there is nothing to compare with, and a file that can be read now
 /// counts as replaced: a restart nobody needed costs a second, a newer build
-/// left unnoticed costs the reader the update.
+/// left unnoticed costs the user the update.
 fn replaced(before: Option<Seen>, now: Option<Seen>) -> bool {
     match before {
         Some(_) => a_newer_build_is_there(before, now),
@@ -317,8 +317,8 @@ fn replaced(before: Option<Seen>, now: Option<Seen>) -> bool {
 /// Whether something will start this program again if it stops.
 ///
 /// Handing over is only ever right when somebody is there to catch it. Started
-/// by hand, exiting would leave the reader with nothing running and no word of
-/// why — so this copy stays where it is and lets the reader restart it.
+/// manually, exiting would leave the user with nothing running and no word of
+/// why — so this copy stays where it is and lets the user restart it.
 ///
 /// Windows keeps its own list and hands out no such mark; a scheduled task does
 /// not restart a program that exits, so nothing hands over there.
@@ -348,7 +348,7 @@ pub fn started_by_this_computer() -> bool {
 /// already the conditions for handing over to a newer build, and a restart the
 /// reader asked for is the same move made on purpose.
 ///
-/// A copy started by hand in a terminal answers false. Exiting there would
+/// A copy started manually in a terminal answers false. Exiting there would
 /// take the board away and leave nobody to bring it back, which is not a
 /// restart — it is a stop with a friendly name on the button.
 pub fn can_come_back() -> bool {
@@ -359,12 +359,12 @@ pub fn can_come_back() -> bool {
 /// Stop, so the thing watching starts this program again.
 ///
 /// The wait is for the answer already on its way to the browser: exiting
-/// underneath it would show the reader a failed request for a restart that
+/// underneath it would show the user a failed request for a restart that
 /// actually worked.
 pub fn come_back_now() {
     tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-        tracing::info!("restarting at the reader's request");
+        tracing::info!("restarting at the user's request");
         std::process::exit(0);
     });
 }
@@ -381,7 +381,7 @@ pub fn stand_down_for_a_newer_build(registered: PathBuf) {
         return;
     }
     // A registration written by an older build brings the program back only
-    // when it dies, so standing down on purpose under that rule leaves the
+    // when it dies, so shutting down on purpose under that rule leaves the
     // reader with nothing running — worse than the stale build they had. One
     // line, and they know what to type.
     if crate::service::registration_comes_back_however_it_stops() != Some(true) {
@@ -395,11 +395,11 @@ pub fn stand_down_for_a_newer_build(registered: PathBuf) {
         return;
     }
     // What the file was when this copy started. What it holds is read by
-    // upkeep, once per build (`learn_the_programs`), and asked for only if the
+    // maintenance, once per build (`learn_the_programs`), and asked for only if the
     // file ever moves.
     let Some(at_start) = glance(&registered) else {
         tracing::warn!(
-            "the program this computer starts at login could not be read at {}, \
+            "the program this computer starts at login could not be loaded at {}, \
              so a newer build installed over it will not be noticed until the next restart",
             registered.display()
         );
@@ -442,13 +442,13 @@ pub fn stand_down_for_a_newer_build(registered: PathBuf) {
             }
             if settled.is_none() {
                 tracing::warn!(
-                    "{} is gone from {}, standing down so this computer can start whatever replaced it",
+                    "{} has been removed from {}, shutting down so this computer can start whatever replaced it",
                     crate::identity::DISPLAY,
                     registered.display()
                 );
             } else {
                 tracing::info!(
-                    "a newer build of {} was installed at {}, standing down so it takes over",
+                    "a newer build of {} was installed at {}, shutting down so it takes over",
                     crate::identity::DISPLAY,
                     registered.display()
                 );
@@ -462,7 +462,7 @@ pub fn stand_down_for_a_newer_build(registered: PathBuf) {
  * Finding one already there.
  * ------------------------------------------------------------------ */
 
-/// What a copy already holding the port says about itself.
+/// What a copy already bound to the port reports about itself.
 #[derive(Debug, Default, Deserialize)]
 pub struct Answering {
     pub product: Option<String>,
@@ -491,7 +491,7 @@ pub async fn who_is_there(port: u16) -> Option<Answering> {
 
 /// What to say, and what to exit with, when the port is already taken.
 ///
-/// Exit 0 when it is this product: nothing is wrong, the thing the reader
+/// Exit 0 when it is this product: nothing is wrong, the thing the user
 /// wanted running is running, and a failing exit code in a login script would
 /// turn that into an error report. A stranger on the port is a real failure and
 /// says so.
@@ -518,7 +518,7 @@ pub fn already_serving(
         said.push_str(&format!("  {line}\n"));
     }
     said.push_str(&format!(
-        "That copy is {} ({}), {}.\n",
+        "The running instance is {} ({}), {}.\n",
         who.version.as_deref().unwrap_or("of an unknown version"),
         who.build
             .as_deref()
@@ -540,7 +540,7 @@ pub fn already_serving(
 /// How long the copy on the port has been up, in words.
 ///
 /// A machine-readable moment, to the nanosecond, is the wrong answer to "how
-/// long has this been running" — the reader has to subtract it from the clock
+/// long has this been running" — the user has to subtract it from the clock
 /// themselves. Nothing when the moment cannot be read, rather than a wrong
 /// number.
 pub fn started_ago(since: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {

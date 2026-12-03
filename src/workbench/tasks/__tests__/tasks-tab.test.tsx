@@ -80,7 +80,7 @@ describe('task grouping and filtering', () => {
     expect(tasksChangedFor(JSON.stringify({ type: 'tasks.changed', projectId: 'p1', number: 2 }), 'p1')).toBe(true);
     expect(tasksChangedFor(JSON.stringify({ kind: 'tasks.changed', projectId: 'p1' }), 'p1')).toBe(true);
     expect(tasksChangedFor(JSON.stringify({ type: 'tasks.changed', projectId: 'p2' }), 'p1')).toBe(false);
-    expect(tasksChangedFor('{"kind":"running","holds":[]}', 'p1')).toBe(false);
+    expect(tasksChangedFor('{"kind":"running","sessions":[]}', 'p1')).toBe(false);
   });
 });
 
@@ -112,7 +112,7 @@ describe('the Tasks tab', () => {
     expect(within(loose).getByText('Unassigned')).toBeInTheDocument();
   });
 
-  it('opens a detail panel with the card, its history and the owner actions', async () => {
+  it('opens a detail panel with the card, its history and the user actions', async () => {
     render(<TasksTab projectId="p1" />);
     fireEvent.click(await screen.findByText('Current work'));
     const detail = await screen.findByTestId('task-detail');
@@ -182,28 +182,28 @@ describe('the Tasks tab', () => {
     expect(within(detail).queryByRole('textbox', { name: 'Reason' })).toBeNull();
   });
 
-  it('marks a row whose plan change waits for the owner, and one finished with shortfalls', async () => {
+  it('marks a row whose plan change waits for the user, and one finished with unmet criteria', async () => {
     list.mockResolvedValue([
       makeTask({ number: 1, title: 'Amended', status: 'in_progress', pendingAmend: { outcome: 'x', criteria: [] } }),
-      makeTask({ number: 2, title: 'Short', status: 'done', shortfalls: true }),
+      makeTask({ number: 2, title: 'Short', status: 'done', unmetCriteria: true }),
     ]);
     render(<TasksTab projectId="p1" />);
     const amended = (await screen.findByText('Amended')).closest('[data-testid="task-row"]') as HTMLElement;
     expect(within(amended).getByTestId('task-row-amend')).toHaveTextContent('Plan change');
-    expect(within(amended).queryByTestId('task-row-shortfalls')).toBeNull();
+    expect(within(amended).queryByTestId('task-row-unmet-criteria')).toBeNull();
     const group = screen.getAllByTestId('task-group').find((g) => g.getAttribute('data-status') === 'done')!;
     fireEvent.click(within(group).getByRole('button', { name: /Done/ }));
     const short = within(group).getByText('Short').closest('[data-testid="task-row"]') as HTMLElement;
-    expect(within(short).getByRole('img', { name: 'Finished with shortfalls' })).toBeInTheDocument();
+    expect(within(short).getByRole('img', { name: 'Finished with unmet criteria' })).toBeInTheDocument();
   });
 
   it('reads the list again when the feed says the tasks changed', async () => {
     render(<TasksTab projectId="p1" />);
     await screen.findByText('Current work');
     expect(list).toHaveBeenCalledTimes(1);
-    list.mockResolvedValue([...tasks, makeTask({ number: 8, title: 'Brand new', status: 'todo' })]);
+    list.mockResolvedValue([...tasks, makeTask({ number: 8, title: 'Fresh task', status: 'todo' })]);
     feed.forEach((l) => l.frame(JSON.stringify({ type: 'tasks.changed', projectId: 'p1', number: 8 })));
-    expect(await screen.findByText('Brand new')).toBeVisible();
+    expect(await screen.findByText('Fresh task')).toBeVisible();
     feed.forEach((l) => l.frame(JSON.stringify({ type: 'tasks.changed', projectId: 'other', number: 1 })));
     expect(list).toHaveBeenCalledTimes(2);
   });

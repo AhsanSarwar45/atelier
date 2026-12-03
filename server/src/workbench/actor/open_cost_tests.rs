@@ -12,7 +12,7 @@ const PROJECT: &str = "/here";
 
 fn a_chat(id: &str) -> Session {
     Session {
-        id: id.into(), brand: "claude".into(), external_id: Some(format!("thread-{id}")),
+        id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
         project_id: "here".into(), project_path: PROJECT.into(), cwd: PROJECT.into(),
         model: Some("opus".into()), permission_mode: "default".into(), effort: None,
         collaboration_mode: None, profile: None, title: None, state: "idle".into(),
@@ -34,7 +34,7 @@ fn history(id: &str, messages: usize, times: usize) -> Vec<Event> {
         written.push(serde_json::from_value::<Event>(event).unwrap());
     };
     add("session.started", json!({}));
-    add("agent.started", json!({"agentId": "helper", "toolCallId": "call-helper", "what": "Looks around"}));
+    add("agent.started", json!({"agentId": "subagent", "toolCallId": "call-subagent", "what": "Looks around"}));
     for round in 0..times {
         add("session.pinned", json!({
             "permissionMode": null, "model": null, "effort": null, "collaborationMode": null,
@@ -51,7 +51,7 @@ fn history(id: &str, messages: usize, times: usize) -> Vec<Event> {
         add("cost", json!({"cost": round}));
         add("todo", json!({"items": [{"content": format!("step {round}"), "status": "pending"}]}));
         add("thinking.progress", json!({"tokens": round}));
-        add("agent.progress", json!({"agentId": "helper", "state": "running", "what": format!("step {round}")}));
+        add("agent.progress", json!({"agentId": "subagent", "state": "running", "what": format!("step {round}")}));
     }
     for message in 0..messages {
         let message_id = format!("answer-{message}");
@@ -119,8 +119,8 @@ fn an_old_chat_opens_on_the_settings_its_whole_history_adds_up_to() {
     let every_event = drawn(&crate::workbench::projection::fold_all(&written).view);
     let opened = drawn(&crate::workbench::projection::fold_all(&parts.history).view);
     assert_eq!(opened, every_event, "the open draws what the whole history adds up to");
-    let helper = parts.agents.iter().find(|agent| agent["agentId"] == "helper" || agent["id"] == "helper");
-    assert!(helper.is_some(), "the helper the chat started is on the open: {:?}", parts.agents);
+    let subagent = parts.agents.iter().find(|agent| agent["agentId"] == "subagent" || agent["id"] == "subagent");
+    assert!(subagent.is_some(), "the subagent the chat started is on the open: {:?}", parts.agents);
 }
 
 /// What an open needs is the chat's row with its current settings and status,
@@ -139,8 +139,8 @@ fn a_chat_opens_on_a_handful_of_pages() {
     }
 }
 
-/// A chat that ran hundreds of helpers, then kept working.
-fn a_chat_of_many_helpers(id: &str, helpers: usize, events: usize) -> Vec<Event> {
+/// A chat that ran hundreds of subagents, then kept working.
+fn a_chat_of_many_subagents(id: &str, subagents: usize, events: usize) -> Vec<Event> {
     let mut written = Vec::new();
     let mut seq = 0;
     let mut add = |kind: &str, fields: serde_json::Value| {
@@ -150,12 +150,12 @@ fn a_chat_of_many_helpers(id: &str, helpers: usize, events: usize) -> Vec<Event>
         written.push(serde_json::from_value::<Event>(event).unwrap());
     };
     add("session.started", json!({}));
-    for helper in 0..helpers {
-        let call = format!("spawn-{helper}");
+    for subagent in 0..subagents {
+        let call = format!("spawn-{subagent}");
         add("tool.started", json!({"toolCallId": call, "name": "Task", "title": "Look into it", "input": {"prompt": "x".repeat(800)}}));
-        add("agent.started", json!({"agentId": format!("helper-{helper}"), "toolCallId": call, "kind": "helper",
-            "what": format!("Look into part {helper} and report back"), "agentType": "general-purpose", "model": null}));
-        add("agent.finished", json!({"agentId": format!("helper-{helper}"), "state": "done", "seconds": 30, "tokens": 9000,
+        add("agent.started", json!({"agentId": format!("subagent-{subagent}"), "toolCallId": call, "kind": "subagent",
+            "what": format!("Look into part {subagent} and report back"), "agentType": "general-purpose", "model": null}));
+        add("agent.finished", json!({"agentId": format!("subagent-{subagent}"), "state": "done", "seconds": 30, "tokens": 9000,
             "calls": 12, "model": null, "result": "y".repeat(600)}));
     }
     for step in 0..events {
@@ -171,39 +171,39 @@ fn a_chat_of_many_helpers(id: &str, helpers: usize, events: usize) -> Vec<Event>
 
 /// An older chat's items are built from its log when the database is first
 /// opened, before anything else is served. A chat that ran hundreds of
-/// helpers must build about as fast as one that ran none.
+/// subagents must build about as fast as one that ran none.
 #[test]
-fn an_old_chat_of_many_helpers_moves_off_the_log_at_the_pace_of_one_without() {
-    let moved_in = |id: &str, helpers: usize, events: usize| {
+fn an_old_chat_of_many_subagents_moves_off_the_log_at_the_pace_of_one_without() {
+    let moved_in = |id: &str, subagents: usize, events: usize| {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("workbench.db");
         drop(Store::open(&path).unwrap());
-        crate::workbench::store::write_old_log(&path, &a_chat_of_many_helpers(id, helpers, events));
+        crate::workbench::store::write_old_log(&path, &a_chat_of_many_subagents(id, subagents, events));
         let started = std::time::Instant::now();
         let store = Store::open(&path).unwrap();
         let elapsed = started.elapsed();
         assert!(store.newest_seq(id).unwrap() > events as i64);
         elapsed
     };
-    // The helpers themselves are moved first and not counted: only what the
+    // The subagents themselves are moved first and not counted: only what the
     // events after them cost.
-    let pace = |id: &str, helpers: usize| {
-        moved_in(id, helpers, 4_000).saturating_sub(moved_in(id, helpers, 4))
+    let pace = |id: &str, subagents: usize| {
+        moved_in(id, subagents, 4_000).saturating_sub(moved_in(id, subagents, 4))
     };
     let without = pace("few", 0);
     let with = pace("many", 800);
-    println!("chat moved in {without:?} with no helpers and {with:?} after 800 helpers");
-    assert!(with < without * 3, "chat moved in {with:?} after 800 helpers and {without:?} with none: each event copies the helpers");
+    println!("chat moved in {without:?} with no subagents and {with:?} after 800 subagents");
+    assert!(with < without * 3, "chat moved in {with:?} after 800 subagents and {without:?} with none: each event copies the subagents");
 }
 
 /// Each event a working chat writes is projected in its own write, so a
-/// chat's helpers must not make that write slower either.
+/// chat's subagents must not make that write slower either.
 #[test]
-fn a_chat_of_many_helpers_writes_each_event_at_the_pace_of_one_without() {
+fn a_chat_of_many_subagents_writes_each_event_at_the_pace_of_one_without() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("workbench.db");
-    let pace = |id: &str, helpers: usize| {
-        let written = a_chat_of_many_helpers(id, helpers, 2_000);
+    let pace = |id: &str, subagents: usize| {
+        let written = a_chat_of_many_subagents(id, subagents, 2_000);
         let (before, after) = written.split_at(written.len() - 2_000);
         write(&path, id, before);
         let store = Store::open(&path).unwrap();
@@ -215,7 +215,7 @@ fn a_chat_of_many_helpers_writes_each_event_at_the_pace_of_one_without() {
     };
     let without = pace("few", 0);
     let with = pace("many", 800);
-    println!("2000 events written in {without:?} with no helpers and {with:?} after 800 helpers");
-    assert!(with < without * 3, "2000 events written in {with:?} after 800 helpers and {without:?} with none: each event copies the helpers");
+    println!("2000 events written in {without:?} with no subagents and {with:?} after 800 subagents");
+    assert!(with < without * 3, "2000 events written in {with:?} after 800 subagents and {without:?} with none: each event copies the subagents");
 }
 

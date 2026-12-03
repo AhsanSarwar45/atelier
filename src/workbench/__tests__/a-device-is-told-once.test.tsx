@@ -2,7 +2,7 @@
  * What a window announces to the device it is open on, and what it keeps quiet.
  *
  * A page that announced everything already in the tray would fire a handful of
- * system notifications every time the owner opened a tab — for chats he read
+ * system notifications every time the user opened a tab — for chats they read
  * yesterday, in states nothing has changed about. So opening a page is not
  * news: the first answer from the server is a reading, not an event, and only
  * what moves after it is announced.
@@ -25,7 +25,7 @@ vi.mock('@/workbench/notification-preferences', async () => {
   return {
     ...real,
     showDeviceNotification: (...args: unknown[]) => shown(...args),
-    // The owner has device notifications on; that is the setting under test.
+    // The user has device notifications on; that is the setting under test.
     readNotificationPreferences: () => ({ needsAction: true, updates: true, device: true }),
     useNotificationPreferences: () => ({
       preferences: { needsAction: true, updates: true, device: true },

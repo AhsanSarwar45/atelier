@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
@@ -74,7 +75,7 @@ test('a long checklist opens folded and scrolls when it is opened', async ({ pag
       ...base,
       seq: 1,
       type: 'session.started',
-      brand: 'claude',
+      provider: 'claude',
       externalId: 'fixture',
       model: 'claude-opus-5[1m]',
       cwd: projectPath,
@@ -124,13 +125,13 @@ test('a long checklist opens folded and scrolls when it is opened', async ({ pag
   const row = {
     sessionId: CHAT,
     externalId: 'fixture',
-    brand: 'claude',
+    provider: 'claude',
     title: 'Local models',
     state: 'idle',
     lastActiveAt: new Date(0).toISOString(),
     cwdHint: projectPath,
     runningElsewhere: false,
-    held: null,
+    externalSession: null,
   };
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [row] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) =>
@@ -158,7 +159,7 @@ test('a long checklist opens folded and scrolls when it is opened', async ({ pag
     await expect(panel).toHaveAttribute('data-expanded', 'no');
     await page.screenshot({ path: join(SHOT, 'opened.png') });
 
-    // Unfolded by hand: every row is reachable, inside a box with a ceiling.
+    // Unfolded manually: every row is reachable, inside a box with a limit.
     await page.getByRole('button', { name: /checklist/i }).click();
     await expect(panel).toHaveAttribute('data-expanded', 'yes');
     await expect(page.locator('[data-testid="todo-item"]')).toHaveCount(TITLES.length);

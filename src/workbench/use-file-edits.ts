@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Editing one open file: what the reader has typed, what is on disk, and what
+ * Editing one open file: what the user has typed, what is on disk, and what
  * to do when those two stopped being the same thing (bw-g3o3.8).
  *
  * The viewer is handed its file rather than fetching one, and this keeps that
@@ -15,7 +15,7 @@
  *   usually an agent working in the same checkout, and a viewer showing a
  *   version from four minutes ago is worse than useless.
  * - Something typed, and the file moved: say so and ask. Taking the new text
- *   would throw the reader's work away; ignoring it would let them save over
+ *   would throw the user's work away; ignoring it would let them save over
  *   somebody else's. Neither is ours to choose, so both are offered.
  *
  * The digest is what makes the second case honest all the way down. Every read
@@ -40,7 +40,7 @@ export interface FileOnDisk {
 
 /** What a viewer needs to let a file be edited, saved, and told about. */
 export interface FileEdits {
-  /** The text to show: the reader's, once they have typed anything. */
+  /** The text to show: the user's, once they have typed anything. */
   text: string;
   /** Whether the editor takes keystrokes. False until the file is opened up. */
   editable: boolean;
@@ -113,7 +113,7 @@ export function useFileEdits(path: string | null, read: FileOnDisk | null): File
     if (read.text === disk.text) {
       // The same text under a digest we had not seen — a save of our own
       // coming back, or a rewrite with identical contents. Take the digest so
-      // the next save is checked against it, and leave the reader alone.
+      // the next save is checked against it, and leave the user alone.
       setDisk({ text: read.text, sha: read.sha });
       return;
     }
@@ -163,7 +163,7 @@ export function useFileEdits(path: string | null, read: FileOnDisk | null): File
       if (failure instanceof ApiError && failure.status === 409) {
         // The file moved between the read and the save. The refusal carries
         // the digest of what is there now but not its text, so fetch that and
-        // put the same two choices in front of the reader as a watched change.
+        // put the same two choices in front of the user as a watched change.
         setError('The file changed on disk since it was opened.');
         try {
           const now = await api.fs.read(path);

@@ -1,11 +1,11 @@
 /**
  * One row of a conversation, and everything a row is made of.
  *
- * Every row remembers itself. A conversation of two hundred messages redrew all
- * two hundred whenever one word arrived — each one's markdown parsed again, each
- * one's code coloured again, each diff worked out again — because the rows were
- * built inline in the chat and shared its every pass. Held apart and remembered
- * against their own item, only the row that changed is built again; the fold in
+ * Every row is memoized. A conversation of two hundred messages re-rendered all
+ * two hundred whenever one token arrived (each one's markdown parsed again, each
+ * one's code highlighted again, each diff recomputed) because the rows were
+ * built inline in the chat and re-rendered with it. As separate components
+ * memoized on their own item, only the row that changed re-renders; the fold in
  * use-session.ts keeps every untouched item's identity, which is what makes that
  * true (bw-uiyz.5).
  *
@@ -15,13 +15,12 @@
 
 import { createContext, memo, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 
-import { request } from '@/lib/api';
 
 import { Ban, Bot, Brain, Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Grid3x3, Hand, MessageSquare, RotateCcw, Workflow } from 'lucide-react';
 
+import { FILE_BADGE_CLASS, FILE_KINDS, fileKind } from '@/components/file-kinds';
 import { MarkdownBody, type Mentions } from '@/components/markdown-body';
 import { Badge, BadgeDot } from '@/components/ui/badge';
-import { FILE_BADGE_CLASS, FILE_KINDS, fileKind } from '@/components/file-kinds';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
@@ -30,43 +29,44 @@ import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { RadioGroup, RadioGroupItem, RadioGroupOption } from '@/components/ui/radio-group';
 import { Row } from '@/components/ui/row';
+import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
-import { Spinner } from '@/components/ui/spinner';
+import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import type { Doing } from '@/workbench/chat-state';
-import { forHowLong } from '@/workbench/elapsed';
-import { SUMMARY_HELD_AT, summaryFill } from '@/workbench/summarising';
-import { languageOf, languagesOf, paint, paintLines } from '@/workbench/colouring';
-import { DiffTable } from '@/workbench/diff-table';
-import type { TranscriptTool } from '@/workbench/fold';
-import { diffLines, hunksToRows } from '@/workbench/line-diff';
-import { NEEDS_SIGNING_IN, opensOn, saidBy, type MachineRow } from '@/workbench/machine-lines';
-import { lookOf, markOf } from '@/workbench/machine-look';
-import { ChatSignIn } from '@/workbench/sign-in-dialog';
-import { attachmentMarker, attachmentsIn } from '@/workbench/mentions';
 import { AttachmentGrid, shownFrom } from '@/workbench/attachment-grid';
-import { useMessageActions } from '@/workbench/message-menu';
-import { ownerAnswers } from '@/workbench/owner-answer';
-import { withoutProposedPlans } from '@/workbench/proposed-plan';
-import { ImageComparisonView } from '@/workbench/image-comparison';
 import { comparisonSpecs } from '@/workbench/chat-media';
+import type { Doing } from '@/workbench/chat-state';
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
 import { widgetSpecs } from '@/workbench/chat-widgets';
-import { colourOfBand, lookOfRan, markOfRan } from '@/workbench/ran-look';
-import { ranOfAcp, whatItRan, whileItRuns } from '@/workbench/said-what-it-ran';
-import { ANSWERED_BY_APP, NOBODY_ANSWERED, refuses } from '@/workbench/protocol';
-import type { AskOption, ImagePayload, OnLook } from '@/workbench/protocol';
-import { Chipped, Line, SplitPaths, withChips } from '@/workbench/split-paths';
+import { languageOf, languagesOf, paint, paintLines } from '@/workbench/colouring';
+import { SUMMARY_FILL_CAP, summaryFill } from '@/workbench/compaction-progress';
+import { DiffTable } from '@/workbench/diff-table';
+import { forHowLong } from '@/workbench/elapsed';
+import type { TranscriptTool } from '@/workbench/fold';
+import { ImageComparisonView } from '@/workbench/image-comparison';
+import { diffLines, hunksToRows } from '@/workbench/line-diff';
+import { attachmentMarker, attachmentsIn } from '@/workbench/mentions';
+import { useMessageActions } from '@/workbench/message-menu';
+import { ownerAnswers } from '@/workbench/owner-answer';
 import { ChipsInAControl, PathChip } from '@/workbench/path-chip';
+import { withoutProposedPlans } from '@/workbench/proposed-plan';
+import type { AskOption, ImagePayload, OnLook } from '@/workbench/protocol';
+import { ANSWERED_BY_APP, NOBODY_ANSWERED, refuses } from '@/workbench/protocol';
+import { colourOfBand, lookOfRan, markOfRan } from '@/workbench/ran-look';
+import { ChatSignIn } from '@/workbench/sign-in-dialog';
+import { Chipped, Line, SplitPaths, withChips } from '@/workbench/split-paths';
+import { lookOf, markOf } from '@/workbench/system-message-style';
+import { NEEDS_SIGNING_IN, opensOn, saidBy, type MachineRow } from '@/workbench/system-messages';
+import { ranOfAcp, whatItRan, whileItRuns } from '@/workbench/tool-call-summary';
 import { sendCommand, useLatestItem, type TranscriptItem } from '@/workbench/use-session';
 
 /**
  * One permission card. Collapses to its answer once the human has clicked.
  *
- * `sentBy` and `askedBy` are set when a SENT-OFF agent raised the question. The
+ * `sentBy` and `askedBy` are set when a SUBAGENT raised the question. The
  * card then says whose question it is, because a card that reads as the chat's
- * own when a helper raised it is asking the reader to allow something nobody in
+ * own when a subagent raised it is asking the user to allow something nobody in
  * front of them chose to do (docs/agent-workbench.md §8.2.7).
  */
 export const PermissionCard = memo(function PermissionCard({
@@ -101,9 +101,9 @@ export const PermissionCard = memo(function PermissionCard({
   const [pending, setPending] = useState<string | null>(null);
   const [answer, setAnswer] = useState('');
   // What it says about who is asking. A brief where the row had one, and the
-  // plain fact where it did not: either way the reader is told this is not the
+  // plain fact where it did not: either way the user is told this is not the
   // agent they are talking to.
-  const raisedBy = sentBy ? askedBy || 'an agent this chat sent off' : null;
+  const raisedBy = sentBy ? askedBy || 'a subagent of this chat' : null;
 
   if (chosen) {
     // What was chosen is an option id in the agent's own vocabulary — Claude
@@ -112,18 +112,18 @@ export const PermissionCard = memo(function PermissionCard({
     // protocol's word and is the same everywhere, and the option it belongs to
     // is right here. Comparing the id against "deny" instead meant that
     // pressing No on a real ACP card left the card reading "Denied · Edit
-    // notes.txt" only in a test: live, it said "Allowed" for a tool the person
+    // notes.txt" only in a test: live, it said "Allowed" for a tool the user
     // had just refused (bw-t26l.20).
     // A card can also be settled by nobody. Stopping a turn, or losing the
     // provider under it, closes every card still open and marks it with
     // NOBODY_ANSWERED — a word no agent offers as an option, so it matched
     // nothing here and fell through the `?? 'allow_once'` below to be drawn as
-    // ALLOWED. A card saying the owner allowed a tool he never answered is the
+    // ALLOWED. A card saying the user allowed a tool they never answered is the
     // one thing a permission card exists to prevent (bw-t26l.20).
-    // A card the app answered says so. "Allowed" is a sentence about the
+    // A card the app responded says so. "Allowed" is a sentence about the
     // owner — it is what every other resolved card on this screen means — and
-    // in the app's own permission mode he was never asked. A record of
-    // approvals he cannot tell apart from his own is the thing that would make
+    // in the app's own permission mode they were never asked. A record of
+    // approvals they cannot tell apart from their own is the thing that would make
     // the mode untrustworthy (bw-0z25.1).
     const answered =
       chosen === NOBODY_ANSWERED
@@ -266,7 +266,7 @@ function cutSize(text: string): number | null {
   return ending ? text.length - ending[0].length + Number(ending[1]) : null;
 }
 
-/** How many lines of a diff are drawn before the reader asks for the rest. */
+/** How many lines of a diff are drawn before the user asks for the rest. */
 const COLLAPSED = 12;
 
 /** How much of one line is drawn. */
@@ -277,7 +277,7 @@ const LINE_CHARS = 500;
  *
  * The wire caps an edit at four hundred lines, but a line has no cap of its
  * own: a base64 image written in one line crossed as one line of hundreds of
- * thousands of characters, wrapped into thousands of rows, and the reader
+ * thousands of characters, wrapped into thousands of rows, and the user
  * scrolled for miles to get past one card (bw-p7xm).
  */
 function clipLine(text: string | null): string | null {
@@ -288,7 +288,7 @@ function clipLine(text: string | null): string | null {
 /**
  * How much changed, as the header says it.
  *
- * A count is the unit the reader thinks in, and unlike a character count it
+ * A count is the unit the user thinks in, and unlike a character count it
  * survives the wire: the server works it out before it cuts the text, so it is
  * exact even for an edit whose lines could not all be carried (bw-vl3q.3).
  */
@@ -359,7 +359,7 @@ function DiffView({ diff }: { diff: NonNullable<TranscriptTool['diff']> }) {
         <>
           {/* Open or closed, the diff scrolls inside itself rather than
               pushing the conversation off the screen — a change of four
-              hundred lines, or a dozen long ones, is a change the reader
+              hundred lines, or a dozen long ones, is a change the user
               should be able to skim past. */}
           <div className="max-h-[36rem] overflow-auto">
             <DiffTable rows={shown} language={language} />
@@ -444,7 +444,7 @@ function Body({
 /**
  * A body's text, coloured, keeping the line numbers a file read hands back.
  *
- * The kit returns a file the way `cat -n` does — the number, a tab, the line —
+ * The SDK returns a file the way `cat -n` does — the number, a tab, the line —
  * and colouring that whole thing paints every line number as a number literal.
  * The numbers are lifted out, drawn grey, and only the code is painted
  * (bw-4wcd.2).
@@ -507,9 +507,9 @@ export function whatItWasAsked(input: Record<string, unknown>): string {
 }
 
 /**
- * Whether one row is open. Closed until the reader opens it, and his click is
+ * Whether one row is open. Closed until the user opens it, and their click is
  * the only thing that decides — there is no longer a control that opens every
- * row at once, and what he does not want to read he switches off by name
+ * row at once, and what they do not want to read they switch off by name
  * (bw-jkh2.13).
  *
  * A row that carries a diff is the exception, and opens itself: the diff IS
@@ -529,37 +529,37 @@ export function useOpen(start = false): [boolean, (open: boolean) => void] {
  * output in chat for that" (bw-1u1, docs/agent-workbench.md §8.2.4).
  */
 /**
- * The mark every row a SENT-OFF agent produced carries: stepped in, with a line
+ * The mark every row a SUBAGENT produced carries: stepped in, with a line
  * down its left. One constant for the three kinds of row it can be — a command,
- * a sentence, a thought — because a helper's work reading as one block is the
+ * a sentence, a thought — because a subagent's work reading as one block is the
  * whole point, and three hand-written indents drift (bw-7ks.22.2).
  */
-export const SENT_OFF = 'ml-6 border-l-2 border-violet-500/50 pl-3';
+export const SUBAGENT_RAIL = 'ml-6 border-l-2 border-violet-500/50 pl-3';
 
 /**
- * Whether a helper produced this row, from the call it says it came from.
+ * Whether a subagent produced this row, from the call it says it came from.
  *
  * Asked loosely on purpose. A row folded from a chat's own record — and a row
  * that reached the browser in a frame an older sidecar wrote — carries no such
  * field at all rather than an empty one, and a strict `!== null` reads that
- * absence as a helper. Every message in the chat then wore the rail, and the
- * indent it adds beats the margin that holds the reader's own words to the
- * right, so his messages moved to the wrong end of the page (bw-jkh2.15).
+ * absence as a subagent. Every message in the chat then wore the rail, and the
+ * indent it adds beats the margin that holds the user's own messages to the
+ * right, so the user's messages moved to the wrong end of the page (bw-jkh2.15).
  */
-export const sentOff = (parentId: string | null | undefined): boolean => parentId != null;
+export const fromSubagentCall = (parentId: string | null | undefined): boolean => parentId != null;
 
 /**
- * Whether these rows are drawn inside the helper's own pane (agent-view.tsx).
+ * Whether these rows are drawn inside the subagent's own pane (agent-view.tsx).
  *
- * There every row is the helper's, so the rail that tells its rows apart from
+ * There every row is the subagent's, so the rail that tells its rows apart from
  * the chat's says nothing, and a stripe and an indent on every row of the pane
  * is all it adds.
  */
-export const InHelperPane = createContext(false);
+export const InSubagentPane = createContext(false);
 
-/** The rail's classes where it means something, and nothing in the helper's own pane. */
+/** The rail's classes where it means something, and nothing in the subagent's own pane. */
 function useRail(): string {
-  return useContext(InHelperPane) ? '' : SENT_OFF;
+  return useContext(InSubagentPane) ? '' : SUBAGENT_RAIL;
 }
 
 /**
@@ -595,7 +595,7 @@ export const ToolRow = memo(function ToolRow({
   const [detail, setDetail] = useState<Pick<typeof item, 'input' | 'output' | 'diff'> | null>(null);
   const shown = detail ? { ...item, ...detail } : item;
   // A paged transcript leaves its bodies on the server. They are wanted the
-  // moment the row is open — by the reader's click, or, on an edit row, by the
+  // moment the row is open — by the user's click, or, on an edit row, by the
   // row opening itself — so the fetch hangs off `open` and not off the click.
   useEffect(() => {
     if (!open || !item.detailsDeferred || detail || !sessionId) return;
@@ -632,12 +632,12 @@ export const ToolRow = memo(function ToolRow({
   // Paged transcripts intentionally defer command bodies. The server already
   // classified the bounded input before removing it, so recomputing from `{}`
   // would degrade a precise persisted title (for example "Waited for child")
-  // to a generic one ("Waited for a helper") after reload.
+  // to a generic one ("Waited for a subagent") after reload.
   const ran = item.detailsDeferred && !detail && item.ranKind
     ? { said: item.title, kind: item.ranKind, grave: item.ranGrave ?? false }
     : whatItRan(shown.name, shown.input);
   // What ACP said it is, when no rule here recognises the name. A floor, not a
-  // ceiling: a rule that knows the tool says what the call DID, and `execute`
+  // limit: a rule that knows the tool says what the call DID, and `execute`
   // says only that something ran (bw-t26l.20).
   const ranKind = ran?.kind ?? item.ranKind ?? ranOfAcp(item.acpKind) ?? undefined;
   const ranGrave = ran?.grave ?? item.ranGrave ?? false;
@@ -653,13 +653,13 @@ export const ToolRow = memo(function ToolRow({
     ? whileItRuns(ran.said)
     // Agent lifecycle/completion events carry the final actor-specific title.
     // Re-deriving it from the original prompt turns "reviewer finished" back
-    // into "Sent off a helper" after reload.
+    // into "Started a subagent" after reload.
     : ranKind === 'agent' && item.title !== item.name ? item.title : ran.said);
 
   return (
     <div
       data-testid={nested ? 'subagent-tool-row' : 'tool-row'}
-      // The call's own id, so a helper's words can be shown to hang off THIS
+      // The call's own id, so a subagent's words can be shown to hang off THIS
       // row rather than merely to be indented near it (bw-7ks.22.2).
       data-tool-id={item.id}
       data-tool-status={item.status}
@@ -689,7 +689,7 @@ export const ToolRow = memo(function ToolRow({
             <ChevronRight className={cn('h-3 w-3 shrink-0 transition-transform', open && 'rotate-90')} />
           )}
           {Mark && <Mark data-testid="tool-mark" className={cn('h-3 w-3 shrink-0', mark)} />}
-          {/* The row's own line is where the reader sees an address most often
+          {/* The row's own line is where the user sees an address most often
               — every command an agent runs opens with the folder it ran in — so
               the chips are here too, not only in the command behind the click.
               A span inside a button is fine; the conversation's own listener
@@ -720,7 +720,7 @@ export const ToolRow = memo(function ToolRow({
           )}
           <span className="ml-auto shrink-0 uppercase tracking-wide">{item.status}</span>
         </Row>
-        {/* What the agent this call sent away is doing NOW, in its own words.
+        {/* What the subagent this call started is doing NOW, in its own words.
             Only while it is still going: once the call is over, what it did is
             in its answer and this line is a stale guess (bw-7ks.22.2). */}
         {item.summary && item.status === 'running' && (
@@ -758,7 +758,7 @@ export const ToolRow = memo(function ToolRow({
           ))}
         </div>
       )}
-      {/* What the call answered with, when it answered with a picture. Under
+      {/* What the call answered with, when it answered with an image. Under
           the row rather than behind its click: a screenshot IS the answer, and
           an answer nobody can see without knowing to open the row is the
           failure this replaced (bw-t26l.20). */}
@@ -772,11 +772,11 @@ export const ToolRow = memo(function ToolRow({
 });
 /**
  * A line about the chat's own machinery: you stopped it, a busy service being
- * ridden out, the conversation folding itself up, a rule of yours refusing the
- * turn, an agent sent off, or a kind of message this app has no name for.
+ * ridden out, the conversation being compacted, a rule of yours refusing the
+ * turn, a subagent started, or a kind of message this app has no name for.
  *
  * It is a row of the same width and the same build as the commands around it,
- * in its family's colour (src/workbench/machine-lines.ts) — which is what makes
+ * in its family's colour (src/workbench/system-messages.ts) — which is what makes
  * an interrupt and a routine status ping tell themselves apart at a glance;
  * they used to be the same grey line (bw-jkh2, §8.2.4). It was tried as a small
  * chip centred on a hairline rule, which read as punctuation between the rows
@@ -791,8 +791,8 @@ export const ToolRow = memo(function ToolRow({
  * instead, which is what keeps a word arriving in a message from redrawing
  * every row above it (bw-uiyz.5).
  */
-export const MachineLine = memo(
-  function MachineLine({ row }: { row: MachineRow }) {
+export const SystemMessageLine = memo(
+  function SystemMessageLine({ row }: { row: MachineRow }) {
     const [open, setOpen] = useOpen();
     const look = lookOf(row.family);
     const Mark = markOf(row.family);
@@ -888,7 +888,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ item }: { item: Extra
   // the body begin with a conspicuous empty column (bw-s9e4.1).
   const text = item.text.trim();
   const firstLine = text.split('\n')[0] ?? '';
-  // Reasoning the brand withheld arrives as frames with no words: a heading with
+  // Reasoning the provider withheld arrives as frames with no words: a heading with
   // nothing under it says less than nothing (bw-f1q.14).
   if (!text) return null;
 
@@ -897,7 +897,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ item }: { item: Extra
       data-testid="thinking-block"
       data-done={item.done}
       data-sent-by={item.parentId ?? undefined}
-      className={cn('text-sm', sentOff(item.parentId) && rail)}
+      className={cn('text-sm', fromSubagentCall(item.parentId) && rail)}
     >
       <Row
         look="quiet"
@@ -939,7 +939,7 @@ function tookFor(ms: number): string {
 
 /**
  * A running call's count. Its own beat, so only this span redraws each second
- * and not the conversation around it (see WorkingLine). The brand's own count
+ * and not the conversation around it (see WorkingLine). The provider's own count
  * wins when it gives one; otherwise it counts from when the call began.
  */
 function RunningFor({ seconds, since }: { seconds: number; since: number }) {
@@ -983,17 +983,17 @@ export function WorkingLine({
   label: string;
   /**
    * What this particular one is, beside the label — the time a limit lifts, how
-   * many helpers are out. Null when the state carries nothing beyond itself.
+   * many subagents are running. Null when the state carries nothing beyond itself.
    */
   detail?: string | null;
   /**
    * What the bar fills against, in milliseconds. Null falls back to the median
-   * measured across this whole machine (summarising.ts).
+   * measured across this whole machine (compaction-progress.ts).
    */
   typicalMs?: number | null;
   /**
-   * Which of the things a chat does this is. Only summarising draws a bar —
-   * see summarising.ts for why it is the only state that can have one.
+   * Which of the things a chat does this is. Only compacting draws a bar —
+   * see compaction-progress.ts for why it is the only state that can have one.
    */
   doing?: Doing;
   /** When the current step began, or null when nothing is owed. */
@@ -1003,10 +1003,10 @@ export function WorkingLine({
    * the step already says everything there is to say.
    */
   turn: number | null;
-  /** The brand's own count for the call it is running, in seconds. */
+  /** The provider's own count for the call it is running, in seconds. */
   reported: number;
   waiting: boolean;
-  /** Thinking the brand did but withheld, as its own estimate of the size. */
+  /** Thinking the provider did but withheld, as its own estimate of the size. */
   thought: number;
 }) {
   const [, beat] = useReducer((n: number) => n + 1, 0);
@@ -1016,7 +1016,7 @@ export function WorkingLine({
   }, []);
 
   const counted = since ? Math.floor((Date.now() - since) / 1000) : 0;
-  // The brand's own count for the call it names, and our own only when it has
+  // The provider's own count for the call it names, and our own only when it has
   // not counted yet. Never the larger of the two: that is how one call's clock
   // ended up beside another call's name.
   const seconds = reported > 0 ? Math.round(reported) : counted;
@@ -1026,7 +1026,7 @@ export function WorkingLine({
   const turnSeconds = turn ? Math.floor((Date.now() - turn) / 1000) : 0;
   // The one state whose end can be predicted, and the one state that writes
   // nothing at all while it runs, so the clock is otherwise all a reader has.
-  const filling = doing === 'summarising' && since ? summaryFill(Date.now() - since, typicalMs ?? undefined) : null;
+  const filling = doing === 'compacting' && since ? summaryFill(Date.now() - since, typicalMs ?? undefined) : null;
 
   const line = (
     <div
@@ -1041,13 +1041,13 @@ export function WorkingLine({
       ) : (
         <Spinner className="shrink-0 text-primary" />
       )}
-      {/* Waiting on him is not the agent working, and the line must not pretend
+      {/* Waiting on them is not the agent working, and the line must not pretend
           otherwise — it is the one state where the screen is asking, not telling. */}
       <span className="min-w-0 truncate font-mono text-xs">
-        {waiting ? `Waiting for you · ${label}` : label}
+        {waiting ? `Needs input · ${label}` : label}
         {/* The word says which of the things this is; this says which one of
             them. A chat that has stopped until a limit lifts is the case that
-            makes it worth the room: "Retrying" on its own leaves the reader
+            makes it worth the room: "Retrying" on its own leaves the user
             with no idea whether to wait (bw-jaoz.14.8). Dropped when it only
             repeats the label, which a call in flight can make it do. */}
         {detail && detail !== label ? ` · ${detail}` : ''}
@@ -1075,27 +1075,27 @@ export function WorkingLine({
 
   if (filling === null) return line;
 
-  // Held at the far end and still going: the estimate was a median, so half of
-  // all runs get here. The bar stops claiming progress it cannot see and says
-  // only that it is still going.
-  const held = filling >= SUMMARY_HELD_AT;
+  // Capped at the end and still running: the estimate was a median, so half of
+  // all runs get here. The bar stops showing progress it cannot measure and
+  // pulses to show that it is still running.
+  const capped = filling >= SUMMARY_FILL_CAP;
   return (
     <div className="flex flex-col gap-1">
       {line}
       <Progress
-        data-testid="summarising-bar"
+        data-testid="compaction-progress-bar"
         data-fill={Math.round(filling * 100)}
-        data-held={held}
+        data-capped={capped}
         aria-label="Compaction progress"
         value={Math.round(filling * 100)}
         size="xs"
         // Fed a reading a second: it glides between them.
         pace="steady"
-        // Compact, which is what he asked for: a bar the width of the words
+        // Compact, which is what the user asked for: a bar the width of the words
         // above it reads as a bar. Stretched across the whole transcript it
         // read as a hairline rule under the line, and a rule is not a
         // measurement of anything.
-        className={cn('mx-1 w-40 max-w-full', held && 'animate-pulse')}
+        className={cn('mx-1 w-40 max-w-full', capped && 'animate-pulse')}
       />
     </div>
   );
@@ -1103,7 +1103,7 @@ export function WorkingLine({
 
 
 /**
- * What was said, by him or by the agent.
+ * What was said, by them or by the agent.
  *
  * The costly one: every message is markdown, parsed and coloured and searched
  * for the cards and reports it names. Remembered against its own item, so a word
@@ -1124,15 +1124,23 @@ const MessageRow = memo(function MessageRow({
   // Right-click, or a long press on a phone, for what can be done with it
   // (bw-yszdw).
   const actions = useMessageActions(item);
-  // A task card printed by `atelier task` is a card of its own, not a reply:
-  // no message box around it, so it is not a card inside a card.
-  const bare = !!item.presentedBy && !!item.widgets?.length && item.widgets.every((widget) => widget.type === 'task' || widget.type === 'grid');
+  // A message box holds only words. Every widget (a task card, a chart, a
+  // control, a root access grant) is a card of its own beside the words,
+  // never a card inside the box, whether a command printed it or the agent
+  // wrote it into a reply.
+  const files = shownFrom(item.role === 'user' ? 'user' : 'assistant', item.images);
+  const box = cn(
+    'rounded-lg px-3 py-2 text-sm leading-relaxed text-foreground',
+    item.role === 'user'
+      ? 'border-l-2 border-primary/70 bg-primary/15'
+      : 'border-r-2 border-muted-foreground/40 bg-muted/40',
+  );
   return (
     <>
     <div
       {...actions.box}
       data-testid={item.role === 'assistant' ? 'assistant-message' : 'user-message'}
-      // Which call this came from, when it came from a helper rather than from
+      // Which call this came from, when it came from a subagent rather than from
       // the agent you are talking to (bw-7ks.22.2).
       data-sent-by={sentBy ?? undefined}
       // The presenter call these widgets came from, when no reply carried
@@ -1142,35 +1150,38 @@ const MessageRow = memo(function MessageRow({
       data-actor-name={item.execution?.actorName ?? undefined}
       data-conversation-id={item.execution?.conversationId}
       data-parent-agent-id={item.execution?.parentActorId ?? undefined}
-      // The answer takes the column; what he typed stays narrower and to
+      // The answer takes the column; what they typed stays narrower and to
       // the right, which is what tells the two apart without a label.
       //
       // Each also wears an edge in its own colour, and the two sit on opposite
-      // sides — his on the left, the agent's on the right. A conversation is
+      // sides — theirs on the left, the agent's on the right. A conversation is
       // mostly commands, and a tint alone did not carry far enough down a page
       // of them to find a sentence by; the edge is what makes a message findable
       // at a scroll's speed (bw-jkh2.16, bw-jkh2.18). The violet rail is not
-      // used here: it means a HELPER wrote the row, and it wins over the
+      // used here: it means a SUBAGENT wrote the row, and it wins over the
       // speaker's own edge when both are true.
       //
       // The agent's side takes the column by being left to fill it, never by
       // being told to be the whole of it: a width of 100% is measured from the
-      // frame, not from where the message actually starts, so a helper's
-      // message — which is indented under the call that sent it — reached past
+      // frame, not from where the message actually starts, so a subagent's
+      // message — which is indented under the call that started it — reached past
       // the right edge by exactly that indent and gave the whole conversation a
       // sideways scrollbar (bw-n6yh.14).
       className={cn(
-        bare ? 'space-y-2 text-sm [&_[data-testid=chat-widget]]:my-0' : 'rounded-lg px-3 py-2 text-sm leading-relaxed',
-        bare ? null : item.role === 'user'
-          ? 'ml-auto max-w-[75ch] border-l-2 border-primary/70 bg-primary/15 text-foreground'
-          : 'border-r-2 border-muted-foreground/40 bg-muted/40 text-foreground',
-        sentOff(sentBy) && rail,
+        'space-y-2 text-sm [&_[data-testid=chat-widget]]:my-0',
+        item.role === 'user' && 'ml-auto max-w-[75ch]',
+        fromSubagentCall(sentBy) && rail,
       )}
     >
-      {/* His own message shows every file it carries; the agent's shows
+      {/* Their own message shows every file it carries; the agent's shows
           only what there is something to look at (bw-oamr.9). */}
-      <AttachmentGrid files={shownFrom(item.role === 'user' ? 'user' : 'assistant', item.images)} onLook={onLook} />
-      <RichMessageContent item={item} mentions={mentions} onLook={onLook} />
+      <RichMessageContent
+        item={item}
+        mentions={mentions}
+        onLook={onLook}
+        box={box}
+        head={files.length > 0 ? <AttachmentGrid key="files" files={files} onLook={onLook} /> : null}
+      />
     </div>
     {/* Beside the box, not in it: the menu is portalled out of the page but
         not out of React, and a press on it would bubble into the message's
@@ -1207,7 +1218,7 @@ function markFor(kind: string, line: string): MarkName {
 /** Who sent an answer recorded before messages said where they came from, read from its line. */
 function kindOfAnswer(line: string): string {
   if (line.startsWith('Workflow ')) return 'workflow';
-  if (/proposal|Just do it/.test(line)) return 'proposal';
+  if (/proposal|Skip task/.test(line)) return 'proposal';
   if (/grid|N\/A|template/.test(line)) return 'grid';
   return 'task';
 }
@@ -1224,7 +1235,7 @@ interface Automated {
  * still told apart by the fixed words the server wrote it in (owner-answer.ts).
  */
 function automatedOf(item: Extract<TranscriptItem, { kind: 'message' }>): Automated | null {
-  if (item.role !== 'user' || item.images.length || sentOff(item.parentId)) return null;
+  if (item.role !== 'user' || item.images.length || fromSubagentCall(item.parentId)) return null;
   const answers = ownerAnswers(item.text);
   if (item.from) {
     const lines = answers && answers.length > 1 ? answers.map((a) => a.line) : [item.from.label];
@@ -1237,7 +1248,7 @@ function automatedOf(item: Extract<TranscriptItem, { kind: 'message' }>): Automa
 /**
  * A message Atelier sent into the chat on its own (a workflow stage, the
  * owner's answer to a task, proposal or grid, a worker's report) as one muted
- * line with a mark for who sent it, not as a message he typed. What the agent
+ * line with a mark for who sent it, not as a message they typed. What the agent
  * was told in full is on hover, and under the line when it is unfolded.
  */
 const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, full }: { id: string; automated: Automated; full: string }) {
@@ -1274,20 +1285,20 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
 /**
  * Where each attachment's chip goes in the words of a message.
  *
- * The writing box draws an attachment twice and on purpose: a thumbnail in the
+ * The message input draws an attachment twice and on purpose: a thumbnail in the
  * tray above, and a chip inline at the point in the sentence where it was
  * attached. A sent message drew the thumbnail and not the chip — in its place
- * were the app's own `[Image: name]` words, which is what the owner reported.
+ * were the app's own `[Image: name]` words, which is what the user reported.
  * So the chip is drawn here too, from the offset the composer recorded
- * (bw-oamr.4). The pictures keep the grid above regardless; the chip is an
- * addition to the message, never a replacement for the picture.
+ * (bw-oamr.4). The images keep the grid above regardless; the chip is an
+ * addition to the message, never a replacement for the image.
  *
  * The offsets only mean anything against the text they were taken from, and
  * the drawn text is not always it: `withoutProposedPlans` takes a plan out and
  * trims the ends, either of which moves everything after. Trimming is a fixed
  * shift and is worked around; a plan actually taken out is not, and those
  * attachments simply go without a chip. Nothing is lost either way, because the
- * picture itself is in the grid above and never depended on this.
+ * image itself is in the grid above and never depended on this.
  */
 function chipsInPlace(item: Extract<TranscriptItem, { kind: 'message' }>): { at: number; image: ImagePayload }[] {
   const drawn = withoutProposedPlans(item.text);
@@ -1304,7 +1315,7 @@ function chipsInPlace(item: Extract<TranscriptItem, { kind: 'message' }>): { at:
  *
  * Splicing the chip in as its own element meant splitting the prose into a
  * block either side of it, and two markdown blocks stack: the chip landed on a
- * line of its own instead of sitting in the sentence the way the writing box
+ * line of its own instead of sitting in the sentence the way the message input
  * shows it. A marker goes through as text, so the words stay one block and the
  * same rewriting step that chips a card id mid-sentence chips this (bw-oamr.4).
  */
@@ -1319,12 +1330,12 @@ function withChipMarkers(text: string, chips: { at: number; image: ImagePayload 
 }
 
 /**
- * One attachment, as the chip the writing box gives it.
+ * One attachment, as the chip the message input gives it.
  *
  * The same recipe as a path a reader typed (`path-chip.tsx`) and as the
  * composer's own widget (`composer-editor.tsx`): the badge variants, the file
  * kind's colour, the file kind's icon. There is meant to be one chip in this
- * app and this is it — a second one built by hand is exactly the drift
+ * app and this is it — a second one built manually is exactly the drift
  * bw-e9p5.1 closed.
  */
 function AttachmentChip({ image, onLook }: { image: ImagePayload; onLook: OnLook }) {
@@ -1371,12 +1382,17 @@ function AttachmentChip({ image, onLook }: { image: ImagePayload; onLook: OnLook
 const RICH_BLOCK = /```(atelier-widget|atelier-image-compare)\s*\n([\s\S]*?)\n```/g;
 
 /** Keeps a rich block where it was written instead of hoisting every visual above the prose. */
-function RichMessageContent({ item, mentions, onLook }: {
+function RichMessageContent({ item, mentions, onLook, box, head }: {
   item: Extract<TranscriptItem, { kind: 'message' }>;
   mentions: Mentions;
   onLook: OnLook;
+  /** The message box the words are drawn in. */
+  box: string;
+  /** What heads the first box: the message's attachments, if any. */
+  head: ReactNode;
 }) {
-  const parts: ReactNode[] = [];
+  // Each part is words, drawn in a message box, or a widget, drawn on its own.
+  const parts: Array<{ words: boolean; node: ReactNode }> = [];
   const comparisons = item.comparisons ?? [];
   const widgets = item.widgets ?? [];
   let comparisonIndex = 0;
@@ -1407,7 +1423,7 @@ function RichMessageContent({ item, mentions, onLook }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the images are what the chips are
   }), [mentions, onLook, item.images]);
   const words = (text: string) => {
-    if (text) parts.push(<MarkdownBody key={`words-${part++}`} className="text-sm" mentions={drawn}>{text}</MarkdownBody>);
+    if (text.trim()) parts.push({ words: true, node: <MarkdownBody key={`words-${part++}`} className="text-sm" mentions={drawn}>{text}</MarkdownBody> });
   };
   const span = (from: number, to: number) => words(visibleText.slice(from, to));
 
@@ -1415,16 +1431,33 @@ function RichMessageContent({ item, mentions, onLook }: {
     span(textAt, match.index);
     const source = match[0];
     if (match[1] === 'atelier-widget' && widgetSpecs(source).length > 0 && widgets[widgetIndex]) {
-      parts.push(<ChatWidgetView key={`widget-${part++}`} widget={widgets[widgetIndex++]!} />);
+      parts.push({ words: false, node: <ChatWidgetView key={`widget-${part++}`} widget={widgets[widgetIndex++]!} /> });
     } else if (match[1] === 'atelier-image-compare' && comparisonSpecs(source).length > 0 && comparisons[comparisonIndex]) {
-      parts.push(<ImageComparisonView key={`comparison-${part++}`} comparison={comparisons[comparisonIndex++]!} onLook={onLook} />);
+      parts.push({ words: false, node: <ImageComparisonView key={`comparison-${part++}`} comparison={comparisons[comparisonIndex++]!} onLook={onLook} /> });
     } else {
       words(source);
     }
     textAt = blocks.lastIndex;
   }
   span(textAt, visibleText.length);
-  return <>{parts}</>;
+
+  // Words that run together share one box; a widget ends it.
+  const drawnParts: ReactNode[] = [];
+  let run: ReactNode[] = head ? [head] : [];
+  const close = () => {
+    if (run.length) drawnParts.push(<div key={`box-${drawnParts.length}`} data-testid="message-box" className={box}>{run}</div>);
+    run = [];
+  };
+  for (const { words: isWords, node } of parts) {
+    if (isWords) {
+      run.push(node);
+    } else {
+      close();
+      drawnParts.push(node);
+    }
+  }
+  close();
+  return <>{drawnParts}</>;
 }
 
 export const PlanProposalCard = memo(function PlanProposalCard({
@@ -1751,7 +1784,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   const item = useLatestItem(sessionId, drawnAs);
   switch (item.kind) {
     case 'tool':
-      return <ToolRow item={item} nested={sentOff(item.parentId)} sessionId={sessionId} onLook={onLook} />;
+      return <ToolRow item={item} nested={fromSubagentCall(item.parentId)} sessionId={sessionId} onLook={onLook} />;
     case 'thinking':
       return <ThinkingBlock item={item} />;
     case 'ask':
@@ -1779,15 +1812,15 @@ export const TranscriptRow = memo(function TranscriptRow({
       return <QuestionCard item={item} sessionId={sessionId} />;
     case 'plan':
       return <PlanProposalCard item={item} sessionId={sessionId} />;
-    // Notes, asides, and the lines the kit writes in the reader's name never
-    // reach here: the chat folds them into machine lines before it draws, which
+    // Notes, asides, and the lines the SDK writes in the user's name never
+    // reach here: the chat folds them into system messages before it draws, which
     // is the only shape they have.
     case 'note':
     case 'notice':
     case 'provider_message':
       return null;
     default: {
-      // What Atelier sent into the chat on its own is a line, not his message.
+      // What Atelier sent into the chat on its own is a line, not their message.
       const automated = item.kind === 'message' ? automatedOf(item) : null;
       if (automated) return <AutomatedMessageRow id={item.id} automated={automated} full={item.text.trim()} />;
       return <MessageRow item={item} mentions={mentions} onLook={onLook} />;

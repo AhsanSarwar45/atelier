@@ -1,8 +1,8 @@
 /**
- * A read that failed is told to the reader, with a way to ask again.
+ * A read that failed is told to the user, with a way to ask again.
  *
  * A spinner means "wait", and it is the wrong thing to draw the moment the
- * answer is never coming: it asks the reader to wait forever and gives him
+ * answer is never coming: it asks the user to wait forever and gives them
  * nothing to do about it. That is what a stuck screen was (bw-zkh4) — the read
  * had already failed, and the screen was still saying wait. Worse were the
  * screens that swallowed a failure into an empty list and said, confidently,
@@ -37,7 +37,7 @@ function tryAgain(): HTMLElement {
   return screen.getByRole('button', { name: /try again/i });
 }
 
-/** Nothing anywhere on the screen is still telling the reader to wait. */
+/** Nothing anywhere on the screen is still telling the user to wait. */
 function nothingIsStillSpinning(): void {
   expect(document.querySelectorAll('.animate-spin')).toHaveLength(0);
   expect(screen.queryByText(/loading/i)).not.toBeInTheDocument();
@@ -53,7 +53,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('a folder that could not be read', () => {
+describe('a folder that could not be loaded', () => {
   it('says so, and reads it again when asked', async () => {
     fsListMock.mockRejectedValue(new Error('permission denied'));
 

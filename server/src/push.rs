@@ -67,7 +67,7 @@ pub struct Note {
     /// not replace the chat's permission question or another item.
     #[serde(skip)]
     pub tag: Option<String>,
-    /// True when this is a chat stopped for the owner rather than one that
+    /// True when this is a chat stopped for the user rather than one that
     /// merely finished, which is the line the two preferences are drawn on.
     #[serde(skip)]
     pub needs_action: bool,
@@ -160,7 +160,7 @@ pub fn seal(private_key_base64: &str, device: &Registration, note: &Note) -> Res
     signature.add_claim("sub", CONTACT);
     let signature = signature
         .build()
-        .map_err(|e| format!("the push signature could not be made: {e}"))?;
+        .map_err(|e| format!("the push signature could not be created: {e}"))?;
 
     let mut message = WebPushMessageBuilder::new(&info);
     let payload = note.body_json();
@@ -197,7 +197,7 @@ async fn post(http: &reqwest::Client, message: WebPushMessage) -> Result<reqwest
 /// A device the push service has retired answers 404 or 410; that is the only
 /// signal a browser ever gives that a subscription is dead, so it is taken and
 /// the record dropped. Every other failure is left alone — a push service that
-/// is briefly down must not cost the owner his phone.
+/// is briefly down must not cost the user their phone.
 pub async fn deliver(db: &Database, http: &reqwest::Client, note: &Note) -> Result<usize, String> {
     let devices = registrations(db)?;
     if devices.is_empty() {
@@ -214,14 +214,14 @@ pub async fn deliver(db: &Database, http: &reqwest::Client, note: &Note) -> Resu
         let message = match seal(&private, device, note) {
             Ok(message) => message,
             Err(why) => {
-                tracing::warn!("a push could not be sealed for {}: {why}", device.endpoint);
+                tracing::warn!("a push could not be locked for {}: {why}", device.endpoint);
                 continue;
             }
         };
         match post(http, message).await {
             Ok(status) if status.is_success() => sent += 1,
             Ok(status) if status == 404 || status == 410 => retired.push(device.endpoint.clone()),
-            Ok(status) => tracing::warn!("a push service answered {status} for {}", device.endpoint),
+            Ok(status) => tracing::warn!("push service returned {status} for {}", device.endpoint),
             Err(why) => tracing::warn!("a push could not be sent to {}: {why}", device.endpoint),
         }
     }
@@ -241,12 +241,12 @@ pub async fn deliver(db: &Database, http: &reqwest::Client, note: &Note) -> Resu
 /// so the second one drawn replaces the first rather than doubling it. What
 /// the page cannot do is this with no window, which is the whole point.
 ///
-/// What has already been announced is written down (`session_notice`), not
-/// held here. It used to be a `HashMap` seeded at startup from the board as it
+/// Sent notifications are recorded in the database (`session_notice`), not
+/// in memory here. It used to be a `HashMap` seeded at startup from the board as it
 /// stood — which made the record only as durable as the process, and only as
 /// correct as that one read. A restart after the read failed announced every
-/// chat on the board a second time, and the owner had no way to stop it: the
-/// clearing he had already done was kept somewhere else entirely (bw-altj).
+/// chat on the board a second time, and the user had no way to stop it: the
+/// notifications they had already cleared were stored somewhere else (bw-altj).
 pub fn watch(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchState) {
     watch_waiting(db.clone(), workbench.clone());
     tokio::spawn(async move {
@@ -261,7 +261,7 @@ pub fn watch(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchSt
                 // Falling behind loses notifications, not correctness: the
                 // next change for that chat is still announced.
                 Err(RecvError::Lagged(missed)) => {
-                    tracing::warn!("push watching fell {missed} events behind");
+                    tracing::warn!("push subscriber lagged; skipped {missed} events");
                     continue;
                 }
                 Err(RecvError::Closed) => break,
@@ -290,7 +290,7 @@ pub fn watch(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchSt
                 Ok(Some(row)) => row,
                 Ok(None) => continue,
                 Err(why) => {
-                    tracing::warn!("a chat could not be read to push about it: {why}");
+                    tracing::warn!("a chat could not be loaded to push about it: {why}");
                     continue;
                 }
             };
@@ -309,7 +309,7 @@ pub fn watch(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchSt
                 )
                 .await
             {
-                tracing::warn!("what was announced about a chat could not be written down: {why}");
+                tracing::warn!("failed to record notification state: {why}");
             }
 
             let note = Note {
@@ -328,7 +328,7 @@ pub fn watch(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchSt
     });
 }
 
-/// Push each new thing waiting on the owner besides a chat's question — a
+/// Push each new thing waiting on the user besides a chat's question — a
 /// task in review, a proposal, a plan change, a grid draft, an N/A request
 /// (`workbench::waiting`) — once, as a permission question is pushed.
 ///
@@ -367,7 +367,7 @@ fn watch_waiting(db: Arc<Database>, workbench: crate::routes::workbench::Workben
             let rows = match crate::workbench::notice::waiting_worth_pushing(workbench.database(), projects).await {
                 Ok(rows) => rows,
                 Err(why) => {
-                    tracing::warn!("what waits on the owner could not be read to push about it: {why}");
+                    tracing::warn!("what waits on the user could not be loaded to push about it: {why}");
                     quiet = false;
                     continue;
                 }
@@ -381,7 +381,7 @@ fn watch_waiting(db: Arc<Database>, workbench: crate::routes::workbench::Workben
                     .write_tasks(move |store| crate::workbench::waiting::mark_announced(store.connection(), &key, &at))
                     .await;
                 if !matches!(written, Ok(Ok(()))) {
-                    tracing::warn!("what was announced about a waiting item could not be written down");
+                    tracing::warn!("failed to record notification state for pending item");
                     continue;
                 }
                 if quiet {
@@ -428,7 +428,7 @@ mod tests {
     fn a_note() -> Note {
         Note {
             title: "A chat".into(),
-            body: "waiting on you".into(),
+            body: "needs input".into(),
             href: "/chat/7".into(),
             tag: None,
             needs_action: true,
@@ -447,7 +447,7 @@ mod tests {
         let urgent = a_note();
         let mut deaf = a_device();
         deaf.needs_action = false;
-        assert!(!urgent.wanted_by(&deaf), "a needs-action note reached a device that turned them off");
+        assert!(!urgent.wanted_by(&deaf), "a needs-action note reached a device that disabled them");
     }
 
     #[test]

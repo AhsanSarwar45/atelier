@@ -367,7 +367,7 @@ pub async fn search_files(Query(params): Query<SearchParams>) -> Response {
 
 struct Files {
     root: PathBuf,
-    /// The filters the person set, added to every search the agent makes.
+    /// The filters the user set, added to every search the agent makes.
     fixed: String,
 }
 
@@ -409,12 +409,12 @@ impl Source for Files {
             },
             {
                 "name": "read_file",
-                "description": "Read one file by its path from search_files, with line numbers. Hands back at most 400 lines at a time; pass from to read further.",
+                "description": "Read one file by its path from search_files, with line numbers. Returns at most 400 lines at a time; pass from to read further.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "path": {"type":"string","description":"A path from search_files"},
-                        "from": {"type":"integer","minimum":1,"description":"The first line wanted"}
+                        "from": {"type":"integer","minimum":1,"description":"Line number to start from"}
                     },
                     "required": ["path"]
                 },
@@ -432,7 +432,7 @@ impl Source for Files {
                 let _ = steps.send(format!("Searched {}", query.trim()));
                 let number = |name: &str| arguments[name].as_u64().map(|n| n as usize);
                 // Every key a file is narrowed by must all hold, so only `in:` could widen it.
-                let query = words::held(query, &self.fixed, |_| None);
+                let query = words::restrict_to_filters(query, &self.fixed, |_| None);
                 let parsed = parse(query.trim_start());
                 let sort = Sort::from(arguments["sort"].as_str());
                 let (offset, limit) = (number("offset").unwrap_or(0), number("limit").unwrap_or(10).clamp(1, 30));
@@ -505,14 +505,14 @@ impl Source for Files {
 pub struct Asking {
     root: String,
     question: String,
-    /// The filters the person set in the box: `ext:rs path:server`.
+    /// The filters the user set in the box: `ext:rs path:server`.
     #[serde(default)]
     filters: String,
 }
 
 pub async fn ask(Extension(db): Extension<Arc<Database>>, Json(asking): Json<Asking>) -> Response {
     if asking.question.trim().is_empty() {
-        return refusal((StatusCode::UNPROCESSABLE_ENTITY, "Say what the file was about.".into()));
+        return refusal((StatusCode::UNPROCESSABLE_ENTITY, "Enter a search query.".into()));
     }
     let root = match root_of(&asking.root) {
         Ok(root) => root,
@@ -522,8 +522,8 @@ pub async fn ask(Extension(db): Extension<Arc<Database>>, Json(asking): Json<Ask
         Ok(settings) => settings,
         Err(error) => return refusal((StatusCode::INTERNAL_SERVER_ERROR, error)),
     };
-    agent::start(Arc::new(Files { root, fixed: asking.filters.clone() }), &asking.question, &asking.filters, settings, |brand| {
-        crate::workbench::profiles::system_dir(brand).unwrap_or_default()
+    agent::start(Arc::new(Files { root, fixed: asking.filters.clone() }), &asking.question, &asking.filters, settings, |provider| {
+        crate::workbench::profiles::system_dir(provider).unwrap_or_default()
     })
     .unwrap_or_else(|refusal| refusal.into_response())
 }

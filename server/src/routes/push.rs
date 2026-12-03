@@ -1,6 +1,6 @@
 //! Signing a device up to be pushed to, and telling it which key to use.
 //!
-//! Held by the server rather than the browser for the same reason the search
+//! Stored by the server rather than the browser for the same reason the search
 //! settings are: the thing that sends the notification is the server, and it
 //! has to still know where to send when no browser is running (bw-ndlu.3).
 
@@ -54,7 +54,7 @@ async fn subscribe(
     if device.endpoint.trim().is_empty() || device.p256dh.trim().is_empty() || device.auth.trim().is_empty() {
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
-            "A device has to give an endpoint and both of its keys to be pushed to.".into(),
+            "Push subscription requires an endpoint and keys.".into(),
         ));
     }
     push::remember(&db, device)
@@ -62,7 +62,7 @@ async fn subscribe(
         .map_err(|why| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("This device could not be remembered: {why}"),
+                format!("This device could not be saved: {why}"),
             )
         })
 }
@@ -77,7 +77,7 @@ async fn unsubscribe(
         .map_err(|why| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("This device could not be forgotten: {why}"),
+                format!("This device could not be removed: {why}"),
             )
         })
 }

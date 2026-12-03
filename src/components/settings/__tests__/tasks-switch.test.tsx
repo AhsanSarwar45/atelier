@@ -1,16 +1,16 @@
 /**
- * The owner's switch for the whole tasks system (tasks, proposals, grids):
+ * The user's switch for the whole tasks system (tasks, proposals, grids):
  * on or off for the app, and per project either the app's choice or its own.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** What the app's server holds; the switch reads and writes it over HTTP. */
-let held: { install: boolean; project: boolean | null };
+let stored: { install: boolean; project: boolean | null };
 let asked: string[];
 
 beforeEach(() => {
-  held = { install: true, project: null };
+  stored = { install: true, project: null };
   asked = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string | URL, init?: RequestInit) => {
     const address = String(url);
@@ -18,10 +18,10 @@ beforeEach(() => {
     asked.push(`${init?.method ?? 'GET'} ${address}`);
     if (init?.method === 'PUT') {
       const body = JSON.parse(String(init.body)) as { scope: string; enabled: boolean | null };
-      if (body.scope === 'install') held.install = body.enabled ?? true;
-      else held.project = body.enabled;
+      if (body.scope === 'install') stored.install = body.enabled ?? true;
+      else stored.project = body.enabled;
     }
-    return Response.json({ ...held, enabled: held.project ?? held.install });
+    return Response.json({ ...stored, enabled: stored.project ?? stored.install });
   }));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -34,11 +34,11 @@ describe('the Use tasks switch', () => {
     await waitFor(() => expect(toggle).toBeChecked());
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).not.toBeChecked());
-    expect(held.install).toBe(false);
+    expect(stored.install).toBe(false);
   });
 
   it('lets a project follow the app, or turn tasks on or off for itself', async () => {
-    held.install = false;
+    stored.install = false;
     const { TasksSwitch } = await import('@/components/settings/tasks-switch');
     render(<TasksSwitch projectId="p1" />);
     const select = await screen.findByRole('combobox', { name: 'Use tasks' });
@@ -46,7 +46,7 @@ describe('the Use tasks switch', () => {
     fireEvent.click(select);
     fireEvent.click(await screen.findByRole('option', { name: 'On' }));
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Use tasks' })).toHaveTextContent('On'));
-    expect(held.project).toBe(true);
+    expect(stored.project).toBe(true);
     expect(asked.some((one) => one.startsWith('PUT') && one.includes('project=p1'))).toBe(true);
   });
 });

@@ -7,7 +7,6 @@ import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Panel } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
 import type { RootGrantPackages, RootGrantService } from '@/workbench/protocol';
 import { onTheComputer, signChallenge } from '@/workbench/root-access/passkey';
@@ -33,7 +32,7 @@ export interface RootGrant {
 
 type Listed = Pick<RootGrant, 'packages' | 'services' | 'files'>;
 
-/** One thing a grant lists, as a line the owner can read and untick. */
+/** One thing a grant lists, as a line the user can read and untick. */
 interface Item {
   key: string;
   verb: string;
@@ -82,7 +81,7 @@ function timeLeft(endsAt: string | null | undefined): string | null {
 }
 
 const STATE_CHIP: Record<RootGrant['state'], { label: string; variant: 'warning' | 'success' | 'secondary' | 'destructive' }> = {
-  waiting: { label: 'Waiting for you', variant: 'warning' },
+  waiting: { label: 'Needs input', variant: 'warning' },
   approved: { label: 'Approved', variant: 'success' },
   denied: { label: 'Denied', variant: 'secondary' },
   ended: { label: 'Ended', variant: 'secondary' },
@@ -116,18 +115,12 @@ function ItemList({ items, editing, dropped, onToggle }: {
 }
 
 /**
- * Root access an agent asked for, drawn where it asked. The owner approves it
- * once, with their password on the computer Atelier runs on or with a passkey
- * on another device, narrows it first, or denies it; later revokes it, or
- * undoes what it changed. The root helper holds the grant; this card only
- * reads it and passes the owner's answers on.
+ * A grant as the root helper has it now, read every 5 seconds while it can
+ * still change (waiting or approved).
  */
-export function RootGrantCard({ id }: { id: string }) {
+export function useRootGrant(id: string) {
   const [grant, setGrant] = useState<RootGrant | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [dropped, setDropped] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
 
   const read = useCallback(() => {
     sendCommand<RootGrant>({ type: 'sudo.status', id })
@@ -135,13 +128,59 @@ export function RootGrantCard({ id }: { id: string }) {
       .catch((e: unknown) => setProblem(said(e)));
   }, [id]);
 
-  const live = grant === null || grant.state === 'waiting' || grant.state === 'approved';
+  const live = grant === null || isLive(grant);
   useEffect(() => {
     read();
     if (!live) return;
     const timer = window.setInterval(read, 5000);
     return () => window.clearInterval(timer);
   }, [read, live]);
+
+  return { grant, problem, read };
+}
+
+/** Whether a grant can still change: waiting for the user, or approved and running. */
+export const isLive = (grant: RootGrant) => grant.state === 'waiting' || grant.state === 'approved';
+
+/** Whether a grant needs the user's answer: new, or approved with added items. */
+export const isAsking = (grant: RootGrant) => grant.state === 'waiting' || (grant.state === 'approved' && !!grant.added);
+
+/** The state badge a grant wears. */
+export function GrantBadge({ grant }: { grant: RootGrant }) {
+  const chip = STATE_CHIP[grant.state] ?? STATE_CHIP.ended;
+  return <Badge variant={chip.variant} appearance="light" size="sm" className="shrink-0">{chip.label}</Badge>;
+}
+
+/** How long an approved grant has left, or null. */
+export const grantTimeLeft = (grant: RootGrant) => (grant.state === 'approved' ? timeLeft(grant.endsAt) : null);
+
+/** The shield a grant wears: a warning for any command, a plain one for a list. */
+export function GrantIcon({ grant }: { grant: RootGrant }) {
+  return grant.scope === 'anything'
+    ? <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+    : <ShieldCheck className="mt-0.5 size-4 shrink-0 text-t-secondary" aria-hidden="true" />;
+}
+
+/**
+ * Root access an agent asked for: what it covers, what it changed, and the
+ * user's answers. They approve it once, with their password on the computer
+ * Atelier runs on or with a passkey on another device, narrow it first, or
+ * deny it; later revoke it, or undo what it changed. The root helper holds
+ * the grant; this only reads it and passes the user's answers on.
+ *
+ * `titled` draws the title, reason and state at the top; the bar leaves them
+ * out because its own row shows them.
+ */
+export function RootGrantDetails({ id, grant, read, titled = true }: {
+  id: string;
+  grant: RootGrant;
+  read: () => void;
+  titled?: boolean;
+}) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [dropped, setDropped] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
 
   const act = (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -152,18 +191,11 @@ export function RootGrantCard({ id }: { id: string }) {
       .finally(() => setBusy(false));
   };
 
-  if (!grant) {
-    return problem
-      ? <p role="alert" className="text-sm text-danger">{problem}</p>
-      : <p className="flex items-center gap-2 text-sm text-t-tertiary"><Spinner /> Loading…</p>;
-  }
-
   const adding = grant.state === 'approved' && grant.added ? grant.added : null;
-  const asking = grant.state === 'waiting' || adding !== null;
+  const asking = isAsking(grant);
   const items = itemsOf(grant);
   const addedItems = adding ? itemsOf(adding) : [];
-  const chip = STATE_CHIP[grant.state] ?? STATE_CHIP.ended;
-  const left = grant.state === 'approved' ? timeLeft(grant.endsAt) : null;
+  const left = grantTimeLeft(grant);
   const toggle = (key: string) => setDropped((now) => {
     const next = new Set(now);
     if (next.has(key)) next.delete(key); else next.add(key);
@@ -190,30 +222,34 @@ export function RootGrantCard({ id }: { id: string }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-3" data-state={grant.state}>
-      <div className="flex min-w-0 items-start gap-2">
-        {grant.scope === 'anything'
-          ? <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-          : <ShieldCheck className="mt-0.5 size-4 shrink-0 text-t-secondary" aria-hidden="true" />}
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-foreground">{grant.title}</p>
-          <p className="text-sm text-t-secondary">{grant.why}</p>
+      {titled && (
+        <div className="flex min-w-0 items-start gap-2">
+          <GrantIcon grant={grant} />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-foreground">{grant.title}</p>
+            <p className="text-sm text-t-secondary">{grant.why}</p>
+          </div>
+          <GrantBadge grant={grant} />
         </div>
-        <Badge variant={chip.variant} appearance="light" size="sm" className="shrink-0">{chip.label}</Badge>
-      </div>
+      )}
+      {!titled && <p className="text-sm text-t-secondary">{grant.why}</p>}
 
       <p className="text-xs text-t-tertiary">
         Root access for {grant.minutes} min{left ? ` · ${left}` : ''}
       </p>
 
       {grant.scope === 'anything' ? (
-        <Panel tone="attention" className="text-sm">
-          <p className="font-medium text-foreground">Any command as root</p>
-          <p className="text-t-secondary">
-            {grant.rollback === 'none'
-              ? 'No rollback on this system'
-              : `A ${grant.rollback} snapshot is taken when you approve`}
-          </p>
-        </Panel>
+        <div className="flex min-w-0 items-start gap-2 text-sm">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-medium text-foreground">Any command as root</p>
+            <p className="text-t-secondary">
+              {grant.rollback === 'none'
+                ? 'No rollback on this system'
+                : `A ${grant.rollback} snapshot is taken when you approve`}
+            </p>
+          </div>
+        </div>
       ) : (
         items.length > 0 && !(finished && changes.length > 0) && <ItemList items={items} editing={editing && grant.state === 'waiting'} dropped={dropped} onToggle={toggle} />
       )}
@@ -228,7 +264,7 @@ export function RootGrantCard({ id }: { id: string }) {
       {changes.length > 0 && grant.state !== 'waiting' && (
         <div className="flex flex-col gap-1.5 border-t border-b-default pt-3">
           <p className="text-sm font-medium text-foreground">{grant.state === 'undone' ? 'Undone' : 'Changed'}</p>
-          <ul className="flex flex-col gap-1">
+          <ul className="flex max-h-[min(16rem,40vh)] flex-col gap-1 overflow-y-auto">
             {changes.map((change, index) => (
               <li key={index} className="flex min-w-0 gap-2 text-sm">
                 <span className="shrink-0 text-t-tertiary">{capital(change.action)}</span>
@@ -270,4 +306,15 @@ export function RootGrantCard({ id }: { id: string }) {
       </div>
     </div>
   );
+}
+
+/** Root access an agent asked for, drawn as a card of its own. */
+export function RootGrantCard({ id }: { id: string }) {
+  const { grant, problem, read } = useRootGrant(id);
+  if (!grant) {
+    return problem
+      ? <p role="alert" className="text-sm text-danger">{problem}</p>
+      : <p className="flex items-center gap-2 text-sm text-t-tertiary"><Spinner /> Loading…</p>;
+  }
+  return <RootGrantDetails id={id} grant={grant} read={read} />;
 }

@@ -1,16 +1,16 @@
 /**
- * The picture beside a name in the file tree (bw-g3o3.12).
+ * The icon beside a name in the file tree (bw-g3o3.12).
  *
  * The icons are material-icon-theme's, and they are drawn as `<img>` pointing
  * at a static SVG under `public/file-icons/` — never as a React component. That
  * is the whole trick: a hundred and ninety-three file types cost the bundle the
  * few kilobytes of the lookup table in `file-icons.ts` and nothing else, and
- * the browser caches the pictures the way it caches any other image.
+ * the browser caches the icons the way it caches any other image.
  *
  * The table is pruned (see scripts/build-file-icons.mjs), so plenty of names
  * match nothing in it. Those get the app's own lucide glyph, which is what the
  * rest of the app already draws a file with — a plain outline rather than a
- * missing picture.
+ * missing icon.
  */
 'use client';
 
@@ -57,7 +57,7 @@ interface FileIconProps {
   open?: boolean;
 }
 
-/** One entry's picture: material's if there is one, the app's glyph if not. */
+/** One entry's icon: material's if there is one, the app's glyph if not. */
 export function FileIcon({ name, kind, open = false }: FileIconProps) {
   const icon = kind === 'dir' ? iconForFolder(name, open) : iconForFile(name);
   if (icon) {

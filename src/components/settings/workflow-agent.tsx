@@ -8,37 +8,37 @@
 import { useEffect, useState } from 'react';
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { BrandIcon, brandName } from '@/workbench/brand-icon';
+import { SYSTEM_PROFILE, type Provider, type EffortChoice, type ModelChoice, type ProfileChoice } from '@/workbench/protocol';
+import { ProviderIcon, providerName } from '@/workbench/provider-icon';
 import { providerIsAvailable, useProviders } from '@/workbench/providers';
-import { SYSTEM_PROFILE, type Brand, type EffortChoice, type ModelChoice, type ProfileChoice } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 import { SettingRow } from './section';
 
 export interface WorkflowAgent {
-  brand: string;
+  provider: string;
   profile_id?: string;
   model?: string;
   effort?: string;
 }
 
 /** Providers whose chats run on an account. */
-const BRANDS: readonly Brand[] = ['claude', 'codex'];
+const PROVIDERS: readonly Provider[] = ['claude', 'codex'];
 const DEFAULT = 'default';
 const NONE = 'none';
 
 function accountKey(agent: WorkflowAgent): string {
-  return `${agent.brand}:${agent.profile_id || SYSTEM_PROFILE}`;
+  return `${agent.provider}:${agent.profile_id || SYSTEM_PROFILE}`;
 }
 
 /** The accounts of every provider, read once per mount. */
-function useAccounts(): Partial<Record<Brand, ProfileChoice[]>> {
-  const [accounts, setAccounts] = useState<Partial<Record<Brand, ProfileChoice[]>>>({});
+function useAccounts(): Partial<Record<Provider, ProfileChoice[]>> {
+  const [accounts, setAccounts] = useState<Partial<Record<Provider, ProfileChoice[]>>>({});
   useEffect(() => {
     let gone = false;
-    void Promise.all(BRANDS.map(async (brand) => {
-      const { profiles } = await sendCommand<{ profiles: ProfileChoice[] }>({ type: 'profiles.list', brand });
-      return [brand, profiles] as const;
+    void Promise.all(PROVIDERS.map(async (provider) => {
+      const { profiles } = await sendCommand<{ profiles: ProfileChoice[] }>({ type: 'profiles.list', provider });
+      return [provider, profiles] as const;
     }))
       .then((pairs) => { if (!gone) setAccounts(Object.fromEntries(pairs)); })
       .catch(() => {});
@@ -50,16 +50,16 @@ function useAccounts(): Partial<Record<Brand, ProfileChoice[]>> {
 /** The models and efforts the chosen account offers. */
 function useModels(agent: WorkflowAgent | undefined, projectId: string, projectPath: string) {
   const [offer, setOffer] = useState<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ models: [], efforts: [] });
-  const brand = agent?.brand as Brand | undefined;
+  const provider = agent?.provider as Provider | undefined;
   const profileId = agent?.profile_id;
   useEffect(() => {
-    if (!brand) return;
+    if (!provider) return;
     let gone = false;
-    void sendCommand<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ type: 'workers.models', projectId, projectPath, brand, profileId: profileId ?? null })
+    void sendCommand<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ type: 'workers.models', projectId, projectPath, provider, profileId: profileId ?? null })
       .then((answer) => { if (!gone) setOffer({ models: answer.models ?? [], efforts: answer.efforts ?? [] }); })
       .catch(() => { if (!gone) setOffer({ models: [], efforts: [] }); });
     return () => { gone = true; };
-  }, [brand, profileId, projectId, projectPath]);
+  }, [provider, profileId, projectId, projectPath]);
   return offer;
 }
 
@@ -75,22 +75,22 @@ export function AgentFields({ agent, onChange, projectId, projectPath, idPrefix 
   const accounts = useAccounts();
   const { models, efforts } = useModels(agent, projectId, projectPath);
 
-  const options: { value: string; label: string; brand: Brand }[] = [];
-  for (const brand of BRANDS) {
-    const current = agent?.brand === brand;
-    if (!providerIsAvailable(providers, brand) && !current) continue;
-    const listed = accounts[brand]?.length ? accounts[brand]! : [{ id: SYSTEM_PROFILE, brand, name: brandName(brand), system: true }];
+  const options: { value: string; label: string; provider: Provider }[] = [];
+  for (const provider of PROVIDERS) {
+    const current = agent?.provider === provider;
+    if (!providerIsAvailable(providers, provider) && !current) continue;
+    const listed = accounts[provider]?.length ? accounts[provider]! : [{ id: SYSTEM_PROFILE, provider, name: providerName(provider), system: true }];
     for (const profile of listed) {
       options.push({
-        value: `${brand}:${profile.id}`,
-        label: listed.length > 1 ? `${brandName(brand)} · ${profile.name}` : brandName(brand),
-        brand,
+        value: `${provider}:${profile.id}`,
+        label: listed.length > 1 ? `${providerName(provider)} · ${profile.name}` : providerName(provider),
+        provider,
       });
     }
   }
   // An account no longer listed still shows, so the choice is never hidden.
   if (agent && !options.some((o) => o.value === accountKey(agent))) {
-    options.push({ value: accountKey(agent), label: `${brandName(agent.brand as Brand)} · ${agent.profile_id}`, brand: agent.brand as Brand });
+    options.push({ value: accountKey(agent), label: `${providerName(agent.provider as Provider)} · ${agent.profile_id}`, provider: agent.provider as Provider });
   }
   // A model or effort the account no longer offers still shows by its name.
   const modelOptions = agent?.model && !models.some((m) => m.value === agent.model)
@@ -107,8 +107,8 @@ export function AgentFields({ agent, onChange, projectId, projectPath, idPrefix 
           value={agent ? accountKey(agent) : NONE}
           onValueChange={(value) => {
             if (value === NONE) return onChange(undefined);
-            const [brand, profile] = value.split(':');
-            onChange({ brand, profile_id: profile === SYSTEM_PROFILE ? undefined : profile });
+            const [provider, profile] = value.split(':');
+            onChange({ provider, profile_id: profile === SYSTEM_PROFILE ? undefined : profile });
           }}
         >
           <SelectTrigger id={`${idPrefix}-agent`} aria-label="Agent" className="w-full sm:w-72"><SelectValue placeholder="Choose an agent" /></SelectTrigger>
@@ -116,7 +116,7 @@ export function AgentFields({ agent, onChange, projectId, projectPath, idPrefix 
             {!agent && <SelectItem value={NONE}>Choose an agent</SelectItem>}
             {options.map((option) => (
               <SelectItem key={option.value} value={option.value}>
-                <span className="flex items-center gap-2"><BrandIcon brand={option.brand} className="size-3.5" />{option.label}</span>
+                <span className="flex items-center gap-2"><ProviderIcon provider={option.provider} className="size-3.5" />{option.label}</span>
               </SelectItem>
             ))}
           </SelectContent>

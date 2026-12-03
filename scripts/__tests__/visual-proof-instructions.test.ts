@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 // Wrapping is layout, not policy: match with whitespace collapsed.
@@ -31,7 +32,7 @@ describe('visual proof instructions', () => {
     expect(reference).toMatch(/uploads its bytes to the running Atelier app/i);
     expect(reference).toMatch(/app validates them, writes them to the one durable media directory/i);
     // Shared between every copy on the computer, or an agent presenting through
-    // its worktree's throwaway copy leaves the reader a 404 (bw-9px0.13).
+    // its worktree's throwaway copy leaves the user a 404 (bw-9px0.13).
     expect(reference).toMatch(/every copy\s+of Atelier on the computer reads/i);
     expect(policy).toMatch(/never create or write\s+`ATELIER_DATA_DIR` or `presentation-media`/i);
     expect(policy).toMatch(/never.+request provider-specific filesystem permission/is);

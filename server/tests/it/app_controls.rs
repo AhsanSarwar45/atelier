@@ -1,9 +1,9 @@
 //! The app's controls are written down once, in the list `atelier app
 //! controls --json` prints. An agent finds the control for a question with
 //! `atelier app find`, does what it may do itself on the command line, and
-//! hands the person the control for anything that needs them: a sign-in, or
+//! hands the user the control for anything that needs them: a sign-in, or
 //! a change they must confirm. The chat draws the control as a widget, and
-//! the front end's copy of the list is held to the program's.
+//! the front end's copy of the list is checked against the program's.
 use serde_json::Value;
 use std::{path::Path, process::{Command, Output}};
 
@@ -92,8 +92,8 @@ fn every_control_says_where_it_lives_and_who_may_do_each_action() {
     let mcp = control(&all, "mcp.server");
     let actor = |name: &str| mcp["actions"].as_array().unwrap().iter()
         .find(|a| a["id"] == name).map(|a| a["actor"].clone()).unwrap_or(Value::Null);
-    assert_eq!(actor("login"), "user", "signing in to an MCP server needs the person");
-    assert_eq!(actor("logout"), "confirm", "signing out of an MCP server needs the person's OK");
+    assert_eq!(actor("login"), "user", "signing in to an MCP server needs the user");
+    assert_eq!(actor("logout"), "confirm", "signing out of an MCP server needs the user's OK");
 }
 
 #[test]
@@ -114,15 +114,15 @@ fn find_answers_a_question_with_the_control_that_does_it() {
 #[test]
 fn an_action_that_needs_the_person_hands_them_the_control() {
     for args in [
-        &["mcp", "login", "skilltap", "--brand", "claude"][..],
-        &["mcp", "logout", "skilltap", "--brand", "claude"][..],
+        &["mcp", "login", "skilltap", "--provider", "claude"][..],
+        &["mcp", "logout", "skilltap", "--provider", "claude"][..],
     ] {
         let out = run(args);
         assert!(out.status.success(), "atelier {}: {}", args.join(" "), text(&out));
         let shown = fences(&out);
         assert_eq!(
             shown,
-            vec![serde_json::json!({"type": "control", "control": "mcp.server", "params": {"brand": "claude", "id": "skilltap"}})],
+            vec![serde_json::json!({"type": "control", "control": "mcp.server", "params": {"provider": "claude", "id": "skilltap"}})],
             "atelier {} did not hand over the control", args.join(" ")
         );
         assert!(
@@ -134,18 +134,18 @@ fn an_action_that_needs_the_person_hands_them_the_control() {
 
 #[test]
 fn app_show_presents_a_control_and_refuses_one_that_is_not_listed() {
-    let out = run(&["app", "show", "plugin", "brand=claude", "id=skilltap@market"]);
+    let out = run(&["app", "show", "plugin", "provider=claude", "id=skilltap@market"]);
     assert!(out.status.success(), "atelier app show plugin: {}", text(&out));
     assert_eq!(
         fences(&out),
-        vec![serde_json::json!({"type": "control", "control": "plugin", "params": {"brand": "claude", "id": "skilltap@market"}})]
+        vec![serde_json::json!({"type": "control", "control": "plugin", "params": {"provider": "claude", "id": "skilltap@market"}})]
     );
 
     let out = run(&["app", "show", "no.such.control"]);
     assert!(!out.status.success(), "an unknown control was shown");
     assert!(text(&out).contains("atelier app find"), "the refusal does not point at app find: {}", text(&out));
 
-    let out = run(&["app", "show", "mcp.server", "brand=claude"]);
+    let out = run(&["app", "show", "mcp.server", "provider=claude"]);
     assert!(!out.status.success(), "a control missing a required param was shown");
     assert!(text(&out).contains("id"), "the refusal does not name the missing param: {}", text(&out));
 }

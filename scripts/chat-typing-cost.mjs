@@ -35,11 +35,11 @@ const MOST = 16;
  */
 const SPREAD = 2;
 
-function transcript(held) {
+function transcript(count) {
   const body = [];
   let seq = 0;
   const line = (e) => body.push(`data: ${JSON.stringify({ ...e, seq: (seq += 1), sessionId: 'probe', at: '' })}\n\n`);
-  for (let i = 0; i < held; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     const messageId = `m${i}`;
     line({ type: 'message.started', messageId, role: i % 2 ? 'assistant' : 'user' });
     line({
@@ -60,9 +60,9 @@ if (!project) throw new Error('no project on this server to open a chat in');
 const browser = await chromium.launch();
 const runs = [];
 
-for (const held of SIZES) {
+for (const count of SIZES) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
-  const body = transcript(held);
+  const body = transcript(count);
   // The whole conversation on the first ask, and nothing on any later one. A
   // fulfilled answer is a CLOSED stream, so the page opens it again a moment
   // later; answering that with the conversation a second time folds it onto
@@ -79,7 +79,7 @@ for (const held of SIZES) {
     waitUntil: 'domcontentloaded',
   });
   // The newest message, not a count of them: a chat draws the screenful the
-  // reader is looking at and reaches back for older ones as he scrolls up
+  // reader is looking at and reaches back for older ones as they scroll up
   // (bw-2lzj.2), so waiting for every message ever said would wait forever.
   await page.waitForFunction(
     (want) => {
@@ -87,7 +87,7 @@ for (const held of SIZES) {
       const last = said[said.length - 1];
       return Boolean(last?.textContent?.includes(`Message ${want}`));
     },
-    held - 1,
+    count - 1,
     { timeout: 180000 },
   );
 
@@ -125,7 +125,7 @@ for (const held of SIZES) {
 
   each.sort((a, b) => a - b);
   runs.push({
-    messages: held,
+    messages: count,
     rowsOnThePage: drawn,
     perKeyMedian: each[Math.floor(each.length / 2)],
     perKeyWorst: each[each.length - 1],

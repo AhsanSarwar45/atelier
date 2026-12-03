@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { offersAudit, offersMatrix, offersMerge, offersNewTask } from '@/workbench/composer-files';
 
-describe('the @ menu with tasks turned off', () => {
+describe('the @ menu with tasks disabled', () => {
   it('offers no @task, @merge, @matrix or @audit', () => {
     expect(offersNewTask('ta', 'all', false)).toBe(false);
     expect(offersMerge('me', 'all', false)).toBe(false);

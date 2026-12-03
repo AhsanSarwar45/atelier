@@ -121,16 +121,16 @@ function commandSubstitutions(text: string): string[] {
     let depth = 1;
     let innerQuote = '';
     for (let end = start; end < text.length; end += 1) {
-      const held = text[end]!;
+      const inner = text[end]!;
       if (innerQuote) {
-        if (held === '\\' && innerQuote === '"') end += 1;
-        else if (held === innerQuote) innerQuote = '';
+        if (inner === '\\' && innerQuote === '"') end += 1;
+        else if (inner === innerQuote) innerQuote = '';
         continue;
       }
-      if (held === "'" || held === '"') { innerQuote = held; continue; }
-      if (held === '\\') { end += 1; continue; }
-      if (held === '$' && text[end + 1] === '(' && text[end + 2] !== '(') { depth += 1; end += 1; continue; }
-      if (held !== ')' || --depth) continue;
+      if (inner === "'" || inner === '"') { innerQuote = inner; continue; }
+      if (inner === '\\') { end += 1; continue; }
+      if (inner === '$' && text[end + 1] === '(' && text[end + 2] !== '(') { depth += 1; end += 1; continue; }
+      if (inner !== ')' || --depth) continue;
       found.push(text.slice(start, end));
       at = end;
       break;

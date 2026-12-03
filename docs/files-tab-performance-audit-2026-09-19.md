@@ -10,7 +10,7 @@ Audited at `1216a698`.
 
 Every number below came from a **release build of this worktree**, run as a
 disposable instance on port 3411 with its own data directory
-(`scripts/files-perf-stack.sh`). The owner's app on 3008 was never touched.
+(`scripts/files-perf-stack.sh`). The user's app on 3008 was never touched.
 The tree browsed is the `beads-web` checkout, read-only. The machine is the
 owner's, idle, with a warm page cache; "6× slower" rows are the same run with
 `Emulation.setCPUThrottlingRate: 6`, which is the honest stand-in for an
@@ -30,7 +30,7 @@ Harnesses added by this audit, all reusable:
 ## The short answer
 
 **The server is not the problem.** Reading a 1.9 MB file takes 7 ms and
-listing a directory takes 2 ms. The whole of the Rust side is comfortably
+listing a directory takes 2 ms. The whole Rust server is comfortably
 inside a single frame.
 
 The Files tab is slow for three reasons, all in the browser, and the worst one
@@ -64,7 +64,7 @@ full body:
 
 There is real waste inside those numbers (§8), but at this scale it is
 single-digit milliseconds. No endpoint recurses, nothing shells out to `git`
-per file, and the only lock in the fs routes is never held across an `await`.
+per file, and the only lock in the fs routes is always released before an `await`.
 
 ## What the browser costs
 
@@ -119,7 +119,7 @@ wide as one read, so it grows with file size, with a cold page cache, with a
 network filesystem, and with remote access. On this machine, unthrottled,
 clicking 40 ms after a previous click already produced a 497 ms stall.
 
-The screen during those seconds says `Reading…`.
+The screen during those seconds says `Loading…`.
 
 Fix: the read of the open file is not a folder re-read and should not share
 its queue. Give the viewer its own fetch, keyed on the path, cancelled by
@@ -143,7 +143,7 @@ older reads are aborted rather than allowed to suppress it. Keep
 
 - The only thing resembling a cache is in-flight de-duplication
   (`api.ts:202-215`), explicitly documented as keeping nothing after it lands.
-- File text is never held. The open-files strip remembers *which* paths are
+- File text is never cached. The open-files strip remembers *which* paths are
   open (`open-files.ts:89-113`) and never their contents.
 
 So clicking back to a file you read four seconds ago re-reads it from disk,
@@ -166,7 +166,7 @@ setRead({ file: null, error: null });
 void readAgain();
 ```
 
-With `read.file === null` the viewer renders the `Reading…` notice instead of
+With `read.file === null` the viewer renders the `Loading…` notice instead of
 `<CodeEditor>` (`file-viewer.tsx:333-336`), so CodeMirror's mount effect
 (`code-editor.tsx:220-288`) tears the `EditorView` down and builds a new one
 with a new `EditorState` for every file — despite the comment at

@@ -60,17 +60,17 @@ describe('a proposed task', () => {
     expect(widget({ type: 'task', event: 'create', task: makeTask(), proposal: draft })).toBeNull();
   });
 
-  it('offers Create task, Just do it and Cancel while it waits', async () => {
+  it('offers Create task, Skip task and Cancel while it waits', async () => {
     render(<ChatWidgetView widget={proposed} />);
     expect(screen.getByText('Fix the export')).toBeVisible();
     expect(screen.getByText('Exports drop the last line')).toBeVisible();
-    for (const name of ['Create task', 'Just do it', 'Cancel']) expect(screen.getByRole('button', { name })).toBeEnabled();
+    for (const name of ['Create task', 'Skip task', 'Cancel']) expect(screen.getByRole('button', { name })).toBeEnabled();
     await waitFor(() => expect(proposal).toHaveBeenCalledWith('p1', 3));
   });
 
   it.each([
     ['Create task', 'create', { status: 'created', taskNumber: 9 }, 'Task #9 created'],
-    ['Just do it', 'just_do_it', { status: 'just_do_it' }, 'Just doing it, without a task'],
+    ['Skip task', 'just_do_it', { status: 'just_do_it' }, 'Continued without a task'],
     ['Cancel', 'cancel', { status: 'cancelled' }, 'Cancelled'],
   ] as const)('answers %s and shows what became of it', async (button, choice, after, words) => {
     answerProposal.mockResolvedValue({ proposal: { ...draft, ...after, decidedAt: 2 }, task: null, summary: '' });

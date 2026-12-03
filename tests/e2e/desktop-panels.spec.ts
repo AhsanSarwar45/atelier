@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { expect, test } from '@playwright/test';
 
 import { openChatTab } from './open-chat-tab';
 
@@ -27,7 +28,7 @@ test('both desktop dividers resize their panels while the transcript viewport fi
 
   try {
     const started = await request.post('/api/workbench/command', {
-      data: { type: 'session.start', projectId: project.id, projectPath: FIXTURE, brand: 'claude' },
+      data: { type: 'session.start', projectId: project.id, projectPath: FIXTURE, provider: 'claude' },
     });
     expect(started.status(), await started.text()).toBe(200);
     const session = (await started.json()) as { id: string };

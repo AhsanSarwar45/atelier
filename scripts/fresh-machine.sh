@@ -97,7 +97,7 @@ matrix_case() { # label, image, providers-present, expected-found words
   port="$(docker port "$CONTAINER" 3008/tcp | sed 's/.*://')"; url="http://127.0.0.1:$port"
   for _ in $(seq 1 80); do curl -sf "$url/api/health" >/dev/null && break; sleep 0.25; done
   if ! answer="$(curl -fsS "$url/api/environment")"; then
-    fail "$label environment did not answer"
+    fail "$label environment did not respond"
   else
     found=""
     for tool in git claude codex browser; do
@@ -154,28 +154,28 @@ events() {
   curl -sN --max-time 2 "$URL/api/workbench/events?session=$1&since=0" 2>/dev/null || true
 }
 
-exercise() { # brand, session, external, stream marker, approval id
-  local brand="$1" id="$2" external="$3" marker="$4" ask="$5" response seen
-  say "Native $brand lifecycle"
-  response="$(post "{\"type\":\"session.start\",\"sessionId\":\"$id\",\"externalId\":\"$external\",\"brand\":\"$brand\",\"projectId\":\"fresh-project\",\"projectPath\":\"/fresh/project\",\"permissionMode\":\"default\"}" 2>&1)" || {
-    fail "$brand start failed: $response"; return;
+exercise() { # provider, session, external, stream marker, approval id
+  local provider="$1" id="$2" external="$3" marker="$4" ask="$5" response seen
+  say "Native $provider lifecycle"
+  response="$(post "{\"type\":\"session.start\",\"sessionId\":\"$id\",\"externalId\":\"$external\",\"provider\":\"$provider\",\"projectId\":\"fresh-project\",\"projectPath\":\"/fresh/project\",\"permissionMode\":\"default\"}" 2>&1)" || {
+    fail "$provider start failed: $response"; return;
   }
-  pass "$brand starts"
-  post "{\"type\":\"prompt.send\",\"sessionId\":\"$id\",\"text\":\"prove the native stream\"}" >/dev/null 2>&1 || fail "$brand prompt failed"
+  pass "$provider starts"
+  post "{\"type\":\"prompt.send\",\"sessionId\":\"$id\",\"text\":\"prove the native stream\"}" >/dev/null 2>&1 || fail "$provider prompt failed"
   seen="$(events "$id")"
   if printf '%s' "$seen" | grep -q "$marker"; then
-    pass "$brand streams"
+    pass "$provider streams"
   else
-    fail "$brand stream marker was absent (events: $(printf '%s' "$seen" | head -c 800 | tr '\n' ' '))"
+    fail "$provider stream marker was absent (events: $(printf '%s' "$seen" | head -c 800 | tr '\n' ' '))"
   fi
   if printf '%s' "$seen" | grep -q "$ask"; then
-    post "{\"type\":\"ask.answer\",\"sessionId\":\"$id\",\"askId\":\"$ask\",\"optionId\":\"once\"}" >/dev/null 2>&1 && pass "$brand approval resolves" || fail "$brand approval failed"
+    post "{\"type\":\"ask.answer\",\"sessionId\":\"$id\",\"askId\":\"$ask\",\"optionId\":\"once\"}" >/dev/null 2>&1 && pass "$provider approval resolves" || fail "$provider approval failed"
   else
-    fail "$brand approval was absent"
+    fail "$provider approval was absent"
   fi
-  post "{\"type\":\"session.stop\",\"sessionId\":\"$id\"}" >/dev/null 2>&1 && pass "$brand stops" || fail "$brand stop failed"
-  post "{\"type\":\"session.close\",\"sessionId\":\"$id\"}" >/dev/null 2>&1 || fail "$brand close failed"
-  post "{\"type\":\"session.resume\",\"sessionId\":\"$id\",\"externalId\":\"$external\",\"brand\":\"$brand\",\"projectId\":\"fresh-project\",\"projectPath\":\"/fresh/project\"}" >/dev/null 2>&1 && pass "$brand resumes" || fail "$brand resume failed"
+  post "{\"type\":\"session.stop\",\"sessionId\":\"$id\"}" >/dev/null 2>&1 && pass "$provider stops" || fail "$provider stop failed"
+  post "{\"type\":\"session.close\",\"sessionId\":\"$id\"}" >/dev/null 2>&1 || fail "$provider close failed"
+  post "{\"type\":\"session.resume\",\"sessionId\":\"$id\",\"externalId\":\"$external\",\"provider\":\"$provider\",\"projectId\":\"fresh-project\",\"projectPath\":\"/fresh/project\"}" >/dev/null 2>&1 && pass "$provider resumes" || fail "$provider resume failed"
   post "{\"type\":\"session.close\",\"sessionId\":\"$id\"}" >/dev/null 2>&1 || true
 }
 

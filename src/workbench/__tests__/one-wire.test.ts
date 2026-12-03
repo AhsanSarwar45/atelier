@@ -81,7 +81,7 @@ const SRC = join(__dirname, '..', '..');
  * The files allowed to open a connection.
  *
  * The rule this list is the exception to is about the app's own news — the
- * board, the helper, the open chat — and about event streams, which are what
+ * board, the server, the open chat — and about event streams, which are what
  * spent the budget of six. Everything that reads news reads it off the one
  * wire, and nothing else may open a second.
  *
@@ -142,8 +142,8 @@ describe('one wire', () => {
     onChat('abc', { snapshot: () => {}, event: () => {}, since: () => 0 });
     await settled();
 
-    // One held, whatever the count of feeds — which is the whole point: what
-    // the browser rations is connections open at once.
+    // One open connection, however many feeds there are: the browser limits
+    // how many connections can be open at once.
     expect(Stream.open).toHaveLength(1);
     expect(streamsOpen()).toBe(1);
 
@@ -159,12 +159,12 @@ describe('one wire', () => {
   });
 
   it('hands each feed to whoever asked for it, by tag', async () => {
-    const helperSaw: string[] = [];
+    const serverFeedSaw: string[] = [];
     const chatSaw: string[] = [];
     const drawnFromScratch: string[] = [];
     const chatErrors: string[] = [];
 
-    onWorkbench({ frame: (d) => helperSaw.push(d), dropped: () => {} });
+    onWorkbench({ frame: (d) => serverFeedSaw.push(d), dropped: () => {} });
     onChat('abc', {
       snapshot: (d) => drawnFromScratch.push(d),
       event: (d) => chatSaw.push(d),
@@ -179,7 +179,7 @@ describe('one wire', () => {
     wire.says('chat.snapshot', '{"lastSeq":3}', 'abc');
     wire.says('chat.error', '{"error":"database busy"}', 'abc');
 
-    expect(helperSaw).toEqual(['{"kind":"snapshot"}']);
+    expect(serverFeedSaw).toEqual(['{"kind":"snapshot"}']);
     expect(chatSaw).toEqual(['{"type":"text"}']);
     expect(drawnFromScratch).toEqual(['{"lastSeq":3}']);
     expect(chatErrors).toEqual(['{"error":"database busy"}']);
@@ -300,12 +300,12 @@ describe('one wire', () => {
   });
 
   it('asks the connection it opens again for every watch that was live on the one that died', async () => {
-    // A connection that comes back without its subscriptions is as dead to the
-    // reader as one that never came back, and harder to notice: the socket is
-    // up, the Files tab looks ordinary, and the folder behind it is watched by
-    // nobody. This much already held when it was written — the wait reads what
-    // is watched afresh when it fires — and it is here so that it goes on
-    // holding, because it is the whole point of the two cases below (bw-d35r.1).
+    // A reconnected socket without its subscriptions is as broken for the user
+    // as one that never reconnected, and harder to notice: the socket is up,
+    // the Files tab looks normal, and nothing watches the folder. This already
+    // worked when the test was written (the retry reads the current watches
+    // when it fires); the test guards it because the two cases below depend on
+    // it (bw-d35r.1).
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     onFolder('/work/atelier', () => {});
     onWorkbench({ frame: () => {}, dropped: () => {} });
@@ -319,7 +319,7 @@ describe('one wire', () => {
     expect(streamsOpen(), 'the connection never came back').toBe(1);
     const back = decodeURIComponent(Stream.open[0].url);
     expect(back, 'the folder watch was left off the new connection').toContain('fs=/work/atelier');
-    expect(back, 'the helper feed was left off the new connection').toContain('workbench=1');
+    expect(back, 'the server feed was left off the new connection').toContain('workbench=1');
   });
 
   it('carries a watch opened while it is coming back, rather than making it wait out the backing-off', async () => {

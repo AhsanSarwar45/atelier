@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 /** A project skill with a pinned supporting file, written into a fixture project. */
@@ -29,8 +30,8 @@ test('project switches preserve shared and local skills across reloads', async (
     writeFileSync(join(folder, 'SKILL.md'), `---\nname: ${name}\ndescription: A scope-specific procedure\n---\nFollow ${name}.\n`);
   }
   async function save(url: string, items: unknown[]) {
-    const held = await (await request.get(url)).json();
-    const response = await request.put(url, { data: { library: { ...held.library, items }, revision: held.revision, source_revision: held.source_revision } });
+    const current = await (await request.get(url)).json();
+    const response = await request.put(url, { data: { library: { ...current.library, items }, revision: current.revision, source_revision: current.source_revision } });
     expect(response.ok(), await response.text()).toBeTruthy();
   }
   await save(api, [item('switch-global-json', 'Shared text skill'), item('switch-command', 'Shared command', { automatic: false }), item('switch-missing', 'Missing tool skill', { requires: ['nonexistent-skill-qa-executable'] })]);
@@ -59,8 +60,8 @@ test('project switches preserve shared and local skills across reloads', async (
       await page.reload();
       await page.getByRole('radio', { name: 'Skills', exact: true }).click();
       await expect(toggle).not.toBeChecked();
-      const held = await (await request.get(projectApi)).json();
-      expect(held.resolved.items.find((r: { item: { id: string } }) => r.item.id === id).state).toBe('disabled');
+      const current = await (await request.get(projectApi)).json();
+      expect(current.resolved.items.find((r: { item: { id: string } }) => r.item.id === id).state).toBe('disabled');
       await toggle.focus();
       await page.keyboard.press('Space');
       await expect(toggle).toBeChecked();
@@ -74,9 +75,9 @@ test('project switches preserve shared and local skills across reloads', async (
     await expect(missing).toBeChecked();
     expect((await (await request.get(projectApi)).json()).resolved.items.find((r: { item: { id: string } }) => r.item.id === 'switch-missing').state).toBe('unavailable');
     // Another writer changes the library after this screen loaded: do not silently overwrite it.
-    const held = await (await request.get(projectApi)).json();
-    held.library.overrides['switch-global-json'].content = 'Newer external customization.';
-    expect((await request.put(projectApi, { data: { library: held.library, revision: held.revision, source_revision: held.source_revision } })).ok()).toBeTruthy();
+    const current = await (await request.get(projectApi)).json();
+    current.library.overrides['switch-global-json'].content = 'Newer external customization.';
+    expect((await request.put(projectApi, { data: { library: current.library, revision: current.revision, source_revision: current.source_revision } })).ok()).toBeTruthy();
     await customRow.getByRole('switch').click();
     await expect(page.getByRole('alert')).toBeVisible();
     expect((await (await request.get(projectApi)).json()).library.overrides['switch-global-json'].content).toBe('Newer external customization.');
@@ -141,8 +142,8 @@ test('migrated project guidance is discovered without native provider files', as
     const settings = await (await request.get(`/api/projects/${project.id}/settings`)).json();
     expect(settings.instructions).toBe(instructions);
     for (const native of ['AGENTS.md', 'CLAUDE.md', '.agents', '.claude', '.codex']) expect(existsSync(join(root, native))).toBe(false);
-    const held = await (await request.get(`/api/settings/library?path=${encodeURIComponent(root)}`)).json();
-    const skill = held.resolved.items.find((row: { item: { id: string } }) => row.item.id === 'release-notes');
+    const current = await (await request.get(`/api/settings/library?path=${encodeURIComponent(root)}`)).json();
+    const skill = current.resolved.items.find((row: { item: { id: string } }) => row.item.id === 'release-notes');
     expect(skill.source).toBe('project');
     expect(skill.state).toBe('available');
     expect(skill.item.content).toContain('release notes');

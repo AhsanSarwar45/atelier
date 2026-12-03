@@ -21,7 +21,7 @@ const CHECK = resolve(__dirname, "..", "one-library.py");
 
 let folder: string;
 
-/** What the check says about a folder, plus whether it would fail a gate. */
+/** What the check says about a folder, plus whether it would fail a CI check. */
 function run(path: string) {
   const out = spawnSync("python3", [CHECK, path], { encoding: "utf8" });
   return { said: `${out.stdout}${out.stderr}`, failed: out.status !== 0 };
@@ -75,16 +75,16 @@ describe("the one-library check", () => {
     expect(said).toContain("<Select>");
   });
 
-  it("names a dimmed backdrop drawn by hand", () => {
+  it("names a dimmed backdrop drawn manually", () => {
     const path = screen(
       "backdrop.tsx",
       `export const A = () => <div className="fixed inset-0 z-50 bg-black/80" onClick={shut} />;`,
     );
     const { said } = run(path);
-    expect(said).toContain("backdrop painted by hand");
+    expect(said).toContain("backdrop painted manually");
   });
 
-  it("names a card face drawn by hand, background or no background", () => {
+  it("names a card face drawn manually, background or no background", () => {
     const path = screen(
       "face.tsx",
       `export const A = () => (
@@ -120,7 +120,7 @@ describe("the one-library check", () => {
     expect(failed).toBe(false);
   });
 
-  it("leaves a picker the reader can never see alone", () => {
+  it("leaves a picker the user can never see alone", () => {
     const path = screen(
       "unseen-picker.tsx",
       `export const A = () => <input type="file" className="hidden" onChange={take} />;`,
@@ -130,7 +130,7 @@ describe("the one-library check", () => {
     expect(failed).toBe(false);
   });
 
-  it("still names a picker the reader can see", () => {
+  it("still names a picker the user can see", () => {
     const path = screen(
       "seen-picker.tsx",
       `export const A = () => <input value={q} className="w-full" onChange={set} />;`,
@@ -180,7 +180,7 @@ describe("the one-library check", () => {
 
 describe("every screen in the app", () => {
   /**
-   * The gate itself. The cases above prove the check can still see an offence;
+   * The check itself, run as a test. The cases above prove the check can still see an offence;
    * this one runs it over the real app, so a screen that starts painting its
    * own control again turns the project's own checks red on the spot instead
    * of waiting for someone to remember to run a script (bw-dks8.9).

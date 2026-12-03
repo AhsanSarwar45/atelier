@@ -37,13 +37,13 @@ import type {
   ApiProvider,
   AskOption,
   Audience,
-  Brand,
+  Provider,
   CommandInfo,
   CollaborationModeChoice,
   Cost,
   EffortChoice,
   ExecutionContext,
-  HeldMessage,
+  QueuedMessage,
   ImagePayload,
   ImageComparison,
   MachineFamily,
@@ -73,19 +73,19 @@ export interface TranscriptMessage {
   comparisons?: ImageComparison[];
   widgets?: ChatWidget[];
   done: boolean;
-  /** Set when a sent-off agent said this — the row nests under the call that sent it. */
+  /** Set when a subagent said this — the row nests under the call that started it. */
   parentId: string | null;
   /**
    * Set when this app's own composer wrote the message. The transcript reads a
    * user row's provenance from here rather than guessing it from the words, so
-   * a message that happens to open like one of the kit's own notes is still
-   * drawn as his (bw-oamr.1).
+   * a message that happens to open like one of the SDK's own notes is still
+   * drawn as their (bw-oamr.1).
    */
   composedHere?: boolean;
   /**
    * Set when Atelier itself sent the message (a workflow stage, an answer to a
    * task or proposal, a worker's report): what kind of sender, and a short
-   * label for it. Drawn as one automated-message row, not as his message.
+   * label for it. Drawn as one automated-message row, not as their message.
    */
   from?: MessageFrom;
   /** Set on the row that draws a presenter call's widgets: that call's id (bw-yh4nu). */
@@ -101,7 +101,7 @@ export interface TranscriptThinking {
   id: string;
   text: string;
   done: boolean;
-  /** Set when a sent-off agent was working this out, not the agent you are talking to. */
+  /** Set when a subagent was working this out, not the agent you are talking to. */
   parentId: string | null;
   execution?: ExecutionContext;
 }
@@ -112,7 +112,7 @@ export interface TranscriptTool {
   name: string;
   title: string;
   status: 'running' | 'ok' | 'failed';
-  /** How long it has been running, as the brand counts it. */
+  /** How long it has been running, as the provider counts it. */
   seconds: number;
   /**
    * When the call began and ended, ms since the epoch, as the record dates
@@ -124,8 +124,8 @@ export interface TranscriptTool {
   startedAt?: number;
   endedAt?: number;
   /**
-   * What the agent this call sent away is doing NOW, in its own words. Null on
-   * every other kind of call, and on a sent-off one until the first summary
+   * What the subagent this call started is doing NOW, in its own words. Null on
+   * every other kind of call, and on a subagent call until the first summary
    * arrives (bw-7ks.22.2).
    */
   summary: string | null;
@@ -144,7 +144,7 @@ export interface TranscriptTool {
   /** The opening window carries the readable title, not the potentially huge
    * body. The body is asked for only when this row is opened. */
   detailsDeferred?: boolean;
-  /** What the call answered with, when it answered with a picture rather than
+  /** What the call answered with, when it answered with an image rather than
    * with words. A screenshot tool's whole answer used to be dropped: the row
    * said it succeeded and showed nothing (bw-t26l.20). */
   images?: ImagePayload[];
@@ -167,7 +167,7 @@ export interface TranscriptTool {
   terminal?: TerminalRun;
   /** Classification survives deferred tool bodies so the collapsed row keeps
    * the same category, colour and icon as a live row. */
-  ranKind?: import('@/workbench/said-what-it-ran').RanKind;
+  ranKind?: import('@/workbench/tool-call-summary').RanKind;
   ranGrave?: boolean;
 }
 
@@ -175,13 +175,13 @@ export interface TranscriptTool {
  * A line about the chat's own machinery rather than the agent's words.
  *
  * `rank` decides how loudly: `note` is always on the page in grey, `detail`
- * waits until the reader asks for everything (docs/agent-workbench.md §8.2.4).
+ * waits until the user asks for everything (docs/agent-workbench.md §8.2.4).
  */
 export interface TranscriptNote {
   kind: 'note';
   id: string;
   rank: NoteRank;
-  /** The brand's own name for this kind of message, shown when everything is open. */
+  /** The provider's own name for this kind of message, shown when everything is open. */
   noteKind: string;
   text: string;
   body: string | null;
@@ -205,9 +205,9 @@ export interface TranscriptAsk {
   href?: string;
   chosen: string | null;
   /**
-   * Who pressed the button. Absent for every card the owner answered himself,
+   * Who pressed the button. Absent for every card the user answered themselves,
    * which is all of them outside the app's own permission mode. The card reads
-   * it so an answer the app gave is never drawn as one he gave
+   * it so an answer the app gave is never drawn as one they gave
    * (`ANSWERED_BY_APP`, bw-0z25.1).
    */
   chosenBy?: typeof ANSWERED_BY_APP;
@@ -219,7 +219,7 @@ export interface TranscriptAsk {
    */
   parentId: string | null;
   /**
-   * What that agent was sent off to do, as its row says it — joined here once,
+   * What that subagent was started to do, as its row says it — joined here once,
    * when the question arrives, so a card in the middle of the conversation
    * names the agent that raised it instead of reading as the chat's own.
    */
@@ -233,7 +233,7 @@ export interface TranscriptQuestion {
   questions: QuestionField[];
   answers: QuestionAnswer[] | null;
   /**
-   * Closed with no answer: the reader sent a message instead, or the turn
+   * Closed with no answer: the user sent a message instead, or the turn
    * stopped. Without it a closed question read as one still open, and its
    * form stayed on screen asking for an answer nobody would take (bw-1duw.1).
    */
@@ -284,21 +284,21 @@ export type TranscriptItem =
   | TranscriptProviderMessage;
 
 /**
- * One piece of work the chat sent away, as the panel draws it
+ * One subagent or background task the chat started, as the panel draws it
  * (docs/agent-workbench.md §8.2.7).
  *
  * It is kept apart from the conversation rather than as another item in it,
- * because it is not something that was said: a helper started ten minutes ago
+ * because it is not something that was said: a subagent started ten minutes ago
  * is a row whose numbers are still moving, and a row that moves cannot be a
  * line in a transcript that only ever grows at the bottom.
  *
- * `startedAt` is when the chat let go of it, so a row can count its own seconds
- * between the kit's reports; `seconds` is the kit's own count, which is the one
+ * `startedAt` is when the chat release it, so a row can count its own seconds
+ * between the SDK's reports; `seconds` is the SDK's own count, which is the one
  * that is right when the two disagree.
  */
-export interface SentAway {
+export interface SubagentRow {
   id: string;
-  /** The call that sent it, where there was one. A helper's row opens onto it. */
+  /** The call that started it, where there was one. A subagent's row opens onto it. */
   toolCallId: string | null;
   /** Stable recursive ownership, when the provider exposes it. */
   execution?: ExecutionContext;
@@ -311,7 +311,7 @@ export interface SentAway {
   state: AgentState;
   /** Milliseconds since the epoch, from the event that started it. */
   startedAt: number;
-  /** How long the kit says it has been going. */
+  /** How long the SDK says it has been going. */
   seconds: number;
   tokens: number;
   calls: number;
@@ -320,7 +320,7 @@ export interface SentAway {
   /** Its last word, kept once it is finished. */
   result: string | null;
   /**
-   * Words the owner typed FOR this agent, in the order they were typed.
+   * Words the user typed FOR this agent, in the order they were typed.
    *
    * They were not delivered to it — nothing can — they were said to the chat
    * that sent it, naming it. Kept so the row can say so (§8.2.7).
@@ -332,32 +332,32 @@ export interface SentAway {
  * The brief of the agent a question came from, as its row knows it.
  *
  * By the call that SENT it, falling back to the row's own id, which is the one
- * key every part of this app looks a sent-off agent up by.
+ * key every part of this app looks a subagent up by.
  */
-function briefOf(agents: SentAway[], sentBy: string | null): string | null {
+function briefOf(agents: SubagentRow[], sentBy: string | null): string | null {
   if (sentBy === null) return null;
   return agents.find((a) => (a.toolCallId ?? a.id) === sentBy)?.what || null;
 }
 
 /**
- * A helper stops working the moment it asks, and starts again when it is told.
+ * A subagent stops working the moment it asks, and starts again when it is answered.
  *
- * The panel's row is the only place a reader sees the helper at all, and while
+ * The panel's row is the only place the user sees the subagent at all, and while
  * a question of its own was standing the row went on saying "working" — a
  * spinner beside work that had already stopped, waiting for the very person
  * reading the spinner. `waiting` has been in the state list since the panel was
  * written; nothing ever set it (bw-t26l.20).
  *
- * All three roads a helper can stop on are the same stop, and are drawn the
+ * All three ways a subagent can stop are the same stop, and are drawn the
  * same way: a permission, a form it was told to fill in, a plan it put up for
- * approval. Each names the call that sent the helper, and each holds the
- * helper until somebody answers. Marking only the permission would have left
+ * approval. Each names the call that started the subagent, and each holds the
+ * subagent until somebody answers. Marking only the permission would have left
  * the other two spinning.
  *
  * Only a running row is turned, and only a waiting row is turned back: a parked
  * or finished row is not made to work again by an answer.
  */
-function nowWaiting(agents: SentAway[], sentBy: string | null, waiting: boolean): SentAway[] {
+function nowWaiting(agents: SubagentRow[], sentBy: string | null, waiting: boolean): SubagentRow[] {
   if (sentBy === null) return agents;
   const from: AgentState = waiting ? 'running' : 'waiting';
   const to: AgentState = waiting ? 'waiting' : 'running';
@@ -365,7 +365,7 @@ function nowWaiting(agents: SentAway[], sentBy: string | null, waiting: boolean)
 }
 
 /** The same turn, on the rows a replay builds in place. */
-function waited(agents: SentAway[], sentBy: string | null, waiting: boolean): void {
+function waited(agents: SubagentRow[], sentBy: string | null, waiting: boolean): void {
   if (sentBy === null) return;
   const from: AgentState = waiting ? 'running' : 'waiting';
   for (const row of agents) {
@@ -376,26 +376,26 @@ function waited(agents: SentAway[], sentBy: string | null, waiting: boolean): vo
 /**
  * A chat with nothing driving it has nothing in flight.
  *
- * A row goes quiet when the kit says so, and for work sent off in the
- * background the kit is the only thing that ever says so — so a chat that
+ * A row goes quiet when the SDK says so, and for work started in the
+ * background the SDK is the only thing that ever says so — so a chat that
  * ends while a command is out leaves that row saying "working" with no
  * process, no driver and nothing left that could ever contradict it. Measured
- * on the owner's own board, 2026-09-04: 57 of the 75 rows still claiming to
+ * on the user's own board, 2026-09-04: 57 of the 75 rows still claiming to
  * work belonged to chats that were asleep, the oldest by fifteen hours.
  *
  * Asleep is the only state this reads. `idle` is a turn that ended, and a
  * command sent to the background is meant to outlive its turn; ending those
- * would be the same lie told the other way. Asleep means the driver is gone,
+ * would be the same lie told the other way. Asleep means the driver has exited,
  * and the shells a driver started go with it (bw-t26l.20).
  *
  * Said as `stopped`, never as `done`: nobody watched these finish, and a row
  * that claims success it did not see is worse than one that admits it lost
- * sight of the work. The reason rides on the row so the reader is not left
+ * sight of the work. The reason rides on the row so the user is not left
  * guessing why it settled.
  */
-const LOST_SIGHT = 'The chat it was running in went to sleep, so nothing reported how it ended.';
+const LOST_SIGHT = 'The chat was suspended before this finished. Result unknown.';
 
-function nothingIsDriving(agents: SentAway[], state: SessionState): SentAway[] {
+function nothingIsDriving(agents: SubagentRow[], state: SessionState): SubagentRow[] {
   if (state !== 'dormant' || !agents.some((a) => !isOver(a.state))) return agents;
   return agents.map((a) =>
     isOver(a.state) ? a : { ...a, state: 'stopped' as AgentState, result: a.result ?? LOST_SIGHT },
@@ -403,7 +403,7 @@ function nothingIsDriving(agents: SentAway[], state: SessionState): SentAway[] {
 }
 
 export interface SessionView {
-  brand: Brand | null;
+  provider: Provider | null;
   items: TranscriptItem[];
   state: SessionState;
   stateLabel: string;
@@ -424,16 +424,16 @@ export interface SessionView {
    */
   context: { used: number; window: number } | null;
   todos: TodoItem[];
-  /** Everything this chat sent away, oldest first (docs/agent-workbench.md §8.2.7). */
-  agents: SentAway[];
+  /** Every subagent and background task this chat started, oldest first (docs/agent-workbench.md §8.2.7). */
+  agents: SubagentRow[];
   /** Finished rows omitted from the opening snapshot; fetched only on expansion. */
   finishedAgentCount?: number;
   /**
-   * What the reader wrote while the agent worked and chose to hold, oldest
+   * What the user wrote while the agent worked and chose to hold, oldest
    * first. Kept by the server, so it is the same list in every window and
    * after a reload (bw-r54j.1).
    */
-  held: HeldMessage[];
+  queued: QueuedMessage[];
   /** What the session is actually pinned to, as the agent reported it. */
   permissionMode: string | null;
   /**
@@ -448,9 +448,9 @@ export interface SessionView {
   collaborationMode: string | null;
   /** The account this chat runs on, or null for the one the computer is signed in with. */
   profile: string | null;
-  /** What the writing box can offer for this session: its commands, skills, models. */
+  /** What the message input can offer for this session: its commands, skills, models. */
   menu: SessionMenu;
-  /** Thinking done in this turn when the thinking itself is withheld, as the brand estimates it. */
+  /** Thinking done in this turn when the thinking itself is withheld, as the provider estimates it. */
   thinkingTokens: number;
   error: string | null;
   lastSeq: number;
@@ -469,7 +469,7 @@ export interface SessionMenu {
   collaborationModes: CollaborationModeChoice[];
   agentDefinitions: AgentDefinition[];
   configOptions: SessionConfigOption[];
-  /** Which steering controls this session's brand has for the work it sent away. */
+  /** Which steering controls this session's provider has for its subagents. */
   agentControls: AgentControl[];
   /** The API endpoints this session's agent reports being pointed at. */
   providers: ApiProvider[];
@@ -485,7 +485,7 @@ const NO_MENU: SessionMenu = { commands: [], skills: [], models: [], efforts: []
 
 /** A chat with nothing drawn yet. Exported so the fold can be checked on its own. */
 export const EMPTY: SessionView = {
-  brand: null,
+  provider: null,
   items: [],
   state: 'starting',
   stateLabel: 'Starting',
@@ -495,7 +495,7 @@ export const EMPTY: SessionView = {
   context: null,
   todos: [],
   agents: [],
-  held: [],
+  queued: [],
   permissionMode: null,
   autoApprove: false,
   model: null,
@@ -590,7 +590,7 @@ export function asView(sent: Partial<SessionView> | null | undefined): SessionVi
     // arrives already folded: a chat restored asleep with rows still saying
     // "working" would never see another `session.state` to correct them.
     agents: nothingIsDriving(list(raw.agents, EMPTY.agents), raw.state ?? EMPTY.state),
-    held: list(raw.held, EMPTY.held),
+    queued: list(raw.queued, EMPTY.queued),
     menu: menuOf(menu),
   };
 }
@@ -603,8 +603,8 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
   switch (e.type) {
     case 'session.started':
       // A menu is one provider's; a chat moved to another waits for that one's.
-      if (view.brand !== null && e.brand !== view.brand) next.menu = NO_MENU;
-      next.brand = e.brand;
+      if (view.provider !== null && e.provider !== view.provider) next.menu = NO_MENU;
+      next.provider = e.provider;
       next.permissionMode = e.permissionMode || null;
       next.autoApprove = e.autoApprove === true;
       next.collaborationMode = e.collaborationMode ?? null;
@@ -624,24 +624,24 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       next.agents = nothingIsDriving(view.agents, e.state);
       return next;
 
-    case 'prompt.held':
-      // Held twice is once: the same message can arrive from the live tail and
-      // from a snapshot taken after it, and the queue is a list of messages,
-      // not of deliveries. The later word on it wins, in its place: a message
-      // pushed and then stopped comes back as waiting.
-      // A message sent now leads the queue: the turn is being ended for it,
-      // so it is the next thing the chat reads, whatever waited before it.
+    case 'prompt.queued':
+      // The same message can arrive twice, from the live stream and from a
+      // snapshot taken after it; the queue lists each message once. The later
+      // event replaces the earlier one in place, so a message that was sent
+      // now and then stopped shows as queued again.
+      // A message sent now goes to the front of the queue: the turn is being
+      // ended for it, so it is the next message the chat reads.
       if (e.first) {
-        next.held = [e.held, ...view.held.filter((held) => held.id !== e.held.id)];
+        next.queued = [e.message, ...view.queued.filter((queued) => queued.id !== e.message.id)];
         return next;
       }
-      next.held = view.held.some((held) => held.id === e.held.id)
-        ? view.held.map((held) => (held.id === e.held.id ? e.held : held))
-        : [...view.held, e.held];
+      next.queued = view.queued.some((queued) => queued.id === e.message.id)
+        ? view.queued.map((queued) => (queued.id === e.message.id ? e.message : queued))
+        : [...view.queued, e.message];
       return next;
 
     case 'prompt.released':
-      next.held = view.held.filter((held) => held.id !== e.heldId);
+      next.queued = view.queued.filter((queued) => queued.id !== e.queuedId);
       return next;
 
     case 'message.started':
@@ -755,7 +755,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       // refresh the row already standing rather than add a second one below it
       // (bw-jaoz.5).
       // A re-announcement REFRESHES the row; it does not empty it. What the
-      // call answered with arrives on its own events -- a diff, a picture --
+      // call answered with arrives on its own events -- a diff, an image --
       // and rebuilding the row from the announcement alone threw those away
       // the moment the agent said one more thing about the call (bw-t26l.20).
       const twice = items.some((it) => it.kind === 'tool' && it.id === e.toolCallId);
@@ -792,7 +792,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
               // The last reading wins, and a ping that carried none leaves the
               // one already on the row: a terminal that has closed is still
               // the terminal that ran, and blanking it would take the output
-              // off the screen at the moment the reader goes to read it.
+              // off the screen at the moment the user goes to read it.
               ...(e.terminal ? { terminal: e.terminal } : {}),
             }
           : it,
@@ -808,7 +808,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
 
     case 'tool.progress':
       // A summary that did not come with this one leaves the last one standing:
-      // the line says what the helper is doing, and it is still doing it.
+      // the line says what the subagent is doing, and it is still doing it.
       next.items = items.map((it) =>
         it.kind === 'tool' && it.id === e.toolCallId
           ? {
@@ -822,9 +822,9 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       return next;
 
     case 'agent.started': {
-      // Named work: a kit that says the same thing twice — the level list and
+      // Named work: an SDK that says the same thing twice — the level list and
       // the edge, which the SDK's own note says may arrive in either order —
-      // must not draw two rows for one helper (bw-7ks.22.3).
+      // must not draw two rows for one subagent (bw-7ks.22.3).
       const known = view.agents.some((a) => a.id === e.agentId);
       next.agents = known
         ? view.agents.map((a) =>
@@ -904,7 +904,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       {
       const finished = view.agents.find((a) => a.id === e.agentId);
       const operationId = finished?.toolCallId;
-      const actor = finished?.agentType || finished?.execution?.actorName || `helper ${e.agentId.slice(0, 8)}`;
+      const actor = finished?.agentType || finished?.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
       if (operationId) {
         next.items = next.items.map((item) => item.kind === 'tool' && item.id === operationId
           ? {
@@ -919,16 +919,16 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
         a.id === e.agentId
           ? {
               ...a,
-              // He stopped it, and that stays said. The kit ends a row twice
+              // They stopped it, and that stays said. The SDK ends a row twice
               // over — its own notification about the work, and the receipt of
               // the call that dispatched it — and an interrupted call's receipt
               // can land after the notification saying it was stopped. Taking
-              // the later one would quietly rewrite what he did into a clean
+              // the later one would quietly rewrite what they did into a clean
               // finish, with nothing on the screen to say otherwise
               // (bw-7ks.22.27).
               state: a.state === 'stopped' ? 'stopped' : e.state,
               result: a.state === 'stopped' ? a.result : e.result,
-              // The kit's own numbers where it sent them, and what the row
+              // The SDK's own numbers where it sent them, and what the row
               // already had where it did not: a finished row that blanks its
               // spend is worse than one carrying the last figure it was given.
               seconds: e.seconds || a.seconds,
@@ -1131,7 +1131,7 @@ function providerMessageRow(e: { seq: number; signal: ProviderMessageSignal }): 
 /**
  * The change the wire worked out, lifted off an event that may not carry one.
  *
- * An event stored before the server began summarising diffs has none of these
+ * An event stored before the server began compacting diffs has none of these
  * fields, and a row built from it must come out the shape it always was rather
  * than one carrying a pile of undefineds (bw-vl3q.2).
  */
@@ -1156,7 +1156,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
   const thinkingAt = new Map<string, number>();
   const toolAt = new Map<string, number>();
   const askAt = new Map<string, number>();
-  const agents: SentAway[] = [];
+  const agents: SubagentRow[] = [];
   const agentAt = new Map<string, number>();
 
   const view: SessionView = { ...EMPTY, items, agents, todos: [] };
@@ -1176,8 +1176,8 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
 
     switch (e.type) {
       case 'session.started':
-        if (view.brand !== null && e.brand !== view.brand) view.menu = NO_MENU;
-        view.brand = e.brand;
+        if (view.provider !== null && e.provider !== view.provider) view.menu = NO_MENU;
+        view.provider = e.provider;
         view.permissionMode = e.permissionMode || null;
         view.autoApprove = e.autoApprove === true;
         view.model = e.model;
@@ -1350,7 +1350,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
         const at = toolAt.get(e.toolCallId);
         if (at !== undefined) {
           const it = items[at] as TranscriptTool;
-          // Forward only: the line about what a helper is doing carries no
+          // Forward only: the line about what a subagent is doing carries no
           // clock, and its zero must not erase the one already on the row.
           it.seconds = Math.max(it.seconds, e.seconds);
           if (e.summary) it.summary = e.summary;
@@ -1439,7 +1439,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
         const at = agentAt.get(e.agentId);
         if (at !== undefined) {
           const row = agents[at]!;
-          // A stop he asked for is final here too, for the reason the live arm
+          // A stop they asked for is final here too, for the reason the live arm
           // gives above: the second ending is the dispatching call's receipt,
           // and it comes back clean whatever became of the work (bw-7ks.22.27).
           const stopped = row.state === 'stopped';
@@ -1454,7 +1454,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
             const tool = toolAt.get(row.toolCallId);
             if (tool !== undefined) {
               const operation = items[tool] as TranscriptTool;
-              const actor = row.agentType || row.execution?.actorName || `helper ${e.agentId.slice(0, 8)}`;
+              const actor = row.agentType || row.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
               operation.title = e.state === 'done' ? `${actor} finished`
                 : e.state === 'failed' ? `${actor} failed` : `${actor} stopped`;
               operation.status = e.state === 'done' ? 'ok' : 'failed';

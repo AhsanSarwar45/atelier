@@ -31,11 +31,11 @@ pub const ACTIVE_STATES: [&str; 7] = [
     "running_tool",
     "waiting_for_agents",
     "waiting_permission",
-    // A chat folding itself up is working, and for longer than most of the
-    // others: the middle run measured on this machine is 124 seconds. Left out
-    // of this list it is not active, so "Ready" is written over a fold that is
-    // still going and the chat drops off the working list while it runs.
-    "summarising",
+    // A compacting chat is working, and for longer than most of the
+    // others: the median compaction measured on this machine is 124 seconds. Left out
+    // of this list it is not active, so "Ready" is written over a compaction that is
+    // still running and the chat drops off the working list while it runs.
+    "compacting",
 ];
 
 pub fn is_active(state: &str) -> bool {
@@ -45,13 +45,13 @@ pub fn is_active(state: &str) -> bool {
 /// Every state in which a reply is being written, so a message sent now would
 /// land inside it. The same five the screen calls mid-turn (`isMidTurn` in
 /// use-session.ts): not a chat still starting, which has no turn to end, and
-/// not one waiting only on a task it sent away, whose reply is over.
+/// not one waiting only on a background task, whose reply is over.
 pub const MID_TURN_STATES: [&str; 5] = [
     "thinking",
     "streaming",
     "running_tool",
     "waiting_permission",
-    "summarising",
+    "compacting",
 ];
 
 pub fn is_mid_turn(state: &str) -> bool {
@@ -125,7 +125,7 @@ pub fn resolve(
     match runtime {
         Some(facts) if facts.connected => {
             if facts.pending_answer {
-                return json!({"state":"waiting_permission","label":"Waiting for your answer"});
+                return json!({"state":"waiting_permission","label":"Needs input"});
             }
             let turn_open = facts.turn_open && !reply_is_over(facts, evidence, now);
             if !turn_open && evidence.background {
@@ -151,7 +151,7 @@ pub fn resolve(
             "stopped" => json!({"state":"stopped","label":"Stopped"}),
             "errored" => json!({"state":"errored","label":"Failed"}),
             "idle" if runtime.is_none() => json!({"state":"idle","label":"Ready"}),
-            _ if session.brand == super::local::BRAND
+            _ if session.provider == super::local::PROVIDER
                 && session.model.is_none()
                 && session.state != "dormant" =>
             {
@@ -178,7 +178,7 @@ fn reply_is_over(facts: &RuntimeFacts, evidence: &Evidence, now: DateTime<Utc>) 
 
 /// The provider's record of this chat, where it has one the app can read.
 pub fn record_of(session: &Session) -> Option<PathBuf> {
-    if session.brand != "claude" {
+    if session.provider != "claude" {
         return None;
     }
     let external = session.external_id.as_deref()?;
@@ -192,7 +192,7 @@ pub fn record_of(session: &Session) -> Option<PathBuf> {
 ///
 /// An ending is taken from, in order: the notice the provider wrote in its
 /// record; a backgrounded command's output file that no process holds open
-/// any more; a helper's own record ending its reply; the chat's process being
+/// any more; a subagent's own record ending its reply; the chat's process being
 /// gone. Work nothing can show has ended stays open — a task is not closed on
 /// a guess. A chat started from a terminal runs outside this app, so its
 /// process not being attached here says nothing about its tasks.
@@ -203,8 +203,8 @@ pub async fn settle_background(
     record: Option<&Path>,
     now: DateTime<Utc>,
 ) -> Result<bool, String> {
-    // Only what is still open: folding every helper the chat ever ran, reports
-    // and all, held the first page of a chat with hundreds of them.
+    // Only open subagents: folding every subagent the chat ever ran, reports
+    // included, slowed the first page of a chat with hundreds of them.
     let agents = database.open_agents(session.id.clone()).await?;
     let open: Vec<&Value> = agents.iter().collect();
     if open.is_empty() {
@@ -213,7 +213,7 @@ pub async fn settle_background(
     let notices = record.map(liveness::record_endings).unwrap_or_default();
     let calls: Vec<String> = open
         .iter()
-        .filter(|agent| agent["kind"] != "helper")
+        .filter(|agent| agent["kind"] != "subagent")
         .filter_map(|agent| agent["toolCallId"].as_str().map(str::to_string))
         .collect();
     let outputs: HashMap<String, PathBuf> = if calls.is_empty() {
@@ -227,7 +227,7 @@ pub async fn settle_background(
             .collect()
     };
     let files: Vec<PathBuf> = outputs.values().cloned().collect();
-    let held = liveness::held_open(&files);
+    let open_files = liveness::open_by_process(&files);
     let process_gone = !connected && session.origin != "terminal";
     let mut alive = false;
     let mut endings = Vec::new();
@@ -235,9 +235,9 @@ pub async fn settle_background(
         let Some(id) = agent["id"].as_str() else { continue };
         let ending = if let Some(notice) = notices.get(id) {
             Some(notice.clone())
-        } else if agent["kind"] == "helper" {
+        } else if agent["kind"] == "subagent" {
             record
-                .and_then(|record| liveness::helper_reply(record, id))
+                .and_then(|record| liveness::subagent_reply(record, id))
                 .filter(|(ended, _)| {
                     now.signed_duration_since(*ended)
                         .to_std()
@@ -247,7 +247,7 @@ pub async fn settle_background(
                 .or_else(|| process_gone.then(|| finished(id, "stopped", None)))
         } else {
             match agent["toolCallId"].as_str().and_then(|call| outputs.get(call)) {
-                Some(file) if held.contains(file) => None,
+                Some(file) if open_files.contains(file) => None,
                 Some(_) => Some(finished(id, "done", None)),
                 None => process_gone.then(|| finished(id, "stopped", None)),
             }
@@ -255,7 +255,7 @@ pub async fn settle_background(
         match ending {
             Some(mut ending) => {
                 let fields = ending.as_object_mut().expect("an ending is an object");
-                // `model` on a finish overwrites the helper's own; a notice
+                // `model` on a finish overwrites the subagent's own; a notice
                 // does not know it.
                 fields.remove("model");
                 fields.insert("sessionId".into(), json!(session.id));
@@ -360,7 +360,7 @@ async fn reconcile_from(
     // A chat not at work wears the condition its transcript says still
     // stands, read by the same rule the chat draws its notices by. So the
     // sidebar cannot say "Sign-in required" while the chat shows nothing, nor
-    // "Stopped" while the chat asks the reader to sign in. A chat put to sleep
+    // "Stopped" while the chat asks the user to sign in. A chat put to sleep
     // (closed, moved, switched account) stays asleep: its notice is still in
     // the transcript, but wearing it again would undo the close.
     if session.state != "dormant" && !status["state"].as_str().is_some_and(is_active) {
@@ -405,7 +405,7 @@ mod tests {
     use super::*;
     fn saved(state: &str) -> Session {
         serde_json::from_value(json!({
-            "id":"chat", "brand":"claude", "projectId":"project", "projectPath":"/test", "cwd":"/test",
+            "id":"chat", "provider":"claude", "projectId":"project", "projectPath":"/test", "cwd":"/test",
             "permissionMode":"default", "state":state, "origin":"atelier", "createdAt":"2026-09-12T00:00:00Z", "lastActiveAt":"2026-09-12T00:00:00Z"
         })).unwrap()
     }
@@ -548,35 +548,35 @@ mod tests {
     }
 
     #[test]
-    fn a_held_prompt_is_over_once_the_record_says_the_reply_ended() {
+    fn an_open_prompt_is_over_once_the_transcript_says_the_reply_ended() {
         let now = Utc::now();
         let ago = |seconds| now - chrono::Duration::seconds(seconds);
-        let mut held = idle();
-        held.turn_open = true;
-        held.prompted_at = Some(ago(600));
+        let mut open = idle();
+        open.turn_open = true;
+        open.prompted_at = Some(ago(600));
         let ended = |at| Evidence { reply_ended_at: Some(at), background: false };
         let state = |facts: &RuntimeFacts, evidence: Evidence| {
             resolve(&saved("streaming"), Some(facts), &evidence, now)["state"].clone()
         };
         // The adapter still holds the request; the record says the reply is over.
-        assert_eq!(state(&held, ended(ago(60))), "idle");
+        assert_eq!(state(&open, ended(ago(60))), "idle");
         // An ending that may still be on its way over the wire is not believed yet.
-        assert_eq!(state(&held, ended(now)), "streaming");
+        assert_eq!(state(&open, ended(now)), "streaming");
         // An ending from before the latest message is the reply before.
-        held.prompted_at = Some(ago(30));
-        assert_eq!(state(&held, ended(ago(60))), "streaming");
+        open.prompted_at = Some(ago(30));
+        assert_eq!(state(&open, ended(ago(60))), "streaming");
         // Over, with a task it started still alive.
-        held.prompted_at = Some(ago(600));
+        open.prompted_at = Some(ago(600));
         let both = Evidence { reply_ended_at: Some(ago(60)), background: true };
-        assert_eq!(state(&held, both), "waiting_for_agents");
+        assert_eq!(state(&open, both), "waiting_for_agents");
         let over = resolve(&saved("idle"), Some(&idle()), &Evidence { reply_ended_at: None, background: true }, now);
         assert_eq!(over["state"], "waiting_for_agents");
         assert_eq!(over["label"], Value::Null);
         // While the reply is going, what it is doing is what it shows.
-        assert_eq!(state(&held, Evidence { reply_ended_at: None, background: true }), "streaming");
-        // A question waiting on the person outranks all of it.
-        held.pending_answer = true;
-        assert_eq!(state(&held, both), "waiting_permission");
+        assert_eq!(state(&open, Evidence { reply_ended_at: None, background: true }), "streaming");
+        // A question waiting on the user outranks all of it.
+        open.pending_answer = true;
+        assert_eq!(state(&open, both), "waiting_permission");
     }
 
     #[cfg(target_os = "linux")]
@@ -599,7 +599,7 @@ mod tests {
         let record = directory.path().join("record.jsonl");
         std::fs::write(&record, format!("{}\n", json!({"type":"queue-operation","operation":"enqueue","timestamp":"2026-09-15T15:03:54Z",
             "content":"<task-notification><task-id>noticed</task-id><status>killed</status><summary>Background command \"x\" was stopped</summary></task-notification>"}))).unwrap();
-        for (task, call, kind) in [("running","t1","command"),("over","t2","command"),("noticed","t3","command"),("unknown","t4","watch"),("helper","h1","helper")] {
+        for (task, call, kind) in [("running","t1","command"),("over","t2","command"),("noticed","t3","command"),("unknown","t4","watch"),("subagent","h1","subagent")] {
             db.append(event(json!({"type":"agent.started","agentId":task,"toolCallId":call,"kind":kind,"what":task,"agentType":null,"model":null}))).await.unwrap();
         }
         for (call, file) in [("t1", &running), ("t2", &over)] {
@@ -621,19 +621,19 @@ mod tests {
         assert_eq!(now["over"], "done");
         assert_eq!(now["noticed"], "stopped");
         assert_eq!(now["unknown"], "running");
-        assert_eq!(now["helper"], "running");
+        assert_eq!(now["subagent"], "running");
 
         // Started from a terminal: not being attached here ends nothing.
         let mut outside = session.clone();
         outside.origin = "terminal".into();
         assert!(settle_background(&db, &outside, false, Some(&record), Utc::now()).await.unwrap());
-        assert_eq!(states(db.projected_agents("chat".into()).await.unwrap())["helper"], "running");
+        assert_eq!(states(db.projected_agents("chat".into()).await.unwrap())["subagent"], "running");
 
-        // The chat's process is gone: what cannot be shown alive has stopped,
+        // The chat's process has been removed: what cannot be shown alive has stopped,
         // and a command still writing its file is still running.
         assert!(settle_background(&db, &session, false, Some(&record), Utc::now()).await.unwrap());
         let now = states(db.projected_agents("chat".into()).await.unwrap());
-        assert_eq!(now["helper"], "stopped");
+        assert_eq!(now["subagent"], "stopped");
         assert_eq!(now["unknown"], "stopped");
         assert_eq!(now["running"], "running");
         child.kill().unwrap();
@@ -645,7 +645,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         db.create_session(saved("idle")).await.unwrap();
-        db.append(event(json!({"type":"agent.started","agentId":"h","toolCallId":"h","kind":"helper","what":"h","agentType":null,"model":null}))).await.unwrap();
+        db.append(event(json!({"type":"agent.started","agentId":"h","toolCallId":"h","kind":"subagent","what":"h","agentType":null,"model":null}))).await.unwrap();
         let session = db.get_session("chat".into()).await.unwrap().unwrap();
         let status = reconcile_with(&db, &session, Some(&idle()), None, Utc::now()).await.unwrap();
         assert_eq!(status["state"], "waiting_for_agents");
@@ -653,7 +653,7 @@ mod tests {
         let status = reconcile_with(&db, &session, Some(&idle()), None, Utc::now()).await.unwrap();
         assert_eq!(status["state"], "idle");
         // Reopened after a restart with nothing attached: the task is closed too.
-        db.append(event(json!({"type":"agent.started","agentId":"h2","toolCallId":"h2","kind":"helper","what":"h2","agentType":null,"model":null}))).await.unwrap();
+        db.append(event(json!({"type":"agent.started","agentId":"h2","toolCallId":"h2","kind":"subagent","what":"h2","agentType":null,"model":null}))).await.unwrap();
         reconcile(&db, "chat", None).await.unwrap();
         let agents = db.projected_agents("chat".into()).await.unwrap();
         assert!(agents.iter().all(|agent| agent["state"] != "running"), "{agents:?}");
@@ -678,7 +678,7 @@ mod tests {
         }}))
     }
 
-    /// The owner closed a chat that is waiting for a sign-in. Closing puts it
+    /// The user closed a chat that is waiting for a sign-in. Closing puts it
     /// to sleep, and the open sign-in notice must not wake the row back up as
     /// "Sign-in required", or the chat can never be closed.
     #[tokio::test]

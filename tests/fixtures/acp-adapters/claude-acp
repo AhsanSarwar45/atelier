@@ -21,7 +21,7 @@ const MISSING_CODEX_ROLLOUT = process.env.BEADS_E2E_ACP_MISSING_ROLLOUT === '1'
 /**
  * How long this agent takes to answer `session/close`, when set: an agent on a
  * busy computer, or one still unwinding a turn. Unset, it does not offer close
- * at all and is let go with a cancel, as before.
+ * at all and is released with a cancel, as before.
  */
 const CLOSE_MS = process.env.BEADS_E2E_ACP_CLOSE_MS === undefined
   ? undefined
@@ -60,7 +60,7 @@ const PAGES = (cwd) => ({
       ...(MISSING_CODEX_ROLLOUT ? [{
         sessionId: 'acp-session-missing-rollout',
         cwd,
-        title: 'A Codex chat whose rollout is gone',
+        title: 'A Codex chat whose rollout has been removed',
         updatedAt: '2026-09-02T05:10:02.000Z',
       }] : []),
     ],
@@ -160,7 +160,7 @@ function holdTooMuchMemory() {
   writeFileSync(marker, String(process.pid));
   const child = spawn(
     process.execPath,
-    ['-e', `const held = Buffer.alloc(${megabytes} * 1024 * 1024, 7); setInterval(() => held[0]++, 1000);`],
+    ['-e', `const buffer = Buffer.alloc(${megabytes} * 1024 * 1024, 7); setInterval(() => buffer[0]++, 1000);`],
     { stdio: 'ignore', detached: false },
   );
   child.unref();
@@ -269,7 +269,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     void turn(id, params);
     return;
   }
-  // A line the reader sends while a turn is running is steered into it, the
+  // A line the user sends while a turn is running is steered into it, the
   // way the real adapter takes one. The agent answers at once and reads the
   // line out after the turn's own reply, so the screen shows it arrived.
   if (method === '_session/steering') {
@@ -326,7 +326,7 @@ async function load(id, params) {
 }
 
 /**
- * The one turn this agent takes: it asks the reader a question, and then it
+ * The one turn this agent takes: it asks the user a question, and then it
  * thinks.
  *
  * The silence after the answer is the whole of it. An agent that speaks the
@@ -389,9 +389,9 @@ const HOLD_MEMORY = 'hold memory';
 const HOLD_MB = Number(process.env.BEADS_E2E_ACP_HOLD_MB ?? 3_000);
 
 function holdMemory(id, params) {
-  const grow = `const held = []; const until = ${HOLD_MB};
-    const step = () => { if (held.length * 32 < until) { held.push(Buffer.alloc(32 << 20, 1)); setTimeout(step, 50); } };
-    step(); setInterval(() => held.length, 60_000);`;
+  const grow = `const buffers = []; const until = ${HOLD_MB};
+    const step = () => { if (buffers.length * 32 < until) { buffers.push(Buffer.alloc(32 << 20, 1)); setTimeout(step, 50); } };
+    step(); setInterval(() => buffers.length, 60_000);`;
   spawn(process.execPath, ['-e', grow], { stdio: 'ignore' });
   say({
     method: 'session/update',
@@ -399,7 +399,7 @@ function holdMemory(id, params) {
       sessionId: params?.sessionId,
       update: {
         sessionUpdate: 'agent_message_chunk', messageId: `hold-${id}`,
-        content: { type: 'text', text: 'Holding memory.' },
+        content: { type: 'text', text: 'Allocating memory.' },
       },
     },
   });
@@ -479,35 +479,35 @@ const steered = new Map();
 async function dropOnceWithOwnedProvider(sessionId) {
   const sentinel = process.env.BEADS_E2E_ACP_DROP_ONCE;
   if (!sentinel || existsSync(sentinel)) return false;
-  const holder = spawn(process.execPath, [join(__dirname, 'owned-provider-holder.cjs'), sessionId], {
+  const provider = spawn(process.execPath, [join(__dirname, 'owned-provider-process.cjs'), sessionId], {
     detached: true,
     env: process.env,
     stdio: 'ignore',
   });
-  holder.unref();
-  const marker = join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${holder.pid}.json`);
+  provider.unref();
+  const marker = join(process.env.CLAUDE_CONFIG_DIR, 'sessions', `${provider.pid}.json`);
   const until = Date.now() + 2_000;
   while (!existsSync(marker) && Date.now() < until) {
     await new Promise((settle) => setTimeout(settle, 10));
   }
-  writeFileSync(sentinel, `${holder.pid}\n`);
+  writeFileSync(sentinel, `${provider.pid}\n`);
   // Break the ACP stream without cleaning up the provider, reproducing the
   // production failure where the driver vanished but Claude stayed alive.
   process.exit(86);
 }
 
 /**
- * The two ways an adapter has of saying the chat is folding itself up.
+ * The two ways an adapter reports that the chat is compacting.
  *
  * ACP's compaction kinds are unstable, so the adapters in the wild disagree.
  * Codex's sends the real thing; the one shipped for Claude has nowhere to put a
- * fold and says it in the agent's own voice, a beat at a time, which the app
+ * compaction and reports it as agent message text, a chunk at a time, which the app
  * used to append to whatever sentence was open. Both are scripted here so one
  * case can prove they draw the same (bw-ryh3).
  */
 const FOLD = 'fold this up';
 const OLD_WAY = 'the old way';
-/** How long the scripted fold is held open, so the screen can be read mid-fold. */
+/** How long the scripted fold stays open, so the screen can be read mid-fold. */
 const FOLD_MS = Number(process.env.BEADS_E2E_ACP_FOLD_MS ?? 4_000);
 
 async function fold(id, params, inWords) {
@@ -543,13 +543,13 @@ async function fold(id, params, inWords) {
 
 /**
  * A turn that speaks, works, and then runs into its limit, the way the shipped
- * Claude adapter tells it: the kit's limit sentence arrives as an answer of its
+ * Claude adapter sends it: the SDK's usage limit message arrives as a response of its
  * own, under a message ID of its own, and the turn ends as any other does. Read
  * whole, the turn passed for an answer and no resume was planned (bw-b8t8n).
  */
 const LIMIT_AFTER_ANSWER = process.env.BEADS_E2E_ACP_LIMIT_AFTER_ANSWER === '1';
 
-/** A wall clock three hours ahead, as the kit writes one: `3:20pm`. */
+/** A wall-clock time three hours ahead, in the SDK's format: `3:20pm`. */
 function resetsLater() {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Karachi', hour: 'numeric', minute: '2-digit', hour12: true,
@@ -692,7 +692,7 @@ async function turn(id, params) {
       sessionId: params?.sessionId,
       update: {
         sessionUpdate: 'agent_message_chunk',
-        content: { type: 'text', text: `the reader answered the question with ${chosen}` },
+        content: { type: 'text', text: `the user answered the question with ${chosen}` },
       },
     },
   });

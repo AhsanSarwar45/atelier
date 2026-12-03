@@ -96,7 +96,7 @@ pub struct AcpNormalizer {
     waiting_for_agents: bool,
     outcome: Value,
     prompt_generation: u64,
-    /// When the current turn began: the person sending this chat something,
+    /// When the current turn began: the user sending this chat something,
     /// or the agent starting a turn of its own. A provider record that says
     /// the reply ended before then is about the reply before (bw-1fw6).
     prompted_at: Option<chrono::DateTime<Utc>>,
@@ -118,10 +118,10 @@ pub struct AcpNormalizer {
     /// How many of a message's finished visuals have already been sent on.
     ///
     /// Per message, because a widget is drawn from an event and the fence in
-    /// the words is only how it was written: no event, no picture, just the
+    /// the words is only how it was written: no event, no image, just the
     /// JSON in a code block. They used to be read at the end of the TURN, and
     /// an agent's turn runs as long as it keeps working — the manager watched
-    /// three of them sit as raw JSON on his screen while the turn that wrote
+    /// three of them sit as raw JSON on their screen while the turn that wrote
     /// them went on for another hour (2026-09-04). A block closes when its
     /// closing fence arrives, which is the moment it can be drawn.
     visuals_said: HashMap<String, (usize, usize)>,
@@ -130,7 +130,7 @@ pub struct AcpNormalizer {
     open_tools: HashSet<String>,
     /// The chat's own calls, newest last, so the state can name the one in
     /// flight. `open_tools` answers whether a call is open and is a set, which
-    /// cannot say which of two is the one the reader is watching.
+    /// cannot say which of two is the one the user is watching.
     running_calls: Vec<String>,
     /// The last standing published for the chat itself, so an unchanged one is
     /// not written again on every ping.
@@ -144,14 +144,14 @@ pub struct AcpNormalizer {
     /// A list rather than a flag because `compaction_update` is an upsert keyed
     /// by `compactionId` and the terminal update names which one ended; a flag
     /// would let the first of two overlapping runs end both. Empty is the
-    /// ordinary case and means nothing is folding itself up.
+    /// ordinary case and means no compaction is running.
     compactions: Vec<String>,
-    /// How many of a call's pictures have already been sent on.
+    /// How many of a call's images have already been sent on.
     ///
     /// A tool's content arrives whole on every ping, not as a delta, so a call
     /// that answers with a screenshot and then keeps running would send the
     /// same screenshot again on each update and once more on the close.
-    tool_pictures: HashMap<String, usize>,
+    tool_images: HashMap<String, usize>,
     /// Each running command's terminal, kept whole across the pings that
     /// describe it. See {@link AcpNormalizer::terminal_of}.
     terminals: HashMap<String, Value>,
@@ -203,7 +203,7 @@ impl Default for AcpNormalizer {
             said_standing: None,
             signal_standing: None,
             compactions: Vec::new(),
-            tool_pictures: HashMap::new(),
+            tool_images: HashMap::new(),
             terminals: HashMap::new(),
             tool_starts: HashMap::new(),
             subagent_tools: HashSet::new(),
@@ -251,11 +251,11 @@ impl AcpNormalizer {
     }
 
     /**
-     * Which sent-away agent a call belongs to, for the permission road.
+     * Which subagent a call belongs to, for permission requests.
      *
      * A question arrives on a request of its own rather than in the update
-     * stream, but it is stamped with the same `parentToolUseId` the helper's
-     * work is, so it is the same join and it is made the same way — a helper's
+     * stream, but it is stamped with the same `parentToolUseId` the subagent's
+     * work is, so it is the same join and it is made the same way — a subagent's
      * first act is often the one it has to ask about, and a question that
      * waited for the work to prove the binding would be drawn before the
      * binding existed, naming nobody (bw-t26l.20).
@@ -427,12 +427,12 @@ impl AcpNormalizer {
 
     /// A content block as words, for the four ACP kinds that are words.
     ///
-    /// Text is itself. A link to a resource is the link: the reader can follow
+    /// Text is itself. A link to a resource is the link: the user can follow
     /// it, and the machine note this used to become — the block's JSON under
     /// "ACP sent resource_link content" — is not something anyone can follow.
     /// A resource carried whole is its text under the name of where it came
     /// from, fenced, because a file quoted into a message is not the speaker's
-    /// prose. Pictures and sound are not words; `content_picture` takes the
+    /// prose. Images and sound are not words; `content_image` takes the
     /// ones it can draw and the rest stay notes (bw-t26l.20).
     fn content_words(content: &Value) -> Option<String> {
         match content["type"].as_str() {
@@ -458,10 +458,10 @@ impl AcpNormalizer {
         }
     }
 
-    /// A content block as a picture, drawn from the block itself or from a
+    /// A content block as an image, drawn from the block itself or from a
     /// resource carried whole whose bytes are an image. Anything else — sound,
     /// a PDF, a blob of an unnamed kind — has no drawing here and stays a note.
-    fn content_picture(content: &Value) -> Option<(String, String)> {
+    fn content_image(content: &Value) -> Option<(String, String)> {
         let (mime, data, uri) = match content["type"].as_str() {
             Some("image") => (
                 content["mimeType"].as_str().unwrap_or("image/png"),
@@ -666,12 +666,12 @@ impl AcpNormalizer {
         }
     }
 
-    fn failure_signal(brand: &str, failure: &Value) -> Option<Value> {
+    fn failure_signal(provider: &str, failure: &Value) -> Option<Value> {
         let id = failure["id"].as_str()?.to_string();
         let title = failure["title"]
             .as_str()
             .unwrap_or("The provider reported a problem");
-        let inferred = crate::workbench::kit_words::condition(brand, title);
+        let inferred = crate::workbench::sdk_error_text::condition(provider, title);
         // The category the extension states, before the title it wrote. It had
         // these the other way round, so a stated `limit` was overruled by a
         // guess at its own prose — and the guess is the part that can be wrong
@@ -705,7 +705,7 @@ impl AcpNormalizer {
             .unwrap_or_else(|| title.to_string());
         // The time it lifts travels with the kind: `from_text` read both off the
         // same title, and a notice that keeps the kind but drops the clock is
-        // the one the reader complained about (bw-gao7).
+        // the one the user complained about (bw-gao7).
         let resets = inferred
             .as_ref()
             .map(|signal| signal["resets"].clone())
@@ -717,10 +717,10 @@ impl AcpNormalizer {
         }))
     }
 
-    fn typed_failure(brand: &str, value: &Value) -> Option<Value> {
+    fn typed_failure(provider: &str, value: &Value) -> Option<Value> {
         value
             .pointer("/_meta/jetbrains/air/sessionFailure")
-            .and_then(|failure| Self::failure_signal(brand, failure))
+            .and_then(|failure| Self::failure_signal(provider, failure))
     }
 
     /// What a turn that did not simply end has to say for itself.
@@ -732,7 +732,7 @@ impl AcpNormalizer {
     /// nothing — and the two ceilings stop a turn in the middle of its work.
     /// Read as a condition of the turn rather than as a failure, because
     /// nothing broke: the agent answered, and the answer was that it stopped.
-    /// `cancelled` says only that the reader's own stop button worked, so it
+    /// `cancelled` says only that the user's own stop button worked, so it
     /// passes without a notice (bw-t26l.20).
     fn stop_reason_signal(raw: &Value) -> Option<Value> {
         let (kind, detail) = match raw["stopReason"].as_str()? {
@@ -743,11 +743,11 @@ impl AcpNormalizer {
             ),
             "max_tokens" => (
                 "turn_limit",
-                "The turn stopped at the model's token ceiling before it was finished.",
+                "The turn stopped at the model's token limit before it was finished.",
             ),
             "max_turn_requests" => (
                 "turn_limit",
-                "The turn stopped at the provider's ceiling on requests in one turn.",
+                "The turn stopped at the provider's limit on requests in one turn.",
             ),
             _ => return None,
         };
@@ -785,7 +785,7 @@ impl AcpNormalizer {
 
     /// {@link finish_turn} for a turn whose runtime is no longer answering.
     ///
-    /// The notice goes in ahead of the closing state, so the reader meets the
+    /// The notice goes in ahead of the closing state, so the user meets the
     /// reason and then the chat settling, in that order.
     pub fn finish_turn_cut_off(
         &mut self,
@@ -825,13 +825,13 @@ impl AcpNormalizer {
     ///
     /// ACP names no usage limit, no rate limit and no retry — the whole of its
     /// vocabulary is the codes below and the stop reasons in
-    /// {@link stop_reason_signal}. A kit that has more to say puts it in
-    /// `data`, which the spec leaves implementation-defined, and reading that
-    /// is the kit's own business rather than the protocol's (bw-d516).
+    /// {@link stop_reason_signal}. An SDK that reports more puts it in
+    /// `data`, which the spec leaves implementation-defined, so reading it is
+    /// SDK-specific rather than part of the protocol (bw-d516).
     fn acp_error_signal(error: &Value) -> Option<Value> {
         let said = Self::acp_error_reads(error);
         match error["code"].as_i64()? as i32 {
-            // AuthRequired. The one code that names a condition the reader can
+            // AuthRequired. The one code that names a condition the user can
             // act on, and the sign-in it offers is the way back into the chat.
             -32000 => Some(crate::workbench::provider_messages::needs_signing_in(
                 if said.trim().is_empty() {
@@ -850,8 +850,8 @@ impl AcpNormalizer {
     /// usage limit, a rate limit or a retry, so a kit with one of those to
     /// report writes it as a sentence — and the sentence arrives here, in the
     /// error, alongside whatever it put in `data`. Reading it is a guess about
-    /// one vendor's habits, which is why it takes a brand and lives behind
-    /// `kit_words`.
+    /// one vendor's habits, which is why it takes a provider and lives behind
+    /// `sdk_error_text`.
     ///
     /// The guess is confined to a turn the provider actually refused. It used
     /// to be made over the text of every message the agent completed, which is
@@ -867,13 +867,13 @@ impl AcpNormalizer {
     /// chat from starting: a login that expired while a chat was closed is
     /// refused when the chat is set up again, not in a turn, and it read as a
     /// bare `Internal error` because only a turn was read this way.
-    pub fn refusal_signal(brand: &str, error: &Value) -> Option<Value> {
+    pub fn refusal_signal(provider: &str, error: &Value) -> Option<Value> {
         Self::acp_error_signal(error).or_else(|| {
-            crate::workbench::kit_words::condition(brand, &Self::acp_error_reads(error))
+            crate::workbench::sdk_error_text::condition(provider, &Self::acp_error_reads(error))
         })
     }
 
-    /// The error as a sentence, for the reader who gets no better account.
+    /// The error as a sentence, for the user who gets no better account.
     ///
     /// The crate's own `Display` is no use here and never was: it prints the
     /// message and then the whole of `data`, pretty-printed, and this sentence
@@ -913,9 +913,9 @@ impl AcpNormalizer {
     }
 
     fn session_info(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
-        // Metadata has the same ownership as messages and tools. A helper's
-        // status, cycle or settings cannot change its parent's turn, even if
-        // the helper has finished and this notification arrived late. Helper
+        // Metadata has the same ownership as messages and tools. A subagent's
+        // status, cycle or settings cannot alter the parent's turn, even if
+        // the subagent has finished and this notification arrived late. Subagent
         // lifecycle is carried by the shared subagent updates instead.
         if self.parent_tool_call(raw).is_some() {
             return Vec::new();
@@ -929,7 +929,7 @@ impl AcpNormalizer {
                 == Some("waiting_for_agents")
         {
             self.waiting_for_agents = true;
-            // The parent's result ended its answer, not its helpers' lanes.
+            // The parent's result ended its answer, not its subagents' lanes.
             let roots: Vec<_> = self
                 .active_messages
                 .iter()
@@ -962,8 +962,9 @@ impl AcpNormalizer {
         let cycle = update.pointer("/_meta/atelier/cycle").and_then(Value::as_str);
         match cycle {
             // A cycle with no prompt of ours behind it is a turn the agent
-            // began itself. One inside our prompt, the followups of a held
-            // turn included, is that prompt's and changes nothing.
+            // began itself. One inside our prompt, including the followups of
+            // a turn waiting for its subagents, belongs to that prompt and
+            // changes nothing.
             Some("running") if !self.suppress_local_user && !self.unprompted => {
                 self.unprompted = true;
                 self.turn_finished = false;
@@ -971,7 +972,8 @@ impl AcpNormalizer {
                 self.prompted_at = Some(Utc::now());
             }
             // The CLI's turn-over signal. Only the agent's own turn ends on
-            // it: a held prompt sees one per followup and is still going.
+            // it: a prompt waiting for its subagents sees one per followup
+            // and is still running.
             Some("idle") if self.unprompted => {
                 let mut end = raw.clone();
                 end["stopReason"] = json!("end_turn");
@@ -1023,7 +1025,7 @@ impl AcpNormalizer {
                 })
             });
             let (state, label) = match status["type"].as_str() {
-                Some("active") if waiting => ("waiting_permission", "Waiting for you"),
+                Some("active") if waiting => ("waiting_permission", "Needs input"),
                 Some("active") => ("thinking", "Working"),
                 Some("systemError") => ("errored", "Failed"),
                 Some("notLoaded") => ("dormant", "Asleep"),
@@ -1307,14 +1309,14 @@ impl AcpNormalizer {
     }
 
     /**
-     * Which sent-away agent a call belongs to, for a native subagent whose call
-     * the kit never announced.
+     * Which subagent a call belongs to, for a native subagent whose call
+     * the SDK never announced.
      *
      * Claude's own subagents arrive twice over: once as `subagent_spawned`,
      * which names a session of its own, and then as work stamped with the
      * `Task` call that started it — a call for which no `tool_call` is ever
      * sent. The two strings are different and nothing in either update joins
-     * them, so read by the agent's id the helper's pane opened on nothing
+     * them, so read by the agent's id the subagent's pane opened on nothing
      * (measured against a real chat, 2026-09-03: agent `a631a0e9…`, rows
      * stamped `toolu_01KzuX…`). The join is only stated at the end, in the
      * finished call's `toolResponse.agentId`, which is far too late for the
@@ -1342,23 +1344,23 @@ impl AcpNormalizer {
     }
 
     /**
-     * The line on a sent-away row saying what its helper is doing NOW.
+     * The line on a subagent row saying what the subagent is doing now.
      *
      * Nothing in the stream states it. A `tool_call_update` for a `Task` that
      * is still running carries an empty content list, so the summary built
      * from that content is the empty string and the line is never drawn —
      * measured against the pinned claude adapter on 2026-09-03, where every
      * one of a turn's seven in-flight updates summarised to nothing and a
-     * helper that ran for four minutes said not a word about itself
+     * subagent that ran for four minutes said not a word about itself
      * (bw-t26l.20).
      *
-     * What the kit does send is the helper's own work, each piece stamped with
+     * What the SDK does send is the subagent's own work, each piece stamped with
      * the call that sent it: the command it just started, the sentence it just
      * wrote. Those are what this line is built from, so it says only things
-     * the helper actually did.
+     * the subagent actually did.
      *
      * One fact, two rows. The same words go to the call in the transcript and
-     * to the row in the panel beside it, because two accounts of one helper
+     * to the row in the panel beside it, because two accounts of one subagent
      * that disagree are worse than one.
      */
     /// What the chat itself is doing this second, in the words of its own call.
@@ -1397,7 +1399,7 @@ impl AcpNormalizer {
     /// are written. `detail` beside it is the floor for a screen that cannot
     /// place this tool — it says something true either way.
     ///
-    /// Strings are cut short on the way out: this ends up on one line of a
+    /// Strings are truncated on the way out: this ends up on one line of a
     /// status, and a `Write` call's argument is a whole file.
     fn call_named(started: &Value) -> Option<Value> {
         let name = started["name"].as_str()?;
@@ -1418,7 +1420,7 @@ impl AcpNormalizer {
             Value::Object(fields) => Value::Object(
                 fields
                     .iter()
-                    .map(|(key, held)| (key.clone(), Self::cut_short(held)))
+                    .map(|(key, field)| (key.clone(), Self::cut_short(field)))
                     .collect(),
             ),
             _ => value.clone(),
@@ -1429,20 +1431,20 @@ impl AcpNormalizer {
     ///
     /// A call in flight outranks the words around it: an agent that says "let
     /// me check" and then runs a two-minute build is running the build, and
-    /// that is the fact the reader is waiting on. Thinking outranks answering
+    /// that is the fact the user is waiting on. Thinking outranks answering
     /// for the same reason — the words have stopped arriving.
     ///
     /// `None` is this declining to claim anything, which is what every moment
     /// outside a turn is. The turn's own beginning and end are published by the
     /// driver and are not this reading's to overrule.
     fn standing_now(&self) -> Option<(&'static str, Option<String>, Option<Value>)> {
-        // A chat folding itself up, before anything else it might look like.
+        // Compaction takes precedence over every other state.
         // Nothing runs during a compaction, so the newest call and the last
         // open thought are both from before it began; read in the ordinary
         // order they would name a step that is over and hold a stale command
         // card up for the two minutes the fold actually takes (bw-ryh3.1).
         if !self.compactions.is_empty() {
-            return Some(("summarising", None, None));
+            return Some(("compacting", None, None));
         }
         if self.waiting_for_agents {
             return Some(("waiting_for_agents", None, None));
@@ -1473,7 +1475,7 @@ impl AcpNormalizer {
     ///
     /// Read off the standing this stream last published, which is set the first
     /// time a turn does anything and cleared when the turn ends. Asked by
-    /// everything that would otherwise write "Ready" over work in flight — a
+    /// everything that would otherwise write "Ready" over work in progress — a
     /// chat drawn as finished in the middle of a turn stops its clock, drops it
     /// out of the working list, and has nothing after it to put it right.
     pub fn turn_is_open(&self) -> bool {
@@ -1558,14 +1560,14 @@ impl AcpNormalizer {
         under: &str,
         said: &str,
     ) -> Vec<Event> {
-        // Only while the call is still going: once it is over, what the helper
+        // Only while the call is still going: once it is over, what the subagent
         // did is in its answer, and a present tense beside a finished row is a
         // stale guess (bw-7ks.22.2).
         if !self.subagent_tools.contains(under) || !self.open_tools.contains(under) {
             return Vec::new();
         }
         // Its last line, not its first: a message arrives a piece at a time and
-        // the piece before this one is already behind the reader.
+        // the piece before this one is already behind the user.
         let Some(line) = said
             .lines()
             .map(str::trim)
@@ -1574,7 +1576,7 @@ impl AcpNormalizer {
         else {
             return Vec::new();
         };
-        // Said again is not news. A helper's message is re-read on every delta,
+        // Said again is not news. A subagent's message is re-read on every delta,
         // and a row that re-announces the same sentence eight times costs the
         // reader a redraw each time to say nothing.
         if self.agent_doing.get(under).is_some_and(|last| last == line) {
@@ -1614,7 +1616,7 @@ impl AcpNormalizer {
      *   Claude adapter on 2026-09-04 they arrive in three separate messages:
      *   the terminal is NAMED on the pending call, what it printed comes on an
      *   update carrying `_meta.terminal_output` and no content at all, and the
-     *   exit code comes on the close, by which time the output is gone again.
+     *   exit code comes on the close, by which time the output is no longer available again.
      *
      * So the pieces are remembered per call and merged, newest reading first,
      * and a ping that carries less than the one before it does not take
@@ -1693,9 +1695,9 @@ impl AcpNormalizer {
      * Work the chat handed to the background, which nothing else on the wire
      * ever mentions again.
      *
-     * A backgrounded shell command and a launched workflow reach the reader as
+     * A backgrounded shell command and a launched workflow reach the user as
      * ordinary tool calls that simply COMPLETE: the call is over the moment the
-     * work is handed off, and every later word about it — the kit's own
+     * work is handed off, and every later update about it — the SDK's
      * `<task-notification>` — is injected into its prompt queue, where ACP
      * never carries it. Read as a plain call, a chat that left a build running
      * and a chat that ran one to the end look identical the second the call
@@ -1704,7 +1706,7 @@ impl AcpNormalizer {
      *
      * The launch itself is stated, though, in the tool's own answer rather than
      * in its prose: a shell command left running carries
-     * `toolResponse.backgroundTaskId`, and everything else the kit launches
+     * `toolResponse.backgroundTaskId`, and everything else the SDK launches
      * asynchronously carries `status: "async_launched"` beside its `taskId` and
      * `taskType`. Both measured against the pinned claude adapter on
      * 2026-09-03, on a turn that left one command running and launched one
@@ -1715,7 +1717,7 @@ impl AcpNormalizer {
      * reader cannot check. What closes it is the record, read back, where the
      * notification is written down.
      *
-     * Not for a helper: a `Task` launched asynchronously is async_launched too,
+     * Not for a subagent: a `Task` launched asynchronously is async_launched too,
      * and it already has a row of its own from the call that sent it. A second
      * row for the same work would be the panel double-counting.
      */
@@ -1743,8 +1745,8 @@ impl AcpNormalizer {
     /// An unrecognised status is read as still running rather than as an error.
     /// `CompactionStatus` is deliberately an open string -- "Custom or future
     /// compaction status" -- and the kinds themselves are unstable, so a value
-    /// added upstream should leave the chat saying it is folding itself up,
-    /// which is true, instead of dropping the fold on the floor.
+    /// added upstream should leave the chat showing Compacting, which is
+    /// true, instead of dropping the compaction.
     ///
     /// Opening one reopens the turn. An auto-compaction begins when the window
     /// fills, which is not always inside a turn the app is watching, and a
@@ -1777,8 +1779,8 @@ impl AcpNormalizer {
     /// ACP's compaction kinds are unstable -- `schema/v2/schema.unstable.json`,
     /// "**UNSTABLE** This capability is not part of the spec yet, and may be
     /// removed or changed at any point" -- so an adapter built before them has
-    /// nowhere to put a fold and says it in the agent's own voice instead. The
-    /// one shipped for Claude switches on the kit's structured signal and then
+    /// nowhere to put a compaction and reports it as agent message text instead. The
+    /// one shipped for Claude switches on the SDK's structured signal and then
     /// throws that structure away at the ACP boundary:
     ///
     /// ```js
@@ -1810,7 +1812,7 @@ impl AcpNormalizer {
         if said == "Compacting completed." {
             return Some(json!({"compactionId":STOOD_IN, "status":"completed"}));
         }
-        // "." when the kit gave no reason for it, ": <reason>" when it did.
+        // "." when the SDK gave no reason, ": <reason>" when it did.
         // Anything else that merely starts with those words is the agent
         // talking about compaction, not the adapter reporting one.
         let why = said.strip_prefix("Compacting failed")?;
@@ -1829,7 +1831,7 @@ impl AcpNormalizer {
         role: &str,
         content: &Value,
     ) -> Vec<Event> {
-        if Self::content_words(content).is_none() && Self::content_picture(content).is_none() {
+        if Self::content_words(content).is_none() && Self::content_image(content).is_none() {
             let content_kind = content["type"].as_str().unwrap_or("unknown");
             return vec![self.opaque_note(
                 session_id,
@@ -1847,12 +1849,12 @@ impl AcpNormalizer {
             self.waiting_for_agents = false;
         }
 
-        // What an asynchronous helper says is kept, not announced: it is still
+        // What an asynchronous subagent says is kept, not announced: it is still
         // running, and the chat carrying on around it says nothing about
         // whether it is done. The manager speaking again used to be read as the
-        // helper being over, which is a guess, and on a real chat it was wrong
-        // about one run in five — the helper answered afterwards and the card
-        // was left saying "I'll read both files." The helper's own terminal
+        // subagent being over, which is a guess, and on a real chat it was wrong
+        // about one run in five — the subagent answered afterwards and the card
+        // was left saying "I'll read both files." The subagent's own terminal
         // state ends it when there is one; otherwise the end of the turn does
         // (bw-t26l.20).
         if role == "assistant" {
@@ -1885,7 +1887,7 @@ impl AcpNormalizer {
             _ => self.next_id("message"),
         };
         // Whatever was being said in this place before is over: the provider
-        // has moved on to another message. Left unsaid, the reader's
+        // has moved on to another message. Left unsaid, the user's
         // transcript keeps it open forever and never settles it — measured on
         // a real chat, where two of the turn's four messages were started and
         // never finished (bw-t26l.20).
@@ -1922,8 +1924,8 @@ impl AcpNormalizer {
                     .entry(id.clone())
                     .or_default()
                     .push_str(&text);
-                // Everything said under a helper, kept whether or not the
-                // helper is still on the books. A native subagent's ending and
+                // Everything said under a subagent, kept whether or not the
+                // subagent is still on the books. A native subagent's ending and
                 // its own last words race, and the ending wins about half the
                 // time: told only what had been said by then, the card
                 // announced "I'll read both files" as the answer to a question
@@ -1954,13 +1956,13 @@ impl AcpNormalizer {
                 } else if text.contains('`') && self.root_assistant_messages.contains(&id) {
                     // Only when the chunk carries a backtick: a block that has
                     // just closed closed on one, and reading a comparison
-                    // means reading its two pictures off the disk — not work
+                    // means reading its two images off the disk — not work
                     // to redo for every word an agent says afterwards.
                     let said = self.message_text.get(&id).cloned().unwrap_or_default();
                     events.extend(self.visuals(session_id, provider, raw, &id, &said));
                 }
             }
-        } else if let Some((mime, data_url)) = Self::content_picture(content) {
+        } else if let Some((mime, data_url)) = Self::content_image(content) {
             events.push(self.envelope(
                 session_id,
                 provider,
@@ -2092,9 +2094,9 @@ impl AcpNormalizer {
                 let name = started["name"].as_str().unwrap_or(&name).to_string();
                 self.tool_starts.insert(id.clone(), started.clone());
                 let mut events = vec![self.envelope(session_id, provider, raw, started)];
-                // A helper's own call is the helper's business: it is drawn on
+                // A subagent's own call is the subagent's business: it is drawn on
                 // the card that stands for it, and naming it here would have
-                // the chat say it is running something it sent away.
+                // the chat say it is running one of its own subagents.
                 if parent.is_none() && !self.turn_finished {
                     self.waiting_for_agents = false;
                     self.running_calls.push(id.clone());
@@ -2118,7 +2120,7 @@ impl AcpNormalizer {
                         provider,
                         raw,
                         json!({
-                            "type":"agent.started","agentId":id,"toolCallId":id,"kind":"helper",
+                            "type":"agent.started","agentId":id,"toolCallId":id,"kind":"subagent",
                             "what":input["instructions"].as_str().or_else(||update["title"].as_str()).unwrap_or("Delegated task"),
                             "agentType":update.pointer("/_meta/codex/subagent/name")
                                 .or_else(||update.pointer("/_meta/claudeCode/subagentType"))
@@ -2159,7 +2161,7 @@ impl AcpNormalizer {
             Some("tool_call_update") => {
                 let id = update["toolCallId"].as_str().unwrap_or_default().to_string();
                 let status = update["status"].as_str().unwrap_or("in_progress");
-                // The kit finally says which call sent which native subagent.
+                // The SDK finally says which call started which native subagent.
                 // Late for the rows already drawn — `agent_for_call` guesses so
                 // they are not lost — but it settles the question for the rest,
                 // and it is the only place the two ids are ever stated together.
@@ -2212,9 +2214,9 @@ impl AcpNormalizer {
                         Self::read_as_a_known_call(&mut started, provider_named.is_some());
                         started["acp"] = update.clone();
                         self.tool_starts.insert(id.clone(), started.clone());
-                        // A helper's command arrives twice: once as a bare
+                        // A subagent's command arrives twice: once as a bare
                         // `Terminal` and again with the command in it. The row
-                        // that sent the helper wants the second one.
+                        // that sent the subagent wants the second one.
                         let under = started["parentToolCallId"].as_str().map(str::to_string);
                         let says = started["title"].as_str().unwrap_or_default().to_string();
                         refinements.push(self.envelope(session_id, provider, raw, started));
@@ -2248,22 +2250,22 @@ impl AcpNormalizer {
                     .and_then(|started| started["title"].as_str())
                     .unwrap_or_default()
                     .to_string();
-                // A tool that answers with a picture -- a screenshot, a
+                // A tool that answers with an image -- a screenshot, a
                 // rendered chart, a page it fetched -- had that answer thrown
                 // away: the summary above reads the four content kinds that are
-                // words, and a picture is none of them. The row said the call
+                // words, and an image is none of them. The row said the call
                 // succeeded and showed nothing (bw-t26l.20).
-                let pictures = update["content"].as_array().into_iter().flatten()
+                let images = update["content"].as_array().into_iter().flatten()
                     .filter_map(|row| row.get("content"))
-                    .filter_map(|content| Self::content_picture(content).map(|shot| (content, shot)))
+                    .filter_map(|content| Self::content_image(content).map(|shot| (content, shot)))
                     .map(|(content, (mime, data_url))| json!({
                         "type":"image", "messageId":Value::Null, "toolCallId":id,
                         "image":{"mime":mime, "dataUrl":data_url,
                             "alt":content["alt"].as_str().unwrap_or("Tool image")}
                     }))
                     .collect::<Vec<_>>();
-                let already = self.tool_pictures.insert(id.clone(), pictures.len()).unwrap_or(0);
-                let pictures = pictures.into_iter().skip(already)
+                let already = self.tool_images.insert(id.clone(), images.len()).unwrap_or(0);
+                let images = images.into_iter().skip(already)
                     .map(|shot| self.envelope(session_id, provider, raw, shot))
                     .collect::<Vec<_>>();
                 // The terminal this call is running, if it is running one.
@@ -2289,14 +2291,14 @@ impl AcpNormalizer {
                 // Work that outlived its own call gets a row on the panel. Read
                 // on every update rather than on the close: the adapter states
                 // the handover on the ping that carries the tool's answer, and
-                // by the time the call is marked completed the answer is gone
+                // by the time the call is marked completed the answer is no longer available
                 // from `_meta` again (measured 2026-09-03).
                 let left_running = self.work_left_running(&id, update, &started_title);
                 if matches!(status, "completed" | "failed") {
                     self.open_tools.remove(&id);
                     self.running_calls.retain(|call| call != &id);
                     self.tool_starts.remove(&id);
-                    self.tool_pictures.remove(&id);
+                    self.tool_images.remove(&id);
                     self.terminals.remove(&id);
                     // A call that is over was running a command that is over,
                     // unless the whole point of it was to outlive the call.
@@ -2323,7 +2325,7 @@ impl AcpNormalizer {
                     };
                     let mut events = refinements;
                     events.extend(diffs);
-                    events.extend(pictures);
+                    events.extend(images);
                     events.push(self.envelope(
                         session_id,
                         provider,
@@ -2395,7 +2397,7 @@ impl AcpNormalizer {
                 } else {
                     let mut events = refinements;
                     events.extend(diffs);
-                    events.extend(pictures);
+                    events.extend(images);
                     events.push(self.envelope(
                         session_id,
                         provider,
@@ -2468,7 +2470,7 @@ impl AcpNormalizer {
                 for field in ["efforts","collaborationModes","configOptions"] {
                     self.menu[field] = translated[field].clone();
                 }
-                if provider != super::super::local::BRAND {
+                if provider != super::super::local::PROVIDER {
                     self.menu["models"] = translated["models"].clone();
                 }
                 vec![
@@ -2581,10 +2583,10 @@ impl AcpNormalizer {
                 self.agent_tools.insert(child.clone(), child.clone());
                 self.subagent_tools.insert(child.clone());
                 // The row drawn just below is a call like any other, and it is
-                // open until the helper ends. Left off this list it was never
+                // open until the subagent ends. Left off this list it was never
                 // closed: on a real turn the sending row was still spinning
-                // long after the helper had answered and the panel beside it
-                // had filed the helper under "completed" (measured 2026-09-03,
+                // long after the subagent had answered and the panel beside it
+                // had filed the subagent under "completed" (measured 2026-09-03,
                 // agent `a80d66a3…` — `agent.finished` arrived, no
                 // `tool.completed` ever did).
                 self.open_tools.insert(child.clone());
@@ -2602,7 +2604,7 @@ impl AcpNormalizer {
                     session_id,
                     provider,
                     raw,
-                    json!({"type":"agent.started","agentId":child,"toolCallId":child,"kind":"helper","what":update["task"],"agentType":name,"model":Value::Null,"acp":update}),
+                    json!({"type":"agent.started","agentId":child,"toolCallId":child,"kind":"subagent","what":update["task"],"agentType":name,"model":Value::Null,"acp":update}),
                 )]
             }
             Some("subagent_state_update") => {
@@ -2659,8 +2661,8 @@ impl AcpNormalizer {
                     ));
                     // The call that stood for it in the conversation ends here
                     // too, carrying what it answered. Only when this stream
-                    // opened one: a helper launched as an asynchronous call had
-                    // its row closed the moment the kit acknowledged the launch.
+                    // opened one: a subagent launched as an asynchronous call had
+                    // its row closed the moment the SDK acknowledged the launch.
                     self.running_calls.retain(|call| call != child);
                     if self.open_tools.remove(child) {
                         events.push(self.envelope(
@@ -2732,10 +2734,10 @@ impl AcpNormalizer {
         self.waiting_for_agents = false;
         self.said_standing = None;
         self.signal_standing = None;
-        // A fold the agent never closed does not outlive the turn it began in.
+        // A compaction the agent never closed does not outlive the turn it began in.
         // An adapter that dies mid-compaction sends no terminal update, and a
-        // chat left saying it is folding itself up for ever is worse than one
-        // that stops saying anything.
+        // chat stuck on Compacting forever is worse than one that shows no
+        // status.
         self.compactions.clear();
         let mut events = Vec::new();
         // Activity belongs to this turn. A tool whose final update was lost
@@ -2743,7 +2745,7 @@ impl AcpNormalizer {
         for id in std::mem::take(&mut self.running_calls) {
             self.open_tools.remove(&id);
             self.tool_starts.remove(&id);
-            self.tool_pictures.remove(&id);
+            self.tool_images.remove(&id);
             self.terminals.remove(&id);
             events.push(self.envelope(session_id, provider, raw, json!({
                 "type":"tool.completed", "toolCallId":id, "ok":false,
@@ -2752,7 +2754,7 @@ impl AcpNormalizer {
         }
 
         for (agent, chunks) in std::mem::take(&mut self.deferred_agents) {
-            // Its words as the reader saw them, message breaks and all, rather
+            // Its words as the user saw them, message breaks and all, rather
             // than the raw run of chunks; the two say the same thing, and
             // reporting the spaced one keeps the correction below quiet.
             let result = match self.agent_words.get(&agent) {
@@ -2775,14 +2777,14 @@ impl AcpNormalizer {
                 }),
             ));
         }
-        // A helper that finished before it had finished speaking. Its ending
+        // A subagent that finished before it had finished speaking. Its ending
         // said what it had said by then; this says the whole of it, now that
         // the turn is over and there is no more to come. Every place that ends
-        // a helper records the result it announced, and this compares against
+        // a subagent records the result it announced, and this compares against
         // that rather than against any one of them, because which one fires is
-        // a race: an ending of the helper's own, the chat speaking again, or
+        // a race: an ending of the subagent's own, the chat speaking again, or
         // the dispatching call completing (bw-t26l.20). Kept across turns, not
-        // drained: an async helper outlives the turn it was launched in, and a
+        // drained: an async subagent outlives the turn it was launched in, and a
         // second turn that started from an empty record would report its tail
         // as though it were the whole report.
         let corrections = self
@@ -2830,14 +2832,14 @@ impl AcpNormalizer {
         }
         self.started_messages.clear();
         events.extend(self.prompt_usage(session_id, provider, raw));
-        // A turn that ends on the kit saying its limit is hit was refused, not
-        // answered: the limit still stands (`kit_words::limit_refusal`). Its
+        // A turn that ends with the SDK reporting its usage limit was refused, not
+        // answered: the limit still stands (`sdk_error_text::limit_refusal`). Its
         // last answer is read, not the whole turn: a turn that spoke, worked,
         // and then ran into the limit ends the same way, and read whole it
         // passed for an answer, so no resume was planned (bw-b8t8n).
         let said = std::mem::take(&mut self.turn_said).pop().unwrap_or_default();
         let failure = match failure {
-            None if !errored => crate::workbench::kit_words::limit_refusal(provider, &said),
+            None if !errored => crate::workbench::sdk_error_text::limit_refusal(provider, &said),
             failure => failure,
         };
         let failed = errored
@@ -2891,7 +2893,7 @@ impl AcpNormalizer {
     /// So it is drawn only when nothing else can say what happened. Finishing
     /// the turn reads the same condition off the same words and files it as a
     /// notice that names it in the app's own vocabulary and carries the time it
-    /// lifts; printing the wire string under that notice tells the reader the
+    /// lifts; printing the wire string under that notice tells the user the
     /// same thing a second time, in a wording written for a log (bw-gao7).
     /// A turn the provider ended by failing, read from the error it failed with.
     ///
@@ -3017,9 +3019,9 @@ mod tests {
         assert!(n.running_calls.is_empty());
     }
 
-    /// Our prompt's own cycles, the followups of a held turn among them, are
-    /// that prompt's: their idles do not end it and their running does not
-    /// make it the agent's.
+    /// Our prompt's own cycles, including the followups of a turn waiting for
+    /// its subagents, belong to that prompt: their idles do not end it and
+    /// their running does not make it the agent's.
     #[test]
     fn a_cycle_inside_our_prompt_is_the_prompts() {
         let mut n = AcpNormalizer::default();
@@ -3034,7 +3036,7 @@ mod tests {
         assert!(n.update("local", "claude", &cycle("idle")).is_empty());
         assert!(n.runtime_facts(true, false, &requests).turn_open);
 
-        // The person writes while the agent's own turn runs: the turn is the
+        // The user writes while the agent's own turn runs: the turn is the
         // prompt's from then on, and the agent's idle no longer ends it.
         let mut n = AcpNormalizer::default();
         n.update("local", "claude", &cycle("running"));
@@ -3047,8 +3049,8 @@ mod tests {
         assert!(n.runtime_facts(true, false, &requests).turn_open);
     }
 
-    /// A chat held by its limit is still woken by its own background work, and
-    /// the kit answers each wake with the limit sentence alone. That is the
+    /// A chat blocked by its usage limit is still woken by its own background work, and
+    /// the SDK answers each wake with only the usage limit message. That is the
     /// limit standing, not the turn going through (bw-uic5z).
     #[test]
     fn a_turn_that_says_only_its_limit_keeps_the_limit_standing() {
@@ -3099,13 +3101,13 @@ mod tests {
     }
 
     #[test]
-    fn held_parent_answer_keeps_helper_activity_until_followup_or_completion() {
+    fn a_parent_answer_waiting_for_agents_keeps_subagent_activity_until_followup_or_completion() {
         let mut n = AcpNormalizer::default();
         n.begin_local_prompt();
         let parent = json!({"sessionId":"remote","update":{
             "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Finished."}
         }});
-        let held = json!({"sessionId":"remote","update":{
+        let waits = json!({"sessionId":"remote","update":{
             "sessionUpdate":"session_info_update","_meta":{"atelier":{"turnPhase":"waiting_for_agents"}}
         }});
         let states = |events: &[Event]| {
@@ -3116,24 +3118,24 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         n.update("local", "claude", &parent);
-        let waiting = n.update("local", "claude", &held);
+        let waiting = n.update("local", "claude", &waits);
         assert!(kinds(&waiting).contains(&json!("message.completed")));
         assert_eq!(states(&waiting), vec![json!("waiting_for_agents")]);
         assert!(n.root_assistant_messages.is_empty());
         let mut child = parent.clone();
-        child["update"]["_meta"] = json!({"claudeCode":{"parentToolUseId":"helper"}});
+        child["update"]["_meta"] = json!({"claudeCode":{"parentToolUseId":"subagent"}});
         assert!(states(&n.update("local", "claude", &child)).is_empty());
         assert_eq!(n.standing_now().unwrap().0, "waiting_for_agents");
         assert_eq!(
             states(&n.update("local", "claude", &parent)),
             vec![json!("streaming")]
         );
-        n.update("local", "claude", &held);
+        n.update("local", "claude", &waits);
         assert_eq!(
             states(&n.finish_turn("local", "claude", &json!({"stopReason":"end_turn"}))),
             vec![json!("idle")]
         );
-        assert!(states(&n.update("local", "claude", &held)).is_empty());
+        assert!(states(&n.update("local", "claude", &waits)).is_empty());
         n.begin_local_prompt();
         assert_eq!(
             states(&n.update("local", "claude", &parent)),
@@ -3156,12 +3158,12 @@ mod tests {
     /// A turn the provider ends by refusing to run says so once, and says when
     /// it will run again.
     ///
-    /// Taken from the owner's own event log (chat `e6d3753d`, seq 5875-5884),
+    /// Taken from the user's own event log (chat `e6d3753d`, seq 5875-5884),
     /// where one session limit reached the screen three times over: as the
     /// notice, as the sentence the provider streamed just before it, and as the
     /// wire string `Internal error: … : { "errorKind": "rate_limit" }` in red
     /// underneath both. The notice was the only one of the three that did not
-    /// name the time it lifts, and it is the one the reader is meant to read
+    /// name the time it lifts, and it is the one the user is meant to read
     /// (bw-gao7).
     #[test]
     fn a_turn_the_provider_refused_names_the_time_it_lifts_and_says_it_once() {
@@ -3172,8 +3174,8 @@ mod tests {
             "claude",
             &json!({"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":said}}}),
         );
-        // The error as ACP hands it over, which is how his own arrived:
-        // InternalError, the kit's sentence, and the kind it named in `data`.
+        // The error as ACP hands it over, which is how their own arrived:
+        // InternalError, the SDK's message, and the kind it named in `data`.
         let events = normalizer.fail_turn(
             "local",
             "claude",
@@ -3205,14 +3207,14 @@ mod tests {
 
     /// An answer is an answer, whatever it happens to be about.
     ///
-    /// The manager, with three of his own answers on screen and each one gone,
+    /// The manager, with three of their own answers on screen and each one gone,
     /// replaced by a banner naming something that had not happened — `Sign in
     /// to continue` over an answer about a sign-in chip, `This model is
     /// unavailable` over one about a local model server, `This conversation is
     /// out of context space` over one about a search tool that saves context:
     /// "normal agent messages (non-tool calls) should never be categorized".
     ///
-    /// Each sentence below is one the reader would have to be able to write
+    /// Each sentence below is one the user would have to be able to write
     /// without the chat stopping, and each is checked to still match the prose
     /// reading first — otherwise this passes for the wrong reason the day a
     /// needle changes (bw-7pfr).
@@ -3227,7 +3229,7 @@ mod tests {
              whole context window.",
         ] {
             assert!(
-                crate::workbench::kit_words::condition("claude", said).is_some(),
+                crate::workbench::sdk_error_text::condition("claude", said).is_some(),
                 "the prose reading no longer matches, so this proves nothing: {said}"
             );
             let mut normalizer = AcpNormalizer::default();
@@ -3252,7 +3254,7 @@ mod tests {
     /// A notice never carries an instruction to delete a message.
     ///
     /// A turn can fail after the agent has done real work, and that answer is
-    /// still the reader's. The condition is drawn beside it (bw-by3w).
+    /// still the user's. The condition is drawn beside it (bw-by3w).
     #[test]
     fn a_failure_never_names_a_message_for_removal() {
         let mut normalizer = AcpNormalizer::default();
@@ -3277,7 +3279,7 @@ mod tests {
         assert!(signal["sourceMessageId"].is_null());
     }
 
-    /// A failure the app cannot name is still the reader's only account of it.
+    /// A failure the app cannot name is still the user's only account of it.
     #[test]
     fn a_turn_that_failed_unrecognisably_still_prints_what_the_provider_said() {
         let mut normalizer = AcpNormalizer::default();
@@ -3324,7 +3326,7 @@ mod tests {
         assert_eq!(state["state"], "stopped");
         assert_eq!(state["label"], "Sign-in required");
 
-        // And with nothing said beside the code, the reader is still told what
+        // And with nothing said beside the code, the user is still told what
         // to do rather than shown an empty box.
         let mut bare = AcpNormalizer::default();
         let events = bare.fail_turn("local", "claude", &json!({"code": -32000, "message": ""}));
@@ -3355,7 +3357,7 @@ mod tests {
         );
     }
 
-    /// Helper: one `session/update` through the normalizer.
+    /// Test subagent: one `session/update` through the normalizer.
     fn sent(normalizer: &mut AcpNormalizer, provider: &str, update: Value) -> Vec<Event> {
         normalizer.update("local", provider, &json!({"sessionId":"remote","update":update}))
     }
@@ -3371,7 +3373,7 @@ mod tests {
             "sessionUpdate":"compaction_update","compactionId":"c1","status":"in_progress"
         }));
         assert_eq!(kinds(&began), vec!["session.state"]);
-        assert_eq!(serde_json::to_value(&began[0]).unwrap()["state"], "summarising");
+        assert_eq!(serde_json::to_value(&began[0]).unwrap()["state"], "compacting");
 
         // The summary the fold retains is the fold's product, not the agent
         // answering: it draws nothing and it joins no message.
@@ -3402,7 +3404,7 @@ mod tests {
         let began = sent(&mut normalizer, "codex", json!({
             "sessionUpdate":"compaction_update","compactionId":"c1","status":"_vendor_pausing"
         }));
-        assert_eq!(serde_json::to_value(&began[0]).unwrap()["state"], "summarising");
+        assert_eq!(serde_json::to_value(&began[0]).unwrap()["state"], "compacting");
     }
 
     /// Two folds open at once: the first to finish must not end the second.
@@ -3420,7 +3422,7 @@ mod tests {
         }));
         // Still folding, so nothing changed and nothing was published.
         assert!(ended.is_empty());
-        assert_eq!(normalizer.standing_now().map(|s| s.0), Some("summarising"));
+        assert_eq!(normalizer.standing_now().map(|s| s.0), Some("compacting"));
         sent(&mut normalizer, "codex", json!({
             "sessionUpdate":"compaction_update","compactionId":"b","status":"cancelled"
         }));
@@ -3443,7 +3445,7 @@ mod tests {
             // Only the first one says anything; the rest are the same fold.
             assert!(beat.len() <= 1);
         }
-        assert_eq!(normalizer.standing_now().map(|s| s.0), Some("summarising"));
+        assert_eq!(normalizer.standing_now().map(|s| s.0), Some("compacting"));
         sent(&mut normalizer, "claude", json!({
             "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n\nCompacting completed."}
         }));
@@ -3475,7 +3477,7 @@ mod tests {
         .expect("the adapter's failure line to be read");
         assert_eq!(failed["status"], "failed");
         assert_eq!(failed["error"], "the summary would not fit");
-        // The kit gave no reason for this one.
+        // The SDK gave no reason for this one.
         let bare = AcpNormalizer::compaction_stand_in(
             &json!({"type":"text","text":"\n\nCompacting failed."}),
         )
@@ -3499,10 +3501,10 @@ mod tests {
         }
     }
 
-    /// An adapter that dies mid-fold sends no terminal update. The chat must
-    /// not be left folding itself up for ever.
+    /// An adapter that dies mid-compaction sends no terminal update. The chat must
+    /// not be left showing Compacting forever.
     #[test]
-    fn a_fold_does_not_outlive_the_turn_it_began_in() {
+    fn a_compaction_does_not_outlive_the_turn_it_began_in() {
         let mut normalizer = AcpNormalizer::default();
         sent(&mut normalizer, "codex", json!({
             "sessionUpdate":"compaction_update","compactionId":"c1","status":"in_progress"
@@ -3519,10 +3521,10 @@ mod tests {
         assert_eq!(kinds(&events), vec!["message.completed", "session.state"]);
     }
 
-    /// A turn can end four ways that are not "done", and the reader was told
+    /// A turn can end four ways that are not "done", and the user was told
     /// none of them: the transcript went quiet and the chip said Ready. The
     /// spec asks for a refusal in particular to be shown, because the prompt
-    /// it refused is dropped from the next one — retyping it is the reader's
+    /// it refused is dropped from the next one — retyping it is the user's
     /// obvious next move and would silently do nothing (bw-t26l.20).
     #[test]
     fn a_turn_that_stopped_short_says_so() {
@@ -3552,14 +3554,14 @@ mod tests {
             // used to reconstruct separately. Live and reload must agree.
             let state = serde_json::to_value(&events[1]).unwrap();
             assert_eq!(state["state"], "errored");
-            assert_eq!(state["label"], if kind == "refusal" { "Declined" } else { "Stopped short" });
+            assert_eq!(state["label"], if kind == "refusal" { "Declined" } else { "Max turns reached" });
         }
     }
 
     /// An answer cut off by the runtime dying is not an answer that finished.
     ///
     /// The agent reports `end_turn` either way — the socket closes the same on
-    /// a finished stream and a killed one — so without this the reader is
+    /// a finished stream and a killed one — so without this the user is
     /// handed half an answer as the whole of it, and the chat titles itself
     /// from the fragment (bw-u6cl.9).
     #[test]
@@ -3592,7 +3594,7 @@ mod tests {
         let detail = notice["signal"]["detail"].as_str().unwrap_or_default();
         assert!(
             detail.contains("http://127.0.0.1:8080"),
-            "the reader is not told which runtime went: {detail}"
+            "the user is not told which runtime went: {detail}"
         );
         // Persist the same runtime failure that both live and restored UIs draw.
         let state = serde_json::to_value(events.last().unwrap()).unwrap();
@@ -3609,7 +3611,7 @@ mod tests {
     }
 
     /// The ordinary ending, and cancelling, stay silent:    /// The ordinary ending, and cancelling, stay silent: one is the work being
-    /// done, the other is the reader's own stop button reporting success.
+    /// done, the other is the user's own stop button reporting success.
     #[test]
     fn an_ordinary_ending_and_a_cancelled_one_raise_no_notice() {
         for reason in ["end_turn", "cancelled"] {
@@ -3659,12 +3661,12 @@ mod tests {
         assert_eq!(completed["summary"], "Applied one edit.");
     }
 
-    /// A tool that answers with a picture had its whole answer thrown away, and
+    /// A tool that answers with an image had its whole answer thrown away, and
     /// a thought that quoted a file had the whole thought thrown away: both
     /// paths read one content kind out of the five ACP carries. A screenshot
     /// tool's row said "ok" and showed nothing (bw-t26l.20).
     #[test]
-    fn a_picture_a_tool_answered_with_reaches_the_row_that_asked_for_it() {
+    fn an_image_a_tool_answered_with_reaches_the_row_that_asked_for_it() {
         let mut normalizer = AcpNormalizer::default();
         let shot = json!({"sessionId":"remote","update":{
             "sessionUpdate":"tool_call_update",
@@ -3678,17 +3680,17 @@ mod tests {
             "sessionUpdate":"tool_call", "toolCallId":"call-1", "title":"Screenshot", "status":"pending"
         }}));
         let events = normalizer.update("local", "claude", &shot);
-        let picture = events
+        let image = events
             .iter()
             .map(|event| serde_json::to_value(event).unwrap())
             .find(|event| event["type"] == "image")
-            .expect("the tool's picture is the tool's answer");
+            .expect("the tool's image is the tool's answer");
         // Hung off the call, not off a message: there is no message here, and a
-        // picture keyed to one that does not exist is a picture nobody draws.
-        assert_eq!(picture["toolCallId"], "call-1");
-        assert_eq!(picture["messageId"], Value::Null);
-        assert_eq!(picture["image"]["alt"], "the board");
-        assert!(picture["image"]["dataUrl"].as_str().unwrap().starts_with("data:image/png;base64,"));
+        // image keyed to one that does not exist is an image nobody draws.
+        assert_eq!(image["toolCallId"], "call-1");
+        assert_eq!(image["messageId"], Value::Null);
+        assert_eq!(image["image"]["alt"], "the board");
+        assert!(image["image"]["dataUrl"].as_str().unwrap().starts_with("data:image/png;base64,"));
 
         // Content arrives whole on every ping, not as a delta. The same
         // screenshot on the close is the same screenshot, and it is not drawn
@@ -3806,7 +3808,7 @@ mod tests {
             "title":"Bash", "rawInput":{"command":"cargo test"},
             "_meta":{"claudeCode":{"toolName":"KillShell"}}
         }})));
-        assert_eq!(claude["name"], "KillShell", "the kit's own name for its tool stands");
+        assert_eq!(claude["name"], "KillShell", "the SDK's own tool name is kept");
 
         // Codex announces an edit before it says which file, and its own title
         // -- "Editing files" -- says more than a sentence about no file at all.
@@ -3851,7 +3853,7 @@ mod tests {
     /// ACP carries five kinds of content block and this read two of them.
     /// A file linked into a message and a file carried whole in one both
     /// arrived as a machine note reading "ACP sent resource content" over a
-    /// line of JSON — the reader could not follow the link or read the file,
+    /// line of JSON — the user could not follow the link or read the file,
     /// and on a chat opened for reading, where an attached file is how most
     /// prompts start, that note was the prompt (bw-t26l.20).
     #[test]
@@ -3883,10 +3885,10 @@ mod tests {
         assert!(text.contains("```\nfn one() {}\n```"), "{text}");
     }
 
-    /// A picture carried as a resource is a picture. Sound is not, and has
+    /// An image carried as a resource is an image. Sound is not, and has
     /// nowhere to be drawn, so it stays the lossless note it always was.
     #[test]
-    fn an_embedded_picture_is_drawn_and_sound_stays_a_note() {
+    fn an_embedded_image_is_drawn_and_sound_stays_a_note() {
         let mut normalizer = AcpNormalizer::default();
         let drawn = normalizer.update("local", "codex", &json!({"sessionId":"remote","update":{
             "sessionUpdate":"agent_message_chunk",
@@ -4122,7 +4124,7 @@ mod tests {
         let mut normalizer = AcpNormalizer::default();
         let events = normalizer.update(
             "local",
-            "any-brand",
+            "any-provider",
             &json!({"sessionId":"remote","update":{
                 "sessionUpdate":"session_info_update","updatedAt":"2026-09-02T05:01:00.100Z"
             }}),
@@ -4200,7 +4202,7 @@ mod tests {
         assert_eq!(kinds(&events), vec!["session.state"]);
         let state = serde_json::to_value(&events[0]).unwrap();
         assert_eq!(state["state"], "waiting_permission");
-        assert_eq!(state["label"], "Waiting for you");
+        assert_eq!(state["label"], "Needs input");
     }
 
     #[test]
@@ -4283,7 +4285,7 @@ mod tests {
             serde_json::to_value(&spawned[0]).unwrap()["name"],
             "spawn_agent"
         );
-        assert_eq!(serde_json::to_value(&spawned[1]).unwrap()["kind"], "helper");
+        assert_eq!(serde_json::to_value(&spawned[1]).unwrap()["kind"], "subagent");
         let child = normalizer.update(
             "local",
             "codex",
@@ -4680,7 +4682,7 @@ mod tests {
     /// call names a terminal and says nothing else about it; the command line
     /// arrives on its own; what it printed arrives on a message with no
     /// content at all; and the exit code arrives on the close, by which time
-    /// the output is gone again.
+    /// the output is no longer available again.
     ///
     /// Read one message at a time -- which is how this was written first --
     /// the close said a command with no command line, no output, and an exit
@@ -4723,7 +4725,7 @@ mod tests {
         assert_eq!(over["terminal"]["command"], "printf 'FAIL\\n'; exit 3");
         // Carried from two messages back: the close said nothing about what
         // was printed, and a row that believed it would have emptied itself
-        // in front of the reader.
+        // in front of the user.
         assert_eq!(over["terminal"]["output"], "\u{1b}[31mFAIL\u{1b}[0m");
         assert_eq!(over["terminal"]["exitCode"], 3);
         assert_eq!(over["terminal"]["running"], false);
@@ -4758,7 +4760,7 @@ mod tests {
         assert_eq!(row["agentId"], "bvah8rxvt");
         assert_eq!(row["kind"], "command");
         assert_eq!(row["toolCallId"], "call-bash");
-        // The command itself, which is what the reader is looking for the row by.
+        // The command itself, which is what the user is looking for the row by.
         assert_eq!(row["what"], "python3 -c 'import time; time.sleep(240)'");
 
         // Said again on the call closing is the same news: one row, not two.
@@ -4786,11 +4788,11 @@ mod tests {
         assert_eq!(run["what"], "Two agents each reply with the single word ONE");
     }
 
-    /// A helper sent off asynchronously is launched the same way, and it
+    /// A subagent started asynchronously is launched the same way, and it
     /// already has a row from the call that sent it. A second row would be the
-    /// panel counting one piece of work twice (bw-t26l.20).
+    /// panel counting one task twice (bw-t26l.20).
     #[test]
-    fn a_helper_launched_asynchronously_keeps_the_one_row_it_has() {
+    fn a_subagent_launched_asynchronously_keeps_the_one_row_it_has() {
         let mut normalizer = AcpNormalizer::default();
         normalizer.update("local", "claude", &json!({
             "sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-task",
@@ -4805,7 +4807,7 @@ mod tests {
         }));
         assert!(
             !kinds(&launched).iter().any(|kind| kind == "agent.started"),
-            "a helper's own call opened a second row: {:?}",
+            "a subagent's own call opened a second row: {:?}",
             kinds(&launched)
         );
     }
@@ -4902,7 +4904,7 @@ mod tests {
             .iter()
             .map(|event| serde_json::to_value(event).unwrap())
             .find(|event| event["type"] == "agent.finished")
-            .expect("the end of the turn is what ends a helper with no ending of its own");
+            .expect("the end of the turn is what ends a subagent with no ending of its own");
         assert_eq!(finished["result"], "CHILD DONE");
     }
 
@@ -4927,13 +4929,13 @@ mod tests {
     }
 
     /**
-     * A helper's first act is often the one it has to ask about, so the join a
+     * A subagent's first act is often the one it has to ask about, so the join a
      * question needs is made on the question itself — and it is the same join
      * the work would have made, so the work that follows agrees with it
      * (bw-t26l.20).
      */
     #[test]
-    fn a_question_names_the_helper_that_raised_it() {
+    fn a_question_names_the_subagent_that_raised_it() {
         let mut normalizer = AcpNormalizer::default();
         normalizer.update("local", "claude", &json!({
             "sessionId":"root", "update":{"sessionUpdate":"subagent_spawned",
@@ -4954,9 +4956,9 @@ mod tests {
      * Claude's own subagent, and the join nothing on the wire states in time.
      *
      * `subagent_spawned` names a session (`a631a0e9…` in the chat this is drawn
-     * from), and everything the helper then does arrives on the PARENT session
+     * from), and everything the subagent then does arrives on the PARENT session
      * stamped with the `Task` call that sent it (`toolu_01KzuX…`) — a call for
-     * which no `tool_call` is ever announced. The pane reads a helper's words
+     * which no `tool_call` is ever announced. The pane reads a subagent's words
      * by the agent it opened, so with the two ids left apart it opened on an
      * empty conversation every time (bw-t26l.20).
      */
@@ -4974,7 +4976,7 @@ mod tests {
             "_meta":{"claudeCode":{"toolName":"Read","parentToolUseId":"task-call"}}}
         }));
         let started = serde_json::to_value(&read[0]).unwrap();
-        assert_eq!(started["parentToolCallId"], "agent-1", "the helper's call belongs to the helper");
+        assert_eq!(started["parentToolCallId"], "agent-1", "the subagent's call belongs to the subagent");
 
         let said = normalizer.update("local", "claude", &json!({
             "sessionId":"root", "update":{"sessionUpdate":"agent_message_chunk",
@@ -4993,14 +4995,14 @@ mod tests {
         let ended = finished.iter().map(|event| serde_json::to_value(event).unwrap())
             .find(|event| event["type"] == "tool.completed");
         let finished = finished.iter().map(|event| serde_json::to_value(event).unwrap())
-            .find(|event| event["type"] == "agent.finished").expect("nothing ended the helper");
+            .find(|event| event["type"] == "agent.finished").expect("nothing ended the subagent");
         assert_eq!(finished["agentId"], "agent-1");
         assert_eq!(finished["result"], "They are round.");
         // And the row that stood for it in the conversation stops spinning.
-        // Measured on a real turn: the helper answered, the panel beside it
-        // filed the helper under "completed", and the row that sent it was
+        // Measured on a real turn: the subagent answered, the panel beside it
+        // filed the subagent under "completed", and the row that sent it was
         // still running — nothing had ever closed it (2026-09-03, `a80d66a3…`).
-        let ended = ended.expect("the row that sent the helper was left running");
+        let ended = ended.expect("the row that sent the subagent was left running");
         assert_eq!(ended["toolCallId"], "agent-1");
         assert_eq!(ended["ok"], true);
         assert_eq!(ended["output"], "They are round.");
@@ -5015,13 +5017,13 @@ mod tests {
     }
 
     /**
-     * The line saying what a sent-away helper is doing NOW, built from the only
-     * thing the kit actually sends about it.
+     * The line saying what a background subagent is doing now, built from the only
+     * thing the SDK actually sends about it.
      *
      * The `Task` call's own updates carry an empty content list for as long as
-     * the helper runs, so the row's line was never drawn once — a four-minute
-     * helper and not a word about it (measured against the pinned claude
-     * adapter, 2026-09-03). The helper's work does arrive, stamped with the
+     * the subagent runs, so the row's line was never drawn once — a four-minute
+     * subagent and not a word about it (measured against the pinned claude
+     * adapter, 2026-09-03). The subagent's work does arrive, stamped with the
      * call that sent it, and that is what the line is made of.
      */
     /**
@@ -5129,8 +5131,8 @@ mod tests {
                 "sessionUpdate":"subagent_state_update","subagentSessionId":"child","state":"completed"
             }}));
 
-            // A finished helper can still send queued metadata. Its identity
-            // remains scoped even after it leaves the running helper list.
+            // A finished subagent can still send queued metadata. Its identity
+            // remains scoped even after it leaves the running subagent list.
             for meta in [
                 json!({"codex":{"threadStatus":{"type":"idle"}}}),
                 json!({"codex":{"threadStatus":{"type":"systemError"}}}),
@@ -5180,7 +5182,7 @@ mod tests {
                 "sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}
             }});
             if !child_session {
-                // Some adapters identify helper work through a parent call
+                // Some adapters identify subagent work through a parent call
                 // on the root session instead of a separate session ID.
                 child["sessionId"] = json!("root");
                 child["update"]["_meta"]["claudeCode"] = json!({"parentToolUseId":"child"});
@@ -5295,7 +5297,7 @@ mod tests {
     }
 
     #[test]
-    fn the_row_that_sent_a_helper_says_what_the_helper_is_doing() {
+    fn the_row_that_started_a_subagent_says_what_the_subagent_is_doing() {
         let mut normalizer = AcpNormalizer::default();
         normalizer.update("local", "claude", &json!({
             "sessionId":"root", "update":{"sessionUpdate":"subagent_spawned",
@@ -5311,11 +5313,11 @@ mod tests {
         let doing = serde_json::to_value(
             ran.iter().map(|event| serde_json::to_value(event).unwrap())
                 .find(|event| event["type"] == "tool.progress")
-                .expect("the sending row was never told what its helper started"),
+                .expect("the sending row was never told what its subagent started"),
         ).unwrap();
         assert_eq!(doing["toolCallId"], "agent-1");
         assert_eq!(doing["summary"], "python3 -c 'time.sleep(5)'");
-        // No clock of its own, and the reader must not read the zero as one.
+        // No clock of its own, and the user must not read the zero as one.
         assert_eq!(doing["seconds"], 0);
         let pane = ran.iter().map(|event| serde_json::to_value(event).unwrap())
             .find(|event| event["type"] == "agent.progress")
@@ -5333,7 +5335,7 @@ mod tests {
         }));
         let doing = said.iter().map(|event| serde_json::to_value(event).unwrap())
             .find(|event| event["type"] == "tool.progress")
-            .expect("the sending row never heard the helper speak");
+            .expect("the sending row never heard the subagent speak");
         assert_eq!(doing["summary"], "Starting the longer one.", "its last line, not its first");
 
         // Said again is not news: a message is re-read on every delta, and the
@@ -5348,7 +5350,7 @@ mod tests {
             "the row was told the same thing twice: {:?}", kinds(&again),
         );
 
-        // And a call of the chat's own says nothing about any helper.
+        // And a call of the chat's own says nothing about any subagent.
         let mine = normalizer.update("local", "claude", &json!({
             "sessionId":"root", "update":{"sessionUpdate":"tool_call",
             "toolCallId":"call-mine","title":"Read notes.md","kind":"read",
@@ -5358,13 +5360,13 @@ mod tests {
     }
 
     /**
-     * A helper's ending and its last words arrive in either order, and when the
+     * A subagent's ending and its last words arrive in either order, and when the
      * ending comes first the card announced whatever it had said by then — "I'll
      * read both files" as its answer about two files (measured 2026-09-03). The
      * rest is reported at the end of the turn, once there is no more to come.
      */
     #[test]
-    fn a_helper_that_finished_before_it_stopped_speaking_still_reports_what_it_said() {
+    fn a_subagent_that_finished_before_it_stopped_speaking_still_reports_what_it_said() {
         let mut normalizer = AcpNormalizer::default();
         normalizer.update("local", "claude", &json!({
             "sessionId":"root", "update":{"sessionUpdate":"subagent_spawned",
@@ -5380,11 +5382,11 @@ mod tests {
             "subagentSessionId":"agent-1","state":"completed"}
         }));
         let early = early.iter().map(|event| serde_json::to_value(event).unwrap())
-            .find(|event| event["type"] == "agent.finished").expect("nothing ended the helper");
+            .find(|event| event["type"] == "agent.finished").expect("nothing ended the subagent");
         assert_eq!(early["result"], "I'll read both files.");
 
         // The chat's own answer, in between: measured on a real chat, the
-        // manager answers first and the helper's report lands after it.
+        // manager answers first and the subagent's report lands after it.
         normalizer.update("local", "claude", &json!({
             "sessionId":"root", "update":{"sessionUpdate":"agent_message_chunk",
             "messageId":"m-root","content":{"type":"text","text":"All four steps are done."}}
@@ -5400,7 +5402,7 @@ mod tests {
             .iter()
             .map(|event| serde_json::to_value(event).unwrap())
             .find(|event| event["type"] == "agent.finished")
-            .expect("the turn ends by saying what the helper reported");
+            .expect("the turn ends by saying what the subagent reported");
         assert_eq!(corrected["agentId"], "agent-1");
         assert_eq!(corrected["state"], "done");
         assert_eq!(corrected["result"], "I'll read both files.\n\nThey are round and hot.");
@@ -5414,7 +5416,7 @@ mod tests {
      * The provider starting a second message where the first one was is the
      * only ending the first one gets — claude sends no completion of its own
      * for it. Measured on a real chat: two of the turn's four messages were
-     * started and never finished, so the reader's transcript kept them open
+     * started and never finished, so the user's transcript kept them open
      * (bw-t26l.20).
      */
     #[test]
@@ -5461,15 +5463,15 @@ mod tests {
 
     /**
      * The shape a real chat actually had (measured 2026-09-03, and reproduced
-     * on 2 of 10 live runs): the helper said "I'll read both files.", the chat
-     * spoke while it was still reading, and only afterwards did the helper file
+     * on 2 of 10 live runs): the subagent said "I'll read both files.", the chat
+     * spoke while it was still reading, and only afterwards did the subagent file
      * its report. Read as an ending, the chat speaking put that first sentence
      * on the card as the answer to a question about two files. It is not read
-     * as an ending: a helper still out is still running, and what ends it is an
+     * as an ending: a subagent still out is still running, and what ends it is an
      * ending of its own or the end of the turn.
      */
     #[test]
-    fn a_helper_still_out_is_not_declared_over_because_the_chat_spoke() {
+    fn a_subagent_still_running_is_not_declared_over_because_the_chat_spoke() {
         let mut normalizer = AcpNormalizer::default();
         normalizer.update("local", "claude", &json!({
             "sessionId":"root", "update":{"sessionUpdate":"subagent_spawned",
@@ -5480,10 +5482,10 @@ mod tests {
             "messageId":"m-1","content":{"type":"text","text":"I'll read both files."},
             "_meta":{"claudeCode":{"parentToolUseId":"task-call"}}}
         }));
-        // The chat answering says nothing about the helper, which is still out.
+        // The chat answering says nothing about the subagent, which is still out.
         let spoke = normalizer.update("local", "claude", &json!({
             "sessionId":"root", "update":{"sessionUpdate":"agent_message_chunk",
-            "messageId":"m-root","content":{"type":"text","text":"The helper is still going."}}
+            "messageId":"m-root","content":{"type":"text","text":"The subagent is still going."}}
         }));
         assert!(
             !kinds(&spoke).iter().any(|kind| *kind == "agent.finished"),
@@ -5510,7 +5512,7 @@ mod tests {
         let quiet = normalizer.finish_turn("local", "claude", &json!({"stopReason":"end_turn"}));
         assert!(!kinds(&quiet).iter().any(|kind| *kind == "agent.finished"));
 
-        // An async helper outlives the turn that launched it. What it says in
+        // An async subagent outlives the turn that launched it. What it says in
         // the next one is added to what it already said, not put in place of
         // it: reported as the tail alone, the card would lose the report it
         // was already showing.
@@ -5532,18 +5534,18 @@ mod tests {
     }
 
     /**
-     * Two helpers out at once, and no honest way to tell whose call is whose
-     * until the kit says so. The guess is not made: the rows keep the call they
+     * Two subagents out at once, and no honest way to tell whose call is whose
+     * until the SDK says so. The guess is not made: the rows keep the call they
      * came with rather than being filed under whichever agent was spawned first
      * (bw-t26l.20).
      */
     #[test]
-    fn two_helpers_at_once_are_not_guessed_between() {
+    fn two_subagents_at_once_are_not_guessed_between() {
         let mut normalizer = AcpNormalizer::default();
         for agent in ["agent-1", "agent-2"] {
             normalizer.update("local", "claude", &json!({
                 "sessionId":"root", "update":{"sessionUpdate":"subagent_spawned",
-                "subagentSessionId":agent,"name":"Helper","task":"Work","capabilities":{}}
+                "subagentSessionId":agent,"name":"Subagent","task":"Work","capabilities":{}}
             }));
         }
         let said = normalizer.update("local", "claude", &json!({
@@ -5601,7 +5603,7 @@ mod tests {
         assert_eq!(menu["permissionModes"], json!(["on-request"]));
     }
 
-    /// The other direction of the same rule, and the one nothing held.
+    /// The other direction of the same rule, which nothing enforced before.
     ///
     /// The adapters announce their commands a beat after `session/new`
     /// answers, so the catalogue lands while the session is still being set

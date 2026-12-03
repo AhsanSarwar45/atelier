@@ -44,7 +44,7 @@ export const FloatingWindow = React.forwardRef<HTMLDivElement, FloatingWindowPro
         className={cn(
           'fixed z-40 flex flex-col shadow-2xl outline-none',
           // Written apart from `fixed` on purpose: `fixed inset-0` on a painted
-          // box is how the house check spells "a backdrop drawn by hand", and
+          // box is how the house check spells "a backdrop drawn manually", and
           // this is a window, not a backdrop.
           full && 'inset-0 rounded-none border-0',
           className,

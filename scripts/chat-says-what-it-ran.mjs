@@ -1,12 +1,12 @@
 /**
- * Whether the sentences on a command row still cover what he actually runs.
+ * Whether the sentences on a command row still cover what they actually run.
  *
- * His complaint, 2026-08-24: "whenever claude runs commands, it shows as those
+ * Their complaint, 2026-08-24: "whenever claude runs commands, it shows as those
  * raw commands and its difficult for reader to know what it is". The answer is
- * a table of rules in src/workbench/said-what-it-ran.ts, and a table of rules
+ * a table of rules in src/workbench/tool-call-summary.ts, and a table of rules
  * is only ever as good as the record it was measured against. Every rule in it
- * was written for a shape that turned up in his own sessions; no unit test can
- * tell when his work moves on and the table quietly stops keeping up.
+ * was written for a shape that turned up in their own sessions; no unit test can
+ * tell when their work moves on and the table quietly stops keeping up.
  *
  * So this replays every shell command in every session on this machine through
  * the real rules — not a copy of them — and answers three questions:
@@ -16,7 +16,7 @@
  *     about safety rather than reading. A reader cannot tell a wrong sentence
  *     from a right one, so a friendly line that hid an `rm` would be worse than
  *     the raw shell it replaced.
- *  3. How long does one command cost? His ruling, 2026-08-24: "if that rule
+ *  3. How long does one command cost? Their ruling, 2026-08-24: "if that rule
  *     takes more than some microseconds, better to not have that rule."
  *
  * The second question is deliberately NOT asked with the rules' own backstop.
@@ -26,7 +26,7 @@
  * that reach a reader — rather than off any flag sitting beside it.
  *
  * A command no rule knows is not hidden. It draws as its own raw text, which is
- * his own ruling for that case, so he sees the `rm` with his own eyes.
+ * their own ruling for that case, so they see the `rm` with their own eyes.
  *
  *   node scripts/chat-says-what-it-ran.mjs
  *   node scripts/chat-says-what-it-ran.mjs --before
@@ -40,8 +40,6 @@
  */
 // The rules are TypeScript that node strips on the way in, and it prints about
 // that. It is noise in front of a table.
-process.removeAllListeners('warning');
-
 import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -51,8 +49,10 @@ import { join } from 'node:path';
 // they are LINKED, not merely before they run.
 import './at-alias.mjs';
 
+process.removeAllListeners('warning');
+
 const { trimInput } = await import('../src/workbench/imported-history.ts');
-const { rawTitle, whatItRan } = await import('../src/workbench/said-what-it-ran.ts');
+const { rawTitle, whatItRan } = await import('../src/workbench/tool-call-summary.ts');
 
 /** Read the rows as they were before this job, for the number it claims. */
 const BEFORE = process.argv.includes('--before');
@@ -63,7 +63,7 @@ const BEFORE = process.argv.includes('--before');
  * Both halves matter to the questions below. Coverage is the English half;
  * whether a delete is hidden is read off whatever is shown, English or not,
  * because a reader is warned either by a sentence that says so or by the raw
- * `rm` he can see with his own eyes.
+ * `rm` they can see with their own eyes.
  */
 function shownOnTheRow(name, input) {
   if (!BEFORE) {
@@ -73,9 +73,9 @@ function shownOnTheRow(name, input) {
   return { shown: rawTitle(name, input), english: false };
 }
 
-/** How much of his record has to be named for this to be worth having at all. */
+/** How much of their record has to be named for this to be worth having at all. */
 const NAMED_FLOOR = 80;
-/** What one command may cost, in microseconds. His number, not ours. */
+/** What one command may cost, in microseconds. Their number, not ours. */
 const EACH_US = 5;
 /** How many calls are timed in one go. See `settle` for why they are batched. */
 const BATCH = 2048;
@@ -85,7 +85,7 @@ const BATCH = 2048;
 // Everything below this line is written to know nothing about how the rules
 // work. It reads the head word of each piece of a command line and nothing
 // cleverer, and it is tuned by one measurement only: over the 69,000 commands
-// in his record it must never cry wolf, because a check that fails every day
+// in their record it must never cry wolf, because a check that fails every day
 // is a check nobody reads.
 
 /** Words that throw work away, whatever else the command around them does. */
@@ -98,7 +98,7 @@ const IN_FRONT = new Set([
 ]);
 
 /** Anything a sentence could say to mean something was thrown away. */
-const SAYS_SO = /delet|kill|remov|shred|threw away|throwing away|formatted|wiped|force-push/i;
+const SAYS_SO = /delet|kill|remov|shred|discarded|discarding|formatted|wiped|force-push/i;
 
 /** A delete or a kill handed to a shell as a string: `sh -c 'cd x && rm -rf y'`. */
 const HANDED_TO_A_SHELL = /\b(?:sh|bash|zsh|dash)\s+(?:-\w+\s+)*-\w*c\w*\s+(['"])([\s\S]*?)\1/g;
@@ -106,7 +106,7 @@ const HANDED_TO_A_SHELL = /\b(?:sh|bash|zsh|dash)\s+(?:-\w+\s+)*-\w*c\w*\s+(['"]
 /**
  * The body of a here-document is not shell, it is the file being written.
  *
- * Two thirds of everything this scan used to flag was a python script holding a
+ * Two thirds of everything this scan used to flag was a python script containing a
  * variable called `rm`, or one of these very rules written into a file. Cutting
  * the body takes all of them out and loses nothing: a delete a script performs
  * when somebody LATER runs it is not a delete this command did.
@@ -226,28 +226,28 @@ function settle() {
   nanos += process.hrtime.bigint() - began;
 
   for (let i = 0; i < waiting.length; i += 1) {
-    const held = waiting[i];
+    const call = waiting[i];
     const ran = said[i];
     calls += 1;
     if (ran.english) callsNamed += 1;
-    if (held.command === null) continue;
+    if (call.command === null) continue;
 
     shell += 1;
     if (ran.english) shellNamed += 1;
     else {
-      const head = (held.command.trim().split(/[\s;|&]/)[0] || '?').split('/').pop();
+      const head = (call.command.trim().split(/[\s;|&]/)[0] || '?').split('/').pop();
       unnamedHead.set(head, (unnamedHead.get(head) ?? 0) + 1);
     }
 
-    if (!held.throwsItAway) continue;
+    if (!call.throwsItAway) continue;
     deletes += 1;
     // Read off what the row SHOWS, which is a sentence for a command a rule
-    // knows and the raw text for one it does not — where he sees the `rm` with
-    // his own eyes, so nothing is hidden either.
+    // knows and the raw text for one it does not — where they see the `rm` with
+    // their own eyes, so nothing is hidden either.
     if (!SAYS_SO.test(ran.shown)) {
       hidden += 1;
       if (hiddenSample.length < 8) {
-        hiddenSample.push(`${JSON.stringify(held.command.slice(0, 120))} → ${JSON.stringify(ran.shown)}`);
+        hiddenSample.push(`${JSON.stringify(call.command.slice(0, 120))} → ${JSON.stringify(ran.shown)}`);
       }
     }
   }
@@ -268,13 +268,13 @@ for (const record of records) {
     // Cheaper than parsing every line of a record to find the few that hold a
     // call: most of them are somebody talking.
     if (!line || line.indexOf('"tool_use"') < 0) continue;
-    let held;
+    let entry;
     try {
-      held = JSON.parse(line);
+      entry = JSON.parse(line);
     } catch {
       continue;
     }
-    const content = held?.message?.content;
+    const content = entry?.message?.content;
     if (!Array.isArray(content)) continue;
     for (const block of content) {
       if (block?.type !== 'tool_use' || typeof block.name !== 'string') continue;
@@ -314,7 +314,7 @@ console.log(
   `  ${mark(hidden === 0)} A delete is never hidden — ${deletes} commands throw something away, ${hidden} show nothing about it on the row.`,
 );
 console.log(
-  `  ${mark(eachUs <= EACH_US)} Costs nothing perceptible — ${eachUs.toFixed(2)}us a command, ${(Number(nanos) / 1e6).toFixed(0)}ms for the lot (ceiling ${EACH_US}us).`,
+  `  ${mark(eachUs <= EACH_US)} Costs nothing perceptible — ${eachUs.toFixed(2)}us a command, ${(Number(nanos) / 1e6).toFixed(0)}ms for the lot (limit ${EACH_US}us).`,
 );
 
 if (hiddenSample.length > 0) {

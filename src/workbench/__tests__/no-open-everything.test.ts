@@ -4,7 +4,7 @@
  * A chat used to hold quiet lines back unless a "Show everything" button was
  * on, and the kind filter counted only what that button let through — so a
  * conversation carrying thirty-three status lines reported none, and the
- * manager was told to press a button he did not want to exist (bw-jkh2.13).
+ * manager was told to press a button they did not want to exist (bw-jkh2.13).
  * The kind filter is the whole of it now.
  */
 import { readdirSync, readFileSync } from 'node:fs';
@@ -25,8 +25,8 @@ describe('the control that opened everything', () => {
   const files = sources('src').filter((path) => !path.includes('__tests__'));
 
   it('is not remembered anywhere', () => {
-    const holding = files.filter((path) => readFileSync(path, 'utf8').includes('open-all'));
-    expect(holding).toEqual([]);
+    const mentioning = files.filter((path) => readFileSync(path, 'utf8').includes('open-all'));
+    expect(mentioning).toEqual([]);
   });
 
   it('is not offered anywhere', () => {

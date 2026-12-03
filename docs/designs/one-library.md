@@ -22,7 +22,7 @@ a rule.
 
 ## 2. What the library owns
 
-- **`Button`** — anything the reader presses that is shaped like a lozenge.
+- **`Button`** — anything the user presses that is shaped like a lozenge.
   Variants say what it means (primary, destructive, ghost, dashed…), never how
   it looks; `mode="icon"` and `radius="full"` cover the round ones.
 - **`Row`** — a line in a list that can be clicked: a search hit, a chat in a
@@ -38,7 +38,7 @@ a rule.
 - **`Dialog`** — every window that sits above the page, `shape="box"` or
   `shape="screen"`.
 - **`Overlay`** — the shell a full-page panel wears: where it sits, and the dim
-  behind it. Built on `Dialog`, so the dim, the way out on Escape, the held
+  behind it. Built on `Dialog`, so the dim, closing on Escape, the scroll-locked
   page underneath and the trapped focus are the same machinery as every other
   window. It used to be a workbench file that painted its own `bg-black/50` and
   listened for Escape itself.
@@ -48,7 +48,7 @@ a rule.
 
 A clickable card is one box. A `<button>` wrapped in a painted `<div>` is two,
 with the paint on the outer one and the click on the inner — so the focus ring
-lands on a shape the reader cannot see. `Panel` and `Row` both take `asChild`
+lands on a shape the user cannot see. `Panel` and `Row` both take `asChild`
 and hand their paint to whatever they are given, which is also what keeps a row
 that is a link a link: middle-click and open-in-a-new-tab still work.
 
@@ -65,7 +65,7 @@ offences:
 3. A box whose only edge runs down one side — a speaker's rail down a message,
    not a card face. The check asks for a perimeter border before it calls
    something a face.
-4. A picker the reader can never see (`hidden`, `sr-only`, `type="hidden"`).
+4. A picker the user can never see (`hidden`, `sr-only`, `type="hidden"`).
    There is nothing about it to look wrong.
 
 Everything under `src/components/ui` is exempt, because that is where paint is
@@ -73,7 +73,7 @@ supposed to live. Any other exemption goes in `EXEMPT` with its reason and is
 printed in the summary, so a skipped screen is never a silent one. `EXEMPT` is
 empty, which is the honest state.
 
-## 4. The gate
+## 4. The CI check
 
 The check is a case in the project's own checks: `scripts/__tests__/
 one-library.test.ts` runs it over the whole of `src` and the listing it prints
@@ -82,11 +82,11 @@ turns `npm test` red on the spot, rather than waiting for somebody to remember
 a script. The other cases in that file plant one screen per rule in a throwaway
 folder, so the check itself is proved on markup nobody is about to edit.
 
-The gate also rejects visible raw form controls even when they paint nothing.
+The check also rejects visible raw form controls even when they paint nothing.
 Responsive hit targets, focus behavior, and semantics belong to the component
 library just as much as borders and colours do. Invisible mechanisms such as a
 file input behind an attachment button remain permitted because they are not a
-second control presented to the reader.
+second control presented to the user.
 
 The current-tree check reports **0 hand-painted or raw visible controls**.
 

@@ -2,7 +2,7 @@
 //!
 //! A provider's word that work has ended can arrive late or never. In
 //! bw-1fw6 a background command finished at 10:08, its notice was written at
-//! 15:03 when its process died, and the adapter held the turn open the whole
+//! 15:03 when its process died, and the adapter kept the turn open the whole
 //! time on the strength of that missing notice. The chat read Running for five
 //! hours, and reloading asked the same wrong question again. These read the
 //! provider's own record and the machine, so the status decision
@@ -27,10 +27,10 @@ const TAIL_BYTES: u64 = 512 * 1024;
 /// same answer (measured 2026-09-15: row at .549, last ACP delta at .626).
 pub const SETTLED: Duration = Duration::from_secs(2);
 
-/// How long one look at the open files stands for. The sweep asks every five
+/// How long one check of the open files is cached. The sweep asks every five
 /// seconds and a live turn asks on every event; the machine is read at most
 /// this often per file.
-const HELD_FOR: Duration = Duration::from_secs(2);
+const CACHED_FOR: Duration = Duration::from_secs(2);
 
 /// The rows at the end of a JSONL record, parsed. A missing file has none.
 pub fn tail_rows(record: &Path) -> Vec<Value> {
@@ -65,13 +65,13 @@ pub fn tail_rows(record: &Path) -> Vec<Value> {
 /// person, or a task notification delivered to it — is a `user` row after the
 /// ending. Checked on six real records on 2026-09-15: an `end_turn` row was
 /// never followed by a new assistant message without a user row between, and
-/// every record's last row matched whether its chat was working. A helper's
+/// every record's last row matched whether its chat was working. A subagent's
 /// rows are all marked as a sidechain; in the parent's record they are not the
 /// parent's.
-fn ending_row(rows: &[Value], helper: bool) -> Option<&Value> {
+fn ending_row(rows: &[Value], subagent: bool) -> Option<&Value> {
     let last = rows.iter().rev().find(|row| {
         matches!(row["type"].as_str(), Some("assistant" | "user"))
-            && (helper || row["isSidechain"] != true)
+            && (subagent || row["isSidechain"] != true)
     })?;
     if last["type"] != "assistant" {
         return None;
@@ -110,7 +110,7 @@ pub fn reply_ended_at(rows: &[Value]) -> Option<DateTime<Utc>> {
 type Ending = Option<(DateTime<Utc>, Option<String>)>;
 
 /// A reply's ending and its last words, read again only when the file changed.
-fn cached_ending(record: &Path, helper: bool) -> Ending {
+fn cached_ending(record: &Path, subagent: bool) -> Ending {
     static READ: LazyLock<Mutex<HashMap<PathBuf, (u64, Ending)>>> =
         LazyLock::new(Default::default);
     let size = fs::metadata(record).map(|m| m.len()).ok()?;
@@ -121,7 +121,7 @@ fn cached_ending(record: &Path, helper: bool) -> Ending {
         }
     }
     let rows = tail_rows(record);
-    let ended = ending_row(&rows, helper).and_then(|row| Some((row_time(row)?, row_words(row))));
+    let ended = ending_row(&rows, subagent).and_then(|row| Some((row_time(row)?, row_words(row))));
     read.insert(record.to_path_buf(), (size, ended.clone()));
     ended
 }
@@ -131,14 +131,14 @@ pub fn record_reply_ended_at(record: &Path) -> Option<DateTime<Utc>> {
     cached_ending(record, false).map(|(at, _)| at)
 }
 
-/// When a helper's own record ended its reply, and what it last said.
-pub fn helper_reply(record: &Path, agent_id: &str) -> Ending {
+/// When a subagent's own record ended its reply, and what it last said.
+pub fn subagent_reply(record: &Path, agent_id: &str) -> Ending {
     let stem = record.file_stem()?.to_str()?;
-    let helper = record
+    let subagent = record
         .with_file_name(stem)
         .join("subagents")
         .join(format!("agent-{agent_id}.jsonl"));
-    cached_ending(&helper, true)
+    cached_ending(&subagent, true)
 }
 
 /// A chat's record, found once. Looking means reading every project folder
@@ -222,19 +222,19 @@ pub fn output_file(tool_output: &str) -> Option<PathBuf> {
 /// file open for as long as it runs, and nothing holds it after (measured on
 /// Linux 2026-09-15). That is the one fact about background work no message
 /// has to carry. Where the machine cannot be asked, every file counts as
-/// held: an ending that cannot be shown is not claimed.
-pub fn held_open(files: &[PathBuf]) -> HashSet<PathBuf> {
+/// open: an ending that cannot be shown is not claimed.
+pub fn open_by_process(files: &[PathBuf]) -> HashSet<PathBuf> {
     static SEEN: LazyLock<Mutex<HashMap<PathBuf, (Instant, bool)>>> =
         LazyLock::new(Default::default);
-    let mut held = HashSet::new();
+    let mut open_files = HashSet::new();
     let mut unknown = Vec::new();
     {
         let seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
         for file in files {
             match seen.get(file) {
-                Some((at, open)) if at.elapsed() < HELD_FOR => {
+                Some((at, open)) if at.elapsed() < CACHED_FOR => {
                     if *open {
-                        held.insert(file.clone());
+                        open_files.insert(file.clone());
                     }
                 }
                 _ => unknown.push(file.clone()),
@@ -242,28 +242,28 @@ pub fn held_open(files: &[PathBuf]) -> HashSet<PathBuf> {
         }
     }
     if unknown.is_empty() {
-        return held;
+        return open_files;
     }
-    let found = look_for_holders(&unknown);
+    let found = find_open_files(&unknown);
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();
     for file in unknown {
         let open = found.contains(&file);
         seen.insert(file.clone(), (now, open));
         if open {
-            held.insert(file);
+            open_files.insert(file);
         }
     }
-    held
+    open_files
 }
 
 #[cfg(target_os = "linux")]
-fn look_for_holders(files: &[PathBuf]) -> HashSet<PathBuf> {
-    held_open_in(Path::new("/proc"), files)
+fn find_open_files(files: &[PathBuf]) -> HashSet<PathBuf> {
+    open_by_process_in(Path::new("/proc"), files)
 }
 
 #[cfg(target_os = "macos")]
-fn look_for_holders(files: &[PathBuf]) -> HashSet<PathBuf> {
+fn find_open_files(files: &[PathBuf]) -> HashSet<PathBuf> {
     files
         .iter()
         .filter(|file| {
@@ -284,18 +284,18 @@ fn look_for_holders(files: &[PathBuf]) -> HashSet<PathBuf> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn look_for_holders(files: &[PathBuf]) -> HashSet<PathBuf> {
+fn find_open_files(files: &[PathBuf]) -> HashSet<PathBuf> {
     files.iter().filter(|file| file.exists()).cloned().collect()
 }
 
 /// Every process's open files under one proc root, for the files asked about.
 #[cfg(any(target_os = "linux", test))]
-fn held_open_in(proc_root: &Path, files: &[PathBuf]) -> HashSet<PathBuf> {
+fn open_by_process_in(proc_root: &Path, files: &[PathBuf]) -> HashSet<PathBuf> {
     let wanted: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
     let Ok(processes) = fs::read_dir(proc_root) else {
         return files.iter().filter(|file| file.exists()).cloned().collect();
     };
-    let mut held = HashSet::new();
+    let mut open_files = HashSet::new();
     for process in processes.flatten() {
         let numeric = process
             .file_name()
@@ -310,15 +310,15 @@ fn held_open_in(proc_root: &Path, files: &[PathBuf]) -> HashSet<PathBuf> {
         for descriptor in descriptors.flatten() {
             if let Ok(target) = fs::read_link(descriptor.path()) {
                 if wanted.contains(target.as_path()) {
-                    held.insert(target);
+                    open_files.insert(target);
                 }
             }
         }
-        if held.len() == wanted.len() {
+        if open_files.len() == wanted.len() {
             break;
         }
     }
-    held
+    open_files
 }
 
 #[cfg(test)]
@@ -369,26 +369,26 @@ mod tests {
         let mut woken = ended.to_vec();
         woken.push(row("user", None, "2026-09-15T15:04:00Z"));
         assert_eq!(reply_ended_at(&woken), None);
-        // A helper's row in the parent's record says nothing about the parent.
-        let mut helper = ended.to_vec();
-        helper.push(json!({"type":"user","isSidechain":true,"timestamp":"2026-09-15T15:05:00Z"}));
-        assert!(reply_ended_at(&helper).is_some());
+        // A subagent's row in the parent's record says nothing about the parent.
+        let mut subagent = ended.to_vec();
+        subagent.push(json!({"type":"user","isSidechain":true,"timestamp":"2026-09-15T15:05:00Z"}));
+        assert!(reply_ended_at(&subagent).is_some());
     }
 
     #[test]
-    fn a_helper_reply_is_read_from_its_own_record_with_its_last_words() {
+    fn a_subagent_reply_is_read_from_its_own_record_with_its_last_words() {
         let directory = tempfile::tempdir().unwrap();
         let record = directory.path().join("chat.jsonl");
         fs::write(&record, "").unwrap();
-        let helpers = directory.path().join("chat").join("subagents");
-        fs::create_dir_all(&helpers).unwrap();
+        let subagents = directory.path().join("chat").join("subagents");
+        fs::create_dir_all(&subagents).unwrap();
         let mut last = row("assistant", Some("end_turn"), "2026-09-15T14:51:54Z");
         last["isSidechain"] = json!(true);
         last["message"]["content"] = json!([{"type":"text","text":"Found it."}]);
-        fs::write(helpers.join("agent-a1.jsonl"), format!("{last}\n")).unwrap();
-        let (_, words) = helper_reply(&record, "a1").unwrap();
+        fs::write(subagents.join("agent-a1.jsonl"), format!("{last}\n")).unwrap();
+        let (_, words) = subagent_reply(&record, "a1").unwrap();
         assert_eq!(words.as_deref(), Some("Found it."));
-        assert!(helper_reply(&record, "a2").is_none());
+        assert!(subagent_reply(&record, "a2").is_none());
     }
 
     #[test]
@@ -448,18 +448,18 @@ mod tests {
         let output = output.canonicalize().unwrap();
         let finished = finished.canonicalize().unwrap();
         let wanted = [output.clone(), finished.clone()];
-        let mut held = HashSet::new();
+        let mut open_files = HashSet::new();
         for _ in 0..50 {
-            held = held_open_in(Path::new("/proc"), &wanted);
-            if held.contains(&output) {
+            open_files = open_by_process_in(Path::new("/proc"), &wanted);
+            if open_files.contains(&output) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(held.contains(&output));
-        assert!(!held.contains(&finished));
+        assert!(open_files.contains(&output));
+        assert!(!open_files.contains(&finished));
         child.kill().unwrap();
         child.wait().unwrap();
-        assert!(!held_open_in(Path::new("/proc"), &wanted).contains(&output));
+        assert!(!open_by_process_in(Path::new("/proc"), &wanted).contains(&output));
     }
 }

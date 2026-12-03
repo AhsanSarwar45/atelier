@@ -156,7 +156,7 @@ fn wait_after(futile: u32) -> Duration {
 /// (`repository_reads.rs`), which is what tells the windows when it has
 /// changed and hands them this same answer rather than running git again.
 async fn what_it_says(repo: &Path, fresh: bool) -> (Said, bool) {
-    let status = if fresh { super::git::status_now(repo).await } else { super::git::status_held(repo).await };
+    let status = if fresh { super::git::status_now(repo).await } else { super::git::status_cached(repo).await };
     let (status, told) = match status {
         Ok((body, told)) => (Ok(body.to_vec()), told),
         Err(refused) => (Err(refused.said().to_string()), false),
@@ -168,7 +168,7 @@ async fn what_it_says(repo: &Path, fresh: bool) -> (Said, bool) {
     ((status, refs), told)
 }
 
-/// The status, or why it could not be read, and the refs.
+/// The status, or why it could not be loaded, and the refs.
 type Said = (Result<Vec<u8>, String>, Vec<u8>);
 
 /// One repository being watched, for every window that draws it.
@@ -210,7 +210,7 @@ fn join(repo: &Path, dirs: Vec<PathBuf>) -> (broadcast::Receiver<()>, watch::Rec
 /// `tag` names the feed on a connection carrying more than one, exactly as the
 /// board watcher takes it (`watch.rs`). Returns when the window goes away —
 /// which `tx.closed()` notices even on a repository nobody ever touches again,
-/// so no window is held on to after it has gone.
+/// so no window is kept after it has gone.
 ///
 /// The watching itself is done once per repository however many windows ask
 /// ([`join`]), and a window is told only when what it draws has changed
@@ -435,11 +435,11 @@ async fn run(
                     }
                 } else {
                     futile = 0;
-                    // A status the reader found changed has been told to
-                    // the windows by the reader. Anything else is told here:
+                    // A status the user found changed has been told to
+                    // the windows by the user. Anything else is told here:
                     // refs that moved on their own (a fetch, a branch made
                     // elsewhere), and the change that follows a write this
-                    // server made, which the reader takes as expected.
+                    // server made, which the user takes as expected.
                     last = now_says;
                     if !told_already {
                         super::repository_reads::moved_keeping(&repo, super::git::STATUS);
@@ -490,7 +490,7 @@ mod tests {
         String::from_utf8_lossy(&done.stdout).trim().to_string()
     }
 
-    /// A repository with one commit in it, with the person running the tests
+    /// A repository with one commit in it, with the user running the tests
     /// kept out of it: their name, their signing key and their hooks.
     fn a_repository(at: &Path) {
         git(at, &["init", "-b", "main", "."]);
@@ -535,8 +535,8 @@ mod tests {
     /// not passed on, however often it comes; a real change after it still is.
     #[tokio::test]
     async fn writes_that_change_nothing_are_not_reported() {
-        let held = under_home();
-        let repo = held.path().to_path_buf();
+        let tmp = under_home();
+        let repo = tmp.path().to_path_buf();
         a_repository(&repo);
 
         let (tx, mut rx) = mpsc::channel::<Tagged>(16);
@@ -570,8 +570,8 @@ mod tests {
     /// Two windows on one repository are one watch, and both hear of a change.
     #[tokio::test]
     async fn two_windows_share_one_watch_and_both_hear() {
-        let held = under_home();
-        let repo = held.path().to_path_buf();
+        let tmp = under_home();
+        let repo = tmp.path().to_path_buf();
         a_repository(&repo);
         let key = repo.canonicalize().unwrap();
 
@@ -623,12 +623,12 @@ mod tests {
     /// worktree `.git` is a file, so a watcher pointed at it watches nothing.
     #[tokio::test]
     async fn a_worktree_is_watched_at_both_of_its_git_directories() {
-        let held = tempfile::tempdir().unwrap();
-        let main = held.path().join("main");
+        let tmp = tempfile::tempdir().unwrap();
+        let main = tmp.path().join("main");
         std::fs::create_dir(&main).unwrap();
         a_repository(&main);
 
-        let side = held.path().join("side");
+        let side = tmp.path().join("side");
         git(&main, &["worktree", "add", side.to_str().unwrap(), "-b", "side"]);
 
         let dirs = git_dirs(&side).await;
@@ -647,8 +647,8 @@ mod tests {
     /// it, and the watcher has to say so on its own.
     #[tokio::test]
     async fn a_commit_made_outside_the_app_is_reported() {
-        let held = under_home();
-        let repo = held.path().to_path_buf();
+        let tmp = under_home();
+        let repo = tmp.path().to_path_buf();
         a_repository(&repo);
 
         let (tx, mut rx) = mpsc::channel::<Tagged>(16);

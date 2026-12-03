@@ -17,12 +17,12 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { request } from '@/lib/api';
 import { keepFile } from '@/workbench/attachment-store';
-import { looksLikeAPicture } from '@/workbench/composer-attachments';
-import { pictureShape } from '@/workbench/picture-shape';
-import { onChat } from '@/workbench/live-wire';
+import { looksLikeAnImage } from '@/workbench/composer-attachments';
 import { asView, EMPTY, reduce, type SessionView, type TranscriptItem } from '@/workbench/fold';
-import { kitSpoke } from '@/workbench/machine-words';
+import { imageShape } from '@/workbench/image-shape';
+import { onChat } from '@/workbench/live-wire';
 import type { ImagePayload, SessionFacts, SessionState, WbpCommand, WbpEvent } from '@/workbench/protocol';
+import { sdkMessageKind } from '@/workbench/sdk-message-text';
 
 export {
   EMPTY,
@@ -44,7 +44,7 @@ export {
 export function readImage(file: File): Promise<ImagePayload> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error('could not read the picture'));
+    reader.onerror = () => reject(reader.error ?? new Error('could not read the image'));
     reader.onload = () =>
       resolve({ mime: file.type, dataUrl: String(reader.result), alt: file.name });
     reader.readAsDataURL(file);
@@ -54,38 +54,38 @@ export function readImage(file: File): Promise<ImagePayload> {
 /**
  * The same file, read and then handed to the store to keep.
  *
- * The bytes stay on the payload as well, so the writing box can draw the file
+ * The bytes stay on the payload as well, so the message input can draw the file
  * the instant it is chosen without waiting for a round trip. They are dropped
  * on the way out — what is sent, and so what the log keeps, is the name alone
  * (`promptFromDraft`).
  *
- * A picture the store cannot take is not fatal: it keeps its own bytes and
+ * An image the store cannot take is not fatal: it keeps its own bytes and
  * behaves exactly as it did before there was a store, which is worse but is not
- * nothing. Nothing else gets that fallback. A picture is small and is drawn
+ * nothing. Nothing else gets that fallback. An image is small and is drawn
  * from what it carries; a refused archive or video would be a hundred megabytes
- * of base64 riding in the record for a file the reader cannot even see, which
+ * of base64 riding in the record for a file the user cannot even see, which
  * is the thing bw-oamr.5 took out of it. So it is refused out loud instead.
  */
 export async function readAndKeep(file: File): Promise<ImagePayload> {
   const read = await readImage(file);
   // Measured here, while the bytes are still in hand: once it is in the store
-  // there is no header left to read, and a picture with no shape cannot have
-  // its place held open before it decodes (bw-cdav.3). Only a picture has one.
-  const shape = pictureShape(read.dataUrl);
+  // there is no header left to read, and an image with no dimensions cannot
+  // have its space reserved before it decodes (bw-cdav.3). Only an image has them.
+  const shape = imageShape(read.dataUrl);
   try {
     const kept = await keepFile(file.name || 'the attached file', read.dataUrl);
     return { ...read, asset: kept.asset, size: kept.size, ...(shape ?? {}) };
   } catch (e) {
-    if (!looksLikeAPicture(file)) throw e;
+    if (!looksLikeAnImage(file)) throw e;
     return read;
   }
 }
 
 /**
- * What to put in front of the reader when the sidecar says no.
+ * What to put in front of the user when the sidecar says no.
  *
  * A refusal is often a rule rather than a fault — the chat belongs to another
- * program for the moment (sessions.ts, HELD_ELSEWHERE) — and those are written
+ * program for the moment (an external session) — and those are written
  * to be read. The status line is kept only for the failures that carry no words
  * of their own.
  */
@@ -98,11 +98,11 @@ async function refusal(res: Response, command: string): Promise<string> {
     // Not JSON: the raw body is all there is.
   }
   // Some refusals come from the layer beneath ours and carry no words meant for
-  // a reader. A person attaching pictures was shown 'prompt.send failed: 413
+  // a reader. A person attaching images was shown 'prompt.send failed: 413
   // Failed to buffer the request body: length limit exceeded' — the web
   // server's own words for a rule this app never set, naming an internal
   // command, with nothing in it to act on (bw-ad3r.4). Those are said again
-  // here in the reader's terms; anything else keeps the status line, which is
+  // here in the user's terms; anything else keeps the status line, which is
   // better than silence.
   const plainly = PLAINLY[res.status];
   if (plainly) return plainly;
@@ -112,16 +112,16 @@ async function refusal(res: Response, command: string): Promise<string> {
 /** What the statuses that arrive without readable words of their own mean. */
 const PLAINLY: Record<number, string> = {
   // The body limit is off for the routes that carry attachments, so this should
-  // no longer be reachable from the writing box. It stays because the thing it
+  // no longer be reachable from the message input. It stays because the thing it
   // guards against — a request too large for something between here and the
   // server — is not ours to promise away.
-  413: 'That was too large to send. Try it with fewer pictures attached.',
-  401: 'This app no longer recognises you. Reload the page.',
-  403: 'This chat is not yours to write to at the moment.',
-  404: 'That chat is no longer there.',
-  502: 'The server is not answering. It may still be starting up.',
-  503: 'The server is not answering. It may still be starting up.',
-  504: 'The server took too long to answer.',
+  413: 'That was too large to send. Try it with fewer images attached.',
+  401: 'Session expired. Reload the page.',
+  403: "You don't have permission to send messages in this chat.",
+  404: 'Chat not found.',
+  502: 'The server is not responding. It may still be starting up.',
+  503: 'The server is not responding. It may still be starting up.',
+  504: 'Request timed out.',
 };
 
 export async function sendCommand<T = unknown>(cmd: WbpCommand): Promise<T> {
@@ -154,11 +154,11 @@ export function useSessionFacts(sessionId: string | null): SessionFacts | null {
 
 /**
  * The same facts, with the moment they were read. The moment matters to one
- * reader: the writing box, which weighs them against a running set the stream
+ * reader: the message input, which weighs them against a running set the stream
  * may have taken before them (running.ts, streamStillAnswers).
  */
 /** `again` reads the facts afresh when it changes, as after the chat moved. */
-export function useSessionFactsRead(sessionId: string | null, again = 0): SessionFactsRead | null {
+export function useSessionFactsRead(sessionId: string | null, again: number | string = 0): SessionFactsRead | null {
   const factsCache = sessionFactsCache;
   const [facts, setFacts] = useState<SessionFactsRead | null>(() => sessionId ? factsCache.get(sessionId) ?? null : null);
 
@@ -185,7 +185,7 @@ export function useSessionFactsRead(sessionId: string | null, again = 0): Sessio
     return () => {
       live = false;
     };
-  }, [sessionId, again]);
+  }, [sessionId, again, factsCache]);
 
   return facts;
 }
@@ -272,7 +272,7 @@ function publishCached(id: string, view: SessionView, ready?: boolean, immediate
 const QUIET_KEYS = new Set<keyof SessionView>(['items', 'lastSeq', 'thinkingTokens']);
 
 /**
- * Whether `next` differs from `held` only in the words of answers and thoughts
+ * Whether `next` differs from `prev` only in the text of answers and thoughts
  * already on the page.
  *
  * A streamed word changes one row's text and nothing else, and that is most of
@@ -280,17 +280,17 @@ const QUIET_KEYS = new Set<keyof SessionView>(['items', 'lastSeq', 'thinkingToke
  * hung off the whole view, so each word ran all of them again (bw-j29w). A
  * change that could move anything but that row's own words — a row appearing,
  * one starting to show because it stopped being empty, a line that reads as
- * the kit speaking, a user's own message the sent line is matched against —
+ * the SDK speaking, a user's own message the sent line is matched against —
  * is a change of shape.
  */
-export function onlyWordsGrew(held: SessionView, next: SessionView): boolean {
-  if (held === next) return true;
+export function onlyWordsGrew(prev: SessionView, next: SessionView): boolean {
+  if (prev === next) return true;
   const keys = Object.keys(next) as (keyof SessionView)[];
-  if (keys.length !== Object.keys(held).length) return false;
+  if (keys.length !== Object.keys(prev).length) return false;
   for (const key of keys) {
-    if (!QUIET_KEYS.has(key) && held[key] !== next[key]) return false;
+    if (!QUIET_KEYS.has(key) && prev[key] !== next[key]) return false;
   }
-  const was = held.items;
+  const was = prev.items;
   const now = next.items;
   if (was.length !== now.length) return false;
   for (let i = now.length - 1; i >= 0; i -= 1) {
@@ -312,7 +312,7 @@ function wordsOnly(was: TranscriptItem, now: TranscriptItem): boolean {
   const before = (was as { text: string }).text;
   const after = (now as { text: string }).text;
   if (before.trim() === '' || after.trim() === '') return false;
-  return was.kind === 'thinking' || (kitSpoke(before) === null && kitSpoke(after) === null);
+  return was.kind === 'thinking' || (sdkMessageKind(before) === null && sdkMessageKind(after) === null);
 }
 
 const indexes = new WeakMap<readonly TranscriptItem[], Map<string, TranscriptItem>>();
@@ -381,18 +381,18 @@ export function cacheSessionEvent(event: WbpEvent): void {
 }
 
 /**
- * A fresh snapshot, with the older pages the reader had already pulled in.
+ * A fresh snapshot, with the older pages the user had already pulled in.
  *
  * The snapshot is the newest window the sidecar holds, and publishing it as-is
- * threw away every older page the reader had scrolled back through: the
- * transcript jumped forwards under them and what they were reading was gone
+ * discarded every older page the user had scrolled back through: the
+ * transcript jumped forwards under them and what they were reading had been removed
  * (bw-ad3r.12). The snapshot's own first row says where the two meet — what
  * sits above it here is history this browser fetched and the snapshot simply
  * does not reach back to, so it is kept, along with the cursor saying how far
- * back the reader had got.
+ * back the user had got.
  *
  * Where the two do not meet — a disconnection long enough that the new window
- * starts after everything held — there is nothing to join and the snapshot
+ * starts after everything already loaded — there is nothing to join and the snapshot
  * stands alone.
  */
 export function keepingHistoryAlreadyRead(had: SessionView, fresh: SessionView): SessionView {
@@ -479,7 +479,7 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
       since: () => entry.ready ? entry.view.lastSeq : 0,
 
       // The newest conversation window as the sidecar built it. Older windows
-      // are fetched only when the reader reaches the top.
+      // are fetched only when the user reaches the top.
       snapshot: (data) => {
         try {
           // Filled against a blank chat rather than trusted: the sidecar is a
@@ -494,9 +494,9 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
           publishCached(sessionId, keepingHistoryAlreadyRead(entry.view, complete), true, true);
           // The snapshot is the newest server-built window. Loading farther
           // back here makes an opened chat grow through its older history
-          // before the reader has asked for it, which reads as the transcript
+          // before the user has asked for it, which reads as the transcript
           // replaying from the top. `DrawnTranscript` calls `loadOlder` only
-          // after the reader reaches its head.
+          // after the user reaches its head.
         } catch {
           // A frame this page cannot read leaves the transcript as it stands.
         }
@@ -547,28 +547,28 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
 }
 
 /**
- * True while the reply itself is still being written — the writing box's
+ * True while the reply itself is still being written — the message input's
  * condition.
  *
  * This is the narrower of the two: it is the states in which a message typed
  * now would land in the middle of a turn, which is the only reason to hold one
  * back. `waiting_for_agents` is deliberately not among them. That state means
- * the reply is over and only a task it sent away is still going (status.rs,
+ * the reply is over and only a background task it started is still going (status.rs,
  * `resolve`), so there is no turn to cut into and nothing to wait for — the
  * chat takes the message straight away (bw-ekpt.1).
  *
- * A chat folding itself up is mid-turn: the fold happens inside a turn the
- * agent will carry on with afterwards.
+ * A chat that is compacting is mid-turn: compaction happens inside a turn the
+ * agent will continue with afterwards.
  */
 export function isMidTurn(state: SessionState): boolean {
-  return state === 'thinking' || state === 'streaming' || state === 'running_tool' || state === 'waiting_permission' || state === 'summarising';
+  return state === 'thinking' || state === 'streaming' || state === 'running_tool' || state === 'waiting_permission' || state === 'compacting';
 }
 
 /**
  * True while the agent owes an answer — the Stop button's condition.
  *
  * Wider than `isMidTurn` by the one state where work is still going but the
- * reply is not: a task sent away outlives the turn that started it, and Stop
+ * reply is not: a background task outlives the turn that started it, and Stop
  * has to stay on offer for it. The clock and the status line count from here
  * too, so leaving the fold out drew the word with no bar under it (bw-ryh3.1).
  */

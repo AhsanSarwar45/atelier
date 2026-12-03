@@ -5,7 +5,7 @@
  * when the key that would let the call through is locked, ssh has nowhere to
  * ask: the server has no terminal, and until this the call simply failed where
  * nobody could answer it. The panel now offers to ask, and that offer is only
- * worth anything if it runs the very call the reader asked for — a push that
+ * worth anything if it runs the very call the user asked for — a push that
  * was setting an upstream is still setting one on the second go.
  *
  * What is asserted here is the panel's half: when the offer is made, when it
@@ -40,7 +40,7 @@ const calls = vi.hoisted(() => ({
   checkout: vi.fn(),
   // The panel listens for the repository moving under it while it is on
   // screen (bw-8nwh.2); nothing here makes it move, so this only has to be
-  // something it can let go of afterwards.
+  // something it can release afterwards.
   watch: vi.fn(() => () => {}),
 }));
 
@@ -139,7 +139,7 @@ describe('a push that needs a key unlocked', () => {
 
     await waitFor(() => expect(calls.push).toHaveBeenCalledTimes(2));
     // The branch still has nowhere to follow, so the second go is still the
-    // push the reader asked for, upstream and all.
+    // push the user asked for, upstream and all.
     expect(calls.push.mock.calls[0]).toEqual([REPO, true, undefined]);
     expect(calls.push.mock.calls[1]).toEqual([REPO, true, 'open sesame']);
   });
@@ -173,7 +173,7 @@ describe('a push that needs a key unlocked', () => {
     fireEvent.click(screen.getByTestId('git-unlock'));
     await waitFor(() => expect(calls.push).toHaveBeenCalledTimes(2));
 
-    // Still asking, and the field is empty rather than holding what failed.
+    // Still asking, and the field is empty rather than containing what failed.
     expect(screen.getByTestId('git-passphrase')).toBeInTheDocument();
     expect(screen.getByLabelText('Passphrase')).toHaveValue('');
     // The one word about it is said inside the prompt, quietly, because the
@@ -228,7 +228,7 @@ describe('a push that needs a key unlocked', () => {
     fireEvent.keyDown(asking, { key: 'Escape', code: 'Escape' });
 
     await waitFor(() => expect(screen.queryByTestId('git-passphrase')).not.toBeInTheDocument());
-    // Nothing was sent, nothing is reported, and what was half-typed is gone
+    // Nothing was sent, nothing is reported, and what was half-typed has been removed
     // rather than waiting in the box for the next time it opens.
     expect(calls.push).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('git-error')).not.toBeInTheDocument();

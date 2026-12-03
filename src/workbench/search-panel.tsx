@@ -41,7 +41,7 @@ export interface ChatMatch {
   name: string;
   projectId: string;
   projectPath: string;
-  brand: string;
+  provider: string;
   origin: string;
   lastActiveAt: string;
   matches: number;
@@ -56,7 +56,7 @@ export interface FoundChat extends Found {
   name: string;
   projectId: string;
   projectPath: string;
-  brand: string;
+  provider: string;
   lastActiveAt: string;
 }
 
@@ -96,12 +96,12 @@ const TIPS = [{ example: 'after:2026-09-01', meaning: 'Active after date' }];
 
 const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || path;
 
-function Meta({ project, brand, at, matches }: { project: string; brand: string; at: string; matches?: number }) {
+function Meta({ project, provider, at, matches }: { project: string; provider: string; at: string; matches?: number }) {
   return (
     <>
       <span data-testid="search-project" className="max-w-40 truncate">{project}</span>
       <span>·</span>
-      <span className="capitalize">{brand}</span>
+      <span className="capitalize">{provider}</span>
       <span>·</span>
       <span className="font-mono">{new Date(at).toLocaleDateString()}</span>
       {!!matches && (
@@ -192,7 +192,7 @@ export function useChatSearch(here: Here | null): { source: SearchSource<ChatMat
                   meta={
                     <Meta
                       project={project(chat.projectId, chat.projectPath)}
-                      brand={chat.brand}
+                      provider={chat.provider}
                       at={chat.lastActiveAt}
                       matches={chat.matches}
                     />
@@ -235,7 +235,7 @@ export function useChatSearch(here: Here | null): { source: SearchSource<ChatMat
           body: (
             <Heading
               title={<span className={TITLE}>{chat.name}</span>}
-              meta={<Meta project={project(chat.projectId, chat.projectPath)} brand={chat.brand} at={chat.lastActiveAt} />}
+              meta={<Meta project={project(chat.projectId, chat.projectPath)} provider={chat.provider} at={chat.lastActiveAt} />}
             />
           ),
         }),

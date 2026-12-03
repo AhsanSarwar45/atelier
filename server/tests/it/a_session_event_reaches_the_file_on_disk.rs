@@ -1,6 +1,6 @@
-//! The gate is followed from the outside in, the way the tool calls it.
+//! The `doing` hook, run as a separate process the way Claude Code runs it.
 //!
-//! Every other test of this walks in at a private helper with a folder handed
+//! Every other test of this walks in at a private function with a folder handed
 //! to it, which leaves the two steps the tool itself takes unproven: the word
 //! `doing` being answered by the program rather than looked for as a script
 //! beside the data, and the folder being found from the environment the tool
@@ -36,18 +36,18 @@ fn a_compaction_beginning_reaches_the_file_the_screens_read() {
         )
         .expect("the event to be heard");
 
-    let done = running.wait_with_output().expect("the gate to finish");
+    let done = running.wait_with_output().expect("the hook to finish");
 
-    // A gate that fails, or says anything at all, interrupts the session it is
-    // describing. No status line is worth that.
+    // A hook that fails, or writes any output, interrupts the session it
+    // reports on. No status line is worth that.
     assert!(
         done.status.success(),
-        "the gate ended badly ({}), which stops the chat it is describing",
+        "the hook exited with {}, which interrupts the chat it reports on",
         done.status
     );
     assert!(
         done.stdout.is_empty() && done.stderr.is_empty(),
-        "the gate said something to the session: {}{}",
+        "the hook wrote output to the session: {}{}",
         String::from_utf8_lossy(&done.stdout),
         String::from_utf8_lossy(&done.stderr)
     );
@@ -64,6 +64,6 @@ fn a_compaction_beginning_reaches_the_file_the_screens_read() {
     });
     let said: serde_json::Value = serde_json::from_str(&text).expect("a line the screens can read");
 
-    assert_eq!(said["doing"], "summarising");
+    assert_eq!(said["doing"], "compacting");
     assert_eq!(said["detail"], "auto");
 }

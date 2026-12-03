@@ -9,7 +9,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  *
  * Deleting is the one thing the file browser can do that this app cannot take
  * back, so two things are proved here rather than one. The first is that it
- * WORKS and is honest about itself: the reader is asked before anything moves,
+ * WORKS and is honest about itself: the user is asked before anything moves,
  * the sentence they answer says the file goes to the desktop's Trash rather
  * than being erased, and the row and the file both go.
  *
@@ -79,7 +79,7 @@ test('a file is deleted from the tree, and a delete outside the checkout is refu
    * A dialog that has just closed still holds the page for the length of its
    * exit: the library takes pointer events off the body while it is open and
    * gives them back at the end of the animation. A right-click sent into that
-   * gap reaches nothing. This waits for the page to be the reader's again.
+   * gap reaches nothing. This waits for the page to be the user's again.
    */
   const pageIsBack = async () => {
     await expect
@@ -127,7 +127,7 @@ test('a file is deleted from the tree, and a delete outside the checkout is refu
 
     // Gone from the checkout is not the claim; the claim on the screen is that
     // it went to the Trash and can be put back. The run has a data home of its
-    // own, so the trash it went to is this run's and not the reader's.
+    // own, so the trash it went to is this run's and not the user's.
     const trash = join(process.env.XDG_DATA_HOME ?? '', 'Trash');
     expect(readFileSync(join(trash, 'files', 'stale.ts'), 'utf8')).toBe('export const stale = 2;\n');
     expect(readFileSync(join(trash, 'info', 'stale.ts.trashinfo'), 'utf8'))

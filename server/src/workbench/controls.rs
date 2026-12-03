@@ -5,7 +5,7 @@
 //! a settings page. Each names the params that pick it out, the page in the
 //! app that shows it, and its actions with who may take them: `agent` when a
 //! chat's agent may do it itself on the command line, `user` when only the
-//! person can (a sign-in), `confirm` when the person must agree first.
+//! person can (a sign-in), `confirm` when the user must agree first.
 //!
 //! An agent finds a control with `atelier app find` and hands it to the
 //! person with `atelier app show`; the chat draws it as a `control` widget.
@@ -15,7 +15,7 @@
 
 use serde_json::{json, Map, Value};
 
-const BRANDS: &[&str] = &["claude", "codex"];
+const PROVIDERS: &[&str] = &["claude", "codex"];
 
 /// The settings groups an agent may read and change (`atelier settings`),
 /// and the settings page that shows each.
@@ -31,32 +31,32 @@ pub const SETTING_GROUPS: &[(&str, &str)] = &[
 /// Every settings page: its id, its name, what is on it, and words a
 /// person might use for it.
 const SECTIONS: &[(&str, &str, &str, &[&str])] = &[
-    ("appearance", "Appearance", "theme and type", &["theme", "dark mode", "light mode", "font", "text size", "colors", "appearance"]),
-    ("notifications", "Notifications", "alerts and devices", &["notification", "notifications", "alerts", "push", "device", "sound"]),
-    ("accounts", "Accounts", "sign-ins for each provider", &["account", "accounts", "profile", "provider sign in", "default account"]),
+    ("appearance", "Appearance", "theme and text size", &["theme", "dark mode", "light mode", "font", "text size", "colors", "appearance"]),
+    ("notifications", "Notifications", "notifications and devices", &["notification", "notifications", "alerts", "push", "device", "sound"]),
+    ("accounts", "Accounts", "provider accounts", &["account", "accounts", "profile", "provider sign in", "default account"]),
     ("library", "Agent guidance", "instructions, skills, commands and output styles", &["instructions", "skills", "commands", "output style", "guidance", "library", "agent memory"]),
     ("claude", "Claude Code", "Claude Code's defaults, MCP servers and plugins for each account", &["claude", "claude code", "mcp servers", "plugins", "hooks", "permissions"]),
     ("codex", "Codex", "Codex's defaults, MCP servers and plugins for each account", &["codex", "openai", "mcp servers", "plugins", "permissions"]),
     ("files", "Agent files", "each account's agent files", &["agent files", "claude md", "agents md", "files"]),
     ("search", "Search", "the agent that answers AI chat search", &["search", "ai search", "chat search"]),
     ("git", "Git", "the agent that writes commit messages", &["git", "commit message", "commit messages"]),
-    ("task-types", "Tasks", "whether tasks are used, and their types", &["tasks", "task types", "use tasks"]),
+    ("task-types", "Tasks", "enabling tasks, and task types", &["tasks", "task types", "use tasks"]),
     ("limits", "Usage limits", "resuming chats after a usage limit", &["usage limit", "limits", "resume", "rate limit"]),
-    ("memory", "Memory", "how much memory the app may use", &["memory", "memory limit", "ram"]),
+    ("memory", "Memory", "memory limit", &["memory", "memory limit", "ram"]),
     ("storage", "Storage", "disk use and cleanup", &["storage", "disk", "cleanup", "space"]),
-    ("terminal", "Terminal", "the shell terminals run", &["terminal", "shell"]),
-    ("remote", "Remote access", "reaching the app from another device", &["remote", "remote access", "tailscale", "network", "phone"]),
+    ("terminal", "Terminal", "terminal shell", &["terminal", "shell"]),
+    ("remote", "Remote access", "access from other devices", &["remote", "remote access", "tailscale", "network", "phone"]),
     ("root-access", "Root access", "the passkeys that approve root access for a chat", &["root", "root access", "sudo", "passkey", "passkeys", "admin"]),
-    ("dependencies", "Dependencies", "the tools the app needs", &["dependencies", "tools", "install"]),
+    ("dependencies", "Dependencies", "dependencies", &["dependencies", "tools", "install"]),
     ("tags", "Tags", "project tags", &["tags", "tag", "labels"]),
-    ("about", "About", "the version and updates", &["about", "version", "update", "updates", "upgrade"]),
+    ("about", "About", "version and updates", &["about", "version", "update", "updates", "upgrade"]),
 ];
 
 const PROJECT_SECTIONS: &[(&str, &str, &str, &[&str])] = &[
     ("project", "Project", "the project's name and folder", &["project name", "project folder", "rename project"]),
     ("library", "Project agent guidance", "the project's instructions, skills and commands", &["project instructions", "project skills"]),
-    ("chat-names", "Chat names", "the template new chats are named by", &["chat names", "chat name template"]),
-    ("task-types", "Project tasks", "whether the project uses tasks, and its task types", &["project task types"]),
+    ("chat-names", "Chat names", "chat naming template", &["chat names", "chat name template"]),
+    ("task-types", "Project tasks", "enabling tasks in the project, and task types", &["project task types"]),
     ("workflows", "Workflows", "the project's workflows", &["workflow", "workflows", "triggers", "stages"]),
     ("claude", "Project Claude Code", "the project's Claude Code defaults, MCP servers and plugins", &["project mcp servers", "project plugins"]),
     ("codex", "Project Codex", "the project's Codex defaults, MCP servers and plugins", &["project codex"]),
@@ -83,27 +83,27 @@ pub fn list() -> Vec<Value> {
             "title": "MCP server",
             "summary": "Sign in to an MCP server, sign out, or see whether it is signed in",
             "keywords": ["mcp", "mcp server", "sign in", "sign out", "login", "log in", "oauth", "connector", "authenticate", "auth", "not signed in"],
-            "params": [param("brand", Some(BRANDS)), param("id", None)],
-            "link": "/settings?section={brand}&tab=mcp&item={id}",
-            "example": { "brand": "claude", "id": "linear" },
+            "params": [param("provider", Some(PROVIDERS)), param("id", None)],
+            "link": "/settings?section={provider}&tab=mcp&item={id}",
+            "example": { "provider": "claude", "id": "linear" },
             "actions": [
-                action("list", "List", "agent", "atelier mcp list --brand BRAND"),
-                action("login", "Sign in", "user", "atelier mcp login ID --brand BRAND"),
-                action("logout", "Sign out", "confirm", "atelier mcp logout ID --brand BRAND"),
+                action("list", "List", "agent", "atelier mcp list --provider PROVIDER"),
+                action("login", "Sign in", "user", "atelier mcp login ID --provider PROVIDER"),
+                action("logout", "Sign out", "confirm", "atelier mcp logout ID --provider PROVIDER"),
             ],
         }),
         json!({
             "id": "plugin",
             "title": "Plugin",
-            "summary": "Turn a plugin on or off",
-            "keywords": ["plugin", "plugins", "turn on", "turn off", "enable", "disable", "extension"],
-            "params": [param("brand", Some(BRANDS)), param("id", None)],
-            "link": "/settings?section={brand}&tab=plugins&item={id}",
-            "example": { "brand": "claude", "id": "skilltap@market" },
+            "summary": "Enable or disable a plugin",
+            "keywords": ["plugin", "plugins", "enable", "disable", "enable", "disable", "extension"],
+            "params": [param("provider", Some(PROVIDERS)), param("id", None)],
+            "link": "/settings?section={provider}&tab=plugins&item={id}",
+            "example": { "provider": "claude", "id": "skilltap@market" },
             "actions": [
-                action("list", "List", "agent", "atelier plugin list --brand BRAND"),
-                action("enable", "Turn on", "agent", "atelier plugin enable ID --brand BRAND"),
-                action("disable", "Turn off", "agent", "atelier plugin disable ID --brand BRAND"),
+                action("list", "List", "agent", "atelier plugin list --provider PROVIDER"),
+                action("enable", "Enable", "agent", "atelier plugin enable ID --provider PROVIDER"),
+                action("disable", "Disable", "agent", "atelier plugin disable ID --provider PROVIDER"),
             ],
         }),
         json!({
@@ -111,10 +111,10 @@ pub fn list() -> Vec<Value> {
             "title": "Accounts",
             "summary": "Sign in to a provider account, add one or pick the default",
             "keywords": ["account", "accounts", "provider account", "sign in to claude", "sign in to codex", "signed out", "default account", "add account"],
-            "params": [param("brand", Some(BRANDS))],
+            "params": [param("provider", Some(PROVIDERS))],
             "link": "/settings?section=accounts",
-            "example": { "brand": "claude" },
-            "actions": [action("signin", "Sign in", "user", "atelier app show account brand=BRAND")],
+            "example": { "provider": "claude" },
+            "actions": [action("signin", "Sign in", "user", "atelier app show account provider=PROVIDER")],
         }),
         json!({
             "id": "setting",

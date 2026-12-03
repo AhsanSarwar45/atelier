@@ -9,7 +9,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 
 const CHAT = 'draft-images';
 const RUN = join(__dirname, '..', '.workbench-run-draft-images');
-const PICTURE = join(__dirname, '..', 'fixtures', 'files-preview', 'shot.png');
+const IMAGE = join(__dirname, '..', 'fixtures', 'files-preview', 'shot.png');
 const SHOTS = join(__dirname, '..', 'results');
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -32,7 +32,7 @@ test('an image draft survives reload at its insertion point and picker labels cl
   const project = (await made.json()) as { id: string };
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: RUN, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: RUN, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'session.menu', commands: [], skills: [], models: [], permissionModes: ['on-request', 'plan'], collaborationModes: [], efforts: [], agentDefinitions: [], configOptions: [], agentControls: [] },
     { ...base, seq: 3, type: 'session.state', state: 'idle', label: 'Ready' },
   ];
@@ -56,7 +56,7 @@ test('an image draft survives reload at its insertion point and picker labels cl
 
   await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [] }));
   await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({
-    json: { sessionId: CHAT, origin: 'app', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Draft images', cwd: RUN },
+    json: { sessionId: CHAT, origin: 'app', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Draft images', cwd: RUN },
   }));
 
   try {
@@ -72,7 +72,7 @@ test('an image draft survives reload at its insertion point and picker labels cl
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
-    await page.getByTestId('image-input').setInputFiles(PICTURE);
+    await page.getByTestId('image-input').setInputFiles(IMAGE);
 
     const badge = page.getByTestId('composer-image-badge');
     await expect(badge).toHaveText('shot.png');
@@ -81,7 +81,7 @@ test('an image draft survives reload at its insertion point and picker labels cl
     await expect(page.getByTestId('composer-image-badge')).toHaveText('shot.png', { timeout: 60_000 });
     await expect(page.getByTestId('attachment-thumb')).toBeVisible();
     await page.getByTestId('composer-image-badge').click();
-    await expect(page.getByTestId('picture-viewer')).toBeVisible();
+    await expect(page.getByTestId('image-viewer')).toBeVisible();
     await page.keyboard.press('Escape');
 
     const picker = page.getByTestId('mode-picker');
@@ -99,7 +99,7 @@ test('an image draft survives reload at its insertion point and picker labels cl
 
     await page.locator('.cm-content').click();
     await page.keyboard.press('End');
-    await page.getByTestId('image-input').setInputFiles(PICTURE);
+    await page.getByTestId('image-input').setInputFiles(IMAGE);
     await expect(page.getByTestId('composer-image-badge')).toHaveCount(1);
     await page.locator('.cm-content').click();
     await page.keyboard.press('End');

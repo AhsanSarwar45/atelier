@@ -5,13 +5,14 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * What colour the chat's caret is actually painted, in each skin and in each
  * state the box can be in (bw-axtp.1).
  *
- * The owner reported the caret "becomes black or invisible sometimes". The
+ * The user reported the caret "becomes black or invisible sometimes". The
  * caret in the composer is not the browser's: `drawSelection()` covers the
  * native one with `caret-color: transparent !important` and paints a
  * `.cm-cursor` element of its own instead. So the question "what colour is the
@@ -28,7 +29,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * A caret blinks, so nothing here waits to catch it lit: the colour is read off
  * the element with `getComputedStyle`, which the blink animation does not
  * touch (it moves opacity on the layer above, not the border colour). The
- * pictures are taken with animations disabled, which freezes the blink at its
+ * screenshots are taken with animations disabled, which freezes the blink at its
  * first frame — fully opaque — so the caret is in every shot.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/the-caret-is-visible.spec.ts
@@ -36,7 +37,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
 
 const STAGE = process.env.CARET_STAGE ?? 'after';
 const SHOTS = `tests/results/caret/${STAGE}`;
-/** The band's own pictures, kept apart from bw-axtp.1's evidence. */
+/** The band's own screenshots, kept apart from bw-axtp.1's evidence. */
 const BANDS = `tests/results/selection/${STAGE}`;
 const WAIT = 60_000;
 const CHAT = 'caret-chat';
@@ -215,7 +216,7 @@ async function look(page: Page, which: string): Promise<Reading> {
  * The band against the box is not text and WCAG has no rule for it. 1.2:1 is
  * the floor taken here, and it is set from what was measured rather than
  * chosen first: the tightest of the eight readings is the Default Dark box,
- * whose surface is nearly black, at 1.21:1 — and the picture beside this file
+ * whose surface is nearly black, at 1.21:1 — and the screenshot beside this file
  * (tests/results/selection/after/default-a-line-selected.png) shows a band
  * that is plainly there. The ratio understates a difference at that end of the
  * range: its +0.05 term is most of both sides of the fraction when the darker
@@ -252,7 +253,7 @@ test('the caret and the selection band in the chat and in the Files tab, in four
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd: fixture, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd: fixture, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'A short answer, so the box has something above it.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -292,10 +293,10 @@ test('the caret and the selection band in the chat and in the Files tab, in four
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat whose caret is looked at',
         cwd: fixture,
       },
@@ -330,7 +331,7 @@ test('the caret and the selection band in the chat and in the Files tab, in four
         {
           name: 'focused with a line typed',
           enter: async () => {
-            await page.keyboard.type('a line he is writing');
+            await page.keyboard.type('a line they are writing');
           },
         },
         {
@@ -374,7 +375,7 @@ test('the caret and the selection band in the chat and in the Files tab, in four
           );
         }
       }
-      // The line he just wrote, selected. Read the same way as the caret and
+      // The line they just wrote, selected. Read the same way as the caret and
       // judged on both sides at once: the writing on the band, and the band on
       // the box (bw-axtp.3).
       await content.click();
@@ -448,15 +449,15 @@ test('the caret and the selection band in the chat and in the Files tab, in four
       // The band in the other editor, which is where its colour was answered
       // first. Read twice: with the view focused, and with the focus taken
       // away — this one is read-only at rest, so a band that only shows while
-      // the view has focus would leave a reader unable to see what he has
-      // selected the moment he reaches for anything else.
+      // the view has focus would leave a reader unable to see what they have
+      // selected the moment they reach for anything else.
       await viewer.locator('.cm-line').first().click();
       await page.keyboard.press('Control+a');
       await page.waitForTimeout(200);
-      const held = await look(page, FILE);
-      note(bandNote(`files · ${skin.id} · a line selected`, held));
+      const selected = await look(page, FILE);
+      note(bandNote(`files · ${skin.id} · a line selected`, selected));
       await viewer.screenshot({ path: `${BANDS}/files-${skin.id}-a-line-selected.png`, animations: 'disabled' });
-      wrong.push(...judgeBand(`the Files tab in ${skin.id}, a line selected`, held));
+      wrong.push(...judgeBand(`the Files tab in ${skin.id}, a line selected`, selected));
 
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await page.waitForTimeout(200);

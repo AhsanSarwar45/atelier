@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Create task for grid cells (docs/grids.md, "Work on cells"): the owner picks
+ * Create task for grid cells (docs/grids.md, "Work on cells"): the user picks
  * cells, then a chat — a new one or one of the project's — and the app makes
  * a task claiming them in that chat and opens it.
  */

@@ -156,7 +156,7 @@ pub fn set(connection: &Connection, request: &Request) -> Result<Outcome, TaskEr
         return Err(fail(format!("{unknown} is not allowed (allowed: cases, dismiss)")));
     }
     if object.get("cases").is_none() && object.get("dismiss").is_none() {
-        return Err(fail("give cases, dismiss or both".into()));
+        return Err(fail("provide cases, dismiss or both".into()));
     }
     let gaps: Vec<String> = rounds(cell.review.as_ref()).into_iter().flatten().map(|(id, _)| id).collect();
     let column_checks = loaded.plain_check_names(&row, &col);
@@ -177,7 +177,7 @@ pub fn set(connection: &Connection, request: &Request) -> Result<Outcome, TaskEr
                     return Err(fail(format!("{here}.id \"{id}\" is not a valid case id ({ID_RULE})")));
                 }
                 if checked.iter().any(|known| known["id"] == id) {
-                    return Err(fail(format!("case \"{id}\" is given twice")));
+                    return Err(fail(format!("duplicate case id \"{id}\"")));
                 }
                 if column_checks.iter().any(|name| name == id) {
                     return Err(fail(format!("case \"{id}\" has a column check's name; pick another id")));
@@ -376,8 +376,8 @@ fn text(value: &Value) -> &str {
 /// The reviewer's answer: the scenarios it found missing.
 pub fn parse_reply(reply: &str) -> Result<Vec<String>, String> {
     let trimmed = reply.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
-    let start = trimmed.find('{').ok_or_else(|| format!("the reviewer did not answer with JSON: {}", short(trimmed)))?;
-    let end = trimmed.rfind('}').ok_or_else(|| format!("the reviewer did not answer with JSON: {}", short(trimmed)))?;
+    let start = trimmed.find('{').ok_or_else(|| format!("the reviewer did not respond with JSON: {}", short(trimmed)))?;
+    let end = trimmed.rfind('}').ok_or_else(|| format!("the reviewer did not respond with JSON: {}", short(trimmed)))?;
     let value: Value = serde_json::from_str(&trimmed[start..=end]).map_err(|error| format!("the reviewer's JSON is not readable ({error}): {}", short(trimmed)))?;
     let gaps = value["gaps"].as_array().ok_or_else(|| format!("the reviewer's answer has no gaps list: {}", short(trimmed)))?;
     Ok(gaps
@@ -401,7 +401,7 @@ pub fn record_review(connection: &Connection, request: &Request) -> Result<Outco
     let col = need(&request.col, "col", "review")?;
     if request.actor != "reviewer" {
         return refuse(format!(
-            "Atelier runs the coverage review: run `atelier grid review {slug} {row} {col}` and it records what a fresh reviewer finds"
+            "Coverage review is run by Atelier: run `atelier grid review {slug} {row} {col}` to run an independent review and record its findings"
         ));
     }
     let (_, mut cell) = review_ready(connection, &request.project, slug, row, col)?;

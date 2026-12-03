@@ -10,22 +10,21 @@
  * on the same repository a few milliseconds apart, twice every five seconds,
  * for as long as the tab was open.
  *
- * The run itself is not usually the expensive part. What makes this worth
- * holding is what the run answers WITH: `--untracked-files=all` names every
+ * Running git is not usually the expensive part. What makes this worth
+ * caching is the size of the result: `--untracked-files=all` lists every
  * untracked path one by one, and on a checkout whose `.gitignore` does not
  * cover its virtualenv and its build output that is 5,099 paths and 318 KB of
- * JSON — parsed, and turned into a map, twice.
+ * JSON, parsed and turned into a map twice.
  *
- * So an answer is held for a moment and the second asker is given the first
- * asker's. Held only for the slow look, which by definition has no reason to
- * think anything changed. The two reads that DO have a reason throw the held
- * answer away first:
+ * So a result is cached briefly and the second caller gets the first caller's
+ * result. The cache only serves the periodic poll, which has no reason to
+ * expect a change. The two reads that DO have a reason invalidate the cache
+ * first:
  *
- * - Something a reader did — a refresh, a stage, a commit — asks for a fresh
- *   one and says so, because the point of reading again after a write is to
- *   see the write.
- * - A reason to think it moved: the watcher saying the git directory has, or
- *   the window being come back to after a reader has been away in a terminal.
+ * - A user action (a refresh, a stage, a commit) requests a fresh result,
+ *   because the point of reading again after a write is to see the write.
+ * - A reason to think it changed: the watcher reporting a change in the git
+ *   directory, or the window regaining focus after the user was in a terminal.
  *   `use-repository-reads.ts` says so here before it tells its caller to read,
  *   and because every reader of one repository says it before any of them
  *   reads, they still share the single run that follows.
@@ -43,8 +42,8 @@ import { git, type GitStatus } from '@/lib/api';
  */
 export const FRESHLY_READ_MS = 2_000;
 
-/** The last answer for a repository, and when it came. */
-const held = new Map<string, { at: number; status: GitStatus }>();
+/** The cached result for a repository, and when it was fetched. */
+const cache = new Map<string, { at: number; status: GitStatus }>();
 
 /** The read already on its way for a repository, so a second asker joins it. */
 const onTheWay = new Map<string, Promise<GitStatus>>();
@@ -56,8 +55,8 @@ const onTheWay = new Map<string, Promise<GitStatus>>();
  * A run started before the news is not the answer to the news, however long
  * after it the run happens to finish. Without this, a burst — a push writing a
  * handful of refs, a commit writing several files — would end with the run it
- * started held as current, and every reader would then be shown a repository
- * as it was a moment before the burst until the hold ran out.
+ * started cached as current, and every caller would then be shown a repository
+ * as it was a moment before the burst until the cache entry expired.
  */
 const moves = new Map<string, number>();
 
@@ -75,7 +74,7 @@ const owedFresh = new Set<string>();
 /**
  * What git says about `path`, possibly the answer it just gave somebody else.
  *
- * `fresh` is for a read a reader asked for: it ignores what is held and
+ * `fresh` is for a read the user asked for: it ignores the cache and
  * replaces it. A quiet read — the slow look, or a watcher firing — does not
  * need to be the one that runs git.
  *
@@ -90,7 +89,7 @@ export async function readRepositoryStatus(
   { fresh = false }: { fresh?: boolean } = {},
 ): Promise<GitStatus> {
   if (!fresh) {
-    const last = held.get(path);
+    const last = cache.get(path);
     if (last && Date.now() - last.at < FRESHLY_READ_MS) return last.status;
     const already = onTheWay.get(path);
     if (already) return already;
@@ -102,7 +101,7 @@ export async function readRepositoryStatus(
       // Kept only if nothing said the repository moved while this was running.
       // The caller is still given it — it is the newest answer anyone has —
       // but the next asker runs git rather than being handed it.
-      if ((moves.get(path) ?? 0) === movesBefore) held.set(path, { at: Date.now(), status });
+      if ((moves.get(path) ?? 0) === movesBefore) cache.set(path, { at: Date.now(), status });
       return status;
     })
     .finally(() => {
@@ -113,21 +112,21 @@ export async function readRepositoryStatus(
 }
 
 /**
- * The repository moved, so what is held about it is no longer true.
+ * The repository changed, so the cached status is no longer valid.
  *
- * Only the held answer goes: a read already on its way was started for this
- * same news, and the reader behind it should join that one rather than start a
+ * Only the cached result is removed: a read already on its way was started for this
+ * same news, and the user behind it should join that one rather than start a
  * second run over the same repository.
  */
 export function repositoryMayHaveMoved(path: string, { askAnew = false }: { askAnew?: boolean } = {}): void {
-  held.delete(path);
+  cache.delete(path);
   moves.set(path, (moves.get(path) ?? 0) + 1);
   if (askAnew) owedFresh.add(path);
 }
 
-/** Throw away everything held. For a test that wants a clean bench. */
+/** Clear the whole cache. For tests that need a clean state. */
 export function forgetRepositoryStatus(): void {
-  held.clear();
+  cache.clear();
   onTheWay.clear();
   moves.clear();
   owedFresh.clear();

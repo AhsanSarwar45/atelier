@@ -1,33 +1,35 @@
-import { expect, test } from '@playwright/test';
-
 import { join } from 'node:path';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { WbpEvent } from '../../src/workbench/protocol';
+import { expect, test } from '@playwright/test';
+
+
 import { discardFixture, makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * A sent message wears its attachment's chip in place (bw-oamr.2, bw-oamr.4).
  *
- * The writing box shows an attachment as a small badge chip sitting in the
+ * The message input shows an attachment as a small badge chip sitting in the
  * sentence. Sending used to throw that chip away and leave the app's own
- * `[Image: name]` prose in its place, so what he read back was not what he
+ * `[Image: name]` prose in its place, so what they read back was not what they
  * wrote.
  *
- * The place travels as a number on the picture now, so the sent message wears
- * the same chip in the same spot, and the pictures keep the grid above the
+ * The place travels as a number on the image now, so the sent message wears
+ * the same chip in the same spot, and the images keep the grid above the
  * words they always had.
  *
  * Set BADGE_IN_PLACE_BEFORE to seed the same message the old way — the prose in
- * the text, no position on either picture — which is how the "before" half of
+ * the text, no position on either image — which is how the "before" half of
  * the evidence is taken.
  */
 
 const CHAT = 'badge-in-place-fixture';
 
-// A 160x100 checkerboard. Big enough to be seen in the evidence: a picture
+// A 160x100 checkerboard. Big enough to be seen in the evidence: an image
 // too small to make out proves the count and nothing a reader can check.
-const PICTURE =
+const IMAGE =
   'data:image/png;base64,' +
   'iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAAAAAAk3WRTAAAAbklEQVR42u3ZMQ0AMAwDsMIp' +
   'fyhDNAK5u6ly7hx+o9QJ6ZBXvQIEBAQEBAQEBAQEXA38CZN6gICAgICAgICAgIC7gVYdICAg' +
@@ -41,17 +43,17 @@ test('a sent message wears its attachment chip where the badge sat', async ({ pa
 
   const before = process.env.BADGE_IN_PLACE_BEFORE;
   // How the composer used to write it: its own prose where each badge stood,
-  // and nothing anywhere saying where the pictures belonged.
+  // and nothing anywhere saying where the images belonged.
   const oldText = 'Here is the board [Image: board.png] and here is the chat [Image: chat.png] beside it';
-  // And how it writes it now: his words only, with the place on the picture.
+  // And how it writes it now: the user's words only, with the place on the image.
   const newText = 'Here is the board  and here is the chat  beside it';
   const text = before ? oldText : newText;
-  const board = { mime: 'image/png', dataUrl: PICTURE, alt: 'board.png', ...(before ? {} : { at: newText.indexOf(' and here') + 1 }) };
-  const chat = { mime: 'image/png', dataUrl: PICTURE, alt: 'chat.png', ...(before ? {} : { at: newText.indexOf(' beside it') + 1 }) };
+  const board = { mime: 'image/png', dataUrl: IMAGE, alt: 'board.png', ...(before ? {} : { at: newText.indexOf(' and here') + 1 }) };
+  const chat = { mime: 'image/png', dataUrl: IMAGE, alt: 'chat.png', ...(before ? {} : { at: newText.indexOf(' beside it') + 1 }) };
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: projectPath, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'sent', role: 'user', composedHere: true },
     { ...base, seq: 3, type: 'image', messageId: 'sent', image: board },
     { ...base, seq: 4, type: 'image', messageId: 'sent', image: chat },
@@ -83,8 +85,8 @@ test('a sent message wears its attachment chip where the badge sat', async ({ pa
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'A badge in place', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'A badge in place', cwd: projectPath } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'A badge in place', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'A badge in place', cwd: projectPath } }));
 
   let project: { id: string } | null = null;
   try {
@@ -96,25 +98,25 @@ test('a sent message wears its attachment chip where the badge sat', async ({ pa
     await expect(page.getByText('Here is the board')).toBeVisible();
 
     const message = page.locator('[data-testid="user-message"]');
-    // The pictures keep their grid above the words, whichever way it was sent.
+    // The images keep their grid above the words, whichever way it was sent.
     await expect(message.locator('[data-testid="attachment-grid"]')).toHaveCount(1);
     await expect(message.locator('[data-testid="message-image"]')).toHaveCount(2);
 
     const chips = message.locator('[data-testid="message-attachment-badge"]');
     if (before) {
-      // No chip at all, and the app's prose left standing in his sentence.
+      // No chip at all, and the app's prose left standing in their sentence.
       await expect(chips).toHaveCount(0);
       await expect(message).toContainText('[Image: board.png]');
     } else {
-      // The same chip the writing box gives it, named and in order, with not a
-      // bracket anywhere in what he wrote.
+      // The same chip the message input gives it, named and in order, with not a
+      // bracket anywhere in what they wrote.
       await expect(chips).toHaveCount(2);
       await expect(chips.nth(0)).toHaveText('board.png');
       await expect(chips.nth(1)).toHaveText('chat.png');
       await expect(message).not.toContainText('[Image:');
 
       // Proven by position, not just by order: each chip sits on the same line
-      // as the words it was attached between, which is what the writing box
+      // as the words it was attached between, which is what the message input
       // shows and what breaking the prose into blocks either side would lose.
       const words = await message.locator('p').first().boundingBox();
       const first = await chips.nth(0).boundingBox();

@@ -9,7 +9,7 @@
 //! work, under ids the store cannot match to the driver's, and every message of
 //! it was appended again at the end of the chat (bw-6n29).
 //!
-//! So the driven stretch is handed back once, when the driver is gone: its
+//! So the driven stretch is handed back once, when the driver has exited: its
 //! notes are read out of it, and the cursor moves past it. The same rule holds
 //! for every provider; only what a note looks like is the provider's.
 
@@ -22,13 +22,13 @@ use super::actor::ChatDb;
 
 /// The record one chat's provider keeps of it, if it has written one.
 pub fn record_path(
-    brand: &str,
+    provider: &str,
     profile: Option<&str>,
     external_id: &str,
     claude_config: &Path,
     codex_home: &Path,
 ) -> Option<PathBuf> {
-    match brand {
+    match provider {
         "claude" => super::claude::history::find_record(
             &super::profiles::chat_dir("claude", profile, claude_config),
             external_id,
@@ -68,48 +68,48 @@ pub fn find_codex_record(home: &Path, id: &str) -> Option<PathBuf> {
 
 /// Whether a record line can hold a note, read before it is parsed: a long
 /// driven stretch is mostly messages, and only notes are wanted from it.
-pub fn may_hold_a_note(brand: &str, line: &str) -> bool {
-    keeps_notes(brand) && line.contains("queue-operation")
+pub fn may_hold_a_note(provider: &str, line: &str) -> bool {
+    keeps_notes(provider) && line.contains("queue-operation")
 }
 
 /// Whether a provider's record says anything its driver does not.
-pub fn keeps_notes(brand: &str) -> bool {
-    brand == "claude"
+pub fn keeps_notes(provider: &str) -> bool {
+    provider == "claude"
 }
 
 /**
  * What a record says that the driver's wire never does, as events.
  *
- * A Claude record writes down when a shell or a watch the chat left running
- * ended — the kit tells itself in a queue row, and ACP carries no word of it,
+ * A Claude transcript records when a shell or a watch the chat left running
+ * ended — the SDK notifies itself in a queue row, and ACP does not carry it,
  * so without this a driven chat's shells stayed Running for hours after they
- * finished (bw-3cmk.1). Helpers are left out: ACP ends them with their own
- * answer, and the kit's one-line receipt would overwrite it. A Codex rollout
+ * finished (bw-3cmk.1). Subagents are left out: ACP ends them with their own
+ * result, and the SDK's one-line notification would overwrite it. A Codex rollout
  * says nothing its driver has not already said.
  */
-pub fn record_notes(brand: &str, rows: &[Value]) -> Vec<Value> {
-    if !keeps_notes(brand) {
+pub fn record_notes(provider: &str, rows: &[Value]) -> Vec<Value> {
+    if !keeps_notes(provider) {
         return Vec::new();
     }
     super::claude::history::record_notices(rows)
         .into_iter()
-        .filter(|notice| !super::claude::history::about_a_helper(notice))
+        .filter(|notice| !super::claude::history::about_a_subagent(notice))
         .collect()
 }
 
 /// A note or replayed record event, made an event of this chat. The id comes
 /// from the record line, so the same note read twice is stored once.
 pub fn record_event(
-    brand: &str,
+    provider: &str,
     session_id: &str,
     external_id: Option<&str>,
     mut value: Value,
 ) -> Option<super::protocol::Event> {
-    let event_id = super::protocol::provider_record_event_id(brand, &value);
+    let event_id = super::protocol::provider_record_event_id(provider, &value);
     let object = value.as_object_mut()?;
     object.insert(
         "providerEvent".into(),
-        json!({"provider":brand,"threadId":external_id,"eventId":event_id,"delivery":"live"}),
+        json!({"provider":provider,"threadId":external_id,"eventId":event_id,"delivery":"live"}),
     );
     object.insert("sessionId".into(), json!(session_id));
     object.insert("seq".into(), json!(0));
@@ -146,7 +146,7 @@ pub async fn hand_back(
         };
         let record = session.external_id.as_deref().and_then(|id| {
             record_path(
-                &session.brand,
+                &session.provider,
                 session.profile.as_deref(),
                 id,
                 claude_config,
@@ -155,15 +155,15 @@ pub async fn hand_back(
         });
         // A missing record has nothing in it to read again.
         if let (Some(from), Some(record)) = (from, record) {
-            let brand = session.brand.clone();
+            let provider = session.provider.clone();
             let read = tokio::task::spawn_blocking(move || {
-                read_notes(&record, &brand, from.max(0) as u64)
+                read_notes(&record, &provider, from.max(0) as u64)
             })
             .await;
             if let Ok(Ok((notes, through))) = read {
                 for note in notes {
                     if let Some(event) = record_event(
-                        &session.brand,
+                        &session.provider,
                         &session.id,
                         session.external_id.as_deref(),
                         note,
@@ -183,7 +183,7 @@ pub async fn hand_back(
 }
 
 /// A tool call the driver left running can no longer return: the process that
-/// would have said how it ended is gone. A turn that ends, or a stop, closes
+/// would have said how it ended has been removed. A turn that ends, or a stop, closes
 /// its own calls; a server stopped or lost mid-call does neither, and the call
 /// showed as running for good.
 async fn end_unfinished_tools(database: &ChatDb, session_id: &str) {
@@ -229,7 +229,7 @@ pub async fn stretch_start(
         .as_deref()
         .and_then(|id| {
             record_path(
-                &session.brand,
+                &session.provider,
                 session.profile.as_deref(),
                 id,
                 claude_config,
@@ -241,7 +241,7 @@ pub async fn stretch_start(
 }
 
 /// The notes in a record after one byte, and where its last whole line ends.
-fn read_notes(record: &Path, brand: &str, from: u64) -> std::io::Result<(Vec<Value>, u64)> {
+fn read_notes(record: &Path, provider: &str, from: u64) -> std::io::Result<(Vec<Value>, u64)> {
     let mut file = std::fs::File::open(record)?;
     let size = file.metadata()?.len();
     // A record shorter than the cursor was rewritten; the follower's own
@@ -262,11 +262,11 @@ fn read_notes(record: &Path, brand: &str, from: u64) -> std::io::Result<(Vec<Val
         }
         through += read as u64;
         let text = String::from_utf8_lossy(&line);
-        if may_hold_a_note(brand, &text) {
+        if may_hold_a_note(provider, &text) {
             if let Ok(row) = serde_json::from_str::<Value>(text.trim_end()) {
                 rows.push(row);
             }
         }
     }
-    Ok((record_notes(brand, &rows), through))
+    Ok((record_notes(provider, &rows), through))
 }

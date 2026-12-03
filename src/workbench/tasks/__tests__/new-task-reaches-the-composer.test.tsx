@@ -28,8 +28,8 @@ vi.mock('@/workbench/use-session', async (real) => {
 vi.mock('@/workbench/live', () => ({
   useChatNames: () => new Map(),
   useHeardFromOutside: () => 0,
-  useHeldFactsAreOld: () => false,
-  useHolds: () => new Map(),
+  useExternalSessionsStale: () => false,
+  useExternalSessionMap: () => new Map(),
   useLiveSessions: () => [],
   useLiveSessionWhere: () => undefined,
   usePlanUsage: () => ({ available: false, plan: null, session: null, week: null, opus: null, at: null }),
@@ -64,7 +64,7 @@ beforeEach(() => {
   answering.mockReset();
   answering.mockImplementation(async (cmd: { type: string }) => {
     if (cmd.type === 'providers.list') {
-      return { providers: [{ brand: 'claude', name: 'Claude', available: true, path: '/bin/claude', installUrl: '', models: [] }] };
+      return { providers: [{ provider: 'claude', name: 'Claude', available: true, path: '/bin/claude', installUrl: '', models: [] }] };
     }
     return { model: null, effort: null };
   });
@@ -102,7 +102,7 @@ describe('New task in a new chat', () => {
     render(<ChatTab projectId={PROJECT} projectPath={PATH} openSessionId={null} />);
     await act(async () => {});
     expect(await screen.findByTestId('new-chat-provider-dialog')).toBeVisible();
-    // The ask is let go of, so a reload or Back does not open the dialog again.
+    // The ask is released, so a reload or Back does not open the dialog again.
     expect(window.location.search).toBe('?id=p1&tab=chat');
     // With no state of Next's own, so Next follows it and the screen stops
     // reading the ask; carrying Next's state, the chat started next was pushed

@@ -1,13 +1,14 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+import { quadrantPng } from './fixture-png';
 import { discardFixture, makeFixtureProject } from './fixture-project';
 import { openChatTab } from './open-chat-tab';
 import { restartInstance } from './restart';
-import { quadrantPng } from './fixture-png';
 
 /**
  * Agent workbench end-to-end. Design: docs/agent-workbench.md.
@@ -39,7 +40,7 @@ const SHOTS = join(__dirname, '..', 'results');
  *
  * `CLAUDE_CONFIG_DIR` is what the CLI itself reads, and the harness points it
  * at a directory inside the run so a case that starts a real `claude -p` writes
- * beside the run rather than into the owner's own history. Reading `~/.claude`
+ * beside the run rather than into the user's own history. Reading `~/.claude`
  * regardless looked at a machine this run never wrote to, so the case died on a
  * missing directory instead of on anything about the app (bw-t26l.20).
  */
@@ -65,7 +66,7 @@ const PROMPT =
 /**
  * A fixture project, made or reused, and marked `isTest` so it stays off the
  * owner's real dashboard and gets swept up by teardown rather than living on
- * his machine like the seven that got left behind before this ran through a
+ * their machine like the seven that got left behind before this ran through a
  * script that isolates its own settings DB.
  */
 async function projectAt(request: APIRequestContext, path: string, name?: string): Promise<{ id: string }> {
@@ -119,7 +120,7 @@ test.describe('workbench', () => {
    * plain project list client-side (`src/hooks/use-project.ts`,
    * `src/hooks/use-projects.ts`) — there is no per-ID lookup on the server. A
    * fixture project is marked `isTest` so a plain `GET /api/projects` leaves it
-   * off the owner's real dashboard (bw-6m6w.9), but with nothing else said that
+   * off the user's real dashboard (bw-6m6w.9), but with nothing else said that
    * same filtering makes it invisible to its OWN browser tab too: the project
    * page never resolves a name and the screen never mounts. So every request
    * this page makes for the plain list is asked for test projects as well — a
@@ -253,7 +254,7 @@ test.describe('workbench', () => {
    * the live-turn test, and cards in between would push the six things being
    * judged off one screen.
    */
-  test('transcript shows tools, a diff, a picture and a subagent', async ({ page, request }) => {
+  test('transcript shows tools, a diff, an image and a subagent', async ({ page, request }) => {
     test.setTimeout(600_000);
 
     const RUN_DIR = fixtureFor('transcript');
@@ -269,17 +270,17 @@ test.describe('workbench', () => {
     // Deliberately outside the project the agent is working in. Left inside it,
     // an agent that never received the attachment can still open the file off
     // disk and answer about it — which is exactly what happened, and is how a
-    // prompt that dropped every attached picture on the floor went unnoticed:
-    // the picture was drawn in the person's own bubble, so it looked delivered,
+    // prompt that dropped every attached image on the floor went unnoticed:
+    // the image was drawn in the user's own bubble, so it looked delivered,
     // and the agent's answer about it was right for the wrong reason
     // (bw-t26l.20). Out here, the answer can only come from the attachment.
-    // In the run's own scratch folder rather than beside the pictures a run
+    // In the run's own scratch folder rather than beside the screenshots a run
     // commits as evidence: this one is scaffolding the test draws for itself,
     // and evidence is what a reader is meant to find in there.
     const scratch = join(__dirname, '..', '.artifacts');
     mkdirSync(scratch, { recursive: true });
-    const picture = join(scratch, 'attached-quadrants.png');
-    writeFileSync(picture, quadrantPng(120));
+    const image = join(scratch, 'attached-quadrants.png');
+    writeFileSync(image, quadrantPng(120));
 
     const project = await projectAt(request, FIXTURE);
 
@@ -289,7 +290,7 @@ test.describe('workbench', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: FIXTURE,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });
@@ -300,7 +301,7 @@ test.describe('workbench', () => {
       await openChatTab(page);
       await expect(page.getByTestId('chat-tab')).toBeVisible({ timeout: 30_000 });
 
-      await page.getByTestId('image-input').setInputFiles(picture);
+      await page.getByTestId('image-input').setInputFiles(image);
       await expect(page.getByTestId('attachment-tray')).toBeVisible();
 
       await page.getByTestId('composer').fill(
@@ -310,7 +311,7 @@ test.describe('workbench', () => {
           '2. Use the Task tool to launch a general-purpose subagent that reads wheels.md and brakes.md',
           '   and reports what they say.',
           '3. Use Edit on notes.txt to change the line "beta" to "BETA" and add a line "HELLO" after "gamma".',
-          '4. Finish by saying, in one sentence, what colours the attached picture has.',
+          '4. Finish by saying, in one sentence, what colours the attached image has.',
         ].join('\n'),
       );
       await page.getByTestId('send-button').click();
@@ -325,7 +326,7 @@ test.describe('workbench', () => {
       const diff = page.getByTestId('diff-view').first();
       await expect(diff).toBeVisible();
       await expect(diff.locator('[data-diff-kind="changed"], [data-diff-kind="added"]').first()).toBeVisible();
-      // 3. the picture, in the user's own bubble — and in the agent's hands
+      // 3. the image, in the user's own bubble — and in the agent's hands
       await expect(page.getByTestId('user-message').getByTestId('message-image').first()).toBeVisible();
       // The four quadrants are red, blue, green and yellow, and the file is not
       // in the project, so nothing but the attachment itself can have told it.
@@ -342,30 +343,30 @@ test.describe('workbench', () => {
           return COLOURS.filter((colour) => said.includes(colour));
         }, {
           timeout: 240_000,
-          message: 'the agent should have seen the attached picture',
+          message: 'the agent should have seen the attached image',
         })
         .toEqual(COLOURS);
       // 4. the subagent: a row on the rail, and — opened — the reading it
-      //    actually did. Not a row in this transcript: work the chat sent away
-      //    is deliberately kept out of it (`sentAway` in
-      //    src/workbench/message-filter.ts, bw-qdim.12), and the reader who
-      //    wants the helper's side clicks through to it.
-      const helper = page.locator('[data-testid="sent-away-row"][data-kind="helper"]').first();
-      await expect(page.getByTestId('sent-away-panel')).toHaveAttribute('data-rows', /[1-9]/, {
+      //    actually did. Not a row in this transcript: work the chat gave a subagent
+      //    is deliberately kept out of it (the subagent filter in
+      //    src/workbench/message-filter.ts, bw-qdim.12), and a user who
+      //    wants the subagent's side clicks through to it.
+      const subagent = page.locator('[data-testid="subagent-row"][data-kind="subagent"]').first();
+      await expect(page.getByTestId('subagent-panel')).toHaveAttribute('data-rows', /[1-9]/, {
         timeout: 60_000,
       });
       // Folded away, because by now it has finished: the panel keeps what is
       // over behind its own control so the running work stays at the top of the
-      // rail (src/workbench/sent-away.tsx).
+      // rail (src/workbench/subagent-panel.tsx).
       const folded = page.getByTestId('toggle-stopped-agents');
       if (await folded.isVisible()) await folded.click();
-      await expect(helper).toBeVisible({ timeout: 60_000 });
+      await expect(subagent).toBeVisible({ timeout: 60_000 });
       // The card says what it reported, not just that it is over.
-      await expect(helper.getByTestId('sent-away-result')).toContainText(/wheels|brakes|round|hot/i);
+      await expect(subagent.getByTestId('subagent-result')).toContainText(/wheels|brakes|round|hot/i);
 
-      // The helper's pane first, on the window this run was given, and the tall
-      // picture of the whole conversation after it. The other way round the
-      // panel's picture is a lie: a capture taller than the browser's own
+      // The subagent's pane first, on the window this run was given, and the tall
+      // screenshot of the whole conversation after it. The other way round the
+      // panel's screenshot is a lie: a capture taller than the browser's own
       // window paints `position: fixed` layers over only the first window's
       // worth of it and leaves the rest unlayered, and the emulation stays
       // wrong after the window is put back — so an open panel photographed
@@ -376,21 +377,21 @@ test.describe('workbench', () => {
       // stops partway down, whether the viewport was resized to 2400 or born
       // there.
 
-      // Opened, the helper's own conversation has the two files it was sent to
-      // read. This is the join the app has to get right: the helper's rows
+      // Opened, the subagent's own conversation has the two files it was sent to
+      // read. This is the join the app has to get right: the subagent's rows
       // arrive on the parent session stamped with the CALL that spawned it,
       // while its card carries an agent id, and a pane matched on the wrong one
       // opens empty (bw-t26l.20).
-      await helper.getByTestId('sent-away-open').click();
+      await subagent.getByTestId('subagent-open').click();
       const said = page.getByTestId('agent-view-said');
       await expect(said).toBeVisible();
       await expect
         .poll(async () => (await said.innerText()).toLowerCase(), {
           timeout: 60_000,
-          message: "the helper's own pane should show the reading it did",
+          message: "the subagent's own pane should show the reading it did",
         })
         .toMatch(/wheels\.md[\s\S]*brakes\.md|brakes\.md[\s\S]*wheels\.md/);
-      // `subagent-tool-row`, which is what a row whose parent was sent away is
+      // `subagent-tool-row`, which is what a row whose parent is a subagent is
       // marked as wherever it is drawn (transcript-rows.tsx). Two of them: one
       // read per file it was sent to read.
       const read = said.getByTestId('subagent-tool-row');
@@ -399,7 +400,7 @@ test.describe('workbench', () => {
       // Settled before it is photographed. The panel and the dim behind it
       // both fade in over 200ms (`data-[state=open]:fade-in-0` in
       // src/components/ui/dialog.tsx) and `page.screenshot` does not wait for
-      // an animation, so a picture taken the moment the rows appear catches
+      // an animation, so a screenshot taken the moment the rows appear catches
       // both half-drawn — the conversation underneath showing straight through
       // the panel, undimmed. Waiting for the two of them to reach full opacity
       // is also the assertion that the panel is opaque and does dim what it
@@ -408,9 +409,9 @@ test.describe('workbench', () => {
       await expect(dim).toBeVisible();
       await expect(dim).toHaveCSS('opacity', '1');
       await expect(page.getByTestId('agent-view')).toHaveCSS('opacity', '1');
-      await page.screenshot({ path: join(SHOTS, 'transcript-helper.png'), fullPage: false });
+      await page.screenshot({ path: join(SHOTS, 'transcript-subagent.png'), fullPage: false });
 
-      // Shut, and then a tall window so one picture carries all six of the
+      // Shut, and then a tall window so one screenshot carries all six of the
       // things above rather than a scrolled slice of them.
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('agent-view')).toBeHidden();
@@ -480,7 +481,7 @@ test.describe('workbench', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: FIXTURE,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });
@@ -522,7 +523,7 @@ test.describe('workbench', () => {
       // Both kinds are listed, and the day headings are real.
       // By the conversation's own id, not by the row key: taking a terminal
       // session over gives it one of our session ids, and it is still the row
-      // the owner clicked.
+      // the user clicked.
       const terminalRow = page.locator(`[data-testid="restore-row"][data-external-id="${terminalId}"]`);
       await expect(terminalRow).toBeVisible({ timeout: 60_000 });
       await expect(terminalRow).toHaveAttribute('data-origin', 'terminal');
@@ -588,15 +589,15 @@ test.describe('workbench', () => {
    *
    * Two projects with a real turn running in each, seen from the project list —
    * a screen belonging to neither of them, which is the whole point: what is
-   * waiting on the owner follows him everywhere rather than living inside one
+   * waiting on the user follows them everywhere rather than living inside one
    * chat.
    *
    * The running half of that pair used to be here too: a `glance-strip` beside
-   * the tray, naming every chat working right now. The owner took it out of the
+   * the tray, naming every chat working right now. The user took it out of the
    * bar in 055a5c8, leaving the tray alone there, and this case kept asking for
    * it — so a live run failed for two minutes on an element deliberately
    * deleted, which says nothing about the app and hid the failures underneath
-   * it (bw-t26l.20). What follows him is now only the tray, and that is all
+   * it (bw-t26l.20). What follows them is now only the tray, and that is all
    * this asks about.
    */
   test('tray counts what waits on you across projects', async ({ page, request }) => {
@@ -619,7 +620,7 @@ test.describe('workbench', () => {
         // Permission mode 'default' on purpose: the edit in PROMPT then has to
         // ask, which is what the tray is a list of.
         const res = await request.post('/api/workbench/command', {
-          data: { type: 'session.start', projectId: project.id, projectPath: dir, brand: 'claude' },
+          data: { type: 'session.start', projectId: project.id, projectPath: dir, provider: 'claude' },
         });
         const session = (await res.json()) as { id: string };
         started.push({ id: session.id, projectId: project.id });
@@ -656,9 +657,9 @@ test.describe('workbench', () => {
       await page.screenshot({ path: join(SHOTS, 'tray-landed.png'), fullPage: false });
 
       /*
-        Being done with them. Two chats are genuinely waiting on the owner here,
+        Being done with them. Two chats are genuinely waiting on the user here,
         so this is the real question the button answers: having read that they
-        are waiting, he can put the tray away without answering either one, and
+        are waiting, they can put the tray away without answering either one, and
         it stays away until one of them does something else (bw-k22y.1).
 
         Last in the case rather than in the middle of it, because clearing is
@@ -713,7 +714,7 @@ test.describe('workbench', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: FIXTURE,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });
@@ -775,7 +776,7 @@ test.describe('workbench', () => {
             type: 'session.start',
             projectId: project.id,
             projectPath: dir,
-            brand: 'claude',
+            provider: 'claude',
             permissionMode: 'bypassPermissions',
           },
         });

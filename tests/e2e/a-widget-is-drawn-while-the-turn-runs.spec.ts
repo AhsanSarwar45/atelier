@@ -4,17 +4,17 @@
  * Three widgets sat on the manager's screen as raw JSON in a code block while
  * the turn that wrote them went on working for another hour. They were read
  * off the words only when the turn ended, and an agent's turn ends when it has
- * finished working — which for a long piece of work is nowhere near when it
+ * finished working — which for a long task is nowhere near when it
  * spoke.
  *
  * Live, because the thing under test is when a real provider's chunks arrive
- * relative to the end of a real turn. A fixture would decide that by hand and
+ * relative to the end of a real turn. A fixture would decide that manually and
  * prove nothing about it.
  */
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 type Project = { id: string; path: string };
 
@@ -53,7 +53,7 @@ test.describe('a widget is drawn while the turn runs', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });
@@ -89,7 +89,7 @@ test.describe('a widget is drawn while the turn runs', () => {
 
       // Drawn as a table while the turn is still in the `sleep 40` it was told
       // to run afterwards. This is the whole case: the words are on screen and
-      // so is the picture they asked for, and the turn has not ended.
+      // so is the table they asked for, and the turn has not ended.
       const widget = page.locator('[data-testid="chat-widget"][data-widget="table"]');
       await expect(widget).toBeVisible({ timeout: SETTLE_MS });
       await expect(widget).toContainText('mid-turn');

@@ -15,6 +15,7 @@
  */
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { forgetDisk, usePathsOnDisk } from '@/workbench/paths-on-disk';
 
 vi.mock('@/lib/api', () => ({
@@ -46,7 +47,7 @@ describe('what a chat knows about disk', () => {
     const { result } = renderHook(() => usePathsOnDisk());
     const before = result.current;
 
-    // The reader's home arrives from the server after the first draw, and what
+    // The user's home arrives from the server after the first draw, and what
     // a name written with `~` means depends on it.
     await waitFor(() => expect(result.current.home).toBe('/home/someone'));
 

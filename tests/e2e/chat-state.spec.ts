@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn, claimConversation, openChatTab, saysItIsDoing, type Project } from './fixture-held';
+import { aChatSomebodyElseIsIn, claimConversation, openChatTab, saysItIsDoing, type Project } from './fixture-external';
 
 /**
  * What a chat says about itself, on every screen.
@@ -26,9 +26,9 @@ import { aChatSomebodyElseIsIn, claimConversation, openChatTab, saysItIsDoing, t
  * so a terminal sitting at an empty prompt read as working all night, and a
  * chat that really was answering said nothing different.
  *
- * Needs the shared held-chat harness, which says what BEADS_E2E_MARKERS must
- * point at (`fixture-held.ts`), and a stack built from THIS worktree: what the
- * sidecar reports about a holder, and what it publishes for a chat nothing is
+ * Needs the shared external-session harness, which says what BEADS_E2E_MARKERS must
+ * point at (`fixture-external.ts`), and a stack built from THIS worktree: what the
+ * sidecar reports about an external session, and what it publishes for a chat nothing is
  * driving, are both changed here.
  *
  * Run: CLAUDE_CONFIG_DIR=/some/scratch/claude \
@@ -48,7 +48,7 @@ const PROJECT_DIR = join(__dirname, '..', '.chat-state-run');
 /**
  * The project every case here works in.
  *
- * Marked `isTest`, so it stays off the owner's dashboard and is swept up by the
+ * Marked `isTest`, so it stays off the user's dashboard and is swept up by the
  * teardown if a run dies before its own cleanup.
  */
 async function aFixtureProject(request: APIRequestContext): Promise<Project> {
@@ -124,7 +124,7 @@ test.describe('a chat another program is in', () => {
       // the name that says the work is somebody else's. That pair is the whole
       // of what the old single pill said, and it said it in place of this
       // (bw-96is). The badge that used to repeat the second half under the name
-      // is gone — one row said "external" twice (bw-68kf.1).
+      // has been removed — one row said "external" twice (bw-68kf.1).
       await expect(row.getByTestId('row-pill')).toHaveAttribute('data-working', 'yes', { timeout: 30_000 });
       await expect(row.getByTestId('external-origin')).toBeVisible();
       await expect(row.getByTestId('chat-external')).toHaveCount(0);
@@ -138,7 +138,7 @@ test.describe('a chat another program is in', () => {
       await expect(page.getByTestId('session-state')).toHaveCount(0);
 
       // With its seconds, counted from when that terminal said it was busy and
-      // growing while the reader watches — the difference between a mark that
+      // growing while the user watches — the difference between a mark that
       // is alive and a mark that is merely drawn.
       const first = await secondsOn(chip);
       expect(first, 'the moving mark counted nothing').not.toBeNull();
@@ -158,7 +158,7 @@ test.describe('a chat another program is in', () => {
       release();
     }
 
-    // And when they let go of it altogether, the mark goes with them.
+    // And when they release it altogether, the mark goes with them.
     await expect(rowFor(page, chat.id).getByTestId('external-origin')).toHaveCount(0, { timeout: 30_000 });
     chat.forget();
   });
@@ -177,22 +177,22 @@ test.describe('a chat another program is in', () => {
       await page.waitForTimeout(1500);
 
       // The mark means something by being there, which it can only do if it is
-      // on the held chats and on nothing else. Counted over the whole rail
+      // on chats open in another program and on nothing else. Counted over the whole rail
       // rather than on one row, because "only shows on external ones" is a
       // claim about every other row (bw-96is.5). The badge is counted too, and
       // must be nowhere: it said the same thing a second time (bw-68kf.1).
       const seen = await page.evaluate(() =>
         Array.from(document.querySelectorAll('[data-testid="restore-row"]')).map((el) => ({
           key: el.getAttribute('data-row-key') ?? '',
-          held: el.getAttribute('data-running') === 'yes',
+          external: el.getAttribute('data-running') === 'yes',
           mark: el.querySelector('[data-testid="external-origin"]') !== null,
           badge: el.querySelector('[data-testid="chat-external"]') !== null,
         })),
       );
       expect(seen.length, 'the rail drew nothing').toBeGreaterThan(0);
-      expect(seen.some((r) => r.held), 'no chat on the rail is held by another program').toBe(true);
-      const wrong = seen.filter((r) => r.held !== r.mark);
-      expect(wrong, `${wrong.length} rows disagree with themselves about who holds them`).toEqual([]);
+      expect(seen.some((r) => r.external), 'no chat on the rail is open in another program').toBe(true);
+      const wrong = seen.filter((r) => r.external !== r.mark);
+      expect(wrong, `${wrong.length} rows disagree with themselves about whether they are open elsewhere`).toEqual([]);
       const twice = seen.filter((r) => r.badge);
       expect(twice, `${twice.length} rows say they are external a second time`).toEqual([]);
     } finally {
@@ -201,7 +201,7 @@ test.describe('a chat another program is in', () => {
     chat.forget();
   });
 
-  test('keeps its external mark visible on the row the reader has open', async ({
+  test('keeps its external mark visible on the row the user has open', async ({
     page,
     request,
   }) => {
@@ -218,7 +218,7 @@ test.describe('a chat another program is in', () => {
       await expect(mark).toBeVisible();
       // Who holds it is still said, now only here: the tooltip carries what the
       // badge's did (bw-68kf.1).
-      await expect(mark).toHaveAttribute('data-holder', 'terminal');
+      await expect(mark).toHaveAttribute('data-client', 'terminal');
       await expect(mark).toHaveAttribute('title', /terminal/);
 
       // What it measures is the drawn box, not a class name. The badge this
@@ -237,7 +237,7 @@ test.describe('a chat another program is in', () => {
       await expect(page.getByTestId('transcript')).toBeVisible({ timeout: 30_000 });
       await expect(row, 'the row left the rail when it was opened').toBeVisible();
       const opened = await mark.boundingBox();
-      expect(opened, 'the mark vanished on the row the reader has open').not.toBeNull();
+      expect(opened, 'the mark vanished on the row the user has open').not.toBeNull();
       expect(opened!.width, 'the mark changed width when its row was selected').toBeCloseTo(alone!.width, 0);
       expect(opened!.height, 'the mark changed height when its row was selected').toBeCloseTo(alone!.height, 0);
 
@@ -305,7 +305,7 @@ test.describe('a chat another program is in', () => {
     chat.forget();
   });
 
-  test('keeps the mark itself whole on the row the reader has open', async ({ page, request }) => {
+  test('keeps the mark itself whole on the row the user has open', async ({ page, request }) => {
     test.setTimeout(180_000);
     const project = await aFixtureProject(request);
     const chat = aChatSomebodyElseIsIn(project.path, 'Read the mark on the open row');
@@ -324,14 +324,14 @@ test.describe('a chat another program is in', () => {
       await expect(row, 'the row left the rail when it was opened').toBeVisible();
 
       const box = await mark.boundingBox();
-      expect(box, 'the mark drew no box on the row the reader has open').not.toBeNull();
+      expect(box, 'the mark drew no box on the row the user has open').not.toBeNull();
       expect(box!.width, 'the mark drew nothing wide').toBeGreaterThan(0);
       expect(box!.height, 'the mark drew nothing tall').toBeGreaterThan(0);
 
       // The measured fault: an idle mark is filled with `secondary`, and in
       // every theme this app ships that is the same colour as `accent`, which
       // is what fills the selected row — so "Idle" lost its shape on exactly
-      // the row he is looking at and read as loose text (bw-96is.16). Read off
+      // the row they are looking at and read as loose text (bw-96is.16). Read off
       // the drawn pixels, not a class, and compared against the row BEHIND it
       // rather than against a token, because that is what the eye does.
       const apart = await page.evaluate((id: string) => {
@@ -350,11 +350,11 @@ test.describe('a chat another program is in', () => {
       expect(apart, 'the open row drew no mark').not.toBeNull();
 
       const invisible = /rgba\(0, 0, 0, 0\)|transparent/;
-      const held =
+      const distinct =
         (apart!.fill !== apart!.behind && !invisible.test(apart!.fill)) ||
         (apart!.edgeWidth > 0 && !invisible.test(apart!.edge) && apart!.edge !== apart!.behind);
       expect(
-        held,
+        distinct,
         `the mark has neither a fill nor an edge of its own: fill ${apart!.fill}, edge ${apart!.edge}, row ${apart!.behind}`,
       ).toBe(true);
     } finally {
@@ -363,7 +363,7 @@ test.describe('a chat another program is in', () => {
     chat.forget();
   });
 
-  test('has no writing box at all, and gets an ordinary one back when they stop', async ({ page, request }) => {
+  test('has no message input at all, and gets an ordinary one back when they stop', async ({ page, request }) => {
     test.setTimeout(180_000);
     const project = await aFixtureProject(request);
     const opening = 'Rework the composer';
@@ -377,17 +377,17 @@ test.describe('a chat another program is in', () => {
       await expect(page.getByTestId('transcript').getByText(opening)).toBeVisible({ timeout: 30_000 });
 
       // Not a box that refuses: no box. A door with a lock on it where there
-      // is no door invites the reader to try the handle, and a keystroke that
+      // is no door invites the user to try the handle, and a keystroke that
       // got through would wake a SECOND agent on the same record (bw-96is.6).
       await expect(page.getByTestId('composer')).toHaveCount(0);
       await expect(page.getByTestId('send-button')).toHaveCount(0);
       await expect(page.getByTestId('composer-frame')).toHaveCount(0);
 
       // One line stands in its place: who is in there, and that it comes back.
-      const said = page.getByTestId('held-elsewhere');
+      const said = page.getByTestId('open-elsewhere');
       await expect(said).toBeVisible();
       await expect(said).toContainText('terminal');
-      await expect(said).toContainText('comes back when they let go');
+      await expect(said).toContainText('comes back when they release');
     } finally {
       release();
     }
@@ -396,7 +396,7 @@ test.describe('a chat another program is in', () => {
     await expect(page.getByTestId('composer')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('composer')).toBeEnabled();
     await expect(page.getByTestId('send-button')).toHaveCount(1);
-    await expect(page.getByTestId('held-elsewhere')).toHaveCount(0);
+    await expect(page.getByTestId('open-elsewhere')).toHaveCount(0);
     chat.forget();
   });
 
@@ -448,10 +448,10 @@ test.describe('a chat another program is in', () => {
       expect(nudged, `the row word is nudged ${nudged / 2}px down, not the one pixel the chip means`)
         .toBeLessThanOrEqual(3);
 
-      // The mark beside the name is the other half of what he compared, and it
+      // The mark beside the name is the other half of what they compared, and it
       // sits on the name's line rather than the chip's, so what is asked of it
       // is that it be drawn at all — the badge that used to be measured here
-      // against the chip's height is gone (bw-68kf.1).
+      // against the chip's height has been removed (bw-68kf.1).
       const mark = await row.getByTestId('external-origin').boundingBox();
       expect(mark, 'the row drew no external mark').not.toBeNull();
       expect(mark!.height, 'the external mark drew nothing tall').toBeGreaterThan(0);
@@ -464,13 +464,13 @@ test.describe('a chat another program is in', () => {
   /**
    * The command they are running now, on the screen while it runs.
    *
-   * The record's tail is held back from SETTLING, never from the screen: a
+   * Settling the record's tail is delayed, but rendering it is not: a
    * two-minute command used to be two minutes of blank chat beside a terminal
    * saying `Bash(…) Running… 14s` the whole time, and the foot of the chat drew
    * nothing at all because it asked whether a driver of OURS was busy
    * (bw-jaoz.3, bw-jaoz.5).
    */
-  test('draws the command its holder is running, and settles that same row', async ({ page, request }) => {
+  test('renders the command the external session is running, and settles that same row', async ({ page, request }) => {
     test.setTimeout(180_000);
     const project = await aFixtureProject(request);
     const opening = 'Run the suite';
@@ -491,7 +491,7 @@ test.describe('a chat another program is in', () => {
 
       // And the foot of the chat says the same thing the chip above it does.
       const foot = page.getByTestId('working-line');
-      await expect(foot, 'the body of a held chat says nothing while its holder works').toBeVisible({
+      await expect(foot, 'the body of an external chat says nothing while the external session works').toBeVisible({
         timeout: 30_000,
       });
       await expect(foot).toContainText('npm test');
@@ -510,7 +510,7 @@ test.describe('a chat another program is in', () => {
   /**
    * A compaction, which is the one thing a chat does that has a length.
    *
-   * The manager's screenshot, 2026-08-22: a chat summarising itself drew a
+   * The manager's screenshot, 2026-08-22: a chat compacting itself drew a
    * spinner, a stale command and `Working 1h 38m`, so nothing on the screen
    * said what was happening or how much of it was left. Everything else a chat
    * does is open-ended and gets a word and a clock; this gets a bar, because
@@ -520,18 +520,18 @@ test.describe('a chat another program is in', () => {
    * have written is written here — the same file, the same shape, read by the
    * same code (`workbench/hooks/session-doing.py`, bw-jaoz.14.6).
    */
-  test('draws a filling bar while it summarises itself', async ({ page, request }) => {
+  test('draws a filling bar while it compacts', async ({ page, request }) => {
     test.setTimeout(180_000);
     const project = await aFixtureProject(request);
-    const opening = 'Summarise where we got to';
+    const opening = 'Recap where we got to';
     // Quiet since before the compaction began, which is what a record looks
     // like while one runs: measured at 97 to 186 seconds of silence on the
     // fourteen in this project's own longest record.
     const chat = aChatSomebodyElseIsIn(project.path, opening, { spokeAgo: 70_000 });
     const release = claimConversation(chat.id, { status: 'busy' });
     // Sixty-two seconds in: half of the middle run measured on this machine, so
-    // the bar is caught halfway rather than at either end (summarising.ts).
-    const quiet = saysItIsDoing(chat.id, 'summarising', { ago: 62_000, detail: 'auto' });
+    // the bar is caught halfway rather than at either end (compaction-progress.ts).
+    const quiet = saysItIsDoing(chat.id, 'compacting', { ago: 62_000, detail: 'auto' });
 
     try {
       await openChatTab(page, project);
@@ -543,21 +543,21 @@ test.describe('a chat another program is in', () => {
       // other, and the whole point of the line beside it is that this one is
       // named rather than guessed.
       const foot = page.getByTestId('working-line');
-      await expect(foot, 'the foot of a summarising chat says nothing').toBeVisible({ timeout: 30_000 });
-      await expect(foot, 'it is drawn as ordinary work, which is what it was').toContainText('Summarising', {
+      await expect(foot, 'the foot of a compacting chat says nothing').toBeVisible({ timeout: 30_000 });
+      await expect(foot, 'it is drawn as ordinary work, which is what it was').toContainText('Compacting', {
         timeout: 30_000,
       });
 
-      const bar = page.getByTestId('summarising-bar');
+      const bar = page.getByTestId('compaction-progress-bar');
       await expect(bar, 'the one run with a length gets the one bar').toBeVisible({ timeout: 30_000 });
       const filled = Number(await bar.getAttribute('data-fill'));
-      expect(filled, 'caught mid-run: neither empty nor held at the top').toBeGreaterThan(20);
+      expect(filled, 'caught mid-run: neither empty nor stuck at the top').toBeGreaterThan(20);
       expect(filled).toBeLessThan(80);
-      expect(await bar.getAttribute('data-held'), 'a run inside its estimate is not overrunning').toBe('false');
+      expect(await bar.getAttribute('data-capped'), 'a run inside its estimate is not overrunning').toBe('false');
 
-      // The picture the manager judges this by, beside the one he sent.
+      // The screenshot the manager judges this by, beside the one they sent.
       mkdirSync('tests/results', { recursive: true });
-      await page.screenshot({ path: 'tests/results/chat-summarising-bar.png', fullPage: false });
+      await page.screenshot({ path: 'tests/results/chat-compaction-progress-bar.png', fullPage: false });
     } finally {
       quiet();
       release();
@@ -566,13 +566,13 @@ test.describe('a chat another program is in', () => {
   });
 
   /**
-   * The five states side by side, which is the picture the job is judged by.
+   * The five states side by side, which is the screenshot the job is judged by.
    *
    * The manager's screenshot, 2026-08-22: one chat, one word, `Working 1h 38m`.
    * Everything a chat could be doing arrived on the screen as that word, because
    * the only thing read off a running session was a busy bit — so a two-minute
    * compaction, a think, a permission prompt nobody had answered, a wait on a
-   * usage limit and three helpers grinding away all read the same (bw-jaoz.14).
+   * usage limit and three subagents still running all read the same (bw-jaoz.14).
    *
    * Each of the five is its own word, its own mark, and — for the two a clock
    * cannot see the end of — the thing beside the word that says which retry or
@@ -583,13 +583,13 @@ test.describe('a chat another program is in', () => {
   test('says which of the five things it is doing, each with its own word and mark', async ({ page, request }) => {
     test.setTimeout(300_000);
     const project = await aFixtureProject(request);
-    /** What each of the five looks like, in the order the picture reads. */
+    /** What each of the five looks like, in the order the screenshot reads. */
     const FIVE = [
-      { doing: 'summarising', word: 'Summarising', mark: 'summarising', detail: 'auto', ago: 62_000, bar: true },
+      { doing: 'compacting', word: 'Compacting', mark: 'compacting', detail: 'auto', ago: 62_000, bar: true },
       { doing: 'thinking', word: 'Thinking', mark: 'thinking', detail: null, ago: 14_000, bar: false },
-      { doing: 'waiting', word: 'Waiting for you', mark: 'waiting', detail: 'Bash', ago: 240_000, bar: false },
+      { doing: 'waiting', word: 'Needs input', mark: 'waiting', detail: 'Bash', ago: 240_000, bar: false },
       { doing: 'retrying', word: 'Retrying', mark: 'retrying', detail: 'resets 4:40pm', ago: 30_000, bar: false },
-      { doing: 'helping', word: 'Background working', mark: 'helping', detail: '3 helpers', ago: 95_000, bar: false },
+      { doing: 'helping', word: 'Running in background', mark: 'helping', detail: '3 subagents', ago: 95_000, bar: false },
     ] as const;
 
     const made = FIVE.map((it) => {
@@ -620,7 +620,7 @@ test.describe('a chat another program is in', () => {
         // The mark saying whose chat this is stays beside all five, because it
         // was never an answer to what the chat is doing (bw-96is).
         await expect(row.getByTestId('external-origin')).toBeVisible();
-        // Which one it is — "auto", "3 helpers", the reset time — is part of
+        // Which one it is — "auto", "3 subagents", the reset time — is part of
         // the rich status, not expendable decoration. The chip preserves both
         // ends with a middle ellipsis when the fixed rail is narrow.
         if (one.detail) {
@@ -633,24 +633,24 @@ test.describe('a chat another program is in', () => {
         }
       }
 
-      // The picture the manager judges the job by: five rows, five states.
+      // The screenshot the manager judges the job by: five rows, five states.
       mkdirSync('tests/results', { recursive: true });
       await page.screenshot({ path: 'tests/results/chat-five-states.png', fullPage: false });
 
       // And the one of them with a length gets the bar, in its own chat, which
       // no other state may draw.
-      const summarising = made[0]!;
-      await rowFor(page, summarising.chat.id).getByTestId('row-name').click();
-      await expect(page.getByTestId('working-line')).toContainText('Summarising', { timeout: 30_000 });
-      await expect(page.getByTestId('working-line')).toContainText(summarising.detail!, { timeout: 30_000 });
-      await expect(page.getByTestId('summarising-bar')).toBeVisible({ timeout: 30_000 });
-      await page.screenshot({ path: 'tests/results/chat-state-summarising.png', fullPage: false });
+      const compacting = made[0]!;
+      await rowFor(page, compacting.chat.id).getByTestId('row-name').click();
+      await expect(page.getByTestId('working-line')).toContainText('Compacting', { timeout: 30_000 });
+      await expect(page.getByTestId('working-line')).toContainText(compacting.detail!, { timeout: 30_000 });
+      await expect(page.getByTestId('compaction-progress-bar')).toBeVisible({ timeout: 30_000 });
+      await page.screenshot({ path: 'tests/results/chat-state-compacting.png', fullPage: false });
 
       const thinking = made[1]!;
       await rowFor(page, thinking.chat.id).getByTestId('row-name').click();
       await expect(page.getByTestId('working-line')).toContainText('Thinking', { timeout: 30_000 });
       await expect(
-        page.getByTestId('summarising-bar'),
+        page.getByTestId('compaction-progress-bar'),
         'a think has no measured length, so it may not draw a bar',
       ).toHaveCount(0);
     } finally {
@@ -667,7 +667,7 @@ test.describe('a chat nothing is running', () => {
   /**
    * Reached by its address, a sleeping chat says it is asleep.
    *
-   * It used to say "Coming back" for as long as the app stayed open. The
+   * It used to say "Resuming" for as long as the app stayed open. The
    * browser marks a chat it is opening as starting, and the sidecar only ever
    * corrected that for a chat whose stored state was already dormant or ended —
    * so a chat left at any other state, which is every chat this app ran and

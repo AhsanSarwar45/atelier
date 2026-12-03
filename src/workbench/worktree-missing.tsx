@@ -27,7 +27,7 @@ async function send(command: Record<string, unknown>): Promise<unknown> {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(command),
   });
   const value = await response.json().catch(() => null) as { error?: string } | null;
-  if (!response.ok || value?.error) throw new Error(value?.error || 'The request failed');
+  if (!response.ok || value?.error) throw new Error(value?.error || 'Something went wrong. Try again.');
   return value;
 }
 
@@ -35,12 +35,12 @@ const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? pa
 
 /**
  * What stands in for the Git tab and the chat box when the chat's worktree was
- * deleted: nothing can run in a folder that is gone, so the two ways forward
+ * deleted: nothing can run in a folder that has been removed, so the two ways forward
  * are to make it again or to take the chat somewhere that exists.
  */
 export function WorktreeMissing({ sessionId, cwd, className }: {
   sessionId: string;
-  /** The folder that is gone, when the caller knows it before the facts. */
+  /** The folder that has been removed, when the caller knows it before the facts. */
   cwd?: string | null;
   className?: string;
 }) {
@@ -66,7 +66,7 @@ export function WorktreeMissing({ sessionId, cwd, className }: {
     setError(null);
     void send(command)
       .then(() => window.dispatchEvent(new CustomEvent(FOLDER_FIXED, { detail: sessionId })))
-      .catch((cause) => setError(cause instanceof Error ? cause.message : 'The request failed'))
+      .catch((cause) => setError(cause instanceof Error ? cause.message : 'Something went wrong. Try again.'))
       .finally(() => setBusy(false));
   };
   // git may still list the deleted one; it is not somewhere to move to.

@@ -3,7 +3,7 @@
  *
  * Kept apart from the screen so the conflict rules can be tested without
  * drawing anything. The server follows the same order (cleanup.rs `plan`):
- * rules that delete or archive chats go first, so a pictures rule on a chat a
+ * rules that delete or archive chats go first, so an images rule on a chat a
  * chat rule already removes never does anything. A delete rule also deletes
  * archives of its age, so an archive rule never makes one do nothing.
  */

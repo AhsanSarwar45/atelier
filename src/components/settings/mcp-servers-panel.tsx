@@ -27,7 +27,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Brand, McpElsewhere, McpServer, McpSource, SettingsScope } from '@/workbench/protocol';
+import type { Provider, McpElsewhere, McpServer, McpSource, SettingsScope } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
@@ -67,10 +67,10 @@ function sourceLabel(s: McpServer): string {
 /** What `mcp.list` answers with: this account's servers, and the other accounts'. */
 type Listed = { servers: McpServer[]; elsewhere?: McpElsewhere[] };
 
-/** Where a new server goes, given the scope and the brand. */
-function sourcesFor(brand: Brand, scope: Scope): McpSource[] {
+/** Where a new server goes, given the scope and the provider. */
+function sourcesFor(provider: Provider, scope: Scope): McpSource[] {
   if (scope.kind === 'account') return ['user'];
-  return brand === 'claude' ? ['project', 'local'] : ['project'];
+  return provider === 'claude' ? ['project', 'local'] : ['project'];
 }
 
 /** What a server is started by, as one line. */
@@ -85,7 +85,7 @@ function launchOf(s: McpServer): string {
  * This used to be the raw launch command, because a settings file holds
  * nothing else — no name, no description, no icon. Where the catalogue knows
  * the server, the line about what it is for goes here instead and the command
- * becomes a detail the reader can open. Where it does not, the command stays:
+ * becomes a detail the user can open. Where it does not, the command stays:
  * something true is better than nothing.
  */
 export function Subtitle({ server }: { server: McpServer }) {
@@ -122,8 +122,8 @@ export function McpAuthBadge({ server }: { server: McpServer }) {
   );
 }
 
-function AddServer({ brand, scope, onAdded }: { brand: Brand; scope: Scope; onAdded: (servers: McpServer[]) => void }) {
-  const sources = sourcesFor(brand, scope);
+function AddServer({ provider, scope, onAdded }: { provider: Provider; scope: Scope; onAdded: (servers: McpServer[]) => void }) {
+  const sources = sourcesFor(provider, scope);
   const [open, setOpen] = useState(false);
   const [id, setId] = useState('');
   const [how, setHow] = useState<'command' | 'url' | 'json'>('command');
@@ -151,10 +151,10 @@ function AddServer({ brand, scope, onAdded }: { brand: Brand; scope: Scope; onAd
         }
         config = parsed;
       } else if (how === 'url') {
-        config = brand === 'claude' ? { type: 'http', url } : { url };
+        config = provider === 'claude' ? { type: 'http', url } : { url };
       } else {
         const [cmd, ...args] = command.trim().split(/\s+/);
-        config = brand === 'claude' ? { type: 'stdio', command: cmd, args } : { command: cmd, args };
+        config = provider === 'claude' ? { type: 'stdio', command: cmd, args } : { command: cmd, args };
         const pairs = env
           .split('\n')
           .map((l) => l.trim())
@@ -171,7 +171,7 @@ function AddServer({ brand, scope, onAdded }: { brand: Brand; scope: Scope; onAd
   const add = async (name: string, config: Record<string, unknown>) => {
     setBusy(true);
     try {
-      const { servers } = await sendCommand<{ servers: McpServer[] }>({ type: 'mcp.add', brand, ...wireScope(scope), source, id: name, config });
+      const { servers } = await sendCommand<{ servers: McpServer[] }>({ type: 'mcp.add', provider, ...wireScope(scope), source, id: name, config });
       onAdded(servers);
       setOpen(false);
       setId('');
@@ -254,13 +254,13 @@ function AddServer({ brand, scope, onAdded }: { brand: Brand; scope: Scope; onAd
 }
 
 export function McpServersPanel({
-  brand,
+  provider,
   scope,
   item,
   onItem,
   onPlugin,
 }: {
-  brand: Brand;
+  provider: Provider;
   scope: Scope;
   /** The server whose page is open. */
   item?: string | null;
@@ -280,7 +280,7 @@ export function McpServersPanel({
   useEffect(() => {
     let live = true;
     setUnread(null);
-    sendCommand<Listed>({ type: 'mcp.list', brand, ...wireScope(scope) })
+    sendCommand<Listed>({ type: 'mcp.list', provider, ...wireScope(scope) })
       .then((r) => {
         if (!live) return;
         setServers(r.servers);
@@ -291,7 +291,7 @@ export function McpServersPanel({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brand, scopeKey, attempt]);
+  }, [provider, scopeKey, attempt]);
 
   // A sign-in finishes in the browser, so the list is read again when this
   // window gets the focus back.
@@ -316,7 +316,7 @@ export function McpServersPanel({
         }
         if (done) toast({ title: done });
       } catch (e) {
-        toast({ title: 'Not done', description: said(e), variant: 'destructive' });
+        toast({ title: "Couldn't finish", description: said(e), variant: 'destructive' });
       } finally {
         setBusy(null);
       }
@@ -324,16 +324,16 @@ export function McpServersPanel({
     [toast],
   );
 
-  if (unread) return <ReadFailed what="The MCP servers could not be read." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
+  if (unread) return <ReadFailed what="The MCP servers could not be loaded." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!servers) {
     return (
       <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary">
-        <Spinner /> Reading…
+        <Spinner /> Loading…
       </p>
     );
   }
 
-  const canToggle = brand === 'codex' || scope.kind === 'project';
+  const canToggle = provider === 'codex' || scope.kind === 'project';
 
   /** Sign in or out, for a remote server; a connector signs in and out on claude.ai. */
   const signButton = (s: McpServer, key: string) =>
@@ -344,7 +344,7 @@ export function McpServersPanel({
         variant="outline"
         size="sm"
         disabled={busy !== null}
-        onClick={() => void act(key, () => sendCommand({ type: 'mcp.logout', brand, ...wireScope(scope), id: s.id }), 'Signed out')}
+        onClick={() => void act(key, () => sendCommand({ type: 'mcp.logout', provider, ...wireScope(scope), id: s.id }), 'Signed out')}
         data-testid={`mcp-logout-${s.id}`}
       >
         <LogOut /> Sign out
@@ -354,16 +354,16 @@ export function McpServersPanel({
         variant="outline"
         size="sm"
         disabled={busy !== null}
-        onClick={() => void act(key, () => sendCommand({ type: 'mcp.login', brand, ...wireScope(scope), id: s.id }), 'Sign-in opened in the browser')}
+        onClick={() => void act(key, () => sendCommand({ type: 'mcp.login', provider, ...wireScope(scope), id: s.id }), 'Sign-in opened in the browser')}
         data-testid={`mcp-login-${s.id}`}
       >
         <LogIn /> Sign in
       </Button>
     ));
   const removeServer = (s: McpServer, key: string) =>
-    act(key, () => sendCommand({ type: 'mcp.remove', brand, ...wireScope(scope), source: s.source, id: s.id }), 'Removed');
+    act(key, () => sendCommand({ type: 'mcp.remove', provider, ...wireScope(scope), source: s.source, id: s.id }), 'Removed');
   const toggle = (s: McpServer, key: string, on: boolean) =>
-    act(key, () => sendCommand({ type: 'mcp.set-enabled', brand, ...wireScope(scope), source: s.source, id: s.id, enabled: on }));
+    act(key, () => sendCommand({ type: 'mcp.set-enabled', provider, ...wireScope(scope), source: s.source, id: s.id, enabled: on }));
 
   // A plugin's page names its server bare; Claude lists it as `plugin:<plugin>:<name>`.
   const page = open ? servers.find((s) => s.id === open) ?? servers.find((s) => s.source === 'plugin' && s.id.endsWith(`:${open}`)) : undefined;
@@ -410,14 +410,14 @@ export function McpServersPanel({
   );
 
   return (
-    <div className="space-y-4" data-testid={`mcp-servers-${brand}`}>
+    <div className="space-y-4" data-testid={`mcp-servers-${provider}`}>
       {dialog}
       <SettingsGroup
         title="MCP servers"
         actions={
           <div className="flex items-center gap-2">
-            <McpCatalogue brand={brand} scope={scope} source={sourcesFor(brand, scope)[0]} onAdded={setServers} />
-            <AddServer brand={brand} scope={scope} onAdded={setServers} />
+            <McpCatalogue provider={provider} scope={scope} source={sourcesFor(provider, scope)[0]} onAdded={setServers} />
+            <AddServer provider={provider} scope={scope} onAdded={setServers} />
           </div>
         }
       >
@@ -505,7 +505,7 @@ export function McpServersPanel({
         <SettingsGroup
           title="On another account"
           description="Not loaded on this account"
-          data-testid={`mcp-elsewhere-${brand}`}
+          data-testid={`mcp-elsewhere-${provider}`}
         >
           {elsewhere.map((e) => {
             const s = e.server;
@@ -536,7 +536,7 @@ export function McpServersPanel({
                       () =>
                         sendCommand<Listed>({
                           type: 'mcp.add',
-                          brand,
+                          provider,
                           ...wireScope(scope),
                           source: 'user',
                           id: s.id,

@@ -2,7 +2,7 @@
  * The search box's words, read the way the server reads them.
  *
  * The box is the query. Every control beside it writes a `key:value` into the
- * text and is drawn from what the text says, so a search typed by hand and one
+ * text and is drawn from what the text says, so a search typed manually and one
  * built with the controls are the same search, and either can finish the
  * other. The grammar itself lives on the server (server/src/search/words.rs);
  * this only has to find the words the controls own. Which keys there are is
@@ -148,7 +148,7 @@ export function taking(text: string, at: { start: number; end: number }, suggest
 
 /**
  * The box in two: the keys it sets, and the words left. A question for the AI
- * is asked in the words, and held to the keys (bw-v10zq.1).
+ * is asked in the words, and restricted to the keys (bw-v10zq.1).
  */
 export function split(text: string, grammar: Grammar): { filters: string; words: string } {
   const filters: string[] = [];

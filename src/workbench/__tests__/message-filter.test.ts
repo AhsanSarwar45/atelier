@@ -1,8 +1,8 @@
 /**
- * The reader switches kinds of message off, and the conversation obeys.
+ * The user switches kinds of message off, and the conversation obeys.
  *
  * The rules worth guarding are the two that make a tree behave like a tree:
- * what is remembered is what he switched OFF, so anything new arrives visible;
+ * what is remembered is what they switched OFF, so anything new arrives visible;
  * and a group carries everything under it, so turning it back on returns the
  * whole of it (bw-qdim.4).
  */
@@ -81,7 +81,7 @@ const filed = (): TranscriptItem => ({
   body: null,
 });
 
-/** An interrupt, which is the machine talking and is meant for him. */
+/** An interrupt, which is the machine talking and is meant for them. */
 const stopped = (): TranscriptItem => ({
   kind: 'note',
   id: id(),
@@ -132,7 +132,7 @@ beforeEach(() => {
 });
 
 describe('which switch a row answers to', () => {
-  it('puts what he typed under him and what it said under the agent', () => {
+  it('puts what they typed under them and what it said under the agent', () => {
     expect(kindOf(said('user', 'hi'))).toBe('you');
     expect(kindOf(said('assistant', 'hello'))).toBe(REPLIES);
   });
@@ -153,9 +153,9 @@ describe('which switch a row answers to', () => {
     expect(above(audienceKind('machine'))).toBe(STATUS);
   });
 
-  it('reads a line the kit wrote in his name as the machine talking, not as him', () => {
+  it('reads a line the SDK wrote in their name as the machine talking, not as them', () => {
     // The complaint this job began with: stopping a turn put
-    // "[Request interrupted by user]" on the page wearing his own colour.
+    // "[Request interrupted by user]" on the page wearing their own colour.
     expect(kindOf(said('user', '[Request interrupted by user]'))).toBe(
       statusOf('you', 'stopped', 'user/synthetic'),
     );
@@ -176,7 +176,7 @@ describe('the tree of one conversation', () => {
   });
 
   it('counts the agent’s whole side of the conversation', () => {
-    // Everything but the one line he typed: thinking, three commands, a note
+    // Everything but the one line they typed: thinking, three commands, a note
     // and the reply.
     expect(find(treeOf(conversation()), 'agent').count).toBe(6);
   });
@@ -220,7 +220,7 @@ describe('switching kinds off', () => {
   });
 });
 
-describe('a command a helper ran', () => {
+describe('a command a subagent ran', () => {
   it('is not in the conversation at all, whatever the switches say', () => {
     const parent = ran('Task');
     const items = [parent, ran('Read', parent.id), said('assistant', 'done')];
@@ -234,7 +234,7 @@ describe('a command a helper ran', () => {
     expect(showing(items, off).map((i) => i.kind)).toEqual(['message']);
   });
 
-  // The count beside Commands is the reader's price for turning it off, so it
+  // The count beside Commands is the user's price for disabling it, so it
   // has to count the same rows the conversation draws — the fault this pair
   // once fixed the other way round, when an indented row was drawn like any
   // other and had to be counted like any other (bw-qdim.12).
@@ -301,8 +301,8 @@ describe('what is remembered', () => {
     expect(remembered()).toEqual(new Set(QUIET));
   });
 
-  it('keeps an empty answer once he has switched the machine’s side back on', () => {
-    // Stored and empty is not the same as never stored: he asked for all of it.
+  it('keeps an empty answer once they have switched the machine’s side back on', () => {
+    // Stored and empty is not the same as never stored: they asked for all of it.
     localStorage.setItem(CHAT_FILTER, '[]');
     expect(remembered().size).toBe(0);
   });
@@ -342,7 +342,7 @@ describe('a switch inside a group that is off', () => {
 describe('what a count is counting', () => {
   it('counts the lines as the page draws them, a folded run once', () => {
     // Two quiet lines in a row are one chip with a 2 on it, and a count of 2
-    // beside a switch that removes one row would misprice what it costs him.
+    // beside a switch that removes one row would misprice what it costs them.
     const items = [...conversation(), filed(), filed()];
     const tree = treeOf(items);
     expect(find(tree, STATUS).count).toBe(2);
@@ -363,13 +363,13 @@ describe('what a count is counting', () => {
       statusOf('machine', 'background', 'hook'),
       statusOf('machine', 'breathing', 'hook'),
     ]);
-    // His one line against the machine's three, folded to two rows.
+    // Their one line against the machine's three, folded to two rows.
     expect(under.map((c) => c.count)).toEqual([1, 2]);
   });
 
   it('draws an audience with nothing in it rather than leaving a hole', () => {
     // A chat whose machine said nothing must not look like a chat whose machine
-    // side has gone missing: the group is where he goes to check (bw-6jq5).
+    // side has gone missing: the group is where they go to check (bw-6jq5).
     const under = find(treeOf(conversation().filter((i) => i.kind !== 'note')), STATUS).children;
     expect(under.map((c) => c.id)).toEqual([audienceKind('you'), audienceKind('machine')]);
     expect(under.map((c) => c.count)).toEqual([0, 0]);
@@ -391,9 +391,9 @@ describe('what a count is counting', () => {
     expect(drawn.some((i) => i.kind === 'note' && i.noteKind === 'hook')).toBe(true);
   });
 
-  it('draws nothing of the machine’s own before he has touched anything, and everything of his', () => {
+  it('draws nothing of the machine’s own before they have touched anything, and everything of theirs', () => {
     // The whole job in one line: the loud hook note is the machine's business
-    // and goes, the interrupt is his and stays. Loudness decided this before
+    // and goes, the interrupt is theirs and stays. Loudness decided this before
     // (bw-6jq5).
     const items = [...conversation(), filed(), stopped()];
     const drawn = showing(items, remembered());
@@ -418,15 +418,15 @@ describe('what a count is counting', () => {
 describe('when nothing is left standing', () => {
   it('says nothing to a reader who has switched nothing off', () => {
     // A chat that has only just opened holds the machine's own start-up lines
-    // and nothing else, and the quiet start hides those for him. Told he had
-    // switched every row off, he was being accused of filtering a conversation
-    // he had not read a word of (bw-aqpc).
+    // and nothing else, and the quiet start hides those for them. Told they had
+    // switched every row off, they were being accused of filtering a conversation
+    // they had not read a word of (bw-aqpc).
     const items = [filed(), filed()];
     expect(showing(items, remembered())).toHaveLength(0);
     expect(hisDoing(items, remembered())).toBe(false);
   });
 
-  it('speaks the moment he switches his last kind off himself', () => {
+  it('speaks the moment they switch their last kind off themselves', () => {
     const items = conversation();
     let off = flipped(EVERYTHING, items, 'you');
     off = flipped(off, items, AGENT);
@@ -434,9 +434,9 @@ describe('when nothing is left standing', () => {
     expect(hisDoing(items, off)).toBe(true);
   });
 
-  it('speaks for a kind he switched off on top of the quiet start', () => {
-    // His own line and a machine line: the machine's went by default, his went
-    // because he said so, and what is left is an empty window he made.
+  it('speaks for a kind they switched off on top of the quiet start', () => {
+    // Their own line and a system message: the machine's went by default, their went
+    // because they said so, and what is left is an empty window they made.
     const items = [said('user', 'go'), filed()];
     const off = flipped(remembered(), items, 'you');
     expect(showing(items, off)).toHaveLength(0);
@@ -444,8 +444,8 @@ describe('when nothing is left standing', () => {
   });
 
   it('stays quiet for a row hidden by the group the quiet start switched off', () => {
-    // Switched off by his own hand this time, which is the same entry the app
-    // writes for him: there is nothing to tell apart, and nothing to say.
+    // Switched off by their own hand this time, which is the same entry the app
+    // writes for them: there is nothing to tell apart, and nothing to say.
     const items = [filed(), stopped()];
     const off = flipped(EVERYTHING, items, audienceKind('machine'));
     expect(hisDoing(items, off)).toBe(false);

@@ -1,30 +1,34 @@
 //! `atelier sudo setup`: put the root helper in place, once, with a password.
 //!
-//! The helper runs from its own root-owned copy of this program, so an agent
-//! that can write to the owner's files cannot swap the program root runs.
-//! Setup ends with a setup code for the owner's first passkey. Settings runs
+//! The root helper runs from its own root-owned copy of this program, so an agent
+//! that can write to the user's files cannot swap the program root runs.
+//! Setup ends with a setup code for the user's first passkey. Settings runs
 //! setup through the system's password window (`pkexec`), already as root,
 //! and takes the code from its JSON; from a terminal it is printed.
 
 use std::{io::Write as _, process::Command};
 
-pub const PROGRAM: &str = "/usr/local/libexec/atelier/atelier-root-helper";
+/// Where setup installs the root-owned copy of this program that runs as the
+/// root helper. Kept at this path so existing installs keep working.
+pub const PROGRAM: &str = "/usr/local/libexec/atelier/atelier-root-helper"; // the root helper's program
+/// The `atelier` subcommand the service runs: the root helper itself.
+pub const SERVE: &str = "sudo serve";
 pub const UNIT: &str = "/etc/systemd/system/atelier-sudo.service";
 
-/// The service file: the helper, as root, answering this user only, for the
+/// The service file: the root helper, as root, answering this user only, for the
 /// names Atelier is opened at.
 pub fn unit(uid: u32, rp_ids: &[String]) -> String {
     let names: String = rp_ids.iter().map(|id| format!(" --rp-id {id}")).collect();
     format!(
-        "[Unit]\nDescription=Atelier root access helper\nAfter=network.target\n\n\
-         [Service]\nExecStart={PROGRAM} sudo helper --owner-uid {uid}{names}\nRestart=on-failure\n\
+        "[Unit]\nDescription=Atelier root helper\nAfter=network.target\n\n\
+         [Service]\nExecStart={PROGRAM} {SERVE} --owner-uid {uid}{names}\nRestart=on-failure\n\
          Environment=ATELIER_SUDO_SOCKET={socket}\n\n[Install]\nWantedBy=multi-user.target\n",
-        socket = super::helper::SOCKET,
+        socket = super::root_helper::SOCKET,
     )
 }
 
-/// The command that makes a setup code, as the owner types it. sudo only
-/// finds programs on its own path, so the helper is named in full.
+/// The command that makes a setup code, as the user types it. sudo only
+/// finds programs on its own path, so the root helper is named in full.
 pub fn enroll_command() -> String {
     format!("sudo {PROGRAM} sudo enroll-code")
 }
@@ -107,7 +111,7 @@ pub fn run(yes: bool, json: bool) -> Result<i32, String> {
         }
     }
     let _ = std::fs::remove_file(unit_file);
-    // The helper was just restarted; give it a moment to open its socket.
+    // The root helper was just restarted; give it a moment to open its socket.
     let mut tries = 0;
     let code = loop {
         let out = Command::new(&code_step[0]).args(&code_step[1..]).output().map_err(|e| format!("could not run {}: {e}", code_step[0]))?;
@@ -132,12 +136,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_helper_runs_from_a_root_owned_copy_and_answers_one_user() {
+    fn the_root_helper_runs_from_a_root_owned_copy_and_answers_one_user() {
         let steps = plan("/home/me/.local/bin/atelier", "/tmp/unit", false);
         assert_eq!(steps[0][..2], ["sudo", "install"]);
         assert!(steps[0].contains(&"root".to_string()) && steps[0].last().unwrap() == PROGRAM);
         assert!(steps.iter().all(|s| s[0] == "sudo"));
         let unit = unit(1000, &["localhost".into(), "box.tail1.ts.net".into()]);
-        assert!(unit.contains(&format!("ExecStart={PROGRAM} sudo helper --owner-uid 1000 --rp-id localhost --rp-id box.tail1.ts.net")));
+        assert!(unit.contains(&format!("ExecStart={PROGRAM} {SERVE} --owner-uid 1000 --rp-id localhost --rp-id box.tail1.ts.net")));
     }
 }

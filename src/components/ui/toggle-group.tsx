@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
  * A row of choices of which one is taken: Source / Preview over a file, the
  * scope of a search, a catalogue's categories. Nine screens drew this as a
  * line of `Button`s switching between `secondary` and `ghost` with
- * `aria-pressed` set by hand; the items here are those same buttons, so a
+ * `aria-pressed` set manually; the items here are those same buttons, so a
  * screen moved onto it looks as it did, and the group brings the arrow keys
  * and says which choice is taken the way a screen reader expects.
  *
@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils"
  *   toolbar.
  * - `outline`: each choice a bordered button, the taken one filled with the
  *   accent — a dialog's choice of agent or worktree, a filter's time window.
- * - `media`: white on the dark bar laid over a picture.
+ * - `media`: white on the dark bar laid over an image.
  */
 type ToggleGroupSize = VariantProps<typeof buttonVariants>["size"]
 

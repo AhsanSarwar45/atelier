@@ -31,7 +31,7 @@ pub struct ProjectManifest {
 
 /// Older manifests also carry `use_beads`, `[git]`, `[beads]`,
 /// `[verification]`, `[review]` and `[cross_project]` — the board, landing,
-/// checks and external review settings. Those are gone; serde ignores the keys,
+/// checks and external review settings. Those have been removed; serde ignores the keys,
 /// so such a manifest still reads, and the next save leaves them out.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ProjectSettings {
@@ -242,7 +242,7 @@ pub fn migrate_legacy(root: &Path, data_dir: &Path) -> Result<Option<PathBuf>, S
 
 pub fn read(path: &Path) -> Result<ProjectManifest, String> {
     let text = fs::read_to_string(path)
-        .map_err(|error| format!("{} could not be read: {error}", path.display()))?;
+        .map_err(|error| format!("{} could not be loaded: {error}", path.display()))?;
     let manifest: ProjectManifest = toml::from_str(&text)
         .map_err(|error| format!("{} is not a valid project manifest: {error}", path.display()))?;
     validate(&manifest)?;
@@ -493,8 +493,8 @@ mod tests {
     /// entry is what it was, and asked again as soon as it is not.
     #[test]
     fn a_folders_repository_is_kept_until_its_git_entry_changes() {
-        let held = tempdir().unwrap();
-        let root = fs::canonicalize(held.path()).unwrap().join("example");
+        let tmp = tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap().join("example");
         fs::create_dir_all(&root).unwrap();
         assert_eq!(git_identity(&root), root, "a folder in no repository is its own");
         let made = crate::routes::git_command_blocking(&root).unwrap().args(["init", "--quiet"]).status().unwrap();
@@ -513,9 +513,9 @@ mod tests {
 
     #[test]
     fn project_manifest_round_trips_and_moves_without_two_truths() {
-        let held = tempdir().unwrap();
-        let repo = held.path().join("example");
-        let data = held.path().join("data");
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path().join("example");
+        let data = tmp.path().join("data");
         fs::create_dir_all(&repo).unwrap();
         let mut manifest = infer(&repo);
         manifest.project.summary = "ours".into();
@@ -529,12 +529,12 @@ mod tests {
     }
 
     /// A chat name template is written as a list of tables the manager could
-    /// read and edit by hand, and reads back as it was arranged (bw-mv45).
+    /// read and edit manually, and reads back as it was arranged (bw-mv45).
     /// A manifest without one writes no `[chat_name]` at all.
     #[test]
     fn a_chat_name_template_round_trips_through_the_file() {
-        let held = tempdir().unwrap();
-        let path = held.path().join("project.toml");
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("project.toml");
         let mut manifest = named("Example");
         write_atomic(&path, &manifest).unwrap();
         assert!(!fs::read_to_string(&path).unwrap().contains("chat_name"));
@@ -555,8 +555,8 @@ mod tests {
     /// manifest without one writes no `[tasks]` and gets the defaults.
     #[test]
     fn visual_files_round_trip_under_tasks() {
-        let held = tempdir().unwrap();
-        let path = held.path().join("project.toml");
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("project.toml");
         let mut manifest = named("Example");
         write_atomic(&path, &manifest).unwrap();
         assert!(!fs::read_to_string(&path).unwrap().contains("[tasks]"));
@@ -572,9 +572,9 @@ mod tests {
     /// than staying behind in the home the project just left (bw-a9ln.4).
     #[test]
     fn instructions_move_with_the_manifest_and_leave_nothing_behind() {
-        let held = tempdir().unwrap();
-        let repo = held.path().join("example");
-        let data = held.path().join("data");
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path().join("example");
+        let data = tmp.path().join("data");
         fs::create_dir_all(&repo).unwrap();
         let manifest = infer(&repo);
         let path = create(&repo, &data, ManifestStorage::Personal, &manifest).unwrap();
@@ -591,8 +591,8 @@ mod tests {
     /// next move would carry around (bw-a9ln.4).
     #[test]
     fn clearing_the_instructions_removes_the_file() {
-        let held = tempdir().unwrap();
-        let path = held.path().join("project.toml");
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("project.toml");
         write_instructions(&path, "Something").unwrap();
         assert!(instructions_path(&path).exists());
         write_instructions(&path, "   \n ").unwrap();
@@ -606,8 +606,8 @@ mod tests {
     /// on screen to show what was lost (bw-a9ln.3).
     #[test]
     fn a_manifest_written_before_instructions_keeps_saying_what_it_said() {
-        let held = tempdir().unwrap();
-        let path = held.path().join("project.toml");
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("project.toml");
         fs::write(&path, concat!(
             "schema_version = 1\n",
             "[project]\ndisplay_name = \"Keystone\"\nuse_beads = false\n",
@@ -642,9 +642,9 @@ mod tests {
     /// or every read would dirty a repository's tracked manifest (bw-a9ln.3).
     #[test]
     fn a_manifest_without_retired_settings_is_left_alone() {
-        let held = tempdir().unwrap();
-        let repo = held.path().join("example");
-        let data = held.path().join("data");
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path().join("example");
+        let data = tmp.path().join("data");
         fs::create_dir_all(&repo).unwrap();
         let path = create(&repo, &data, ManifestStorage::Personal, &infer(&repo)).unwrap();
         let before = fs::read_to_string(&path).unwrap();
@@ -654,8 +654,8 @@ mod tests {
 
     #[test]
     fn a_manifest_with_the_retired_board_settings_still_reads() {
-        let held = tempdir().unwrap();
-        let path = held.path().join("project.toml");
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("project.toml");
         fs::write(&path, r#"schema_version = 1
 
 [project]
@@ -690,9 +690,9 @@ delivery_projects = []
 
     #[test]
     fn project_manifest_migrates_once_and_removes_the_old_declaration() {
-        let held = tempdir().unwrap();
-        let repo = held.path().join("example");
-        let data = held.path().join("data");
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path().join("example");
+        let data = tmp.path().join("data");
         fs::create_dir_all(&repo).unwrap();
         let old = old_personal_path(&repo, &data);
         fs::create_dir_all(old.parent().unwrap()).unwrap();

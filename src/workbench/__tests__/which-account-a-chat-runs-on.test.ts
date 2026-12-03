@@ -22,7 +22,7 @@ function startedOn(profile?: string | null): WbpEvent {
     sessionId: 'chat',
     seq: 1,
     at: '2026-09-12T12:00:00.000Z',
-    brand: 'claude',
+    provider: 'claude',
     externalId: null,
     model: null,
     cwd: '/tmp',
@@ -48,7 +48,7 @@ describe('the account a chat was started on', () => {
 
 describe('the badge on the chat status line', () => {
   it('draws nothing for the system account or a local model', () => {
-    expect(chatTab).toContain("!view.profile || sessionBrand === 'local'");
+    expect(chatTab).toContain("!view.profile || sessionProvider === 'local'");
     expect(chatTab).toContain('{sessionProfileName && <ProfileBadge');
   });
 
@@ -56,6 +56,6 @@ describe('the badge on the chat status line', () => {
     // A rename in settings should move the badge with it, so the name is
     // looked up rather than remembered; an account deleted after the chat ran
     // leaves the id, which is still truer than drawing nothing.
-    expect(chatTab).toContain('accounts[sessionBrand]?.find((p) => p.id === view.profile)?.name ?? view.profile');
+    expect(chatTab).toContain('accounts[sessionProvider]?.find((p) => p.id === view.profile)?.name ?? view.profile');
   });
 });

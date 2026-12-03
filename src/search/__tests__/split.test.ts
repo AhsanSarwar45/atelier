@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { carried, split } from '@/search/syntax';
 import { CHAT_GRAMMAR } from '@/workbench/search-syntax';
 
-describe('a question for the AI and the filters it is held to', () => {
+describe('a question for the AI and the filters it is restricted to', () => {
   it('splits the box into the keys it sets and the words it asks', () => {
     expect(split('project:"my app" the loader -provider:codex in:title,me crash std::fs', CHAT_GRAMMAR)).toEqual({
       filters: 'project:"my app" -provider:codex in:title,me',

@@ -1,13 +1,14 @@
-import { expect, test } from '@playwright/test';
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { backend, command, openChatTab } from './fixture-held';
+import { expect, test } from '@playwright/test';
+
+import { backend, command, openChatTab } from './fixture-external';
 
 /**
- * Pictures of the close chat window with a deep process tree, on a desktop and
+ * Screenshots of the close chat window with a deep process tree, on a desktop and
  * on a phone (bw-5etd7). The list of what is running is a fixed answer, so the
  * window always has the same tree to draw: an agent with a test run under it,
  * a dev server whose shell has gone, and a container.
@@ -15,7 +16,7 @@ import { backend, command, openChatTab } from './fixture-held';
  *   scripts/workbench-e2e.sh tests/e2e/close-chat-tree-shots.spec.ts
  */
 const SHOTS = join(__dirname, '..', 'results');
-const OWN_PROJECT_DIR = join(__dirname, '..', '.held-run');
+const OWN_PROJECT_DIR = join(__dirname, '..', '.e2e-run');
 
 const RUNNING = {
   processes: [
@@ -39,7 +40,7 @@ test('the close chat window with a process tree, desktop and phone', async ({ pa
   const project = (await made.json()) as { id: string; path: string };
 
   try {
-    const started = await command(request, { type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude' });
+    const started = await command(request, { type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' });
     expect(started.ok, started.body).toBe(true);
     const id = started.said.id!;
     await page.route('**/running', (route) => route.fulfill({ json: RUNNING }));

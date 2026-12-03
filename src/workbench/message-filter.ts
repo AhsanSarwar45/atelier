@@ -1,9 +1,9 @@
 /**
- * Which kinds of message a conversation draws, as a tree the reader switches.
+ * Which kinds of message a conversation draws, as a tree the user switches.
  *
  * A busy chat is mostly the agent's own working — files read, commands run,
  * quiet notes about itself — and what it actually SAID is a handful of rows
- * buried in it. The reader wants to turn the working off and read the answers,
+ * buried in it. The user wants to turn the working off and read the answers,
  * or turn everything but the commands off and watch what it touched. So the
  * kinds are a tree: you beside the agent at the top, the agent's replies,
  * thinking, commands, status lines, questions and reports beneath it, and under
@@ -12,14 +12,14 @@
  * Two rules make the tree behave the way a reader expects rather than the way a
  * set of checkboxes does:
  *
- *  - What is remembered is what he switched OFF. A switch nobody has touched is
+ *  - What is remembered is what they switched OFF. A switch nobody has touched is
  *    on, so a tool used here for the first time — and a kind we add to the chat
  *    next month — arrives visible instead of silently missing from a
- *    conversation he thought he was reading whole. The one exception is the
+ *    conversation they thought they were reading whole. The one exception is the
  *    machine's own side, which starts off: see `QUIET` (bw-6jq5).
  *  - Turning a group off hides everything under it and forgets what was off
- *    inside it, so turning the group back on gives him all of it back rather
- *    than whatever remained of it the last time he was in there.
+ *    inside it, so turning the group back on gives them all of it back rather
+ *    than whatever remained of it the last time they were in there.
  */
 import {
   AUDIENCES,
@@ -29,17 +29,17 @@ import {
   OFF_BY_DEFAULT,
   type Audience,
   type MachineFamily,
-} from '@/workbench/machine-lines';
+} from '@/workbench/system-messages';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 /**
- * Where the reader's choice is remembered between visits.
+ * Where the user's choice is remembered between visits.
  *
  * The number moved when audience became the top of the status tree: every
  * switch under it is spelled differently now, so a choice written by the old
- * build names nothing and would silently read as "he turned nothing off" —
+ * build names nothing and would silently read as "they turned nothing off" —
  * which is exactly the chat full of bookkeeping this job removed. A new name
- * hands him the new default once and keeps the old choice out of the way
+ * hands them the new default once and keeps the old choice out of the way
  * (bw-6jq5).
  */
 export const CHAT_FILTER = 'workbench.chat-filter.2';
@@ -67,14 +67,14 @@ export const toolName = (id: KindId): string => id.slice('tool:'.length);
 export const isTool = (id: KindId): boolean => id.startsWith('tool:');
 
 /**
- * A machine line's switch: who it is for under status, its family under that,
+ * A system message's switch: who it is for under status, its family under that,
  * and its own kind under the family.
  *
- * Audience is the top of the three because it is the one the reader reaches
- * for: everything meant for him, or all of it. Family is kept beneath because
+ * Audience is the top of the three because it is the one the user reaches
+ * for: everything meant for them, or all of it. Family is kept beneath because
  * hook chatter and a chat that ran out of room are both status lines and are
  * not remotely the same news, so one switch over the pair of them is no switch
- * at all (bw-jkh2.14). And inside a family the reader wants one kind gone
+ * at all (bw-jkh2.14). And inside a family the user wants one kind gone
  * rather than all of them — the hook that fires on every prompt, but not the
  * hook that refused a turn (bw-jkh2.19).
  *
@@ -101,7 +101,7 @@ export const audienceOfKind = (id: KindId): Audience => cut(id)[0];
 export const familyOfKind = (id: KindId): MachineFamily | null => cut(id)[1];
 export const kindUnder = (id: KindId): string | null => cut(id)[2];
 
-/** What each fixed kind is called on screen, in the reader's words. */
+/** What each fixed kind is called on screen, in the user's words. */
 const LABELS: Record<string, string> = {
   [YOU]: 'You',
   [AGENT]: 'The agent',
@@ -112,24 +112,24 @@ const LABELS: Record<string, string> = {
   [QUESTIONS]: 'Questions',
 };
 
-/** What each audience is called on screen. The switch the reader reaches for. */
+/** What each audience is called on screen. The switch the user reaches for. */
 const AUDIENCE_LABELS: Record<Audience, string> = {
   you: 'For you',
-  machine: 'The machine’s own',
+  machine: 'System',
 };
 
-/** What each family is called on screen — severity and cause, in his words. */
+/** What each family is called on screen — severity and cause, in their words. */
 const FAMILY_LABELS: Record<MachineFamily, string> = {
   stopped: 'Stopped',
   failed: 'Failed',
-  waiting: 'Waiting on a service',
+  waiting: 'Rate limits & retries',
   memory: 'Memory',
   background: 'News',
   breathing: 'Routine',
 };
 
 /**
- * What each kind of machine line is called on screen.
+ * What each kind of system message is called on screen.
  *
  * The driver's own names are for the wire — `system/hook_started` is not a
  * thing to offer a reader. A kind with no entry here is drawn from its own
@@ -138,35 +138,35 @@ const FAMILY_LABELS: Record<MachineFamily, string> = {
  */
 const KIND_LABELS: Record<string, string> = {
   'user/synthetic': 'Interrupts',
-  'user/pasted_image': 'Pictures you pasted',
-  'user/command_output': 'What a command printed',
-  'user/fork_brief': 'Chats handed to a worker',
-  'user/note': 'The chat’s own notes',
-  'system/worker_shutting_down': 'An agent shutting down',
-  conversation_reset: 'A chat started over',
-  result: 'How a turn ended',
-  'system/permission_denied': 'Commands you refused',
-  'system/model_refusal_no_fallback': 'The model refusing',
-  'system/model_refusal_fallback': 'The model refusing',
-  'system/mirror_error': 'Mirror trouble',
-  'system/hook_response': 'Hooks answering',
+  'user/pasted_image': 'Images you pasted',
+  'user/command_output': 'Command output',
+  'user/fork_brief': 'Fork briefs',
+  'user/note': 'System notes',
+  'system/worker_shutting_down': 'Worker shutdown',
+  conversation_reset: 'Conversation reset',
+  result: 'Turn results',
+  'system/permission_denied': 'Denied permissions',
+  'system/model_refusal_no_fallback': 'Model refusals',
+  'system/model_refusal_fallback': 'Model refusals',
+  'system/mirror_error': 'Mirror errors',
+  'system/hook_response': 'Hook responses',
   auth_status: 'Signing in',
   'system/plugin_install': 'Plugins',
   'system/api_retry': 'Retries',
-  rate_limit_event: 'Your allowance',
+  rate_limit_event: 'Your usage limit',
   'system/compact_boundary': 'Compactions',
   'system/memory_recall': 'Memory recalled',
-  'system/status': 'Status pings',
-  'system/task_started': 'Agents sent off',
-  'system/task_notification': 'Agents reporting back',
+  'system/status': 'Status updates',
+  'system/task_started': 'Subagents started',
+  'system/task_notification': 'Subagent results',
   'system/informational': 'Notices',
   'system/notification': 'Notices',
   mode: 'Mode changes',
   model: 'Model changes',
   'system/hook_started': 'Hooks starting',
-  'system/hook_progress': 'Hooks working',
+  'system/hook_progress': 'Hook progress',
   tool_use_summary: 'Command summaries',
-  'app/notice': 'The app’s own notes',
+  'app/notice': 'App notices',
 };
 
 /** A kind nobody has named, said as well as its own name allows. */
@@ -207,8 +207,8 @@ export function upward(id: KindId): KindId[] {
 
 /** Which switch one row of the conversation answers to. */
 export function kindOf(item: TranscriptItem): KindId {
-  // Asked of the drawing first: an interrupt arrives shaped like something he
-  // typed and is drawn as a machine line, and the switch has to follow the
+  // Asked of the drawing first: an interrupt arrives shaped like something they
+  // typed and is drawn as a system message, and the switch has to follow the
   // page rather than the wire (bw-jkh2.12).
   const machine = machineIn(item);
   if (machine !== null) return statusOf(machine.audience, machine.family, machine.kind);
@@ -223,7 +223,7 @@ export function kindOf(item: TranscriptItem): KindId {
     case 'question':
     case 'plan':
       return QUESTIONS;
-    // Never reached: a note and a notice both draw as machine lines and were
+    // Never reached: a note and a notice both draw as system messages and were
     // answered above. Kept so the switch stays exhaustive over the kinds.
     case 'note':
     case 'notice':
@@ -253,11 +253,11 @@ const UNDER_AGENT = [REPLIES, THINKING, COMMANDS, STATUS, QUESTIONS];
 export function treeOf(items: TranscriptItem[]): KindNode[] {
   // Counted as the page draws it, not as the record holds it: a run of eight
   // retries is one row with an 8 on it, and a count of 8 beside a switch that
-  // removes one row would be a lie about what turning it off costs.
+  // removes one row would be a lie about what disabling it costs.
   const tally = new Map<KindId, number>();
-  // Work the chat sent away is not in the conversation at all (see `showing`),
-  // so it is not in what turning a switch off would cost him either.
-  for (const row of drawnRows(items.filter((item) => !sentAway(item)))) {
+  // Subagent work is not in the conversation at all (see `showing`),
+  // so it is not in what turning a switch off would cost the user either.
+  for (const row of drawnRows(items.filter((item) => !fromSubagent(item)))) {
     const id = row.row === 'machine' ? statusOf(row.audience, row.family, row.kind) : kindOf(row.item);
     tally.set(id, (tally.get(id) ?? 0) + 1);
   }
@@ -267,14 +267,14 @@ export function treeOf(items: TranscriptItem[]): KindNode[] {
     .sort((a, b) => toolName(a).localeCompare(toolName(b)))
     .map((id) => leaf(id, tally));
 
-  // His side first, then the machine's. Inside each, the families' own order,
+  // Their side first, then the machine's. Inside each, the families' own order,
   // which runs from what stopped the work down to what the machine says while
   // it breathes — not alphabetically, which would put the noise first. Inside a
-  // family, by the name the reader reads.
+  // family, by the name the user reads.
   //
   // An audience with nothing in it is still drawn: a chat where the machine
   // said nothing at all must not look like a chat whose machine side has gone
-  // missing, and the group is where the reader goes to check (bw-6jq5).
+  // missing, and the group is where the user goes to check (bw-6jq5).
   const audiences = AUDIENCES.map((who) => {
     const families = FAMILIES.map((family) => {
       const kinds = Array.from(tally.keys())
@@ -316,8 +316,8 @@ const group = (id: KindId, children: KindNode[]): KindNode => ({
 /**
  * How a switch reads. A group is off when it is switched off itself or sits
  * under one that is; otherwise it is whatever its children agree on, and half
- * when they disagree — which is what tells the reader commands is filtered
- * without his having to open it.
+ * when they disagree — which is what tells the user commands is filtered
+ * without their having to open it.
  */
 export function switchOf(node: KindNode, off: ReadonlySet<KindId>): SwitchState {
   if (upward(node.id).some((id) => off.has(id))) return 'off';
@@ -330,7 +330,7 @@ export function switchOf(node: KindNode, off: ReadonlySet<KindId>): SwitchState 
 
 /**
  * Flip one switch. A group going off is recorded as one entry and its children
- * forgotten, so switching it back on hands the reader the whole of it — and so
+ * forgotten, so switching it back on hands the user the whole of it — and so
  * a tool that first appears while commands is off stays off with the rest of
  * them rather than arriving alone in an empty group.
  *
@@ -353,11 +353,11 @@ export function flip(off: ReadonlySet<KindId>, node: KindNode, tree: KindNode[])
  * Open a path down to one switch through the groups above it.
  *
  * A group is switched off as a single entry, which is what makes turning it
- * back on give the reader all of it. The cost is that a switch inside it is
+ * back on give the user all of it. The cost is that a switch inside it is
  * then off by inheritance and has nothing of its own to remove — clicking it
  * did nothing at all, which reads as a broken control. So each group on the way
  * down is opened and its own children switched off individually, leaving
- * exactly the one the reader asked for standing and the group reading half-on.
+ * exactly the one the user asked for standing and the group reading half-on.
  */
 function letThrough(off: Set<KindId>, id: KindId, tree: KindNode[]): void {
   const path = upward(id).reverse();
@@ -392,37 +392,37 @@ const descend = (node: KindNode): KindId[] =>
 export const EVERYTHING: ReadonlySet<KindId> = new Set<KindId>();
 
 /**
- * What is off before he touches anything: the machine's own side, whole.
+ * What is off before they touch anything: the machine's own side, whole.
  *
  * The rest of the tree arrives on, so a kind the chat grows next month is never
- * silently missing from a conversation he thought he was reading whole. The
+ * silently missing from a conversation they thought they were reading whole. The
  * machine's own side is the one exception, and it is not a close call. Over
  * three days of this manager's real chats, most of what was drawn by default
- * was the machine talking to itself: which mode it is in, an allowance window
- * that is open, an agent sent off and an agent home again. He cannot act on any
- * of it, and it buried the few lines he could (bw-6jq5). The count itself lives
+ * was the machine talking to itself: which mode it is in, a usage limit window
+ * that is open, a subagent started and a subagent finished. The user cannot act on any
+ * of it, and it buried the few lines they could (bw-6jq5). The count itself lives
  * once, in docs/agent-workbench.md §8.2.4, beside the check that produces it.
  *
  * Off by audience rather than by family, because loudness was never the
- * question. A hook that refused HIS turn and a hook that fired on every prompt
+ * question. A hook that refused THEIR turn and a hook that fired on every prompt
  * are both routine by cause and are not remotely the same news; an agent that
  * FAILED is on this side of the line while the same agent finishing quietly is
- * not. One switch — the group at the top — hands him the whole machine side
- * back when he wants to know what it is doing.
+ * not. One switch — the group at the top — hands them the whole machine side
+ * back when they want to know what it is doing.
  */
 export const QUIET: ReadonlySet<KindId> = new Set<KindId>(OFF_BY_DEFAULT.map(audienceKind));
 
 /**
- * Whether a row a helper produced is worth the manager's own transcript.
+ * Whether a row a subagent produced belongs in the main transcript.
  *
- * One thing is: a failure. A helper going wrong is what he must not have to
+ * One thing is: a failure. A subagent going wrong is what the user must not have to
  * click to find out about — the same judgement the machine side of the filter
- * already makes, where an agent that FAILED is his news and the same agent
+ * already makes, where an agent that FAILED is shown and the same agent
  * finishing quietly is not (see QUIET).
  *
  * A question is the other, and it never reaches this test: a question was never
- * one of the kinds that nest under the call that sent them, precisely so that a
- * helper stopped on a permission prompt cannot be filtered into silence.
+ * one of the kinds that nest under the call that started them, precisely so that a
+ * subagent stopped on a permission prompt cannot be filtered into silence.
  *
  * Everything else it did — its commands, its sentences, its thinking — is on
  * its own card in the rail and in the conversation opened from it.
@@ -432,17 +432,17 @@ function worthHisTranscript(item: TranscriptItem): boolean {
 }
 
 /**
- * Whether this row is work the chat sent away rather than the chat's own.
+ * Whether this row came from a subagent rather than from the chat itself.
  *
- * The one test behind both halves of the reader's transcript: what is drawn in
+ * The one test behind both halves of the user's transcript: what is drawn in
  * it, and what the counts beside the switches say drawing costs. They read the
  * same rows or the count is a lie about a price (bw-qdim.12).
  */
-export function sentAway(item: TranscriptItem): boolean {
-  // Coalesced rather than tested against null alone: the kit leaves the field
-  // off a call the chat made itself, so a row of his own arrives carrying
+export function fromSubagent(item: TranscriptItem): boolean {
+  // Coalesced rather than tested against null alone: the SDK leaves the field
+  // off a call the chat made itself, so a row of the chat's own arrives carrying
   // `undefined` where the type promises `null`, and a strict test reads every
-  // one of them as a helper's.
+  // one of them as a subagent's.
   const parent =
     item.kind === 'tool' || item.kind === 'message' || item.kind === 'thinking' ? (item.parentId ?? null) : null;
   return parent !== null && !worthHisTranscript(item);
@@ -451,19 +451,19 @@ export function sentAway(item: TranscriptItem): boolean {
 /**
  * The rows this conversation draws.
  *
- * Work the chat sent away is NOT in it. The transcript is the manager's own
- * turn, and a helper's every command, sentence and thought drawn inline buried
+ * Subagent work is NOT in it. The transcript is the main agent's own
+ * turn, and a subagent's every command, sentence and thought drawn inline buried
  * that turn: one scout reading a directory put thirty rows between the question
- * he asked and the answer he was waiting for (the manager's screenshot,
- * 2026-08-25). None of it is lost — the card in the rail says what the helper is
+ * they asked and the answer they were waiting for (the manager's screenshot,
+ * 2026-08-25). None of it is lost — the card in the rail says what the subagent is
  * doing this second, and the conversation opened from that card is the whole of
- * it (§8.2.7). What stays inline is what he has to act on: {@link
+ * it (§8.2.7). What stays inline is what they have to act on: {@link
  * worthHisTranscript}.
  *
- * The call that sent the helper off stays too, of course: it is the chat's own
- * row, not the helper's, and hiding it would leave the work unaccounted for.
+ * The call that started the subagent stays too, of course: it is the chat's own
+ * row, not the subagent's, and hiding it would leave the work unaccounted for.
  *
- * Where a kind he switched off IS the call that sent one, everything under it
+ * Where a kind they switched off IS the call that sent one, everything under it
  * goes with it — hiding the call and leaving the work it spawned standing loose
  * would read as the agent doing that work itself (bw-7ks.22.2).
  */
@@ -476,7 +476,7 @@ export function showing(items: TranscriptItem[], off: ReadonlySet<KindId>): Tran
     const hidden =
       upward(kindOf(item)).some((id) => off.has(id)) ||
       (sentBy !== null && gone.has(sentBy)) ||
-      sentAway(item);
+      fromSubagent(item);
     if (hidden) gone.add(item.id);
     else kept.push(item);
   }
@@ -484,36 +484,36 @@ export function showing(items: TranscriptItem[], off: ReadonlySet<KindId>): Tran
 }
 
 /**
- * Whether the reader is looking at a conversation HE switched off.
+ * Whether the user is looking at a conversation THEY switched off.
  *
- * `NothingShowing` was written for one reader: the one who switched his last
+ * `NothingShowing` was written for one reader: the one who switched their last
  * kind off and cannot tell a filtered conversation from a broken one. A chat
- * that has only just opened is not him. Its first rows are the machine's own
- * start-up lines and the quiet start hides those before he has touched
- * anything, so every new chat greeted him with "all 2 rows here are switched
- * off" and a button offering to undo a default he never chose (bw-aqpc).
+ * that has only just opened is not them. Its first rows are the machine's own
+ * start-up lines and the quiet start hides those before they have touched
+ * anything, so every new chat greeted them with "all 2 rows here are switched
+ * off" and a button offering to undo a default they never chose (bw-aqpc).
  *
- * So the notice answers to the switches HE turned off, and a row hidden by
+ * So the notice answers to the switches THEY disabled, and a row hidden by
  * nothing but the quiet start raises none. Measured against `QUIET` itself
  * rather than against whether anything has been remembered: a reader who hands
  * the machine's side back and switches Replies off instead is filtering again,
- * and the entry he added is his however the rest of the set reads. The one
- * thing this cannot tell apart is the machine's side switched off by his own
- * hand, which is the same entry the app writes for him — and it is not worth
- * telling apart, because the answer either way is the one he already has.
+ * and the entry they added is their however the rest of the set reads. The one
+ * thing this cannot tell apart is the machine's side switched off by their own
+ * hand, which is the same entry the app writes for them — and it is not worth
+ * telling apart, because the answer either way is the one they already have.
  */
 export function hisDoing(items: TranscriptItem[], off: ReadonlySet<KindId>): boolean {
   return items.some((item) => upward(kindOf(item)).some((id) => off.has(id) && !QUIET.has(id)));
 }
 
-/** What the reader switched off last time, or the quiet start if he never has. */
+/** The filters the user disabled last time, or the defaults if they never have. */
 export function remembered(): Set<KindId> {
   if (typeof localStorage === 'undefined') return new Set(QUIET);
-  const held = localStorage.getItem(CHAT_FILTER);
+  const stored = localStorage.getItem(CHAT_FILTER);
   // Never been here: the machine's own side starts off, everything else on.
-  if (held === null) return new Set(QUIET);
+  if (stored === null) return new Set(QUIET);
   try {
-    const parsed = JSON.parse(held);
+    const parsed = JSON.parse(stored);
     return new Set(Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : []);
   } catch {
     // A choice we cannot read is not worth losing a conversation over.

@@ -1,12 +1,14 @@
-import { expect, test } from '@playwright/test';
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { foldAll } from '../../src/workbench/fold';
-import type { WbpEvent } from '../../src/workbench/protocol';
+import { expect, test } from '@playwright/test';
+
 import { discardFixture, makeFixtureProject } from './fixture-project';
+import { foldAll } from '../../src/workbench/fold';
+
+import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * A file named in a message's words is a badge, and so is one quoted in
@@ -28,7 +30,7 @@ import { discardFixture, makeFixtureProject } from './fixture-project';
  * can name files without any of them having to exist on the runner — the same
  * stand-in `chat-paths.spec.ts` uses.
  *
- * Set PATH_BADGE_BEFORE to take the picture without checking anything: that is
+ * Set PATH_BADGE_BEFORE to take the screenshot without checking anything: that is
  * how the "before" half of this change's evidence was taken, against a copy of
  * the app that had not been changed yet and so could not pass the checks.
  */
@@ -37,7 +39,7 @@ const CHAT = 'a-file-in-a-message-fixture';
 
 test('a file in a message is a badge, and one on a row stays a link', async ({ page, request }) => {
   // Tall enough that both rows and the whole message are in one frame: the
-  // picture is the evidence, and a row scrolled off it proves nothing.
+  // screenshot is the evidence, and a row scrolled off it proves nothing.
   await page.setViewportSize({ width: 1100, height: 900 });
   const run = join(process.cwd(), 'tests', '.workbench-run-path-badge');
   const projectPath = makeFixtureProject(join(run, 'project'), join(run, 'reporting'));
@@ -84,7 +86,7 @@ test('a file in a message is a badge, and one on a row stays a link', async ({ p
 
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'opus', cwd: subfolder, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'opus', cwd: subfolder, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'tool.started', toolCallId: 'ran', name: 'Bash', input: { command: `sed -n 132p ${renderer}` }, title: `Read a file in ${projectPath}`, parentToolCallId: null },
     { ...base, seq: 3, type: 'tool.completed', toolCallId: 'ran', ok: true, output: 'line 132' },
     { ...base, seq: 4, type: 'tool.started', toolCallId: 'edit', name: 'Edit', input: { file_path: edited }, title: `Changed ${edited}`, parentToolCallId: null },
@@ -125,8 +127,8 @@ test('a file in a message is a badge, and one on a row stays a link', async ({ p
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', brand: 'claude', title: 'Files in a message', name: 'Files in a message', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, held: null }] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', brand: 'claude', externalId: 'fixture', runningElsewhere: false, held: null, title: 'Files in a message', cwd: subfolder } }));
+  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [{ sessionId: CHAT, externalId: 'fixture', provider: 'claude', title: 'Files in a message', name: 'Files in a message', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: projectPath, runningElsewhere: false, externalSession: null }] }));
+  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { sessionId: CHAT, origin: 'terminal', provider: 'claude', externalId: 'fixture', runningElsewhere: false, externalSession: null, title: 'Files in a message', cwd: subfolder } }));
 
   let project: { id: string } | null = null;
   try {
@@ -142,7 +144,7 @@ test('a file in a message is a badge, and one on a row stays a link', async ({ p
     const message = page.locator('[data-testid="transcript"]');
 
     // Disk is asked over the wire and the chips appear when it answers, so the
-    // picture waits for them however it is being drawn. Without this the
+    // image waits for them however it is being drawn. Without this the
     // "before" frame was taken mid-answer and showed plain words that the copy
     // it was proving would have chipped a moment later.
     await expect
@@ -183,7 +185,7 @@ test('a file in a message is a badge, and one on a row stays a link', async ({ p
       await expect(quick).toBeVisible();
       await expect(quick).toHaveAttribute('data-path', outside);
       await expect(quick.getByText('kept outside the project')).toBeVisible();
-      // The dialog fades and zooms in; the picture is of where it lands.
+      // The dialog fades and zooms in; the screenshot is of where it lands.
       await quick.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
       await page.mouse.move(1, 1);
       await page.screenshot({ path: process.env.PATH_QUICK_VIEW_SCREENSHOT || 'tests/results/bw-lolf-quick-view.png' });

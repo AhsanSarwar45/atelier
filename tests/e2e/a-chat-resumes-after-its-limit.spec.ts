@@ -6,13 +6,13 @@ import { expect, test } from '@playwright/test';
 
 /**
  * A chat stopped by a usage limit resumes on its own a minute after the limit
- * resets, once the owner has turned that on in Settings → Usage limits.
+ * resets, once the user has turned that on in Settings → Usage limits.
  *
  * Three chats are written straight into the store, each stopped by a usage
- * limit: one whose limit resets a few seconds after the switch is turned on,
+ * limit: one whose limit resets a few seconds after the switch is enabled,
  * which should be sent `continue` a minute later; one whose reset is hours
  * away, which should only say when it will resume; and one whose limit reset
- * days before the switch was turned on, which should be left alone. Written rather than driven, as in
+ * days before the switch was enabled, which should be left alone. Written rather than driven, as in
  * `the-limit-says-when-it-lifts.spec.ts`: a live provider cannot be made to
  * hit its limit on demand.
  *
@@ -28,7 +28,7 @@ function limited(retryAt: string) {
   const said = "You've hit your session limit";
   return [
     { type: 'message.started', json: { type: 'message.started', messageId: 'asked', role: 'user' } },
-    { type: 'text.delta', json: { type: 'text.delta', messageId: 'asked', text: 'carry on with the audit' } },
+    { type: 'text.delta', json: { type: 'text.delta', messageId: 'asked', text: 'continue with the audit' } },
     { type: 'message.completed', json: { type: 'message.completed', messageId: 'asked' } },
     {
       type: 'provider.message',
@@ -65,7 +65,7 @@ test('a chat stopped by a usage limit resumes once the limit resets', async ({ p
     for (const [id, title, retryAt] of chats) {
       db.prepare(
         `INSERT INTO session
-          (id, brand, external_id, project_id, project_path, cwd, model, permission_mode,
+          (id, provider, external_id, project_id, project_path, cwd, model, permission_mode,
            effort, title, state, origin, created_at, last_active_at, ended_at, imported_at,
            imported_recipe, last_spoke_at, followed_to, followed_drawn)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -86,7 +86,7 @@ test('a chat stopped by a usage limit resumes once the limit resets', async ({ p
     }
     db.exec('COMMIT');
 
-    // Turned on the way the owner would: in Settings.
+    // Enabled the way the user would: in Settings.
     await page.goto('/settings?section=limits');
     const toggle = page.getByTestId('limit-auto-resume');
     await expect(toggle).toHaveAttribute('aria-checked', 'false', { timeout: 60_000 });
@@ -108,7 +108,7 @@ test('a chat stopped by a usage limit resumes once the limit resets', async ({ p
       )
       .toBeGreaterThan(0);
 
-    // The limit that reset before the switch was turned on is left alone.
+    // The limit that reset before the switch was enabled is left alone.
     expect(
       (db.prepare(`SELECT COUNT(*) AS n FROM event WHERE session_id=? AND seq > 4`).get(OLD) as { n: number }).n,
     ).toBe(0);

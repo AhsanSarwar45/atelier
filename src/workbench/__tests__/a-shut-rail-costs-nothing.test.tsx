@@ -45,7 +45,7 @@ vi.mock('@/lib/api', async (whatItReallyIs) => ({
 
 const REPO = '/tmp/a-project';
 
-/** See the note on the same helper in a-long-file-list-draws-a-screenful. */
+/** See the note on the same layout stub in a-long-file-list-draws-a-screenful. */
 beforeAll(() => {
   for (const [side, size] of [['offsetHeight', 600], ['clientHeight', 600], ['offsetWidth', 320], ['clientWidth', 320]] as const) {
     Object.defineProperty(HTMLElement.prototype, side, { configurable: true, get: () => size });

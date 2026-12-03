@@ -12,7 +12,7 @@
  * the test speaks for. So what is proved is the whole of this side of the wire —
  * the folder asked for in the connection's address, the frame the real server
  * sends being understood, the named directories being the only ones read again,
- * and the watch being let go when the tree goes. The server's half is proved
+ * and the watch being released when the tree goes. The server's half is proved
  * against a real filesystem in `server/src/routes/fs_watch.rs`, and the two
  * halves meeting in a browser is bw-g3o3.11's.
  */
@@ -143,15 +143,15 @@ afterEach(() => {
 });
 
 describe('a tree drawn from a folder follows that folder', () => {
-  it('asks the window to watch the folder it is drawn from, and lets go with the tree', async () => {
+  it('asks the window to watch the folder it is drawn from, and releases with the tree', async () => {
     const drawn = render(<Tree root={ROOT} />);
     await settled();
 
     expect(streamsOpen(), 'the tree did not put a folder watch on the wire').toBe(1);
     expect(decodeURIComponent(Stream.open[0].url)).toContain(`fs=${ROOT}`);
 
-    // The watcher dies with the socket, and the socket with the last thing
-    // watching: nothing on screen, nothing held open on the server.
+    // The watcher closes with the socket, and the socket closes when the last
+    // subscriber unmounts: nothing stays open on the server.
     drawn.unmount();
     await settled();
 
@@ -184,7 +184,7 @@ describe('a tree drawn from a folder follows that folder', () => {
   it('watches the folder again when the connection dies, and reads what it missed', async () => {
     // The connection carrying the watch is the one thing between the tree and
     // the truth, and it dies: an overloaded machine, a laptop lid, a server
-    // restarting after an update. Coming back is half of it — a watch that is
+    // restarting after an update. Reconnecting is half of it — a watch that is
     // armed again while the drawing behind it still describes the moment the
     // connection died is a tree that has quietly stopped telling the truth,
     // and nothing on screen says so (bw-d35r.1).
@@ -197,7 +197,7 @@ describe('a tree drawn from a folder follows that folder', () => {
     // through: only the clock is pretended, everything else is the real thing.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-    // The connection goes away, and a file is written while it is gone. Nobody
+    // The connection goes away, and a file is written while it has been removed. Nobody
     // is listening, so nothing is said about it.
     await act(async () => {
       Stream.open[0].breaks();

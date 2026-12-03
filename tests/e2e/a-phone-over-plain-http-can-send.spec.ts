@@ -64,7 +64,7 @@ test('tapping Send on a plain-HTTP page sends the message', async ({ page, reque
       type: 'session.start',
       projectId: project!.id,
       projectPath: project!.path,
-      brand: 'claude',
+      provider: 'claude',
       permissionMode: 'bypassPermissions',
     },
   });

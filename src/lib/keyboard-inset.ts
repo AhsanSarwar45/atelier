@@ -4,12 +4,12 @@
  * A keyboard is drawn over the page, not beside it. Nothing about the layout
  * says so: `window.innerHeight` is the same 844 with the keyboard up as with it
  * down, and so is `100dvh`, so an app that fills the window puts its writing
- * box under the keyboard the moment the writing box is what you tapped. The
+ * box under the keyboard the moment the message input is what you tapped. The
  * survey measured exactly that at 390x844 — the composer drawn from y=736 to
  * y=832 with only y<508 left to look at (bw-e3dw.1).
  *
  * `window.visualViewport` is the one thing that does say: it is the part of the
- * page the reader can actually see, and the keyboard is the difference between
+ * page the user can actually see, and the keyboard is the difference between
  * it and the window. So the inset is published once, as a custom property on
  * the document, and anything that has to stay out from under the keyboard —
  * the shell's own height, the `@` menu's placement — reads that instead of

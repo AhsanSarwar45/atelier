@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 /**
  * The app's one hover label.
  *
- * There were three of these — the browser's own `title`, Radix mounted by hand
+ * There were three of these — the browser's own `title`, Radix mounted manually
  * at a call site, and a panel the status donut positioned itself — so the same
  * gesture answered in three looks, at three speeds, and a change to any of it
  * had no one place to be made (bw-6wq6.1). This is that place: everything that
@@ -28,7 +28,7 @@ const DELAY = 250;
 
 /**
  * Mounted once, at the root of the app. Radix uses it to let a second label
- * open at once when the reader is already reading a first — moving along a
+ * open at once when the user is already reading a first — moving along a
  * toolbar should not re-serve the delay on every button.
  */
 export function TooltipProvider({
@@ -90,7 +90,7 @@ export const Tooltip = React.forwardRef<HTMLElement, TooltipProps>(function Tool
   }
 
   // A disabled control takes no pointer events, so it is never hovered and can
-  // never be the thing the reader is pointing at. Hovering it is exactly when
+  // never be the thing the user is pointing at. Hovering it is exactly when
   // the label matters most — why the button is grey — so the wrapper is what
   // carries the label, and it takes focus so a keyboard reaches the same
   // sentence (bw-uyk2.1).

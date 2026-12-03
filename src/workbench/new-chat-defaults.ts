@@ -17,20 +17,20 @@
 
 import { request } from '@/lib/api';
 
-import type { Brand, WorkersChoice } from './protocol';
+import type { Provider, WorkersChoice } from './protocol';
 
-/** Where the provider half used to be kept, before the server held it. */
+/** Where the provider half used to be stored, before the server stored it. */
 export const NEW_CHAT_DEFAULT = 'workbench.new-chat-default';
 
 /** The agents this app starts chats with. */
-const BRANDS: readonly string[] = ['claude', 'codex', 'local'];
+const PROVIDERS: readonly string[] = ['claude', 'codex', 'local'];
 
 /** What a new chat opens on, as the server holds it. */
 export interface NewChatDefaults {
   /** The agent to open on, or null for none chosen. */
-  provider: Brand | null;
+  provider: Provider | null;
   /** The account to open on, per agent, for the agents that have accounts. */
-  profiles: Partial<Record<Brand, string>>;
+  profiles: Partial<Record<Provider, string>>;
   /** Whether the browser's old value has already been carried across. */
   migrated: boolean;
   /** The workers choice last used, or null for a chat without workers. */
@@ -55,7 +55,7 @@ const WHERE = '/api/settings/new-chat';
  */
 async function answered(path: string, options?: RequestInit): Promise<NewChatDefaults> {
   const answer = await request(path, options);
-  if (!answer.ok) throw new Error((await answer.text()) || `the app answered ${answer.status}`);
+  if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   return (await answer.json()) as NewChatDefaults;
 }
 
@@ -73,16 +73,16 @@ export async function readNewChatDefaults(): Promise<NewChatDefaults> {
 }
 
 /** Press the star beside an agent. `null` clears the choice. */
-export async function saveNewChatProvider(brand: Brand | null): Promise<NewChatDefaults> {
-  return answered(WHERE, sending({ set: 'provider', brand }));
+export async function saveNewChatProvider(provider: Provider | null): Promise<NewChatDefaults> {
+  return answered(WHERE, sending({ set: 'provider', provider }));
 }
 
 /** Press the star beside an account. `null` clears the choice. */
 export async function saveNewChatProfile(
-  brand: Brand,
+  provider: Provider,
   profile: string | null,
 ): Promise<NewChatDefaults> {
-  return answered(WHERE, sending({ set: 'profile', brand, profile }));
+  return answered(WHERE, sending({ set: 'profile', provider, profile }));
 }
 
 /** Remember where new chats' workers run. `null` turns workers off. */
@@ -112,9 +112,9 @@ export async function loadNewChatDefaults(): Promise<NewChatDefaults> {
   if (carried === null) return readNewChatDefaults();
 
   // A value this app never wrote is not worth a refusal from the server, and
-  // it is not worth keeping either. Anything but the five things that key ever
-  // held is dropped, and the defaults are read as though it had not been there.
-  if (carried !== 'ask' && !BRANDS.includes(carried)) {
+  // it is not worth keeping either. Any value other than the five that key ever
+  // stored is removed, and the defaults are read as though it had not been there.
+  if (carried !== 'ask' && !PROVIDERS.includes(carried)) {
     localStorage.removeItem(NEW_CHAT_DEFAULT);
     return readNewChatDefaults();
   }

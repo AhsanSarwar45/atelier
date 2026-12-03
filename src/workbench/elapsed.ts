@@ -6,7 +6,7 @@
  * read `109s` and one left running overnight read five figures — a number
  * nobody converts in their head (bw-jaoz.6).
  *
- * Minutes keep their seconds, because a helper is usually gone for two or three
+ * Minutes keep their seconds, because a subagent usually runs for two or three
  * of them and `2m` for anything between two and three minutes is the whole
  * scale a reader has. Hours drop them: at that length the seconds are noise.
  */

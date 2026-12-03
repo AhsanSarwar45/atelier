@@ -5,15 +5,16 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * Typing stays smooth, whatever the chat is doing (bw-zez4).
  *
- * The owner reported it off the running app: "when chat is updating, writing in
+ * The user reported it off the running app: "when chat is updating, writing in
  * the chatbox becomes stuttery" — and then, which is the sharper half of it,
  * that it is slow with the chat sitting still too, and worst on a phone. A
- * writing box is the one part of a screen that may never wait. Whatever else
+ * message input is the one part of a screen that may never wait. Whatever else
  * the app is doing, the character belongs on the screen on the next frame.
  *
  * Both halves were the same fault. The line being typed was a piece of the chat
@@ -31,7 +32,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * It types the same sentence twice into the same chat — once with the chat
  * idle, once while an answer streams into it. The idle run carries a budget of
  * its own, and the streaming run is measured against the idle one: an arriving
- * word costs the transcript a redraw, and it must cost the writing box nothing.
+ * word costs the transcript a redraw, and it must cost the message input nothing.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/typing-stays-smooth-while-the-agent-streams.spec.ts
  */
@@ -41,7 +42,7 @@ const WAIT = 60_000;
 const CHAT = 'typing-while-streaming';
 
 /** How many messages are already in the chat before anyone types. */
-const HELD = 120;
+const MESSAGES = 120;
 /** The sentence typed in each run. */
 const TYPED = 'the quick brown fox jumps over the lazy dog';
 /**
@@ -56,7 +57,7 @@ const EVERY_MS = Number(process.env.TYPING_EVERY_MS ?? 5);
  *
  * This is the axis the complaint is really on. A growing message is re-read
  * from its first character on every frame, so what a keystroke costs depends
- * on how much the agent has ALREADY said — and the owner types into a chat
+ * on how much the agent has ALREADY said — and the user types into a chat
  * mid-answer, not at the first word of one.
  */
 const WARMUP_MS = Number(process.env.TYPING_WARMUP_MS ?? 8_000);
@@ -124,14 +125,14 @@ async function seeTestProjects(page: Page): Promise<void> {
 }
 
 /** A conversation of the shape the app actually draws: prose, a list, a fence. */
-function held(): WbpEvent[] {
+function conversation(): WbpEvent[] {
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   const events: WbpEvent[] = [
     {
       ...base,
       seq: 1,
       type: 'session.started',
-      brand: 'claude',
+      provider: 'claude',
       externalId: 'fixture',
       model: 'opus',
       cwd: '',
@@ -139,7 +140,7 @@ function held(): WbpEvent[] {
     } as WbpEvent,
   ];
   let seq = 1;
-  for (let i = 0; i < HELD; i += 1) {
+  for (let i = 0; i < MESSAGES; i += 1) {
     const messageId = `m${i}`;
     const role = i % 2 ? 'assistant' : 'user';
     const said =
@@ -156,17 +157,17 @@ function held(): WbpEvent[] {
 /**
  * How many other chats the app knows about while this one is being typed in.
  *
- * The owner runs many agents at once, so his list is long; the fixture's was
+ * The user runs many agents at once, so their list is long; the fixture's was
  * empty, and an empty list is the one case where redrawing it on every arriving
  * word costs nothing. The complaint comes from a full one.
  */
 const OTHERS = 40;
 
-/** The app-wide picture: the chat being read, and the ones beside it. */
+/** The app-wide snapshot: the chat being read, and the ones beside it. */
 function everySession(projectId: string, projectPath: string) {
   const one = (id: string, title: string, state: string) => ({
     id,
-    brand: 'claude',
+    provider: 'claude',
     externalId: id,
     projectId,
     projectPath,
@@ -183,7 +184,7 @@ function everySession(projectId: string, projectPath: string) {
   });
   const all = [one(CHAT, 'Typing while the agent talks', 'idle')];
   for (let i = 0; i < OTHERS; i += 1) {
-    // Some of them working, as his really are: a row that is working draws a
+    // Some of them working, as their really are: a row that is working draws a
     // counting chip, and that is the row that costs something to redraw.
     all.push(one(`other-${i}`, `Another chat about thing ${i}`, i % 3 === 0 ? 'streaming' : 'idle'));
   }
@@ -214,9 +215,9 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
 
   page.on('pageerror', (e) => console.log(`PAGEERROR ${e.message}`));
 
-  const events = held();
+  const events = conversation();
   const lastSeq = events[events.length - 1].seq;
-  // Made before the page exists, because the app-wide picture pushed into the
+  // Made before the page exists, because the app-wide snapshot pushed into the
   // socket names the project every chat in it belongs to.
   const project = await fixtureProject(request, 'typing-while-streaming', fixture);
   const sessions = everySession(project.id, fixture);
@@ -236,7 +237,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
           if (new URL(url).searchParams.get('chat') !== chat) return;
           const push = (frame: unknown) =>
             this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(frame) }));
-          // The app-wide picture FIRST, and it must contain the chat being
+          // The app-wide snapshot FIRST, and it must contain the chat being
           // read. The store drops an event about a session it has never heard
           // of, so a case that skipped this would leave the whole app-wide
           // half of the app asleep and measure only the transcript's own
@@ -315,7 +316,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
       Object.defineProperty(window, 'WebSocket', { value: FixtureSocket, configurable: true });
 
       // The two things a stutter is made of, watched from the moment the page
-      // exists: a frame that took too long, and a task that held the thread.
+      // exists: a frame that took too long, and a task that blocked the main thread.
       const frames: number[] = [];
       const tasks: number[] = [];
       let last = performance.now();
@@ -350,10 +351,10 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'Typing while the agent talks',
         cwd: fixture,
       },
@@ -417,7 +418,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
   // say how much room was left. This can: the browser's own accounting of the
   // thread, over a fixed run of the stream with the box left alone. It is the
   // number the complaint is really about, because the room left over is what a
-  // keystroke has to fit into — and on the owner's machine there is less of it.
+  // keystroke has to fit into — and on the user's machine there is less of it.
   const thread = async (): Promise<Record<string, number>> => {
     const { metrics } = await cdp.send('Performance.getMetrics');
     return Object.fromEntries(metrics.map((m) => [m.name, m.value]));
@@ -460,7 +461,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
     await cdp.send('Tracing.end');
     await tracingDone;
     const main = new Set(traced.filter((e) => e.name === 'thread_name' && e.args?.name === 'CrRendererMain').map((e) => e.tid));
-    // Self time: each piece of work less the pieces nested inside it.
+    // Self time: each task less the pieces nested inside it.
     const spent = new Map<string, number>();
     const work = traced
       .filter((e) => e.ph === 'X' && main.has(e.tid) && e.dur)
@@ -520,7 +521,7 @@ test('a keystroke costs the same whether or not the agent is talking', async ({ 
 
   // And now the complaint.
   await page.evaluate((everyMs) => (window as unknown as { __stream: { start(ms: number): void } }).__stream.start(everyMs), EVERY_MS);
-  // Let the answer get as long as the one he was actually typing into.
+  // Let the answer get as long as the one they were actually typing into.
   await page.waitForTimeout(WARMUP_MS);
   const talking: Run = { ...(await type()), deltasArrived: 0, answerChars: 0 };
   const streamed = await page.evaluate(

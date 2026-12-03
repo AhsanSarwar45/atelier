@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-pub const BRAND: &str = "local";
+pub const PROVIDER: &str = "local";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -163,8 +163,8 @@ fn unique_models(
 
 /// Which model a chat should start on when nobody named one.
 ///
-/// The order is the order of what starting costs the person. A model the
-/// runtime is already holding starts instantly; anything else makes a
+/// The order follows how long starting takes for the user. A model the
+/// runtime has already loaded starts instantly; anything else makes a
 /// one-model-at-a-time runtime unload what it has and read a new file off
 /// disk first. So residency wins, and only when nothing is resident does the
 /// question become which model they meant — the last one they used here, and
@@ -339,10 +339,10 @@ pub async fn catalog() -> Vec<LocalModel> {
 /// Why local cannot be started, in the words of the thing that is missing.
 ///
 /// "Unavailable" on its own is the least useful true sentence the picker can
-/// say: the reader cannot tell a runtime they forgot to start from an install
+/// say: the user cannot tell a runtime they forgot to start from an install
 /// that is broken, and those want opposite things done about them. Both are
 /// named here, and the addresses that were tried are part of the answer —
-/// they are the reader's own loopback ports, and knowing which one was asked
+/// they are the user's own loopback ports, and knowing which one was asked
 /// is most of knowing what to start. The API key is never part of it
 /// (bw-u6cl.9).
 fn unavailable_reason(models: &[LocalModel], adapter: Option<&std::path::PathBuf>) -> Option<String> {
@@ -361,10 +361,10 @@ fn unavailable_reason(models: &[LocalModel], adapter: Option<&std::path::PathBuf
 
 pub async fn providers() -> Vec<Value> {
     let models = catalog().await;
-    let adapter = super::acp::adapter::find(BRAND);
+    let adapter = super::acp::adapter::find(PROVIDER);
     let reason = unavailable_reason(&models, adapter.as_ref());
     let providers = vec![serde_json::json!({
-        "brand":BRAND, "name":"Local models",
+        "provider":PROVIDER, "name":"Local models",
         "available":reason.is_none(),
         "path":Value::Null, "adapterPath":adapter,
         "availabilityReason":reason,
@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn openai_compatible_ownership_is_metadata_not_a_runtime_brand() {
+    fn openai_compatible_ownership_is_metadata_not_a_runtime_provider() {
         let models = openai_catalog(&serde_json::json!({"data":[
             {"id":"private-alias","owned_by":"deepseek"}
         ]}));

@@ -1,27 +1,27 @@
-// Stop the main agent's running tools and leave its helpers running.
+// Stop the main agent's running tools and leave its subagents running.
 //
 // `session/cancel` is the only way the protocol stops a turn, and the SDK's
-// interrupt behind it stops every task the session started, background helpers
-// included (measured 2026-11-05, SDK 0.3.257: a helper interrupted 4 s into a
+// interrupt behind it stops every task the session started, background subagents
+// included (measured 2026-11-05, SDK 0.3.257: a subagent interrupted 4 s into a
 // 45 s command reported `stopped` and never wrote its file). A steered message
-// at priority `now` leaves the helpers alone, but it waits behind whatever tool
+// at priority `now` leaves the subagents alone, but it waits behind whatever tool
 // the main agent is running. So `_atelier/session/stop-main` moves each tool the
 // main agent is running into the background, the CLI's own Ctrl+B, and stops
-// the ones that are not helpers. The main agent's turn goes on with the tool's
+// the ones that are not subagents. The main agent's turn goes on with the tool's
 // result in hand, and a message steered next is read at once. Measured the same
-// day: a 150 s command stopped at 9 s, the steered reply at 11 s, and the helper
+// day: a 150 s command stopped at 9 s, the steered reply at 11 s, and the subagent
 // finished its 45 s and wrote its file (bw-pnhyd.1).
 export function patchClaudeStopMain(source) {
   const seen = `            if (message.type === "assistant" && message.parent_tool_use_id === null) {
               lastAssistantUsage = snapshotFromUsage(message.message.usage);`;
   const method = '  async newSession(params: NewSessionRequest): Promise<NewSessionResponse> {';
   const route = '    .onRequest(methods.agent.session.new, (ctx) => agent.newSession(ctx.params))';
-  const helperAnchor = 'export type ToolUseCache = {';
+  const functionsAnchor = 'export type ToolUseCache = {';
   if (source.split(seen).length !== 2 || source.split(method).length !== 2
-    || source.split(route).length !== 2 || source.split(helperAnchor).length !== 2) {
+    || source.split(route).length !== 2 || source.split(functionsAnchor).length !== 2) {
     throw new Error('Claude stop-main anchors changed; audit the stop-main patch');
   }
-  const helper = `/** Tool calls the main agent made, never a helper's (bw-pnhyd.1). */
+  const functions = `/** Tool calls the main agent made, never a subagent's (bw-pnhyd.1). */
 const atelierMainTools = new WeakMap<object, Set<string>>();
 
 function atelierNoteMainTools(
@@ -57,7 +57,7 @@ async function atelierStopMain(session: {
     if (!moved) continue;
     const name = session.toolUseCache[call]?.name;
     if (name === "Agent" || name === "Task") {
-      // A helper the main agent was waiting on: now it runs on its own.
+      // A subagent the main agent was waiting on: now it runs on its own.
       kept += 1;
       continue;
     }
@@ -77,7 +77,7 @@ async function atelierStopMain(session: {
   return { ok: true, stopped, kept };
 }
 
-${helperAnchor}`;
+${functionsAnchor}`;
   const handler = `  async atelierStopMain(params: { sessionId: string }) {
     const session = this.sessions[params.sessionId];
     if (!session) {
@@ -104,7 +104,7 @@ ${route}`;
   return source
     .replace(seen, `${seen}
               atelierNoteMainTools(session, message.message.content);`)
-    .replace(helperAnchor, helper)
+    .replace(functionsAnchor, functions)
     .replace(method, handler)
     .replace(route, request);
 }

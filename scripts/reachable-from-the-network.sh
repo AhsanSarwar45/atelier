@@ -7,7 +7,7 @@
 # phone is the phone. Whoever wanted the board in their hand had to go and find
 # this machine's address themselves (bw-hkai.1).
 #
-# The number it printed is a lease the router can take back, so the name this
+# The number it printed is a lease the router can undo, so the name this
 # computer answers to goes ahead of it — and asking a copy the computer started
 # by itself where it is has to be one word (bw-sxdg.1).
 #
@@ -36,10 +36,10 @@ say()  { printf '\n%s\n' "$*"; }
 free_port() {
   python3 - <<'PY'
 import socket
-held = socket.socket()
-held.bind(("127.0.0.1", 0))
-print(held.getsockname()[1])
-held.close()
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+print(sock.getsockname()[1])
+sock.close()
 PY
 }
 
@@ -115,15 +115,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Its own data folder and its own home: this must not touch the reader's
+# Its own data folder and its own home: this must not touch the user's
 # projects, their settings or their reports.
 start() {
-  local host="$1" port="$2" helper="$3" said="$4"
+  local host="$1" port="$2" workbench_port="$3" said="$4"
   local -a settings=(
     HOME="$WORK/home"
     ATELIER_PORT="$port"
     ATELIER_DATA_DIR="$WORK/data"
-    BEADS_WORKBENCH_PORT="$helper"
+    BEADS_WORKBENCH_PORT="$workbench_port"
   )
   [ -n "$host" ] && settings+=(ATELIER_HOST="$host")
   env -i PATH="$PATH" "${settings[@]}" "$BINARY" run --no-browser >"$said" 2>&1 &
@@ -160,9 +160,9 @@ fi
 
 say "Started with nothing set"
 
-PORT="$(free_port)"; HELPER="$(free_port)"
+PORT="$(free_port)"; WORKBENCH_PORT="$(free_port)"
 SAID="$WORK/said.txt"
-if ! start "" "$PORT" "$HELPER" "$SAID"; then
+if ! start "" "$PORT" "$WORKBENCH_PORT" "$SAID"; then
   fail "the server never came up on $PORT:"
   sed 's/^/      /' "$SAID"
   echo; echo "$failures failure(s)"; exit 1
@@ -202,7 +202,7 @@ else
     if [ "$CODE" = "200" ] && grep -qi '<!doctype html' "$WORK/page.html"; then
       pass "the board draws when fetched over that address, the way a phone would"
     else
-      fail "the address it printed did not answer with the board (got ${CODE:-nothing})"
+      fail "the address it printed did not respond with the board (got ${CODE:-nothing})"
     fi
     if curl -fsS -o /dev/null --max-time 10 "$PRINTED/api/health" 2>/dev/null; then
       pass "and it is the same app answering there, not something else on the port"
@@ -241,7 +241,7 @@ if [ -n "$PRINTED_NAME" ]; then
   if [ "$CODE" = "200" ] && grep -qi '<!doctype html' "$WORK/named.html"; then
     pass "the board draws when fetched over that name, not over the number"
   else
-    fail "the name it printed did not answer with the board (got ${CODE:-nothing})"
+    fail "the name it printed did not respond with the board (got ${CODE:-nothing})"
   fi
   if curl -fsS -o /dev/null --max-time 10 "$PRINTED_NAME/api/health" 2>/dev/null; then
     pass "and it is the same app answering under that name"
@@ -249,7 +249,7 @@ if [ -n "$PRINTED_NAME" ]; then
     fail "nothing of this app answered at $PRINTED_NAME"
   fi
 elif [ -n "$OWN_NAME" ] && [ -n "$(addresses_of "$OWN_NAME")" ]; then
-  fail "this computer answers to $OWN_NAME and it was never offered — the reader is left with a number that moves"
+  fail "this computer answers to $OWN_NAME and it was never offered — the user is left with a number that moves"
 else
   skip "this computer is not found under a name on its own network"
   if grep -q '\.local' "$SAID"; then
@@ -275,7 +275,7 @@ WHERE="$WORK/where.txt"
 if ask_where "$WHERE"; then
   pass "'atelier where' answers"
 else
-  fail "'atelier where' did not answer:"
+  fail "'atelier where' did not respond:"
   sed 's/^/      /' "$WHERE"
 fi
 
@@ -314,9 +314,9 @@ fi
 
 say "Told to answer only this computer"
 
-PORT="$(free_port)"; HELPER="$(free_port)"
+PORT="$(free_port)"; WORKBENCH_PORT="$(free_port)"
 SAID="$WORK/said-alone.txt"
-if ! start "127.0.0.1" "$PORT" "$HELPER" "$SAID"; then
+if ! start "127.0.0.1" "$PORT" "$WORKBENCH_PORT" "$SAID"; then
   fail "the server never came up on $PORT bound to this computer only:"
   sed 's/^/      /' "$SAID"
 else

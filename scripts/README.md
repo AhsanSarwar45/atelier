@@ -19,7 +19,7 @@ They need a screen already serving (`atelier`, 127.0.0.1:3008 by default), a
 Holds the rule that a working chat says so: it opens a chat, sends one real
 prompt, and samples the screen every second. It fails when any second of a busy
 turn has nothing at the foot of the transcript, and when a turn that thought said
-nothing about it — neither the thinking itself nor, when the brand withholds the
+nothing about it — neither the thinking itself nor, when the provider withholds the
 words, how much of it there has been (docs/agent-workbench.md §8.2.2).
 
 Wants a screen serving the checkout under test and an instance with its own data:
@@ -30,7 +30,7 @@ BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
   node scripts/chat-shows-its-work.mjs
 ```
 
-`SHOT=<path>` saves a picture of the first working second; `ASK=` replaces the
+`SHOT=<path>` saves a screenshot of the first working second; `ASK=` replaces the
 prompt. It spends one small turn.
 
 ## `chat-wakes-on-send.py`
@@ -41,8 +41,8 @@ dormant and has not moved up the list, and after one message it is awake and has
 cannot see this one — what must not happen is a process starting — so it drives
 the sidecar and reads back the session row either side.
 
-It starts a real chat and spends one small turn on it, twice, so it wants a
-sidecar with its own data and never the one serving the owner's app:
+It starts a real chat and runs one small turn in it, twice, so it wants a
+sidecar with its own data and never the one serving the user's app:
 
 ```
 XDG_DATA_HOME=<a copy of ~/.local/share> BEADS_WORKBENCH_PORT=3019 \
@@ -53,7 +53,7 @@ XDG_DATA_HOME=<the same copy> python3 scripts/chat-wakes-on-send.py
 
 ## `chat-draws-every-message.mjs`
 
-Holds the rule that nothing the agent kit sends is dropped. It drives **the
+Holds the rule that nothing the agent SDK sends is dropped. It drives **the
 driver** — the class the app runs — and reads back what it drew. Two halves: a
 real chat, one short turn and then `/compact`, so the answer the manager never
 got has to arrive and arrive once; and a message of a kind this app has never
@@ -66,7 +66,7 @@ that draws one: deleting the message loop's catch-all arm left it green
 (bw-1u1.28). Shown red by deleting that arm — "a kind the driver has no branch
 for was dropped".
 
-It also hands the driver a message the kit wrote ITSELF, with no stream behind
+It also hands the driver a message the SDK wrote ITSELF, with no stream behind
 it and its words only in `message.content` — the arm that drew nothing at all
 before this job. The live half cannot guard that one: the same sentence arrives
 as a status first, and the second copy is deliberately not drawn twice
@@ -116,7 +116,7 @@ taken, and that a mode which changes says so in the chat. Bypass came back as a
 500 the first time the manager picked it, because the session had not been
 launched with permission to switch.
 
-It drives **the driver**, not the kit: a copy of the launch options inside the
+It drives **the driver**, not the SDK: a copy of the launch options inside the
 check would pass with its own flag set while the app's own session was refused,
 which is the fault it exists for. Shown red by removing that one line —
 "bypassPermissions: REFUSED".
@@ -134,9 +134,9 @@ Starts a session and sends no turn to it.
 
 ## `shoot-chat-everything.mjs`
 
-Not a check — the one picture the chat work is judged on, and both halves of the
+Not a check — the one screenshot the chat work is judged on, and both halves of the
 claim are in it: a command opened onto what it ran and what it printed, and the
-line the compact answer gave. It was two pictures, and the named one carried
+line the compact answer gave. It was two screenshots, and the named one carried
 half (bw-1u1.29); it now refuses to save anything unless the command row really
 is open onto its output.
 
@@ -150,10 +150,10 @@ BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
 ### `workbench/scripts/probe-claude-resume.ts`
 
 Answers one question the restore list rests on and that we do not own: does the
-Claude tool really bring back a conversation the owner began in a terminal? It
+Claude tool really bring back a conversation the user began in a terminal? It
 starts one outside the app, resumes it by id through the software library
-alone, and asks it to repeat a word only the first half could know — no helper
-process, no server, no browser. Run it whenever the restore end-to-end test
+alone, and asks it to repeat a word only the first half could know — no app
+server, no browser. Run it whenever the restore end-to-end test
 fails, before reading any of our own code:
 
 ```
@@ -162,8 +162,8 @@ node --experimental-strip-types --disable-warning=ExperimentalWarning \
      workbench/scripts/probe-claude-resume.ts
 ```
 
-It lives beside the helper rather than here because the library it drives is
-the helper's dependency, not the app's.
+It lives in `workbench/` rather than here because the library it drives is a
+dependency of the Node chat server there, not of the app.
 
 ## `fresh-machine.sh`
 
@@ -176,7 +176,7 @@ where git, python, node and npm are installed already and on the PATH. So
 "the app finds what it needs" was a claim about code that had never been put to
 a computer missing any of it (bw-dwxw).
 
-It takes a container holding none of the four and adds them back one at a time
+It takes a container with none of the four and adds them back one at a time
 — none, git only, all of them — and asks the program
 itself, with `atelier tools`, what it can see. Each case is asked twice: once
 normally, and once with the environment emptied, because a copy the machine
@@ -274,7 +274,7 @@ Six harnesses that together say where the wait goes when a file is opened.
 They were written for the audit in
 `docs/files-tab-performance-audit-2026-09-19.md`, and every number in it came
 from them. Run them against a BUILT instance of the worktree under test, never
-against the owner's app.
+against the user's app.
 
 `files-perf-stack.sh` starts that instance: the release binary from this
 worktree, on a port named by `BEADS_WEB_PORT`, with its own data directory. It

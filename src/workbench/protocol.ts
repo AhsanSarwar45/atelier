@@ -1,9 +1,9 @@
 /**
  * WBP — the workbench protocol.
  *
- * The one vocabulary every agent brand is translated into. Drivers emit these
- * events and accept these commands; nothing brand-specific crosses the seam,
- * which is what makes a third brand one new driver file.
+ * The one vocabulary every agent provider is translated into. Drivers emit these
+ * events and accept these commands; nothing provider-specific crosses the seam,
+ * which is what makes a third provider one new driver file.
  *
  * Design and the full intended vocabulary: docs/agent-workbench.md §2.
  * This file carries the part that is built. Events for diffs, todos,
@@ -13,14 +13,14 @@
  * over a relative path, so the two can never drift apart.
  */
 
-/** Brands we can drive. One string per driver. */
-import type { HeldChat } from './chat-state';
+/** Providers we can drive. One string per driver. */
+import type { ExternalSession } from './chat-state';
 import type { ChatWidget } from './chat-widgets';
 import type { EditChange } from './line-diff';
 import type { PlanUsage } from './plan-usage';
 import type { ProviderMessageSignal } from './provider-messages';
 
-export type Brand = 'claude' | 'codex' | 'local';
+export type Provider = 'claude' | 'codex' | 'local';
 
 /**
  * What a session is doing. The three `waiting_*` values plus `ended` are
@@ -36,11 +36,11 @@ export type SessionState =
   | 'waiting_for_agents'
   | 'waiting_permission'
   /**
-   * Folding itself up to make room. The one thing a chat does whose length can
+   * Compacting the context. The one chat state whose duration can
    * be predicted, and so the one that gets a bar rather than a clock
-   * (summarising.ts).
+   * (compaction-progress.ts).
    */
-  | 'summarising'
+  | 'compacting'
   | 'stopped'
   | 'errored'
   /** Known, not running: nothing wakes it but a click. */
@@ -123,7 +123,7 @@ export interface QuestionField {
   secret: boolean;
 }
 
-/** What the owner supplied for one question. */
+/** What the user supplied for one question. */
 export interface QuestionAnswer {
   questionId: string;
   optionIds: string[];
@@ -154,7 +154,7 @@ export interface PlanResponse {
 }
 
 /**
- * Cost exactly as the brand reports it (design decision 12). Claude reports
+ * Cost exactly as the provider reports it (design decision 12). Claude reports
  * dollars, Codex reports tokens; the two are never converted into each other
  * and never summed.
  */
@@ -169,23 +169,23 @@ export interface TodoItem {
   status: 'pending' | 'in_progress' | 'completed';
 }
 
-/** An attachment on a message: a picture, or any other file it carries. */
+/** An attachment on a message: an image, or any other file it carries. */
 /**
- * A message the reader wrote while the agent was working and chose to hold.
+ * A message the user wrote while the agent was working and chose to hold.
  *
- * It is not part of the conversation yet: it belongs to the reader until it is
+ * It is not part of the conversation yet: it belongs to the user until it is
  * sent, which is why it is kept and drawn apart from the transcript and why it
  * survives a reload (bw-r54j.1).
  */
-export interface HeldMessage {
+export interface QueuedMessage {
   id: string;
   sessionId: string;
   text: string;
   images: ImagePayload[];
   parts: PromptPart[] | null;
-  /** When it was held, as an ISO timestamp. */
-  heldAt: string;
-  /** Sent now by the reader: the turn is ending for it, so it is drawn as sent, not as waiting. */
+  /** When it was queued, as an ISO timestamp. */
+  queuedAt: string;
+  /** Sent now by the user: the turn is ending for it, so it is drawn as sent, not as waiting. */
   pushed?: boolean;
   /** Set when Atelier left it waiting on its own (a ledger summary, a report): who sent it. */
   from?: MessageFrom;
@@ -201,7 +201,7 @@ export interface ImagePayload {
   mime: string;
   /**
    * The bytes themselves, for anything written before there was a store to
-   * keep them in — and, for a moment, for a file the writing box has read but
+   * keep them in — and, for a moment, for a file the message input has read but
    * not yet handed over. Everything else names its file in `asset` instead.
    */
   dataUrl: string;
@@ -218,7 +218,7 @@ export interface ImagePayload {
   /**
    * Where the file sits on this machine, when it is a place rather than bytes.
    *
-   * A path typed into the writing box names a file nobody read: there is no
+   * A path typed into the message input names a file nobody read: there is no
    * `dataUrl` and no `asset`, only somewhere to go and look. `attachmentSrc`
    * takes this as its last answer, which is what lets a typed path be drawn by
    * the same tile as an attached one (bw-oamr.8).
@@ -227,31 +227,31 @@ export interface ImagePayload {
   /** How many bytes it is, when the store has weighed it. */
   size?: number;
   /**
-   * The shape of the picture, in pixels, read off its header when it was
+   * The shape of the image, in pixels, read off its header when it was
    * attached.
    *
    * Carried rather than worked out on the spot, because once the bytes live in
    * the store there is nothing here to read a header out of — and without a
-   * shape the picture's place cannot be held open before it decodes, which is
-   * the jump bw-cdav.3 fixed.
+   * size the image's space cannot be reserved before it decodes, which caused
+   * the layout shift bw-cdav.3 fixed.
    */
   width?: number;
   height?: number;
   /**
-   * Where this picture belongs in the message's text, as an offset into it.
+   * Where this image belongs in the message's text, as an offset into it.
    *
    * Set by the composer, which is the only place that knows where the badge sat
-   * in the writing box. Absent on a picture from anywhere else — a chat the app
+   * in the message input. Absent on an image from anywhere else — a chat the app
    * only follows, or a record written before this — and those still draw above
-   * the words, as every picture used to (bw-oamr.2).
+   * the words, as every image used to (bw-oamr.2).
    */
   at?: number;
 }
 
 /**
- * Where a picture sits between the words of a prompt.
+ * Where an image sits between the words of a prompt.
  *
- * A part names its picture; the picture itself rides once, in the prompt's own
+ * A part names its image; the image itself rides once, in the prompt's own
  * `images`, and the server pairs the two by id. Carrying the whole `dataUrl`
  * here as well put every attachment on the wire twice in one document, which
  * halved what a message could hold before the server refused it (bw-ad3r.3).
@@ -270,18 +270,18 @@ export interface ImageComparison {
   after: ImagePayload;
 }
 
-/** Anything the transcript can open in the full-screen picture viewer. */
+/** Anything the transcript can open in the full-screen image viewer. */
 export type LookableImage = ImagePayload | ImageComparison;
 
 /**
  * Opens one of those full screen. `set` is the run of files it was clicked
- * among — a message's grid, the writing box's tray — so the viewer can step to
+ * among — a message's grid, the message input's tray — so the viewer can step to
  * the one before and the one after without closing.
  */
 export type OnLook = (image: LookableImage, set?: readonly ImagePayload[]) => void;
 
 /**
- * One entry in the writing box's `/` menu: a command the install has, or a skill
+ * One entry in the message input's `/` menu: a command the install has, or a skill
  * it can run. Both are typed the same way, so both are listed the same way
  * (docs/agent-workbench.md §7).
  */
@@ -291,14 +291,14 @@ export interface CommandInfo {
   /** The name a person gave it, when that is not the name typed — an Atelier skill's library name. */
   title?: string;
   description: string;
-  /** What its argument looks like, in the brand's own words. */
+  /** What its argument looks like, in the provider's own words. */
   argumentHint?: string;
   kind: 'command' | 'skill';
   /** How this provider executes the entry selected from the shared menu. */
   execution?: 'native' | 'skill' | 'shared';
 }
 
-/** One model this session could be switched to, as the brand names it. */
+/** One model this session could be switched to, as the provider names it. */
 export interface ModelChoice {
   value: string;
   displayName: string;
@@ -310,13 +310,13 @@ export interface ModelChoice {
   description?: string;
   /**
    * Which band of the menu this row belongs to. `alias` is a name pinned to
-   * whatever the brand released last; `version` is one numbered release, asked
+   * whatever the provider released last; `version` is one numbered release, asked
    * for by name. The picker rules a line where the band changes.
    */
   group?: 'alias' | 'version';
   /**
    * Why this model cannot be chosen on this install. A row that says so is
-   * still drawn — a reader looking for a model he remembers deserves to be told
+   * still drawn — a reader looking for a model they remember deserves to be told
    * what became of it rather than left to doubt the menu.
    */
   unavailable?: string;
@@ -365,7 +365,7 @@ export interface AgentDefinition {
  * append-only behaviour.
  */
 export interface ProviderEventIdentity {
-  provider: Brand;
+  provider: Provider;
   threadId: string;
   eventId: string;
   delivery: 'live' | 'replay' | 'snapshot';
@@ -435,7 +435,7 @@ export interface TerminalRun {
 
 export type WbpEvent = EventBase &
   (
-    | { type: 'session.started'; brand: Brand; externalId: string | null; model: string | null; cwd: string; permissionMode: string; autoApprove?: boolean; effort?: string | null; collaborationMode?: string | null; profile?: string | null }
+    | { type: 'session.started'; provider: Provider; externalId: string | null; model: string | null; cwd: string; permissionMode: string; autoApprove?: boolean; effort?: string | null; collaborationMode?: string | null; profile?: string | null }
     | {
         type: 'session.state';
         state: SessionState;
@@ -462,8 +462,8 @@ export type WbpEvent = EventBase &
     /**
      * Everything this session can offer: the commands and skills the install
      * has, the models it could switch to, the permission modes it accepts, and
-     * which of the steering controls its brand has for the work it sends away.
-     * Sent when the session announces itself, and again whenever the brand
+     * which of the steering controls its provider has for the work it sends away.
+     * Sent when the session announces itself, and again whenever the provider
      * pushes a new list (docs/agent-workbench.md §7).
      */
     | {
@@ -478,13 +478,13 @@ export type WbpEvent = EventBase &
         agentDefinitions?: AgentDefinition[];
         configOptions?: SessionConfigOption[];
         /**
-         * Which of the three steering controls this session's brand actually
+         * Which of the three steering controls this session's provider actually
          * has (docs/agent-workbench.md §8.2.7). A control that is not named
          * here is not drawn: a button that cannot do the thing written on it
          * is worse than no button (decision 13).
          *
-         * Per session rather than per install, because it is a brand's answer
-         * and a chat is of one brand. A chat nobody is driving names none of
+         * Per session rather than per install, because it is a provider's answer
+         * and a chat is of one provider. A chat nobody is driving names none of
          * them, which is the truth — there is nothing there to steer with.
          */
         agentControls: AgentControl[];
@@ -496,17 +496,17 @@ export type WbpEvent = EventBase &
         providers?: ApiProvider[];
       }
     /**
-     * What the session is set to now — after the owner changed one of them from
+     * What the session is set to now — after the user changed one of them from
      * the picker, or after the tool changed one by itself (approving a plan
      * ends plan mode). A field that is `null` is one this message says nothing
-     * about, and the reader keeps what it had (bw-1u1.43).
+     * about, and the user keeps what it had (bw-1u1.43).
      */
     | { type: 'session.pinned'; permissionMode: string | null; autoApprove?: boolean; workers?: WorkersChoice | null; model: string | null; effort?: string | null; collaborationMode?: string | null; title?: string | null; titleSource?: 'user'; configOptions?: Array<{ id: string; currentValue: boolean | string }> }
     | { type: 'session.ended'; reason: string }
     /**
-     * `parentToolCallId` is set when a SENT-OFF agent said this, and names the
-     * call that sent it — the same attribution `tool.started` carries, so a
-     * helper's words draw under the call they belong to instead of in the middle
+     * `parentToolCallId` is set when a SUBAGENT said this, and names the
+     * call that started it — the same attribution `tool.started` carries, so a
+     * subagent's words draw under the call they belong to instead of in the middle
      * of its owner's answer (bw-7ks.22.2).
      *
      * Written only when there is a parent to name, which is why it is optional
@@ -520,7 +520,7 @@ export type WbpEvent = EventBase &
         parentToolCallId?: string;
         /**
          * Set when this app's own composer wrote the message, so the transcript
-         * knows it is his words without having to guess from how they read.
+         * knows it is their words without having to guess from how they read.
          */
         composedHere?: boolean;
         /** Set when Atelier itself sent the message: what kind of sender, and a short label. */
@@ -535,15 +535,15 @@ export type WbpEvent = EventBase &
     | { type: 'thinking.delta'; messageId: string; text: string; parentToolCallId?: string }
     /**
      * How much thinking has been done, when the thinking itself is withheld.
-     * The API sends only pings during redacted thinking, and this is the brand's
+     * The API sends only pings during redacted thinking, and this is the provider's
      * own estimate — approximate, and the only sign of life there is.
      */
     | { type: 'thinking.progress'; tokens: number }
     | { type: 'message.completed'; messageId: string }
     /** The user pulled an unanswered, locally echoed prompt back into the composer. */
     | { type: 'message.retracted'; messageId: string }
-    | { type: 'prompt.held'; held: HeldMessage; first?: boolean }
-    | { type: 'prompt.released'; heldId: string; reason: 'sent' | 'dropped' }
+    | { type: 'prompt.queued'; message: QueuedMessage; first?: boolean }
+    | { type: 'prompt.released'; queuedId: string; reason: 'sent' | 'dropped' }
     | {
         type: 'tool.started';
         toolCallId: string;
@@ -555,7 +555,7 @@ export type WbpEvent = EventBase &
         /**
          * What ACP itself says this call is: `read`, `edit`, `execute` and the
          * rest of `ToolKind`. Null when the agent did not say. Every rule in
-         * `said-what-it-ran.ts` guesses this from the tool's NAME, which only
+         * `tool-call-summary.ts` guesses this from the tool's NAME, which only
          * works for names it has heard of (bw-t26l.20).
          */
         acpKind?: string | null;
@@ -574,10 +574,10 @@ export type WbpEvent = EventBase &
         presented?: ChatWidget[];
       }
     /**
-     * How long this call has been running, as the brand counts it, and — when the call sent an agent
-     * away — what that agent is doing now, in its own words. The brand asks the
-     * helper's own conversation for a short present-tense line every half
-     * minute; it belongs on the row that sent it, not as another line in the
+     * How long this call has been running, as the provider counts it, and — when the call started a subagent
+     * — what that subagent is doing now, in its own words. The provider asks the
+     * subagent's own conversation for a short present-tense line every half
+     * minute; it belongs on the row that started it, not as another line in the
      * transcript (bw-7ks.22.2).
      */
     | {
@@ -589,22 +589,22 @@ export type WbpEvent = EventBase &
         terminal?: TerminalRun | null;
       }
     /**
-     * A piece of work the chat handed to something else, from the moment it is
-     * sent (docs/agent-workbench.md §8.2.7). One row in the panel, whatever the
-     * kind: a helper agent, a command left running, a watch, a scripted run are
+     * A subagent or background task the chat started, from the moment it is
+     * started (docs/agent-workbench.md §8.2.7). One row in the panel, whatever the
+     * kind: a subagent, a command left running, a watch, a scripted run are
      * all work the chat is waiting on, and the kind is a mark on the row rather
      * than a different list.
      *
-     * `toolCallId` names the call that sent it where there was one — a helper
-     * agent is a Task call and its row opens onto the same conversation the
+     * `toolCallId` names the call that started it where there was one — a subagent
+     * is a Task call and its row opens onto the same conversation the
      * transcript nests under that call. A command left running in the
      * background was never a call of its own, so it carries none.
      *
-     * `model` is what the sender knew at the time, which for a helper is
+     * `model` is what the caller knew at the time, which for a subagent is
      * usually nothing: the model it actually ran arrives with its first words
      * (their `message.model`) or with its result, and `agent.progress` carries
      * it up when it does. `effort` arrives the same way: Claude writes the
-     * level beside the model on every one of a helper's replies.
+     * level beside the model on every one of a subagent's replies.
      */
     | {
         type: 'agent.started';
@@ -613,7 +613,7 @@ export type WbpEvent = EventBase &
         kind: AgentKind;
         /** The brief, in the sender's own words. One line. */
         what: string;
-        /** Which kind of helper the kit was asked for, when it says. */
+        /** Which subagent type the SDK was asked for, when it says. */
         agentType: string | null;
         model: string | null;
         /** The reasoning effort it runs at, when anything has said. */
@@ -621,10 +621,10 @@ export type WbpEvent = EventBase &
       }
     /**
      * The numbers on a row, refreshed while it runs. Every field is what the
-     * kit last said, not a delta: a reader that missed one is not wrong after
+     * SDK last said, not a delta: a reader that missed one is not wrong after
      * the next.
      *
-     * `doing` is the helper's own present-tense line, asked of its own
+     * `doing` is the subagent's own present-tense line, asked of its own
      * conversation about twice a minute (bw-7ks.22.2). Left out rather than
      * sent empty, on the same terms as `tool.progress`: an absent line means
      * "still whatever it last said".
@@ -641,7 +641,7 @@ export type WbpEvent = EventBase &
         doing?: string;
         model?: string;
         effort?: string;
-        /** Set when the kit says this row is now running elsewhere, or is now in the background. */
+        /** Set when the SDK says this row is now running elsewhere, or is now in the background. */
         state?: AgentState;
       }
     /**
@@ -661,33 +661,33 @@ export type WbpEvent = EventBase &
         result: string | null;
       }
     /**
-     * A word the owner typed for a running agent, and where it actually went.
+     * A word the user typed for a running agent, and where it actually went.
      *
-     * Neither brand offers a private channel into a helper that is already
+     * Neither provider offers a private channel into a subagent that is already
      * running, so this event says what happened rather than what one would
-     * wish had: the message went to the chat that sent the helper, naming which
-     * helper it was for (docs/agent-workbench.md §8.2.7). Kept on the row,
-     * because a reader who typed it needs to see both that it was said and how
+     * wish had: the message went to the chat that started the subagent, naming which
+     * subagent it was for (docs/agent-workbench.md §8.2.7). Kept on the row,
+     * because a user who typed it needs to see both that it was said and how
      * it was said — a word drawn as delivered would be a lie about the road it
      * took.
      */
     | { type: 'agent.relayed'; agentId: string; text: string }
     /**
-     * What a helper is, said after it started: its kind, and the model and
+     * What a subagent is, said after it started: its kind, and the model and
      * effort it runs on. Each field is sent only when it is known.
      */
     | { type: 'agent.identified'; agentId: string; agentType?: string; model?: string; effort?: string | null }
     /**
      * A file changed. `before` and `after` are bounded on the wire, so for
      * anything but a small edit they are a prefix of the text and not the
-     * change; the change itself travels as `hunks` and the counts beside them,
-     * worked out before that cut (bw-vl3q.2).
+     * diff; the diff itself travels as `hunks` and the counts beside them,
+     * computed before truncation (bw-vl3q.2).
      */
     | ({ type: 'diff'; toolCallId: string; path: string; before: string; after: string; line?: number } & Partial<EditChange>)
     | { type: 'todo'; items: TodoItem[] }
     /**
-     * One picture. `messageId` names the message it belongs to; `toolCallId`
-     * names the call instead, for a tool that answered with a picture rather
+     * One image. `messageId` names the message it belongs to; `toolCallId`
+     * names the call instead, for a tool that answered with an image rather
      * than with words -- a screenshot, a rendered chart, a page it fetched.
      * Exactly one of the two is set.
      */
@@ -695,10 +695,10 @@ export type WbpEvent = EventBase &
     | { type: 'image.compare'; messageId: string; comparison: ImageComparison }
     | { type: 'widget'; messageId: string; widget: ChatWidget }
     /**
-     * A tool is asking to run. `parentToolCallId` is set when a SENT-OFF agent
-     * raised the question, and names the call that sent that agent — the same
+     * A tool is asking to run. `parentToolCallId` is set when a SUBAGENT
+     * raised the question, and names the call that started that subagent — the same
      * attribution every other line carries, so the question draws on the
-     * helper's own row and inside its own conversation instead of in the middle
+     * subagent's own row and inside its own conversation instead of in the middle
      * of its owner's (docs/agent-workbench.md §8.2.7).
      *
      * Optional on the same terms as `message.started`: almost every question in
@@ -763,7 +763,7 @@ export type WbpEvent = EventBase &
      * A line the app says about the chat itself, not the agent's own words.
      *
      * It carries the family it is drawn as, because the app's own asides are
-     * the one kind of machine line whose meaning is not written anywhere else:
+     * the one kind of system message whose meaning is not written anywhere else:
      * a note has the driver's name for it to sort on, and an aside has only its
      * sentence. One written before there were families is drawn as the app
      * speaking, which is what it is (bw-jkh2.5).
@@ -772,12 +772,12 @@ export type WbpEvent = EventBase &
     /**
      * Anything the machine says about ITSELF — compaction, a retry, a refusal,
      * a hook that failed, a mode that changed — and everything the driver had no
-     * name for. Nothing the brand sends is dropped: a kind with no translation
+     * name for. Nothing the provider sends is dropped: a kind with no translation
      * arrives here rather than nowhere, which is what lost the manager's
      * `/compact` answer (docs/agent-workbench.md §8.2.4).
      *
      * `rank` decides the drawing and nothing else: `note` is a grey line always
-     * on the page, `detail` is hidden until the reader asks for everything. Both
+     * on the page, `detail` is hidden until the user asks for everything. Both
      * are stored, because the log IS the transcript (§4).
      */
     | {
@@ -790,11 +790,11 @@ export type WbpEvent = EventBase &
         /**
          * Who this exact line is for, when the STATE decided it.
          *
-         * `rank` cannot carry the answer: it has two values, and an allowance
-         * filling up and an allowance that has stopped his work are two states
+         * `rank` cannot carry the answer: it has two values, and a usage limit
+         * filling up and a usage limit that has stopped their work are two states
          * of one kind that must land on different sides. The driver has the
          * state and settles it there; a note without this is one whose whole
-         * kind has a single reader, and `machine-lines.ts` says which
+         * kind has a single reader, and `system-messages.ts` says which
          * (bw-iiv6, docs/agent-workbench.md §8.2.4).
          */
         audience?: Audience;
@@ -812,18 +812,18 @@ export type WbpEvent = EventBase &
   );
 
 /**
- * What kind of thing the chat sent away (docs/agent-workbench.md §8.2.7).
+ * What kind of background work the chat started (docs/agent-workbench.md §8.2.7).
  *
- * The kit's own list of background work names four, and all four are work the
- * chat is waiting on: `helper` is an agent given a brief, `command` is a shell
+ * The SDK's own list of background work names four, and all four are work the
+ * chat is waiting on: `subagent` is an agent given a brief, `command` is a shell
  * command left running, `watch` is something reporting back on a change, `run`
- * is a script that drives agents of its own. Anything the kit invents later is
- * drawn as `helper`, which is what most of them are.
+ * is a script that drives agents of its own. Anything the SDK invents later is
+ * drawn as `subagent`, which is what most of them are.
  */
 /**
  * One endpoint an agent can be pointed at.
  *
- * The reader's question is never "which of five API types exist" — it is "am I
+ * The user's question is never "which of five API types exist" — it is "am I
  * on the API I think I am". A chat run against Bedrock, a Vertex project, or a
  * proxy costs different money and answers to a different account, and until
  * this was read the screen said nothing about it at all (bw-t26l.20).
@@ -835,12 +835,12 @@ export interface ApiProvider {
   current: { apiType: string; baseUrl: string } | null;
 }
 
-export type AgentKind = 'helper' | 'command' | 'watch' | 'run';
+export type AgentKind = 'subagent' | 'command' | 'watch' | 'run';
 
 /**
- * Where a piece of sent-off work has got to.
+ * Where a subagent or background task has got to.
  *
- * `waiting` is waiting on the reader — a helper that raised a permission ask —
+ * `waiting` is waiting on the user — a subagent that raised a permission ask —
  * and is the reason this is not a boolean: a row nobody is going to answer is
  * not a row that is working.
  */
@@ -862,14 +862,14 @@ export function isOver(state: AgentState): boolean {
 }
 
 /**
- * A way of steering one running piece of sent-off work
+ * A way of steering one running subagent or background task
  * (docs/agent-workbench.md §8.2.7).
  *
- * `stop` and `park` are the brand's own controls and are exact: one ends that
+ * `stop` and `park` are the provider's own controls and are exact: one ends that
  * agent alone, the other sends it to the background and hands the turn back —
  * drawn as Background, since nobody reading the row calls it parking. `say` is
  * a relay and nothing more — the typed words go to the chat that sent the agent,
- * naming which agent they are for, because that is the only road either brand
+ * naming which agent they are for, because that is the only road either provider
  * offers into one that is already running.
  */
 export type AgentControl = 'stop' | 'park' | 'say';
@@ -878,25 +878,25 @@ export type AgentControl = 'stop' | 'park' | 'say';
 export type NoteRank = 'note' | 'detail';
 
 /**
- * Which of the six families a machine line is drawn as — its colour and its
- * mark. What lands in each is `src/workbench/machine-lines.ts`; the name is
+ * Which of the six families a system message is drawn as — its colour and its
+ * mark. What lands in each is `src/workbench/system-messages.ts`; the name is
  * here because the wire carries it (docs/agent-workbench.md §8.2.4).
  */
 export type MachineFamily = 'stopped' | 'failed' | 'waiting' | 'memory' | 'background' | 'breathing';
 
 /**
- * Who a machine line is for.
+ * Who a system message is for.
  *
  * The families answer how bad a line is, and that is a different question from
- * whether the reader has anything to do about it: an allowance window opening
+ * whether the user has anything to do about it: a usage limit window opening
  * is news of a sort, and it is the machine's own news. Sorting by loudness
- * alone put most of what a chat drew by default on the reader's screen for no
- * reason he could act on — the count and the run behind it are in
+ * alone put most of what a chat drew by default on the user's screen for no
+ * reason they could act on — the count and the run behind it are in
  * docs/agent-workbench.md §8.2.4, written down once (bw-6jq5).
  *
- * `you` is a line he would act on, chase, or has just caused. `machine` is the
- * chat keeping its own books. Which one a kind is, is
- * `src/workbench/machine-lines.ts`; the name is here because the wire carries
+ * `you` is a line they would act on, chase, or has just caused. `machine` is the
+ * chat's own bookkeeping. Which one a kind is, is
+ * `src/workbench/system-messages.ts`; the name is here because the wire carries
  * it on the app's own asides.
  */
 export type Audience = 'you' | 'machine';
@@ -907,15 +907,15 @@ export type WbpEventType = WbpEvent['type'];
 /**
  * One signed-in provider account.
  *
- * A profile is one directory holding one account's login, so a profile belongs
- * to exactly one brand: two Claude accounts and one Codex account need no
+ * A profile is one directory containing one account's login, so a profile belongs
+ * to exactly one provider: two Claude accounts and one Codex account need no
  * pairing between them. The `system` profile is the directory the server
  * itself booted with — the account already signed into from a terminal — and
  * is the reason a fresh install has a working profile without creating one.
  */
 export interface ProfileChoice {
   id: string;
-  brand: Brand;
+  provider: Provider;
   name: string;
   system: boolean;
 }
@@ -927,7 +927,7 @@ export const SYSTEM_PROFILE = 'system';
  * Whether an account is signed in, as the provider itself answers it.
  *
  * `unknown` is the third state and is not "signed out": a provider that is not
- * installed, or that did not answer, has told us nothing, and drawing that as
+ * installed, or that did not respond, has told us nothing, and drawing that as
  * a signed-out account sends somebody to sign in to a program that is not
  * there.
  */
@@ -959,10 +959,10 @@ export interface SignInProgress {
 /** Whose provider settings a command is about: one account's directory or one checkout. */
 export type SettingsScope = { scope: 'account'; profileId?: string } | { scope: 'project'; projectPath: string; profileId?: string };
 
-/** Which file inside a scope a value is in. `managed` is read only. */
+/** The file inside a scope that holds a value. `managed` is read only. */
 export type SettingsLayer = 'managed' | 'user' | 'project' | 'local';
 
-/** Which file an MCP server is written in: the account's, the project's shared one, or the account's entry for that project. */
+/** The file an MCP server is defined in: the account's, the project's shared one, or the account's entry for that project. */
 /** `plugin`: bundled with a Claude plugin. `connector`: a claude.ai connector. Neither is removed here. */
 export type McpSource = 'user' | 'project' | 'local' | 'plugin' | 'connector';
 
@@ -973,7 +973,7 @@ export interface McpServer {
   plugin?: string;
   path: string;
   enabled: boolean;
-  /** Claude's answer on a project server: whether the reader has approved it. */
+  /** Claude's answer on a project server: whether the user has approved it. */
   approval?: 'approved' | 'pending' | 'rejected';
   transport: 'stdio' | 'http' | 'sse' | 'ws';
   /** Whether the CLI holds a usable sign-in for a remote server. Absent for stdio. */
@@ -994,7 +994,7 @@ export interface McpServer {
 }
 
 /**
- * A server one of this brand's other accounts defines.
+ * A server one of this provider's other accounts defines.
  *
  * Each account keeps its own servers and a chat loads only the ones its own
  * account holds, so a server added on one account is simply absent on the
@@ -1081,7 +1081,7 @@ export interface PluginCatalogue {
   entries: OfferedPlugin[];
   categories: PluginShelf[];
   marketplaces: PluginShelf[];
-  /** A marketplace that could not be read, and why. */
+  /** A marketplace that could not be loaded, and why. */
   unreachable?: string[];
 }
 
@@ -1181,12 +1181,12 @@ export type WbpCommand =
   | { type: 'agent-files.read'; path: string; projectPath?: string; profileId?: string }
   | { type: 'agent-files.write'; path: string; content: string; projectPath?: string; profileId?: string }
   | { type: 'agent-files.delete'; path: string; projectPath?: string; profileId?: string }
-  | ({ type: 'provider-settings.read'; brand: Brand } & SettingsScope)
+  | ({ type: 'provider-settings.read'; provider: Provider } & SettingsScope)
   | { type: 'mcp.catalogue'; search?: string }
-  | ({ type: 'mcp.add-from-catalogue'; brand: Brand; source: McpSource; entry: McpCatalogueEntry; id?: string; env?: Record<string, string> } & SettingsScope)
-  | ({ type: 'mcp.list'; brand: Brand } & SettingsScope)
+  | ({ type: 'mcp.add-from-catalogue'; provider: Provider; source: McpSource; entry: McpCatalogueEntry; id?: string; env?: Record<string, string> } & SettingsScope)
+  | ({ type: 'mcp.list'; provider: Provider } & SettingsScope)
   | { type: 'sudo.status'; id: string }
-  // With a challenge instead of an assertion, the owner approves with their
+  // With a challenge instead of an assertion, the user approves with their
   // password, in the password window of the computer Atelier runs on.
   | { type: 'sudo.approve'; id: string; assertion: RootGrantAssertion }
   | { type: 'sudo.approve'; id: string; challenge: string }
@@ -1198,47 +1198,47 @@ export type WbpCommand =
   // With no code, the server gets one through the system's password window.
   | { type: 'sudo.enroll'; code?: string; credentialId: string; publicKey: string }
   | { type: 'sudo.setup' }
-  | ({ type: 'mcp.add'; brand: Brand; source: McpSource; id: string; config: Record<string, unknown> } & SettingsScope)
-  | ({ type: 'mcp.remove'; brand: Brand; source: McpSource; id: string } & SettingsScope)
-  | ({ type: 'mcp.set-enabled'; brand: Brand; source: McpSource; id: string; enabled: boolean } & SettingsScope)
-  | ({ type: 'mcp.login'; brand: Brand; id: string } & SettingsScope)
-  | ({ type: 'mcp.logout'; brand: Brand; id: string } & SettingsScope)
-  | ({ type: 'extensions.list'; brand: Brand } & SettingsScope)
-  | ({ type: 'plugin.set-enabled'; brand: Brand; id: string; enabled: boolean } & SettingsScope)
-  | ({ type: 'plugin.install'; brand: Brand; id: string } & SettingsScope)
-  | ({ type: 'plugin.uninstall'; brand: Brand; id: string } & SettingsScope)
-  | ({ type: 'plugin.catalogue'; brand: Brand } & SettingsScope)
-  | ({ type: 'plugin.detail'; brand: Brand; id: string } & SettingsScope)
+  | ({ type: 'mcp.add'; provider: Provider; source: McpSource; id: string; config: Record<string, unknown> } & SettingsScope)
+  | ({ type: 'mcp.remove'; provider: Provider; source: McpSource; id: string } & SettingsScope)
+  | ({ type: 'mcp.set-enabled'; provider: Provider; source: McpSource; id: string; enabled: boolean } & SettingsScope)
+  | ({ type: 'mcp.login'; provider: Provider; id: string } & SettingsScope)
+  | ({ type: 'mcp.logout'; provider: Provider; id: string } & SettingsScope)
+  | ({ type: 'extensions.list'; provider: Provider } & SettingsScope)
+  | ({ type: 'plugin.set-enabled'; provider: Provider; id: string; enabled: boolean } & SettingsScope)
+  | ({ type: 'plugin.install'; provider: Provider; id: string } & SettingsScope)
+  | ({ type: 'plugin.uninstall'; provider: Provider; id: string } & SettingsScope)
+  | ({ type: 'plugin.catalogue'; provider: Provider } & SettingsScope)
+  | ({ type: 'plugin.detail'; provider: Provider; id: string } & SettingsScope)
   | { type: 'mcp.detail'; repository?: string }
-  | ({ type: 'plugin.install-from-catalogue'; brand: Brand; id: string; origin?: string; known?: boolean } & SettingsScope)
-  | ({ type: 'marketplace.add'; brand: Brand; source: string } & SettingsScope)
-  | ({ type: 'marketplace.remove'; brand: Brand; name: string } & SettingsScope)
-  | ({ type: 'provider-settings.write'; brand: Brand; layer: SettingsLayer; patch: Record<string, unknown> } & SettingsScope)
-  | { type: 'provider-defaults.read'; brand: Brand; profileId?: string }
+  | ({ type: 'plugin.install-from-catalogue'; provider: Provider; id: string; origin?: string; known?: boolean } & SettingsScope)
+  | ({ type: 'marketplace.add'; provider: Provider; source: string } & SettingsScope)
+  | ({ type: 'marketplace.remove'; provider: Provider; name: string } & SettingsScope)
+  | ({ type: 'provider-settings.write'; provider: Provider; layer: SettingsLayer; patch: Record<string, unknown> } & SettingsScope)
+  | { type: 'provider-defaults.read'; provider: Provider; profileId?: string }
   | {
       type: 'provider-defaults.write';
-      brand: Brand;
+      provider: Provider;
       kind: 'model' | 'effort' | 'permission' | 'autoApprove';
       value: string;
       profileId?: string;
     }
   | { type: 'providers.list' }
-  | { type: 'provider.authenticate'; brand: Brand; methodId: string }
-  | { type: 'provider.logout'; brand: Brand }
-  | { type: 'profiles.list'; brand: Brand }
-  | { type: 'profile.create'; brand: Brand; name: string }
-  | { type: 'profile.rename'; brand: Brand; profileId: string; name: string }
-  | { type: 'profile.delete'; brand: Brand; profileId: string }
-  | { type: 'profiles.standing'; brand: Brand }
-  | { type: 'profile.signin.start'; brand: Brand; profileId: string }
-  | { type: 'profile.signin.read'; brand: Brand; profileId: string }
-  | { type: 'profile.signin.paste'; brand: Brand; profileId: string; code: string }
-  | { type: 'profile.signin.cancel'; brand: Brand; profileId: string }
+  | { type: 'provider.authenticate'; provider: Provider; methodId: string }
+  | { type: 'provider.logout'; provider: Provider }
+  | { type: 'profiles.list'; provider: Provider }
+  | { type: 'profile.create'; provider: Provider; name: string }
+  | { type: 'profile.rename'; provider: Provider; profileId: string; name: string }
+  | { type: 'profile.delete'; provider: Provider; profileId: string }
+  | { type: 'profiles.standing'; provider: Provider }
+  | { type: 'profile.signin.start'; provider: Provider; profileId: string }
+  | { type: 'profile.signin.read'; provider: Provider; profileId: string }
+  | { type: 'profile.signin.paste'; provider: Provider; profileId: string; code: string }
+  | { type: 'profile.signin.cancel'; provider: Provider; profileId: string }
   | {
       type: 'session.start';
       projectId: string;
       projectPath: string;
-      brand: Brand;
+      provider: Provider;
       /** Where this chat's workers run: set, the chat is an orchestrator. */
       workers?: WorkersChoice;
       /** The orchestrator chat starting this one as its worker. */
@@ -1268,11 +1268,11 @@ export type WbpCommand =
       permissionMode?: string;
       effort?: string;
     }
-  /** `messageId` names the line for its whole life: the held row and the recorded message both keep it. */
-  | { type: 'prompt.send'; sessionId: string; messageId?: string; text: string; images?: ImagePayload[]; parts?: PromptPart[]; takeover?: boolean }
-  | { type: 'prompt.hold'; sessionId: string; messageId?: string; text: string; images?: ImagePayload[]; parts?: PromptPart[] }
-  | { type: 'prompt.drop'; sessionId: string; heldId: string }
-  | { type: 'prompt.push'; sessionId: string; heldId?: string; takeover?: boolean }
+  /** `messageId` identifies the message for its whole life: the queued row and the recorded message both keep it. */
+  | { type: 'prompt.send'; sessionId: string; messageId?: string; text: string; images?: ImagePayload[]; parts?: PromptPart[]; takeover?: boolean; workIn?: { new: true } | { path: string } }
+  | { type: 'prompt.queue'; sessionId: string; messageId?: string; text: string; images?: ImagePayload[]; parts?: PromptPart[] }
+  | { type: 'prompt.drop'; sessionId: string; queuedId: string }
+  | { type: 'prompt.push'; sessionId: string; queuedId?: string; takeover?: boolean }
   | { type: 'ask.answer'; sessionId: string; askId: string; optionId: string; value?: string }
   | { type: 'question.answer'; sessionId: string; requestId: string; response: QuestionResponse }
   | { type: 'plan.respond'; sessionId: string; proposalId: string; response: PlanResponse }
@@ -1290,7 +1290,7 @@ export type WbpCommand =
   | { type: 'session.delete'; sessionId: string }
   | { type: 'session.fork'; sessionId: string }
   /**
-   * Steering ONE piece of sent-off work, never the chat it belongs to
+   * Steering ONE subagent or background task, never the chat it belongs to
    * (docs/agent-workbench.md §8.2.7). `agentId` is the row's own id.
    *
    * `agent.say` is a relay: the sidecar sends the chat a turn naming which
@@ -1309,12 +1309,12 @@ export type WbpCommand =
   | { type: 'session.workers'; sessionId: string; workers: WorkersChoice | null }
   /** What an account offered last, for the models a chat's workers start on.
    *  A workflow, which has no chat, names its project instead. */
-  | { type: 'workers.models'; sessionId: string; brand: Brand; profileId?: string | null }
-  | { type: 'workers.models'; projectId: string; projectPath: string; brand: Brand; profileId?: string | null }
+  | { type: 'workers.models'; sessionId: string; provider: Provider; profileId?: string | null }
+  | { type: 'workers.models'; projectId: string; projectPath: string; provider: Provider; profileId?: string | null }
   | { type: 'session.model'; sessionId: string; model: string }
   | { type: 'session.effort'; sessionId: string; effort: string }
-  /** A `brand` other than the chat's own moves the chat to that provider. */
-  | { type: 'session.profile'; sessionId: string; profileId: string; brand?: Brand }
+  /** A `provider` other than the chat's own moves the chat to that provider. */
+  | { type: 'session.profile'; sessionId: string; profileId: string; provider?: Provider }
   | { type: 'session.collaboration-mode'; sessionId: string; mode: string }
   | { type: 'session.config-option'; sessionId: string; configId: string; value: boolean | string }
   | {
@@ -1324,10 +1324,10 @@ export type WbpCommand =
        * first message sent to it (docs/designs/app-shell.md §1.9).
        */
       type: 'session.open';
-      /** Ours when the app ran it; otherwise the brand's own id. */
+      /** Ours when the app ran it; otherwise the provider's own id. */
       sessionId?: string;
       externalId?: string;
-      brand: Brand;
+      provider: Provider;
       projectId: string;
       projectPath: string;
       title?: string | null;
@@ -1338,47 +1338,47 @@ export type WbpCommand =
     }
   | {
       type: 'session.resume';
-      /** Ours when the app ran it; otherwise the brand's own id. */
+      /** Ours when the app ran it; otherwise the provider's own id. */
       sessionId?: string;
       externalId?: string;
-      brand: Brand;
+      provider: Provider;
       projectId: string;
       projectPath: string;
     };
 
 /**
  * One offer in the restore list. `sessionId` is null for a chat this app never
- * ran — a session begun elsewhere, listed by the brand's own session index.
+ * ran — a session begun elsewhere, listed by the provider's own session index.
  */
 export interface RestoreRow {
   sessionId: string | null;
   externalId: string | null;
-  brand: Brand;
+  provider: Provider;
   model?: string | null;
-  /** What the conversation is called, in the brand's own words. */
+  /** What the conversation is called, in the provider's own words. */
   title: string | null;
   /**
    * What to call it on screen, which is never nothing.
    *
    * The server settles this for every row it sends (server, `notice::naming`):
    * the title if it has one, otherwise the folder it is working in, otherwise
-   * the agent holding it. Every screen that lists chats used to write
+   * the agent running it. Every screen that lists chats used to write
    * `?? 'Untitled chat'` for itself instead, and the tray drew rows that named
    * nothing anybody could act on (bw-altj). Draw this, not `title`.
    */
   name: string;
   lastActiveAt: string;
   /**
-   * When the PERSON last said something here, which is a different question
+   * When the USER last said something here, which is a different question
    * from when anything last happened.
    *
    * `lastActiveAt` moves for everything an agent does — a reply, a line of
    * thinking, a question about a tool — so rows shuffle under the manager's
-   * cursor while three agents write, and the chat he is actually talking in
-   * slides away from him (bw-zhs9). This one moves only when he speaks.
+   * cursor while three agents write, and the chat they are actually talking in
+   * slides away from them (bw-zhs9). This one moves only when they speak.
    *
-   * When nothing can say — a chat he has never typed into, or one whose record
-   * holds nothing of his within reach of its end — the sidecar puts
+   * When nothing can say — a chat they have never typed into, or one whose record
+   * holds nothing of their within reach of its end — the sidecar puts
    * `lastActiveAt` here, so a row is always orderable and the ones nothing is
    * known about behave exactly as the list behaves today. Absent altogether on
    * a row the browser built for itself out of the live stream.
@@ -1388,7 +1388,7 @@ export interface RestoreRow {
   origin: 'app' | 'terminal' | 'watcher';
   /**
    * Who began it, as its provider's own record says. `agent` is a chat another
-   * chat started to do a piece of work, and the list withholds those until the
+   * chat started to do a task, and the list withholds those until the
    * switch asks for them (§6.3.1). Null until the record has been read for it,
    * and `unknown` when only the adapter names it — neither is a reason to hide
    * a saved chat (bw-p61.17).
@@ -1400,8 +1400,8 @@ export interface RestoreRow {
   folder: string | null;
   branch: string | null;
   /**
-   * A live Claude Code process is holding this conversation right now —
-   * somebody is working in it, in a terminal or under another host.
+   * This conversation is open in a live Claude Code process right now, in a
+   * terminal or another host.
    *
    * Separate from `state` on purpose. `state` is what this app's own driver
    * knows and it is what the click on a row acts on (§6.3.3); a chat running
@@ -1422,19 +1422,18 @@ export interface RestoreRow {
    * word that means only "occupied" (bw-96is). Absent for the same reasons
    * `runningElsewhere` is.
    */
-  held?: HeldChat | null;
+  externalSession?: ExternalSession | null;
   /**
    * Our own driver's word for what this chat is doing, and when it started —
    * the two halves of the mark the chat's own bar draws.
    *
-   * On the row for the same reason the holder's are: the list draws the one
-   * reading (chat-state.ts) and it cannot draw it from half the facts. Without
+   * On the row for the same reason the external session's are: the list
+   * derives one state (chat-state.ts) and needs all of its inputs. Without
    * these a chat of ours read "Thinking" with no clock on the list and
    * "Pulling the branch apart 2m 14s" in the bar above it, which is two screens
-   * disagreeing about a chat the reader is looking at in one glance
-   * (bw-96is.31). Absent for the same reasons `runningElsewhere` is — and
-   * absent too on a row nothing of ours is attached to, which is what a held
-   * chat is.
+   * disagreeing about a chat the user sees at the same time (bw-96is.31).
+   * Absent for the same reasons `runningElsewhere` is, and also on a row with
+   * no driver of ours attached, such as a chat in an external session.
    */
   activity?: string | null;
   /**
@@ -1456,9 +1455,9 @@ export interface RestoreRow {
   workers?: WorkersChoice | null;
 }
 
-/** The owner's choice of where an orchestrator chat's workers run. */
+/** The user's choice of where an orchestrator chat's workers run. */
 export interface WorkersChoice {
-  brand: Brand;
+  provider: Provider;
   profileId?: string | null;
   model?: string | null;
   effort?: string | null;
@@ -1475,38 +1474,38 @@ export interface SessionFacts {
   /** Where the conversation was originally created; immutable across resumes. */
   origin: 'app' | 'terminal' | 'watcher';
   /** The immutable coding-agent implementation that owns this conversation. */
-  brand: Brand;
+  provider: Provider;
   /**
-   * The brand's own id for this conversation, which is what says whether the
-   * chat on the screen is one of the ones a live process is holding — the
-   * running set is named in the brand's ids, not ours (bw-dmxj.6).
+   * The provider's own id for this conversation, which is what says whether the
+   * chat on the screen is open in a live external process; the
+   * running set is named in the provider's ids, not ours (bw-dmxj.6).
    */
   externalId: string | null;
   /**
-   * Whether a live process was holding this conversation when the chat was
-   * opened.
+   * Whether this conversation was open in another live process when the chat
+   * was opened.
    *
    * The same truth arrives on the app-wide stream, but a beat later, and the
-   * writing box has to refuse from the first frame it draws: a message sent in
+   * message input has to refuse from the first frame it draws: a message sent in
    * that gap wakes a SECOND agent on the conversation, which is the whole thing
    * the box is there to prevent (bw-dmxj.8). The stream then keeps it current —
    * this says only what was true at open.
    */
   runningElsewhere: boolean;
   /**
-   * What the program holding it says it is doing, when one is — the same
+   * What the external program says it is doing, when there is one — the same
    * reading the app-wide stream carries, said here so a chat opened by its own
    * address draws a moving mark from its first frame instead of a beat later
    * (bw-96is).
    */
-  held: HeldChat | null;
+  externalSession: ExternalSession | null;
   title: string | null;
   cwd: string | null;
   folder: string | null;
   branch: string | null;
   /** The project the chat belongs to. */
   projectPath?: string;
-  /** The chat's folder is gone, as a worktree deleted from under it is. */
+  /** The chat's folder has been removed, as a worktree deleted from under it is. */
   folderMissing?: boolean;
   /** The branch that folder most likely had, to make it again on. */
   restoreBranch?: string | null;
@@ -1525,17 +1524,17 @@ export type WatchFrame =
   /** A chat that has just come into existence, before it has said anything. */
   | { kind: 'opened'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null } }
   /**
-   * Every conversation a live process is holding right now, by the tool's own
+   * Every conversation open in a live external process right now, by the tool's own
    * id for it, each with what that process says it is doing — sent once when
    * the stream opens and again whenever the set or what any of them is doing
    * changes. Unlike the other frames this is not about sessions this app
    * drives: a chat being typed at in a terminal has no row in our store to
-   * carry an event, and it is exactly the chat the reader is looking for
+   * carry an event, and it is exactly the chat the user is looking for
    * (bw-dmxj.5). The whole set each time, because it is small — one entry per
    * running chat on the machine — and a set is unambiguous where a
    * started/stopped pair after a missed frame is not.
    */
-  | { kind: 'running'; holds: HeldChat[] }
+  | { kind: 'running'; sessions: ExternalSession[] }
   /**
    * The tools' own session folders have changed — a conversation written that
    * this app did not write, or one of them added to. A bare word, said no more
@@ -1561,7 +1560,7 @@ export type WatchFrame =
    * and says it to every page at the same moment, so a chat sitting silent
    * shows the same number as the one being worked in (plan-usage.ts, bw-dmoe).
    */
-  | { kind: 'usage'; brand?: Brand; profile?: string | null; usage: PlanUsage }
+  | { kind: 'usage'; provider?: Provider; profile?: string | null; usage: PlanUsage }
   | { kind: 'event'; event: WbpEvent };
 
 /** A chat that touched a card, as the card's own side of the join lists it. */
@@ -1570,7 +1569,7 @@ export interface LinkedChat {
   title: string | null;
   /** What to call it, settled by the server (server, `notice::naming`). */
   name: string;
-  brand: Brand | null;
+  provider: Provider | null;
   lastActiveAt: string | null;
   projectId: string | null;
 }
@@ -1581,8 +1580,8 @@ export interface LinkedChat {
  * it was given.
  *
  * Enough for the screen to say the call in its own words — the one classifier
- * every card in a transcript is drawn through (`said-what-it-ran.ts`). Strings
- * arrive cut short: this ends up on one line of a status, and a `Write` call's
+ * every card in a transcript is drawn through (`tool-call-summary.ts`). Strings
+ * arrive truncated: this ends up on one line of a status, and a `Write` call's
  * argument is a whole file.
  */
 export interface RanCall {
@@ -1592,7 +1591,7 @@ export interface RanCall {
 
 export interface SessionSummary {
   id: string;
-  brand: Brand;
+  provider: Provider;
   externalId: string | null;
   projectId: string;
   projectPath: string;
@@ -1603,7 +1602,7 @@ export interface SessionSummary {
   collaborationMode?: string | null;
   title: string | null;
   /**
-   * What to call it, settled by the server's one rule: the owner's own name,
+   * What to call it, settled by the server's one rule: the user's own name,
    * else the project's chat name template, else the title or folder
    * (server, `chat_name`). Absent from an older server.
    */
@@ -1612,20 +1611,20 @@ export interface SessionSummary {
   createdAt: string;
   lastActiveAt: string;
   /**
-   * When the person last sent a message into this chat, as the sidecar's own
-   * store recorded it. Absent for a chat he has never sent into from here —
+   * When the user last sent a message into this chat, as the sidecar's own
+   * store recorded it. Absent for a chat they have never sent into from here —
    * one begun in a terminal, or one only ever read (bw-zhs9).
    */
   lastSpokeAt?: string | null;
 }
 
 /**
- * The model picker's own top row: not a model, but "whatever the brand would
- * have picked". The kit's model list carries it, the header shows it for a chat
+ * The model picker's own top row: not a model, but "whatever the provider would
+ * have picked". The SDK's model list carries it, the header shows it for a chat
  * nobody has pinned a model to, and choosing it takes the model key out of the
  * owner's settings rather than writing this word into them.
  */
-export const BRAND_DEFAULT_MODEL = 'default';
+export const PROVIDER_DEFAULT_MODEL = 'default';
 
 /**
  * A fresh v4 UUID, for anything the browser names itself: a chat about to be
@@ -1657,7 +1656,7 @@ export function newId(): string {
 export function startingChat(
   projectId: string,
   projectPath: string,
-  brand: Brand,
+  provider: Provider,
   workingIn?: string | null,
   /** The account to run on. Left off, and for the system profile, the chat
    *  runs on the directory the server booted with. */
@@ -1672,7 +1671,7 @@ export function startingChat(
     type: 'session.start',
     projectId,
     projectPath,
-    brand,
+    provider,
   };
   if (sessionId) command.sessionId = sessionId;
   const where = workingIn?.replace(/\/+$/, '');
@@ -1711,11 +1710,11 @@ export function laterOf(mine: string, theirs: string | null | undefined): string
 }
 
 /**
- * The clock the list runs on: when the person himself last spoke in a chat, or
+ * The clock the list runs on: when the user themselves last spoke in a chat, or
  * failing that when anything last happened in it.
  *
- * Every row has one. A chat he has never typed into, one whose record holds
- * nothing of his within reach, and a row an older sidecar built before the
+ * Every row has one. A chat they have never typed into, one whose record holds
+ * nothing of their within reach, and a row an older sidecar built before the
  * second clock existed all fall back to `lastActiveAt` and behave exactly as
  * the whole list behaved before (bw-zhs9).
  *
@@ -1725,8 +1724,8 @@ export function laterOf(mine: string, theirs: string | null | undefined): string
  *
  * The time printed on the row is deliberately not this clock. That one answers
  * "when did anything last happen here", which is what a reader wants of a chat
- * whose agent is working while he waits; where the row sits still answers "when
- * did he last speak", so that work does not shuffle the list under his cursor
+ * whose agent is working while they wait; where the row sits still answers "when
+ * did they last speak", so that work does not shuffle the list under their cursor
  * (bw-t26l.22).
  */
 export function whenHeSpoke(row: RestoreRow): string {
@@ -1734,7 +1733,7 @@ export function whenHeSpoke(row: RestoreRow): string {
 }
 
 /**
- * The later of two answers to "when did he last speak", either of which may be
+ * The later of two answers to "when did they last speak", either of which may be
  * silence.
  *
  * Silence is not a time and must not become one. A row whose clock is unknown
@@ -1749,20 +1748,20 @@ export function laterSpoke(ours: string | null | undefined, theirs: string | nul
 
 /**
  * The order of the restore list: chats somebody is working in right now, then
- * everything else, each half by the last time he spoke in it.
+ * everything else, each half by the last time they spoke in it.
  *
  * Date alone is the wrong order for this list. It answers "what happened most
- * recently", and the reader's question is "where is the work" — a chat that has
+ * recently", and the user's question is "where is the work" — a chat that has
  * been running for an hour writes no more often than one that was read a minute
  * ago, and the list draws only a screenful, so the running one was not merely
  * lower down, it was not drawn at all.
  *
  * "What happened last" is the wrong clock for the half below, too. Every reply,
  * every line of thinking, every question about a tool moved a row, so three
- * agents at work shuffled the list under the manager's cursor and the chat he
- * was talking in slid away from him mid-sentence. The rows go by when HE last
+ * agents at work shuffled the list under the manager's cursor and the chat they
+ * was talking in slid away from them mid-sentence. The rows go by when THEY last
  * spoke instead: a chat whose agent has been writing for ten minutes sits
- * exactly where it sat before the agent started, and only a message he sends
+ * exactly where it sat before the agent started, and only a message they send
  * carries a chat to the top (bw-zhs9).
  *
  * Both sides sort: the sidecar when it builds the list, the screen again after

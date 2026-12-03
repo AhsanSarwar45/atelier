@@ -6,13 +6,15 @@
 //! of each chat's recent words and tool calls and, for each watcher, how
 //! much of it the watcher has read. A watcher runs at a turn's end, when a
 //! compaction starts, every `intervalSeconds` and after `toolCalls` tool
-//! calls, but only when the chat said something since its last run; Run
-//! now runs it regardless. The engine also tells a chat its ledger again
+//! calls, but only when the chat said something since its last run, and no
+//! sooner than `cooldownSeconds` after its last run on that chat. A turn that
+//! answers a watcher's own message does not run it again. Run now runs it
+//! regardless. The engine also tells a chat its ledger again
 //! when a compaction ends, and marks work a stopped chat left in progress
 //! as abandoned.
 //!
 //! Each watcher runs in a side chat of its own, started on the watched chat's
-//! account, model and effort unless the owner picked others (`runsOn`). A
+//! account, model and effort unless the user picked others (`runsOn`). A
 //! run is a turn of that chat: the check goes in as its prompt and its reply
 //! is read back. The chat can be opened and stopped like any other, is never
 //! a worker, and is never watched itself.
@@ -33,15 +35,40 @@ use tokio::sync::mpsc;
 
 // --- Presets -----------------------------------------------------------------------
 
-const SCRIBE: &str = "You are the scribe of this chat's topic ledger. Read the chat's new activity and record each thing it tried, measured, decided, researched or ruled out that the ledger does not already hold, as entries with every field their type requires. Copy facts the chat stated; never invent a number, a source or an explanation. A tried entry the chat threw away keeps the technical explanation the chat gave for why the outcome differed from what it expected; when it gave none, leave explanation empty. Work the chat is still doing is an in-progress entry. Do not warn.";
+const SCRIBE: &str = "You are the scribe of this chat's topic ledger. Read the chat's new activity and record each thing it tried, measured, decided, researched or ruled out that the ledger does not already hold, as entries with every field their type requires. Copy facts the chat stated; never invent a number, a source or an explanation. A tried entry the chat discarded keeps the technical explanation the chat gave for why the outcome differed from what it expected; when it gave none, leave explanation empty. Work the chat is still doing is an in-progress entry. Do not warn.";
 const REDUNDANCY: &str = "You are the redundancy guard. Warn when the chat's new activity repeats an approach the ledger already holds as tried, ruled out or decided, or redoes a measurement or research the ledger already has. Cite the entry by its number and say in one or two sentences what it found. Retrying an unexplained attempt to find out why it failed is not a repeat. Do not record entries.";
 const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity works against what it was asked to do: work outside the request, against a limit it was given, or on something it was told to leave alone. Quote the words of the request it conflicts with exactly in `asked`. A later request replaces an earlier one it contradicts. Do not record entries, and say nothing when the work fits what was asked.";
 
 const PERFORMANCE: &str = "You are the performance guard. Read the chat's new activity for what its work costs: a frame time, a pass or system's milliseconds, memory, load time, a request's latency, a build's length. Judge each number against what the work is part of, as an experienced engineer would at a glance: the frame or request budget it shares, and how much of that a part of this size should take. Grass, one effect among many in a scene, taking 50 ms of a 16.6 ms frame is far over; it should cost a few milliseconds at most. Raise a concern when a number is out of proportion to its share, when it got worse and the chat did not remark on it, or when the chat calls a cost fine that is not. Quote the number or words in `quote` exactly as they appear, and say what a reasonable cost would be and why. When the chat has not measured work whose cost matters, ask it to. Say nothing when the costs are reasonable or the chat already knows and is dealing with them. Do not record entries.";
 
-const REPLY_SHAPE: &str = r#"Reply with JSON only, in this shape:
-{"entries": [ENTRY], "warnings": [{"entry": N, "topic": "slug", "text": "..."}], "drift": [{"asked": "the words of the request", "text": "..."}], "concerns": [{"quote": "the chat's words or output it is about", "text": "..."}], "asks": ["a question for the chat"]}
-Leave a list empty when you have nothing for it. ENTRY is one of:
+const VERIFICATION: &str = "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest wait for the chat's turn to end. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one you raised before, and nothing when the evidence holds. Do not record entries.";
+
+/// What a watcher may send back. A preset's `returns` lists the kinds its
+/// job covers; one that does not say returns every kind.
+pub(super) const KINDS: [&str; 5] = ["entries", "warnings", "drift", "concerns", "asks"];
+
+/// The shortest time between two runs of a watcher on one chat, for a
+/// preset that does not say.
+pub(super) const COOLDOWN: u64 = 180;
+
+/// The reply shape a watcher is asked for, containing only the kinds it returns.
+fn reply_shape(returns: &[String]) -> String {
+    let field = |kind: &str| match kind {
+        "entries" => r#""entries": [ENTRY]"#,
+        "warnings" => r#""warnings": [{"entry": N, "topic": "slug", "text": "..."}]"#,
+        "drift" => r#""drift": [{"asked": "the words of the request", "text": "..."}]"#,
+        "concerns" => r#""concerns": [{"quote": "the chat's words or output it is about", "text": "...", "urgent": false}]"#,
+        _ => r#""asks": ["a question for the chat"]"#,
+    };
+    let fields: Vec<&str> = KINDS.iter().filter(|kind| returns.iter().any(|r| r == *kind)).map(|kind| field(kind)).collect();
+    let mut shape = format!("Reply with JSON only, in this shape:\n{{{}}}\nLeave a list empty when you have nothing for it.", fields.join(", "));
+    if returns.iter().any(|r| r == "entries") {
+        shape.push_str(&format!(" {ENTRY_TYPES}"));
+    }
+    shape
+}
+
+const ENTRY_TYPES: &str = r#"ENTRY is one of:
 - {"type": "tried", "approach", "expected", "actual", "verdict": "kept|discarded|unexplained", "evidence", "explanation", "commit", "files": []}
 - {"type": "measured", "metric", "unit", "method": "the command run", "commit", "input", "hardware", "build", "files": [], "result": {"runs", "warmup", "min", "median", "max"}}
 - {"type": "decided", "question", "options": [{"option", "rejected"}], "choice", "reason", "decided_by": "agent|owner", "relies_on": [N], "revisit_if"}
@@ -49,19 +76,76 @@ Leave a list empty when you have nothing for it. ENTRY is one of:
 - {"type": "ruled-out", "approach", "reason", "relies_on": [N], "revisit_if"}
 - {"type": "in-progress", "approach", "expected"}"#;
 
-fn preset(id: &str, name: &str, prompt: &str, triggers: Value) -> Value {
-    json!({"id": id, "name": name, "prompt": prompt, "scope": "tree", "triggers": triggers, "output": "notice", "builtIn": true})
+fn preset(id: &str, name: &str, prompt: &str, triggers: Value, returns: &[&str]) -> Value {
+    json!({"id": id, "name": name, "prompt": prompt, "scope": "tree", "triggers": triggers, "returns": returns, "output": "notice", "builtIn": true})
 }
 
 /// The presets every chat is offered.
 pub fn built_in() -> Vec<Value> {
-    let busy = json!({"events": ["turn-end", "compaction", "worker-report"], "intervalSeconds": 600, "toolCalls": 30});
+    let all = ["turn-end", "compaction", "worker-report"];
+    let ends = ["turn-end", "worker-report"];
     vec![
-        preset("scribe", "Scribe", SCRIBE, busy.clone()),
-        preset("redundancy", "Redundancy guard", REDUNDANCY, busy),
-        preset("drift", "Drift guard", DRIFT, json!({"events": ["turn-end"], "intervalSeconds": 900, "toolCalls": 0})),
-        preset("performance", "Performance guard", PERFORMANCE, json!({"events": ["turn-end", "worker-report"], "intervalSeconds": 900, "toolCalls": 0})),
+        preset("scribe", "Scribe", SCRIBE, json!({"events": all, "intervalSeconds": 600, "toolCalls": 0, "cooldownSeconds": 300}), &["entries", "asks"]),
+        // Tool calls catch a repeat while it is under way, before it costs a whole turn.
+        preset("redundancy", "Redundancy guard", REDUNDANCY, json!({"events": all, "intervalSeconds": 600, "toolCalls": 30, "cooldownSeconds": 120}), &["warnings"]),
+        preset("drift", "Drift guard", DRIFT, json!({"events": ["turn-end"], "intervalSeconds": 900, "toolCalls": 0, "cooldownSeconds": 300}), &["drift"]),
+        preset("performance", "Performance guard", PERFORMANCE, json!({"events": ends, "intervalSeconds": 900, "toolCalls": 0, "cooldownSeconds": 300}), &["concerns", "asks"]),
+        preset("verification", "Verification guard", VERIFICATION, json!({"events": ends, "intervalSeconds": 0, "toolCalls": 0, "cooldownSeconds": 120}), &["concerns"]),
     ]
+}
+
+/// `from` for a line a watcher sends into a chat, naming the watcher, so a
+/// turn that only answers it does not run the watcher again.
+fn sent_by(watcher: &Watcher, label: impl Into<String>) -> Value {
+    let mut from = from("watcher", label);
+    from["watcher"] = json!({"session": watcher.session, "id": watcher.id});
+    from
+}
+
+/// Watchers and presets saved before `returns` and `cooldownSeconds` existed
+/// get them once: a copy of a built-in gets the built-in's, any other every
+/// kind and the default cooldown. After this every one carries its own.
+async fn fill_settings(state: &WorkbenchState) {
+    match write(state, fill_rows).await {
+        Ok(0) => {}
+        Ok(count) => tracing::info!(count, "watchers and presets given their reply kinds and cooldown"),
+        Err(error) => tracing::warn!(error = error.message, "watchers and presets could not be given their reply kinds and cooldown"),
+    }
+}
+
+/// `fill_settings` on the database: how many rows it filled.
+fn fill_rows(db: &rusqlite::Connection) -> Result<usize, String> {
+    let fill = |value: &mut Value, id: &str| -> bool {
+        let known = built_in().into_iter().find(|b| b["id"] == id);
+        let mut changed = false;
+        if value.get("returns").is_none() {
+            value["returns"] = known.as_ref().map_or_else(|| json!(KINDS), |b| b["returns"].clone());
+            changed = true;
+        }
+        if value["triggers"].is_object() && value["triggers"].get("cooldownSeconds").is_none() {
+            value["triggers"]["cooldownSeconds"] = known.as_ref().map_or_else(|| json!(COOLDOWN), |b| b["triggers"]["cooldownSeconds"].clone());
+            changed = true;
+        }
+        changed
+    };
+    let mut count = 0;
+    for (table, key, column) in [("watcher", "session", "config"), ("watcher_preset", "scope_key", "preset")] {
+        let rows: Vec<(String, String, String)> = {
+            let mut statement = db.prepare(&format!("SELECT {key}, id, {column} FROM {table}")).map_err(|e| e.to_string())?;
+            let found = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).map_err(|e| e.to_string())?;
+            found.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+        };
+        for (owner, id, text) in rows {
+            let Ok(mut value) = serde_json::from_str::<Value>(&text) else { continue };
+            if !value.is_object() || !fill(&mut value, &id) {
+                continue;
+            }
+            db.execute(&format!("UPDATE {table} SET {column} = ?1 WHERE {key} = ?2 AND id = ?3"), rusqlite::params![value.to_string(), owner, id])
+                .map_err(|e| e.to_string())?;
+            count += 1;
+        }
+    }
+    Ok(count)
 }
 
 async fn presets(state: &WorkbenchState, project: &str) -> Result<Vec<Value>, ApiError> {
@@ -85,14 +169,18 @@ pub(crate) struct Handle {
     /// Watchers running now, as (owner chat, watcher), with the chat each
     /// reads, why it runs and since when.
     checking: Arc<Mutex<HashMap<(String, String), Value>>>,
-    /// Runs the owner stopped, as (owner chat, watcher).
+    /// Runs the user stopped, as (owner chat, watcher).
     stopping: Arc<Mutex<HashSet<(String, String)>>>,
+    /// One turn at a time in each watcher's own chat, as (owner chat,
+    /// watcher). Runs on several chats start together, and a reply read off
+    /// a shared chat would otherwise go to every one of them.
+    turns: Arc<Mutex<HashMap<(String, String), Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl Handle {
     pub(crate) fn new() -> Self {
         let (sender, receiver) = mpsc::unbounded_channel();
-        Handle { sender, receiver: Arc::new(Mutex::new(Some(receiver))), checking: Arc::default(), stopping: Arc::default() }
+        Handle { sender, receiver: Arc::new(Mutex::new(Some(receiver))), checking: Arc::default(), stopping: Arc::default(), turns: Arc::default() }
     }
 
     fn send(&self, message: Message) {
@@ -108,7 +196,7 @@ fn field<'a>(ask: &'a Value, key: &str) -> Option<&'a str> {
 
 async fn chat(state: &WorkbenchState, id: &str) -> Result<Session, ApiError> {
     state.database().get_session(id.to_string()).await?
-        .ok_or_else(|| ApiError::from(format!("{id} is not a chat Atelier knows")))
+        .ok_or_else(|| ApiError::from(format!("@chat:{id}: chat not found.")))
 }
 
 pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Value>) -> Result<Json<Value>, ApiError> {
@@ -128,13 +216,13 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let wanted = field(&ask, "preset").ok_or_else(|| ApiError::from("preset is required".to_string()))?;
             let all = presets(&state, &session.project_id).await?;
             let mut config = all.into_iter().find(|p| p["id"] == wanted).ok_or_else(|| {
-                ApiError::from(format!("{wanted} is not a preset; use scribe, redundancy, drift, performance or one saved for this project"))
+                ApiError::from(format!("{wanted} is not a preset; use scribe, redundancy, drift, performance, verification or a project preset"))
             })?;
             if let Some(fields) = config.as_object_mut() {
                 fields.remove("savedIn");
                 fields.remove("replaces");
             }
-            // It runs on the chat's own account and model until the owner picks others.
+            // It runs on the chat's own account and model until the user picks others.
             config["runsOn"] = runs_on_of(&session);
             if let Some(triggers) = ask.get("triggers").filter(|t| t.is_object()) {
                 for (key, value) in triggers.as_object().unwrap() {
@@ -176,8 +264,8 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         "configure" => {
             let id = watcher()?;
             let wanted = ask.get("runsOn").filter(|v| v.is_object()).ok_or_else(|| ApiError::from("runsOn is required".to_string()))?;
-            let brand = field(wanted, "brand").ok_or_else(|| ApiError::from("runsOn.brand is required".to_string()))?;
-            let mut runs_on = json!({"brand": brand});
+            let provider = field(wanted, "provider").ok_or_else(|| ApiError::from("runsOn.provider is required".to_string()))?;
+            let mut runs_on = json!({"provider": provider});
             for key in ["profileId", "model", "effort"] {
                 runs_on[key] = json!(field(wanted, key));
             }
@@ -231,7 +319,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
 
 /// The account, model and effort of chat `session`, for a watcher of it to run on.
 fn runs_on_of(session: &Session) -> Value {
-    json!({"brand": session.brand, "profileId": session.profile, "model": session.model, "effort": session.effort})
+    json!({"provider": session.provider, "profileId": session.profile, "model": session.model, "effort": session.effort})
 }
 
 /// The side chat watcher `id` of chat `owner` runs in, when it has one.
@@ -245,7 +333,7 @@ async fn side_of(state: &WorkbenchState, owner: &str, id: &str) -> Option<String
     }).await.ok().flatten()
 }
 
-/// Close a watcher's side chat if it runs, then delete it as the owner's own delete does.
+/// Close a watcher's side chat if it runs, then delete it as the user's own delete does.
 async fn discard(state: &WorkbenchState, id: &str) {
     let named = || serde_json::Map::from_iter([("sessionId".into(), json!(id))]);
     if state.registry.has_driver(id).await {
@@ -259,7 +347,7 @@ async fn discard(state: &WorkbenchState, id: &str) {
             tracing::warn!(chat = id, %error, "a watcher's chat could not be removed");
         }
     }
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
 }
 
 fn runs_of(db: &rusqlite::Connection, session: &str, watcher: &str, most: usize) -> Result<Vec<Value>, String> {
@@ -336,7 +424,7 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
         json!({
             "id": id, "name": config["name"], "status": status, "lastRun": last.map(|(at, _)| at),
             "warnings": warnings, "paused": paused, "triggers": config["triggers"], "scope": config["scope"],
-            "runs": runs, "entries": entries, "chat": config["chat"], "brand": runs_on["brand"], "provider": runs_on["brand"],
+            "runs": runs, "entries": entries, "chat": config["chat"], "provider": runs_on["provider"],
             "profile": runs_on["profileId"], "model": runs_on["model"], "effort": runs_on["effort"],
             "current": current,
         })
@@ -355,7 +443,11 @@ struct Watcher {
     events: Vec<String>,
     interval: u64,
     tool_calls: u64,
+    /// The shortest time between two runs on one chat.
+    cooldown: Duration,
     paused: bool,
+    /// The kinds of reply it may send back; any other kind is ignored.
+    returns: Vec<String>,
 }
 
 async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
@@ -369,6 +461,10 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
     rows.into_iter().map(|(session, id, config, paused)| {
         let config: Value = serde_json::from_str(&config).unwrap_or_default();
         let triggers = &config["triggers"];
+        let returns = match config["returns"].as_array() {
+            Some(kinds) => kinds.iter().filter_map(Value::as_str).filter(|k| KINDS.contains(k)).map(str::to_string).collect(),
+            None => KINDS.iter().map(|kind| kind.to_string()).collect(),
+        };
         Watcher {
             session,
             name: config["name"].as_str().unwrap_or(&id).to_string(),
@@ -378,7 +474,9 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
             events: triggers["events"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
             interval: triggers["intervalSeconds"].as_u64().unwrap_or(0),
             tool_calls: triggers["toolCalls"].as_u64().unwrap_or(0),
+            cooldown: Duration::from_secs(triggers["cooldownSeconds"].as_u64().unwrap_or(COOLDOWN)),
             paused,
+            returns,
         }
     }).collect()
 }
@@ -448,12 +546,21 @@ impl Activity {
     }
 }
 
+/// Whether `watcher` ran on this chat less than its cooldown ago.
+fn cooling(watcher: &Watcher, cursor: &Cursor) -> bool {
+    cursor.ran.is_some_and(|ran| ran.elapsed() < watcher.cooldown)
+}
+
 /// What a watcher has read of one chat.
 struct Cursor {
     version: u64,
     tools: u64,
     last: Instant,
+    /// When it last ran here, for its cooldown.
+    ran: Option<Instant>,
     running: bool,
+    /// An event that came while it ran or cooled down: it runs once both end.
+    waiting: Option<String>,
 }
 
 struct Engine {
@@ -465,6 +572,11 @@ struct Engine {
     sides: HashSet<String>,
     states: HashMap<String, String>,
     cursors: HashMap<(String, String, String), Cursor>,
+    /// The watcher, as `(session, id)`, whose line started a chat's latest
+    /// prompt: the turn that answers it does not run that watcher again.
+    prompted_by: HashMap<String, (String, String)>,
+    /// Lines watchers sent into a chat: not the chat's own activity.
+    from_watchers: HashMap<String, HashSet<String>>,
     finished: mpsc::UnboundedSender<(String, String, String)>,
 }
 
@@ -476,6 +588,7 @@ pub(super) fn start(state: WorkbenchState) {
     handle.spawn(async move {
         use tokio::sync::broadcast::error::RecvError;
         let (finished, mut done) = mpsc::unbounded_channel();
+        fill_settings(&state).await;
         let mut engine = Engine {
             watchers: configs(&state).await,
             state,
@@ -484,6 +597,8 @@ pub(super) fn start(state: WorkbenchState) {
             sides: HashSet::new(),
             states: HashMap::new(),
             cursors: HashMap::new(),
+            prompted_by: HashMap::new(),
+            from_watchers: HashMap::new(),
             finished,
         };
         let mut tick = tokio::time::interval(Duration::from_millis(250));
@@ -538,7 +653,7 @@ impl Engine {
     async fn follow(&mut self, chat: &str, event: &crate::workbench::protocol::Event) {
         let fields = &event.fields;
         let text = |key: &str| fields.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-        if !matches!(event.kind, EventKind::TextDelta | EventKind::ToolStarted | EventKind::ToolCompleted | EventKind::SessionState) {
+        if !matches!(event.kind, EventKind::MessageStarted | EventKind::TextDelta | EventKind::ToolStarted | EventKind::ToolCompleted | EventKind::SessionState) {
             return;
         }
         // Known before the tick asks which watchers cover the chat.
@@ -547,8 +662,24 @@ impl Engine {
             return;
         }
         match event.kind {
+            EventKind::MessageStarted if text("role") == "user" => {
+                let watcher = fields.get("from").filter(|from| from["kind"] == "watcher").map(|from| &from["watcher"]);
+                match watcher.and_then(|w| Some((w["session"].as_str()?.to_string(), w["id"].as_str()?.to_string()))) {
+                    Some(key) => {
+                        self.prompted_by.insert(chat.to_string(), key);
+                        self.from_watchers.entry(chat.to_string()).or_default().insert(text("messageId"));
+                    }
+                    // The user or anyone else spoke after it: the turn is theirs too.
+                    None => {
+                        self.prompted_by.remove(chat);
+                    }
+                }
+            }
             EventKind::TextDelta => {
                 let message = text("messageId");
+                if self.from_watchers.get(chat).is_some_and(|sent| sent.contains(&message)) {
+                    return;
+                }
                 self.activity.entry(chat.to_string()).or_default().said(&message, &text("text"));
             }
             EventKind::ToolStarted => {
@@ -558,7 +689,7 @@ impl Engine {
                 self.activity.entry(chat.to_string()).or_default().tool(format!("[tool] {title}: {input}"));
             }
             EventKind::ToolCompleted => {
-                // What a command printed: a bench's numbers are often only there.
+                // The command's output: a bench's numbers are often only there.
                 let output = match fields.get("output") {
                     Some(Value::String(output)) => output.clone(),
                     Some(Value::Null) | None => return,
@@ -576,12 +707,14 @@ impl Engine {
                 let now = text("state");
                 let before = self.states.insert(chat.to_string(), now.clone());
                 let parent = self.parent(chat).await;
-                if before.as_deref() == Some("summarising") && now != "summarising" {
+                // Only a turn that goes on after its compaction is told; one
+                // the user stopped (or that ended) is not started again.
+                if before.as_deref() == Some("compacting") && is_mid_turn(&now) {
                     let state = self.state.clone();
                     let id = chat.to_string();
-                    tokio::spawn(async move { tell_ledger(&state, &id).await });
+                    tokio::spawn(async move { tell_ledger(&state, &id, true).await });
                 }
-                if now == "summarising" && before.as_deref() != Some("summarising") {
+                if now == "compacting" && before.as_deref() != Some("compacting") {
                     self.fire(chat, parent.as_deref(), &["compaction"], "compaction");
                 }
                 if matches!(now.as_str(), "stopped" | "errored") {
@@ -592,6 +725,8 @@ impl Engine {
                     && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now.as_str());
                 if ended && !continues(event) {
                     self.fire(chat, parent.as_deref(), &["turn-end", "worker-report"], "turn-end");
+                    self.prompted_by.remove(chat);
+                    self.from_watchers.remove(chat);
                 }
             }
             _ => {}
@@ -599,14 +734,26 @@ impl Engine {
     }
 
     /// Run each watcher of `chat` listening for one of `events`, when the
-    /// chat said something since it last ran.
+    /// chat said something since it last ran. One running or cooling down
+    /// runs once it is free; one whose own line started the turn does not.
     fn fire(&mut self, chat: &str, parent: Option<&str>, events: &[&str], trigger: &str) {
+        let version = self.activity.get(chat).map_or(0, |a| a.version);
+        let answering = self.prompted_by.get(chat).cloned();
         for watcher in self.covering(chat, parent) {
             let listens = watcher.events.iter().any(|e| {
                 // A worker's report is its turn's end, heard by its orchestrator's watcher.
                 events.contains(&e.as_str()) && (e != "worker-report" || watcher.session != chat)
             });
-            if listens && self.dirty(&watcher, chat) {
+            if !listens || answering.as_ref().is_some_and(|(session, id)| *session == watcher.session && *id == watcher.id) {
+                continue;
+            }
+            let cursor = self.cursor(&watcher, chat);
+            if version <= cursor.version {
+                continue;
+            }
+            if cursor.running || cooling(&watcher, cursor) {
+                cursor.waiting.get_or_insert_with(|| trigger.to_string());
+            } else {
                 self.launch(&watcher, chat, trigger);
             }
         }
@@ -614,13 +761,7 @@ impl Engine {
 
     fn cursor(&mut self, watcher: &Watcher, chat: &str) -> &mut Cursor {
         self.cursors.entry((watcher.session.clone(), watcher.id.clone(), chat.to_string()))
-            .or_insert_with(|| Cursor { version: 0, tools: 0, last: Instant::now(), running: false })
-    }
-
-    fn dirty(&mut self, watcher: &Watcher, chat: &str) -> bool {
-        let version = self.activity.get(chat).map_or(0, |a| a.version);
-        let cursor = self.cursor(watcher, chat);
-        !cursor.running && version > cursor.version
+            .or_insert_with(|| Cursor { version: 0, tools: 0, last: Instant::now(), ran: None, running: false, waiting: None })
     }
 
     fn tick(&mut self) {
@@ -630,10 +771,16 @@ impl Engine {
             let (version, tools) = self.activity.get(&chat).map_or((0, 0), |a| (a.version, a.tools));
             for watcher in self.covering(&chat, parent.as_deref()) {
                 let cursor = self.cursor(&watcher, &chat);
-                if cursor.running || version <= cursor.version {
+                if cursor.running || cooling(&watcher, cursor) {
                     continue;
                 }
-                if watcher.tool_calls > 0 && tools.saturating_sub(cursor.tools) >= watcher.tool_calls {
+                if version <= cursor.version {
+                    cursor.waiting = None;
+                    continue;
+                }
+                if let Some(trigger) = cursor.waiting.take() {
+                    self.launch(&watcher, &chat, &trigger);
+                } else if watcher.tool_calls > 0 && tools.saturating_sub(cursor.tools) >= watcher.tool_calls {
                     self.launch(&watcher, &chat, "tool-calls");
                 } else if watcher.interval > 0 && cursor.last.elapsed() >= Duration::from_secs(watcher.interval) {
                     self.launch(&watcher, &chat, "interval");
@@ -671,7 +818,9 @@ impl Engine {
         cursor.version = version;
         cursor.tools = tools;
         cursor.last = Instant::now();
+        cursor.ran = Some(cursor.last);
         cursor.running = true;
+        cursor.waiting = None;
         let key = (watcher.session.clone(), watcher.id.clone(), chat.to_string());
         let (state, watcher, chat, trigger, finished) =
             (self.state.clone(), watcher.clone(), chat.to_string(), trigger.to_string(), self.finished.clone());
@@ -754,7 +903,7 @@ async fn side_chat(state: &WorkbenchState, watcher: &Watcher) -> Result<String, 
         }
     }
     let owner = state.database().get_session(watcher.session.clone()).await?
-        .ok_or_else(|| format!("{} is gone", watcher.session))?;
+        .ok_or_else(|| format!("{} has been removed", watcher.session))?;
     let (key_owner, key_id) = (watcher.session.clone(), watcher.id.clone());
     let config: Value = read(state, move |db| {
         Ok(db.query_row("SELECT config FROM watcher WHERE session = ?1 AND id = ?2", rusqlite::params![key_owner, key_id], |row| row.get::<_, String>(0))
@@ -766,7 +915,7 @@ async fn side_chat(state: &WorkbenchState, watcher: &Watcher) -> Result<String, 
         ("sessionId".into(), json!(id)),
         ("projectId".into(), json!(owner.project_id)),
         ("projectPath".into(), json!(owner.project_path)),
-        ("brand".into(), json!(runs_on["brand"].as_str().unwrap_or(&owner.brand))),
+        ("provider".into(), json!(runs_on["provider"].as_str().unwrap_or(&owner.provider))),
         ("title".into(), json!(watcher.name)),
         ("parentSessionId".into(), json!(owner.id)),
         ("origin".into(), json!("watcher")),
@@ -792,17 +941,20 @@ async fn side_chat(state: &WorkbenchState, watcher: &Watcher) -> Result<String, 
             rusqlite::params![key_owner, key_id, chat],
         ).map_err(|e| e.to_string())
     }).await.map_err(|e| e.message)?;
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
     Ok(id)
 }
 
 /// Ask `prompt` as a turn of the watcher's chat and read its reply; `None`
-/// when the owner stopped the turn.
+/// when the user stopped the turn.
 async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String) -> Result<Option<String>, String> {
     use crate::workbench::actor::SessionUpdate;
     use tokio::sync::broadcast::error::RecvError;
-    let side = side_chat(state, watcher).await?;
     let key = (watcher.session.clone(), watcher.id.clone());
+    // Locked until the reply is read: one run at a time creates, prompts and reads the chat.
+    let turn = state.watchers.turns.lock().unwrap().entry(key.clone()).or_default().clone();
+    let _turn = turn.lock().await;
+    let side = side_chat(state, watcher).await?;
     state.watchers.stopping.lock().unwrap().remove(&key);
     let mut updates = state.database().subscribe_session(&side);
     tell_chat(state, &side, prompt, from("watcher", format!("{} check", watcher.name)), When::TurnEnd).await;
@@ -810,7 +962,7 @@ async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String
     let mut begun = false;
     loop {
         if Instant::now() >= deadline {
-            return Err("the watcher's chat did not answer in time".into());
+            return Err("the watcher's chat did not respond in time".into());
         }
         let ended = match tokio::time::timeout(Duration::from_secs(5), updates.recv()).await {
             Ok(Ok(SessionUpdate::Event(event))) if event.kind == EventKind::SessionState && !continues(&event) => {
@@ -841,9 +993,9 @@ async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String
     state.database().last_reply(side).await?.map(Some).ok_or_else(|| "the watcher's chat did not reply".into())
 }
 
-/// One run; `false` when the owner stopped it.
+/// One run; `false` when the user stopped it.
 async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str, result: &mut Value) -> Result<bool, String> {
-    let session = state.database().get_session(chat.to_string()).await?.ok_or_else(|| format!("{chat} is gone"))?;
+    let session = state.database().get_session(chat.to_string()).await?.ok_or_else(|| format!("{chat} has been removed"))?;
     let found = sections(state, &session).await.map_err(|e| e.message)?;
     let asks = state.database().asks(session.id.clone()).await?;
     let id = session.id.clone();
@@ -853,15 +1005,22 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         .collect();
     let name = crate::workbench::chat_name::name_session(&session);
     let prompt = format!(
-        "{}\n\n{REPLY_SHAPE}\n\nWhat the chat was asked to do:\n{}\n\nLedger (topics: {}):\n{}\n\nThe chat \"{name}\"'s new activity:\n{}\n",
+        "{}\n\n{}\n\nWhat the chat was asked to do:\n{}\n\nLedger (topics: {}):\n{}\n\nThe chat \"{name}\"'s new activity:\n{}\n",
         watcher.prompt,
+        reply_shape(&watcher.returns),
         asked_lines(&tasks, &asks),
         found.iter().map(|(t, _)| t.slug.as_str()).collect::<Vec<_>>().join(", "),
         if lines.is_empty() { "(empty)".to_string() } else { lines.join("\n") },
         if said.trim().is_empty() { "(nothing new)" } else { said },
     );
     let Some(reply) = ask_side_chat(state, watcher, prompt).await? else { return Ok(false) };
-    let reply = reply_json(&reply).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
+    let mut reply = reply_json(&reply).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
+    // A kind the watcher does not return is dropped, whatever it wrote.
+    for kind in KINDS {
+        if !watcher.returns.iter().any(|r| r == kind) {
+            reply[kind] = json!([]);
+        }
+    }
     let orchestrator = session.parent_session_id.clone();
     let label = watcher.name.clone();
 
@@ -891,11 +1050,11 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         let ask = format!(
             "#{n} in {slug}, \"{title}\", was dropped without a reason. Why did the outcome differ from what you expected? Find the technical cause with evidence (a profile, a measurement, a log), then record it: atelier tool ledger explain {slug} {n}"
         );
-        tell_chat(state, chat, format!("Ledger: why did #{n} fail?\n\n{}", block(&ask)), from("watcher", label.clone()), When::TurnEnd).await;
+        tell_chat(state, chat, format!("Ledger: why did #{n} fail?\n\n{}", block(&ask)), sent_by(watcher, label.clone()), When::TurnEnd).await;
         if let Some(orchestrator) = &orchestrator {
             let line = format!("Worker \"{name}\": #{n} unexplained");
             let details = format!("Worker \"{name}\" ({chat}) dropped #{n} in {slug}, \"{title}\", without explaining why it turned out as it did. It was asked to find out why.");
-            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(&details)), from("watcher", line), When::TurnEnd).await;
+            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(&details)), sent_by(watcher, line), When::TurnEnd).await;
         }
     }
 
@@ -920,12 +1079,14 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         result["drift"].as_array_mut().unwrap().push(json!({"asked": line, "text": text}));
     }
     let mut concerned = Vec::new();
+    let mut urgent = false;
     for concern in reply["concerns"].as_array().into_iter().flatten() {
         let quote = concern["quote"].as_str().unwrap_or("").trim().to_string();
         let text = concern["text"].as_str().unwrap_or("").trim().to_string();
         if text.is_empty() {
             continue;
         }
+        urgent |= concern["urgent"] == true;
         concerned.push(if quote.is_empty() { text.clone() } else { format!("\"{quote}\": {text}") });
         result["concerns"].as_array_mut().unwrap().push(json!({"quote": quote, "text": text}));
     }
@@ -945,23 +1106,57 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         let what = if !cited.is_empty() {
             format!("repeats {}", cited.join(", "))
         } else if !drifted.is_empty() {
-            "off course".to_string()
+            "drift".to_string()
         } else {
             "check this".to_string()
         };
         let line = format!("{label}: {what}");
         let message = format!("{line}\n\n{}", block(&body.join("\n\n")));
-        tell_chat(state, chat, message, from("watcher", line.clone()), When::Now).await;
+        // A repeat or drift goes in now; a concern waits for the turn's end unless urgent.
+        let when = if warned.is_empty() && drifted.is_empty() && !urgent { When::TurnEnd } else { When::Now };
+        tell_chat(state, chat, message, sent_by(watcher, line.clone()), when).await;
         if let Some(orchestrator) = &orchestrator {
             let all: Vec<&str> = warned.iter().chain(&drifted).chain(&concerned).map(String::as_str).collect();
             let details = format!("Worker \"{name}\" ({chat}) was told by {label}:\n{}", all.join("\n"));
             let line = format!("Worker \"{name}\": {label}: {what}");
-            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), from("watcher", line), When::TurnEnd).await;
+            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), sent_by(watcher, line), When::TurnEnd).await;
         }
     }
     for ask in reply["asks"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|a| !a.trim().is_empty()) {
-        tell_chat(state, chat, format!("{label} asks\n\n{}", block(ask)), from("watcher", format!("{label} asks")), When::TurnEnd).await;
+        tell_chat(state, chat, format!("{label} asks\n\n{}", block(ask)), sent_by(watcher, format!("{label} asks")), When::TurnEnd).await;
     }
     Ok(true)
 }
 
+#[cfg(test)]
+mod fill_tests {
+    use super::*;
+
+    #[test]
+    fn watchers_and_presets_saved_before_reply_kinds_and_cooldown_get_them_once() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        ledger::ensure_schema(&db).unwrap();
+        let old = |events: &str| json!({"name": "x", "prompt": "p", "triggers": {"events": [events], "intervalSeconds": 600, "toolCalls": 30}}).to_string();
+        db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES ('a', 'scribe', ?1, 'now')", [old("turn-end")]).unwrap();
+        db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES ('a', 'api-guard', ?1, 'now')", [old("turn-end")]).unwrap();
+        db.execute("INSERT INTO watcher_preset (scope_key, id, preset) VALUES ('install', 'scribe', ?1)", [old("compaction")]).unwrap();
+        let kept = json!({"name": "y", "prompt": "p", "returns": ["drift"], "triggers": {"events": [], "cooldownSeconds": 60}}).to_string();
+        db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES ('a', 'mine', ?1, 'now')", [kept.clone()]).unwrap();
+
+        assert_eq!(fill_rows(&db).unwrap(), 3);
+        let config = |table: &str, column: &str, id: &str| -> Value {
+            let text: String = db.query_row(&format!("SELECT {column} FROM {table} WHERE id = ?1"), [id], |row| row.get(0)).unwrap();
+            serde_json::from_str(&text).unwrap()
+        };
+        let scribe = config("watcher", "config", "scribe");
+        assert_eq!(scribe["returns"], json!(["entries", "asks"]));
+        assert_eq!(scribe["triggers"]["cooldownSeconds"], 300);
+        assert_eq!(scribe["triggers"]["toolCalls"], 30, "the user's own triggers changed");
+        let custom = config("watcher", "config", "api-guard");
+        assert_eq!(custom["returns"], json!(KINDS));
+        assert_eq!(custom["triggers"]["cooldownSeconds"], COOLDOWN);
+        assert_eq!(config("watcher_preset", "preset", "scribe")["returns"], json!(["entries", "asks"]));
+        assert_eq!(config("watcher", "config", "mine").to_string(), kept, "a watcher that had both was changed");
+        assert_eq!(fill_rows(&db).unwrap(), 0, "a second fill changed rows again");
+    }
+}

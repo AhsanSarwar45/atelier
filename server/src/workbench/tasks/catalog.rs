@@ -11,9 +11,10 @@
 //! of its tasks; a project's list replaces the install's.
 //!
 //! Agents change types with `atelier task types create|edit|disable|enable`;
-//! each change keeps the file as it was, so the owner can undo it. A task
+//! each change keeps the file as it was, so the user can undo it. A task
 //! keeps the items it was created with: changing a type never touches one.
 
+use crate::workbench::store::legacy_names;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -45,10 +46,10 @@ pub struct Entry {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catalog {
     entries: Vec<Entry>,
-    /// The types turned off, by the install or the project, in the order
+    /// The types disabled, by the install or the project, in the order
     /// they would be listed.
     off: Vec<String>,
-    /// Of those, the ones the install turned off: a project cannot turn
+    /// Of those, the ones the install disabled: a project cannot turn
     /// them back on.
     off_install: Vec<String>,
 }
@@ -103,19 +104,27 @@ impl Catalog {
         for entry in &mut entries {
             for layer in &layers {
                 for item in layer["items"][&entry.name].as_array().into_iter().flatten() {
-                    let id = item["id"].as_str().unwrap_or_default();
-                    entry.items.retain(|kept| kept["id"].as_str() != Some(id));
-                    entry.items.push(item.clone());
+                    let mut item = item.clone();
+                    let id = legacy_names::current_task_type_id(item["id"].as_str().unwrap_or_default()).to_string();
+                    if item.get("id").is_some_and(Value::is_string) {
+                        item["id"] = json!(id);
+                    }
+                    entry.items.retain(|kept| kept["id"].as_str() != Some(id.as_str()));
+                    entry.items.push(item);
                 }
             }
             for layer in &layers {
                 if let Some(skills) = layer["skills"][&entry.name].as_array() {
-                    entry.skills = skills.iter().filter_map(|id| id.as_str().map(str::to_string)).collect();
+                    entry.skills = skills
+                        .iter()
+                        .filter_map(|id| id.as_str().map(|id| legacy_names::current_task_type_id(id).to_string()))
+                        .collect();
                 }
             }
             for layer in &layers {
                 for off in layer["disabled_items"][&entry.name].as_array().into_iter().flatten() {
-                    entry.items.retain(|kept| kept["id"] != *off);
+                    let off = off.as_str().map_or_else(|| off.clone(), |id| json!(legacy_names::current_task_type_id(id)));
+                    entry.items.retain(|kept| kept["id"] != off);
                 }
             }
         }
@@ -215,7 +224,7 @@ fn text<'a>(change: &'a Value, key: &str, what: &str) -> Result<&'a str, String>
         .ok_or_else(|| format!("{key} is required: {what}"))
 }
 
-/// Default items as given: each `{id, text, checks?}`, ids unique.
+/// Requirements as given: each `{id, text, checks?}`, ids unique.
 fn check_items(items: &Value, at: &str) -> Result<Vec<Value>, String> {
     let list = items.as_array().ok_or_else(|| format!("{at} must be a list of {{id, text, checks?}}"))?;
     let mut seen = Vec::new();
@@ -234,7 +243,7 @@ fn check_items(items: &Value, at: &str) -> Result<Vec<Value>, String> {
             super::checks::parse_checks(checks, &format!("{path}.checks"))?;
         }
         if seen.contains(&id) {
-            return Err(format!("{path}: id \"{id}\" is used twice"));
+            return Err(format!("{path}: duplicate id \"{id}\""));
         }
         seen.push(id);
     }
@@ -252,7 +261,7 @@ fn check_skills(skills: &Value, at: &str) -> Result<Vec<String>, String> {
                 skill.as_str().unwrap_or(&skill.to_string())));
         }
         if seen.iter().any(|kept| kept == id) {
-            return Err(format!("{at}[{index}]: skill \"{id}\" is named twice"));
+            return Err(format!("{at}[{index}]: duplicate skill \"{id}\""));
         }
         seen.push(id.to_string());
     }
@@ -297,7 +306,7 @@ pub fn change_with_id(global: &Path, project: Option<&Path>, change: &Value) -> 
             }
             let name = text(made, "name", "lowercase letters, digits and underscores")?;
             if types::find(name).is_some() {
-                return Err(format!("\"{name}\" is a built-in type; change its default items or skills with `atelier task types edit {name}`"));
+                return Err(format!("\"{name}\" is a built-in type; edit its requirements or skills with `atelier task types edit {name}`"));
             }
             if !valid_name(name) {
                 return Err(format!("type name \"{name}\" must start with a letter and use lowercase letters, digits and underscores (up to 40)"));
@@ -350,7 +359,7 @@ pub fn change_with_id(global: &Path, project: Option<&Path>, change: &Value) -> 
                     .get_mut("types")
                     .and_then(Value::as_array_mut)
                     .and_then(|made| made.iter_mut().find(|made| made["name"] == name))
-                    .ok_or_else(|| format!("\"{name}\" was made by the other scope; change its {key} there"))?;
+                    .ok_or_else(|| format!("\"{name}\" is defined in the other scope; edit its {key} there"))?;
                 if key == "description" && value.as_str().is_none_or(|text| text.trim().is_empty()) {
                     return Err("description must be one line of text".into());
                 }
@@ -361,7 +370,7 @@ pub fn change_with_id(global: &Path, project: Option<&Path>, change: &Value) -> 
                 said.push(key.to_string());
             }
             if said.is_empty() {
-                return Err("nothing to change: give items, skills, description, code or review".into());
+                return Err("nothing to change: provide items, skills, description, code or review".into());
             }
             format!("Changed type \"{name}\" for the {scope}: {}.", said.join(", "))
         }
@@ -378,7 +387,7 @@ pub fn change_with_id(global: &Path, project: Option<&Path>, change: &Value) -> 
                 }
                 None => {
                     if !on && name == "general" {
-                        return Err("general cannot be turned off: it is the type for work no other type fits".into());
+                        return Err("general cannot be disabled: it is the type for work no other type fits".into());
                     }
                     let list = row.entry("disabled").or_insert_with(|| json!([]));
                     toggle(list, name, on);
@@ -389,7 +398,7 @@ pub fn change_with_id(global: &Path, project: Option<&Path>, change: &Value) -> 
         other => return Err(format!("action must be create, edit, disable or enable, not \"{other}\"")),
     };
     if file == before {
-        return Ok((format!("{summary} Nothing was different."), None));
+        return Ok((format!("{summary} No changes."), None));
     }
     write(&path, &file)?;
     let id = remember(&dir, &before, &summary)?;
@@ -429,7 +438,7 @@ fn set_skills(row: &mut Map<String, Value>, name: &str, skills: Vec<String>) {
 
 fn toggle(list: &mut Value, name: &str, on: bool) {
     let Some(names) = list.as_array_mut() else { return };
-    names.retain(|value| value.as_str() != Some(name));
+    names.retain(|value| value.as_str().map(legacy_names::current_task_type_id) != Some(name));
     if !on {
         names.push(json!(name));
     }
@@ -476,7 +485,7 @@ pub fn undone(global: &Path, project: Option<&Path>, scope: &str) -> Result<Vec<
     Ok(read(&dir.join(HISTORY))?["undone"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_string)).collect())
 }
 
-/// The owner's undo: put the scope's file back as it was before its last
+/// The user's undo: put the scope's file back as it was before its last
 /// change. Returns what was undone.
 pub fn undo(global: &Path, project: Option<&Path>, scope: &str) -> Result<String, String> {
     undo_change(global, project, scope, None)
@@ -523,7 +532,7 @@ pub fn undo_change(global: &Path, project: Option<&Path>, scope: &str, id: Optio
     Ok(format!("Undid: {}", last["summary"].as_str().unwrap_or("the last change")))
 }
 
-/// The chat card for a change: what changed and its id, for the owner's Undo.
+/// The chat card for a change: what changed and its id, for the user's Undo.
 pub fn widget(project: &str, scope: &str, summary: &str, id: &str) -> Result<String, String> {
     crate::workbench::media::widget_block(&json!({
         "type": "taskTypes", "projectId": project, "scope": scope, "summary": summary, "change": id,

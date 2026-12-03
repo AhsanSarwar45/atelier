@@ -44,7 +44,7 @@ fn git(cwd: &Path, args: &[&str]) {
 fn chat(id: &str, title: &str, folder: &Path) -> Session {
     let folder = folder.display().to_string();
     serde_json::from_value(json!({
-        "id": id, "brand": "claude", "externalId": null, "projectId": "live-project",
+        "id": id, "provider": "claude", "externalId": null, "projectId": "live-project",
         "projectPath": folder, "cwd": folder, "model": null, "permissionMode": "default",
         "effort": null, "collaborationMode": null, "profile": null, "title": title,
         "state": "idle", "origin": "app",
@@ -171,9 +171,9 @@ async fn an_agent_lists_shows_saves_and_deletes_workflows() {
     assert!(listed.contains("Review a PR") && !listed.contains("Review pull request"), "{listed}");
 
     // Editing: the JSON `show --json` prints is what `save` takes back.
-    let held: serde_json::Value = serde_json::from_str(&app.ok(&["workflow", "show", "review", "--json"], None)).unwrap();
-    assert_eq!(held["name"], "Review a PR");
-    let mut edited = held.clone();
+    let shown: serde_json::Value = serde_json::from_str(&app.ok(&["workflow", "show", "review", "--json"], None)).unwrap();
+    assert_eq!(shown["name"], "Review a PR");
+    let mut edited = shown.clone();
     edited["name"] = "Review and ship".into();
     app.ok(&["workflow", "save"], Some(&edited.to_string()));
     assert!(app.ok(&["workflow", "show", "review"], None).contains("Review and ship"));
@@ -224,7 +224,7 @@ async fn an_agent_lists_and_deletes_worktrees() {
     let listed = app.ok(&["worktree", "list"], None);
     assert!(listed.contains(worktree.to_str().unwrap()) && listed.contains("job"), "{listed}");
     app.ok(&["worktree", "delete", worktree.to_str().unwrap()], None);
-    assert!(!worktree.exists(), "the worktree folder is gone");
+    assert!(!worktree.exists(), "the worktree folder has been removed");
     assert!(!app.ok(&["worktree", "list"], None).contains(worktree.to_str().unwrap()));
     assert!(app.refused(&["worktree", "delete", app.repo.to_str().unwrap()], None).contains("main"), "the project's own folder is not a worktree to delete");
 }
@@ -258,5 +258,5 @@ async fn an_agent_reads_and_writes_settings_but_not_remote_access() {
     let again: Value = serde_json::from_str(&app.ok(&["settings", "get", "search"], None)).unwrap();
     assert_eq!(again, search);
     assert!(app.refused(&["settings", "get", "nope"], None).contains("nope"));
-    assert!(app.refused(&["settings", "set", "remote"], Some("{}")).contains("owner"));
+    assert!(app.refused(&["settings", "set", "remote"], Some("{}")).contains("the user"));
 }

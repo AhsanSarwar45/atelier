@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe('resuming after a usage limit', () => {
-  it('is off until turned on, and turning it on saves it', async () => {
+  it('is off until enabled, and enabling it saves it', async () => {
     limitSettings.mockResolvedValue({ autoResume: false });
     saveLimitSettings.mockResolvedValue({ autoResume: true });
     render(<LimitSettings />);

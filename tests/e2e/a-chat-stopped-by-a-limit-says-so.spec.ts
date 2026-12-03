@@ -4,24 +4,24 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { command, openChatTab } from './fixture-held';
+import { command, openChatTab } from './fixture-external';
 
 /**
  * The word a chat wears in the list when the provider refused its turn.
  *
- * The manager, with the chat open and the notice on its own page saying he had
+ * The manager, with the chat open and the notice on its own page saying they had
  * hit a session limit and naming the hour it lifts: "in the sidebar, it doesn't
  * show 'limit reached status' and isntead shows 'failed'". Two readings of one
  * chat, disagreeing on the same screen, because every failed turn published
  * `errored` / `Failed` whatever had gone wrong.
  *
  * A session limit cannot be reached on demand — it needs the account's real
- * allowance to be spent — so the refusal driven here is the other one this
+ * usage limit to be spent — so the refusal driven here is the other one this
  * stack can produce for real: the run's provider config is a scratch directory
  * of its own with nobody signed in, so a prompt comes back a genuine ACP
  * failure over the real transport. That is the same path, the same code and the
- * same fault; only the condition differs, and which word each condition gets is
- * held where the words are (`provider_messages.rs`, and the test that keeps its
+ * same fault; only the condition differs, and the label for each condition is
+ * defined with the other labels (`provider_messages.rs`, and the test that keeps its
  * vocabulary in step with the screen's).
  *
  * Before this fix the chip on that row read `Failed`. It reads the condition
@@ -59,7 +59,7 @@ test('a chat the provider refused wears the reason, not a bare failure', async (
 
   try {
     const started = await command(request, {
-      type: 'session.start', projectId: project.id, projectPath: project.path, brand: 'claude',
+      type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude',
     });
     expect(started.ok, `could not start a chat: ${started.body}`).toBe(true);
     const id = started.said.id!;

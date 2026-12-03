@@ -3,7 +3,7 @@
 //!
 //! One question, one answer. The menu asks `GET /api/workbench/mention` once per
 //! keystroke and draws what comes back, grouped by kind, in the order it comes.
-//! Everything asked about is already held in memory: the task list, the chat list, the library's skills, and the file listing `/api/fs/find`
+//! Everything searched is already in memory: the task list, the chat list, the library's skills, and the file listing `/api/fs/find`
 //! keeps. So a keystroke costs a scan of a few thousand short strings, not a
 //! disk or a process.
 //!
@@ -77,7 +77,7 @@ pub struct Offer {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub brand: Option<String>,
+    pub provider: Option<String>,
     #[serde(rename = "projectId", skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
     #[serde(skip)]
@@ -86,7 +86,7 @@ pub struct Offer {
 
 impl Offer {
     fn new(kind: Kind, id: String, label: String, score: i32) -> Offer {
-        Offer { kind, id, label, detail: String::new(), folder: None, status: None, brand: None, project_id: None, score }
+        Offer { kind, id, label, detail: String::new(), folder: None, status: None, provider: None, project_id: None, score }
     }
 }
 
@@ -203,7 +203,7 @@ pub fn chats(sessions: &[(Session, String)], wanted: &str, here: Option<&str>, p
             let score = by_name.into_iter().chain(by_id).max()?;
             let local = project_id == Some(session.project_id.as_str());
             let mut offer = Offer::new(Kind::Chat, session.id.clone(), name.clone(), score * 2 + i32::from(local));
-            offer.brand = Some(session.brand.clone());
+            offer.provider = Some(session.provider.clone());
             offer.project_id = Some(session.project_id.clone());
             // Two chats in one folder often share a name; when each was last
             // used is what tells them apart in the menu.
@@ -259,7 +259,7 @@ pub fn diffs(changed: &[(String, String)], wanted: &str, limit: usize) -> Vec<Of
     let wanted = wanted.to_lowercase();
     let offers = changed
         .iter()
-        // A path the reference cannot carry whole would be inserted cut short.
+        // A path the reference cannot carry whole would be inserted truncated.
         .filter(|(path, _)| crate::workbench::references::diff_path_writable(path))
         .filter_map(|(path, status)| {
             let (folder, name) = match path.rsplit_once('/') {
@@ -308,25 +308,27 @@ pub fn scoped(typed: &str) -> (Option<Kind>, &str) {
 /// change: the chat list and a folder's skills. Typing `@stand` asks five
 /// times in a second, and five reads of the same list are one read kept.
 pub struct Kept<T> {
-    held: std::sync::Mutex<std::collections::BTreeMap<String, (std::time::Instant, std::sync::Arc<T>)>>,
+    entries: std::sync::Mutex<std::collections::BTreeMap<String, (std::time::Instant, std::sync::Arc<T>)>>,
     fresh_for: std::time::Duration,
 }
 
 impl<T> Kept<T> {
     pub const fn new(fresh_for: std::time::Duration) -> Kept<T> {
-        Kept { held: std::sync::Mutex::new(std::collections::BTreeMap::new()), fresh_for }
+        Kept {
+            entries: std::sync::Mutex::new(std::collections::BTreeMap::new()), fresh_for }
     }
 
     pub fn get(&self, key: &str) -> Option<std::sync::Arc<T>> {
-        let held = self.held.lock().unwrap_or_else(|e| e.into_inner());
-        held.get(key).filter(|(at, _)| at.elapsed() < self.fresh_for).map(|(_, value)| value.clone())
+        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        entries
+            .get(key).filter(|(at, _)| at.elapsed() < self.fresh_for).map(|(_, value)| value.clone())
     }
 
     pub fn put(&self, key: &str, value: T) -> std::sync::Arc<T> {
         let value = std::sync::Arc::new(value);
-        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
-        held.retain(|_, (at, _)| at.elapsed() < self.fresh_for);
-        held.insert(key.to_string(), (std::time::Instant::now(), value.clone()));
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        entries.retain(|_, (at, _)| at.elapsed() < self.fresh_for);
+        entries.insert(key.to_string(), (std::time::Instant::now(), value.clone()));
         value
     }
 }
@@ -346,7 +348,7 @@ mod tests {
     #[test]
     fn a_kind_named_before_a_colon_narrows_the_menu_to_it() {
         assert_eq!(scoped("chat:stand"), (Some(Kind::Chat), "stand"));
-        // The board's kind is gone; `bead:` is read as a word to look for.
+        // The board's kind has been removed; `bead:` is read as a word to look for.
         assert_eq!(scoped("bead:"), (None, "bead:"));
         assert_eq!(scoped("src/a:b"), (None, "src/a:b"));
         assert_eq!(scoped("file:x"), (None, "file:x"));
@@ -356,8 +358,8 @@ mod tests {
         crate::workbench::tasks::TaskRow {
             project_id: "p".into(), number, kind: "bug".into(), title: title.into(), why: String::new(),
             status: status.into(), session_id: None, created_by: None, plan: Value::Null, result: None,
-            shortfalls: false, blocked: None, cancel_reason: None, pending_amend: None,
-            created_at: 0, updated_at: 0, started_at: None, finished_at: None, checks: None, gate: None,
+            unmet_criteria: false, blocked: None, cancel_reason: None, pending_amend: None,
+            created_at: 0, updated_at: 0, started_at: None, finished_at: None, checks: None, check_state: None,
             decisions: Value::Null, type_def: None,
         }
     }

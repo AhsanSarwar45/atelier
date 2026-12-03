@@ -72,7 +72,7 @@ describe('the grid and cell in the address', () => {
     expect(glareGpu.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('asks for the cell clicked, and for the owner grid for a reference row', async () => {
+  it('asks for the cell clicked, and for the user grid for a reference row', async () => {
     const onShowGrid = vi.fn();
     render(<TasksTab projectId="p1" view="grids" grid="camera" cell={null} onShowGrid={onShowGrid} />);
     const cells = await screen.findAllByTestId('grid-cell');

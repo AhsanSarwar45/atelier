@@ -3,12 +3,12 @@
  *
  * It said it in the tool's own spelling — `claude · claude-opus-5 · permission
  * mode: bypassPermissions`, as one run of grey text — an inch from a picker
- * that calls that same setting "Skip all checks". A reader cannot be asked to
+ * that calls that same setting "Bypass permissions". A reader cannot be asked to
  * hold two names for one thing, and the one name here that MUST be read is the
  * mode: a chat that has quietly stopped asking before it runs things is a trap
  * and grey text an inch long is how it hid (docs/agent-workbench.md §8.2.4).
  *
- * So: the words come off the same table the picker reads, a mode the kit
+ * So: the words come off the same table the picker reads, a mode the SDK
  * invents after this release still arrives in English, the mode that stops
  * asking is loud, and a chat whose record says nothing draws nothing rather
  * than a badge guessing on its behalf.
@@ -25,8 +25,8 @@ import { resolve } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { CHIP_GAP, modelKey, modelName, ModelModeChips } from '@/workbench/model-mode-chips';
 import type { ModelChoice } from '@/workbench/protocol';
-import { CHIP_GAP, modelKey, modelName, WhatItRuns } from '@/workbench/what-it-runs';
 
 import { hoverSays } from './hovering';
 
@@ -41,7 +41,7 @@ const MENU: ModelChoice[] = [
 const NO_MENU: ModelChoice[] = [];
 
 const draw = (model: string | null, mode: string | null, models = MENU) =>
-  render(<WhatItRuns model={model} permissionMode={mode} models={models} />);
+  render(<ModelModeChips model={model} permissionMode={mode} models={models} />);
 
 const modeChip = () => screen.queryByTestId('chat-mode-chip');
 const modelChip = () => screen.queryByTestId('chat-model-chip');
@@ -65,19 +65,19 @@ describe('what the chat is running, on its own line', () => {
   it('names the mode in the picker’s words and never in the setting’s', async () => {
     draw('opus', 'bypassPermissions');
 
-    expect(modeChip()?.textContent).toBe('Skip all checks');
+    expect(modeChip()?.textContent).toBe('Bypass permissions');
     // The whole point: the wire word is nowhere a reader can see it.
     expect(await readable()).not.toContain('bypassPermissions');
   });
 
-  it('draws every mode the kit ships today in words', () => {
+  it('draws every mode the SDK ships today in words', () => {
     for (const [wire, said] of [
-      ['default', 'Ask first'],
-      ['acceptEdits', 'Edit freely'],
-      ['plan', 'Plan only'],
-      ['dontAsk', 'Do not ask'],
-      ['auto', 'Automatic'],
-      ['bypassPermissions', 'Skip all checks'],
+      ['default', 'Default'],
+      ['acceptEdits', 'Accept edits'],
+      ['plan', 'Plan mode'],
+      ['dontAsk', "Don't ask"],
+      ['auto', 'Auto'],
+      ['bypassPermissions', 'Bypass permissions'],
     ] as const) {
       const { unmount } = draw('opus', wire);
       expect(modeChip()?.textContent, `${wire} is drawn as itself`).toBe(said);
@@ -86,8 +86,8 @@ describe('what the chat is running, on its own line', () => {
   });
 
   it('draws a mode invented after this release in English rather than in camel case', async () => {
-    // The kit adds modes between our releases. The choice is the wire word, or
-    // nothing, or the same word with its seams opened up (machine-words.ts).
+    // The SDK adds modes between our releases. The choice is the wire word, or
+    // nothing, or the same word with its seams opened up (sdk-message-text.ts).
     draw('opus', 'askAboutEverythingTwice');
 
     expect(modeChip()?.textContent).toBe('Ask about everything twice');
@@ -115,13 +115,13 @@ describe('what the chat is running, on its own line', () => {
     draw('claude-opus-5', 'bypassPermissions', NO_MENU);
 
     expect(modelChip()?.textContent).toBe('Opus 5');
-    expect(modeChip()?.textContent).toBe('Skip all checks');
+    expect(modeChip()?.textContent).toBe('Bypass permissions');
   });
 
   it('names the long-context build the way the terminal names it', async () => {
     // The chip said `Claude opus 5[1m]` and the picker an inch below it said
     // `claude-opus-5[1m]`: two spellings of one build, neither of them the name
-    // the reader's own terminal prints (bw-ja9l.11).
+    // the user's own terminal prints (bw-ja9l.11).
     draw('claude-opus-5[1m]', 'bypassPermissions', NO_MENU);
 
     expect(modelChip()?.textContent).toBe('Opus 5 (1M context)');
@@ -129,7 +129,7 @@ describe('what the chat is running, on its own line', () => {
     expect(await hoverSays(modelChip()!)).toContain('claude-opus-5[1m]');
   });
 
-  it('names every model the kit hands it, and defers where it cannot', () => {
+  it('names every model the SDK reports, and defers where it cannot', () => {
     for (const [wire, said] of [
       ['claude-opus-5[1m]', 'Opus 5 (1M context)'],
       ['claude-opus-5', 'Opus 5'],
@@ -159,7 +159,7 @@ describe('what the chat is running, on its own line', () => {
     expect(modelName(null)).toBeNull();
   });
 
-  it('gives the picker under the writing box the same name as the chip', () => {
+  it('gives the picker under the message input the same name as the chip', () => {
     // Both read one function. The picker's button prints whatever the list said
     // only where this cannot parse the id (chat-tab.tsx).
     const tab = readFileSync(resolve(__dirname, '../chat-tab.tsx'), 'utf8');
@@ -167,10 +167,10 @@ describe('what the chat is running, on its own line', () => {
     const opening = picker.slice(0, picker.indexOf('/>'));
 
     expect(opening, 'the list is named by the shared function').toContain('modelName(m.value, m.displayName)');
-    expect(opening, 'and so is a model the list has no row for').toContain('currentLabel={sessionBrand === \'local\' && !view.model ? \'Choose model\' : modelWords(');
+    expect(opening, 'and so is a model the list has no row for').toContain('currentLabel={sessionProvider === \'local\' && !view.model ? \'Choose model\' : modelWords(');
   });
 
-  it('says the brand’s default only where there is a picker to mean it', () => {
+  it('says the provider’s default only where there is a picker to mean it', () => {
     const { unmount } = draw(null, 'default');
     expect(modelChip()?.textContent).toBe('Default model');
     unmount();
@@ -186,7 +186,7 @@ describe('what the chat is running, on its own line', () => {
   it('gives one model one colour, whoever started the chat', () => {
     // The colour is hashed off the data, and the same model arrives here under
     // three spellings: the picker's key from the store on a chat this app
-    // drives, and the id the kit resolved to on one read off its record. Hashed
+    // drives, and the id the SDK resolved to on one read off its record. Hashed
     // raw, each of them was a different colour for the same model (bw-ja9l.6).
     const hue = (model: string, models = MENU): string => {
       const { unmount } = draw(model, 'default', models);
@@ -224,8 +224,8 @@ describe('what the chat is running, on its own line', () => {
 
   it('spaces its two chips the way the line spaces everything else', () => {
     // The group is a shrinking device and not a grouping anybody is meant to
-    // see. Holding its pair half a step closer than the line held the rest drew
-    // the four chips on that row as two pairs — 12px, 6px, 12px (bw-ja9l.10).
+    // see. Spacing its pair half a step closer than the line spaced the rest
+    // rendered the four chips on that row as two pairs — 12px, 6px, 12px (bw-ja9l.10).
     draw('opus', 'bypassPermissions');
     const group = screen.getByTestId('session-meta');
 
@@ -261,7 +261,7 @@ describe('what the chat is running, on its own line', () => {
     expect(modeChip()?.querySelector('svg'), 'so does the mode').not.toBeNull();
     // And the model's words are still the model's words, not the mark's.
     expect(modelChip()?.textContent).toBe('Opus 5 (1M context)');
-    expect(modeChip()?.textContent).toBe('Skip all checks');
+    expect(modeChip()?.textContent).toBe('Bypass permissions');
 
     // The folder chip is the fourth, and the header draws it a few lines below
     // the group this file renders.

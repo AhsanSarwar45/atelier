@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 const FIXTURE = join(__dirname, '..', '.workbench-run-split-choices');
@@ -12,7 +13,7 @@ const FIXTURE = join(__dirname, '..', '.workbench-run-split-choices');
  * Joined into the shape the sidebar's New Chat button and its chevron already
  * have, the row reads as four controls that happen to have two halves.
  *
- * The picture is taken before anything is asserted, so a run against the old
+ * The screenshot is taken before anything is asserted, so a run against the old
  * screen still leaves the shot it is being compared with.
  */
 test('every provider and account is one split control with its star', async ({ page, request }) => {
@@ -66,7 +67,7 @@ test('every provider and account is one split control with its star', async ({ p
     );
     expect(new Set(faces).size).toBe(1);
 
-    // The seam, on the pair the dialog opens holding and on a resting pair:
+    // The seam, on the pair selected when the dialog opens and on a resting pair:
     // the choice is square on the side it shares, the star square on its own,
     // and the two are the same height.
     const claude = page.getByTestId('new-chat-provider-claude');

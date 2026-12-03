@@ -11,7 +11,7 @@
  * It is one section per file, collapsible, because a working tree with thirty
  * changed files in it is a list to scan before it is a diff to read — the
  * heading line (name, status, +N −M) is the answer to most questions, and the
- * lines are there for the one file the reader actually cares about.
+ * lines are there for the one file the user actually cares about.
  *
  * The table is the edit card's table (`diff-table.tsx`), the rows come from the
  * server's hunks through `hunksToRows`, the status chip is the rail's own
@@ -36,8 +36,8 @@ import { CommitDetails } from '@/workbench/commit-details';
 import { DiffTable } from '@/workbench/diff-table';
 import { gitSaid, notARepository, STATUS_LOOK, under } from '@/workbench/git-view';
 import { hunksToRows } from '@/workbench/line-diff';
-import { usePathActions } from '@/workbench/path-menu';
 import { PathChip } from '@/workbench/path-chip';
+import { usePathActions } from '@/workbench/path-menu';
 import { useRepositoryReads } from '@/workbench/use-repository-reads';
 
 /**
@@ -135,11 +135,11 @@ function FileDiff({
         <Badge size="xs" variant={look.tone} appearance="light" aria-hidden="true">
           {look.word}
         </Badge>
-        {/* Why a long file starts shut, said on the line where the reader is
+        {/* Why a long file starts shut, said on the line where the user is
             wondering why it is shut. */}
         {!open && rows.length > LONG_ENOUGH_TO_WAIT && (
           <span data-testid="git-diff-long" className="shrink-0 text-[11px] text-t-faint">
-            long, click to read
+            long, click to expand
           </span>
         )}
         <span data-testid="git-diff-counts" className="ml-auto shrink-0 tabular-nums font-mono text-[11px]">
@@ -233,7 +233,7 @@ function sameAgain(before: GitDiffFile[] | null, now: GitDiffFile[]): GitDiffFil
   });
 }
 
-/** Which files a reader has shut, and which ones started shut. */
+/** The files the user has collapsed, and the ones collapsed by default. */
 function firstShape(files: GitDiffFile[]): Record<string, boolean> {
   const shape: Record<string, boolean> = {};
   files.forEach((file, at) => {
@@ -244,7 +244,7 @@ function firstShape(files: GitDiffFile[]): Record<string, boolean> {
 }
 
 /**
- * A file the reader picked in the Git panel. `asked` tells a second click on
+ * A file the user picked in the Git panel. `asked` tells a second click on
  * the same file from the first, so it scrolls there again.
  */
 export interface DiffFocus {
@@ -295,12 +295,12 @@ export function GitDiffView({
   const [made, setMade] = useState<GitCommitDetail | null>(null);
   /**
    * Which sections are open, kept by path so that a re-read — and there is one
-   * every five seconds — does not throw away what the reader opened or shut.
-   * A file the reader has said nothing about is not in here at all, and takes
+   * every five seconds — does not discard what the user opened or shut.
+   * A file the user has said nothing about is not in here at all, and takes
    * the answer `firstShape` gives it.
    */
   const [said, setSaid] = useState<Record<string, boolean>>({});
-  /** What the reader was shown before, so a new file is opened by the rule. */
+  /** What the user was shown before, so a new file is opened by the rule. */
   const shape = useRef<Record<string, boolean>>({});
   /** The last pick already answered, so a re-read does not scroll again. */
   const reached = useRef<number | null>(null);
@@ -338,7 +338,7 @@ export function GitDiffView({
     [path, commit],
   );
 
-  // A new worktree is a new diff: nothing the reader said about the old one's
+  // A new worktree is a new diff: nothing the user said about the old one's
   // files means anything about this one's. (The parent also keys this
   // component on the path, so this is the belt to that's braces.)
   useEffect(() => {
@@ -377,7 +377,7 @@ export function GitDiffView({
   });
 
   // A pick is answered once the file is on screen: the diff may still be on
-  // its first read when the panel's click arrives. A file the reader shut, or
+  // its first read when the panel's click arrives. A file the user shut, or
   // one long enough to start shut, is opened, because they asked to read it.
   useEffect(() => {
     if (!focus || reached.current === focus.asked) return;
@@ -474,8 +474,8 @@ export function GitDiffView({
       {!many && shown.map((file) => <div key={file.path}>{section(file)}</div>)}
       {many && (
         // `shrink-0`: the column is a flex column, and a flex child is free to
-        // shrink past the height it was given — the spacer holding a quarter of
-        // a million pixels of scroll open was being squashed to the height of
+        // shrink past the height it was given — the spacer reserving a quarter of
+        // a million pixels of scroll height was being squashed to the height of
         // what happened to be drawn, so nothing below the first screenful could
         // be scrolled to at all.
         <div

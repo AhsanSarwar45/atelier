@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The owner's tasks settings (docs/tasks.md, "Turning tasks off" and
+ * The user's tasks settings (docs/tasks.md, "Turning tasks off" and
  * "Require approval"): Use tasks and Require approval, each on or off for
  * the whole app, and for a project either the app's choice or its own.
  * Where tasks are off, chats are told nothing of tasks or grids; where
@@ -20,13 +20,13 @@ const SETTINGS: Array<{ name: TasksSettingName; label: string; id: string; descr
     name: 'enabled',
     label: 'Use tasks',
     id: 'use-tasks',
-    description: 'Tasks, proposals and coverage grids. When off, chats are not told about them and the Tasks tab is hidden. Open chats pick this up when they reconnect.',
+    description: "Tasks, proposals and coverage grids. When disabled, chats don't receive task instructions and the Tasks tab is hidden. Open chats apply this after they reconnect.",
   },
   {
     name: 'approval',
     label: 'Require approval',
     id: 'require-approval',
-    description: 'Agents ask you before they create a task. When off, they create and start the tasks they need. Open chats pick this up when they reconnect.',
+    description: 'Agents ask you before they create a task. When disabled, they create and start the tasks they need. Open chats apply this after they reconnect.',
   },
 ];
 

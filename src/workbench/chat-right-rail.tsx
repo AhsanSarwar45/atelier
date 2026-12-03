@@ -36,11 +36,11 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { NOT_PHONE_SCREEN, usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
-import type { SentAway, TranscriptItem } from '@/workbench/fold';
+import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import { GitView } from '@/workbench/git-view';
 import { LedgerPanel } from '@/workbench/ledger-view';
 import type { AgentControl, RestoreRow } from '@/workbench/protocol';
-import { SentAwayPanel } from '@/workbench/sent-away';
+import { SubagentPanel } from '@/workbench/subagent-panel';
 import { WatchersSection } from '@/workbench/watchers-section';
 import { OrchestratorLink, useStopWorkers, WorkersList } from '@/workbench/workers-section';
 
@@ -48,20 +48,20 @@ import { OrchestratorLink, useStopWorkers, WorkersList } from '@/workbench/worke
 const RIGHT_RAIL = 'workbench.right-rail';
 
 /**
- * Open unless he shut it, and remembered.
+ * Open unless they shut it, and remembered.
  *
  * Written where it is CHANGED, never mirrored from an effect: an effect that
  * writes the state back runs once with the value the screen started at and
  * overwrites what was remembered before the effect that reads it has run — the
- * fault that lost the reader's kind filter on every reload (bw-qdim).
+ * fault that lost the user's kind filter on every reload (bw-qdim).
  */
 export function useRightRail(): [boolean, () => void] {
   const [open, setOpen] = useState(true);
 
   useEffect(() => {
-    // His own choice beats everything. With no choice made, a wide screen has
+    // Their own choice beats everything. With no choice made, a wide screen has
     // room for a column beside the conversation and a phone has not — a rail
-    // that opens over the transcript on first sight is a rail he shuts once and
+    // that opens over the transcript on first sight is a rail they shut once and
     // then reads the app around.
     const chosen = localStorage.getItem(RIGHT_RAIL);
     setOpen(chosen === null ? window.matchMedia(NOT_PHONE_SCREEN).matches : chosen !== '0');
@@ -82,7 +82,7 @@ const LEFT_RAIL = 'workbench.left-rail';
 
 /**
  * Whether the chat list stands beside the conversation on a wide screen: open
- * unless he shut it, and remembered the same way as the rail above. A phone
+ * unless they shut it, and remembered the same way as the rail above. A phone
  * does not ask — there the list is a sheet opened for one pick.
  */
 export function useLeftRail(): [boolean, () => void] {
@@ -113,7 +113,7 @@ const GIT_DIFF = 'workbench.git-diff';
  * Remembered for the browser and not for one chat, like the rail's own
  * open-or-shut above and like the kind filter's switches: it is a way of
  * looking, and a manager who works out of this panel wants it there in the next
- * chat too, not just the one he last pressed the button in (bw-qdim).
+ * chat too, not just the one they last pressed the button in (bw-qdim).
  *
  * Written where it is CHANGED for exactly the reason the rail above is: an
  * effect that mirrors state back into storage runs once with the value the
@@ -190,7 +190,7 @@ function Section({ title, region = false, children }: { title: string; region?: 
 export type RailView = 'chat' | 'ledger' | 'git';
 
 /** What the sheet is called to a screen reader on a phone. */
-const RAIL_LABEL = 'What this chat has touched';
+const RAIL_LABEL = 'Changed files';
 
 /** What each view is called on the strip that chooses it. */
 const RAIL_TAB: Record<RailView, string> = { chat: 'Agents', ledger: 'Ledger', git: 'Git' };
@@ -204,16 +204,16 @@ export interface ChatRightRailProps {
    * chat behind it to have sent anything away (bw-rpgh.5).
    */
   /** Everything it handed to something else, oldest first (§8.2.7). */
-  agents?: SentAway[];
+  agents?: SubagentRow[];
   finishedAgentCount?: number;
-  /** The conversation's own rows; a helper's card reads its live line from them. */
+  /** The conversation's own rows; a subagent's card reads its live line from them. */
   items?: readonly TranscriptItem[];
   /** Whose chat these belong to; the steering on a row acts on it. */
   sessionId?: string;
-  /** Which steering controls this chat's brand has for them. None is a real answer. */
+  /** Which steering controls this chat's provider has for them. None is a real answer. */
   agentControls?: AgentControl[];
   /** Opening one of them onto its own conversation. */
-  onOpenAgent?: (id: string, row?: SentAway) => void;
+  onOpenAgent?: (id: string, row?: SubagentRow) => void;
   /** The worker chats this chat started, when it is an orchestrator. */
   workers?: RestoreRow[];
   /** The chat that started this one, when it is a worker. */
@@ -221,7 +221,7 @@ export interface ChatRightRailProps {
   /** Opening another chat of the project, a worker or its orchestrator. */
   onOpenChat?: (id: string) => void;
   open: boolean;
-  /** Which view is drawn. What this chat has touched, unless Git was asked for. */
+  /** The view shown: Changed files, unless Git was selected. */
   view?: RailView;
   /** The project's checkout. */
   projectPath?: string | null;
@@ -315,7 +315,7 @@ export function ChatRightRail({
   const gitPath = workingIn ?? projectPath;
   const stopWorkers = useStopWorkers(workers);
   return (
-    // The library's sheet held inside the work area: on a phone a sheet down
+    // The library's sheet, contained in the work area: on a phone a sheet down
     // the right edge with its own dimming beside it, and on a wide screen
     // (`docked`) nothing but the column of the row it has always been. Kept
     // drawn while shut, so a half-written commit message is still there when
@@ -456,7 +456,7 @@ export function ChatRightRail({
           )}
           {(agents.length > 0 || (finishedAgentCount ?? 0) > 0) && (
             <Section title="Subagents">
-              <SentAwayPanel
+              <SubagentPanel
                 agents={agents}
                 finishedAgentCount={finishedAgentCount}
                 items={items}

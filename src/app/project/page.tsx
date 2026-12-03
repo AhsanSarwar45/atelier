@@ -1,8 +1,8 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
@@ -16,10 +16,15 @@ import { Overlay } from '@/components/ui/overlay';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useProject } from '@/hooks/use-project';
+import { useTasksOn } from '@/hooks/use-tasks-on';
 import { useTheme } from '@/hooks/use-theme';
 import { addressWith, showGrids, showTask, stepsOut, whereFrom } from '@/lib/address';
-import { cn, projectDir } from '@/lib/utils';
+import { projectDir } from '@/lib/utils';
 import { SearchOpener } from '@/search/opener';
+import { WorkbenchStatus } from '@/workbench/globals';
+import { PathsOpenProvider } from '@/workbench/open-path';
+import { useShowingFolder } from '@/workbench/terminal-shells';
+import { TasksTabCount } from '@/workbench/waiting-count';
 // Each tab's code is fetched when that tab is first shown, so the task list
 // does not wait on the chat's editor and transcript or the files view (bw-fbzd.4).
 // The chat is fetched ahead once the screen is idle, so switching to it is
@@ -33,11 +38,6 @@ const TasksTab = dynamic(() => import('@/workbench/tasks/tasks-tab'), { ssr: fal
 const ProjectSettingsScreen = dynamic(() => import('@/components/project-settings-screen').then((m) => m.ProjectSettingsScreen), { ssr: false });
 const SearchPanel = dynamic(() => import('@/workbench/search-panel').then((m) => m.SearchPanel), { ssr: false });
 const FileSearchPanel = dynamic(() => import('@/workbench/file-search').then((m) => m.FileSearchPanel), { ssr: false });
-import { WorkbenchStatus } from '@/workbench/globals';
-import { TasksTabCount } from '@/workbench/waiting-count';
-import { useTasksOn } from '@/hooks/use-tasks-on';
-import { PathsOpenProvider } from '@/workbench/open-path';
-import { useShowingFolder } from '@/workbench/terminal-shells';
 
 /**
  * The three project tabs on a phone.
@@ -73,7 +73,7 @@ function ProjectTabs() {
   // (docs/designs/app-shell.md §1.7).
   const { id: projectId, tab: addressTab, chat: openChat, file: openFile, line: openLine, task: openTask, view: tasksView, grid: openGrid, cell: openCell, settings: openSettings, ptab, pitem, retired } = whereFrom(params);
   const { project, error: projectError, refetch } = useProject(projectId);
-  // Where the owner turned tasks off there is no Tasks tab, and an address
+  // Where the user turned tasks off there is no Tasks tab, and an address
   // that names it opens the chat.
   const tasksOn = useTasksOn(projectId);
   const shownTab = addressTab === 'tasks' && !tasksOn ? 'chat' : addressTab;
@@ -97,14 +97,14 @@ function ProjectTabs() {
     };
   }, []);
 
-  // The board is gone; tasks took its place. An old bookmark that names the
+  // The board has been removed; tasks took its place. An old bookmark that names the
   // board or one of its cards lands on the Tasks tab, and the address is
   // cleaned so refresh and Back do not carry the retired parts around.
   useEffect(() => {
     if (retired) router.replace(addressWith(params, { tab: 'tasks' }));
   }, [retired, router, params]);
 
-  /** A move he made by hand: it belongs in the history, so Back undoes it. */
+  /** A move they made manually: it belongs in the history, so Back undoes it. */
   const go = useCallback(
     (patch: Parameters<typeof addressWith>[1]) => router.push(addressWith(params, patch)),
     [router, params],
@@ -151,7 +151,7 @@ function ProjectTabs() {
         <>
           <BackLink href="/" />
           {/* The way out that is always the same one. The arrow beside it is
-              where the reader came from, which is a different question and by
+              where the user came from, which is a different question and by
               now a different answer, so the project list has a control of its
               own rather than being whatever the history happens to hold
               (bw-430t). Nothing is intercepted here: it is the plain link it
@@ -173,14 +173,14 @@ function ProjectTabs() {
               inside it.
 
               Ten pixels before it on top of the bar's own eight: the name is
-              a WORD and the house before it is a picture carrying ten pixels
+              a WORD and the house before it is an icon carrying ten pixels
               of its own padding, so this is what makes the gap before the name
-              the same as the gap between two pictures — twenty-eight from one
+              the same as the gap between two icons — twenty-eight from one
               drawn thing to the next (bw-r8dg.1). None after it: the dots are
               the name's own menu, and the full twenty-eight set them as far
               from their arrow as the house is from the back arrow, which read
               as a stray button on a phone (bw-weih.10). Eight between the two
-              pictures and no less: their invisible thumb bands are 44px around
+              icons and no less: their invisible thumb bands are 44px around
               a 36px paint, so anything tighter has one band reaching over its
               neighbour's middle.
 
@@ -222,8 +222,8 @@ function ProjectTabs() {
       tabs={
         <Tabs
           value={shownTab}
-          // Pushed, so the tab he left is a step back. It also keeps the chat or
-          // chat it was pointed at: coming back to a tab should be what he was
+          // Pushed, so the tab they left is a step back. It also keeps the chat or
+          // chat it was pointed at: coming back to a tab should be what they were
           // reading, not an empty one.
           onValueChange={(next) =>
             go({ tab: next === 'chat' || next === 'files' ? next : 'tasks' })
@@ -235,7 +235,7 @@ function ProjectTabs() {
               <span className={WORD}>Chat</span>
             </TabsTrigger>
             {/* Tasks belong to the app, so every project has them unless the
-                owner turned them off (docs/tasks.md). */}
+                owner disabled them (docs/tasks.md). */}
             {tasksOn && (
               <TabsTrigger value="tasks" data-testid="tab-tasks" aria-label="Tasks" className={TAB}>
                 <ListTodo className={GLYPH} aria-hidden="true" />
@@ -251,7 +251,7 @@ function ProjectTabs() {
         </Tabs>
       }
     >
-      {/* The project itself could not be read, so nothing under the tabs has
+      {/* The project itself could not be loaded, so nothing under the tabs has
           anything to draw: every one of them is mounted only once the project
           is in hand. Without this the body was simply empty — the tabs sitting
           over nothing, with no word about why and no way to ask again, which is

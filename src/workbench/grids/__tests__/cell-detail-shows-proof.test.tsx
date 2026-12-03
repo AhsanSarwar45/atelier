@@ -1,13 +1,13 @@
 /**
  * A cell's detail (docs/grids.md, "Cell detail"): its state, its proof with
  * each check's last result, benchmarks against their budgets, tests and
- * commits with Merged, its checks, its history, and the owner's buttons.
+ * commits with Merged, its checks, its history, and the user's buttons.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CellDetailPanel } from '@/workbench/grids/cell-detail';
 import { makeCellDetail } from '@/workbench/grids/__tests__/fixtures';
+import { CellDetailPanel } from '@/workbench/grids/cell-detail';
 
 const cell = vi.fn();
 const act = vi.fn();

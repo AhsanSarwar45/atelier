@@ -75,7 +75,7 @@ pub async fn branch_for_folder(project: &Path, folder: &Path) -> Option<String> 
 
 /// Make the worktree at `folder` again, on `branch`.
 ///
-/// A folder removed by hand is still listed by git and would refuse the add,
+/// A folder removed manually is still listed by git and would refuse the add,
 /// so stale entries are pruned first. A branch deleted with its worktree is
 /// made again from the project's current commit.
 pub async fn recreate(project: &Path, folder: &Path, branch: &str) -> Result<(), String> {
@@ -88,7 +88,7 @@ pub async fn recreate(project: &Path, folder: &Path, branch: &str) -> Result<(),
     }
     git(project, &["worktree", "prune"]).await?;
     if let Some(parent) = folder.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| format!("Cannot make {}: {error}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|error| format!("Cannot create {}: {error}", parent.display()))?;
     }
     let place = folder.display().to_string();
     let known = git(project, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]).await.is_ok();
@@ -150,4 +150,25 @@ pub async fn remove(project: &Path, tree: &Path, force: bool) -> Result<(), Stri
 pub fn claude_folder(config: &Path, cwd: &Path) -> PathBuf {
     let name: String = cwd.display().to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     config.join("projects").join(name)
+}
+
+/// A branch name made from some words: lower case letters and digits, joined
+/// by hyphens, at most six words and 48 characters.
+pub fn branch_slug(words: &str) -> String {
+    let mut slug = String::new();
+    for word in words
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .take(6)
+    {
+        if !slug.is_empty() && slug.len() + 1 + word.len() > 48 {
+            break;
+        }
+        if !slug.is_empty() {
+            slug.push('-');
+        }
+        slug.push_str(&word);
+    }
+    slug.chars().take(48).collect()
 }

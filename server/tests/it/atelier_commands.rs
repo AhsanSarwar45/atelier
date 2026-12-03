@@ -1,6 +1,6 @@
 //! Every `atelier` command is written down once, in the command list the
 //! program prints with `atelier commands --json`. The chat's labels, each
-//! command's `--help` and the agent guidance are all held to that one list,
+//! command's `--help` and the agent guidance are all checked against that one list,
 //! so a command cannot be added without the rest following it.
 use serde_json::Value;
 use std::{collections::BTreeSet, path::Path, process::{Command, Output}};
@@ -40,7 +40,7 @@ const EXPECTED: &[&str] = &[
     "run", "init", "where", "tools", "--data-dir", "help", "version", "commands", "hook",
     "service status", "service install", "service uninstall",
     "remote status", "remote install",
-    "sudo setup", "sudo enroll-code", "sudo helper", "sudo approve", "sudo deny", "sudo revoke", "sudo undo",
+    "sudo setup", "sudo enroll-code", "sudo serve", "sudo approve", "sudo deny", "sudo revoke", "sudo undo",
     "sudo request", "sudo wait", "sudo status", "sudo list", "sudo extend", "sudo package", "sudo service", "sudo write", "sudo run", "sudo log",
     "tool present widget", "tool present image", "tool present compare", "tool present artifact",
     "tool screen-check capture", "tool screen-check check", "tool screen-check windows", "tool screen-check compare",
@@ -142,9 +142,9 @@ fn a_command_that_is_not_listed_is_refused() {
 #[test]
 fn owner_decisions_have_no_command() {
     // `sudo approve` is the one exception: the root helper accepts it only
-    // with an assertion signed by the owner's passkey, which an agent cannot make.
+    // with an assertion signed by the user's passkey, which an agent cannot make.
     for path in paths(&listed()) {
-        assert!(!path.contains("approve") || path == "sudo approve", "{path}: approving is the owner's");
+        assert!(!path.contains("approve") || path == "sudo approve", "{path}: approving is the user's");
     }
 }
 

@@ -18,7 +18,7 @@ export const PROVIDER_MESSAGE_KINDS = [
   // A turn that ended without finishing. ACP names five stop reasons and only
   // `end_turn` means the work is done: a refusal the spec asks to be shown,
   // because the prompt it refused is left out of the next one, and the two
-  // ceilings (tokens, requests in a turn) cut a turn off mid-work.
+  // limits (tokens, requests in a turn) cut a disable mid-work.
   'refusal',
   'turn_limit',
   // The runtime under a local model went away while it was answering. Not
@@ -104,10 +104,10 @@ function clockReads(iso: string, timeZone?: string): string | null {
 /**
  * Provider-independent copy used by every live and replayed notice.
  *
- * An instant is preferred and drawn in the reader's own zone. Failing one, the
+ * An instant is preferred and drawn in the user's own zone. Failing one, the
  * provider's own clause stands as it wrote it: it is the only place the time is
  * written down, and a notice that says a limit was hit without saying when it
- * lifts leaves the reader with nothing to do but guess (bw-gao7).
+ * lifts leaves the user with nothing to do but guess (bw-gao7).
  */
 export function providerMessageReads(signal: ProviderMessageSignal, timeZone?: string): string {
   const reset = signal.retryAt ? clockReads(signal.retryAt, timeZone) : null;

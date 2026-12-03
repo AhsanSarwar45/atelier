@@ -6,7 +6,7 @@ import { presentableWidget, widget } from '@/workbench/chat-widgets';
 import { visualArtifact } from '@/workbench/visual-artifacts';
 
 /**
- * The reader's half of the shared contract. The presenter answers the same
+ * The user's half of the shared contract. The presenter answers the same
  * corpus in `server/tests/presentation_corpus.rs`; a case that the two answer
  * differently is the bug this corpus exists to catch, so both files read the
  * one fixture rather than each keeping a list of their own.
@@ -17,7 +17,7 @@ const corpus = JSON.parse(
   readFileSync('tests/fixtures/presentation-corpus.json', 'utf8'),
 ) as { widgets: Case[]; artifacts: Case[] };
 
-describe('presentation corpus, read by the reader', () => {
+describe('presentation corpus, read by the user', () => {
   it('is not empty and answers both ways', () => {
     expect(corpus.widgets.length).toBeGreaterThan(50);
     expect(corpus.widgets.some((one) => one.verdict === 'accept')).toBe(true);
@@ -39,7 +39,7 @@ describe('presentation corpus, read by the reader', () => {
   });
 });
 
-describe('artifact corpus, read by the reader', () => {
+describe('artifact corpus, read by the user', () => {
   it('is not empty and answers both ways', () => {
     expect(corpus.artifacts.length).toBeGreaterThan(20);
     expect(corpus.artifacts.some((one) => one.verdict === 'accept')).toBe(true);

@@ -51,7 +51,7 @@ pub struct Words<F> {
     pub all: Vec<Vec<Term<F>>>,
     /// What says any of these is left out.
     pub none: Vec<Term<F>>,
-    /// What could not be read, in the words typed.
+    /// What could not be loaded, in the words typed.
     pub ignored: Vec<String>,
 }
 
@@ -134,16 +134,17 @@ fn pieces(input: &str) -> Vec<Piece> {
     found
 }
 
-/// An agent's query, held to what the person fixed (bw-v10zq.1).
+/// An agent's query, restricted to the filters the user set (bw-v10zq.1).
 ///
-/// The person's keys go first, so they narrow every search the agent makes:
+/// The user's keys go first, so they narrow every search the agent makes:
 /// `in:` aims the agent's plain words, and every other key narrows as it does
 /// in the box. Most keys can only narrow further when the agent repeats them,
 /// so the agent keeps those. `in:` and the keys a source reads as "any of
 /// these" would widen the search instead; `widens` names those, by the one
-/// name each alias means, and when the person set one the agent's own is
+/// name each alias means, and when the user set one the agent's own is
 /// dropped.
-pub fn held(asked: &str, fixed: &str, widens: impl Fn(&str) -> Option<&'static str>) -> String {
+pub fn restrict_to_filters(asked: &str, fixed: &str, widens: impl Fn(&str) -> Option<&'static str>,
+) -> String {
     let class = |key: &str| if key == "in" { Some("in") } else { widens(key) };
     let pinned: Vec<&'static str> = pieces(fixed)
         .iter()
@@ -156,7 +157,7 @@ pub fn held(asked: &str, fixed: &str, widens: impl Fn(&str) -> Option<&'static s
     let kept: Vec<String> = pieces(asked)
         .into_iter()
         .filter(|piece| !piece.key.as_deref().and_then(class).is_some_and(|c| pinned.contains(&c)))
-        // An `OR` the agent starts with would make the person's last key one
+        // An `OR` the agent starts with would make the user's last key one
         // of a choice, so it is dropped.
         .skip_while(|piece| piece.key.is_none() && !piece.quoted && !piece.negated && piece.value == "OR")
         .map(|piece| piece.typed)
@@ -284,7 +285,7 @@ pub fn read<F: Copy + PartialEq>(
 }
 
 /// The dates a search is narrowed to: `after:`, `before:` and `on:`, read on
-/// the reader's own clock.
+/// the user's own clock.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Dates {
     /// Inclusive lower bound, an ISO instant in UTC.
@@ -294,7 +295,7 @@ pub struct Dates {
 }
 
 impl Dates {
-    /// Take a date key, or `None` for a key that is not one.
+    /// Take a date key, or `None` for an invalid key.
     pub fn take(&mut self, key: &str, value: &str, now: DateTime<Local>) -> Option<Key> {
         let span = match key {
             "after" | "since" | "before" | "until" | "on" | "during" => day_span(value, now),
@@ -315,12 +316,12 @@ impl Dates {
     }
 }
 
-fn latest(held: Option<String>, new: String) -> String {
-    held.filter(|held| *held > new).unwrap_or(new)
+fn latest(current: Option<String>, new: String) -> String {
+    current.filter(|current| *current > new).unwrap_or(new)
 }
 
-fn earliest(held: Option<String>, new: String) -> String {
-    held.filter(|held| *held < new).unwrap_or(new)
+fn earliest(current: Option<String>, new: String) -> String {
+    current.filter(|current| *current < new).unwrap_or(new)
 }
 
 pub fn instant(at: DateTime<Local>) -> String {
@@ -437,35 +438,43 @@ mod tests {
     #[test]
     fn an_agent_query_is_held_to_what_the_person_fixed() {
         // Nothing fixed: the agent's words as written.
-        assert_eq!(held("loader crash", "", widens), "loader crash");
-        // The person's keys go first and narrow every search.
-        assert_eq!(held("loader crash", "in:title after:7d", widens), "in:title after:7d loader crash");
-        // A key that would widen the search is the person's alone, by any name.
         assert_eq!(
-            held("repo:other -project:x \"slow load\" in:me", "project:Atelier in:title", widens),
+            restrict_to_filters("loader crash", "", widens), "loader crash");
+        // The user's keys go first and narrow every search.
+        assert_eq!(
+            restrict_to_filters("loader crash", "in:title after:7d", widens), "in:title after:7d loader crash");
+        // A key that would widen the search is the user's alone, by any name.
+        assert_eq!(
+            restrict_to_filters("repo:other -project:x \"slow load\" in:me", "project:Atelier in:title", widens),
             "project:Atelier in:title \"slow load\""
         );
         // A key that only narrows further is the agent's to add.
-        assert_eq!(held("before:2026-01-01 project:web", "after:7d", widens), "after:7d before:2026-01-01 project:web");
+        assert_eq!(
+            restrict_to_filters("before:2026-01-01 project:web", "after:7d", widens), "after:7d before:2026-01-01 project:web");
         // An unfinished last word stays unfinished; one the agent finished stays finished.
-        assert_eq!(held("load", "in:title", widens), "in:title load");
-        assert_eq!(held("load ", "in:title", widens), "in:title load ");
-        assert_eq!(held("project:x", "project:Atelier", widens), "project:Atelier ");
-        // An `OR` the agent starts with cannot make the person's key a choice.
-        assert_eq!(held("OR bar OR baz", "title:foo", widens), "title:foo bar OR baz");
-        assert_eq!(held("project:x OR bar", "project:Atelier", widens), "project:Atelier bar");
-        let words = read(&held("OR bar", "title:foo", widens), |key| (key == "title").then_some(Part::Name), |_, _| Key::Words);
+        assert_eq!(
+            restrict_to_filters("load", "in:title", widens), "in:title load");
+        assert_eq!(
+            restrict_to_filters("load ", "in:title", widens), "in:title load ");
+        assert_eq!(
+            restrict_to_filters("project:x", "project:Atelier", widens), "project:Atelier ");
+        // An `OR` the agent starts with cannot make the user's key a choice.
+        assert_eq!(
+            restrict_to_filters("OR bar OR baz", "title:foo", widens), "title:foo bar OR baz");
+        assert_eq!(
+            restrict_to_filters("project:x OR bar", "project:Atelier", widens), "project:Atelier bar");
+        let words = read(&restrict_to_filters("OR bar", "title:foo", widens), |key| (key == "title").then_some(Part::Name), |_, _| Key::Words);
         assert_eq!(words.all.len(), 2);
         // Nor can one that follows a key of the agent's own.
         // Nor one that follows a left-out word, or one with nothing to find.
         for asked in ["status:open OR bar", "in:body OR bar", "-type:x OR bar", "after:2020-01-01 OR bar", "-x OR bar", "\"\" OR bar", ":: OR bar"] {
-            let typed = held(asked, "title:foo", widens);
+            let typed = restrict_to_filters(asked, "title:foo", widens);
             let words = read(&typed, |key| (key == "title").then_some(Part::Name), |_, _| Key::Taken);
             assert_eq!(words.all.len(), 2, "{typed}");
             assert_eq!(words.all[0].len(), 1, "{typed}");
         }
         // Two words either side of `OR` are still either.
-        let words = read(&held("bar OR baz", "title:foo", widens), |key| (key == "title").then_some(Part::Name), |_, _| Key::Taken);
+        let words = read(&restrict_to_filters("bar OR baz", "title:foo", widens), |key| (key == "title").then_some(Part::Name), |_, _| Key::Taken);
         assert_eq!(words.all.len(), 2);
         assert_eq!(words.all[1].len(), 2);
     }

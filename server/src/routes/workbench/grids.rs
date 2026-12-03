@@ -361,7 +361,7 @@ pub(super) async fn act(
             let reply = crate::routes::commit_message::ask_agent(&settings, &prompt)
                 .await
                 .map_err(|why| ApiError::from(format!("the coverage review could not run: {}", why.said())))?;
-            let gaps = grids::cases::parse_reply(&reply).map_err(|why| ApiError::from(format!("the coverage review could not be read: {why}. Run it again")))?;
+            let gaps = grids::cases::parse_reply(&reply).map_err(|why| ApiError::from(format!("the coverage review could not be loaded: {why}. Run it again")))?;
             request.actor = "reviewer".into();
             request.payload = json!({"gaps": gaps.iter().map(|scenario| json!({"scenario": scenario})).collect::<Vec<_>>()});
         }
@@ -724,14 +724,22 @@ async fn watch_tick(state: &WorkbenchState) {
     for project in projects {
         let Some(folder) = folder_path(state, &project) else { continue };
         let Some(head) = proof::head(&folder).await else { continue };
-        let Ok(loaded) = load_all(state, &project, None).await else { continue };
-        for grid in loaded.iter().filter(|g| g.grid.status == "approved") {
-            let slug = grid.grid.slug.clone();
-            let run = match watch::due(grid.grid.discovery.as_ref(), &head) {
+        // Only the grids' own rows: when each last looked and what it watches.
+        let asked = project.clone();
+        let Ok(listed) = state
+            .database()
+            .read_tasks(move |store| grids::list_grids(store.connection(), &asked))
+            .await
+        else {
+            continue;
+        };
+        for grid in listed.iter().filter(|grid| grid.status == "approved") {
+            let slug = grid.slug.clone();
+            let run = match watch::due(grid.discovery.as_ref(), &head) {
                 watch::Due::Current => false,
                 watch::Due::Never => true,
                 watch::Due::Moved(old) => {
-                    let watched: Vec<String> = grid.grid.row_search["watch"]
+                    let watched: Vec<String> = grid.row_search["watch"]
                         .as_array()
                         .into_iter()
                         .flatten()
@@ -740,14 +748,14 @@ async fn watch_tick(state: &WorkbenchState) {
                         .collect();
                     match proof::changed_between(&folder, &old, &head).await {
                         Some(changed) => watch::touches(&watched, &changed),
-                        // The old commit is gone (a rewrite): run it.
+                        // The old commit has been removed (a rewrite): run it.
                         None => true,
                     }
                 }
             };
             if !run {
                 // Nothing it watches changed: remember this HEAD, quietly.
-                if let watch::Due::Moved(_) = watch::due(grid.grid.discovery.as_ref(), &head) {
+                if let watch::Due::Moved(_) = watch::due(grid.discovery.as_ref(), &head) {
                     let (asked, slug, head) = (project.clone(), slug.clone(), head.clone());
                     let _ = state
                         .database()

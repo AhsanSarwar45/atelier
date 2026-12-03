@@ -4,9 +4,9 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
-import { aChatSomebodyElseIsIn } from './fixture-held';
+import { aChatSomebodyElseIsIn } from './fixture-external';
 
-/** Wait until a dialog has finished fading in, so a picture of it is honest. */
+/** Wait until a dialog has finished fading in, so a screenshot of it is honest. */
 async function settled(dialog: Locator): Promise<void> {
   await expect
     .poll(async () => dialog.evaluate((box) => getComputedStyle(box).opacity), { timeout: 10_000 })
@@ -34,7 +34,7 @@ async function settled(dialog: Locator): Promise<void> {
  *
  * Its repository and its project are its own, separate from
  * `git-panel.spec.ts`'s: this case throws whole working trees away, and a
- * fixture shared with a case that is reading one is a fixture that is gone
+ * fixture shared with a case that is reading one is a fixture that has been removed
  * halfway through.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/git-panel-bulk.spec.ts
@@ -91,7 +91,7 @@ function put(repo: string, path: string, text: string): void {
   writeFileSync(full, text);
 }
 
-/** A repository holding one of everything the panel can act on. */
+/** A repository containing one of everything the panel can act on. */
 function seedRepository(): void {
   rmSync(FIXTURE, { recursive: true, force: true });
   mkdirSync(join(FIXTURE, 'no-hooks'), { recursive: true });
@@ -198,7 +198,7 @@ test.describe('the Git panel’s bulk and destructive actions', () => {
       await page.getByTestId('git-stage-all').click();
 
       // Everything changed and everything new is picked, in one press, and the
-      // two groups they came out of are gone.
+      // two groups they came out of have been removed.
       await expect(page.getByTestId('git-unstaged'), 'something is still not staged').toHaveCount(0, {
         timeout: 30_000,
       });

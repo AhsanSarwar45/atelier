@@ -178,7 +178,7 @@ fn a_case_id_must_be_a_slug_and_unique() {
     let message = refused(cases(&store, "glare", "gpu", json!({"cases": [case("glare", "gpu", "Dark Room")]})));
     assert!(message.contains("Dark Room"), "{message}");
     let message = refused(cases(&store, "glare", "gpu", json!({"cases": [case("glare", "gpu", "dark"), case("glare", "gpu", "dark")]})));
-    assert!(message.contains("dark") && message.contains("twice"), "{message}");
+    assert!(message.contains("duplicate case id \"dark\""), "{message}");
     let message = refused(cases(&store, "glare", "gpu", json!({"cases": [case("glare", "gpu", "gpu")]})));
     assert!(message.contains("column check"), "a case may not take a column check's name: {message}");
 }
@@ -192,7 +192,7 @@ fn the_agent_cannot_record_its_own_review() {
     let mut asked = on(request("review"), "glare", "gpu");
     asked.payload = json!({"gaps": []});
     let message = refused(apply(store.connection(), &asked));
-    assert!(message.contains("Atelier runs the coverage review"), "{message}");
+    assert!(message.contains("Coverage review is run by Atelier"), "{message}");
     assert_eq!(step(&store, "glare", "gpu"), "cases");
 }
 

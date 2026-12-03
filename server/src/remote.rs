@@ -38,7 +38,7 @@ pub const TAILSCALE: &str = "tailscale";
 pub enum Standing {
     /// Nothing installed. `atelier remote install` is the whole of the fix.
     NotInstalled,
-    /// Installed, but its daemon is not answering — not started, or this user
+    /// Installed, but its daemon is not responding — not started, or this user
     /// may not talk to it because operation was never handed over.
     NotAnswering { said: String },
     /// Answering, but this computer has not joined a network yet.
@@ -55,12 +55,12 @@ pub enum Standing {
 }
 
 impl Standing {
-    /// Whether serving can be turned on from here with no further setup.
+    /// Whether serving can be enabled from here with no further setup.
     pub fn is_ready(&self) -> bool {
         matches!(self, Standing::Ready { .. })
     }
 
-    /// What is wrong, in the reader's terms, and `None` when nothing is.
+    /// What is wrong, in the user's terms, and `None` when nothing is.
     pub fn wrong(&self) -> Option<String> {
         Some(match self {
             Standing::NotInstalled => {
@@ -129,8 +129,8 @@ pub fn on_the_tailnet_from(said: &str) -> OnTheTailnet {
     let Ok(reported) = serde_json::from_str::<Reported>(said) else {
         return OnTheTailnet::default();
     };
-    // Only a running daemon's names mean anything. A stopped one still reports
-    // the name it last held, and this machine does not answer to it now.
+    // Only a running daemon's names are valid. A stopped one still reports
+    // its last DNS name, and this machine no longer answers to it.
     if reported.backend_state.as_deref() != Some("Running") {
         return OnTheTailnet::default();
     }
@@ -367,7 +367,7 @@ pub fn standing() -> Standing {
     };
     if said.finished.is_none() {
         return Standing::NotAnswering {
-            said: format!("it did not answer in {}s", PATIENCE.as_secs()),
+            said: format!("it did not respond in {}s", PATIENCE.as_secs()),
         };
     }
     // A daemon that is not running, and a user who was never handed
@@ -455,7 +455,7 @@ fn install(without_asking: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the reader said yes.
+/// Whether the user said yes.
 fn agreed() -> Result<bool, String> {
     use std::io::Write;
     print!("Go ahead? [y/N] ");
@@ -470,7 +470,7 @@ fn agreed() -> Result<bool, String> {
 /// One step, run with this program's own terminal.
 ///
 /// Its output is not captured. `sudo` asks for a password on the terminal it
-/// was started from, and a captured one is a terminal the reader cannot see
+/// was started from, and a captured one is a terminal the user cannot see
 /// or type into — the command would sit there looking hung until it timed
 /// out.
 fn run_letting_it_ask(step: &[String]) -> Result<(), String> {
@@ -542,11 +542,11 @@ impl Said {
 /// ## Why this exists instead of `Command::output()`
 ///
 /// `tailscale serve`, on a network whose owner has never turned Serve on,
-/// prints a link to turn it on and then waits — with no deadline of its own —
+/// prints a link to enable it and then waits — with no deadline of its own —
 /// for somebody to go and visit it. `output()` waits alongside it, forever.
 ///
 /// That call was being made from inside a web request, so the request never
-/// answered either, and what the reader got was their browser giving up after
+/// answered either, and what the user got was their browser giving up after
 /// ten seconds with a line about the app perhaps being stopped: untrue, and
 /// silent about the link they actually had to click (bw-ar1o).
 ///
@@ -604,7 +604,7 @@ fn drained<R: std::io::Read + Send + 'static>(
 /// Wait for a command for as long as the patience allows.
 ///
 /// `None` means it was still going, and also means a command that could not
-/// even be asked how it was doing — which is not one to go on waiting for.
+/// even be asked how it was doing — which is not worth waiting for.
 fn waited_for(
     child: &mut std::process::Child,
     patience: std::time::Duration,
@@ -628,7 +628,7 @@ const CONSENT: &str = "https://login.tailscale.com/";
 
 /// The link out of a Tailscale command that is waiting to be allowed.
 ///
-/// Serve is off for an entire Tailscale network until its owner turns it on,
+/// Serve is off for an entire Tailscale network until its owner enables it,
 /// once, in the admin console. Asked to serve before that has happened, the
 /// command prints
 ///
@@ -639,7 +639,7 @@ const CONSENT: &str = "https://login.tailscale.com/";
 ///          https://login.tailscale.com/f/serve?node=nRkaJoumeQ11CNTRL
 /// ```
 ///
-/// and then waits to be visited. That link is the whole of what the reader
+/// and then waits to be visited. That link is the whole of what the user
 /// has to do next, and the only part of it they could not have worked out for
 /// themselves, so it is lifted out and handed to them as a step.
 pub fn consent_link(said: &str) -> Option<String> {
@@ -651,8 +651,8 @@ pub fn consent_link(said: &str) -> Option<String> {
 /// Why turning serving on or off did not happen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// This Tailscale network has never had Serve turned on, and the link is
-    /// where its owner turns it on.
+    /// This Tailscale network has never had Serve enabled, and the link is
+    /// where its owner enables it.
     ///
     /// Kept apart from every other refusal because it is the only one with
     /// somewhere to go. A screen can draw it as the next step rather than as
@@ -662,7 +662,7 @@ pub enum Refused {
         /// The address to open.
         link: String,
     },
-    /// Anything else, already in the reader's words.
+    /// Anything else, already in the user's words.
     Said(String),
 }
 
@@ -676,8 +676,8 @@ impl Refused {
     pub fn said(&self) -> String {
         match self {
             Refused::NeedsConsent { .. } => {
-                "Your Tailscale network has not turned on Serve yet. Allow it there, then \
-                 turn this on again."
+                "Your Tailscale network has not enabled Serve yet. Allow it there, then \
+                 enable this again."
                     .to_string()
             }
             Refused::Said(said) => said.clone(),
@@ -688,15 +688,15 @@ impl Refused {
     pub fn sentence(&self) -> String {
         match self {
             Refused::NeedsConsent { link } => format!(
-                "Your Tailscale network has not turned on Serve yet. Open {link}, allow it, \
-                 then turn this on again."
+                "Your Tailscale network has not enabled Serve yet. Open {link}, allow it, \
+                 then enable this again."
             ),
             Refused::Said(said) => said.clone(),
         }
     }
 }
 
-/// What to tell the reader when a serve command did not succeed.
+/// What to tell the user when a serve command did not succeed.
 ///
 /// The link is looked for before anything else, because a command still
 /// waiting for consent has two things to say about itself — that the network
@@ -712,9 +712,9 @@ fn went_wrong(step: &[String], said: &Said) -> Refused {
     };
     let ran = step.join(" ");
     Refused::Said(match (said.finished.is_none(), spoke) {
-        (true, None) => format!("`{ran}` did not answer in {}s.", PATIENCE.as_secs()),
+        (true, None) => format!("`{ran}` did not respond in {}s.", PATIENCE.as_secs()),
         (true, Some(spoke)) => format!(
-            "`{ran}` did not answer in {}s. It said: {spoke}",
+            "`{ran}` did not respond in {}s. It said: {spoke}",
             PATIENCE.as_secs()
         ),
         (false, None) => format!("`{ran}` did not finish."),
@@ -732,7 +732,7 @@ pub fn set_serving(on: bool, port: u16) -> Result<(), Refused> {
             "Tailscale is not installed. Run `atelier remote install`, or install it from {DOWNLOAD}."
         ))
     })?;
-    // Turning it on with the daemon down would leave the switch saying on
+    // Enabling it with the daemon down would leave the switch saying on
     // and nothing reachable, which is the one answer worse than a refusal.
     if on {
         if let Some(wrong) = standing().wrong() {
@@ -757,7 +757,7 @@ pub fn set_serving(on: bool, port: u16) -> Result<(), Refused> {
 /// of whose serving it is to take down when it stops.
 pub const SERVING_SETTING: &str = "remote.serving";
 
-/// Whether the reader left reaching-from-away switched on.
+/// Whether the user left reaching-from-away switched on.
 ///
 /// Read straight out of the settings file rather than through the open
 /// database, because the shutdown path runs after the app has begun taking
@@ -769,9 +769,8 @@ pub fn asked_for() -> bool {
 /// Put serving back the way it was left, when the app starts.
 ///
 /// Doing nothing loudly rather than failing: the app coming up is not
-/// conditional on a mesh network being reachable, and a person who cannot
-/// reach it from away can open the settings screen to find out why. What is
-/// drawn there is read from Tailscale, so it will say so.
+/// conditional on a mesh network being reachable. When remote access does not
+/// work, the remote access settings show why, read from Tailscale.
 pub fn follow_the_app_up(port: u16) {
     if !asked_for() {
         return;
@@ -780,9 +779,9 @@ pub fn follow_the_app_up(port: u16) {
         return;
     }
     match set_serving(true, port) {
-        Ok(()) => tracing::info!("reachable from away: serving port {port} on the tailnet"),
+        Ok(()) => tracing::info!("remote access: serving port {port} on the tailnet"),
         Err(why) => tracing::warn!(
-            "reaching this from away is switched on but did not start: {}",
+            "remote access is enabled but could not start: {}",
             why.sentence()
         ),
     }
@@ -802,7 +801,7 @@ pub fn follow_the_app_down(port: u16) {
         return;
     }
     match set_serving(false, port) {
-        Ok(()) => tracing::info!("reachable from away: stopped serving port {port}"),
+        Ok(()) => tracing::info!("remote access: stopped serving port {port}"),
         Err(why) => tracing::warn!(
             "serving port {port} could not be stopped: {}",
             why.sentence()
@@ -821,7 +820,7 @@ mod tests {
         \n\
         \t https://login.tailscale.com/f/serve?node=nRkaJoumeQ11CNTRL\n";
 
-    /// The one thing the reader has to do is pulled out of the notice.
+    /// The one thing the user has to do is pulled out of the notice.
     #[test]
     fn the_link_to_allow_serving_is_found_in_what_tailscale_printed() {
         assert_eq!(
@@ -838,8 +837,8 @@ mod tests {
     }
 
     /// A command stopped for waiting is reported by what it was waiting for,
-    /// not by the fact that it was stopped. The reader needs the link, and a
-    /// line about a command not answering would bury it.
+    /// not by the fact that it was stopped. The user needs the link, and a
+    /// line about a command not responding would bury it.
     #[test]
     fn a_command_still_waiting_for_consent_is_reported_as_the_link() {
         let said = Said {
@@ -856,10 +855,10 @@ mod tests {
         );
         // A log has nowhere to put a link but the sentence.
         assert!(why.sentence().contains("f/serve?node=nRkaJoumeQ11CNTRL"));
-        assert!(why.sentence().contains("has not turned on Serve"));
+        assert!(why.sentence().contains("has not enabled Serve"));
         // A screen puts it on a button, so the sentence does not repeat it.
         assert!(!why.said().contains("https://"), "{}", why.said());
-        assert!(why.said().contains("has not turned on Serve"));
+        assert!(why.said().contains("has not enabled Serve"));
     }
 
     /// A refusal with nowhere to go is still passed on in Tailscale's words.
@@ -999,8 +998,8 @@ mod tests {
 
     #[test]
     fn a_daemon_that_is_not_running_says_this_machine_is_nowhere() {
-        // It still reports the name it last held, and this machine does not
-        // answer to it now, so admitting it would outlive the tailnet.
+        // It still reports its last DNS name, and this machine no longer
+        // answers to it, so accepting it would outlive the tailnet connection.
         let stopped = r#"{"BackendState":"Stopped","Self":{"DNSName":"nobara.tail1a2b.ts.net.","TailscaleIPs":["100.70.11.94"]}}"#;
         assert_eq!(on_the_tailnet_from(stopped), OnTheTailnet::default());
         assert_eq!(on_the_tailnet_from("tailscale: command not found"), OnTheTailnet::default());
@@ -1125,7 +1124,7 @@ mod tests {
         assert!(on.contains(&"http://127.0.0.1:3008".to_string()), "{on:?}");
         assert!(on.contains(&"--bg".to_string()), "it would die with the command: {on:?}");
         assert!(serve_off().contains(&"off".to_string()));
-        // On and off must name the same door, or turning it off leaves it on.
+        // On and off must name the same door, or disabling it leaves it on.
         assert!(on.contains(&"--https=443".to_string()));
         assert!(serve_off().contains(&"--https=443".to_string()));
     }

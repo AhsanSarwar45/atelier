@@ -65,7 +65,7 @@ describe('file links in activity', () => {
     expect(screen.getByTestId('tool-row')).toHaveAttribute('data-open', 'true');
   });
 
-  it('opens an edit link in the editor when the reader holds Alt', () => {
+  it('opens an edit link in the editor when the user holds Alt', () => {
     draw();
     const chip = screen.getAllByTestId('path-chip')[0]!;
     const opened = vi.fn();

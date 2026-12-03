@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { foldAll } from '../../src/workbench/fold';
+
 import type { SessionState, WbpEvent } from '../../src/workbench/protocol';
 
 /**
- * What the writing box offers when the only thing still going is a task the
- * agent sent away (bw-ekpt).
+ * What the message input offers when the only thing still going is a task the
+ * agent started in the background (bw-ekpt).
  *
  * One word, `busy`, used to answer two questions: whether Stop should be on
  * offer, and whether a message typed now would land in the middle of a turn.
@@ -26,14 +27,14 @@ import type { SessionState, WbpEvent } from '../../src/workbench/protocol';
  *   - reply over, background still going: Stop and Send, because the message
  *     has nothing to wait for and the task can still be stopped.
  *
- * The second row is the one that changed. The first is here so the picture
+ * The second row is the one that changed. The first is here so the screenshot
  * shows the change is a narrowing and not a removal: queueing is exactly as it
  * was everywhere a reply is actually being written.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/a-message-past-a-background-task.spec.ts
  */
 
-/** `before` reads the same screen on the old code, for the picture beside it. */
+/** `before` reads the same screen on the old code, for the screenshot beside it. */
 const STAGE = process.env.QUEUE_STAGE ?? 'now';
 const SHOTS = `tests/results/a-message-past-a-background-task/${STAGE}`;
 const WAIT = 60_000;
@@ -62,7 +63,7 @@ const STATES: {
     label: 'Thinking',
     offers: ['stop-button', 'queue-button', 'send-now-button'],
     withholds: ['send-button'],
-    enter: 'prompt.hold',
+    enter: 'prompt.queue',
   },
   {
     name: 'reply-over-task-still-running',
@@ -117,7 +118,7 @@ async function seeTestProjects(page: Page): Promise<void> {
 function aChatIn(state: SessionState, label: string | null, cwd: string): WbpEvent[] {
   const base = { sessionId: CHAT, at: new Date(0).toISOString() };
   return [
-    { ...base, seq: 1, type: 'session.started', brand: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd, permissionMode: 'on-request' },
+    { ...base, seq: 1, type: 'session.started', provider: 'claude', externalId: 'fixture', model: 'claude-opus-5', cwd, permissionMode: 'on-request' },
     { ...base, seq: 2, type: 'message.started', messageId: 'answer', role: 'assistant' },
     { ...base, seq: 3, type: 'text.delta', messageId: 'answer', text: 'Started the long one in the background.' },
     { ...base, seq: 4, type: 'message.completed', messageId: 'answer' },
@@ -125,7 +126,7 @@ function aChatIn(state: SessionState, label: string | null, cwd: string): WbpEve
   ] as WbpEvent[];
 }
 
-test('a message typed while only a sent-away task is running is sent, not queued', async ({ page, request }) => {
+test('a message typed while only a background task is running is sent, not queued', async ({ page, request }) => {
   test.setTimeout(600_000);
   const fixture = join(__dirname, '..', '.workbench-run-past-a-background-task');
   seed(fixture);
@@ -136,10 +137,10 @@ test('a message typed while only a sent-away task is running is sent, not queued
       json: {
         sessionId: CHAT,
         origin: 'terminal',
-        brand: 'claude',
+        provider: 'claude',
         externalId: 'fixture',
         runningElsewhere: false,
-        held: null,
+        externalSession: null,
         title: 'A chat with a task of its own still running',
         cwd: fixture,
       },
@@ -147,7 +148,7 @@ test('a message typed while only a sent-away task is running is sent, not queued
   );
 
   // What the screen asked the server for. The chat here is a fixture, so a
-  // real command would be refused and the writing box would rightly keep what
+  // real command would be refused and the message input would rightly keep what
   // it holds — which says nothing about what Enter meant. What was asked for
   // does.
   const asked: string[] = [];
@@ -194,8 +195,8 @@ test('a message typed while only a sent-away task is running is sent, not queued
       // something to send, which a value set from outside does not report.
       const writing = page.getByTestId('composer-frame').locator('.cm-content');
       await writing.click();
-      // An unsent line is kept for the reader between visits, so the second
-      // state would otherwise be typed into the first one's leftovers.
+      // An unsent line is kept for the user between visits, so the second
+      // state would otherwise be appended to the first one's unsent text.
       await page.keyboard.press('ControlOrMeta+A');
       await page.keyboard.press('Backspace');
       await expect(page.getByTestId('composer')).toHaveValue('');
@@ -203,7 +204,7 @@ test('a message typed while only a sent-away task is running is sent, not queued
       await expect(page.getByTestId('composer')).toHaveValue(TYPED);
       await page.waitForTimeout(500);
 
-      // The picture first, so the row is on disk however the reading goes.
+      // The screenshot first, so the row is on disk however the reading goes.
       await page.getByTestId('composer-frame').screenshot({
         path: `${SHOTS}/${at.name}.png`,
         animations: 'disabled',
@@ -227,7 +228,7 @@ test('a message typed while only a sent-away task is running is sent, not queued
       asked.length = 0;
       await page.keyboard.press('Enter');
       await page.waitForTimeout(1000);
-      const meant = asked.filter((type) => type === 'prompt.send' || type === 'prompt.hold');
+      const meant = asked.filter((type) => type === 'prompt.send' || type === 'prompt.queue');
       read.push(`${at.name} (${at.state}): Enter asked for ${meant.join(', ') || 'nothing'}`);
       if (meant.join(',') !== at.enter) {
         wrong.push(`${at.name}: Enter asked for ${meant.join(', ') || 'nothing'}, not ${at.enter}`);

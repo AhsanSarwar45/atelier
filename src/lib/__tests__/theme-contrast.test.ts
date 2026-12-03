@@ -2,7 +2,7 @@
  * Every theme has to be able to draw a button nobody has filled in.
  *
  * The library's outline, ghost and dashed buttons sit on the page and write
- * their label in the ordinary text colour; once they fill — hovered, or held
+ * their label in the ordinary text colour; once they fill — hovered, or kept
  * open by the menu under them — the label becomes accent-foreground on the
  * accent. Three of the themes set accent-foreground to exactly their own
  * background, which is right for a filled button and left the resting one

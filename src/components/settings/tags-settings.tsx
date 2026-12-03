@@ -35,7 +35,7 @@ export function TagsSettings() {
     getTags()
       .then((loaded) => live && setTags(loaded))
       .catch((e: unknown) => {
-        // Told to the reader, not only to a console he will never open.
+        // Told to the user, not only to a console they will never open.
         if (live) {
           setTags([]);
           setError(e instanceof Error ? e.message : String(e));
@@ -153,7 +153,7 @@ export function TagsSettings() {
       <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open && !deleteBusy) setDeleting(null); }}>
         <AlertDialogContent>
           <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
-          <AlertDialogDescription>The tag is taken off every project that carries it. This cannot be undone.</AlertDialogDescription>
+          <AlertDialogDescription>This tag will be removed from all projects. This can&apos;t be undone.</AlertDialogDescription>
           {deleteError && <p role="alert" className="text-sm text-danger">{deleteError}</p>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteBusy}>Cancel</AlertDialogCancel>

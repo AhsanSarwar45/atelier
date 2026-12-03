@@ -88,7 +88,7 @@ test('a chat moved to another worktree is shown there on every reload', async ({
       type: 'session.open',
       sessionId,
       externalId,
-      brand: 'claude',
+      provider: 'claude',
       projectId: project.id,
       projectPath: project.path,
       cwd: first,

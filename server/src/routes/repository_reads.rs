@@ -1,30 +1,28 @@
-//! One reader per repository.
+//! A shared cache of git reads, one per repository.
 //!
-//! Every window that draws a repository asks for the same things: its status
-//! and its last commit, again every few seconds for as long as it is on
-//! screen, and again whenever the repository is said to have moved. Each
-//! window asked for itself and each question ran git, so what an idle
-//! repository cost was multiplied by the windows looking at it and by the
-//! parts of each window drawn from it.
+//! Every window that shows a repository requests the same things: its status
+//! and its last commit, polled every few seconds while it is on screen, and
+//! again whenever the repository changes. Each window used to run git for
+//! itself, so the cost of an idle repository was multiplied by the number of
+//! windows showing it and by the number of components in each window.
 //!
-//! Here a question about a repository is answered once and the answer is
-//! shared:
+//! Here each query about a repository is run once and the result is shared:
 //!
-//! * Two askers at the same moment wait on one run of git, not two.
-//! * An answer stands for [`HELD_FOR`], so every window's slow look inside
-//!   that time is given it without git being run at all.
-//! * An answer is dropped the moment there is a reason to think it is out of
-//!   date ([`moved`]): this server wrote to the repository (every write route
-//!   says so when it finishes, see `git::repo_lock`), or the watcher on the git
-//!   directory found that the repository changed (`git_watch.rs`).
-//! * An asker with a reason of its own, a reader who pressed refresh, says
-//!   `fresh` and is given a new run.
+//! * Concurrent requests for the same query wait on one git run, not several.
+//! * A result is cached for [`CACHE_TTL`], so every window's poll within that
+//!   time is served without running git.
+//! * A result is invalidated as soon as it may be out of date ([`moved`]):
+//!   this server wrote to the repository (every write route reports this when
+//!   it finishes, see `git::repo_lock`), or the watcher on the git directory
+//!   detected a change (`git_watch.rs`).
+//! * A request with its own reason to bypass the cache, such as the user
+//!   pressing refresh, passes `fresh` and gets a new run.
 //!
-//! And because every answer passes through here, this is also where a change
-//! is noticed: when a question is answered differently from the last time it
-//! was asked, everything else held about the repository is dropped and the
-//! windows watching it are told ([`tell`]). One window's slow look finding an
-//! edited file is then news for every window, not only the one that looked.
+//! Because every result passes through here, this is also where changes are
+//! detected: when a query returns a different result from last time, the rest
+//! of the cache for that repository is invalidated and the windows watching it
+//! are notified ([`tell`]). A change found by one window's poll then reaches
+//! every window.
 
 use axum::{
     body::Bytes,
@@ -40,19 +38,19 @@ use tokio::sync::{broadcast, Mutex as AsyncMutex};
 
 use super::git::{Answer, Refused};
 
-/// How long an answer stands in for the next asker's.
+/// How long a cached result is served before git is run again.
 ///
 /// Just under the five seconds between a window's slow looks
 /// (`WORKING_TREE_MS` in `use-repository-reads.ts`): one window on its own
 /// still gets a new run on every look, exactly as before, and any number of
 /// windows together cost what one does.
-pub const HELD_FOR: Duration = Duration::from_millis(4_500);
+pub const CACHE_TTL: Duration = Duration::from_millis(4_500);
 
 /// How long a question nobody has asked again is remembered for comparing.
 const FORGOTTEN_AFTER: Duration = Duration::from_secs(600);
 
 /// One answer, and what makes it still good.
-struct Held {
+struct Cached {
     at: Instant,
     body: Bytes,
 }
@@ -62,7 +60,7 @@ struct Repository {
     /// How many times this repository has been said to have moved. A run that
     /// started before the news is not an answer to it, so it is not kept.
     moves: u64,
-    held: HashMap<String, Held>,
+    cache: HashMap<String, Cached>,
     /// One turn per question, so askers of the same thing share a run.
     turns: HashMap<String, Arc<AsyncMutex<()>>>,
     /// What each question was last answered with, as a hash, to tell an
@@ -88,11 +86,11 @@ fn with<T>(repo: &Path, f: impl FnOnce(&mut Repository) -> T) -> T {
     f(all.entry(key_of(repo)).or_default())
 }
 
-/// The repository at `repo` changed, so nothing held about it is true any more.
+/// The repository at `repo` changed, so its cached results are invalid.
 pub fn moved(repo: &Path) {
     with(repo, |repository| {
         repository.moves += 1;
-        repository.held.clear();
+        repository.cache.clear();
     });
 }
 
@@ -101,7 +99,7 @@ pub fn moved(repo: &Path) {
 pub fn moved_keeping(repo: &Path, question: &str) {
     with(repo, |repository| {
         repository.moves += 1;
-        repository.held.retain(|asked, _| asked == question);
+        repository.cache.retain(|asked, _| asked == question);
     });
 }
 
@@ -118,12 +116,14 @@ fn hash_of(body: &[u8]) -> u64 {
     hasher.finish()
 }
 
-fn held_now(repo: &Path, question: &str) -> Option<Bytes> {
+fn cached_now(repo: &Path, question: &str) -> Option<Bytes> {
     with(repo, |repository| {
         // Answers past their time go whenever anything is looked up, so a
         // search typed into the history does not leave its pages here forever.
-        repository.held.retain(|_, held| held.at.elapsed() < HELD_FOR);
-        repository.held.get(question).map(|held| held.body.clone())
+        repository.cache
+            .retain(|_, cached| cached.at.elapsed() < CACHE_TTL);
+        repository.cache
+            .get(question).map(|cached| cached.body.clone())
     })
 }
 
@@ -131,12 +131,12 @@ fn as_json(body: Bytes) -> Response {
     ([(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
-/// The answer to `question` about `repo`: a held one, the one already being
-/// read for somebody else, or a new run of `read`.
+/// The result of `question` about `repo`: a cached one, the one already being
+/// read for another request, or a new run of `read`.
 ///
-/// Only a plain success is held. A refusal is given to its asker and read
-/// again for the next one, because what it says (no repository here, the
-/// folder is gone) is exactly what a reader is about to change.
+/// Only a successful result is cached. An error is returned to its caller and
+/// read again for the next one, because what it reports (no repository here,
+/// the folder has been removed) is exactly what the user is about to fix.
 pub async fn shared<Fut>(repo: &Path, question: &str, fresh: bool, read: impl FnOnce() -> Fut) -> Answer
 where
     Fut: Future<Output = Answer>,
@@ -156,7 +156,7 @@ where
     Fut: Future<Output = Answer>,
 {
     if !fresh {
-        if let Some(body) = held_now(repo, question) {
+        if let Some(body) = cached_now(repo, question) {
             return Ok((body, false));
         }
     }
@@ -166,7 +166,7 @@ where
     let _mine = turn.lock().await;
     // Whoever had the turn before this may have just read the very answer.
     if !fresh {
-        if let Some(body) = held_now(repo, question) {
+        if let Some(body) = cached_now(repo, question) {
             return Ok((body, false));
         }
     }
@@ -191,10 +191,11 @@ where
             if news {
                 // This answer is the news, so it alone is kept.
                 repository.moves += 1;
-                repository.held.clear();
+                repository.cache.clear();
             }
             if news || repository.moves == moves_before {
-                repository.held.insert(question.to_string(), Held { at: Instant::now(), body: body.clone() });
+                repository.cache.insert(question.to_string(),
+                    Cached { at: Instant::now(), body: body.clone() });
             }
             repository.last_said.insert(question.to_string(), (says, Instant::now(), repository.moves));
             // A history searched a hundred ways is a hundred questions; the
@@ -223,8 +224,8 @@ mod tests {
     /// Many askers at once, and askers a moment later, are one run of git.
     #[tokio::test]
     async fn askers_of_the_same_thing_share_one_run() {
-        let held = tempfile::tempdir().unwrap();
-        let repo = held.path();
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
         let runs = AtomicU32::new(0);
 
         let (a, b, c) = tokio::join!(
@@ -245,17 +246,17 @@ mod tests {
     /// A repository that moved, and an asker who says fresh, both get a new run.
     #[tokio::test]
     async fn news_and_an_asker_who_wants_it_fresh_both_run_again() {
-        let held = tempfile::tempdir().unwrap();
-        let repo = held.path();
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
         let runs = AtomicU32::new(0);
 
         shared_bytes(repo, "status", false, || counted(&runs)).await.unwrap();
         moved(repo);
         shared_bytes(repo, "status", false, || counted(&runs)).await.unwrap();
-        assert_eq!(runs.load(Ordering::SeqCst), 2, "a held answer outlived the news that it was out of date");
+        assert_eq!(runs.load(Ordering::SeqCst), 2, "a cached result outlived the change that invalidated it");
 
         shared_bytes(repo, "status", true, || counted(&runs)).await.unwrap();
-        assert_eq!(runs.load(Ordering::SeqCst), 3, "an asker who wanted a fresh answer was given a held one");
+        assert_eq!(runs.load(Ordering::SeqCst), 3, "a request for a fresh result was given a cached one");
 
         // A different question about the same repository is its own answer.
         shared_bytes(repo, "log", false, || counted(&runs)).await.unwrap();
@@ -263,11 +264,11 @@ mod tests {
     }
 
     /// An answer that differs from the last one is news: the watchers are
-    /// told, and what else was held about the repository is dropped.
+    /// notified, and the rest of the cache for the repository is invalidated.
     #[tokio::test]
     async fn a_changed_answer_is_told_and_drops_the_rest() {
-        let held = tempfile::tempdir().unwrap();
-        let repo = held.path();
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
         let runs = AtomicU32::new(0);
         let (listeners, mut heard) = broadcast::channel(4);
         tell(repo, Some(listeners));
@@ -278,22 +279,22 @@ mod tests {
         shared_bytes(repo, "status", true, same).await.unwrap();
         assert!(heard.try_recv().is_err(), "an answer that did not change was told as news");
         shared_bytes(repo, "log", false, || counted(&runs)).await.unwrap();
-        assert_eq!(runs.load(Ordering::SeqCst), 1, "an unchanged answer dropped what else was held");
+        assert_eq!(runs.load(Ordering::SeqCst), 1, "an unchanged result invalidated the rest of the cache");
 
         let other = || async { Ok(Json(serde_json::json!({ "branch": "side" })).into_response()) };
         shared_bytes(repo, "status", true, other).await.unwrap();
         assert!(heard.try_recv().is_ok(), "a changed answer was not told");
         shared_bytes(repo, "log", false, || counted(&runs)).await.unwrap();
-        assert_eq!(runs.load(Ordering::SeqCst), 2, "what was held outlived the news that it was out of date");
+        assert_eq!(runs.load(Ordering::SeqCst), 2, "a cached result outlived the change that invalidated it");
         // That read differed too, but it was the same news, already told.
         assert!(heard.try_recv().is_err(), "one change was told twice");
     }
 
     /// A run that began before the repository moved is not kept as current.
     #[tokio::test]
-    async fn a_run_overtaken_by_news_is_not_held() {
-        let held = tempfile::tempdir().unwrap();
-        let repo = held.path();
+    async fn a_run_overtaken_by_news_is_not_cached() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
         let runs = AtomicU32::new(0);
 
         let reading = shared_bytes(repo, "status", false, || counted(&runs));

@@ -137,7 +137,7 @@ describe('a worktree with thousands of changed files', () => {
   }, 60_000);
 
   it('does not colour a file again when the five-second re-read brings no news', async () => {
-    // A diff re-reads itself while the reader is looking at it. Every read
+    // A diff re-reads itself while the user is looking at it. Every read
     // parses fresh objects, and colouring is the expensive thing hanging off
     // them, so a file nothing has happened to has to come back as the file it
     // already was or every open section is coloured again on every tick.

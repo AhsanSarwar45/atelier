@@ -4,7 +4,7 @@
  * A picker you can type into (bw-ov7a.7).
  *
  * A plain select is fine for three choices and useless for a repository with
- * two hundred branches: the reader knows the name and has to hunt for it. This
+ * two hundred branches: the user knows the name and has to hunt for it. This
  * is the same shape as `Select` — a trigger showing the chosen thing, a list
  * under it — with a filter box at the top, the arrow keys moving through what
  * is left, and Enter taking it.
@@ -14,6 +14,7 @@
  */
 
 import * as React from 'react';
+
 import { Check, ChevronDown, Plus, Search } from 'lucide-react';
 
 import { Input } from '@/components/ui/input';
@@ -23,7 +24,7 @@ import { cn } from '@/lib/utils';
 export interface PickerChoice {
   /** What the choice is worth, and what comes back from `onChange`. */
   value: string;
-  /** What the reader sees and types at. */
+  /** What the user sees and types at. */
   label: string;
   /** A second line — a branch, a path, whatever tells two apart. */
   hint?: string;
@@ -51,7 +52,7 @@ export function Picker({
   onChange,
   placeholder = 'Select',
   searchPlaceholder = 'Search',
-  empty = 'Nothing matches',
+  empty = 'No results',
   label,
   disabled,
   appearance = 'field',
@@ -90,7 +91,7 @@ export function Picker({
   const chosen = choices.find((choice) => choice.value === value) ?? null;
 
   // A fresh open is a fresh search: what was typed for the last choice is not
-  // what the reader means by this one.
+  // what the user means by this one.
   React.useEffect(() => {
     if (!open) return;
     setTyped('');

@@ -1,6 +1,6 @@
 //! One shell, running on a pseudo-terminal.
 //!
-//! This is the piece that has a deadlock in it if the pieces are let go in the
+//! This is the piece that has a deadlock in it if the pieces are released in the
 //! wrong order, so the order is the point of the module and is spelled out
 //! below rather than left to be rediscovered.
 //!
@@ -9,12 +9,12 @@
 //! A pseudo-terminal has two ends. The child gets the slave end; we keep the
 //! master. The kernel only reports the end of the output when *every* handle on
 //! the slave side is closed — and the moment `spawn_command` returns, the child
-//! has its own copy, so ours is pure ballast. Keep it and the reader blocks
+//! has its own copy, so ours is pure ballast. Keep it and the user blocks
 //! forever on a shell that exited minutes ago. So the slave is dropped the
 //! instant the child exists, and `open` is written so there is no path where it
 //! is not.
 //!
-//! The master goes the other way: it is held until the child has been waited
+//! The master goes the other way: it is kept open until the child has been waited
 //! for. The crate's own example warns that some platforms are unhappy if it goes
 //! sooner, so `Drop` here takes the child down first and lets the master go
 //! after.
@@ -28,7 +28,7 @@
 //! `std::process::exit`, which is how it leaves on every path out of `main.rs`
 //! and when a newer build is installed over it (`handover.rs`): that call runs
 //! no `Drop`. What ends the shells there is the operating system closing the
-//! master along with every other handle the process held: the kernel hangs the
+//! master along with every other handle the process had open: the kernel hangs the
 //! terminal up on the way out, and the shell goes. Whether its jobs go with it
 //! is then down to the shell's manners — fish's are good, bash's depend on
 //! whether it was idle when the hangup came (see `sweep`, which is what makes
@@ -36,7 +36,7 @@
 //!
 //! ## Which shell, and how it is started
 //!
-//! The person's to decide; what this computer records is only the default. The
+//! The user's to decide; what this computer records is only the default. The
 //! app carries a setting for it (`settings.rs`), because the shell
 //! somebody actually uses and the shell `/etc/passwd` records for them are
 //! routinely not the same one — bash in the password file and fish in every
@@ -79,7 +79,7 @@ use std::path::{Path, PathBuf};
 /// What the shell is told this terminal is.
 ///
 /// The value a terminal emulator uses when it wants broad support without
-/// asking the person to install a description of a terminal they have never
+/// asking the user to install a description of a terminal they have never
 /// heard of. Anything richer buys nothing a browser can draw.
 const TERM: &str = "xterm-256color";
 
@@ -172,7 +172,7 @@ pub fn system_default() -> PathBuf {
 }
 
 /// The shell the password database records for whoever this process is running
-/// as, which on a desktop is the person at the keyboard.
+/// as, which on a desktop is the user at the keyboard.
 #[cfg(unix)]
 fn recorded_shell() -> Option<PathBuf> {
     use std::ffi::{CStr, OsStr};
@@ -232,15 +232,15 @@ pub fn system_default() -> PathBuf {
 }
 
 /// Nothing lists them here, so the setting offers the default alone and a path
-/// typed by hand.
+/// typed manually.
 #[cfg(not(unix))]
 pub fn listed() -> Vec<PathBuf> {
     Vec::new()
 }
 
-/// A live shell and everything it needs let go of in the right order.
+/// A live shell and everything it needs release in the right order.
 pub struct Shell {
-    /// Held until the child has been waited for, never dropped before it.
+    /// Kept open until the child has been waited for, never dropped before it.
     master: Box<dyn MasterPty + Send>,
     /// Taken at open even when nobody types, because this is what can end the
     /// shell's input at all.
@@ -251,7 +251,7 @@ pub struct Shell {
 impl Shell {
     /// Starts a shell in `cwd`, on a terminal of the given size.
     ///
-    /// `chosen` is the shell the person picked on the settings screen, and
+    /// `chosen` is the shell the user picked on the settings screen, and
     /// `None` is nobody having picked one — in which case this computer's own
     /// record decides, exactly as it did before there was a setting.
     pub fn open(
@@ -261,7 +261,7 @@ impl Shell {
         chosen: Option<&Path>,
     ) -> std::io::Result<Self> {
         // Before the pty is opened, so a chosen shell that is no longer there
-        // costs nothing and the person gets a sentence naming it rather than a
+        // costs nothing and the user gets a sentence naming it rather than a
         // silent bash.
         if let Some(chosen) = chosen {
             if !runnable(chosen) {
@@ -294,7 +294,7 @@ impl Shell {
         command.env("TERM", TERM);
         command.env("COLORTERM", "truecolor");
         command.env("TERM_PROGRAM", TERM_PROGRAM);
-        // Under test the shell is still the person's own login shell, running
+        // Under test the shell is still the user's own login shell, running
         // as them, so bash and fish would write everything a test typed into
         // the history file they read from every day. Neither name is anything
         // this module strips, so it is set rather than removed, and it is set
@@ -323,7 +323,7 @@ impl Shell {
             )),
             None => other(why),
         })?;
-        // The child has its own handle now. Ours is what would keep the reader
+        // The child has its own handle now. Ours is what would keep the user
         // waiting on a shell that has already gone.
         drop(pair.slave);
 
@@ -359,7 +359,7 @@ impl Shell {
     /// Tells the shell the window changed shape.
     ///
     /// Safe to call while a reader is blocked: it is one ioctl on the master,
-    /// touching nothing the reader holds. The kernel raises the window-change
+    /// touching nothing the user holds. The kernel raises the window-change
     /// signal on the shell's behalf.
     pub fn resize(&self, cols: u16, rows: u16) -> std::io::Result<()> {
         self.master
@@ -501,7 +501,7 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    /// Reads until the shell is gone, or gives up.
+    /// Reads until the shell has exited, or gives up.
     ///
     /// The giving up is the assertion: if the end of the output never arrives,
     /// this is the deadlock the module exists to avoid, and a test that hung
@@ -527,7 +527,7 @@ mod tests {
     /// Every chunk the shell prints, as it prints it.
     ///
     /// For a shell that is meant to still be running afterwards, so it cannot
-    /// wait for the output to end the way the reader above does. The thread
+    /// wait for the output to end the way the user above does. The thread
     /// ends by itself when the shell does, because that is when the read
     /// returns nothing.
     fn every_chunk(mut output: Box<dyn Read + Send>) -> std::sync::mpsc::Receiver<Vec<u8>> {
@@ -592,7 +592,7 @@ mod tests {
     /// `Shell` never stores the slave, so the deadlock cannot happen there and a
     /// test against `Shell` can only ever show the end of the output arriving.
     /// This one keeps a slave handle deliberately and shows the output does not
-    /// end while it is held — which is the reason the type is shaped the way it
+    /// end while it is open — which is the reason the type is shaped the way it
     /// is, and the thing that would silently stop being true if someone parked
     /// the slave in a field for later.
     #[test]
@@ -629,17 +629,17 @@ mod tests {
         writer.flush().unwrap();
         child.wait().unwrap();
 
-        // The shell is gone, but this test still holds a handle on the end it
+        // The shell has exited, but this test still holds a handle on the end it
         // was given.
         assert!(
             heard.recv_timeout(Duration::from_secs(2)).is_err(),
-            "the output ended while a slave handle was still held, so the hazard \
+            "the output ended while a slave handle was still open, so the hazard \
              this module is shaped around is not real and the shaping is cargo cult"
         );
 
         drop(pair.slave);
         heard.recv_timeout(Duration::from_secs(10)).expect(
-            "letting go of the last slave handle should end the output — this is \
+            "releasing the last slave handle should end the output — this is \
              the deadlock Shell::open is written to avoid",
         );
     }
@@ -836,7 +836,7 @@ mod tests {
         let footprint = format!("/proc/{job}");
         assert!(
             Path::new(&footprint).exists(),
-            "the job should be running before the shell is let go"
+            "the job should be running before the shell is released"
         );
 
         drop(shell);
@@ -862,7 +862,7 @@ mod tests {
         }
         assert!(
             gone,
-            "job {job} was still running two seconds after the shell was let go, \
+            "job {job} was still running two seconds after the shell was released, \
              so anything started in a terminal outlives the terminal"
         );
     }
@@ -925,7 +925,7 @@ mod tests {
     fn nothing_that_cannot_be_run_is_offered() {
         // `/etc/shells` is a list of what may be chosen, not of what is there;
         // it outlives the packages it names. Nothing unrunnable should reach a
-        // menu, or the first thing a person picks may be the thing that is gone.
+        // menu, or the first thing a person picks may be the thing that has been removed.
         for named in listed() {
             assert!(
                 runnable(&named),

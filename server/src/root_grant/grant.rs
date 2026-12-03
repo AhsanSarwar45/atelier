@@ -58,7 +58,7 @@ impl Items {
             }
         }
         for file in &self.files {
-            super::helper::clean_path(file)?;
+            super::root_helper::clean_path(file)?;
         }
         Ok(())
     }
@@ -144,7 +144,7 @@ impl Items {
 pub enum Undo {
     Package { verb: String, name: String },
     Service { action: String, name: String },
-    /// Put the file's old content back from the copy kept in the helper's state.
+    /// Put the file's old content back from the copy kept in the root helper's state.
     Restore { path: String, copy: String, mode: u32 },
     Delete { path: String },
 }
@@ -204,7 +204,7 @@ pub fn nonce() -> String {
     URL_SAFE_NO_PAD.encode(uuid::Uuid::new_v4().as_bytes())
 }
 
-/// The challenge the owner's passkey signs: a digest of exactly what is
+/// The challenge the user's passkey signs: a digest of exactly what is
 /// approved, so an approval cannot be moved to other items or another grant.
 pub fn challenge(kind: &str, id: &str, nonce: &str, scope: &str, minutes: u64, items: &Items) -> String {
     let what = json!({ "kind": kind, "id": id, "nonce": nonce, "scope": scope, "minutes": minutes, "items": items });
@@ -217,7 +217,7 @@ impl Grant {
         self.challenge = challenge("grant", &self.id, &self.nonce, &self.scope, self.minutes, &self.items);
     }
 
-    /// The state as the owner reads it, now.
+    /// The state as the user reads it, now.
     pub fn standing(&self, now: i64) -> &str {
         match self.state.as_str() {
             "approved" if self.ends_at.is_some_and(|end| now >= end) => "ended",

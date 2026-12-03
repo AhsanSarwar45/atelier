@@ -109,13 +109,13 @@ pub(super) async fn proposal(
         .ok_or_else(|| ApiError::not_found(format!("there is no proposal {id} in this project")))
 }
 
-/// The folder a task's commits are looked for in: its holding session's.
+/// The folder a task's commits are looked for in: that of the session the task is assigned to.
 fn folder_of(store: &crate::workbench::store::Store, task: &tasks::TaskRow) -> Option<String> {
     let session = task.session_id.as_ref().or(task.created_by.as_ref())?;
     store.get_session(session).ok().flatten().map(|session| session.cwd)
 }
 
-/// The project's own folder, for a task whose session is gone.
+/// The project's own folder, for a task whose session has been removed.
 pub(super) fn project_folder(state: &WorkbenchState, project: &str) -> Option<String> {
     let found = state.projects.as_ref()?.get_project(project).ok()?;
     Some(found.local_path.filter(|path| !path.is_empty()).unwrap_or(found.path))
@@ -227,7 +227,7 @@ fn switch_state(state: &WorkbenchState, project: Option<&str>) -> Result<Value, 
     Ok(answer)
 }
 
-/// Whether an agent in `project` must ask the owner before it creates a task.
+/// Whether an agent in `project` must ask the user before it creates a task.
 fn approval_needed(state: &WorkbenchState, project: &str) -> bool {
     let Ok(data) = crate::workbench::library::data_dir() else { return true };
     let folder = project_folder(state, project);
@@ -240,7 +240,7 @@ pub(super) async fn tasks_switch(State(state): State<WorkbenchState>, Query(quer
     Ok(Json(switch_state(&state, query.project.as_deref().filter(|id| !id.is_empty()))?))
 }
 
-/// PUT /api/workbench/tasks-switch: the owner turns tasks on or off for the
+/// PUT /api/workbench/tasks-switch: the user turns tasks on or off for the
 /// app, or for `project`. Chats pick it up when they next connect.
 pub(super) async fn set_tasks_switch(
     State(state): State<WorkbenchState>,
@@ -269,13 +269,13 @@ pub(super) struct KindsChange {
     session: Option<String>,
     project: Option<String>,
     /// `atelier task types create|edit|disable|enable`'s change
-    /// (catalog.rs `change`), or `{action: undo, scope, id?}` from the owner:
+    /// (catalog.rs `change`), or `{action: undo, scope, id?}` from the user:
     /// with `id`, only if that change is still the scope's last.
     change: Value,
 }
 
 /// POST /api/workbench/task-types: change a scope's task types, or undo the
-/// last change. Every change is told to the app, which shows it to the owner.
+/// last change. Every change is told to the app, which shows it to the user.
 pub(super) async fn change_kinds(State(state): State<WorkbenchState>, Json(request): Json<KindsChange>) -> Result<Json<Value>, ApiError> {
     let project = kinds_project(&state, request.session.as_deref(), request.project.as_deref()).await?;
     let (data, dir) = kinds_folders(&state, project.as_deref())?;
@@ -319,18 +319,18 @@ pub(super) struct ActionRequest {
     /// Only the app's E2E harness sets this, as for the presenter.
     #[serde(default)]
     ephemeral: bool,
-    /// The owner's `create`: the grid cells picked, `{slug, rows, cols,
+    /// The user's `create`: the grid cells picked, `{slug, rows, cols,
     /// onlyGaps}` with rows and cols a list of ids or `"*"`.
     #[serde(default)]
     grid: Option<Value>,
-    /// The owner's `create`: the chat to hold the task, or `"new"`.
+    /// The user's `create`: the chat to hold the task, or `"new"`.
     #[serde(default)]
     chat: Option<String>,
-    /// The owner's `create` in a new chat: the provider to start it on;
+    /// The user's `create` in a new chat: the provider to start it on;
     /// left off, the project's latest chat's.
     #[serde(default)]
-    brand: Option<String>,
-    /// The owner's answer given by a workflow run's Automatic switch: the chat
+    provider: Option<String>,
+    /// The user's answer given by a workflow run's Automatic switch: the chat
     /// is told only what happened, and the workflow decides what comes next.
     #[serde(default)]
     by_workflow: bool,
@@ -352,18 +352,18 @@ fn type_catalog(state: &WorkbenchState, project: &str) -> Result<tasks::catalog:
 
 /// For a draft with checks, in the folder its checks run in: the locked
 /// files' hashes, the check files missing, and the weak-check lint.
-async fn draft_gate(state: &WorkbenchState, project: &str, folder: Option<&str>, kind: &Value, plan: &Value) -> Option<checks::Gate> {
+async fn draft_check_results(state: &WorkbenchState, project: &str, folder: Option<&str>, kind: &Value, plan: &Value) -> Option<checks::CheckResults> {
     let folder = folder?.to_string();
     let harness = task_settings(state, project, Some(&folder)).harness;
     let (kind, plan) = (kind.as_str().unwrap_or_default().to_string(), plan.clone());
-    tokio::task::spawn_blocking(move || checks::draft_gate(std::path::Path::new(&folder), &kind, &plan, &harness)).await.ok()
+    tokio::task::spawn_blocking(move || checks::draft_check_results(std::path::Path::new(&folder), &kind, &plan, &harness)).await.ok()
 }
 
 /// For start, check, done, an amend and its approval, of a task with checks: run
 /// what the writer judges (checks.rs `measure`), in the task's folder (the
-/// agent's chat, or for the owner the holding chat's). `None` for a task
+/// agent's chat, or for the user the chat the task is assigned to). `None` for a task
 /// made before checks, or another action.
-async fn task_gate(
+async fn measure_task_checks(
     state: &WorkbenchState,
     project: &str,
     number: Option<i64>,
@@ -371,12 +371,12 @@ async fn task_gate(
     actor: &str,
     cwd: Option<&str>,
     payload: &Value,
-) -> Option<checks::Gate> {
+) -> Option<checks::CheckResults> {
     if !matches!((actor, action), ("agent", "start" | "check" | "done" | "amend")) {
         return None;
     }
     let (asked, number) = (project.to_string(), number?);
-    let (task, holder) = state
+    let (task, claimed_folder) = state
         .database()
         .read_tasks(move |store| {
             Ok(tasks::get(store.connection(), &asked, number)?.map(|task| {
@@ -387,12 +387,12 @@ async fn task_gate(
         .await
         .ok()
         .flatten()?;
-    if !tasks::gate::gated(&task) {
+    if !tasks::check_state::has_checks(&task) {
         return None;
     }
-    let folder = cwd.map(str::to_string).or(holder).or_else(|| project_folder(state, project));
+    let folder = cwd.map(str::to_string).or(claimed_folder).or_else(|| project_folder(state, project));
     let Some(folder) = folder else {
-        return Some(checks::Gate { error: Some("the task's chat has no folder".into()), ..Default::default() });
+        return Some(checks::CheckResults { error: Some("the task's chat has no folder".into()), ..Default::default() });
     };
     let measure = match action {
         "start" => checks::Measure::Start,
@@ -401,12 +401,124 @@ async fn task_gate(
         "amend" => checks::Measure::Amend { plan: payload.get("plan").filter(|plan| !plan.is_null())?.clone() },
         _ => return None,
     };
-    let stored = task.gate.clone().unwrap_or(Value::Null);
+    let stored = task.check_state.clone().unwrap_or(Value::Null);
     let at = chrono::Utc::now().timestamp_millis();
     Some(checks::measure(std::path::Path::new(&folder), &task.kind, &task.plan, &stored, measure, at).await)
 }
 
 /// A session's folder.
+/// Where Create task puts its chat, checked and not yet made.
+struct WorkIn {
+    /// The chat's folder now.
+    from: std::path::PathBuf,
+    /// The project folder, where a new worktree is made from.
+    project: std::path::PathBuf,
+    /// An existing worktree, or `None` for a new one.
+    into: Option<std::path::PathBuf>,
+    /// The check files with uncommitted changes, which go with the chat.
+    carry: Vec<String>,
+}
+
+/// Whether `file` in `folder` differs from what `folder` has committed.
+fn uncommitted(folder: &std::path::Path, file: &str) -> bool {
+    crate::routes::git_command_blocking(folder)
+        .and_then(|mut git| git.args(["status", "--porcelain", "--", file]).output())
+        .is_ok_and(|out| !out.stdout.is_empty())
+}
+
+/// Check `work_in` (`{new:true}` or `{path}`) for `proposal`'s chat. A
+/// worktree with its own uncommitted change to a check file is refused, so
+/// nothing is written over.
+async fn work_in_place(state: &WorkbenchState, proposal: &tasks::ProposalRow, work_in: &Value) -> Result<WorkIn, String> {
+    use crate::workbench::worktrees;
+    let session = state
+        .database()
+        .get_session(proposal.session_id.clone())
+        .await?
+        .ok_or_else(|| format!("no chat {}", proposal.session_id))?;
+    let from = worktrees::canonical(std::path::Path::new(&session.cwd));
+    let project = std::path::PathBuf::from(&session.project_path);
+    let into = if work_in["new"] == json!(true) {
+        None
+    } else if let Some(path) = work_in["path"].as_str() {
+        let target = worktrees::canonical(std::path::Path::new(path));
+        let trees = worktrees::list(&project).await?;
+        if !trees.iter().any(|tree| worktrees::canonical(&tree.path) == target) {
+            return Err(format!("{path} is not a worktree of this project"));
+        }
+        Some(target)
+    } else {
+        return Err("workIn is {new:true} or {path}".into());
+    };
+    let files = checks::check_files(&proposal.kind, &proposal.plan);
+    let (source, target) = (from.clone(), into.clone());
+    let (carry, clashes) = tokio::task::spawn_blocking(move || {
+        let carry: Vec<String> = files.into_iter().filter(|file| uncommitted(&source, file)).collect();
+        let clashes: Vec<String> = match &target {
+            Some(target) if *target != source => carry
+                .iter()
+                .filter(|file| uncommitted(target, file) && std::fs::read(target.join(file)).ok() != std::fs::read(source.join(file)).ok())
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        };
+        (carry, clashes)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    if !clashes.is_empty() {
+        let name = into.as_ref().and_then(|tree| tree.file_name()).map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+        return Err(format!(
+            "{name} has its own uncommitted changes to {}. Commit or undo them there, or pick another place.",
+            clashes.join(", ")
+        ));
+    }
+    Ok(WorkIn { from, project, into, carry })
+}
+
+/// Make the worktree `place` names if it is new, on `task/N-title`, copy the
+/// check files into it and move chat `session` there, after its turn if one is
+/// running. Returns the worktree's name.
+async fn move_for_work(state: &WorkbenchState, session: &str, place: WorkIn, number: Option<i64>, title: &str) -> Result<String, String> {
+    use crate::workbench::protocol::{Command, CommandKind};
+    let target = match place.into {
+        Some(target) => target,
+        None => {
+            let slug = crate::workbench::worktrees::branch_slug(title);
+            let branch = match (number, slug.is_empty()) {
+                (Some(number), false) => format!("task/{number}-{slug}"),
+                (Some(number), true) => format!("task/{number}"),
+                (None, false) => format!("task/{slug}"),
+                (None, true) => "task/new".to_string(),
+            };
+            state.registry.make_worktree(&place.project, &branch, None).await?
+        }
+    };
+    if target != place.from {
+        for file in &place.carry {
+            let (from, into) = (place.from.join(file), target.join(file));
+            if !from.is_file() {
+                continue;
+            }
+            if let Some(parent) = into.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| format!("Couldn't copy {file}: {error}"))?;
+            }
+            std::fs::copy(&from, &into).map_err(|error| format!("Couldn't copy {file}: {error}"))?;
+        }
+    }
+    let moving = Command {
+        kind: CommandKind::SessionMove,
+        fields: serde_json::Map::from_iter([
+            ("sessionId".into(), json!(session)),
+            ("cwd".into(), json!(target.display().to_string())),
+            ("whenIdle".into(), json!(true)),
+        ]),
+    };
+    state.registry.execute(&moving).await?;
+    state.publish_external_sessions().await;
+    Ok(target.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| target.display().to_string()))
+}
+
 async fn session_folder(state: &WorkbenchState, session: &str) -> Option<String> {
     state.database().get_session(session.to_string()).await.ok().flatten().map(|session| session.cwd)
 }
@@ -499,7 +611,7 @@ pub(super) async fn act(
         && !approval_needed(&state, &project);
     let mut request = request;
     if approval_off && request.action == "propose" {
-        // The owner turned approval off: a chat whose guidance still says
+        // The user turned approval off: a chat whose guidance still says
         // propose gets the task at once, as a create would.
         request.action = "create".into();
     }
@@ -508,12 +620,12 @@ pub(super) async fn act(
         let payload = request.payload;
         let now = chrono::Utc::now().timestamp_millis();
         let asked_project = project.clone();
-        let gate = draft_gate(&state, &project, cwd.as_deref(), &payload["type"], &payload["plan"]).await;
+        let check_results = draft_check_results(&state, &project, cwd.as_deref(), &payload["type"], &payload["plan"]).await;
         let types = type_catalog(&state, &project)?;
         let outcome = state
             .database()
             .write_tasks(move |store| {
-                tasks::propose(store, &asked_project, &session, &payload, gate.as_ref(), now, &types)
+                tasks::propose(store, &asked_project, &session, &payload, check_results.as_ref(), now, &types)
                     .map(|(proposal, summary)| (tasks::proposal_json(&proposal), summary))
             })
             .await
@@ -557,25 +669,41 @@ pub(super) async fn act(
             .await
             .map_err(failed)?;
         // Create task approves the checks: lock their files as they are now.
-        let gate = match found.as_ref().filter(|_| choice == "create") {
+        let check_results = match found.as_ref().filter(|_| choice == "create") {
             Some(proposal) => {
                 let folder = session_folder(&state, &proposal.session_id).await;
-                draft_gate(&state, &project, folder.as_deref(), &json!(proposal.kind), &proposal.plan).await
+                draft_check_results(&state, &project, folder.as_deref(), &json!(proposal.kind), &proposal.plan).await
             }
             None => None,
+        };
+        // Where the work happens, checked before anything is answered: a
+        // refusal leaves the proposal waiting and the chat where it is.
+        let place = match (request.payload.get("workIn").filter(|place| !place.is_null()), found.as_ref()) {
+            (Some(work_in), Some(proposal)) if matches!(choice.as_str(), "create" | "just_do_it") => {
+                Some(work_in_place(&state, proposal, work_in).await?)
+            }
+            _ => None,
         };
         let answered = project.clone();
         let outcome = state
             .database()
             .write_tasks(move |store| {
-                tasks::answer_proposal(store, &answered, id, &choice, gate.as_ref(), now).map(|(proposal, task, grids)| {
+                tasks::answer_proposal(store, &answered, id, &choice, check_results.as_ref(), now).map(|(proposal, task, grids)| {
                     let prompt = tasks::answer_prompt(&proposal);
                     (tasks::proposal_json(&proposal), task.map(|task| tasks::to_json(store, &task)), prompt, proposal.session_id, grids)
                 })
             })
             .await
             .map_err(failed)?;
-        let (proposal, task, prompt, session, grids) = refused_or(outcome)?;
+        let (proposal, task, mut prompt, session, grids) = refused_or(outcome)?;
+        if let Some(place) = place {
+            let number = task.as_ref().and_then(|task| task["number"].as_i64());
+            let title = proposal["title"].as_str().unwrap_or_default().to_string();
+            prompt = match move_for_work(&state, &session, place, number, &title).await {
+                Ok(name) => format!("{prompt}\n\nThis chat now works in the worktree {name}; the check files went with it."),
+                Err(error) => format!("{prompt}\n\nThis chat couldn't move to the worktree: {error}"),
+            };
+        }
         announce(&state, &proposal["projectId"], task.as_ref().map_or(&Value::Null, |task| &task["number"]));
         announce_grids(&state, &project, &grids);
         // The agent stopped to wait for this; it hears the answer as its
@@ -585,13 +713,13 @@ pub(super) async fn act(
         let from = super::tell::from("proposal", match (&task, proposal["status"].as_str()) {
             (Some(task), _) => format!("You created task #{} from the proposal", task["number"]),
             (None, Some("cancelled")) => "You cancelled the proposal".to_string(),
-            _ => "You chose Just do it".to_string(),
+            _ => "You chose Skip task".to_string(),
         });
         tokio::spawn(async move { tell_chat(&telling, &session, said, from, When::TurnEnd).await });
         return Ok(Json(json!({"proposal": proposal, "task": task, "summary": prompt})));
     }
     if request.action == "create" && request.actor == "owner" {
-        return owner_create(&state, project, request.grid, request.chat, request.brand).await;
+        return owner_create(&state, project, request.grid, request.chat, request.provider).await;
     }
     let mut payload = request.payload;
     let mut missing = HashSet::new();
@@ -648,10 +776,10 @@ pub(super) async fn act(
         let outcome = state.database().write_tasks(move |store| tasks::precheck_done(store, &first)).await.map_err(failed)?;
         refused_or(outcome)?;
     }
-    let gate = if request.action == "create" && request.actor == "agent" {
-        draft_gate(&state, &project, cwd.as_deref(), &payload["type"], &payload["plan"]).await
+    let check_results = if request.action == "create" && request.actor == "agent" {
+        draft_check_results(&state, &project, cwd.as_deref(), &payload["type"], &payload["plan"]).await
     } else {
-        task_gate(&state, &project, request.number, &request.action, &request.actor, cwd.as_deref(), &payload).await
+        measure_task_checks(&state, &project, request.number, &request.action, &request.actor, cwd.as_deref(), &payload).await
     };
     let announced = project.clone();
     let types = type_catalog(&state, &project)?;
@@ -665,7 +793,7 @@ pub(super) async fn act(
         missing_commits: missing,
         cwd,
         visual_files: visual,
-        gate,
+        check_results,
         types,
         approval_off,
         now: chrono::Utc::now().timestamp_millis(),
@@ -687,11 +815,11 @@ pub(super) async fn act(
     }
     announce(&state, &task["projectId"], &task["number"]);
     announce_grids(&state, &announced, &grids);
-    // The owner's approve, reopen and plan-change answers are told to the
-    // chat holding the task, like a proposal's answer.
+    // The user's approve, reopen and plan-change answers are told to the
+    // chat the task is assigned to, like a proposal's answer.
     if let Some(session) = tasks::told_chat(&actor, &action, &row).map(str::to_string) {
         // An approval says only that, in every chat: never a word about
-        // merging, which is the owner's own call (`@merge`) or a workflow
+        // merging, which is the user's own call (`@merge`) or a workflow
         // stage's.
         let said = if by_workflow && action == "approve" {
             Some(tasks::workflow_approval(&row))
@@ -717,15 +845,15 @@ pub(super) async fn act(
     Ok(Json(json!({"task": task, "widget": widget, "summary": summary, "failed": failed})))
 }
 
-/// The owner's Create task on the Grids screen: a todo task for the picked
-/// cells that need work, claimed at once, held by an existing chat or one
+/// The user's Create task on the Grids screen: a todo task for the picked
+/// cells that need work, claimed at once, assigned to an existing chat or one
 /// started for it, which is told to start it.
 async fn owner_create(
     state: &WorkbenchState,
     project: String,
     grid: Option<Value>,
     chat: Option<String>,
-    brand: Option<String>,
+    provider: Option<String>,
 ) -> Result<Json<Value>, ApiError> {
     let pick = grid
         .as_ref()
@@ -749,11 +877,11 @@ async fn owner_create(
         .map_err(failed)?;
     let picked = refused_or(picked)?;
     let title = picked["title"].as_str().unwrap_or_default().to_string();
-    // A chat started here is ours to take back: whatever fails from here on
+    // A chat started here is ours to undo: whatever fails from here on
     // removes it, so a failed create leaves nothing behind.
     let made = (chat == "new").then(|| uuid::Uuid::new_v4().to_string());
     let session = if let Some(id) = &made {
-        if let Err(error) = start_chat(state, &project, id, &title, latest.as_ref(), brand).await {
+        if let Err(error) = start_chat(state, &project, id, &title, latest.as_ref(), provider).await {
             discard_chat(state, id).await;
             return Err(error);
         }
@@ -770,15 +898,15 @@ async fn owner_create(
         }
         chat
     };
-    let (asked, held) = (project.clone(), session.clone());
+    let (asked, session_id) = (project.clone(), session.clone());
     let folder = session_folder(state, &session).await.or_else(|| project_folder(state, &project));
-    let gate = draft_gate(state, &project, folder.as_deref(), &picked["type"], &picked["plan"]).await;
+    let check_results = draft_check_results(state, &project, folder.as_deref(), &picked["type"], &picked["plan"]).await;
     let now = chrono::Utc::now().timestamp_millis();
     let types = type_catalog(state, &project)?;
     let outcome = state
         .database()
         .write_tasks(move |store| {
-            tasks::create_from_pick(store, &asked, &held, &pick, &prints, gate.as_ref(), now, &types)
+            tasks::create_from_pick(store, &asked, &session_id, &pick, &prints, check_results.as_ref(), now, &types)
                 .map(|(task, grids, prompt)| (tasks::to_json(store, &task), grids, prompt))
         })
         .await
@@ -802,7 +930,7 @@ async fn owner_create(
     Ok(Json(json!({"task": task, "sessionId": session})))
 }
 
-/// Start chat `id` in the project for a task the owner created: on the given
+/// Start chat `id` in the project for a task the user created: on the given
 /// provider, else the project's latest chat's, in the project's folder.
 async fn start_chat(
     state: &WorkbenchState,
@@ -810,22 +938,22 @@ async fn start_chat(
     id: &str,
     title: &str,
     latest: Option<&crate::workbench::store::Session>,
-    brand: Option<String>,
+    provider: Option<String>,
 ) -> Result<(), ApiError> {
     use crate::workbench::protocol::{Command, CommandKind};
     let path = latest
         .map(|session| session.project_path.clone())
         .or_else(|| project_folder(state, project))
         .ok_or_else(|| format!("the project {project} has no folder to start a chat in"))?;
-    let brand = brand.or_else(|| latest.map(|session| session.brand.clone())).unwrap_or_else(|| "claude".into());
+    let provider = provider.or_else(|| latest.map(|session| session.provider.clone())).unwrap_or_else(|| "claude".into());
     let mut fields = serde_json::Map::from_iter([
         ("sessionId".into(), json!(id)),
         ("projectId".into(), json!(project)),
         ("projectPath".into(), json!(path)),
-        ("brand".into(), json!(brand)),
+        ("provider".into(), json!(provider)),
         ("title".into(), json!(title)),
     ]);
-    if let Some(profile) = latest.and_then(|session| session.profile.clone()).filter(|_| latest.is_some_and(|s| s.brand == brand)) {
+    if let Some(profile) = latest.and_then(|session| session.profile.clone()).filter(|_| latest.is_some_and(|s| s.provider == provider)) {
         fields.insert("profileId".into(), json!(profile));
     }
     let reply = state
@@ -833,11 +961,11 @@ async fn start_chat(
         .execute(&Command { kind: CommandKind::SessionStart, fields })
         .await
         .map_err(|error| format!("a new chat could not be started: {error}"))?;
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
     if reply["id"].as_str() != Some(id) {
         return Err(failed("the new chat came back without its id".into()));
     }
-    // Pin the task's title as the owner's own name for the chat, so the name
+    // Pin the task's title as the user's own name for the chat, so the name
     // the provider makes from its first message does not replace it.
     let fields = serde_json::Map::from_iter([("sessionId".into(), json!(id)), ("title".into(), json!(title))]);
     state
@@ -848,8 +976,8 @@ async fn start_chat(
     Ok(())
 }
 
-/// Take back a chat `owner_create` started for a task it then failed to
-/// make: close it if it is running, then delete it as the owner's own delete
+/// Remove a chat `owner_create` started for a task it then failed to
+/// make: close it if it is running, then delete it as the user's own delete
 /// does, or, where that is refused, the app's copy of it.
 async fn discard_chat(state: &WorkbenchState, id: &str) {
     use crate::workbench::protocol::{Command, CommandKind};
@@ -861,7 +989,7 @@ async fn discard_chat(state: &WorkbenchState, id: &str) {
     if deleted.is_err() {
         let _ = state.database().delete_session(id.to_string()).await;
     }
-    state.publish_holds().await;
+    state.publish_external_sessions().await;
 }
 
 fn refused_or<T>(outcome: Result<T, TaskError>) -> Result<T, ApiError> {
@@ -907,7 +1035,7 @@ mod tests {
                 let text = |key: &str| command.fields.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
                 let session = Session {
                     id: text("sessionId"),
-                    brand: text("brand"),
+                    provider: text("provider"),
                     external_id: None,
                     project_id: text("projectId"),
                     project_path: text("projectPath"),
@@ -1044,7 +1172,7 @@ mod tests {
         assert_eq!(created["sessionId"], json!(started[0].id));
         assert_eq!(created["task"]["title"], "camera: GLARE row");
         assert_eq!(started[0].title.as_deref(), Some("camera: GLARE row"));
-        // Pinned as the owner's name, so the provider's own title cannot replace it.
+        // Pinned as the user's name, so the provider's own title cannot replace it.
         assert!(started[0].named_by_owner);
     }
 
@@ -1059,7 +1187,7 @@ mod tests {
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
 
-    /// A chat `worker` in a repository holding an in-progress task under the
+    /// A chat `worker` in a repository, assigned an in-progress task under the
     /// check rules, whose one check leaves `ran` behind each time it runs.
     /// Returns the repository, the task's number and the HEAD commit.
     async fn started_with_a_check(state: &WorkbenchState, project: &str, chat: &str) -> (tempfile::TempDir, i64, String) {
@@ -1077,7 +1205,7 @@ mod tests {
         git(&dir, &["commit", "-q", "-m", "start"]);
         let session = Session {
             id: chat.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: project.to_string(),
             project_path: dir.display().to_string(),
@@ -1105,7 +1233,7 @@ mod tests {
             "red": "value FAILED", "files": ["check.sh"]}]}]});
         let decisions: serde_json::Map<String, Value> =
             tasks::types::TYPES.iter().map(|kind| (kind.name.to_string(), json!(format!("{} or not", kind.name)))).collect();
-        let gate = checks::draft_gate(&dir, "feature", &plan, &[]);
+        let check_results = checks::draft_check_results(&dir, "feature", &plan, &[]);
         let asked = project.to_string();
         let asked_chat = chat.to_string();
         let number = state
@@ -1120,7 +1248,7 @@ mod tests {
                     session: Some(chat.into()),
                     project: asked,
                     payload: json!({"type": "feature", "title": "T", "why": "W", "plan": plan, "decisions": decisions}),
-                    gate: Some(gate),
+                    check_results: Some(check_results),
                     now: 1,
                     ..Default::default()
                 };
@@ -1128,7 +1256,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let start = task_gate(state, project, Some(number), "start", "agent", Some(&dir.display().to_string()), &json!({})).await;
+        let start = measure_task_checks(state, project, Some(number), "start", "agent", Some(&dir.display().to_string()), &json!({})).await;
         let asked = project.to_string();
         let asked_chat = chat.to_string();
         state
@@ -1140,7 +1268,7 @@ mod tests {
                     session: Some(asked_chat),
                     project: asked,
                     number: Some(number),
-                    gate: start,
+                    check_results: start,
                     now: 2,
                     ..Default::default()
                 };
@@ -1168,7 +1296,7 @@ mod tests {
             ephemeral: false,
             grid: None,
             chat: None,
-            brand: None,
+            provider: None,
             by_workflow: false,
         };
         act(State(state.clone()), Json(request)).await
@@ -1273,7 +1401,7 @@ mod tests {
         git(&dir, &["commit", "-q", "-m", "start"]);
         let session = Session {
             id: chat.into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: None,
             project_id: project.to_string(),
             project_path: dir.display().to_string(),
@@ -1332,13 +1460,13 @@ mod tests {
             ephemeral: false,
             grid: None,
             chat: None,
-            brand: None,
+            provider: None,
             by_workflow: false,
         };
         act(State(state.clone()), Json(request)).await
     }
 
-    /// The owner changes a setting of the tasks switch, as Settings → Tasks does.
+    /// The user changes a setting of the tasks switch, as Settings → Tasks does.
     async fn set_switch(state: &WorkbenchState, project: Option<&str>, change: Value) -> Value {
         let query = SwitchQuery { project: project.map(str::to_string) };
         let change: SwitchChange = serde_json::from_value(change).unwrap();
@@ -1362,7 +1490,7 @@ mod tests {
         assert!(refused.contains("no @task"), "{refused}");
     }
 
-    /// The owner turns Require approval off for the project: an agent creates
+    /// The user turns Require approval off for the project: an agent creates
     /// a task on its own, with no `@task` and no proposal.
     #[tokio::test]
     async fn an_agent_creates_a_task_itself_when_approval_is_off() {
@@ -1375,7 +1503,7 @@ mod tests {
     }
 
     /// A proposal made while approval is off (a chat whose guidance predates
-    /// the change) becomes a task at once instead of waiting on the owner.
+    /// the change) becomes a task at once instead of waiting on the user.
     #[tokio::test]
     async fn a_proposal_becomes_a_task_when_approval_is_off() {
         let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
@@ -1390,11 +1518,11 @@ mod tests {
                 "SELECT COUNT(*) FROM task_proposal WHERE project_id = ?1 AND status = 'pending'", [asked], |row| row.get::<_, i64>(0)))
             .await
             .unwrap();
-        assert_eq!(waiting, 0, "a proposal still waits on the owner");
+        assert_eq!(waiting, 0, "a proposal still waits on the user");
     }
 
     /// Require approval has an app choice and a project choice like Use
-    /// tasks: on until turned off, a project's own choice wins, and `null`
+    /// tasks: on until disabled, a project's own choice wins, and `null`
     /// sends the project back to the app's. Use tasks is left alone.
     #[tokio::test]
     async fn the_tasks_switch_keeps_require_approval_per_scope() {
@@ -1416,5 +1544,111 @@ mod tests {
         let answer = set_switch(&state, Some(&project), json!({"scope": "project", "setting": "approval", "enabled": null})).await;
         assert_eq!(answer["approval"], json!({"install": false, "project": null, "enabled": false}), "{answer}");
         assert_eq!(answer["project"], false, "forgetting approval forgot Use tasks: {answer}");
+    }
+
+
+    // ── Create task in a worktree (work_in) ─────────────────────────────
+
+    /// The user's Create task on proposal `id`, with where the work happens.
+    async fn create_in(state: &WorkbenchState, project: &str, id: i64, work_in: Option<Value>) -> Result<Json<Value>, ApiError> {
+        let mut payload = json!({"choice": "create"});
+        if let Some(work_in) = work_in {
+            payload["workIn"] = work_in;
+        }
+        let request = ActionRequest {
+            action: "answer_proposal".into(),
+            actor: "owner".into(),
+            session: None,
+            project: Some(project.to_string()),
+            number: Some(id),
+            payload,
+            files: Default::default(),
+            ephemeral: false,
+            grid: None,
+            chat: None,
+            provider: None,
+            by_workflow: false,
+        };
+        act(State(state.clone()), Json(request)).await
+    }
+
+    async fn folder_of(state: &WorkbenchState, chat: &str) -> std::path::PathBuf {
+        let cwd = state.database().get_session(chat.to_string()).await.unwrap().unwrap().cwd;
+        std::fs::canonicalize(&cwd).unwrap_or_else(|_| cwd.into())
+    }
+
+    /// A proposal from chat `chat` whose check file was changed and not committed.
+    async fn proposed_with_a_changed_check(state: &WorkbenchState, project: &str, chat: &str) -> (tempfile::TempDir, std::path::PathBuf, i64) {
+        let repo = a_chat_in_a_repo(state, project, chat).await;
+        let dir = repo.path().canonicalize().unwrap();
+        std::fs::write(dir.join("check.sh"), "echo 'value FAILED' # proposed\nexit 1\n").unwrap();
+        let Json(proposed) = agent_draft(state, chat, "propose").await.map_err(|error| error.message).unwrap();
+        let id = proposed["proposal"]["id"].as_i64().unwrap_or_else(|| panic!("no proposal: {proposed}"));
+        (repo, dir, id)
+    }
+
+    /// Create task in a new worktree: the worktree is made on `task/N-title`,
+    /// the chat moves into it, and the uncommitted check files go with it.
+    #[tokio::test]
+    async fn create_task_in_a_new_worktree_moves_the_chat_and_its_check_files() {
+        let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
+        let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
+        let Json(answer) = create_in(&state, &project, id, Some(json!({"new": true}))).await.map_err(|error| error.message).unwrap();
+        let number = answer["task"]["number"].as_i64().unwrap_or_else(|| panic!("no task: {answer}"));
+        let moved = folder_of(&state, "asker").await;
+        assert_ne!(moved, dir, "WORK_IN_NEW the chat stayed in the project folder");
+        assert!(moved.ends_with(format!("task-{number}-export")), "WORK_IN_NEW the chat is in {}", moved.display());
+        assert_eq!(git(&moved, &["rev-parse", "--abbrev-ref", "HEAD"]), format!("task/{number}-export"));
+        assert_eq!(std::fs::read_to_string(moved.join("check.sh")).unwrap(), "echo 'value FAILED' # proposed\nexit 1\n",
+            "WORK_IN_NEW the check file did not go with the chat");
+    }
+
+    /// Create task in an existing worktree: the chat moves there, with its check files.
+    #[tokio::test]
+    async fn create_task_in_an_existing_worktree_moves_the_chat_there() {
+        let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
+        let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
+        git(&dir, &["worktree", "add", "-q", "-b", "side", "worktrees/side"]);
+        let side = dir.join("worktrees/side");
+        let Json(answer) = create_in(&state, &project, id, Some(json!({"path": side.display().to_string()})))
+            .await.map_err(|error| error.message).unwrap();
+        assert!(answer["task"]["number"].is_i64(), "{answer}");
+        assert_eq!(folder_of(&state, "asker").await, side, "WORK_IN_EXISTING the chat did not move to the worktree");
+        assert_eq!(std::fs::read_to_string(side.join("check.sh")).unwrap(), "echo 'value FAILED' # proposed\nexit 1\n",
+            "WORK_IN_EXISTING the check file did not go with the chat");
+    }
+
+    /// A worktree with its own uncommitted change to a check file is not
+    /// written over: the answer is refused and nothing changes.
+    #[tokio::test]
+    async fn create_task_into_a_worktree_that_changed_a_check_file_is_refused() {
+        let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
+        let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
+        git(&dir, &["worktree", "add", "-q", "-b", "side", "worktrees/side"]);
+        let side = dir.join("worktrees/side");
+        std::fs::write(side.join("check.sh"), "mine\n").unwrap();
+        let refused = match create_in(&state, &project, id, Some(json!({"path": side.display().to_string()}))).await {
+            Ok(Json(answer)) => panic!("WORK_IN_CONFLICT the answer went through: {answer}"),
+            Err(error) => error.message,
+        };
+        assert!(refused.contains("check.sh"), "WORK_IN_CONFLICT {refused}");
+        assert_eq!(std::fs::read_to_string(side.join("check.sh")).unwrap(), "mine\n");
+        assert_eq!(folder_of(&state, "asker").await, dir);
+        let asked = project.clone();
+        let status = state.database()
+            .read_tasks(move |store| store.connection().query_row(
+                "SELECT status FROM task_proposal WHERE project_id = ?1 AND id = ?2", rusqlite::params![asked, id], |row| row.get::<_, String>(0)))
+            .await.unwrap();
+        assert_eq!(status, "pending");
+    }
+
+    /// Create task with no place named keeps the chat where it is.
+    #[tokio::test]
+    async fn create_task_without_work_in_keeps_the_chat_in_its_folder() {
+        let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
+        let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
+        let Json(answer) = create_in(&state, &project, id, None).await.map_err(|error| error.message).unwrap();
+        assert!(answer["task"]["number"].is_i64(), "{answer}");
+        assert_eq!(folder_of(&state, "asker").await, dir);
     }
 }

@@ -9,13 +9,13 @@ import { expect, test } from '@playwright/test';
  * `atelier tool review --provider codex` runs `codex exec`, which leaves a
  * rollout behind. A rollout is filed as `"exec"` whoever began it — a person's
  * own `codex exec` run looks exactly the same from the index — so eight review
- * workers were drawn in the owner's sidebar as chats of his own, with the
+ * workers were drawn in the user's sidebar as chats of their own, with the
  * agents' switch off (bw-s7cd). The run now names its own kind in
  * `thread_source`, measured against codex-cli 0.153.4, and the record reader
  * reads that name back.
  *
  * Both rollouts below are `"exec"` runs. Only one of them says it is a
- * subagent's, and that is the only thing separating them: if the reader went
+ * subagent's, and that is the only thing separating them: if the user went
  * back to reading `source` alone, both rows would be drawn and this goes red.
  */
 
@@ -110,12 +110,12 @@ test('a codex review worker stays out of the sidebar until the agents switch is 
     const toggle = page.getByTestId('toggle-everything');
     await expect(toggle).toHaveAttribute('data-showing-everything', 'false');
 
-    // The person's own `codex exec` run is his chat and is drawn. Waited for
+    // The user's own `codex exec` run is their chat and is drawn. Waited for
     // first: it is what proves discovery ran at all, so the worker's absence
     // below is an answer rather than an empty list.
     await expect(byHand).toBeVisible({ timeout: 60_000 });
     // Taken before the claim it proves, so a run that goes red leaves the
-    // picture of what it saw rather than no picture at all.
+    // screenshot of what it saw rather than no screenshot at all.
     await page.screenshot({ path: 'tests/results/review-worker-hidden.png', fullPage: false });
     await expect(worker).toHaveCount(0);
 
@@ -127,8 +127,8 @@ test('a codex review worker stays out of the sidebar until the agents switch is 
     await expect(byHand).toBeVisible();
     await page.screenshot({ path: 'tests/results/review-worker-shown.png', fullPage: false });
 
-    // And it stays put: the row is not adopted as a chat of his own on the
-    // way past, which is how the eight in his own list were kept after the
+    // And it stays put: the row is not adopted as a chat of their own on the
+    // way past, which is how the eight in their own list were kept after the
     // record had already said whose they were.
     await toggle.click();
     await expect(toggle).toHaveAttribute('data-showing-everything', 'false');

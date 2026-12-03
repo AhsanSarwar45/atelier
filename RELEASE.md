@@ -31,13 +31,13 @@ It was not always so. This checkout's branch was called `ours` and was sent to
 (`origin/ours`) was never the branch it was pushed to. Every tool that counts
 against the upstream — the Git panel, `git status` itself — then reported work
 as unpushed for as long as the branch existed (bw-xp12). The branch is `main`
-now, both names agree, and the refspec is gone.
+now, both names agree, and the refspec has been removed.
 
 Every saved change here carries the address it was written under, and GitHub
 shows that address to anybody who opens the page. This used to go through a
 script that copied the history aside and swapped that address before every
-upload. The owner has since said his work address is fine to show and set this
-project to save new changes under his personal one, so the copy bought nothing
+upload. The user has since said their work address is fine to show and set this
+project to save new changes under their personal one, so the copy bought nothing
 and cost a full rewrite of nine hundred saved changes on every release
 (bw-8um.3.29).
 
@@ -73,7 +73,7 @@ Commit the bump to the trunk, then put it online (`git push`).
 > Pushing triggers `ci.yml`. If the Nix dependency hash has drifted, that run
 > **fails and prints the value it should be** — it does not commit anything. Put
 > the printed value in `flake.nix`, push again, then tag. It has to work that way
-> round: a commit made by the run would sit online with no checkout holding it,
+> round: a commit made by the run would exist only on the remote, in no local checkout,
 > and the next push could not go forward without overwriting it.
 
 ### 2. Tag and push
@@ -166,7 +166,7 @@ binaries and checksums — just no formula.
   locally before tagging.
 - **Version duplication.** The version is repeated in `package.json`,
   `package-lock.json`, `server/Cargo.toml`, `server/Cargo.lock`, and `flake.nix`
-  (twice). All but `Cargo.lock` are held together by a check
+  (twice). All but `Cargo.lock` are kept in sync by a check
   (`server/tests/it/one_version_for_the_whole_product.rs`), which goes red if any
   of them drifts. `Cargo.lock` is left out on purpose: cargo rewrites that
   number to match `Cargo.toml` before any test can read the file, so an

@@ -61,7 +61,7 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
   const project = (await made.json()) as { id: string };
   let chat = '';
   try {
-    chat = (await command(request, { type: 'session.start', brand: 'claude', projectId: project.id, projectPath: ROOT, title: 'Presets' })).id;
+    chat = (await command(request, { type: 'session.start', provider: 'claude', projectId: project.id, projectPath: ROOT, title: 'Presets' })).id;
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${chat}`);
     await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
@@ -81,7 +81,8 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     const presets = page.getByTestId('watcher-presets-settings');
     const scribeRow = presets.getByTestId('watcher-preset-row-scribe');
     await expect(scribeRow).toContainText('Built in');
-    await expect(scribeRow).toContainText('Turn end · compaction · worker report · every 10 min · after 30 tool calls');
+    await expect(scribeRow).toContainText('Turn end · compaction · worker report · every 10 min');
+    await expect(scribeRow).not.toContainText('tool calls');
     await page.screenshot({ path: `${SHOTS}/settings-list.png` });
 
     // 2. A built-in shows its prompt and triggers as settings rows.
@@ -90,19 +91,29 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     await expect(prompt).toHaveValue(/^You are the scribe/);
     await expect(presets.getByLabel('When a turn ends')).toHaveAttribute('data-state', 'checked');
     await expect(presets.getByLabel('Every')).toHaveValue('10');
-    await expect(presets.getByLabel('After')).toHaveValue('30');
+    await expect(presets.getByLabel('After')).toHaveValue('');
+    await expect(presets.getByLabel('Cooldown')).toHaveValue('5');
+    await expect(presets.getByLabel('Ledger entries')).toHaveAttribute('data-state', 'checked');
+    await expect(presets.getByLabel('Questions')).toHaveAttribute('data-state', 'checked');
+    await expect(presets.getByLabel('Concerns')).toHaveAttribute('data-state', 'unchecked');
     await page.screenshot({ path: `${SHOTS}/settings-editor.png` });
 
     // 3. Changed for this project; the command line sees the change.
     await prompt.fill('Record only benchmark results.');
     await presets.getByLabel('When the chat compacts').click();
     await presets.getByLabel('Every').fill('5');
+    await presets.getByLabel('Cooldown').fill('10');
+    await presets.getByLabel('Questions').click();
     await presets.getByRole('button', { name: 'Save' }).click();
     await expect(presets.getByRole('status')).toHaveText('Saved');
     const shown = watcher(chat, ['preset', 'show', 'scribe']);
     expect(JSON.parse(shown).prompt).toBe('Record only benchmark results.');
-    expect(JSON.parse(shown).triggers).toEqual({ events: ['turn-end', 'worker-report'], intervalSeconds: 300, toolCalls: 30 });
-    expect(watcher(chat, ['presets'])).toMatch(/scribe\s+Scribe\s+\(saved for this project, replaces the built-in\)/);
+    expect(JSON.parse(shown).triggers).toEqual({ events: ['turn-end', 'worker-report'], intervalSeconds: 300, toolCalls: 0, cooldownSeconds: 600 });
+    expect(JSON.parse(shown).returns).toEqual(['entries']);
+    await page.reload();
+    await expect(presets.getByLabel('Cooldown')).toHaveValue('10');
+    await expect(presets.getByLabel('Questions')).toHaveAttribute('data-state', 'unchecked');
+    expect(watcher(chat, ['presets'])).toMatch(/scribe\s+Scribe\s+\(project preset, overrides the built-in preset\)/);
     await presets.getByTestId('back-to-list').click();
     await expect(scribeRow).toContainText('Edited');
 
@@ -123,7 +134,7 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     await app.getByLabel('Watch workers').click();
     await app.getByRole('button', { name: 'Save' }).click();
     await expect(app.getByRole('status')).toHaveText('Saved');
-    expect(watcher(chat, ['presets'])).toMatch(/api-guard\s+API guard\s+\(saved for every project\)/);
+    expect(watcher(chat, ['presets'])).toMatch(/api-guard\s+API guard\s+\(global preset\)/);
     expect(JSON.parse(watcher(chat, ['preset', 'show', 'api-guard'])).scope).toBe('chat');
 
     // 6. The chat is offered it and adds it.
@@ -155,13 +166,13 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     await expect(presets.getByLabel('Every')).toHaveValue('');
   } finally {
     if (chat) await request.post('/api/workbench/command', { data: { type: 'session.stop', sessionId: chat } });
-    // Presets saved for every project live outside the test project.
+    // Global presets live outside the test project.
     if (chat) {
       for (const id of ['api-guard', 'scribe']) {
         try {
           watcher(chat, ['preset', 'delete', id, '--scope', 'install']);
         } catch {
-          // Not saved there.
+          // Couldn't save there.
         }
       }
     }

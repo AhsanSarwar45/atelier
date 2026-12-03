@@ -10,7 +10,7 @@
  *
  * The thing most at risk in windowing a table is the copy. A selection used to
  * be read off each row's position in the tbody, which is no longer the row's
- * place in the file once two spacer rows are holding the scroll open, so the
+ * place in the file once two spacer rows pad the scroll height, so the
  * cases below select inside a windowed table and ask what the menu's "Copy
  * reference" names (bw-v79ny.2): once
  * at the top, once after scrolling far enough that the drawn rows are nowhere
@@ -139,7 +139,7 @@ describe('a diff of thousands of lines', () => {
     expect(referenceFrom(table)).toBe(`@diff:src/a.ts:+${first}-${last}`);
   }, 60_000);
 
-  it('names the lines a selection covered after the reader has scrolled', () => {
+  it('names the lines a selection covered after the user has scrolled', () => {
     render(<DiffTable rows={fileOf(10_000)} language="typescript" path="src/a.ts" />);
     const table = screen.getByTestId('diff-table');
     scrollTo(screen.getByTestId('diff-pane'), 4_000_000);
@@ -197,7 +197,7 @@ describe('a diff of thousands of lines', () => {
     select(pressed, lines[20]!, anchor);
     expect(referenceFrom(table)).toBe('@diff:src/a.ts:+13-21');
 
-    // Back up the way it came, without letting go.
+    // Back up the way it came, without releasing.
     select(pressed, lines[14]!, anchor);
     expect(referenceFrom(table)).toBe('@diff:src/a.ts:+13-15');
   });

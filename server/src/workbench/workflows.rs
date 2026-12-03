@@ -39,7 +39,8 @@ pub struct Workflow {
 /// the provider's own default for that one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Agent {
-    pub brand: String,
+    #[serde(alias = "brand")]
+    pub provider: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,12 +98,12 @@ pub struct Stage {
     pub max_attempts: Option<u32>,
     #[serde(default)]
     pub routes: Vec<Route>,
-    /// What an agent stage does without asking the owner.
+    /// What an agent stage does without asking the user.
     #[serde(default)]
     pub auto: StageAuto,
 }
 
-/// The owner's gates an agent stage passes by itself. All off by default.
+/// The approvals an agent stage gives without asking the user. All off by default.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageAuto {
     /// Approve the task the stage proposes.
@@ -111,7 +112,7 @@ pub struct StageAuto {
     /// Approve the finished task once its checks pass.
     #[serde(default)]
     pub done: bool,
-    /// Answer the agent's questions instead of waiting for the owner.
+    /// Answer the agent's questions instead of waiting for the user.
     #[serde(default)]
     pub questions: bool,
 }
@@ -156,10 +157,10 @@ pub fn validate(file: &WorkflowsFile) -> Result<(), String> {
             return Err("Workflow name is required".into());
         }
         if workflow.max_concurrent == Some(0) {
-            return Err(format!("{}: runs at once must be at least 1", workflow.name));
+            return Err(format!("{}: max concurrent runs must be at least 1", workflow.name));
         }
         if workflow.trigger.kind == TriggerKind::Schedule && workflow.trigger.every_minutes.unwrap_or(0) == 0 {
-            return Err(format!("{}: a schedule needs a number of minutes", workflow.name));
+            return Err(format!("{}: schedule interval (minutes) is required", workflow.name));
         }
         let mut stages = HashSet::new();
         for stage in &workflow.stages {

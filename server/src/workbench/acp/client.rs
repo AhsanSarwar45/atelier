@@ -61,16 +61,16 @@ fn remote_session_is_gone(error: &agent_client_protocol::Error, remote_id: &str)
     names_the_session && says_it_is_absent
 }
 
-/// How long a chat must be silent before its turn is read as held rather than
-/// working. Everything a working chat does says so in events well inside this:
-/// a model mid-sentence, a tool's progress beats, a helper's own output.
-const HELD_TURN_GRACE: u64 = 25;
+/// How long a chat must be silent before its open turn is treated as stalled
+/// rather than working. A working chat emits events well within this window:
+/// model output, tool progress, a subagent's output.
+const STALLED_TURN_GRACE: u64 = 25;
 
-/// How often the watch after a stop looks, and how long it keeps looking. The
-/// hold it rescues starts at the stop; a chat still working minutes later got
-/// past it, and a turn that wedges after that is not this turn's story.
-const HELD_TURN_TICK: u64 = 5;
-const HELD_TURN_WATCH: u64 = 300;
+/// How often the watcher started by a stop polls, and for how long. The stall
+/// it clears starts at the stop; a chat still working minutes later is past it,
+/// and a turn that stalls after that has a different cause.
+const STALLED_TURN_TICK: u64 = 5;
+const STALLED_TURN_WATCH: u64 = 300;
 
 /// Provider-neutral metadata returned by ACP `session/list`.
 ///
@@ -89,7 +89,7 @@ pub struct ListedSession {
 /// How this client introduces itself.
 ///
 /// `live` says whether an agent it sends work off to may be handed over as a
-/// session of its own. That is worth having on a chat being driven — a helper
+/// session of its own. That is worth having on a chat being driven — a subagent
 /// gets its own transcript, its own clock and its own bill — but it is a
 /// promise about a running agent, and a replay has none: the bundled claude
 /// adapter, told this client takes native subagent sessions, withholds every
@@ -223,7 +223,7 @@ const SPEAKS: u64 = 1;
 fn agreed_version(initialized: &Value) -> Result<(), agent_client_protocol::Error> {
     match initialized["protocolVersion"].as_u64() {
         Some(agreed) if agreed != SPEAKS => Err(acp_error(format!(
-            "this agent speaks ACP {agreed}; this app speaks {SPEAKS}"
+            "ACP version mismatch: agent uses {agreed}, Atelier supports {SPEAKS}"
         ))),
         _ => Ok(()),
     }
@@ -273,12 +273,12 @@ fn initialize_request(live: bool) -> Result<UntypedMessage, agent_client_protoco
 /// A caller may fall back to legacy discovery only when this returns an error
 /// (adapter unavailable, capability absent, authentication, or bad peer).
 pub async fn list_sessions(
-    brand: &str,
+    provider: &str,
     cwd: Option<&Path>,
     profile: Option<&str>,
 ) -> Result<Vec<ListedSession>, String> {
-    let config = adapter::launch_config(brand, None, profile)
-        .ok_or_else(|| format!("bundled {brand} ACP adapter is incomplete or unavailable"))?;
+    let config = adapter::launch_config(provider, None, profile)
+        .ok_or_else(|| format!("bundled {provider} ACP adapter is incomplete or unavailable"))?;
     let filter = cwd.map(Path::to_path_buf);
     let client = declining_prompts!(agent_client_protocol::Client.builder());
     client
@@ -334,13 +334,13 @@ pub async fn list_sessions(
 }
 
 async fn one_shot_request(
-    brand: &str,
+    provider: &str,
     model: Option<&str>,
     capability: Option<&str>,
     method: &str,
     params: Value,
 ) -> Result<Value, String> {
-    one_shot_call(brand, model, capability, method, params)
+    one_shot_call(provider, model, capability, method, params)
         .await?
         .map_err(|error| error.to_string())
 }
@@ -349,14 +349,14 @@ async fn one_shot_request(
 /// still whole: its code and data say what it was, which text no longer can.
 /// The outer error is this app's own: no adapter to start.
 async fn one_shot_call(
-    brand: &str,
+    provider: &str,
     model: Option<&str>,
     capability: Option<&str>,
     method: &str,
     params: Value,
 ) -> Result<Result<Value, agent_client_protocol::Error>, String> {
-    let config = adapter::launch_config(brand, model, None)
-        .ok_or_else(|| format!("bundled {brand} ACP adapter is incomplete or unavailable"))?;
+    let config = adapter::launch_config(provider, model, None)
+        .ok_or_else(|| format!("bundled {provider} ACP adapter is incomplete or unavailable"))?;
     let capability = capability.map(str::to_string);
     let method = method.to_string();
     Ok(agent_client_protocol::Client
@@ -387,9 +387,9 @@ async fn one_shot_call(
         .await)
 }
 
-pub async fn authenticate(brand: &str, method_id: &str) -> Result<Value, String> {
+pub async fn authenticate(provider: &str, method_id: &str) -> Result<Value, String> {
     one_shot_request(
-        brand,
+        provider,
         None,
         None,
         "authenticate",
@@ -398,9 +398,9 @@ pub async fn authenticate(brand: &str, method_id: &str) -> Result<Value, String>
     .await
 }
 
-pub async fn logout(brand: &str) -> Result<Value, String> {
+pub async fn logout(provider: &str) -> Result<Value, String> {
     one_shot_request(
-        brand,
+        provider,
         None,
         Some("/agentCapabilities/auth/logout"),
         "logout",
@@ -415,7 +415,7 @@ pub async fn delete_session(session: &Session) -> Result<Value, String> {
         .as_deref()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
     let outcome = one_shot_call(
-        &session.brand,
+        &session.provider,
         session.model.as_deref(),
         Some("/agentCapabilities/sessionCapabilities/delete"),
         "session/delete",
@@ -450,7 +450,7 @@ pub async fn fork_session(session: &Session) -> Result<Value, String> {
         .as_deref()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
     one_shot_request(
-        &session.brand,
+        &session.provider,
         session.model.as_deref(),
         Some("/agentCapabilities/sessionCapabilities/fork"),
         "session/fork",
@@ -477,7 +477,7 @@ pub async fn load_history(
     database: &ChatDb,
     session: &Session,
     times: &CallTimes,
-    held: bool,
+    external_session: bool,
 ) -> Result<(), String> {
     match super::super::provider_reconciliation::complete_history_choice(database, &session.id)
         .await?
@@ -495,21 +495,21 @@ pub async fn load_history(
         .ok_or_else(|| "saved session has no provider id".to_string())?;
     let config =
         adapter::launch_config(
-            &session.brand,
+            &session.provider,
             session.model.as_deref(),
             session.profile.as_deref(),
         ).ok_or_else(|| {
             format!(
                 "bundled {} ACP adapter is incomplete or unavailable",
-                session.brand
+                session.provider
             )
         })?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
     let shared_servers = session_servers(&shared_library, Path::new(&session.cwd))?;
-    let meta = session_meta(&session.brand, &policy);
+    let meta = session_meta(&session.provider, &policy);
     let local_id = session.id.clone();
-    let brand = session.brand.clone();
+    let provider = session.provider.clone();
     let cwd = PathBuf::from(&session.cwd);
     let mut history_normalizer = AcpNormalizer::new(cwd.clone());
     history_normalizer.shared_library(&shared_library);
@@ -518,7 +518,7 @@ pub async fn load_history(
     let update_normalizer = normalizer.clone();
     let update_events = collected.clone();
     let update_session = local_id.clone();
-    let update_brand = brand.clone();
+    let update_provider = provider.clone();
     // A replay serves the same `fs/*` and `terminal/*` calls a live chat does.
     // It advertises them either way -- the handshake is the same one -- and
     // until now there was nothing behind that claim here: an agent that took
@@ -538,7 +538,7 @@ pub async fn load_history(
                 let events = update_normalizer
                     .lock()
                     .await
-                    .update(&update_session, &update_brand, &raw)
+                    .update(&update_session, &update_provider, &raw)
                     .into_iter()
                     .map(replay_delivery);
                 update_events.lock().await.extend(events);
@@ -550,7 +550,7 @@ pub async fn load_history(
     let finish_normalizer = normalizer.clone();
     let finish_events = collected.clone();
     let finish_session = local_id.clone();
-    let finish_brand = brand.clone();
+    let finish_provider = provider.clone();
     let (modes, config_options, agent_controls) = client
         .connect_with(
             crate::launch::acp_agent(config),
@@ -577,7 +577,7 @@ pub async fn load_history(
                 let closing = finish_normalizer
                     .lock()
                     .await
-                    .finish_turn(&finish_session, &finish_brand, &end)
+                    .finish_turn(&finish_session, &finish_provider, &end)
                     .into_iter()
                     .map(replay_delivery);
                 finish_events.lock().await.extend(closing);
@@ -592,11 +592,12 @@ pub async fn load_history(
         .map_err(|error| error.to_string())?;
 
     let mut events = std::mem::take(&mut *collected.lock().await);
-    // A replay closes every call it left open, because a replay is over. A
-    // call the record has not answered, in a chat a live process is holding,
-    // is not over: it is the command that process is running now, and the
-    // follower will settle it when its answer is written (bw-iavgo.2).
-    if held {
+    // A replay closes every call it left open, because a replay is over. In an
+    // external session (a chat open in another live process), a call with no
+    // recorded result is not over: it is the command that process is running
+    // now, and the transcript follower completes it when the result is written
+    // (bw-iavgo.2).
+    if external_session {
         events.retain(|event| {
             event.kind != EventKind::ToolCompleted
                 || event
@@ -608,7 +609,7 @@ pub async fn load_history(
         });
     }
     let menu = menu_fields(
-        &session.brand,
+        &session.provider,
         session.model.as_deref(),
         &modes,
         &config_options,
@@ -641,8 +642,8 @@ pub async fn load_history(
         event
             .fields
             .insert("at".into(), json!(session.last_active_at));
-        // Except a call the record dates: dated by the batch, every call it
-        // held began and ended in the same instant (bw-iavgo.1).
+        // Except a call the transcript dates: dated by the batch, every call in
+        // it would start and end at the same instant (bw-iavgo.1).
         let call = event.fields.get("toolCallId").and_then(Value::as_str);
         let dated = match (&event.kind, call) {
             (EventKind::ToolStarted, Some(id)) => times.get(id).and_then(|time| time.0.clone()),
@@ -682,14 +683,14 @@ pub async fn load_history(
 /// adapter that names no commands in time is an error, so it is asked again
 /// later (bw-zldt.2).
 pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Value>), String> {
-    if adapter_refused_recently(&session.brand).await {
-        return Err(format!("{} refused this app a moment ago", session.brand));
+    if adapter_refused_recently(&session.provider).await {
+        return Err(format!("{} rejected the connection. Try again in a moment.", session.provider));
     }
-    let config = adapter::launch_config(&session.brand, session.model.as_deref(), session.profile.as_deref())
-        .ok_or_else(|| format!("bundled {} ACP adapter is incomplete or unavailable", session.brand))?;
+    let config = adapter::launch_config(&session.provider, session.model.as_deref(), session.profile.as_deref())
+        .ok_or_else(|| format!("bundled {} ACP adapter is incomplete or unavailable", session.provider))?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
-    let meta = session_meta(&session.brand, &policy);
+    let meta = session_meta(&session.provider, &policy);
     let cwd = PathBuf::from(&session.cwd);
     let announced = Arc::new(Mutex::new(Value::Null));
     let heard = Arc::new(tokio::sync::Notify::new());
@@ -741,12 +742,12 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
         })
         .await
         .map_err(|error| error.to_string());
-    note_adapter_answer(&session.brand, answered.is_err()).await;
+    note_adapter_answer(&session.provider, answered.is_err()).await;
     let (modes, config_options, agent_controls) = answered?;
-    let mut menu = menu_fields(&session.brand, session.model.as_deref(), &modes, &config_options, &agent_controls, &json!([]));
+    let mut menu = menu_fields(&session.provider, session.model.as_deref(), &modes, &config_options, &agent_controls, &json!([]));
     let commands = std::mem::take(&mut *announced.lock().await);
     if commands.as_array().is_none_or(|list| list.is_empty()) {
-        return Err(format!("{} named no commands in time", session.brand));
+        return Err(format!("{} didn't list its commands before the timeout", session.provider));
     }
     menu["commands"] = commands;
     Ok((menu, shared_library.commands()))
@@ -788,7 +789,7 @@ enum Control {
     Interrupt {
         reply: Reply,
     },
-    /// Stop the tools the main agent is running and nothing it sent away:
+    /// Stop the tools the main agent is running and none of its subagents:
     /// Atelier's own `_atelier/session/stop-main`, which only the Claude kit
     /// answers (bw-pnhyd.1).
     StopMain {
@@ -797,7 +798,7 @@ enum Control {
     Mode {
         /// The mode the agent is told to enter, in its own word.
         value: String,
-        /// The mode the owner picked, in the app's word. It is what the chat
+        /// The mode the user picked, in the app's word. It is what the chat
         /// is pinned to and what the chips draw.
         selected: String,
         reply: Reply,
@@ -835,7 +836,7 @@ struct PermissionBroker {
     /// Kept here rather than read from the chat record on each question: the
     /// question is answered on the reading loop, the record is behind the
     /// database, and the one thing that has to be known is a single bit that
-    /// changes only when the owner flips the setting.
+    /// changes only when the user flips the setting.
     answers_itself: std::sync::atomic::AtomicBool,
 }
 
@@ -850,14 +851,14 @@ struct PendingPermission {
 /// requests with this `Cancelled` outcome"
 /// (agent-client-protocol-schema, `v1/client.rs`, `RequestPermissionOutcome`).
 /// This used to answer them with the agent's own rejection option instead, so
-/// pressing Stop while a card was up was recorded by the agent as the owner
+/// pressing Stop while a card was up was recorded by the agent as the user
 /// refusing that tool — and an agent that remembers refusals carried a "no"
-/// the owner never said into every turn after it (bw-t26l.20).
+/// the user never said into every turn after it (bw-t26l.20).
 enum PermissionAnswer {
-    /// The owner pressed one of the options the agent offered, with the
-    /// changes he asked for when it was a plan sent back.
+    /// The user pressed one of the options the agent offered, with the
+    /// changes they asked for when it was a plan sent back.
     Chose(String, Option<String>),
-    /// The turn was stopped before he pressed anything.
+    /// The turn was stopped before they pressed anything.
     Cancelled,
 }
 
@@ -874,7 +875,7 @@ struct PendingElicitation {
 }
 
 impl PermissionBroker {
-    /// Record whether the owner has auto-approve on for this chat. It is
+    /// Record whether the user has auto-approve on for this chat. It is
     /// independent of the permission mode, so it holds in plan mode too.
     fn set_auto_approve(&self, on: bool) {
         self.answers_itself
@@ -987,7 +988,7 @@ impl ElicitationBroker {
     /// Close every question still asked as not answered, the way the agent's
     /// own terminal does when a message is sent instead of an answer. A
     /// sign-in link carries no form and stays open: sending a message is no
-    /// word on whether the owner signed in.
+    /// word on whether the user signed in.
     async fn dismiss_questions(&self) {
         let mut pending = self.pending.lock().await;
         let asked = pending
@@ -1007,8 +1008,8 @@ impl ElicitationBroker {
 /// owner's answer and saying what it was.
 ///
 /// Handed back rather than awaited, because a request handler runs inside the
-/// connection's reading loop. Awaiting the owner there held that loop until they
-/// answered, so a message sent instead of an answer waited on a reply the loop
+/// connection's reading loop. Awaiting the user's answer there blocked that loop
+/// until they answered, so a message sent instead of an answer waited on a reply the loop
 /// could never read, and Stop queued behind that message (bw-1duw.1).
 type Answering<T> = std::pin::Pin<
     Box<dyn std::future::Future<Output = Result<T, agent_client_protocol::Error>> + Send>,
@@ -1030,28 +1031,28 @@ async fn append(database: &ChatDb, events: Vec<Event>) -> Result<(), agent_clien
 }
 
 /**
- * Tell the chat which model and effort its Claude helpers run on, read from
- * each helper's own record (bw-q2ldn).
+ * Tell the chat which model and effort its Claude subagents run on, read from
+ * each subagent's own record (bw-q2ldn).
  *
  * Claude writes a reply to the record a moment after the adapter streams it,
- * so a helper that has just answered may not be written down yet. It is asked
- * again a few times over the next half minute; a helper still running is asked
+ * so a subagent that has just answered may not be written down yet. It is asked
+ * again a few times over the next half minute; a subagent still running is asked
  * again with its next report anyway.
  */
-async fn tell_helper_settings(
-    settings: Arc<std::sync::Mutex<super::super::claude::history::HelperSettings>>,
+async fn tell_subagent_settings(
+    settings: Arc<std::sync::Mutex<super::super::claude::history::SubagentSettings>>,
     database: ChatDb,
     session: String,
     config: std::path::PathBuf,
     remote: String,
-    helpers: Vec<String>,
+    subagents: Vec<String>,
 ) {
     for wait in [0, 1, 3, 10, 20] {
         tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         let (found, waiting) = {
             let mut settings = settings.lock().unwrap();
-            let found = settings.poll(&config, &remote, &helpers);
-            (found, settings.waiting(&helpers))
+            let found = settings.poll(&config, &remote, &subagents);
+            (found, settings.waiting(&subagents))
         };
         let found: Vec<Event> = found
             .into_iter()
@@ -1115,15 +1116,15 @@ async fn open_tasks_section(database: &ChatDb, session_id: &str) -> String {
         .read_tasks(move |store| crate::workbench::tasks::open_section(store.connection(), &session_id))
         .await
         .unwrap_or_else(|error| {
-            tracing::warn!(%error, "a chat's open tasks could not be read for its guidance");
+            tracing::warn!(%error, "a chat's open tasks could not be loaded for its guidance");
             String::new()
         })
 }
 
-fn session_meta(brand: &str, policy: &str) -> Meta {
+fn session_meta(provider: &str, policy: &str) -> Meta {
     let mut meta = Meta::new();
     meta.insert("atelier".into(), json!({"sessionPolicy": policy}));
-    if brand == "claude" {
+    if provider == "claude" {
         // The pinned Claude ACP adapter forwards these SDK options to its
         // per-process flag-settings layer. Leave native settings files intact.
         meta.insert(
@@ -1149,11 +1150,11 @@ fn session_meta(brand: &str, policy: &str) -> Meta {
 /// the error here, while it is still whole, and read it the way a failed turn
 /// is read: a login that expired while the chat was closed is refused while the
 /// chat is set up again, as `Internal error` with the reason in `data`, and it
-/// must reach the reader as the same sign-in a failed turn would raise.
-fn transport_failure(brand: &str, error: &agent_client_protocol::Error) -> (String, Option<Value>) {
+/// must reach the user as the same sign-in a failed turn would raise.
+fn transport_failure(provider: &str, error: &agent_client_protocol::Error) -> (String, Option<Value>) {
     let code = i32::from(error.code);
     let wire = json!({"code":code, "message":error.message, "data":error.data});
-    let signal = super::normalize::AcpNormalizer::refusal_signal(brand, &wire);
+    let signal = super::normalize::AcpNormalizer::refusal_signal(provider, &wire);
     // Every refusal that reaches here answered an attempt to take up this
     // chat's own conversation, so the one thing the provider could not find is
     // the conversation. Elsewhere the same code can be about anything a turn
@@ -1219,10 +1220,10 @@ async fn permission(
     normalizer: Option<Arc<Mutex<AcpNormalizer>>>,
 ) -> Result<Answering<RequestPermissionResponse>, agent_client_protocol::Error> {
     let raw = serde_json::to_value(&request).map_err(acp_error)?;
-    // A question a sent-away helper raised is stamped with the call that sent
-    // it, in the same place the helper's work is: `_meta.claudeCode`. Without
-    // it every question read as the chat's own, so a helper's question was
-    // drawn with no word about who was waiting on the answer, and the helper's
+    // A question a subagent raised is stamped with the call that sent
+    // it, in the same place the subagent's work is: `_meta.claudeCode`. Without
+    // it every question read as the chat's own, so a subagent's question was
+    // drawn with no word about who was waiting on the answer, and the subagent's
     // own pane — which finds its rows by that call — never showed the question
     // at all (measured against the pinned claude adapter, 2026-09-03).
     let sent_by = match raw.pointer("/toolCall/_meta/claudeCode/parentToolUseId") {
@@ -1258,7 +1259,7 @@ async fn permission(
         .pointer("/toolCall/rawInput/plan")
         .and_then(Value::as_str)
         .filter(|plan| !plan.trim().is_empty());
-    // With auto-approve on the card is not put to the owner: it is drawn
+    // With auto-approve on the card is not put to the user: it is drawn
     // already answered, and the agent is told to go ahead before it has
     // stopped. A plan is not a tool call and is never answered this way — it
     // is the one question in the transcript that asks which direction the work
@@ -1349,9 +1350,9 @@ async fn permission(
     Ok(Box::pin(async move {
         let (selected, feedback) = match receive.await.map_err(acp_error)? {
             PermissionAnswer::Chose(option, feedback) => (option, feedback),
-            // Stopped before he answered. The card is closed saying so rather than
+            // Stopped before they answered. The card is closed saying so rather than
             // left open forever, and the agent is told the turn was cancelled
-            // rather than handed a refusal the owner never made. No "Working"
+            // rather than handed a refusal the user never made. No "Working"
             // state follows it: the turn is over, and the stop path has already
             // said where the chat came to rest.
             PermissionAnswer::Cancelled => {
@@ -1569,7 +1570,7 @@ fn typed_elicitation_content(schema: &Value, content: &Value) -> Value {
 ///
 /// Accepting is what that click would have done, so the card resolves and the
 /// prompt goes on. A completion for an elicitation that is no longer pending is
-/// not an error: the person may have clicked Continue first, and the agent is
+/// not an error: the user may have clicked Continue first, and the agent is
 /// entitled to say so anyway.
 async fn elicitation_completed(broker: &ElicitationBroker, method: &str, params: &Value) -> bool {
     if method != "elicitation/complete" {
@@ -1648,16 +1649,16 @@ async fn elicitation(
     }))
 }
 
-/// The base64 payload and the media type of one attached picture.
+/// The base64 payload and the media type of one attached image.
 ///
-/// The app carries a picture as `{mime, dataUrl}`: that is the shape the writing
+/// The app carries an image as `{mime, dataUrl}`: that is the shape the writing
 /// box sends, the shape the transcript is drawn from, and the shape every other
-/// reader of a picture in this tree expects. ACP wants the two halves apart, so
+/// reader of an image in this tree expects. ACP wants the two halves apart, so
 /// the data URL has to be taken apart here — and reading `data`, `base64` and
 /// `mimeType` keys that nothing in the app has ever set meant the payload came
 /// back empty every time, the block was dropped by the emptiness guard, and the
-/// prompt went out as text alone. The picture sat in the person's own bubble
-/// looking delivered while the agent answered "there was no picture attached to
+/// prompt went out as text alone. The image sat in the user's own bubble
+/// looking delivered while the agent answered "there was no image attached to
 /// your message" and went looking for one on disk instead (bw-t26l.20).
 ///
 /// The older key names are still read first, so a caller that already holds the
@@ -1741,11 +1742,11 @@ fn attachment_mime(attachment: &Value, fallback: &str) -> String {
 ///
 /// Read once off the initialize answer and passed around as three plain facts,
 /// so nothing downstream has to know which agent it is talking to. This is the
-/// whole of the provider question: there are no brand names below this line.
+/// whole of the provider question: there are no provider names below this line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Carries {
     /// `promptCapabilities.image`.
-    pub pictures: bool,
+    pub images: bool,
     /// `promptCapabilities.audio`.
     pub audio: bool,
     /// `promptCapabilities.embeddedContext`.
@@ -1755,29 +1756,29 @@ pub(crate) struct Carries {
 impl Default for Carries {
     /// What is assumed of an agent that has said nothing.
     ///
-    /// Pictures yes, the other two no, and the asymmetry is deliberate. A block
+    /// Images yes, the other two no, and the asymmetry is deliberate. A block
     /// the agent cannot take fails the entire `session/prompt` and takes the
-    /// sentence the owner typed down with it (bw-t26l.20), so the only safe
-    /// default is the one with a fallback behind it. Pictures have none — a
+    /// sentence the user typed down with it (bw-t26l.20), so the only safe
+    /// default is the one with a fallback behind it. Images have none — a
     /// screenshot is the thing being discussed, and every agent this app
     /// bundles can take one, so an agent that declares nothing is not thereby
     /// refusing. Audio and embedded context both fall back to a resource link,
     /// which every agent MUST support, so there is nothing to gain by guessing.
     fn default() -> Self {
-        Self { pictures: true, audio: false, embedded: false }
+        Self { images: true, audio: false, embedded: false }
     }
 }
 
 impl Carries {
     /// The three flags as one word, so a send reads them without a lock.
     pub(crate) fn packed(self) -> u8 {
-        u8::from(self.pictures) | u8::from(self.audio) << 1 | u8::from(self.embedded) << 2
+        u8::from(self.images) | u8::from(self.audio) << 1 | u8::from(self.embedded) << 2
     }
 
     /// The three flags back out of that word.
     pub(crate) fn unpacked(word: u8) -> Self {
         Self {
-            pictures: word & 1 != 0,
+            images: word & 1 != 0,
             audio: word & 2 != 0,
             embedded: word & 4 != 0,
         }
@@ -1789,7 +1790,7 @@ impl Carries {
             initialized.pointer(&format!("/agentCapabilities/promptCapabilities/{what}"))
         };
         Self {
-            pictures: said("image") != Some(&Value::Bool(false)),
+            images: said("image") != Some(&Value::Bool(false)),
             audio: said("audio") == Some(&Value::Bool(true)),
             embedded: said("embeddedContext") == Some(&Value::Bool(true)),
         }
@@ -1809,9 +1810,9 @@ const EMBED_LIMIT: u64 = 256 * 1024;
 ///
 /// One path for every kind of file and every agent, which is the whole point:
 /// what is sent follows what the file IS and what the agent SAID, never which
-/// brand is on the other end.
+/// provider is on the other end.
 ///
-/// A picture goes as a picture and a recording as a recording, where the agent
+/// An image goes as an image and a recording as a recording, where the agent
 /// takes them, because that is the form a model can actually look at or listen
 /// to. Everything else — a PDF, a spreadsheet, an archive, a page of notes —
 /// goes as a resource link, which every agent MUST support: a name and a
@@ -1820,14 +1821,14 @@ const EMBED_LIMIT: u64 = 256 * 1024;
 /// embedded resource instead when the agent advertised embedded context, so it
 /// arrives read rather than merely named.
 ///
-/// `Err` is why one file could not go, in words meant for the owner to read in
-/// his own turn. Silence would have the agent answer about a file it never
+/// `Err` is why one file could not go, in words meant for the user to read in
+/// their own turn. Silence would have the agent answer about a file it never
 /// received, which is the failure this replaced (bw-t26l.20).
 fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, String> {
     let name = attachment["alt"].as_str().unwrap_or("the attached file");
     let mime = attachment_mime(attachment, "application/octet-stream");
 
-    if mime.starts_with("image/") && carries.pictures {
+    if mime.starts_with("image/") && carries.images {
         if let Some(data) = attached_bytes(attachment) {
             return Ok(ContentBlock::Image(ImageContent::new(data, mime)));
         }
@@ -1841,14 +1842,14 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
     // Everything below needs the file itself, which only the store has. Without
     // it there is no URI to point the agent at, and the only thing left is to
     // say so — which is why the reason names the capability when there was one:
-    // a picture stopped here was stopped by what the agent said, not by us.
+    // an image stopped here was stopped by what the agent said, not by us.
     let Some(path) = attachment["asset"].as_str().and_then(kept_file) else {
-        return Err(if mime.starts_with("image/") && !carries.pictures {
-            format!("{name} (this agent says it cannot be sent pictures, and the file was not kept)")
+        return Err(if mime.starts_with("image/") && !carries.images {
+            format!("{name} (this agent says it cannot be sent images, and the file was not kept)")
         } else if mime.starts_with("audio/") && !carries.audio {
             format!("{name} (this agent says it cannot be sent audio, and the file was not kept)")
         } else {
-            format!("{name} (nothing was left of it to send)")
+            format!("{name} (empty attachment)")
         });
     };
     let uri = format!("file://{}", path.display());
@@ -1858,7 +1859,7 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
         // Text goes as text. A page of notes read as a base64 blob is a page of
         // notes the model has to decode before it can read it, and half the
         // agents will not bother.
-        let held = if mime.starts_with("text/") || mime == "application/json" {
+        let resource = if mime.starts_with("text/") || mime == "application/json" {
             std::fs::read_to_string(&path).ok().map(|words| {
                 EmbeddedResourceResource::TextResourceContents(
                     TextResourceContents::new(words, uri.clone()).mime_type(mime.clone()),
@@ -1871,8 +1872,8 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
                 )
             })
         };
-        if let Some(held) = held {
-            return Ok(ContentBlock::Resource(EmbeddedResource::new(held)));
+        if let Some(resource) = resource {
+            return Ok(ContentBlock::Resource(EmbeddedResource::new(resource)));
         }
     }
 
@@ -1887,7 +1888,7 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
 ///
 /// `carries` is what the agent said about its own `promptCapabilities`. Nothing
 /// is handed a block it told us it will refuse: the refusal fails the entire
-/// `session/prompt`, and what is lost with it is the sentence the owner typed
+/// `session/prompt`, and what is lost with it is the sentence the user typed
 /// (bw-t26l.20). Almost nothing has to be left off any more — a resource link
 /// is the universal carrier and every agent MUST take one — so the only file
 /// that still goes undelivered is one with no bytes and nothing on disk.
@@ -1905,10 +1906,10 @@ fn prompt_content(command: &Command, carries: Carries) -> Result<Vec<ContentBloc
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    // A part says where a picture sits between the words; the picture itself
+    // A part says where an image sits between the words; the image itself
     // rides once in `images`, which is also what the record is written from.
     // Pairing them here by id keeps one copy of the base64 in the request
-    // instead of two (bw-ad3r.3). A part that still carries the whole picture
+    // instead of two (bw-ad3r.3). A part that still carries the whole image
     // inline is honoured as it always was, so a page that has not reloaded
     // since the change keeps working.
     let named = |part: &Value| -> Option<Value> {
@@ -1918,7 +1919,7 @@ fn prompt_content(command: &Command, carries: Carries) -> Result<Vec<ContentBloc
         let wanted = part["id"].as_str()?;
         attachments
             .iter()
-            .find(|picture| picture["id"].as_str() == Some(wanted))
+            .find(|image| image["id"].as_str() == Some(wanted))
             .cloned()
     };
     let parts = command.fields.get("parts").and_then(Value::as_array);
@@ -2212,8 +2213,8 @@ fn config_option_id(options: &Value, target: &ConfigTarget) -> Option<String> {
     })
 }
 
-pub(super) fn mode_from_acp(brand: &str, mode: &str) -> String {
-    if brand != "codex" {
+pub(super) fn mode_from_acp(provider: &str, mode: &str) -> String {
+    if provider != "codex" {
         return mode.to_string();
     }
     match mode {
@@ -2225,8 +2226,8 @@ pub(super) fn mode_from_acp(brand: &str, mode: &str) -> String {
     .to_string()
 }
 
-fn mode_to_acp(brand: &str, mode: &str) -> String {
-    if brand != "codex" {
+fn mode_to_acp(provider: &str, mode: &str) -> String {
+    if provider != "codex" {
         return mode.to_string();
     }
     match mode {
@@ -2257,8 +2258,8 @@ fn offers_mode(modes: &Value, mode: &str) -> bool {
         .any(|offered| offered["id"] == mode)
 }
 
-fn options_for_menu(brand: &str, seed_model: Option<&str>, options: &Value) -> Value {
-    if brand != super::super::local::BRAND {
+fn options_for_menu(provider: &str, seed_model: Option<&str>, options: &Value) -> Value {
+    if provider != super::super::local::PROVIDER {
         return options.clone();
     }
     let Some((runtime, _)) = seed_model.and_then(super::super::local::decode_model) else {
@@ -2284,25 +2285,25 @@ fn options_for_menu(brand: &str, seed_model: Option<&str>, options: &Value) -> V
 }
 
 pub(super) fn menu_fields(
-    brand: &str,
+    provider: &str,
     seed_model: Option<&str>,
     modes: &Value,
     options: &Value,
     agent_controls: &Value,
     agent_definitions: &Value,
 ) -> Value {
-    let options = options_for_menu(brand, seed_model, options);
+    let options = options_for_menu(provider, seed_model, options);
     let permission_modes = modes["availableModes"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|mode| mode["id"].as_str())
-        .map(|mode| mode_from_acp(brand, mode))
+        .map(|mode| mode_from_acp(provider, mode))
         .collect::<Vec<_>>();
     json!({
         "commands":[], "skills":[], "agentDefinitions":agent_definitions, "agentControls":agent_controls,
         "permissionModes":permission_modes,
-        "currentMode":mode_from_acp(brand, modes["currentModeId"].as_str().unwrap_or_default()),
+        "currentMode":mode_from_acp(provider, modes["currentModeId"].as_str().unwrap_or_default()),
         "models":select_values(&options, &["model"]),
         "currentModel":current_option(&options, &["model"]),
         "efforts":select_values(&options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]),
@@ -2314,7 +2315,7 @@ pub(super) fn menu_fields(
 }
 
 fn menu_fields_with_local_catalog(
-    brand: &str,
+    provider: &str,
     seed_model: Option<&str>,
     modes: &Value,
     options: &Value,
@@ -2324,14 +2325,14 @@ fn menu_fields_with_local_catalog(
     providers: &Value,
 ) -> Value {
     let mut menu = menu_fields(
-        brand,
+        provider,
         seed_model,
         modes,
         options,
         agent_controls,
         agent_definitions,
     );
-    if brand == super::super::local::BRAND
+    if provider == super::super::local::PROVIDER
         && local_models
             .as_array()
             .is_some_and(|models| !models.is_empty())
@@ -2361,7 +2362,7 @@ pub struct AcpDriver {
     // pinned guidance at the first accepted turn of every connection as well.
     // This is transport-neutral and never changes the user's stored message.
     pending_guidance: Option<String>,
-    brand: &'static str,
+    provider: &'static str,
     database: ChatDb,
     session: Session,
     controls: mpsc::UnboundedSender<Control>,
@@ -2370,10 +2371,10 @@ pub struct AcpDriver {
     elicitations: Arc<ElicitationBroker>,
     /// What this agent said it can be handed in a prompt.
     ///
-    /// ACP gates image, audio and embedded-resource blocks on the matching
-    /// `promptCapabilities` flag. We never read any of them and always sent the
-    /// block, so attaching a picture to a chat on an agent that cannot take one
-    /// failed the whole `session/prompt` — losing what he had typed along with
+    /// ACP allows image, audio and embedded-resource blocks only when the matching
+    /// `promptCapabilities` flag is set. We never read any of them and always sent the
+    /// block, so attaching an image to a chat on an agent that cannot take one
+    /// failed the whole `session/prompt` — losing what the user had typed along with
     /// the attachment, under a red error that named neither (bw-t26l.20). Set
     /// from the initialize answer; see `Carries::default` for what is assumed
     /// of an agent that said nothing.
@@ -2398,7 +2399,7 @@ impl AcpDriver {
         let active = self.normalizer.lock().await.request_is_active(&self.in_flight);
         // The id of the line just written is the only handle anyone has on it
         // afterwards. Dropping it here is what left the screen unable to say
-        // which message to take back when the reader recalls a prompt, and
+        // which message to undo when the user recalls a prompt, and
         // unable to match its own drawn copy against the one the server sends
         // (bw-2c0x). It is carried out with the answer instead.
         let message_id = super::super::provider::record_user_for_transport(
@@ -2436,20 +2437,20 @@ impl AcpDriver {
     }
 
     /**
-     * The turn a stopped helper leaves open, and the only thing that closes it.
+     * Closes the turn a stopped subagent leaves open.
      *
-     * The kit holds a turn's `session/prompt` open while the helpers that turn
-     * spawned are still live, so their output, their questions and the summary
-     * the model writes afterwards all land inside the turn. A helper the reader
-     * STOPS never wakes the model: no summary is written, no idle follows, and
-     * the adapter's own note calls this an accepted residual — naming the two
-     * things that settle a held turn, a cancel or the next prompt. Left alone
-     * the chat says "Working" with nothing working, until somebody speaks
+     * The SDK keeps a turn's `session/prompt` open while the subagents that
+     * turn spawned are still running, so their output, their questions and the
+     * summary the model writes afterwards all land inside the turn. A subagent
+     * the user stops never wakes the model: no summary is written, no idle
+     * follows, and the adapter documents this as an accepted limitation. Only
+     * a cancel or the next prompt ends such a stalled turn. Without this the
+     * chat shows "Working" with nothing running until the user sends a message
      * (measured 2026-09-03: the last event of such a turn at 10:02:33, and
      * silence for the five minutes after it).
      *
-     * Cancelling is the reader's own instruction carried out, not a guess: they
-     * stopped the only work outstanding. It is only sent when the chat is quiet
+     * Cancelling carries out the user's own action: they stopped the only
+     * outstanding work. It is only sent when the chat is quiet
      * — no event of any kind for a while — still counted as working, and has
      * nothing of its own left running. A chat still doing something says so, in
      * events, and keeps its turn.
@@ -2460,20 +2461,20 @@ impl AcpDriver {
      * a few seconds later finds the chat busy, walks away, and leaves the wedge
      * it was written to clear standing.
      */
-    fn rescue_held_turn(&self) {
+    fn cancel_stalled_turn(&self) {
         let database = self.database.clone();
         let controls = self.controls.clone();
         let session_id = self.session.id.clone();
         let normalizer = self.normalizer.clone();
         tokio::spawn(async move {
-            let tick = std::time::Duration::from_secs(HELD_TURN_TICK);
-            let grace = std::time::Duration::from_secs(HELD_TURN_GRACE);
+            let tick = std::time::Duration::from_secs(STALLED_TURN_TICK);
+            let grace = std::time::Duration::from_secs(STALLED_TURN_GRACE);
             let started = std::time::Instant::now();
             let mut quiet_since = started;
             let Ok(mut seen) = database.event_count(session_id.clone()).await else {
                 return;
             };
-            while started.elapsed() < std::time::Duration::from_secs(HELD_TURN_WATCH) {
+            while started.elapsed() < std::time::Duration::from_secs(STALLED_TURN_WATCH) {
                 tokio::time::sleep(tick).await;
                 let Ok(count) = database.event_count(session_id.clone()).await else {
                     return;
@@ -2492,9 +2493,9 @@ impl AcpDriver {
                 let Ok(agents) = database.projected_agents(session_id.clone()).await else {
                     return;
                 };
-                // A helper still running — or parked, which is running out of
-                // sight — is a turn held for a reason. Wait it out rather than
-                // giving up: the reader may stop that one too.
+                // A subagent still running, or parked (running in the
+                // background), keeps the turn open legitimately. Keep waiting
+                // rather than giving up: the user may stop that one too.
                 if agents.iter().any(|agent| {
                     !matches!(agent["state"].as_str(), Some("done" | "failed" | "stopped"))
                 }) {
@@ -2548,16 +2549,16 @@ impl AcpDriver {
     }
 
     pub async fn connect(database: ChatDb, session: Session, create: bool) -> Result<Self, String> {
-        let brand: &'static str = match session.brand.as_str() {
+        let provider: &'static str = match session.provider.as_str() {
             "claude" => "claude",
             "codex" => "codex",
-            super::super::local::BRAND => super::super::local::BRAND,
+            super::super::local::PROVIDER => super::super::local::PROVIDER,
             other => return Err(format!("ACP adapter is not configured for {other}")),
         };
         let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
         // The chat's open tasks, read now: each connection is told them
         // afresh, so a chat picked up again knows what it still holds.
-        // Where the owner turned tasks off, the chat hears nothing of them.
+        // Where the user turned tasks off, the chat hears nothing of them.
         let open_tasks = if shared_library.tasks_off { String::new() } else { open_tasks_section(&database, &session.id).await };
         // An orchestrator or worker chat is also told its role, beside its
         // tasks (docs/designs/orchestrator-workers.md).
@@ -2574,7 +2575,7 @@ impl AcpDriver {
         // Switching accounts deliberately clears the old provider id: that id
         // belongs to the old account's record directory. The local chat stays
         // the same, but its replacement provider process needs a new remote
-        // session just as a brand-new chat does.
+        // session just as a new chat does.
         let create_remote = create || session.external_id.is_none();
         if create {
             database.create_session(session.clone()).await?;
@@ -2590,7 +2591,7 @@ impl AcpDriver {
             .ok()
             .and_then(|stats| stats.cost);
         let config = match adapter::launch_config(
-            brand,
+            provider,
             session.model.as_deref(),
             session.profile.as_deref(),
         ) {
@@ -2604,7 +2605,7 @@ impl AcpDriver {
                 }
             }
             None => {
-                let message = format!("bundled {brand} ACP adapter is incomplete or unavailable");
+                let message = format!("bundled {provider} ACP adapter is incomplete or unavailable");
                 record_transport_failure(&database, &session, &message).await;
                 return Err(message);
             }
@@ -2619,7 +2620,7 @@ impl AcpDriver {
         let task_carries = carries.clone();
         let task_database = database.clone();
         let task_session = session.clone();
-        let task_agent_definitions = if brand == "codex" {
+        let task_agent_definitions = if provider == "codex" {
             json!(super::super::codex::history::agent_definitions(
                 Path::new(&session.cwd),
                 session.profile.as_deref(),
@@ -2627,14 +2628,14 @@ impl AcpDriver {
         } else {
             json!([])
         };
-        let task_session_meta = session_meta(brand, &task_policy);
+        let task_session_meta = session_meta(provider, &task_policy);
         let task_permissions = permissions.clone();
         let task_elicitations = elicitations.clone();
         let task_closing = closing.clone();
         let task_io = ClientIo::new(PathBuf::from(&task_session.cwd))?;
         let task_saved_menu = saved_menu.clone();
         let task_saved_cost = saved_cost.clone();
-        let task_local_models = if brand == super::super::local::BRAND {
+        let task_local_models = if provider == super::super::local::PROVIDER {
             if saved_menu["models"]
                 .as_array()
                 .is_some_and(|models| !models.is_empty())
@@ -2674,7 +2675,7 @@ impl AcpDriver {
                 if !controls.is_closed() && !activity.turn_is_owned(&requests) && activity.turn_is_open() {
                     permissions.cancel_all().await;
                     elicitations.cancel_all().await;
-                    let (ended, _) = withhold_standing(activity.finish_turn(&session_id, brand, &json!({"stopReason":"end_turn"})));
+                    let (ended, _) = withhold_standing(activity.finish_turn(&session_id, provider, &json!({"stopReason":"end_turn"})));
                     if !ended.is_empty() {
                         database.append_many(ended).await?;
                     }
@@ -2690,22 +2691,22 @@ impl AcpDriver {
             let replaying = Arc::new(AtomicBool::new(false));
             let updates_db = task_database.clone();
             let updates_session = task_session.id.clone();
-            let updates_brand = brand;
+            let updates_provider = provider;
             let updates_normalizer = normalizer.clone();
             let updates_reconcile = task_reconcile.clone();
             let ready_reconcile = task_reconcile.clone();
             let updates_io = task_io.clone();
             let updates_replaying = replaying.clone();
-            // Where this chat's Claude record lives, for the helpers' own
-            // records: they say which model and effort each helper runs on.
-            let helper_config = (brand == "claude")
+            // Where this chat's Claude record lives, for the subagents' own
+            // records: they say which model and effort each subagent runs on.
+            let subagent_config = (provider == "claude")
                 .then(|| {
                     super::super::profiles::ambient()
                         .map(|profiles| profiles.chat_dir("claude", task_session.profile.as_deref()))
                 })
                 .flatten();
-            let helper_settings = Arc::new(std::sync::Mutex::new(
-                super::super::claude::history::HelperSettings::default(),
+            let subagent_settings = Arc::new(std::sync::Mutex::new(
+                super::super::claude::history::SubagentSettings::default(),
             ));
             let permission_db = task_database.clone();
             let permission_session = task_session.id.clone();
@@ -2744,10 +2745,10 @@ impl AcpDriver {
                         .await;
                         let (events, withheld) = withhold_standing(updates_normalizer.lock().await.update(
                             &updates_session,
-                            updates_brand,
+                            updates_provider,
                             &raw,
                         ));
-                        let helpers: Vec<String> = events
+                        let subagents: Vec<String> = events
                             .iter()
                             .filter(|event| matches!(
                                 event.kind,
@@ -2758,15 +2759,15 @@ impl AcpDriver {
                             .collect();
                         append(&updates_db, events).await?;
                         if let (Some(config), Some(remote), false) =
-                            (helper_config.clone(), raw["sessionId"].as_str(), helpers.is_empty())
+                            (subagent_config.clone(), raw["sessionId"].as_str(), subagents.is_empty())
                         {
-                            tokio::spawn(tell_helper_settings(
-                                helper_settings.clone(),
+                            tokio::spawn(tell_subagent_settings(
+                                subagent_settings.clone(),
                                 updates_db.clone(),
                                 updates_session.clone(),
                                 config,
                                 remote.to_string(),
-                                helpers,
+                                subagents,
                             ));
                         }
                         if withheld {
@@ -2786,7 +2787,7 @@ impl AcpDriver {
                             Some(permission_normalizer.clone()),
                         )
                         .await?;
-                        // Waiting for the owner happens off the reading loop;
+                        // Waiting for the user happens off the reading loop;
                         // see `Answering`.
                         connection.spawn(async move {
                             let _ = match answering.await {
@@ -2826,8 +2827,9 @@ impl AcpDriver {
             let connection_stop_reply = stop_reply.clone();
             // Closing is answered once the connection has ended and dropping it
             // has killed the adapter's process group, not when the loop breaks:
-            // the kit writes the end of its turn to the record until then, and
-            // whoever hears "closed" hands that record back (bw-6n29).
+            // the SDK keeps writing the end of its turn to the transcript until
+            // then, and the caller that receives "closed" hands that transcript
+            // back (bw-6n29).
             let close_reply = Arc::new(Mutex::new(None::<(Reply, Result<Value, String>)>));
             let connection_close_reply = close_reply.clone();
             let stopped_normalizer = normalizer.clone();
@@ -2978,7 +2980,7 @@ impl AcpDriver {
                             }
                         };
                         io.set_session(remote_id.clone()).await;
-                        if brand == super::super::local::BRAND {
+                        if provider == super::super::local::PROVIDER {
                             connection
                                 .send_request(UntypedMessage::new(
                                     "_goose/unstable/session/system-prompt/set",
@@ -3001,7 +3003,7 @@ impl AcpDriver {
                         // the pins and send them to the chips, which is how a
                         // mode and effort set before a message were lost by
                         // sending it (bw-l4fr.1).
-                        let desired_mode = mode_to_acp(brand, &task_session.permission_mode);
+                        let desired_mode = mode_to_acp(provider, &task_session.permission_mode);
                         if !desired_mode.is_empty()
                             && modes["currentModeId"] != desired_mode
                             && offers_mode(&modes, &desired_mode)
@@ -3010,14 +3012,14 @@ impl AcpDriver {
                             modes["currentModeId"] = json!(desired_mode);
                         }
                         // Which models a provider offers depends on the
-                        // account. The chat's own model -- the owner's
+                        // account. The chat's own model -- the user's
                         // default, or a pin it kept from another account --
                         // is still sent, since the adapter maps aliases and
                         // full IDs its list does not spell out. One it refuses
                         // or leaves unlisted moves this chat, and only this
                         // chat, to a model the account does list below; the
                         // saved default is left alone.
-                        let checks_models = brand != super::super::local::BRAND;
+                        let checks_models = provider != super::super::local::PROVIDER;
                         let mut refused_model = None;
                         for (target, desired) in [
                             (ConfigTarget::Model, task_session.model.as_deref()),
@@ -3033,7 +3035,7 @@ impl AcpDriver {
                                 // model is left to the adapter, which takes
                                 // aliases its list does not spell out.
                                 if !matches!(target, ConfigTarget::Model) && !offers_config_value(&config_options, &key, desired) { continue }
-                                let desired = if brand == super::super::local::BRAND && matches!(target, ConfigTarget::Model) {
+                                let desired = if provider == super::super::local::PROVIDER && matches!(target, ConfigTarget::Model) {
                                     super::super::local::decode_model(desired).map(|(_, model)| model).unwrap_or(desired)
                                 } else { desired };
                                 let sent = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key, desired)).block_task().await;
@@ -3061,7 +3063,7 @@ impl AcpDriver {
                                 let now_on = current_option(&config_options, &["model"]).as_str()
                                     .filter(|model| lists_config_choice(&config_options, &key, model))
                                     .map(|model| config_choice_name(&config_options, &key, model));
-                                // His to know, so drawn by default: an aside
+                                // Theirs to know, so drawn by default: an aside
                                 // with no audience starts hidden.
                                 if let Some(now_on) = now_on {
                                     task_database.append(event(json!({
@@ -3082,7 +3084,7 @@ impl AcpDriver {
                             config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
                         }
                         let pinned_mode =
-                            mode_from_acp(brand, modes["currentModeId"].as_str().unwrap_or_default());
+                            mode_from_acp(provider, modes["currentModeId"].as_str().unwrap_or_default());
                         task_permissions.set_auto_approve(task_session.auto_approve);
                         let pinned_model = current_option(&config_options, &["model"]).as_str().map(|model| {
                             local_model.as_deref().and_then(super::super::local::decode_model)
@@ -3109,7 +3111,7 @@ impl AcpDriver {
                             .await
                             .map_err(acp_error)?;
                         let menu = menu_fields_with_local_catalog(
-                            brand,
+                            provider,
                             local_model.as_deref(),
                             &modes,
                             &config_options,
@@ -3145,7 +3147,6 @@ impl AcpDriver {
                                     let prompt_connection = connection.clone();
                                     let database = task_database.clone();
                                     let local_id = task_session.id.clone();
-                                    let provider = brand;
                                     let remote_id = remote_id.clone();
                                     let normalizer = normalizer.clone();
                                     let prompt_reconcile = task_reconcile.clone();
@@ -3165,7 +3166,7 @@ impl AcpDriver {
                                                 // which is the one ending an
                                                 // agent cannot report.
                                                 let cut_off = match (provider, local_model.as_deref()) {
-                                                    (super::super::local::BRAND, Some(model)) => {
+                                                    (super::super::local::PROVIDER, Some(model)) => {
                                                         super::super::local::unreachable_endpoint(model).await
                                                     }
                                                     _ => None,
@@ -3311,12 +3312,12 @@ impl AcpDriver {
                                     let _ = reply.send(result);
                                 }
                                 Control::Config { target, value, reply } => {
-                                    let local_selection = if brand == super::super::local::BRAND && matches!(&target, ConfigTarget::Model) {
+                                    let local_selection = if provider == super::super::local::PROVIDER && matches!(&target, ConfigTarget::Model) {
                                         value.as_str().and_then(super::super::local::decode_model)
                                     } else {
                                         None
                                     };
-                                    if brand == super::super::local::BRAND && matches!(&target, ConfigTarget::Model) && local_selection.is_none() {
+                                    if provider == super::super::local::PROVIDER && matches!(&target, ConfigTarget::Model) && local_selection.is_none() {
                                         let _ = reply.send(Err("a local model must include its discovered runtime".into()));
                                         continue;
                                     }
@@ -3338,7 +3339,7 @@ impl AcpDriver {
                                                     config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
                                                     local_model = Some(super::super::local::encode_model(runtime, model));
                                                     normalizer.lock().await.set_menu(menu_fields_with_local_catalog(
-                                                        brand,
+                                                        provider,
                                                         local_model.as_deref(),
                                                         &modes,
                                                         &config_options,
@@ -3379,7 +3380,7 @@ impl AcpDriver {
                                                 local_model = Some(super::super::local::encode_model(runtime, model));
                                             }
                                             let menu = menu_fields_with_local_catalog(
-                                                brand,
+                                                provider,
                                                 local_model.as_deref(),
                                                 &modes,
                                                 &config_options,
@@ -3410,10 +3411,10 @@ impl AcpDriver {
                                     let _ = reply.send(result);
                                 }
                                 Control::WindowNow { reply } => {
-                                    let result = if brand == "claude" {
+                                    let result = if provider == "claude" {
                                         connection
                                             .send_request(UntypedMessage::new(
-                                                "_atelier/session/window-now",
+                                                "_atelier/session/context-breakdown",
                                                 json!({"sessionId":&remote_id}),
                                             )?)
                                             .block_task()
@@ -3462,11 +3463,11 @@ impl AcpDriver {
                 let _ = reply.send(result);
                 return;
             }
-            // The connection and all its notification/prompt tasks are gone.
+            // The connection and all its notification/prompt tasks have finished.
             // Persist the ending last, so no late result can overwrite it.
             if let Some(reply) = stop_reply.lock().await.take() {
                 let mut events = stopped_normalizer.lock().await.finish_turn(
-                    &stopped_session.id, brand, &json!({"stopReason":"cancelled"}),
+                    &stopped_session.id, provider, &json!({"stopReason":"cancelled"}),
                 );
                 if let Some(last) = events.last_mut() {
                     last.fields.insert("state".into(), json!("stopped"));
@@ -3480,7 +3481,7 @@ impl AcpDriver {
             // Read before it is stringified: `Display` for an ACP error prints
             // the message and drops the code, and -32000 is the difference
             // between "this is broken" and "sign in" (bw-t26l.20).
-            let failure = result.as_ref().err().map(|error| transport_failure(brand, error));
+            let failure = result.as_ref().err().map(|error| transport_failure(provider, error));
             if let Some(ready) = ready.lock().await.take() {
                 let _ = ready.send(Err(failure.unwrap_or_else(|| {
                     ("ACP adapter stopped during initialization".into(), None)
@@ -3489,7 +3490,7 @@ impl AcpDriver {
                 let (message, signal) = failure
                     .unwrap_or_else(|| ("ACP adapter stopped unexpectedly".into(), None));
                 let mut settled = stopped_normalizer.lock().await.finish_turn(
-                    &stopped_session.id, brand, &json!({"stopReason":"cancelled"}),
+                    &stopped_session.id, provider, &json!({"stopReason":"cancelled"}),
                 );
                 // Cleanup is shared with Stop; the transport failure supplies
                 // the terminal state instead of finish_turn's ordinary Ready.
@@ -3517,12 +3518,12 @@ impl AcpDriver {
             // starts on. Only a conversation picked up again holds guidance
             // from an earlier connection that this has to supersede. Sending
             // it into a new one as well spent its length a second time, and
-            // made it the first thing the provider read as the person's
+            // made it the first thing the provider read as the user's
             // words, which is what it named the chat after (bw-8yln.1).
             pending_guidance: (!create_remote)
                 .then(|| session_policy::with_open_tasks(shared_library.guidance(), &open_tasks)),
             shared_library,
-            brand,
+            provider,
             database,
             session,
             controls,
@@ -3558,7 +3559,7 @@ impl AcpDriver {
         let mut looked = Looked::default();
         for id in references::wanted(&found, Kind::Chat) {
             let chat = self.database.get_session(id.clone()).await.ok().flatten().map(|session| {
-                (crate::workbench::chat_name::name_session(&session), session.brand.clone())
+                (crate::workbench::chat_name::name_session(&session), session.provider.clone())
             });
             looked.chats.push((id, chat));
         }
@@ -3635,7 +3636,7 @@ impl AcpDriver {
                 }
                 let mut content =
                     prompt_content(command, Carries::unpacked(self.carries.load(Ordering::SeqCst)))?;
-                // What Atelier adds goes after everything the person sent, as
+                // What Atelier adds goes after everything the user sent, as
                 // blocks of its own, whether the message went as one text or as
                 // parts around attachments (bw-mi3s.2). A native command stays
                 // the one text block its adapter recognizes.
@@ -3791,7 +3792,7 @@ impl AcpDriver {
                     .as_bool()
                     .ok_or_else(|| "on must be true or false".to_string())?;
                 // The bit the question-answering path reads moves with the
-                // pin, so turning it on mid-turn takes effect on the next
+                // pin, so enabling it mid-turn takes effect on the next
                 // question, whatever mode the chat is in.
                 self.permissions.set_auto_approve(on);
                 self.database
@@ -3809,7 +3810,7 @@ impl AcpDriver {
             }
             CommandKind::SessionMode => {
                 let selected = command.at("mode").as_str().unwrap_or_default().to_string();
-                let value = mode_to_acp(self.brand, &selected);
+                let value = mode_to_acp(self.provider, &selected);
                 self.control(|reply| Control::Mode { value, selected, reply })
                     .await
             }
@@ -3875,18 +3876,17 @@ impl AcpDriver {
                         reply,
                     })
                     .await?;
-                // The kit answers a park with whether it actually moved the
-                // work, and a refusal is an answer: it has no live background
-                // task for this agent. Recorded regardless, the row said
-                // "background" about a helper still running in the foreground
-                // — the one thing the button exists to tell the reader, said
-                // wrongly (bw-t26l.20).
+                // The SDK answers a background request with whether it actually
+                // moved the work; `parked: false` means it has no live background
+                // task for this agent. Recording the state anyway showed
+                // "background" for a subagent still running in the foreground
+                // (bw-t26l.20).
                 if result["parked"] == Value::Bool(false) {
-                    return Err("the kit has no background task for this agent".into());
+                    return Err("the SDK has no background task for this agent".into());
                 }
                 self.record_agent_control(agent_id, state).await?;
                 if matches!(command.kind, CommandKind::AgentStop) {
-                    self.rescue_held_turn();
+                    self.cancel_stalled_turn();
                 }
                 Ok(result)
             }
@@ -3897,7 +3897,7 @@ impl AcpDriver {
                     return Err("agentId and text are required".into());
                 }
                 let instruction = format!(
-                    "A message for the agent you sent off (id {agent_id}), from the person watching this chat. It could not be handed to it directly, so it comes to you:\n\n{text}"
+                    "A message for your subagent (id {agent_id}) from the user. It could not be delivered to the subagent directly, so it was sent to you:\n\n{text}"
                 );
                 let result = self
                     .submit_user_turn(
@@ -3943,8 +3943,8 @@ impl ProviderDriver for AcpDriver {
         Some(self.reconcile.clone())
     }
 
-    fn brand(&self) -> &'static str {
-        self.brand
+    fn provider(&self) -> &'static str {
+        self.provider
     }
 
     fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
@@ -3982,7 +3982,7 @@ impl ProviderDriver for AcpDriver {
 /// endpoints: the chat list learns it first, on a timer, and the transcript
 /// that opens a moment later would otherwise pay for the same discovery again.
 ///
-/// Brand-wide, and short. A refusal that was really about one chat sends the
+/// Provider-wide, and short. A refusal that was really about one chat sends the
 /// next minute's asks down the compatibility readers, which read the same
 /// records and produce the same transcripts — a slower way to be right
 /// (bw-t26l.20).
@@ -3994,23 +3994,23 @@ fn adapter_refusals() -> &'static Mutex<HashMap<String, std::time::Instant>> {
     REFUSALS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Whether this brand's adapter turned the app away a moment ago, whichever
+/// Whether this provider's adapter turned the app away a moment ago, whichever
 /// endpoint found out.
-pub async fn adapter_refused_recently(brand: &str) -> bool {
+pub async fn adapter_refused_recently(provider: &str) -> bool {
     adapter_refusals()
         .lock()
         .await
-        .get(brand)
+        .get(provider)
         .is_some_and(|refused| refused.elapsed() < ADAPTER_REFUSED_FOR)
 }
 
 /// Write down what an adapter just did, so the next endpoint need not find out.
-pub async fn note_adapter_answer(brand: &str, refused: bool) {
+pub async fn note_adapter_answer(provider: &str, refused: bool) {
     let mut refusals = adapter_refusals().lock().await;
     if refused {
-        refusals.insert(brand.to_string(), std::time::Instant::now());
+        refusals.insert(provider.to_string(), std::time::Instant::now());
     } else {
-        refusals.remove(brand);
+        refusals.remove(provider);
     }
 }
 
@@ -4045,7 +4045,7 @@ mod tests {
         assert_eq!(config_choice_name(&options, "model", "gpt-5.6-terra"), "GPT-5.6 Terra");
         assert_eq!(config_choice_name(&options, "model", "gpt-5.5"), "gpt-5.5");
 
-        // A list holding only the default entry falls back to it.
+        // A list containing only the default entry falls back to it.
         let only_default = json!([{"id": "model", "options": [{"value": "default", "name": "Default"}]}]);
         assert_eq!(fallback_model(&only_default, "model").as_deref(), Some("default"));
         assert_eq!(fallback_model(&json!([]), "model"), None);
@@ -4053,7 +4053,7 @@ mod tests {
 
     /// The condition is the protocol's, so every provider recovers from it.
     ///
-    /// This used to ask the brand first and only Codex could answer yes, which
+    /// This used to ask the provider first and only Codex could answer yes, which
     /// is why a Claude chat that went to sleep before its first message was
     /// sent drew the wire's refusal in red instead of sending (bw-m15v.1).
     #[test]
@@ -4105,7 +4105,7 @@ mod tests {
         assert!(provider_delete_outcome(Err(agent_client_protocol::Error::internal_error()), id).is_err());
     }
 
-    /// A refusal is drawn in the chat, so it is written for the reader.
+    /// A refusal is drawn in the chat, so it is written for the user.
     ///
     /// `Display` for the protocol's error prints the message and then the
     /// whole of `data`, pretty-printed. That is what put `Resource not found:
@@ -4120,7 +4120,7 @@ mod tests {
         assert!(said.contains("could not find this conversation"), "{said}");
 
         // A provider with more to say puts a sentence in `data`, and that is
-        // the one thing there the reader is given.
+        // the one thing there the user is given.
         let (said, _) = transport_failure(
             "claude",
             &agent_client_protocol::Error::internal_error().data("the model is overloaded"),
@@ -4183,7 +4183,7 @@ mod tests {
         let notice = drawn
             .iter()
             .find(|event| event.kind == crate::workbench::protocol::EventKind::Notice)
-            .expect("the reader is told");
+            .expect("the user is told");
         let text = notice.fields["text"].as_str().unwrap();
         assert!(text.contains("carries on in a fresh one"), "{text}");
         assert!(!text.contains('{') && !text.contains("session"), "{text}");
@@ -4196,18 +4196,18 @@ mod tests {
     /// (bw-t26l.20).
     #[tokio::test]
     async fn an_adapter_that_refused_one_endpoint_is_left_alone_by_the_next() {
-        let brand = "brand-that-refuses";
-        assert!(!adapter_refused_recently(brand).await);
-        note_adapter_answer(brand, true).await;
-        assert!(adapter_refused_recently(brand).await);
-        note_adapter_answer(brand, false).await;
-        assert!(!adapter_refused_recently(brand).await);
+        let provider = "provider-that-refuses";
+        assert!(!adapter_refused_recently(provider).await);
+        note_adapter_answer(provider, true).await;
+        assert!(adapter_refused_recently(provider).await);
+        note_adapter_answer(provider, false).await;
+        assert!(!adapter_refused_recently(provider).await);
     }
 
     fn test_session(state: &str) -> Session {
         Session {
             id: "chat-1".into(),
-            brand: "codex".into(),
+            provider: "codex".into(),
             external_id: Some("thread-1".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -4237,7 +4237,7 @@ mod tests {
 
     fn prompt_with_images(images: Value) -> Command {
         let mut fields = serde_json::Map::new();
-        fields.insert("text".into(), json!("what is in this picture?"));
+        fields.insert("text".into(), json!("what is in this image?"));
         fields.insert("images".into(), images);
         Command {
             kind: CommandKind::PromptSend,
@@ -4245,32 +4245,32 @@ mod tests {
         }
     }
 
-    /// The writing box attaches a picture as `{mime, dataUrl, alt}`, so that is
+    /// The message input attaches an image as `{mime, dataUrl, alt}`, so that is
     /// the shape the prompt has to survive. It used to be read for `data` and
     /// `base64` keys that the app has never sent: the block was dropped, the
-    /// prompt went out as text alone, and the agent — with the picture sitting
-    /// in the person's own bubble looking delivered — answered that no picture
+    /// prompt went out as text alone, and the agent — with the image sitting
+    /// in the user's own bubble looking delivered — answered that no image
     /// had been attached (bw-t26l.20).
     #[test]
-    fn an_attached_picture_reaches_the_agent() {
+    fn an_attached_image_reaches_the_agent() {
         let command = prompt_with_images(json!([{
             "mime": "image/png",
             "dataUrl": "data:image/png;base64,iVBORw0KGgo=",
             "alt": "a screenshot",
         }]));
         let content = prompt_content(&command, Carries::default()).unwrap();
-        assert_eq!(content.len(), 2, "the text and the picture both go out");
+        assert_eq!(content.len(), 2, "the text and the image both go out");
         match &content[1] {
             ContentBlock::Image(image) => {
                 assert_eq!(image.data, "iVBORw0KGgo=");
                 assert_eq!(image.mime_type, "image/png");
             }
-            other => panic!("the picture must go as an image block, got {other:?}"),
+            other => panic!("the image must go as an image block, got {other:?}"),
         }
     }
 
     #[test]
-    fn attached_pictures_keep_their_places_between_the_words() {
+    fn attached_images_keep_their_places_between_the_words() {
         let mut command = prompt_with_images(json!([]));
         command.fields.insert(
             "parts".into(),
@@ -4292,12 +4292,12 @@ mod tests {
         assert!(matches!(&content[4], ContentBlock::Text(text) if text.text == " after"));
     }
 
-    /// The writing box names each picture in its parts and sends the picture
+    /// The message input names each image in its parts and sends the image
     /// itself once, in `images`. Carrying the base64 in both put every
     /// attachment on the wire twice and halved what one message could hold
     /// before the request was refused (bw-ad3r.3).
     #[test]
-    fn a_part_names_its_picture_and_the_picture_travels_once() {
+    fn a_part_names_its_image_and_the_image_travels_once() {
         let mut command = prompt_with_images(json!([
             {"id":"two", "mime":"image/jpeg", "dataUrl":"data:image/jpeg;base64,REVG", "alt":"two.jpg"},
             {"id":"one", "mime":"image/png", "dataUrl":"data:image/png;base64,QUJD", "alt":"one.png"},
@@ -4318,10 +4318,10 @@ mod tests {
         assert!(matches!(&content[2], ContentBlock::Image(image) if image.data == "REVG"));
     }
 
-    /// A page open across the change still sends the whole picture inside its
+    /// A page open across the change still sends the whole image inside its
     /// parts. It keeps working rather than losing the attachment on reload.
     #[test]
-    fn a_part_still_carrying_its_whole_picture_is_honoured() {
+    fn a_part_still_carrying_its_whole_image_is_honoured() {
         let mut command = prompt_with_images(json!([]));
         command.fields.insert(
             "parts".into(),
@@ -4335,15 +4335,15 @@ mod tests {
         assert!(matches!(&content[0], ContentBlock::Image(image) if image.data == "QUJD"));
     }
 
-    /// A picture that names its file instead of carrying it still reaches the
+    /// An image that names its file instead of carrying it still reaches the
     /// agent whole: the bytes are read back out of the store (bw-oamr.5).
     ///
     /// This is what makes it safe for the message — and so the event log — to
     /// hold only the name. If the read-back ever broke, the agent would be
-    /// handed a message with the picture silently missing from it.
+    /// handed a message with the image silently missing from it.
     #[test]
-    fn a_picture_kept_in_the_store_is_read_back_for_the_agent() {
-        let _turn = THE_STORE.lock().unwrap_or_else(|held| held.into_inner());
+    fn an_image_kept_in_the_store_is_read_back_for_the_agent() {
+        let _turn = THE_STORE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let root = tempfile::tempdir().unwrap();
         std::env::set_var("ATELIER_PRESENTATION_MEDIA_DIR", root.path());
         let bytes = b"ABC";
@@ -4355,25 +4355,25 @@ mod tests {
         let content = prompt_content(&command, Carries::default()).unwrap();
         assert!(
             content.iter().any(|block| matches!(block, ContentBlock::Image(image) if image.data == "QUJD")),
-            "the picture did not reach the agent: {content:?}",
+            "the image did not reach the agent: {content:?}",
         );
 
         // A name the store has nothing under is left out rather than sent as an
-        // empty picture.
+        // empty image.
         let missing = prompt_with_images(json!([
             {"id":"one", "mime":"image/png", "dataUrl":"", "alt":"one.png", "asset":format!("{}.png", "b".repeat(64))},
         ]));
         assert!(
             !prompt_content(&missing, Carries::default()).unwrap().iter().any(|block| matches!(block, ContentBlock::Image(_))),
-            "a picture the store does not have became a block anyway",
+            "an image the store does not have became a block anyway",
         );
         std::env::remove_var("ATELIER_PRESENTATION_MEDIA_DIR");
     }
 
-    /// A part naming a picture that is not in `images` leaves the sentence
+    /// A part naming an image that is not in `images` leaves the sentence
     /// alone rather than becoming an empty block the agent has to puzzle over.
     #[test]
-    fn a_part_naming_no_picture_we_hold_is_dropped() {
+    fn a_part_naming_no_image_we_hold_is_dropped() {
         let mut command = prompt_with_images(json!([
             {"id":"one", "mime":"image/png", "dataUrl":"data:image/png;base64,QUJD", "alt":"one.png"},
         ]));
@@ -4392,9 +4392,9 @@ mod tests {
 
     /// A caller that already holds the two halves apart does not have to build a
     /// data URL to hand them over, and one that sends neither is not turned into
-    /// an empty picture the agent has to make sense of.
+    /// an empty image the agent has to make sense of.
     #[test]
-    fn a_picture_is_read_from_whichever_half_the_caller_holds() {
+    fn an_image_is_read_from_whichever_half_the_caller_holds() {
         let command = prompt_with_images(json!([
             {"base64": "QUJD", "mimeType": "image/jpeg"},
             {"mime": "image/gif", "dataUrl": "not-a-data-url"},
@@ -4406,12 +4406,12 @@ mod tests {
                 assert_eq!(image.data, "QUJD");
                 assert_eq!(image.mime_type, "image/jpeg");
             }
-            other => panic!("the picture must go as an image block, got {other:?}"),
+            other => panic!("the image must go as an image block, got {other:?}"),
         }
         // The other two have neither bytes nor a file in the store, so there is
         // nothing to send. They are named in one closing line rather than
         // dropped in silence: the agent must not answer about what never came.
-        assert_eq!(content.len(), 3, "the two empty pictures must be accounted for: {content:?}");
+        assert_eq!(content.len(), 3, "the two empty images must be accounted for: {content:?}");
         match &content[2] {
             ContentBlock::Text(text) => {
                 assert!(text.text.starts_with("[Left off: "), "{text:?}");
@@ -4421,34 +4421,34 @@ mod tests {
         }
     }
 
-    /// An agent that says it cannot take pictures still gets the sentence.
+    /// An agent that says it cannot take images still gets the sentence.
     ///
-    /// ACP gates an image block on `promptCapabilities.image`, and an agent
+    /// ACP allows an image block only with `promptCapabilities.image`, and an agent
     /// that has not advertised it refuses the whole `session/prompt` when one
-    /// arrives. We sent it regardless, so attaching a picture in such a chat
-    /// lost the words the owner had typed along with it, under an error that
-    /// named neither. The picture cannot be delivered either way; his turn can.
+    /// arrives. We sent it regardless, so attaching an image in such a chat
+    /// lost the text the user had typed along with it, under an error that
+    /// named neither. The image cannot be delivered either way; the user's turn can.
     #[test]
-    fn a_picture_an_agent_cannot_take_does_not_take_the_message_down_with_it() {
+    fn an_image_an_agent_cannot_take_does_not_take_the_message_down_with_it() {
         let command = prompt_with_images(json!([{
             "mime": "image/png",
             "dataUrl": "data:image/png;base64,iVBORw0KGgo=",
             "alt": "a screenshot",
         }]));
 
-        let content = prompt_content(&command, Carries { pictures: false, ..Carries::default() }).unwrap();
+        let content = prompt_content(&command, Carries { images: false, ..Carries::default() }).unwrap();
         let words = content
             .iter()
             .map(|block| match block {
                 ContentBlock::Text(text) => text.text.clone(),
-                other => panic!("nothing but words may go to an agent that takes no pictures, got {other:?}"),
+                other => panic!("nothing but words may go to an agent that takes no images, got {other:?}"),
             })
             .collect::<Vec<_>>();
-        assert_eq!(words[0], "what is in this picture?");
-        // And he is told, in the turn itself, why the thing he attached is not
-        // in it. Silence would have the agent answer about a picture it never
+        assert_eq!(words[0], "what is in this image?");
+        // And they are told, in the turn itself, why the thing they attached is not
+        // in it. Silence would have the agent answer about an image it never
         // received, which is the failure this replaced.
-        assert!(words[1].contains("cannot be sent pictures"), "{words:?}");
+        assert!(words[1].contains("cannot be sent images"), "{words:?}");
 
         // The same command to an agent that can take one is unchanged.
         let taken = prompt_content(&command, Carries::default()).unwrap();
@@ -4461,12 +4461,12 @@ mod tests {
     ///
     /// The ladder is one path for every kind and every provider: bytes inline
     /// when the capability was advertised, and a resource link — which every
-    /// agent MUST support — underneath everything else. There are no brand
+    /// agent MUST support — underneath everything else. There are no provider
     /// names in it, which is the point: a new agent is carried by what it says
     /// about itself, not by a branch somebody remembered to add.
     #[test]
     fn any_file_goes_as_the_richest_block_the_agent_takes() {
-        let _turn = THE_STORE.lock().unwrap_or_else(|held| held.into_inner());
+        let _turn = THE_STORE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let root = tempfile::tempdir().unwrap();
         std::env::set_var("ATELIER_PRESENTATION_MEDIA_DIR", root.path());
         let keep = |bytes: &[u8], name: &str| {
@@ -4513,7 +4513,7 @@ mod tests {
         ]));
         let read = prompt_content(&notes, Carries { embedded: true, ..Carries::default() }).unwrap();
         match &read[1] {
-            ContentBlock::Resource(held) => match &held.resource {
+            ContentBlock::Resource(embedded) => match &embedded.resource {
                 EmbeddedResourceResource::TextResourceContents(words) => {
                     assert_eq!(words.text, "remember the milk");
                     assert_eq!(words.mime_type.as_deref(), Some("text/plain"));
@@ -4543,7 +4543,7 @@ mod tests {
     }
 
     /// What an agent takes is read off its own initialize answer, and an agent
-    /// that said nothing is assumed to take a picture and nothing else.
+    /// that said nothing is assumed to take an image and nothing else.
     #[test]
     fn what_an_agent_takes_is_read_off_its_own_answer() {
         let said = |capabilities: Value| Carries::read(&json!({"agentCapabilities":{"promptCapabilities":capabilities}}));
@@ -4552,15 +4552,15 @@ mod tests {
         assert_eq!(said(json!({})), Carries::default());
         assert_eq!(
             said(json!({"image": false, "audio": false, "embeddedContext": false})),
-            Carries { pictures: false, audio: false, embedded: false },
+            Carries { images: false, audio: false, embedded: false },
         );
         assert_eq!(
             said(json!({"image": true, "audio": true, "embeddedContext": true})),
-            Carries { pictures: true, audio: true, embedded: true },
+            Carries { images: true, audio: true, embedded: true },
         );
-        // Anything but a plain no leaves pictures on: they are the one kind
+        // Anything but a plain no leaves images on: they are the one kind
         // with no link to fall back to inside the conversation.
-        assert!(said(json!({"image": "yes"})).pictures);
+        assert!(said(json!({"image": "yes"})).images);
 
         // And the three facts survive the word they are carried in.
         for word in 0..8u8 {
@@ -4618,7 +4618,7 @@ mod tests {
             "details":"Unable to validate model: OAuth refresh token is no longer valid; run /login to re-authenticate"
         }));
         let (message, signal) = transport_failure("claude", &refused);
-        assert!(message.contains("re-authenticate"), "the reason reaches the reader: {message}");
+        assert!(message.contains("re-authenticate"), "the reason reaches the user: {message}");
         record_failure(&database, &session, &message, signal).await;
 
         let events = database.events_since(session.id.clone(), 0).await.unwrap();
@@ -4645,7 +4645,7 @@ mod tests {
 
     #[tokio::test]
     async fn connection_guidance_retries_then_sends_once_for_every_provider_without_changing_user_text() {
-        for brand in ["claude", "codex", "local"] {
+        for provider in ["claude", "codex", "local"] {
             let root = tempfile::tempdir().unwrap();
             let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
             let session = test_session("idle");
@@ -4655,7 +4655,7 @@ mod tests {
             let mut driver = AcpDriver {
                 shared_library: Default::default(),
                 pending_guidance: Some("CURRENT instruction and style 日本語".into()),
-                brand,
+                provider,
                 database: database.clone(), session, controls, ended,
                 permissions: Arc::new(PermissionBroker::default()),
                 elicitations: Arc::new(ElicitationBroker::default()),
@@ -4692,7 +4692,7 @@ mod tests {
                     };
                     let wire = serde_json::to_value(content).unwrap();
                     if attempt < 2 {
-                        assert_eq!(wire.as_array().unwrap().len(), 2, "{brand}");
+                        assert_eq!(wire.as_array().unwrap().len(), 2, "{provider}");
                         assert!(wire[0]["text"].as_str().unwrap().contains("CURRENT instruction and style 日本語"));
                         assert_eq!(wire[1]["text"], "User request");
                     } else {
@@ -4725,7 +4725,7 @@ mod tests {
         let driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "codex",
+            provider: "codex",
             database: database.clone(),
             session,
             controls,
@@ -4784,7 +4784,7 @@ mod tests {
         let mut driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "claude",
+            provider: "claude",
             database,
             session,
             controls,
@@ -4824,7 +4824,7 @@ mod tests {
         let mut driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "claude",
+            provider: "claude",
             database: database.clone(),
             session: session.clone(),
             controls,
@@ -4890,7 +4890,7 @@ mod tests {
         let driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "claude",
+            provider: "claude",
             database: database.clone(),
             session,
             controls,
@@ -4943,7 +4943,7 @@ mod tests {
     ///
     /// Without it the screen holds no handle on what it just sent: recalling a
     /// prompt sent `session.stop` with no `retractMessageId`, so the server's
-    /// retraction never ran and the line the reader had taken back stayed in
+    /// retraction never ran and the line the user had taken back stayed in
     /// the transcript (bw-2c0x).
     #[tokio::test]
     async fn a_sent_prompt_is_answered_with_the_id_of_the_line_it_became() {
@@ -4956,7 +4956,7 @@ mod tests {
         let driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "codex",
+            provider: "codex",
             database: database.clone(),
             session,
             controls,
@@ -5040,11 +5040,11 @@ mod tests {
         assert_eq!(menu(json!({"availableModes":[]})), json!([]));
     }
 
-    /// The card the app answered for him.
+    /// The card the app responded for them.
     ///
-    /// The agent is told to go ahead without anything being put to the owner,
+    /// The agent is told to go ahead without anything being put to the user,
     /// and the transcript still carries both halves of the exchange — what was
-    /// asked, and that it was the app rather than the owner that answered.
+    /// asked, and that it was the app rather than the user that answered.
     #[tokio::test]
     async fn auto_approve_answers_the_card_and_says_who_answered_it() {
         let root = tempfile::tempdir().unwrap();
@@ -5071,7 +5071,7 @@ mod tests {
         // Nobody was left waiting on it.
         assert!(
             broker.pending.lock().await.is_empty(),
-            "a card the app answered was also parked for the owner"
+            "a card the app responded was also parked for the user"
         );
 
         let events = database.events_since(session.id.clone(), 0).await.unwrap();
@@ -5088,7 +5088,7 @@ mod tests {
         assert_eq!(resolved.fields["by"], "atelier");
     }
 
-    /// With auto-approve off, the card waits for the owner.
+    /// With auto-approve off, the card waits for the user.
     #[tokio::test]
     async fn a_chat_without_auto_approve_still_waits_for_the_owner() {
         let root = tempfile::tempdir().unwrap();
@@ -5121,7 +5121,7 @@ mod tests {
         );
     }
 
-    /// A card with no way to say yes is still the owner's to answer.
+    /// A card with no way to say yes is still the user's to answer.
     #[tokio::test]
     async fn the_app_only_presses_a_button_the_agent_offered() {
         let root = tempfile::tempdir().unwrap();
@@ -5191,7 +5191,7 @@ mod tests {
     /// Stopping a turn cancels the cards it left open. It does not refuse them.
     ///
     /// This used to send the agent's own rejection option, which reads to the
-    /// agent as the owner saying no to that exact tool. ACP has a word for the
+    /// agent as the user saying no to that exact tool. ACP has a word for the
     /// other thing and requires it: a client that sends `session/cancel` MUST
     /// answer every pending `session/request_permission` with `Cancelled`.
     #[tokio::test]
@@ -5270,7 +5270,7 @@ mod tests {
         assert_eq!(received.await.unwrap(), json!({"action":"accept"}));
         assert!(!broker.is_pending("sign-in-1").await);
 
-        // Said twice, or said after the owner already pressed Continue: still
+        // Said twice, or said after the user already pressed Continue: still
         // ours to swallow, never an error thrown back at the agent.
         assert!(
             elicitation_completed(
@@ -5326,7 +5326,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let session = Session {
             id: "chat-1".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: Some("thread-1".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -5365,7 +5365,7 @@ mod tests {
         let driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "claude",
+            provider: "claude",
             database: database.clone(),
             session,
             controls,
@@ -5422,7 +5422,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let session = Session {
             id: "chat-1".into(),
-            brand: "claude".into(),
+            provider: "claude".into(),
             external_id: Some("thread-1".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -5450,7 +5450,7 @@ mod tests {
         let mut driver = AcpDriver {
             shared_library: Default::default(),
             pending_guidance: None,
-            brand: "claude",
+            provider: "claude",
             database: database.clone(),
             session,
             controls,
@@ -5590,7 +5590,7 @@ mod tests {
     #[test]
     fn local_menu_keeps_the_discovered_cross_runtime_catalog() {
         let menu = menu_fields_with_local_catalog(
-            super::super::super::local::BRAND,
+            super::super::super::local::PROVIDER,
             Some("ollama::qwen3"),
             &json!({"currentModeId":"auto","availableModes":[{"id":"auto"}]}),
             &json!([
@@ -5727,8 +5727,8 @@ mod tests {
         let claude = session_meta("claude", "shared policy");
         assert_eq!(claude["claudeCode"]["options"], json!({"settings":{"outputStyle":"default"}}));
         assert_eq!(claude["systemPrompt"]["append"], "shared policy");
-        for brand in ["codex", "local"] {
-            assert!(!session_meta(brand, "shared policy").contains_key("claudeCode"));
+        for provider in ["codex", "local"] {
+            assert!(!session_meta(provider, "shared policy").contains_key("claudeCode"));
         }
     }
 
@@ -5736,7 +5736,7 @@ mod tests {
     /// answers with the `Task` call and its result when this promise is
     /// absent, and drops both when it is there — so a replay must not make it.
     #[test]
-    fn only_a_driven_chat_offers_to_host_an_agent_it_sends_off() {
+    fn only_a_driven_chat_offers_to_host_a_subagent() {
         let live = initialize_request(true).expect("live handshake");
         let replay = initialize_request(false).expect("replay handshake");
         let air = "/clientCapabilities/_meta/jetbrains/air/capabilities";
@@ -5746,8 +5746,8 @@ mod tests {
             Some(&json!(["nativeSubagentSessions"]))
         );
         assert!(replay.params().pointer(air).is_none());
-        // Everything else a replay needs is unchanged, the transcript of an
-        // agent it sent off included.
+        // Everything else a replay needs is unchanged, the
+        // transcript of a subagent included.
         for handshake in [&live, &replay] {
             assert_eq!(
                 handshake.params().pointer("/clientCapabilities/_meta/subagent-transcript"),
@@ -5779,10 +5779,10 @@ mod tests {
         let refused = agreed_version(&json!({"protocolVersion": 0}))
             .expect_err("version 0 is not version 1");
         let said = refused.to_string();
-        assert!(said.contains("speaks ACP 0"), "{said}");
-        assert!(said.contains("speaks 1"), "{said}");
+        assert!(said.contains("agent uses 0"), "{said}");
+        assert!(said.contains("Atelier supports 1"), "{said}");
 
-        agreed_version(&json!({"protocolVersion": 1})).expect("the version this app speaks");
+        agreed_version(&json!({"protocolVersion": 1})).expect("the ACP version Atelier supports");
         // Only a STATED mismatch refuses: an adapter that omits the field has
         // not said it is speaking something else.
         agreed_version(&json!({"agentCapabilities": {}})).expect("silence is not a mismatch");

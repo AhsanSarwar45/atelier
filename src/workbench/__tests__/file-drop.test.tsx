@@ -80,7 +80,7 @@ describe('a pane that takes a dropped file', () => {
     expect(took).not.toHaveBeenCalled();
   });
 
-  it('leaves alone a drop the writing box already took', () => {
+  it('leaves alone a drop the message input already took', () => {
     const took = vi.fn();
     render(
       <FileDropTarget onFiles={took}>
@@ -98,11 +98,11 @@ describe('a pane that takes a dropped file', () => {
     const took = vi.fn();
     render(
       <FileDropTarget onFiles={took} disabled>
-        <p data-testid="held">held elsewhere</p>
+        <p data-testid="open-elsewhere">open elsewhere</p>
       </FileDropTarget>,
     );
 
-    fireEvent.drop(screen.getByTestId('held'), dragging([A_FILE]));
+    fireEvent.drop(screen.getByTestId('open-elsewhere'), dragging([A_FILE]));
     expect(took).not.toHaveBeenCalled();
     expect(screen.queryByTestId('file-drop')).toBeNull();
   });

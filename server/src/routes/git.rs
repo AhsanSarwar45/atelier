@@ -149,15 +149,15 @@ async fn check_dirty(repo: &Path) -> bool {
 //
 // Everything below shells out to the real `git` binary. There is deliberately
 // no git library here: the send path has to honour the keys and the
-// `credential.helper` the user's own setup already carries, and libgit2 — so
-// git2, nodegit and simple-git with it — never consults `credential.helper`
-// at all (bw-8dp8).
+// credential helper (`credential.helper`) the user's own setup already carries,
+// and libgit2 — so git2, nodegit and simple-git with it — never consults the
+// credential helper at all (bw-8dp8).
 // ============================================================================
 
 /// A route's refusal: the code to answer with, and what to say.
 ///
 /// Kept as a code and a string rather than a built response so that `?` can
-/// carry it out of a helper without hauling a whole `Response` through every
+/// carry it out of a called function without hauling a whole `Response` through every
 /// `Result` on the way.
 #[derive(Debug)]
 pub struct Refused {
@@ -170,7 +170,7 @@ pub struct Refused {
     /// Set only when the folder has no repository at all. The panel reads it
     /// to offer to make one instead of drawing controls that cannot work.
     not_a_repository: bool,
-    /// Set only when the folder itself is gone, as a chat's worktree is once
+    /// Set only when the folder itself has been removed, as a chat's worktree is once
     /// it is deleted. The panel offers to bring it back instead.
     folder_missing: bool,
 }
@@ -304,7 +304,7 @@ pub struct RepoLock {
 }
 
 impl RepoLock {
-    /// Wait for the turn. What comes back is held for as long as the write
+    /// Wait for the lock. The returned guard is kept for as long as the write
     /// lasts.
     pub async fn lock(&self) -> Writing<'_> {
         Writing { repo: &self.repo, _turn: self.turn.lock().await }
@@ -318,7 +318,7 @@ impl RepoLock {
 
 /// A write to a repository, while it lasts.
 ///
-/// When it ends, whatever was held about the repository is dropped
+/// When it ends, the cached reads of the repository are dropped
 /// (`repository_reads.rs`), so the read that follows a stage or a commit sees
 /// it. Said here rather than in each route, so a write route written later
 /// cannot forget to.
@@ -388,7 +388,7 @@ pub(crate) async fn run_git(repo: &Path, args: &[&str]) -> Result<Output, Refuse
     super::git_output(repo, args).await.map_err(could_not_run)
 }
 
-/// The ssh a remote call is made through, with its asking turned off.
+/// The ssh a remote call is made through, with its asking disabled.
 ///
 /// `GIT_TERMINAL_PROMPT=0` covers the asking git does itself — an HTTPS
 /// username and password — and nothing else. The passphrase for an SSH key is
@@ -403,7 +403,7 @@ pub(crate) async fn run_git(repo: &Path, args: &[&str]) -> Result<Output, Refuse
 ///
 /// The user's own ssh command is kept underneath it. `GIT_SSH_COMMAND` beats
 /// `core.sshCommand` in git's own order of precedence, so setting the variable
-/// blind would quietly throw away a `core.sshCommand` somebody is relying on;
+/// blind would quietly discard a `core.sshCommand` somebody is relying on;
 /// whichever of the two the setup already carries becomes the thing
 /// `BatchMode` is added to, and plain `ssh` only when it carries neither.
 async fn ssh_that_cannot_ask(repo: &Path) -> String {
@@ -432,13 +432,13 @@ fn with_batch_mode(from_env: Option<String>, from_config: Option<String>) -> Str
     format!("{} -o BatchMode=yes", carried.as_deref().unwrap_or("ssh").trim())
 }
 
-/// The name the passphrase travels under, from this server to the helper ssh
+/// The name the passphrase travels under, from this server to the askpass program ssh
 /// runs. An environment variable and never an argument: on Linux a process's
 /// command line is readable by anyone on the machine through `/proc`, while
 /// its environment is readable only by its own user.
 const PASSPHRASE_VARIABLE: &str = "ATELIER_SSH_PASSPHRASE";
 
-/// The helper ssh runs to be told the passphrase.
+/// The askpass program ssh runs to be told the passphrase.
 ///
 /// It holds no secret itself — it reads the one in its environment and writes
 /// it out — so the passphrase is never on disk. ssh calls it with the prompt
@@ -449,7 +449,7 @@ const ASKPASS_HELPER: &str = r#"#!/bin/sh
 printf '%s\n' "$ATELIER_SSH_PASSPHRASE"
 "#;
 
-/// The askpass helper for a single call, on disk only while it is held.
+/// The askpass helper for a single call, on disk only while this value is alive.
 ///
 /// Dropping it takes the directory and the program inside it away, which is
 /// why the call keeps hold of it until git has finished rather than letting it
@@ -462,7 +462,7 @@ struct AskpassForOneCall {
     program: std::path::PathBuf,
 }
 
-/// Write the helper into a directory of its own, readable by nobody else.
+/// Write the askpass program into a directory of its own, readable by nobody else.
 #[cfg(unix)]
 fn askpass_for_one_call() -> std::io::Result<AskpassForOneCall> {
     use std::os::unix::fs::PermissionsExt;
@@ -487,18 +487,18 @@ fn askpass_for_one_call() -> std::io::Result<AskpassForOneCall> {
 ///
 /// * With no passphrase, ssh is run so it cannot ask at all
 ///   (`BatchMode=yes`), and a locked key comes back as a refusal.
-/// * With one, ssh is given a helper to ask instead of a terminal, forced with
+/// * With one, ssh is given an askpass program to ask instead of a terminal, forced with
 ///   `SSH_ASKPASS_REQUIRE=force` so that a terminal is never preferred to it.
-///   `BatchMode` must *not* be set here: it turns off the asking altogether,
-///   helper included, and the passphrase would never be reached for.
+///   `BatchMode` must *not* be set here: it disables the asking altogether,
+///   askpass program included, and the passphrase would never be reached for.
 ///
-/// Neither can hang. The helper answers the moment it is asked, and a wrong
+/// Neither can hang. The askpass program answers the moment it is asked, and a wrong
 /// passphrase ends in ssh giving up rather than asking a human again.
 ///
-/// Everything else — the SSH keys, ssh-agent, `credential.helper`, the whole
+/// Everything else — the SSH keys, ssh-agent, the credential helper, the whole
 /// gitconfig — is inherited untouched, which is the entire reason this shells
 /// out to git. Nothing about the passphrase outlives the call: it is never
-/// written down, never logged, and the helper it was read by is gone as soon
+/// written down, never logged, and the askpass program it was read by has been removed as soon
 /// as git returns.
 ///
 /// The call runs on a task of its own rather than inside the request that
@@ -507,7 +507,7 @@ fn askpass_for_one_call() -> std::io::Result<AskpassForOneCall> {
 /// awaiting goes with it. Awaited here, that took a `git push` down mid-send:
 /// the pipes it was writing its progress to closed underneath it, git died
 /// partway through, the shared copy never moved, and nothing anywhere said why
-/// (bw-8qrr.1). Detached, the push finishes whatever the reader does, and the
+/// (bw-8qrr.1). Detached, the push finishes whatever the user does, and the
 /// next look at the repository finds the work arrived.
 async fn run_git_remote(
     repo: &Path,
@@ -519,29 +519,29 @@ async fn run_git_remote(
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0");
 
-    // Held until git has finished; dropping it takes the helper off disk. It
+    // Kept alive until git has finished; dropping it takes the askpass program off disk. It
     // travels into the task below for exactly that reason: its life is git's,
     // not the request's.
-    let helper = match passphrase {
+    let askpass = match passphrase {
         None => {
             running.env("GIT_SSH_COMMAND", ssh_that_cannot_ask(repo).await);
             None
         }
         Some(secret) => {
-            let helper = askpass_when_one_is_supplied()?;
+            let askpass = askpass_when_one_is_supplied()?;
             // The ssh command itself is left alone in this branch, so a
             // `GIT_SSH_COMMAND` or `core.sshCommand` the setup carries is the
             // one git runs, exactly as it would be outside the app.
             running
-                .env("SSH_ASKPASS", &helper.program)
+                .env("SSH_ASKPASS", &askpass.program)
                 .env("SSH_ASKPASS_REQUIRE", "force")
                 .env(PASSPHRASE_VARIABLE, secret);
-            Some(helper)
+            Some(askpass)
         }
     };
 
     let ran = tokio::spawn(async move {
-        let _helper = helper;
+        let _askpass = askpass;
         running.output().await
     });
 
@@ -553,14 +553,14 @@ async fn run_git_remote(
     }
 }
 
-/// The helper, or a refusal saying plainly that this platform has no way to
+/// The askpass program, or a refusal saying plainly that this platform has no way to
 /// hand ssh a passphrase — better than accepting one and quietly ignoring it.
 #[cfg(unix)]
 fn askpass_when_one_is_supplied() -> Result<AskpassForOneCall, Refused> {
     askpass_for_one_call().map_err(|e| {
         Refused::new(
             StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Could not make somewhere for ssh to ask for the passphrase: {}", e),
+            format!("Could not create the SSH askpass helper: {}", e),
         )
     })
 }
@@ -807,7 +807,7 @@ fn status_word(letter: u8) -> Option<&'static str> {
         b'T' => Some("typechange"),
         b'A' => Some("added"),
         b'D' => Some("deleted"),
-        // Copy detection is off in `git status` unless the user turns it on,
+        // Copy detection is off in `git status` unless the user enables it,
         // and a copy carries an original path exactly as a rename does, so it
         // is reported with the same word rather than inventing a new one.
         b'R' | b'C' => Some("renamed"),
@@ -954,7 +954,7 @@ pub async fn status(GitQuery(params): GitQuery<StatusParams>) -> Answer {
     super::repository_reads::shared(&repo, STATUS, params.fresh, || read_status(&repo)).await
 }
 
-/// What the status of a repository is held under (`repository_reads.rs`).
+/// The cache key for a repository's status (`repository_reads.rs`).
 pub(super) const STATUS: &str = "status";
 
 /// The status of `repo` as it goes on the wire, read now. For the watcher on
@@ -962,13 +962,13 @@ pub(super) const STATUS: &str = "status";
 /// one that was only written to (`git_watch.rs`); every window is then given
 /// this same answer rather than running git for itself.
 ///
-/// With it, whether the reader found it changed and told the windows itself.
+/// With it, whether the user found it changed and told the windows itself.
 pub(super) async fn status_now(repo: &Path) -> Result<(axum::body::Bytes, bool), Refused> {
     super::repository_reads::shared_bytes(repo, STATUS, true, || read_status(repo)).await
 }
 
 /// [`status_now`], or the answer somebody was just given.
-pub(super) async fn status_held(repo: &Path) -> Result<(axum::body::Bytes, bool), Refused> {
+pub(super) async fn status_cached(repo: &Path) -> Result<(axum::body::Bytes, bool), Refused> {
     super::repository_reads::shared_bytes(repo, STATUS, false, || read_status(repo)).await
 }
 
@@ -1042,7 +1042,7 @@ pub struct ResolveRequest {
     pub path: String,
     /// Conflicted paths relative to the repository root.
     pub files: Vec<String>,
-    /// `ours` or `theirs`.
+    /// `ours` or `their`.
     pub side: String,
 }
 
@@ -1330,13 +1330,13 @@ async fn the_tracked_ones(repo: &Path, files: &[String]) -> Result<Vec<String>, 
         .collect())
 }
 
-/// Throw away what has been changed and not saved.
+/// Discard what has been changed and not saved.
 ///
 /// # Endpoint
 ///
 /// `POST /api/git/discard` — `{ path, files?, all? }`
 ///
-/// The destructive one. What it undoes is gone: git keeps no copy of a working
+/// The destructive one. What it undoes is lost: git does not store a working
 /// tree edit that was never staged, so the panel asks before it calls this and
 /// this does exactly what it was asked and no more.
 ///
@@ -1345,7 +1345,7 @@ async fn the_tracked_ones(repo: &Path, files: &[String]) -> Result<Vec<String>, 
 /// the index is left alone: a file that was changed, picked up, and then
 /// changed again is in both groups at once, and the row being discarded is the
 /// one in "Not staged", so only that half may go. `--source=HEAD` here would
-/// quietly throw away the picked-up half as well. For a file that is not
+/// quietly discard the picked-up half as well. For a file that is not
 /// picked up the index holds HEAD's copy anyway, so the ordinary case is the
 /// same either way. An untracked file is deleted.
 ///
@@ -1582,9 +1582,9 @@ pub async fn undo_commit(GitJson(body): GitJson<PathRequest>) -> Answer {
 pub struct PathRequest {
     /// Absolute working directory of the repository.
     pub path: String,
-    /// The passphrase for the SSH key, when the reader has just been asked for
+    /// The passphrase for the SSH key, when the user has just been asked for
     /// one. Used for this call and this call only — never stored, never
-    /// logged, and gone with the helper that read it.
+    /// logged, and gone with the askpass program that read it.
     #[serde(default)]
     pub passphrase: Option<String>,
 }
@@ -1706,9 +1706,9 @@ pub struct PushRequest {
     /// Give this branch a shared copy to follow, on `origin`.
     #[serde(default)]
     pub set_upstream: bool,
-    /// The passphrase for the SSH key, when the reader has just been asked for
+    /// The passphrase for the SSH key, when the user has just been asked for
     /// one. Used for this call and this call only — never stored, never
-    /// logged, and gone with the helper that read it.
+    /// logged, and gone with the askpass program that read it.
     #[serde(default)]
     pub passphrase: Option<String>,
 }
@@ -1906,8 +1906,8 @@ pub async fn checkout(GitJson(body): GitJson<CheckoutRequest>) -> Answer {
 ///
 /// Everything past `path` and `limit` is a filter, and every one of them is
 /// answered by git itself rather than by sieving what was already read: a
-/// search that only looks at the fifty commits the panel happens to be
-/// holding is a search that lies about the history behind them (bw-g6zy.1).
+/// search that only looks at the fifty commits the panel happens to have
+/// loaded is a search that lies about the history behind them (bw-g6zy.1).
 #[derive(Deserialize, Default, Debug)]
 pub struct LogParams {
     /// Absolute working directory of the repository.
@@ -2062,7 +2062,7 @@ pub async fn log(GitQuery(params): GitQuery<LogParams>) -> Answer {
     super::repository_reads::shared(&repo, &question, fresh, || read_log(&repo, params)).await
 }
 
-/// The same question, to name what its answer is held under.
+/// A copy of the parameters, used as the cache key for the answer.
 fn clone_of(params: &LogParams) -> LogParams {
     LogParams {
         path: params.path.clone(),
@@ -2096,7 +2096,7 @@ async fn read_log(repo: &Path, params: LogParams) -> Answer {
     }
     if let Some(words) = filled(&params.grep) {
         // Fixed strings, not expressions: a person searching for `foo(bar)`
-        // means those characters and would be told his own words are a bad
+        // means those characters and would be told their own words are a bad
         // regular expression otherwise.
         args.push("--fixed-strings".to_string());
         args.push("--regexp-ignore-case".to_string());
@@ -2172,7 +2172,7 @@ fn filled(value: &Option<String>) -> Option<&str> {
 /// One commit by name or by a prefix of it, or `None` when git does not know
 /// that name.
 async fn one_commit(repo: &Path, named: &str) -> Result<Option<CommitEntry>, Refused> {
-    not_a_switch("A commit name", named)?;
+    not_a_switch("A commit ref", named)?;
     let read = run_git(repo, &["log", "-1", "-z", LOG_FORMAT, named, "--"]).await?;
     if !read.status.success() {
         return Ok(None);
@@ -2745,13 +2745,13 @@ pub async fn show(GitQuery(params): GitQuery<ShowParams>) -> Answer {
             "No commit was named".to_string(),
         ));
     }
-    not_a_switch("A commit name", named)?;
+    not_a_switch("A commit ref", named)?;
 
     let read = run_git(&repo, &["log", "-1", "-z", SHOW_FORMAT, named, "--"]).await?;
     if !read.status.success() {
         return Err(Refused::new(
             StatusCode::NOT_FOUND,
-            format!("No commit named {named} in this repository"),
+            format!("Commit {named} not found"),
         ));
     }
     let text = String::from_utf8_lossy(&read.stdout);
@@ -2761,14 +2761,14 @@ pub async fn show(GitQuery(params): GitQuery<ShowParams>) -> Answer {
         .ok_or_else(|| {
             Refused::new(
                 StatusCode::NOT_FOUND,
-                format!("No commit named {named} in this repository"),
+                format!("Commit {named} not found"),
             )
         })?;
 
     let commit = read_show_record(record).ok_or_else(|| {
         Refused::new(
             StatusCode::BAD_GATEWAY,
-            "git described that commit in a shape this server does not know".to_string(),
+            "Unexpected git output for that commit".to_string(),
         )
     })?;
 
@@ -2830,7 +2830,7 @@ fn read_show_record(record: &str) -> Option<CommitDetail> {
 // `/api/git/worktree*` routes above answer only about a card — they build
 // a worktree from a card id where a name belongs — so a person
 // choosing where a chat will work could not be served by them at all. These
-// take the name the person typed, and the plain word for the thing was already
+// take the name the user typed, and the plain word for the thing was already
 // spoken for, which is why they are `trees` (bw-ov7a.1).
 
 /// One checkout of a project: the main one, or a worktree standing beside it.
@@ -2962,7 +2962,7 @@ fn name_of(path: &str) -> String {
 ///
 /// A checkout git still lists but whose directory has been deleted answers
 /// nothing rather than failing the whole listing: one worktree somebody moved
-/// out from under git must not cost the person the other nine.
+/// out from under git must not cost the user the other nine.
 async fn tree_is_dirty(at: &Path) -> bool {
     matches!(
         super::git_output(at, &["status", "--porcelain"]).await,
@@ -3009,7 +3009,7 @@ async fn tree_drift(at: &Path, landing: Option<&str>) -> (i32, i32) {
     (ahead, behind)
 }
 
-/// Measure one listed checkout. The main one is measured too, so the reader
+/// Measure one listed checkout. The main one is measured too, so the user
 /// sees the same three numbers for every row.
 async fn measure_tree(listed: ListedTree, is_main: bool, landing: Option<String>) -> TreeEntry {
     let at = PathBuf::from(&listed.path);
@@ -3119,7 +3119,7 @@ fn folder_name(name: &str) -> Result<String, Refused> {
     if folder.is_empty() {
         return Err(Refused::new(
             StatusCode::BAD_REQUEST,
-            format!("A worktree needs a name; {name:?} is not one"),
+            format!("Invalid worktree name: {name:?}"),
         ));
     }
     Ok(folder)
@@ -3132,7 +3132,7 @@ fn plain_name(name: &str) -> Result<&str, Refused> {
     let refuse = || {
         Refused::new(
             StatusCode::BAD_REQUEST,
-            format!("A worktree's name is one plain folder name: {name:?} is not"),
+            format!("Worktree name can't contain path separators: {name:?}"),
         )
     };
     if name.is_empty() || name == "." || name == ".." {
@@ -3195,7 +3195,7 @@ pub(crate) async fn add_tree(repo: &Path, body: &NewTreeRequest) -> Result<TreeE
     if branch.is_empty() {
         return Err(Refused::new(
             StatusCode::BAD_REQUEST,
-            "A worktree is checked out on a branch; none was named",
+            "Branch is required",
         ));
     }
 
@@ -3226,7 +3226,7 @@ pub(crate) async fn add_tree(repo: &Path, body: &NewTreeRequest) -> Result<TreeE
     if let Err(e) = std::fs::create_dir_all(&place) {
         return Err(Refused::new(
             StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Cannot make {}: {e}", place.display()),
+            format!("Cannot create {}: {e}", place.display()),
         ));
     }
     ignore_the_place(&repo, &place).await;
@@ -3419,7 +3419,7 @@ mod tests {
     }
 
     /// And the status route says the same, naming the branch it counted
-    /// against so the reader is not left to guess which `0` this is.
+    /// against so the user is not left to guess which `0` this is.
     #[tokio::test]
     async fn status_names_the_branch_a_push_would_go_to() {
         let dir = a_scratch_repository_under_home();
@@ -3486,7 +3486,7 @@ mod tests {
     }
 
     /// A user who has told git which key to use, or which ssh to run, keeps
-    /// it. Turning off the asking must not turn off their setup with it.
+    /// it. Disabling the asking must not disable their setup with it.
     #[test]
     fn an_ssh_command_the_setup_carries_is_kept_underneath_the_switch() {
         assert_eq!(
@@ -3552,7 +3552,7 @@ mod tests {
     }
 
     /// Everything else keeps the refusal it had. Offering to unlock a key for
-    /// a rejected push or an HTTPS password would send the reader looking for
+    /// a rejected push or an HTTPS password would send the user looking for
     /// a passphrase that was never the trouble.
     #[test]
     fn the_offer_is_not_made_for_refusals_a_key_cannot_clear() {
@@ -3609,24 +3609,24 @@ mod tests {
             .status
     }
 
-    /// The helper carries no secret of its own: it reads the one name the
+    /// The askpass program carries no secret of its own: it reads the one name the
     /// server puts the passphrase under. Were the two to drift apart, ssh
     /// would be handed an empty line and the unlock would fail for no visible
     /// reason.
     #[test]
-    fn the_helper_reads_the_name_the_passphrase_is_sent_under() {
+    fn the_askpass_program_reads_the_name_the_passphrase_is_sent_under() {
         assert!(ASKPASS_HELPER.contains(PASSPHRASE_VARIABLE));
     }
 
-    /// What ssh gets when it runs the helper: the passphrase, and only the
+    /// What ssh gets when it runs the askpass program: the passphrase, and only the
     /// passphrase. Run as a program, the way ssh runs it, with the prompt it
     /// would have shown passed along as ssh passes it.
     #[cfg(unix)]
     #[test]
-    fn the_helper_hands_ssh_the_passphrase_it_was_given() {
-        let helper = askpass_for_one_call().unwrap();
+    fn the_askpass_program_hands_ssh_the_passphrase_it_was_given() {
+        let askpass = askpass_for_one_call().unwrap();
 
-        let said = std::process::Command::new(&helper.program)
+        let said = std::process::Command::new(&askpass.program)
             .arg("Enter passphrase for key '/home/someone/.ssh/id_ed25519': ")
             .env(PASSPHRASE_VARIABLE, "open sesame")
             .output()
@@ -3645,36 +3645,36 @@ mod tests {
     fn nothing_of_the_passphrase_is_left_on_disk_and_nobody_else_may_look() {
         use std::os::unix::fs::PermissionsExt;
 
-        let helper = askpass_for_one_call().unwrap();
-        let written = std::fs::read_to_string(&helper.program).unwrap();
+        let askpass = askpass_for_one_call().unwrap();
+        let written = std::fs::read_to_string(&askpass.program).unwrap();
         assert_eq!(written, ASKPASS_HELPER);
         assert!(!written.contains("open sesame"));
 
         let mode = |at: &Path| std::fs::metadata(at).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&helper.program), 0o700);
-        assert_eq!(mode(helper.program.parent().unwrap()), 0o700);
+        assert_eq!(mode(&askpass.program), 0o700);
+        assert_eq!(mode(askpass.program.parent().unwrap()), 0o700);
     }
 
-    /// Letting go of the helper takes it off disk, which is what makes it last
+    /// Releasing the askpass program takes it off disk, which is what makes it last
     /// exactly one call.
     #[cfg(unix)]
     #[test]
-    fn the_helper_goes_away_when_it_is_let_go() {
-        let helper = askpass_for_one_call().unwrap();
-        let was_at = helper.program.clone();
+    fn the_askpass_program_goes_away_when_it_is_let_go() {
+        let askpass = askpass_for_one_call().unwrap();
+        let was_at = askpass.program.clone();
         assert!(was_at.exists());
 
-        drop(helper);
+        drop(askpass);
         assert!(!was_at.exists());
     }
 
     /// The whole chain, through git and the ssh git runs: a passphrase handed
-    /// to the route reaches ssh, and the helper it came through is gone by the
+    /// to the route reaches ssh, and the askpass program it came through has been removed by the
     /// time the call answers — even though this call fails, which is the way
     /// round that would leave it behind if it were only removed on success.
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_passphrase_reaches_ssh_and_the_helper_is_gone_afterwards() {
+    async fn a_passphrase_reaches_ssh_and_the_askpass_program_is_gone_afterwards() {
         use std::os::unix::fs::PermissionsExt;
 
         if std::env::var("GIT_SSH_COMMAND").is_ok_and(|carried| !carried.trim().is_empty()) {
@@ -3717,20 +3717,20 @@ mod tests {
         assert!(!answered.status.success());
 
         let told = std::fs::read_to_string(&told).expect("ssh was asked to authenticate");
-        let (helper_was_at, given) = told.split_once('\n').unwrap();
+        let (askpass_was_at, given) = told.split_once('\n').unwrap();
         assert_eq!(
             given.trim(),
             "open sesame",
             "ssh should be handed the passphrase the request carried"
         );
         assert!(
-            !Path::new(helper_was_at).exists(),
-            "the helper should be gone once the call is over, and this one failed"
+            !Path::new(askpass_was_at).exists(),
+            "the askpass program should be gone once the call is over, and this one failed"
         );
     }
 
     /// The two ways of running ssh are exclusive, and this is why: `BatchMode`
-    /// turns off the asking altogether, the helper included, so a call that
+    /// disables the asking altogether, the askpass program included, so a call that
     /// means to answer a passphrase must not carry it. The no-passphrase call
     /// sets it; the passphrase call leaves the ssh command alone.
     #[cfg(unix)]
@@ -3801,12 +3801,12 @@ mod tests {
         assert!(!answered.status.success());
         assert!(
             String::from_utf8_lossy(&answered.stderr).contains("Permission denied (publickey)"),
-            "the reader should get ssh's own words back: {}",
+            "the user should get ssh's own words back: {}",
             String::from_utf8_lossy(&answered.stderr)
         );
     }
 
-    /// A chat's worktree deleted from under it is a folder that is gone, not
+    /// A chat's worktree deleted from under it is a folder that has been removed, not
     /// an error to print: the panel is told so by a flag, the way it is told
     /// about a folder that is no repository, and offers to bring it back.
     #[tokio::test]
@@ -3827,7 +3827,7 @@ mod porcelain_tests {
     use super::*;
 
     /// The exact framing `git status --porcelain=v2 -z` produces: NUL after
-    /// every record, and a second NUL-separated record after a rename holding
+    /// every record, and a second NUL-separated record after a rename containing
     /// the path the file came from.
     const SAMPLE: &str = concat!(
         "# branch.oid 4e4cffc8ac33e870bf9f869f0b3a7e840091fcb3\0",
@@ -4039,7 +4039,7 @@ diff --git a/a.txt b/a.txt
         assert_eq!(files[0].deletions, 1);
     }
 
-    /// A brand new file: nothing on the old side, and a header that says so.
+    /// A new file: nothing on the old side, and a header that says so.
     #[test]
     fn a_pure_add_says_added_and_starts_the_old_side_at_zero() {
         let patch = "\
@@ -4061,7 +4061,7 @@ index 0000000..422c2b7
         assert_eq!(files[0].hunks[0].old_lines, 0);
     }
 
-    /// A file that is gone. `+++ /dev/null` names nothing, so the name has to
+    /// A file that has been removed. `+++ /dev/null` names nothing, so the name has to
     /// come off the `diff --git` line above it.
     #[test]
     fn a_pure_delete_is_still_named_though_the_new_side_is_nothing() {

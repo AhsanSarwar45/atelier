@@ -38,7 +38,7 @@ test.use({ viewport: PHONE, deviceScaleFactor: 2, hasTouch: true, isMobile: true
 /**
  * Everything a written page can be that is wider than a phone: a heading, a
  * prose paragraph, a four-column table, a fenced line of code, an address with
- * no spaces in it, and a picture bigger than the screen.
+ * no spaces in it, and an image bigger than the screen.
  */
 const MARKDOWN = `# The project, read on a phone
 
@@ -55,7 +55,7 @@ const aLineOfCodeThatIsFarTooLongToFitOnAPhoneScreenAndMustDoSomething = 1;
 
 https://example.invalid/an/address/with/no/spaces/in/it/that/cannot/be/wrapped/anywhere
 
-![a picture wider than the screen](./assets/wide.png)
+![an image wider than the screen](./assets/wide.png)
 `;
 
 /** Wider than 390px on purpose: a drawing has to be scaled down to fit. */
@@ -105,7 +105,7 @@ function seed(where: string): void {
   writeFileSync(join(where, 'assets', 'paper.pdf'), onePagePdf());
   copyFileSync(join(MEDIA, 'shot.png'), join(where, 'assets', 'shot.png'));
   // Three times the width of the screen, so "it fits" cannot be true merely
-  // because the picture was small.
+  // because the image was small.
   writeFileSync(join(where, 'assets', 'wide.png'), ruledPng(1200, 800));
   copyFileSync(join(MEDIA, 'clip.mp4'), join(where, 'assets', 'clip.mp4'));
 
@@ -148,7 +148,7 @@ interface Fit {
   preview: number;
   /** The furthest right anything inside it is drawn, from the preview's left. */
   reach: number;
-  /** Boxes holding more than they show, other than a fenced block. */
+  /** Elements whose content overflows their box, other than a fenced block. */
   over: string[];
   /** The whole document against the window. */
   document: number;
@@ -186,7 +186,7 @@ async function fitOf(page: Page): Promise<Fit> {
   });
 }
 
-test('the previews on a phone: markdown, a picture, a drawing, a film and a paper each fit 390px', async ({ page, request }) => {
+test('the previews on a phone: markdown, an image, a drawing, a film and a paper each fit 390px', async ({ page, request }) => {
   test.setTimeout(600_000);
   const fixture = join(__dirname, '..', '.workbench-run-phone-previews');
   seed(fixture);
@@ -226,11 +226,11 @@ test('the previews on a phone: markdown, a picture, a drawing, a film and a pape
   }
 
   /**
-   * The other question a picture is asked, because a picture does not fit.
+   * The other question an image is asked, because an image does not fit.
    *
-   * A picture is shown at its own pixel size with a zoom, by decision
-   * (`file-preview.tsx`, and `a-picture-zooms-under-the-wheel.spec.ts` holds it
-   * to opening at 100%), so a picture wider than the stage starts cropped
+   * An image is shown at its own pixel size with a zoom, by decision
+   * (`file-preview.tsx`, and `an-image-zooms-under-the-wheel.spec.ts` holds it
+   * to opening at 100%), so an image wider than the stage starts cropped
    * rather than shrunk. Whether a phone should instead open it fitted is
    * bw-e3dw.4's ground, not this item's. What belongs here is only that the
    * crop is a crop and not an overflow: the stage keeps it and the page does
@@ -240,16 +240,16 @@ test('the previews on a phone: markdown, a picture, a drawing, a film and a pape
     expect(fit.document, `${what} moves the page sideways`).toBeLessThanOrEqual(fit.window + 1);
     const kept = await page.evaluate(() => {
       const stage = document.querySelector('[data-testid="file-preview-image-stage"]') as HTMLElement | null;
-      const picture = document.querySelector('[data-testid="file-preview-image"]') as HTMLElement | null;
+      const image = document.querySelector('[data-testid="file-preview-image"]') as HTMLElement | null;
       return {
         stage: stage ? Math.round(stage.getBoundingClientRect().width) : -1,
-        picture: picture ? Math.round(picture.getBoundingClientRect().width) : -1,
+        image: image ? Math.round(image.getBoundingClientRect().width) : -1,
         scale: stage?.getAttribute('data-scale') ?? 'none',
         clipped: stage ? getComputedStyle(stage).overflowX : 'none',
       };
     });
     note(
-      `${what} at 390px: a ${kept.picture}px picture on a ${kept.stage}px stage at ${kept.scale}x, ` +
+      `${what} at 390px: a ${kept.image}px image on a ${kept.stage}px stage at ${kept.scale}x, ` +
         `overflow-x: ${kept.clipped} — the stage keeps it rather than the page carrying it`,
     );
     expect(kept.clipped, `${what} is wider than the stage and the stage does not keep it`).toBe('hidden');
@@ -263,16 +263,16 @@ test('the previews on a phone: markdown, a picture, a drawing, a film and a pape
     await page.waitForTimeout(1500);
 
     fits('the Markdown preview', await look('README.md', 'markdown', '01-markdown'));
-    fits('the picture preview', await look('assets/shot.png', 'image', '02-image'));
+    fits('the image preview', await look('assets/shot.png', 'image', '02-image'));
     await keptByTheStage('assets/wide.png', await look('assets/wide.png', 'image', '02b-image-wide'));
-    // A drawing is a picture too, and asks the picture's question rather than
+    // A drawing is an image too, and asks the image's question rather than
     // the document's. It used to answer this one differently, because it was
     // drawn by a stage of its own — a plain `<img className="max-h-full
     // max-w-full">` that fitted the box and, being fitted, could not be zoomed
     // by any pointer at all. It comes through the same stage as the PNG now
     // (bw-e3dw.15), so it starts at its own pixel size like the PNG and is
-    // held to the same rule: the stage keeps the crop, the page does not carry
-    // it, and the reader zooms.
+    // checked against the same rule: the stage keeps the crop, the page does not
+    // scroll with it, and the user zooms.
     await keptByTheStage('assets/drawing.svg', await look('assets/drawing.svg', 'svg', '03-svg'));
     fits('the video preview', await look('assets/clip.mp4', 'video', '04-video'));
     fits('the PDF preview', await look('assets/paper.pdf', 'pdf', '05-pdf'));

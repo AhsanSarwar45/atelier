@@ -14,12 +14,12 @@
  * while a real call is in flight — a seeded record cannot prove it, and a chat
  * with no driver alive is written back to `dormant` the moment it is opened.
  * The agent is asked for one long command and nothing else, so the moment the
- * picture is taken is a moment that lasts.
+ * screenshot is taken is a moment that lasts.
  *
  *   BEADS_E2E_LIVE_PROVIDERS=1 scripts/workbench-e2e.sh tests/e2e/a-working-chat-says-what-it-is-doing.spec.ts
  *
  * The other half of the pair is the same run against the build before this fix
- * — THE_TURN_ONLY_SAID_WORKING=1 says which picture is being taken and what the
+ * — THE_TURN_ONLY_SAID_WORKING=1 says which screenshot is being taken and what the
  * screen is expected to say.
  */
 import { mkdirSync, rmSync } from 'node:fs';
@@ -34,7 +34,7 @@ const SHOTS = 'tests/results';
 const TURN_MS = 600_000;
 const SETTLE_MS = 120_000;
 /**
- * The call in flight: what the reader wants named, and long enough to
+ * The call in flight: what the user wants named, and long enough to
  * photograph. Not a bare `sleep`, which the sandbox refuses — the agent said
  * so and stopped rather than run anything at all.
  */
@@ -51,7 +51,7 @@ const SAID = 'Running Python: import time; time.sleep(45)';
  */
 const HEAD = 'Running Python';
 const CLAUSE = 'import time; time.sleep(45)';
-/** The build that only ever said Working, which is the picture of the complaint. */
+/** The build that only ever said Working, which is the screenshot of the complaint. */
 const ONLY_WORKING = Boolean(process.env.THE_TURN_ONLY_SAID_WORKING);
 /**
  * The build in between: the call named, but in the wire's words while the card
@@ -92,7 +92,7 @@ test.describe('a working chat says what it is doing', () => {
           type: 'session.start',
           projectId: project.id,
           projectPath: project.path,
-          brand: 'claude',
+          provider: 'claude',
           permissionMode: 'bypassPermissions',
         },
       });
@@ -122,17 +122,17 @@ test.describe('a working chat says what it is doing', () => {
       expect(sent.ok(), await sent.text()).toBe(true);
 
       // The foot of the transcript: the line a reader watches while they wait.
-      // Drawn either way — the question the pair of pictures answers is what it
+      // Drawn either way — the question the pair of screenshots answers is what it
       // is allowed to say while the command runs.
       const line = page.getByTestId('working-line');
       await expect(line).toBeVisible({ timeout: SETTLE_MS });
       // The other half of what the manager named: the row in the rail, which is
-      // what he sees for the forty chats he does not have open.
+      // what they see for the forty chats they do not have open.
       const row = page.locator(`[data-testid="restore-row"][data-row-key="${sessionId}"]`);
       const pill = row.getByTestId('row-pill');
       await expect(pill).toBeVisible({ timeout: SETTLE_MS });
 
-      // Both pictures are of the same moment of the same turn: the command
+      // Both screenshots are of the same moment of the same turn: the command
       // running, its card open on the transcript above the line being read.
       // Taken any earlier and the before-shot would be of a chat that had not
       // started work yet, which says nothing about what it hides once it has.
@@ -141,7 +141,7 @@ test.describe('a working chat says what it is doing', () => {
       });
       await expect(line).toContainText(ONLY_WORKING ? 'Working' : 'Running', { timeout: SETTLE_MS });
       // Taken before the readings below, so a build that draws this wrong
-      // leaves the picture of what it drew and not only the sentence that
+      // leaves the screenshot of what it drew and not only the sentence that
       // failed.
       await page.screenshot({ path: `${SHOTS}/${SHOT}.png` });
 
