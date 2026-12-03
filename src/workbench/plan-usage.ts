@@ -107,7 +107,7 @@ export interface RawPlanUsage {
 /** How much trouble a window is in. Drives one colour and nothing else. */
 export type Severity = 'normal' | 'warning' | 'critical';
 
-/** One usage limit: how much of it has been removed, and when it comes back. */
+/** One usage limit: how much of it has been used, and when it comes back. */
 export interface PlanWindow {
   /** Stable across reads, so a list of them can be keyed. */
   key: string;
@@ -253,7 +253,7 @@ function text(value: unknown): string | null {
  * The server ranks a window itself, and its ranking knows things this does not
  * (an account allowed to overspend is not in trouble at 100%). But a build that
  * sends no severity at all would otherwise draw a calm chip at 99%, so the
- * reading below is a floor, never a limit.
+ * reading below is a lower bound, never an upper bound.
  */
 export function severityOf(percent: number | null, said?: string | null): Severity {
   const fromServer: Severity =
@@ -399,7 +399,7 @@ export function untilReads(iso: string | null, now: Date): string | null {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;
   const minutes = Math.floor((at.getTime() - now.getTime()) / 60_000);
-  if (minutes <= 0) return 'soon';
+  if (minutes <= 0) return 'under a minute';
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;

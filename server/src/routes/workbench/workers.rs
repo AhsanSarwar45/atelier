@@ -163,7 +163,7 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
         Delivery::Queued(message) => json!({
             "ok": true, "workerId": worker.id, "delivery": "queued", "messageId": message,
             "note": format!(
-                "The message waits until the worker's turn ends. To undo it: atelier tool worker cancel {} {}",
+                "The message waits until the worker's turn ends. To cancel it: atelier tool worker cancel {} {}",
                 worker.id,
                 message.as_deref().unwrap_or("")
             ).trim_end().to_string(),
@@ -182,7 +182,7 @@ async fn cancel(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Re
     if let Some(wanted) = ask.message.as_deref().filter(|_| !queued.iter().any(ours)) {
         return Err(format!("{wanted} is not a message you queued for this worker, or it was already sent").into());
     }
-    // One already on its way is not the orchestrator's to undo.
+    // One already on its way is not the orchestrator's to cancel.
     let cancelled = take_back(state, &worker.id, ours).await;
     Ok(Json(json!({"ok": true, "workerId": worker.id, "cancelled": cancelled})))
 }

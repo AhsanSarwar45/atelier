@@ -666,7 +666,7 @@ shell chosen on the settings screen is the shell the next tab opens, and the
 system's own comes back when the choice is cleared; and the icon face the app
 bundles is served, loaded by the browser, and drawn at one cell.
 
-**The shell case enables `-sh` rather than `sh`.** The login shell recorded for
+**The shell case depends on `-sh` rather than `sh`.** The login shell recorded for
 whoever runs it is bash, so `$0` reading `-sh` cannot be the system agreeing by
 accident, and the dash in front is only there if the shell was started the way
 §4.1 describes. The second half is the negative control: with the choice

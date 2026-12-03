@@ -48,7 +48,7 @@ import { workingLine } from '@/workbench/working-line';
 afterEach(cleanup);
 
 const NOW = 1_787_138_400_000;
-/** When the enable screen began, for every cell that counts seconds. */
+/** When the turn shown began, for every cell that counts seconds. */
 const BEGAN = NOW - 42_000;
 
 function openElsewhere(over: Partial<ExternalSession> = {}): ExternalSession {

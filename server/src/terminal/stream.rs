@@ -72,7 +72,7 @@
 //! and it is what asking about progress costs when the only thing that can
 //! actually be measured is whether a send finished.
 //!
-//! That the cut is cheap is what makes it the right answer. A viewer release
+//! That the cut is cheap is what makes it the right answer. A dropped viewer
 //! reconnects and is handed a replay, so the cost of being wrong about a slow
 //! link is a reload, while the cost of being wrong the other way is everybody
 //! else's terminal freezing. The bill is real and worth saying out loud: what
@@ -353,7 +353,7 @@ mod tests {
     ///
     /// Sixteen kilobytes every half second is thirty-two a second, which is a
     /// poor mobile link and is well under the fifty a quarter megabyte in one
-    /// send would demand. The pace is the whole of what one case enables, so
+    /// send would demand. The pace is the whole of what one case depends on, so
     /// it is worked out here rather than left to be inferred: a quarter of a
     /// megabyte at this rate takes eight seconds, which is longer than
     /// `WEDGED_AFTER` by enough that it could be nothing else, while each

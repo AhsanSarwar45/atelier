@@ -1042,7 +1042,7 @@ pub struct ResolveRequest {
     pub path: String,
     /// Conflicted paths relative to the repository root.
     pub files: Vec<String>,
-    /// `ours` or `their`.
+    /// `ours` or `theirs`.
     pub side: String,
 }
 

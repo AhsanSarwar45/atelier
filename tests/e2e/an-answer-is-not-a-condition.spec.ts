@@ -9,7 +9,7 @@ import { configDir, projectSlug } from './fixture-record';
  * An answer that talks about a condition is drawn as an answer.
  *
  * The manager sent three screenshots of their own chats on 2026-09-04. In each
- * one their answer had been removed from the page, replaced by a bordered notice naming
+ * one their answer had disappeared from the page, replaced by a bordered notice naming
  * something that had not happened: `Sign in to continue` over an answer about a
  * sidebar chip, `This model is unavailable` over one about a local model
  * server, `This conversation is out of context space` over one about a search

@@ -639,7 +639,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       note(
         'an image under two fingers',
         `pinching moved the zoom from ${before ?? 'no reading'} to ${after ?? 'no reading'}${
-          before === after ? ' — the image did not respond the pinch' : ''
+          before === after ? ' — the image did not respond to the pinch' : ''
         }`,
       );
       const moved = await stage.evaluate((el, mid) => {

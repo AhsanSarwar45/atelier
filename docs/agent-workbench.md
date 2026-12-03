@@ -2052,7 +2052,7 @@ tested against a real captured answer rather than a hand-written one: the answer
 carries more than its published type admits, including windows under codenames
 no plan of ours has.
 
-Colour is a floor, never a limit: the server ranks each window itself and its
+Colour is a lower bound, never an upper bound: the server ranks each window itself and its
 ranking is believed, but 80% and 95% raise the ranking anyway, so a build that
 sends no severity cannot draw a calm chip at 99%.
 

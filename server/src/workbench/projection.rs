@@ -1148,7 +1148,7 @@ mod tests {
         assert_eq!(projected.view["menu"]["commands"][0]["name"], "skill:review");
     }
 
-    /// A card the app responded still says so when the chat is reopened.
+    /// A card the app responded to still says so when the chat is reopened.
     ///
     /// This projection is what a chat is redrawn from on every reload. It kept
     /// only which option was chosen, so a card auto-approve pressed

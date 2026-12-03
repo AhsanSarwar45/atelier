@@ -134,7 +134,7 @@ fn boot(directory: Arc<tempfile::TempDir>, repo: String) -> Fixture {
     Fixture { _directory: directory, state, seen, repo }
 }
 
-/// The computer shut down and came back: every agent process has been removed, and
+/// The computer shut down and came back: every agent process has exited, and
 /// the app starts again on the same data.
 fn restart(fixture: &Fixture) -> Fixture {
     boot(fixture._directory.clone(), fixture.repo.clone())

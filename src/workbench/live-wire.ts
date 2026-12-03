@@ -101,7 +101,7 @@ let again: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * A folder watch was live on the connection that went away, so whatever moved
- * in that folder while it had been removed was said to nobody.
+ * in that folder while it was down was said to nobody.
  *
  * A watch coming back is not the same as a watch that never stopped: the tree
  * or the file drawn behind it is describing a moment that has passed, and only
@@ -261,7 +261,7 @@ function heard(raw: string): void {
       }
       if (moved.kind === 'watching') {
         // The watch is armed again after the connection went away. Nothing
-        // told the tree what moved while it had been removed, so it is asked to read
+        // told the tree what moved while it was down, so it is asked to read
         // what it draws — an empty list, which is what the slow look and the
         // window being come back to say too (use-folder-reads.ts).
         if (missed) {
@@ -406,7 +406,7 @@ function spoke(): void {
  * remove.
  */
 function reshape(): void {
-  // Release of it the moment nothing on screen is watching, rather than a turn
+  // Release it the moment nothing on screen is watching, rather than a turn
   // later: a connection nobody is reading is a slot somebody else's read wants.
   if (nothingWanted()) {
     close();

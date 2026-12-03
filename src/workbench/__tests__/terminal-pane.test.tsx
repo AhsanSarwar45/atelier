@@ -45,7 +45,7 @@ class Socket {
   static readonly CLOSING = 2;
   static readonly CLOSED = 3;
 
-  /** Every socket ever made, in order, so a case can see the ones release. */
+  /** Every socket ever made, in order, so a case can see the ones released. */
   static made: Socket[] = [];
 
   binaryType = 'blob';
@@ -84,7 +84,7 @@ class Socket {
     this.onmessage?.({ data: text });
   }
 
-  /** The sockets this pane has not release. */
+  /** The sockets this pane has not released. */
   static attached(): Socket[] {
     return Socket.made.filter((socket) => socket.readyState !== Socket.CLOSED);
   }

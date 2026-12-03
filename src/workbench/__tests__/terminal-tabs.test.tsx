@@ -26,7 +26,7 @@ class Socket {
   static readonly CLOSING = 2;
   static readonly CLOSED = 3;
 
-  /** Every socket ever made, in order, so a case can see the ones release. */
+  /** Every socket ever made, in order, so a case can see the ones released. */
   static made: Socket[] = [];
 
   binaryType = 'blob';
@@ -370,7 +370,7 @@ describe('the terminal window’s tabs', () => {
       asked('DELETE'),
       'shutting a window is not finishing with what is running in it: the shells outlive it',
     ).toEqual([]);
-    expect(first.socket.readyState, 'and nothing release its socket either').not.toBe(Socket.CLOSED);
+    expect(first.socket.readyState, 'and nothing released its socket either').not.toBe(Socket.CLOSED);
     expect(second.socket.readyState, 'nor the second').not.toBe(Socket.CLOSED);
     expect(screen.getByTestId('terminal-window').className, 'the window is out of sight').toContain('hidden');
 

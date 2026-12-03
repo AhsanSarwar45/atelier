@@ -1,7 +1,7 @@
 /**
  * Plan usage details, behind the chip on the chat's top line.
  *
- * The chip answers one question — how much of the five-hour window has been removed —
+ * The chip answers one question — how much of the five-hour window has been used —
  * because that is the one that decides whether to start another agent in the
  * next minute. Everything else a reader eventually wants (the week, the model
  * the week is scoped to, credits, and what the spending is going ON) lives

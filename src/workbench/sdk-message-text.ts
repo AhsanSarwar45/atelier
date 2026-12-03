@@ -130,7 +130,7 @@ export const OVERAGE_BLOCKED: Record<string, string> = {
 export function extraUsage(status: string, why: string, onIt: boolean): string {
   if (status === 'rejected') {
     const because = OVERAGE_BLOCKED[why];
-    return ` Extra usage isn't enabled${because ? `: ${because}` : ''}.`;
+    return ` Extra usage isn't available${because ? `: ${because}` : ''}.`;
   }
   if (status === 'allowed_warning') return ' Extra usage is running low.';
   return onIt ? " You're now using extra usage." : '';

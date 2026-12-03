@@ -313,7 +313,7 @@ test.describe('scrolling up through a long chat', () => {
    * Walks the user up the chat until three older pages have been loaded,
    * reading what moved at every step.
    *
-   * The wheel is delivered in eight enables one step and one shove on the next,
+   * The wheel is delivered in eight notches on one step and one shove on the next,
    * because the two are different cases: a page that arrives while the wheel is
    * still turning, and a page that arrives with the pane standing still.
    */
